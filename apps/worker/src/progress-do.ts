@@ -20,10 +20,12 @@ import {
   type TopicScore,
   type UnitProgress,
   bangkokDay,
+  addDays,
   computeReadiness,
   computeStreak,
   placementUnlocks,
   starsFor,
+  unitState,
 } from '@beeready/shared';
 import { DurableObject } from 'cloudflare:workers';
 
@@ -83,7 +85,24 @@ export interface ProgressDump {
   reports: ReportRow[];
 }
 
-const SCHEMA_VERSION = 1;
+/**
+ * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary).
+ * Migrations run in ensureSchema().
+ */
+const SCHEMA_VERSION = 2;
+
+/** Streaks are computed from the active days in this window (current streaks up to ~3 years are exact). */
+const STREAK_WINDOW_DAYS = 1000;
+/** Per-question answer detail is kept for the latest attempts only; older ones keep their aggregates. */
+const ANSWER_DETAIL_KEEP = 1000;
+const ANSWER_DETAIL_TRIM_EVERY = 100;
+/** Question reports: one per user and question, a daily cap, bounded retention and count. */
+export const REPORTS_PER_DAY = 20;
+const REPORT_RETENTION_MS = 180 * 86_400_000;
+const MAX_REPORTS = 200;
+const DAY_MS = 86_400_000;
+
+export type ReportOutcome = 'created' | 'updated' | 'limited';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -104,7 +123,22 @@ const SCHEMA = [
      unit_id TEXT PRIMARY KEY, best_pct INTEGER NOT NULL, stars INTEGER NOT NULL, attempts INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS reports (
      id TEXT PRIMARY KEY, question_id TEXT NOT NULL, reason TEXT NOT NULL, note TEXT, created_at INTEGER NOT NULL)`,
+  // v2: running totals, updated in the same transaction as each attempt.
+  `CREATE TABLE IF NOT EXISTS totals (
+     id INTEGER PRIMARY KEY CHECK (id = 1), xp INTEGER NOT NULL, questions INTEGER NOT NULL,
+     correct INTEGER NOT NULL, seconds INTEGER NOT NULL, attempts INTEGER NOT NULL, mocks INTEGER NOT NULL,
+     longest_streak INTEGER NOT NULL)`,
 ];
+
+type TotalsRow = {
+  xp: number;
+  questions: number;
+  correct: number;
+  seconds: number;
+  attempts: number;
+  mocks: number;
+  longest_streak: number;
+};
 
 export class UserProgress extends DurableObject<Env> {
   /** False until the tables exist. erase() drops every table, so it resets this. */
@@ -124,11 +158,42 @@ export class UserProgress extends DurableObject<Env> {
   private ensureSchema() {
     if (this.schemaReady) return;
     const sql = this.ctx.storage.sql;
-    for (const stmt of SCHEMA) sql.exec(stmt);
-    sql.exec(
-      `INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT (key) DO NOTHING`,
-      String(SCHEMA_VERSION),
-    );
+    this.ctx.storage.transactionSync(() => {
+      for (const stmt of SCHEMA) sql.exec(stmt);
+      const row = sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).toArray()[0];
+      const version = row ? Number(row.value) : SCHEMA_VERSION;
+      if (version < 2) {
+        // v1 → v2: build the running totals from the attempts once.
+        const t = sql
+          .exec<Omit<TotalsRow, 'longest_streak'>>(
+            `SELECT COALESCE(SUM(xp), 0) AS xp, COALESCE(SUM(total), 0) AS questions, COALESCE(SUM(correct), 0) AS correct,
+               COALESCE(SUM(duration_sec), 0) AS seconds, COUNT(*) AS attempts,
+               COALESCE(SUM(CASE WHEN kind = 'mock' THEN 1 ELSE 0 END), 0) AS mocks FROM attempts`,
+          )
+          .one();
+        const days = sql.exec<{ day: string }>(`SELECT day FROM days ORDER BY day`).toArray().map((d) => d.day);
+        const longest = days.length ? computeStreak(days, days[days.length - 1]!).longest : 0;
+        sql.exec(
+          `INSERT INTO totals (id, xp, questions, correct, seconds, attempts, mocks, longest_streak)
+           VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+          t.xp,
+          t.questions,
+          t.correct,
+          t.seconds,
+          t.attempts,
+          t.mocks,
+          longest,
+        );
+      }
+      sql.exec(
+        `INSERT INTO totals (id, xp, questions, correct, seconds, attempts, mocks, longest_streak)
+         VALUES (1, 0, 0, 0, 0, 0, 0, 0) ON CONFLICT (id) DO NOTHING`,
+      );
+      sql.exec(
+        `INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        String(SCHEMA_VERSION),
+      );
+    });
     this.schemaReady = true;
   }
 
@@ -142,19 +207,31 @@ export class UserProgress extends DurableObject<Env> {
   saveProfile(userId: string, profile: Profile, nowMs: number = Date.now()): ProgressSummary {
     this.setUser(userId);
     const prev = this.getMeta<Profile>('profile');
-    // Placement unlocks only ever grow, whichever device sent the profile.
-    const unlocked = { ...(prev?.unlocked ?? {}) };
-    for (const [k, v] of Object.entries(profile.unlocked ?? {})) unlocked[k] = Math.max(unlocked[k] ?? 0, v);
-    // A device that never took the placement quiz sends null: keep the stored score.
-    const placementPct = profile.placementPct ?? prev?.placementPct ?? null;
-    this.setMeta('profile', { ...profile, unlocked, placementPct, updatedAt: nowMs });
+    // Unlocks and the placement score belong to the server: they come only from placement attempts
+    // scored here (applyPlacement), never from the client's profile.
+    this.setMeta('profile', {
+      ...profile,
+      unlocked: prev?.unlocked ?? {},
+      placementPct: prev?.placementPct ?? null,
+      updatedAt: nowMs,
+    });
     return this.summary(userId, nowMs);
   }
 
-  recordAttempt(userId: string, attempt: ScoredAttempt, nowMs: number = Date.now()): RecordAttemptResponse {
+  recordAttempt(
+    userId: string,
+    attempt: ScoredAttempt,
+    nowMs: number = Date.now(),
+  ): RecordAttemptResponse | { error: 'unit_locked' } {
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
     if (existing) return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
+    // Progression: a lesson only counts for a unit that is open on the user's path (done, skipped
+    // by placement, or the current one).
+    if (attempt.kind === 'lesson') {
+      const state = this.lessonState(attempt.examId, attempt.setId);
+      if (state === undefined || state === 'locked') return { error: 'unit_locked' };
+    }
 
     const row: AttemptRow = {
       id: attempt.id,
@@ -181,15 +258,40 @@ export class UserProgress extends DurableObject<Env> {
     return { attempt: toSummary(row), summary: this.summary(userId, nowMs), duplicate: false };
   }
 
-  addReport(report: { id: string; questionId: string; reason: string; note: string | null; createdAt: number }): void {
-    this.sql.exec(
-      `INSERT INTO reports (id, question_id, reason, note, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-      report.id,
-      report.questionId,
-      report.reason,
-      report.note,
-      report.createdAt,
-    );
+  /**
+   * Stores a question report: one per question per user (a new report replaces the reason and note),
+   * at most REPORTS_PER_DAY new ones per 24 hours, kept 180 days and at most MAX_REPORTS.
+   */
+  addReport(report: { id: string; questionId: string; reason: string; note: string | null; createdAt: number }): ReportOutcome {
+    return this.ctx.storage.transactionSync((): ReportOutcome => {
+      this.sql.exec(`DELETE FROM reports WHERE created_at < ?`, report.createdAt - REPORT_RETENTION_MS);
+      const existing = this.sql
+        .exec<{ id: string }>(`SELECT id FROM reports WHERE question_id = ?`, report.questionId)
+        .toArray()[0];
+      if (existing) {
+        this.sql.exec(
+          `UPDATE reports SET reason = ?, note = ?, created_at = ? WHERE id = ?`,
+          report.reason,
+          report.note,
+          report.createdAt,
+          existing.id,
+        );
+        return 'updated';
+      }
+      const recent = this.sql
+        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM reports WHERE created_at >= ?`, report.createdAt - DAY_MS)
+        .one().n;
+      if (recent >= REPORTS_PER_DAY) return 'limited';
+      this.insertReport(report.id, report.questionId, report.reason, report.note, report.createdAt);
+      return 'created';
+    });
+  }
+
+  /** For the scale benchmark in the tests: the rows one summary reads. */
+  summaryCost(userId: string, nowMs: number = Date.now()): { rowsRead: number } {
+    const stats = { rowsRead: 0 };
+    this.summary(userId, nowMs, stats);
+    return stats;
   }
 
   exportData(): ProgressDump {
@@ -223,20 +325,17 @@ export class UserProgress extends DurableObject<Env> {
       }
       for (const row of dump.attempts) {
         if (this.insertAttempt(row)) {
-          this.applyToDerived(row);
+          this.applyToDerived(row, { streak: false });
           added += 1;
         }
       }
-      for (const r of dump.reports) {
-        this.sql.exec(
-          `INSERT INTO reports (id, question_id, reason, note, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-          r.id,
-          r.question_id,
-          r.reason,
-          r.note,
-          r.created_at,
-        );
+      if (added > 0) {
+        // The longest streak once for the whole import, not once per imported attempt.
+        const days = this.sql.exec<{ day: string }>(`SELECT day FROM days ORDER BY day`).toArray().map((d) => d.day);
+        const longest = days.length ? computeStreak(days, days[days.length - 1]!).longest : 0;
+        this.sql.exec(`UPDATE totals SET longest_streak = max(longest_streak, ?) WHERE id = 1`, longest);
       }
+      for (const r of dump.reports) this.insertReport(r.id, r.question_id, r.reason, r.note, r.created_at);
     });
     return { attemptsAdded: added };
   }
@@ -249,6 +348,43 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   // ---- internals ---------------------------------------------------------------------------------
+
+  /** Inserts a report unless one exists for the question, then trims to MAX_REPORTS. */
+  private insertReport(id: string, questionId: string, reason: string, note: string | null, createdAt: number) {
+    this.sql.exec(
+      `INSERT INTO reports (id, question_id, reason, note, created_at)
+       SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM reports WHERE question_id = ?)
+       ON CONFLICT (id) DO NOTHING`,
+      id,
+      questionId,
+      reason,
+      note,
+      createdAt,
+      questionId,
+    );
+    this.sql.exec(
+      `DELETE FROM reports WHERE id IN (SELECT id FROM reports ORDER BY created_at DESC LIMIT -1 OFFSET ?)`,
+      MAX_REPORTS,
+    );
+  }
+
+  private lessonState(examId: string, unitId: string) {
+    const exam = getExam(examId);
+    const subject = exam?.subjects?.find((s) => s.units.some((u) => u.id === unitId));
+    if (!subject) return undefined;
+    const progress: Record<string, UnitProgress> = {};
+    for (const u of subject.units) {
+      const row = this.sql
+        .exec<{ best_pct: number; stars: number; attempts: number }>(
+          `SELECT best_pct, stars, attempts FROM units WHERE unit_id = ?`,
+          u.id,
+        )
+        .toArray()[0];
+      if (row) progress[u.id] = { unitId: u.id, bestPct: row.best_pct, stars: row.stars, attempts: row.attempts };
+    }
+    const skipped = this.getMeta<Profile>('profile')?.unlocked?.[subject.id] ?? 0;
+    return unitState(subject.units, progress, skipped, unitId);
+  }
 
   private setUser(userId: string) {
     this.sql.exec(`INSERT INTO meta (key, value) VALUES ('user_id', ?) ON CONFLICT (key) DO NOTHING`, userId);
@@ -293,8 +429,8 @@ export class UserProgress extends DurableObject<Env> {
     return cursor.rowsWritten > 0;
   }
 
-  /** Adds one attempt to the derived tables (topic stats, days, units). */
-  private applyToDerived(r: AttemptRow) {
+  /** Adds one attempt to the derived tables (topic stats, days, units, running totals). */
+  private applyToDerived(r: AttemptRow, opts: { streak: boolean } = { streak: true }) {
     for (const t of JSON.parse(r.by_topic) as TopicScore[]) {
       this.sql.exec(
         `INSERT INTO topic_stats (topic_id, subject_id, attempts, correct, last_at) VALUES (?, ?, ?, ?, ?)
@@ -327,6 +463,47 @@ export class UserProgress extends DurableObject<Env> {
         starsFor(r.pct),
       );
     }
+    const run = opts.streak ? this.streakRunAround(r.day) : 0;
+    const totals = this.sql
+      .exec<{ attempts: number }>(
+        `UPDATE totals SET xp = xp + ?, questions = questions + ?, correct = correct + ?, seconds = seconds + ?,
+           attempts = attempts + 1, mocks = mocks + ?, longest_streak = max(longest_streak, ?)
+         WHERE id = 1 RETURNING attempts`,
+        r.xp,
+        r.total,
+        r.correct,
+        r.duration_sec,
+        r.kind === 'mock' ? 1 : 0,
+        run,
+      )
+      .one();
+    if (totals.attempts % ANSWER_DETAIL_TRIM_EVERY === 0) {
+      // Keep per-question detail for the latest attempts only; aggregates stay in the derived tables.
+      this.sql.exec(
+        `UPDATE attempts SET answers = '[]' WHERE answers != '[]' AND id NOT IN
+           (SELECT id FROM attempts ORDER BY finished_at DESC LIMIT ?)`,
+        ANSWER_DETAIL_KEEP,
+      );
+    }
+  }
+
+  /** Length of the run of consecutive active days that contains `day` (within the streak window). */
+  private streakRunAround(day: string): number {
+    const days = new Set(
+      this.sql
+        .exec<{ day: string }>(
+          `SELECT day FROM days WHERE day BETWEEN ? AND ?`,
+          addDays(day, -STREAK_WINDOW_DAYS),
+          addDays(day, STREAK_WINDOW_DAYS),
+        )
+        .toArray()
+        .map((d) => d.day),
+    );
+    if (!days.has(day)) return 0;
+    let run = 1;
+    for (let d = addDays(day, -1); days.has(d); d = addDays(d, -1)) run++;
+    for (let d = addDays(day, 1); days.has(d); d = addDays(d, 1)) run++;
+    return run;
   }
 
   private applyPlacement(a: ScoredAttempt, nowMs: number) {
@@ -350,43 +527,53 @@ export class UserProgress extends DurableObject<Env> {
     this.setMeta('profile', profile);
   }
 
-  private summary(userId: string, nowMs: number): ProgressSummary {
+  /**
+   * The user's summary. Reads a bounded number of rows however long the history is: running totals
+   * (1 row), active days in the streak window, units and topics (bounded by the catalog) and the last
+   * 5 mocks (index on kind, finished_at).
+   */
+  private summary(userId: string, nowMs: number, stats?: { rowsRead: number }): ProgressSummary {
+    const read = <T extends Record<string, SqlStorageValue>>(query: string, ...args: SqlStorageValue[]): T[] => {
+      const cursor = this.sql.exec<T>(query, ...args);
+      const rows = cursor.toArray();
+      if (stats) stats.rowsRead += cursor.rowsRead;
+      return rows;
+    };
     const profile = this.getMeta<Profile>('profile');
     const today = bangkokDay(nowMs);
-    const totals = this.sql
-      .exec<{ xp: number; questions: number; correct: number; seconds: number; attempts: number; mocks: number }>(
-        `SELECT COALESCE(SUM(xp), 0) AS xp, COALESCE(SUM(total), 0) AS questions, COALESCE(SUM(correct), 0) AS correct,
-           COALESCE(SUM(duration_sec), 0) AS seconds, COUNT(*) AS attempts,
-           COALESCE(SUM(CASE WHEN kind = 'mock' THEN 1 ELSE 0 END), 0) AS mocks
-         FROM attempts`,
-      )
-      .one();
-    const days = this.sql.exec<{ day: string }>(`SELECT day FROM days`).toArray().map((d) => d.day);
-    const todayRow = this.sql
-      .exec<{ questions: number; correct: number; xp: number }>(`SELECT questions, correct, xp FROM days WHERE day = ?`, today)
-      .toArray()[0];
+    const totals = read<TotalsRow>(`SELECT * FROM totals WHERE id = 1`)[0] ?? {
+      xp: 0,
+      questions: 0,
+      correct: 0,
+      seconds: 0,
+      attempts: 0,
+      mocks: 0,
+      longest_streak: 0,
+    };
+    const days = read<{ day: string }>(`SELECT day FROM days WHERE day >= ?`, addDays(today, -STREAK_WINDOW_DAYS)).map(
+      (d) => d.day,
+    );
+    const todayRow = read<{ questions: number; correct: number; xp: number }>(
+      `SELECT questions, correct, xp FROM days WHERE day = ?`,
+      today,
+    )[0];
     const units: Record<string, UnitProgress> = {};
-    for (const u of this.sql
-      .exec<{ unit_id: string; best_pct: number; stars: number; attempts: number }>(`SELECT * FROM units`)
-      .toArray()) {
+    for (const u of read<{ unit_id: string; best_pct: number; stars: number; attempts: number }>(`SELECT * FROM units`)) {
       units[u.unit_id] = { unitId: u.unit_id, bestPct: u.best_pct, stars: u.stars, attempts: u.attempts };
     }
-    const topics = this.sql
-      .exec<{ topic_id: string; subject_id: string; attempts: number; correct: number }>(
-        `SELECT topic_id, subject_id, attempts, correct FROM topic_stats`,
-      )
-      .toArray()
-      .map((t) => ({ topicId: t.topic_id, subjectId: t.subject_id, attempts: t.attempts, correct: t.correct }));
+    const topics = read<{ topic_id: string; subject_id: string; attempts: number; correct: number }>(
+      `SELECT topic_id, subject_id, attempts, correct FROM topic_stats`,
+    ).map((t) => ({ topicId: t.topic_id, subjectId: t.subject_id, attempts: t.attempts, correct: t.correct }));
     const exam = profile ? getExam(profile.examId) : undefined;
-    const recentMocks = this.sql
-      .exec<AttemptRow>(`SELECT * FROM attempts WHERE kind = 'mock' ORDER BY finished_at DESC LIMIT 5`)
-      .toArray()
-      .map(toSummary);
+    const recentMocks = read<AttemptRow>(
+      `SELECT * FROM attempts WHERE kind = 'mock' ORDER BY finished_at DESC LIMIT 5`,
+    ).map(toSummary);
+    const streak = computeStreak(days, today);
     return {
       userId,
       profile,
       xp: totals.xp,
-      streak: computeStreak(days, today),
+      streak: { ...streak, longest: Math.max(streak.longest, totals.longest_streak) },
       today: { day: today, questions: todayRow?.questions ?? 0, correct: todayRow?.correct ?? 0, xp: todayRow?.xp ?? 0 },
       totals: {
         questions: totals.questions,

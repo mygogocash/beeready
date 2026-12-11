@@ -94,20 +94,24 @@ describe("POST /api/attempts: lesson", () => {
 	});
 
 	it.each<[string, (a: AttemptRequest) => unknown, string]>([
-		["a question that is not in the unit", (a) => ({ ...a, answers: [...a.answers, { questionId: "ana-006", choice: 0 }] }), "question_not_in_set"],
+		["a question that is not in the unit", (a) => ({ ...a, answers: [...a.answers.slice(0, -1), { questionId: "ana-006", choice: 0 }] }), "question_not_in_set"],
 		["a question that does not exist", (a) => ({ ...a, answers: [{ questionId: "nope-001", choice: 0 }] }), "question_not_in_set"],
-		["a choice index past the last choice", (a) => ({ ...a, answers: [{ questionId: UNIT_IDS[0], choice: 4 }] }), "invalid_choice"],
-		["a negative choice index", (a) => ({ ...a, answers: [{ questionId: UNIT_IDS[0], choice: -1 }] }), "invalid_choice"],
-		["a fractional choice index", (a) => ({ ...a, answers: [{ questionId: UNIT_IDS[0], choice: 1.5 }] }), "invalid_choice"],
+		["a choice index past the last choice", (a) => ({ ...a, answers: a.answers.map((x, i) => (i === 0 ? { ...x, choice: 4 } : x)) }), "invalid_choice"],
+		["a negative choice index", (a) => ({ ...a, answers: a.answers.map((x, i) => (i === 0 ? { ...x, choice: -1 } : x)) }), "invalid_choice"],
+		["a fractional choice index", (a) => ({ ...a, answers: a.answers.map((x, i) => (i === 0 ? { ...x, choice: 1.5 } : x)) }), "invalid_choice"],
 		["an unknown kind", (a) => ({ ...a, kind: "quiz" }), "invalid_kind"],
 		["an unknown unit", (a) => ({ ...a, setId: "ana-u99" }), "invalid_set"],
 		["a placement set other than \"placement\"", (a) => ({ ...a, kind: "placement", setId: "ana-u1" }), "invalid_set"],
 		["an unknown mock", (a) => ({ ...a, kind: "mock", setId: "mock-9" }), "invalid_set"],
 		["an exam that is not available", (a) => ({ ...a, examId: "ocsc-a-master" }), "invalid_exam"],
 		["an id that is too short", (a) => ({ ...a, id: "abc" }), "invalid_id"],
-		["no answers", (a) => ({ ...a, answers: [] }), "invalid_answers"],
+		["no answers", (a) => ({ ...a, answers: [] }), "answers_empty"],
+		// Review finding 1: a partial set used to score as a perfect one (1 of 5 right = 100%, 3 stars).
+		["only part of the unit", (a) => ({ ...a, answers: a.answers.slice(0, 1) }), "answers_missing"],
+		["all but one question of the unit", (a) => ({ ...a, answers: a.answers.slice(1) }), "answers_missing"],
+		["a question answered twice", (a) => ({ ...a, answers: [a.answers[0], ...a.answers.slice(0, -1)] }), "answers_duplicate"],
 		["answers that are not an array", (a) => ({ ...a, answers: "all of them" }), "invalid_answers"],
-		["more than 100 answers", (a) => ({ ...a, answers: Array.from({ length: 101 }, () => a.answers[0]) }), "invalid_answers"],
+		["more answers than the unit has", (a) => ({ ...a, answers: Array.from({ length: 101 }, () => a.answers[0]) }), "answers_too_many"],
 		["a body that is not an object", () => "lesson", "invalid_body"],
 	])("rejects %s with 400", async (_label, mutate, error) => {
 		const guest = await signInGuest();

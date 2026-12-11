@@ -44,6 +44,20 @@ export function pathStates(
   });
 }
 
+/**
+ * State of one unit on its subject's path, or undefined when the subject has no such unit. The
+ * server only accepts a lesson for a unit that is not "locked" (done and skipped units can be
+ * replayed; "current" is the next one to do).
+ */
+export function unitState(
+  units: readonly { id: string }[],
+  progress: Readonly<Record<string, UnitProgress | undefined>>,
+  skipped: number,
+  unitId: string,
+): UnitState | undefined {
+  return pathStates(units, progress, skipped).find((n) => n.unitId === unitId)?.state;
+}
+
 /** Best result of a unit after another attempt. */
 export function mergeUnitProgress(prev: UnitProgress | undefined, unitId: string, pct: number): UnitProgress {
   const bestPct = Math.max(prev?.bestPct ?? 0, pct);

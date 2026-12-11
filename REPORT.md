@@ -1,8 +1,315 @@
-# BeeReady spike: Expo Router web as a LINE MINI App, on Cloudflare
+# BeeReady: first free version (v1)
+
+Date: 2026-12-11. Everything is committed locally in this repository; nothing has been pushed and no remote exists. The spike report that came before this version is kept below as an appendix.
+
+**Status:** live on dev and staging, used as a guest. The Playwright smoke tests (onboarding → lesson → mock exam → results, and "answer key stays on the server") pass on both at 360x800 and 820x1180. Google sign-in is built and tested against a mocked Google; it is switched off until the owner creates the Google OAuth client (see "Google sign-in status").
+
+**Hardening (same day, commits `856103d`, `dc2f027`, `a4e508c`):** the answer key now stays on the server, the exam format is checked against the official OCSC announcement, and a daily job deletes guests inactive for 90 days. See "Hardening" below.
+
+| | dev | staging |
+|---|---|---|
+| App | https://beeready-dev.myinternal.workers.dev/ | https://beeready-staging.myinternal.workers.dev/ |
+| Worker / D1 | `beeready-dev` / `beeready-dev` (`e64fae69-…`) | `beeready-staging` / `beeready-staging` (`1ee1a693-…`) |
+| D1 migrations | `0000_init`, `0001_anonymous_users`, `0002_guest_purge` | same |
+| Deployed version | `8c93a6b5` | `545c7df1` |
+| Cron Trigger | `17 20 * * *` (03:17 Bangkok), guest clean-up, deleting (`GUEST_CLEANUP_DRY_RUN=false`) | same |
+
+Both are on the GoGoCash account and are deployed with `apps/worker/scripts/provision.sh dev|staging` (cf CLI).
+
+## What to try (phone and iPad)
+
+1. **First visit.** Open the URL in Safari or Chrome. You go straight to onboarding with no sign-up: the bee asks one question per screen.
+   - The exam: ก.พ. ภาค ก ปริญญาตรี; the others say "เร็ว ๆ นี้".
+   - The exam date (or "ยังไม่ทราบวันสอบ").
+   - Start from scratch or take the 10-question placement quiz.
+   - A daily goal of 10, 20 or 30.
+2. **Home (เรียน).** It shows days to the exam, streak and readiness %, and the daily-goal bar. Switch subjects with the tabs. The current unit has a "เริ่ม" button; on iPad the unit detail sits beside the path.
+3. **A lesson.**
+   - The key term is highlighted, and "ตรวจคำตอบ" stays disabled until you pick an answer.
+   - Try the bulb (hint) and the flag (report a question).
+   - Get one wrong to see the right answer and its explanation in the bottom panel. The answer comes from the server when you press ตรวจคำตอบ (the button shows "กำลังตรวจ…" for a moment).
+   - Five correct answers in a row shows the combo badge.
+   - The end screen shows accuracy, XP and streak; then you are back on the path with the next unit open.
+4. **Mock exam (ฝึก → ข้อสอบเสมือนจริง).** 30 questions in 54 minutes (proportional to the real 3 hours; the intro card shows the official marks and time).
+   - Answer some questions, flag one, and jump with the question grid (a sheet on phone, a side panel on iPad).
+   - Reload the page: the exam resumes with the clock still running.
+   - Submit through the confirm step.
+5. **Results.** The server scores the mock; the page waits for it (with a retry when offline).
+   - The score and pass/fail by the OCSC rule (every subject must pass).
+   - Per-subject bars against the pass marks, and per-topic scores.
+   - The weakest topics with "ฝึกจุดอ่อนเหล่านี้เลย".
+   - The answer review.
+   - "แชร์ผลสอบ", which opens the share sheet on phones and copies a link elsewhere.
+6. **ฉัน.** The guest badge, stats, exam settings (แก้ไข), and "ล้างความคืบหน้า" under "เริ่มใหม่ทั้งหมด" (erases progress). The Google button shows "เร็ว ๆ นี้" until Google is switched on.
+
+## What was built
+
+### Sign-in: guest first, Google later
+- **Guest sessions.** Better Auth's anonymous plugin creates a guest on first load: a D1 user with `is_anonymous` (migration `0001`), a one-year session and a 5-minute cookie cache. Guest sign-up is rate-limited to 30 a minute per IP with a Workers rate-limit binding.
+- **Google provider.** It is registered only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` both exist; `/api/features` tells the app.
+- **Guest to Google.** When a guest signs in with Google, the anonymous plugin's `onLinkAccount` moves the guest's Durable Object into the Google user's object and erases the guest's:
+  - `exportData` → `importData` (merge: the profile is kept, unlocks are combined, attempts are de-duplicated by ID);
+  - Better Auth then deletes the anonymous user.
+- **LINE** code is kept but inactive. The root layout no longer imports LIFF, which also takes it out of the bundle. `?liff.state` handling has to come back with LINE (see the appendix).
+
+### Progress: one Durable Object per user
+- **Storage.** `UserProgress` is SQLite-backed and keyed by the Better Auth user ID. The Worker reaches it through `ctx.exports.UserProgress` (cf config `exports`), so no binding is needed. D1 is used for Better Auth only.
+- **One write per set.** A finished lesson, drill, placement quiz or mock exam is one RPC and one transaction. Its answers are stored as JSON on the attempt row, so a 30-question mock is one write.
+- **Derived data:**
+  - topic stats, active days, unit bests and stars;
+  - running totals (schema v2);
+  - streak (Bangkok days);
+  - readiness: topic mastery weighted by each subject's marks;
+  - the last 5 mocks;
+  - placement unlocks.
+- **API:**
+  - `GET /api/features`, `GET /api/me`, `GET /api/progress`;
+  - `PUT /api/profile`;
+  - `POST /api/attempts`: scored on the server from the bundled packs; idempotent by attempt ID; finish time clamped to the last 7 days;
+  - `GET /api/check`: practice feedback for one answer (see "Hardening");
+  - `POST /api/reports`, `POST /api/progress/reset`.
+  - An origin check rejects cross-site writes.
+- **The app is offline-tolerant**, within what a server-held answer key allows.
+  - A finished set is queued and sent; a lesson's score is shown at once (each answer was already checked by the server), a mock or placement score appears when the server answers.
+  - The home path, streak and XP update without waiting, using the server summary plus the pending sets.
+  - Sets the server rejects for good are dropped, so they don't block the queue.
+  - Practice feedback needs the network: each check is one request. Offline, the lesson shows a retry message.
+
+### Content: the OCSC structure and original sample questions
+- **Structure check.** Checked against the official OCSC announcement; see "Hardening → 2. Exam format" for the source, the date and what changed. The catalog (`apps/app/public/packs/catalog.v1.json`) models what it states:
+  - วิชาความสามารถในการคิดวิเคราะห์ 100 marks (language, abstract, quantitative);
+  - ภาษาอังกฤษ 50;
+  - ความรู้และลักษณะการเป็นข้าราชการที่ดี 50;
+  - pass marks for ป.ตรี of 60% / 50% / 60%, all in one sitting of 3 hours.
+- **Not official.** The question counts (50/25/25) are widely reported but appear in no OCSC document I could read. They are marked unconfirmed in the catalog (`"unconfirmed": ["questionCount"]`) and in the app.
+- **Questions.** All are original and marked `sample: true`:
+  - analytic 30, English 20 (Thai explanations), civil-service 20;
+  - a 30-question mock with a proportional timer (54 min, from 180 min per 100 questions).
+  - Each subject is split into units (4–6 per subject), and the placement quiz uses 10 of the practice questions.
+  - None is copied from past papers or question books.
+- **Answers double-checked.** A second pass solved all 100 questions independently and checked the civil-service facts against the statutes. No answer key was wrong. One mock question (m1-09) was rewritten because it tested nothing. Several hints that gave the answer away and a few imprecise legal wordings (ม.5 of the tort act, ม.44 of the administrative procedure act) were fixed.
+- **Versioned packs.** The source packs, with answers and explanations, are in `content/packs/ocsc-a/<subject>.v2.json` and are bundled into the Worker only. `bun run packs` writes the public copies (`apps/app/public/packs/ocsc-a/*.v2.json`, no answers) that the browser downloads, served with `Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400`. The catalog is bundled into the app and the Worker.
+
+### Screens and look
+- **Onboarding.** One question per screen, with the mascot's speech bubble, a thin progress bar and one big bottom button. A pre-paint inline script sends first-time visitors to `/welcome` before anything renders, so the wrong page never flashes.
+- **Home and tabs.**
+  - A path per subject with unit nodes: done with stars, skipped by placement, current with "เริ่ม", or locked.
+  - The header shows days to the exam, streak and readiness.
+  - Tabs เรียน, ฝึก, อันดับ (placeholder) and ฉัน.
+- **Practice mode.** As described under "What to try".
+- **Mock exam.** It works like the e-Exam: no feedback until submit, a countdown that resumes after a reload, the grid with flag-for-review, confirm before submit, and auto-submit at 0.
+- **Results.** As described under "What to try".
+- **Phone first, at a 360 px baseline.** On tablet (≥ 768 px):
+  - lessons sit in a centred 600 px column;
+  - the mock exam has two columns (question and grid);
+  - home shows the path and unit detail side by side.
+  - These use Tailwind `md:` classes, which are CSS media queries on web, so the static HTML is already right.
+- **Look.**
+  - Noto Sans Thai with line heights of 1.6–1.65 built into every font size; no ALL-CAPS buttons.
+  - An original SVG bee mascot (4 moods) and SVG icons, inline on web.
+  - Deep navy primary, honey accents, warm off-white background. Nothing is taken from Duolingo or Mimo.
+
+## Hardening: answer key on the server, official exam format, guest clean-up
+
+Three commits on top of v1, each with tests, all live on dev and staging.
+
+### 1. The answer key stays on the server (`dc2f027`)
+- **Packs without answers.** The browser only ever gets public packs: question ID, subject, topic, passage, table, prompt, choices, hint and `sample`. They are built from `content/packs` by `scripts/build-packs.ts` with an allow-list (`toPublicPack` in `packages/shared/src/content.ts`), so a new field stays private unless it is added to the list on purpose. `bun run packs:check` fails if the public copies drift, and `export:web` rebuilds them first. The pack version went from v1 to v2, so a cached v1 pack (which had answers) is never used again; the v1 URLs now return 404.
+- **Practice feedback: `GET /api/check?q=<id>&c=<choice>`.** It returns `{ correct, answerIndex, explanation }` for one practice question. Only questions in the practice packs of available exams can be checked; mock questions return 404 (`not_checkable`). It needs a session, is rate-limited to 60 checks a minute per user (Workers rate-limit binding `ANSWER_CHECK_LIMIT`; 429 with `Retry-After: 60` after that), and is `Cache-Control: private, max-age=3600`, so retrying a lesson with the same choices costs no request and no shared cache holds it. On live dev it answers in 45–95 ms from Bangkok.
+- **Mock exams and placement** still give no feedback until submit. The browser sends the answers unscored; the server scores them and returns the score with a `review` of that set's questions (answer and explanation). Results and the placement result wait for the server, with a retry when offline. Lessons and drills get no `review`.
+- **Tests that guard it.**
+  - `packages/shared/test/answer-key.test.ts`: every public pack has no `answerIndex` or `explanation` and only allow-listed fields; public packs equal `toPublicPack(source)`; no stray pack files; when `apps/app/dist` exists, its packs are clean and no explanation text appears in any built JS or HTML (with a positive control so the check cannot pass by reading nothing).
+  - `apps/worker/test/answer-key.test.ts`: the check endpoint (auth, right and wrong answers, every practice question checkable, no mock question checkable, bad input, the 60-a-minute limit), mock and placement reviews (also on a duplicate submit), no review for lessons and drills, and a sweep of API responses for leaked answer fields.
+  - The Playwright test "answer key stays on the server" repeats the pack and bundle checks against the running site, and checks that v1 packs and the old `sample-5.json` return 404.
+
+### 2. Exam format from the official OCSC announcement (`856103d`)
+- **Source.** ประกาศสำนักงาน ก.พ. เรื่อง รับสมัครสอบเพื่อวัดความรู้ความสามารถทั่วไปด้วยระบบอิเล็กทรอนิกส์ ประจำปี ๒๕๗๐, ประกาศ ณ วันที่ 27 พฤศจิกายน 2569 (2026-11-27), 14 pages: https://s3-bkk.nipa.cloud/job3ocsc-pub/OcscNews/326901_20261127_01.pdf (a scanned PDF; I read the rendered pages).
+  - Section 6 (page 7): the subjects and full marks: คิดวิเคราะห์ 100 (language, abstract, quantitative), ภาษาอังกฤษ 50, ความรู้และลักษณะการเป็นข้าราชการที่ดี 50, total 200.
+  - Section 7 (page 8): pass marks: below bachelor and bachelor 60% / 50% / 60%; master 65% / 50% / 60%.
+  - Attachment 3 (page 14), notes 2–3: morning sittings 09.00–12.00 and afternoon sittings 14.30–17.30, so each sitting is 3 hours.
+- **Cross-check.** The OCSC exam introduction page, https://www.ocsc.go.th/general-exam/general-exam-intro/ (read 2026-12-11), states the same subjects, marks and pass marks. It gives no question counts or length.
+- **Not in any official source:** the number of questions per subject (50/25/25, 100 in all). No OCSC page or PDF I could read gives it.
+- **What changed.** The marks and pass marks in the data already matched, so no data values changed.
+  - The 3-hour length is now marked confirmed. The question counts are marked unconfirmed (`"unconfirmed": ["questionCount"]`, read with `isConfirmed()`), and the catalog cites the PDF first, with the sections.
+  - The exam intro has a new card showing the real format: marks per subject and "เวลาสอบ 3 ชั่วโมงต่อรอบ", with "จำนวนข้อ 50/25/25 ข้อ (ยังไม่ยืนยัน ไม่มีในประกาศ)" and the source named.
+  - The mock timer stays proportional (30 questions, 54 minutes, from 180 minutes per 100 questions). The timer note says it is an estimate because the count is unconfirmed, and the mock cards say "เวลาตามสัดส่วน".
+
+### 3. Guests inactive for 90 days are deleted (`a4e508c`)
+- **What counts as an inactive guest** (`apps/worker/src/guest-cleanup.ts`): `is_anonymous = 1`, a guest-domain email (`temp-…@guest.beeready.invalid`), **no `account` row at all**, and neither the user row nor any session updated in the last 90 days. Better Auth renews a session's `updated_at` when it is used and more than a day old, and every API call checks the session, so this tracks real use. Guests never get an account row; anybody signed in with Google or LINE (or any later provider) has one, so they are never touched.
+- **How it runs.** A Cron Trigger at `17 20 * * *` (03:17 Bangkok) calls the Worker's `scheduled()` handler. Each batch of 100 is one D1 transaction that copies the IDs into `guest_purge` (migration `0002`) and deletes the users and their sessions. The Durable Objects are erased afterwards, and each queue row is removed once its object is erased. A run that stops halfway is finished by the next run, and failed erases are retried. At most 5 batches (500 guests) per run keeps it inside an invocation's subrequest budget; the next night continues.
+- **Signing in with Google.** A guest who signs in with Google becomes a new user, and Better Auth deletes the guest row itself after their progress is moved. The job only erases objects of user IDs it deleted from D1, so the Google user's progress is never touched.
+- **Logs** are one JSON line of counts: `{"event":"guest_cleanup","inactiveDays":90,"dryRun":false,"candidates":…,"deleted":…,"erased":…,"eraseFailed":…,"skipped":…,"batches":…,"more":…}`. No IDs or emails.
+- **Dry run.** The job deletes only when `GUEST_CLEANUP_DRY_RUN` is `"false"` (dev, staging and the tests). Any other or missing value only counts and logs. Local `cf dev` is always a dry run.
+- **Tests** (`apps/worker/test/guest-cleanup.test.ts`, 10):
+  - an inactive guest is deleted with their sessions and progress object, and their browser is signed out;
+  - recent guests, and old guests with a recent session, are kept;
+  - Google users (however old) are kept, and so are guest-flagged users with an account row or a non-guest email;
+  - a dry run counts and changes nothing;
+  - batches, the per-run limit and the next run continuing without repeats;
+  - **a guest who signs in with Google partway through a run** keeps their progress on the Google user;
+  - a guest who comes back partway through a run is kept;
+  - an interrupted run's leftovers are erased, and a failed erase is retried next run;
+  - the real `scheduled()` handler runs, and its log has counts only.
+- **Live state.** Migration `0002` is applied on dev and staging. The oldest guest on either is from 2026-12-11, so the first runs delete nothing.
+
+## Tests
+
+| Suite | Where | Result |
+|---|---|---|
+| Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers) | `packages/shared/test`, `bunx vitest run` | **67 passed** |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **124 passed** |
+| Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev`, live dev and live staging |
+| Public packs match `content/packs` | `bun run packs:check` | clean |
+| Typecheck (all workspaces, including the Worker tests) | `bun run typecheck` | clean |
+
+**What the API tests cover:**
+- guest sign-in, `/api/me`, features;
+- profile validation;
+- attempts: scoring, idempotency, validation, exact sets, the progression lock, placement unlocks, mocks, drills, clock clamping;
+- streak and today;
+- reports and their limits; reset; the origin check;
+- the 5,000-attempt benchmark and the v1→v2 migration;
+- the answer check API, server reviews and the guest clean-up (see "Hardening").
+
+**The guest-to-Google move is tested end to end.** The test signs its own RS256 Google ID token against a mocked JWKS. It checks that:
+- the progress moved and the guest was deleted;
+- a second guest merges into the same account;
+- tokens with the wrong audience, issuer, expiry, key or algorithm are rejected.
+
+## Measurements (live dev, 2026-12-11, final build)
+
+**First-load JavaScript, gzip** (curl with `Accept-Encoding: gzip`, every script in each page's HTML). The target is ≤ about 400 KB; the spike baseline was 376 KB.
+
+| Page | JS gzip |
+|---|---|
+| `/welcome` (a new user's first load) | 336 KB |
+| `/` (home) | 339 KB |
+| `/lesson` | 339 KB |
+| `/exam` | 341 KB |
+| `/results` | 337 KB |
+| `/practice`, `/me` | 332 KB, 334 KB |
+
+**Cold load of `/welcome`** with `tools/measure.mjs`: headless Chrome, Moto G Power emulation, cache off, median of 5. "Interactive" is the `bee:hydrated` mark: the first effect after React hydration, when taps work.
+
+| Profile | Interactive | FCP | LCP | TBT | Transferred (JS / all) |
+|---|---|---|---|---|---|
+| Low-end Android (Slow 4G, 6x CPU) | **3.83 s** (runs: 3.80, 3.81, 3.83, 5.44, 5.88) | 1.52 s | 3.89 s | 122 ms | 349 KB / 426 KB (brotli) |
+| Mid-range Android (Fast 4G, 4x CPU) | 0.97 s | 0.52 s | 1.00 s | 61 ms | same |
+
+- **Targets.** First-load JS ≤ about 400 KB: met (336 KB). Interactive ≤ about 4 s on a low-end profile: met at the median (3.83 s, against the spike's 3.98 s). Two of the five low-end runs took 5.4–5.9 s; an earlier set of 5 runs had a median of 3.80 s with no run above 4.1 s.
+- **Lighthouse mobile** (default throttling) on `/welcome`: Performance **96**, Accessibility **100**, FCP 0.8 s, LCP 2.9 s, TBT 60 ms, CLS 0.
+- **Backend:** for a user with 5,000 attempts over 800 days, a summary reads 809 rows and takes about 2 ms in the test runtime. Importing all 5,000 attempts (the guest-to-account move) takes about 154 ms.
+
+**Re-measured after the hardening** (live dev, version `8c93a6b5`, same method). The extra client code (answer checks, waiting for the server score, the format card) added about 10 KB gzip, and interactive time is unchanged:
+
+| Page | JS gzip |
+|---|---|
+| `/welcome` | 347 KB |
+| `/`, `/lesson`, `/exam`, `/results` | 349 KB, 349 KB, 350 KB, 348 KB |
+| `/practice`, `/me`, `/placement` | 343 KB, 345 KB, 344 KB |
+
+| Profile | Interactive | FCP | LCP | TBT | Transferred (JS / all) |
+|---|---|---|---|---|---|
+| Low-end Android (Slow 4G, 6x CPU) | **3.81 s** (runs: 3.81, 3.81, 3.81, 3.82, 3.83) | 1.52 s | 3.87 s | 128 ms | 350 KB / 427 KB |
+| Mid-range Android (Fast 4G, 4x CPU) | 0.98 s | 0.54 s | 1.02 s | 66 ms | same |
+
+Both targets are still met (347 KB ≤ about 400 KB; 3.81 s ≤ about 4 s, all five runs). Raw data: `measurements/live-dev-hardening.json`.
+
+To measure again, see "How to measure again" in the appendix; the tools are in `tools/`.
+
+## Backend review fixes (review of commit 4caf183)
+
+An independent review found four issues. All are fixed in `d0a9774`, have tests, and are live on dev and staging.
+
+1. **Partial answer sets scored as perfect (high).**
+   - *Fix:* lessons, placement and mock exams must answer exactly their set; unanswered questions are sent as `choice: null` and score as wrong. Duplicates, omissions and extras are rejected with 400 (`answers_missing`, `answers_duplicate`, `answers_too_many`, `question_not_in_set`). Drills take 1–20 distinct questions from the practice pool. The check is `checkAnswerSet` in `packages/shared/src/scoring.ts`.
+   - *Tests:* `apps/worker/test/review-fixes.test.ts` "review 1", plus the updated validation cases in `attempts.test.ts`.
+2. **Unlocks and progression trusted from the client (high).**
+   - *Fix:* `PUT /api/profile` ignores the client's `unlocked` and `placementPct`; they come only from placement attempts scored in the Durable Object. A lesson for a locked unit is a 409 (`unit_locked`); done, placement-skipped and current units are open (`unitState` in `packages/shared/src/path.ts`). The app also blocks locked units, and drops sets the server rejects for good instead of retrying them forever.
+   - *Tests:* "review 2".
+3. **Question reports could be flooded (medium).**
+   - *Fix:* question IDs must exist in the bundled packs. There is one report per user and question: a repeat replaces the reason and note, returns 200 and is not logged again. At most 20 new reports per user per 24 hours (429 after that). Reports are kept 180 days, at most 200 per user.
+   - *Tests:* "review 3".
+4. **Summaries slowed down as history grew (scale).**
+   - *Fix:* running totals live in a `totals` row updated in the attempt's transaction (schema v2; version-1 objects migrate on first use, which ran live on dev). Streaks are computed from a 1,000-day window plus a stored longest streak. Per-question detail is kept for the latest 1,000 attempts; the aggregates are kept for all of them.
+   - *Tests:* "review 4", with the benchmark numbers above and the v1→v2 migration.
+
+## Google sign-in status
+
+**Code done and tested with a mocked Google. Not switched on.** It waits for the owner's Google OAuth client. The coordinator has the setup steps:
+
+1. In Google Cloud Console → Google Auth Platform, fill in Branding, then set Audience to External and add test users while the app is in Testing.
+2. Under Clients, create a client of type "Web application".
+3. Authorized JavaScript origins: `https://beeready-dev.myinternal.workers.dev` and `https://beeready-staging.myinternal.workers.dev`.
+4. Authorized redirect URIs: `https://beeready-dev.myinternal.workers.dev/api/auth/callback/google` and `https://beeready-staging.myinternal.workers.dev/api/auth/callback/google`. Optionally add `http://localhost:8787` and its callback for local use.
+
+**Where the values go:**
+- **Client secret:** a line `GOOGLE_CLIENT_SECRET=…` in `apps/worker/.dev.vars`. That file is gitignored, and the secret is never sent in a message. `scripts/provision.sh` uploads it with `cf deploy --secrets-file` through a temporary file, but only for a mode that has a client ID.
+- **Client ID:** it is public. It goes in `googleClientId` for `dev` and `staging` in `apps/worker/cloudflare.config.ts`. Then run `./scripts/provision.sh dev` and `staging`.
+  - Once a mode has a client ID, cf refuses to deploy it without the secret.
+  - `/api/features` then reports `google: true` and the ฉัน tab shows the Google button.
+
+## Owner decisions (from the hardening)
+
+1. **Mock answers after submit.** A submitted mock's review shows its 30 answers, so retakes of the same mock can score 100%. Fine for self-study. For a leaderboard, count only first attempts, or add more mocks and rotate them.
+2. **Answer-check rate limit.** 60 checks a minute per user only. A script could create new guests (30 a minute per IP) to check more, and the 70 practice answers can be collected over time whatever the limit, because instant feedback reveals them. A per-IP limit on `/api/check` was not added; say if you want one.
+3. **The admin CMS branch (`codex-admin`, not touched).** Its export/import reads and writes `apps/app/public/packs` with answers and uses `QuestionPack` with `answerIndex`. Before it merges, it must write to `content/packs`, run `bun run packs`, and use the `KeyedPack` type, or it will put the answers back in the public packs. `bun run packs:check` and the answer-key tests will fail if it does.
+4. **Question counts.** 50/25/25 stays, labelled unconfirmed. Confirm it with OCSC or accept the label.
+5. **Guest clean-up on a future production Worker.** It deletes for real on dev and staging (`GUEST_CLEANUP_DRY_RUN=false`). For production, you may want a few nights of dry runs first to check the counts in Workers Logs.
+
+## Known gaps
+
+- **Not built (outside the task list):**
+  - the AI tutor buttons and the paywall from the UX brief;
+  - payments, LINE sign-in, the Payload admin, real Ranking data and native builds.
+  - อันดับ is a placeholder showing your own XP, and there is no weekly XP yet.
+- **Answers a user has been shown can be collected.** The packs no longer carry answers, but instant feedback reveals one answer per check (60 a minute per user), and a submitted mock's review reveals that mock's 30 answers, even after a blank submit. So a retake of the same mock can score 100%. A leaderboard should count first attempts only, or use rotating mocks.
+- **Question reports have no inbox.** They are stored in each user's Durable Object and logged once as `{"event":"question_report",…}` in Workers Logs (observability is on). There is no admin view yet.
+- **Exam structure:** the question counts per subject (50/25/25) are not in any official source; they are marked unconfirmed in the data and the app (see "Hardening → 2").
+- **Content volume:** 70 practice and 30 mock questions, enough to try the flows, not to study for weeks. The review left three questions it was unsure of:
+  - m1-14: the analogy ชาวประมง : ทะเล is defensible but debatable;
+  - ana-017 uses a common textbook sentence pattern;
+  - the reading hints in ana-021 and ana-023 come close to giving the answer.
+  - The Criminal Code sections (ม.147/149/157) were checked from memory, not online.
+- **Guest clean-up limits.** It deletes up to 500 guests a night; a flood of sign-ups (30 a minute per IP) would take several nights to clear. Finding candidates scans the `user` table, which is fine for tens of thousands of users; an index on `(is_anonymous, updated_at)` would help later (the table's schema is generated by Better Auth, so the index would go in a hand-written migration). A guest away for 90 days who signs in with Google in the same second the job deletes them loses their progress (the job wins the race); this is accepted.
+- **Small UI gaps:**
+  - On a phone, the chosen card can sit under the feedback panel (no auto-scroll).
+  - The browser's back button leaves onboarding instead of going back a step.
+  - Chrome sometimes breaks Thai words mid-word.
+  - Resetting progress ("ล้างความคืบหน้า") needs the network.
+  - Practice feedback needs the network (one request per check). Offline, the lesson shows a retry message.
+  - The mock answer review needs the pack (question text) and the server's score; offline, results wait with a retry.
+  - After a deploy that bumps the pack version, a tab left open from before cannot load the old packs until it reloads, and a mock in progress on the old version is dropped.
+- **Native:** the mascot and icons have simple native placeholders. Web is the only target in v1.
+- **Development:** `expo start` rewrites `apps/app/tsconfig.json` (it drops `.expo/types`). Revert that change when it happens; the export and the typecheck use the committed file.
+
+## Development
+
+```sh
+bun install
+bun run packs                                   # public packs (no answers) from content/packs; export:web runs it too
+bun run build                                   # Expo static web export (apps/app/dist)
+cd apps/worker && cp .dev.vars.example .dev.vars  # fill in; the Google pair is optional
+bun run db:migrate:local && bun run dev         # cf dev on http://localhost:8787
+bun run typecheck                               # all workspaces (repo root)
+(cd packages/shared && bunx vitest run)         # unit tests
+(cd apps/worker && bunx vitest run)             # API tests (workerd)
+bunx playwright test                            # smoke test against localhost:8787; BASE_URL=… for a live URL
+cd apps/worker && ./scripts/provision.sh dev    # or staging: build, migrate, upload secrets, deploy, smoke check
+```
+
+Questions are edited in `content/packs/ocsc-a/*.v2.json` (with answers and explanations), never in `apps/app/public/packs`, which `bun run packs` overwrites. A change to answers or questions needs a pack version bump (file name, `version` and the catalog path), so that browsers do not keep an old copy.
+
+---
+
+## Appendix: BeeReady spike: Expo Router web as a LINE MINI App, on Cloudflare
+
+> This is the spike report from earlier on 2026-12-11, kept as it was. Where it conflicts with the v1 report above, the v1 report wins. In particular, the old `/practice` screen and the LINE button on the home screen are gone, and LIFF is no longer started.
+
 
 Date: 2026-12-11. Everything is committed locally in this repository; nothing has been pushed.
 
-## Verdict: GO for Expo, with one check still to pass
+### Verdict: GO for Expo, with one check still to pass
 
 Expo Router's web build is a workable fit for the MINI App. No functional problems turned up:
 
@@ -40,7 +347,7 @@ Reasons it could still be NO-GO:
 
 - **Low-end Android.** A large share of Thai LINE users are on low-end Android phones, where the gap to Vite is about 1.8 s before the first tap works. Real devices on mobile networks will be slower than this emulation.
 
-## URLs (live now)
+### URLs (live now)
 
 | | dev | staging |
 |---|---|---|
@@ -53,7 +360,7 @@ Both are on the GoGoCash account (`187ab61ed9dbc6e616cb23e6b95aa8f1`). Each D1 h
 
 Both Workers are now deployed through the cf CLI (2026-12-11, active versions `21e3900e` for dev and `dec19d37` for staging, deployment source `cf_cli`). They keep the same names, D1 databases, bindings and `BETTER_AUTH_SECRET`s as the earlier Wrangler deploys. See "Redeploy through cf".
 
-## What is still open
+### What is still open
 
 | Item | Status | What unblocks it |
 |---|---|---|
@@ -69,7 +376,7 @@ Decisions I made on my own (the coordinator stopped without answering, with the 
 - **Bundler.** I kept the Vite bundler that `cf migrate` chose (it has no option to keep Wrangler's). I removed `wrangler.jsonc`, so `cloudflare.config.ts` is the only configuration. The old file is in git history (`git show d90a15f:apps/worker/wrangler.jsonc`).
 - **Vite comparison.** I built a minimal React + Vite version of the same screens, so the go/no-go rests on a measured comparison rather than an estimate.
 
-## What was built
+### What was built
 
 ```
 apps/app                Expo SDK 58 + Expo Router + NativeWind 4 (TypeScript), web output "static"
@@ -97,7 +404,7 @@ measurements/           raw results: local-*.json (local), live-dev-*.json/.log 
 
 One Worker per environment serves both the static Expo export (Workers static assets) and `/api/*` (Hono), on one origin. That makes the Better Auth session cookie first-party everywhere, including inside LINE's in-app browser, with no CORS.
 
-### Versions (all latest stable on 2026-12-11; lockfile `bun.lock` is committed)
+#### Versions (all latest stable on 2026-12-11; lockfile `bun.lock` is committed)
 
 | Tool | Version | Note |
 |---|---|---|
@@ -115,7 +422,7 @@ One Worker per environment serves both the static Expo export (Workers static as
 | TypeScript | 7.0.2 | |
 | Vite baseline | Vite 8.4.2, @vitejs/plugin-react 6.3.1, wouter 3.13.0, Tailwind 4.3.5 | comparison only |
 
-## What works (with evidence)
+### What works (with evidence)
 
 - **Deployed site.** The following were checked on both Workers.
   - `/` and `/practice` return 200, an unknown path returns 404 with Expo's not-found page, and `/packs/sample-5.json` returns 200.
@@ -158,7 +465,7 @@ One Worker per environment serves both the static Expo export (Workers static as
   - `cf d1 migrations apply <id> --dir migrations --local`, and `cf workers types` + `tsc`, also work.
 - **cf CLI, signed in (2026-12-11).** `./scripts/provision.sh dev|staging` deployed both Workers through cf. The live checks under "Deployed site" were repeated on the cf deploys and all pass on both (details in "Redeploy through cf").
 
-## What broke and how I fixed it
+### What broke and how I fixed it
 
 1. **Font files took a redirect from Workers static assets.** Expo exported fonts to `/assets/__node_modules/@expo-google-fonts/…`, and Workers static assets answered every path containing `@` with `307` to the `%40` form. That is an extra round trip per font, and both fonts are preloaded.
    - Fix: vendor the two `.ttf` files (OFL) into `apps/app/assets/fonts`, so the paths have no `@`.
@@ -173,9 +480,9 @@ One Worker per environment serves both the static Expo export (Workers static as
 9. **First smoke test after the first deploy got 404.** A new `workers.dev` route takes a few seconds to appear. Fix: `provision.sh` retries `/api/health` for up to 30 s.
 10. **cf migration items.** Listed in "Switch from Wrangler to the cf CLI" below: `.dev.vars` no longer overriding vars, the unsafe default mode, resource commands loading the config with no mode, and assets and migrations moving out of the config.
 
-## Measurements
+### Measurements
 
-### Live: deployed `beeready-dev` Worker (the numbers the verdict uses)
+#### Live: deployed `beeready-dev` Worker (the numbers the verdict uses)
 
 These were measured on the Wrangler deploy, before the cf redeploy, and were not re-run. The page itself is unchanged: cf found every static asset already uploaded ("No updated asset files to upload"), so HTML, JS, CSS and fonts are byte for byte the same. Only the Worker bundle behind `/api/*` changed (Vite instead of Wrangler's bundler). `/api/health` still answers in about 45–55 ms warm from the Bangkok edge.
 
@@ -206,7 +513,7 @@ Requests (12): HTML, CSS, 5 JS, 2 fonts, favicon, `/api/auth/get-session`, `/api
 
 When offered `br, gzip, zstd`, the edge picks zstd. Chrome offers all three, and its 380 KB on the wire (bodies plus headers) matches that. Workers static assets compress on the fly at a low level, so Brotli is no smaller than gzip here. Brotli at level 11 would be 302 KB, 20% less. Serving precompressed files was not tried.
 
-### Bundle and requests (first load of `/`, Expo build)
+#### Bundle and requests (first load of `/`, Expo build)
 
 | File | Raw | gzip -9 | Brotli 11 |
 |---|---|---|---|
@@ -232,7 +539,7 @@ Expo's experimental tree shaking (`EXPO_UNSTABLE_TREE_SHAKING=1`) saves only 6 K
 
 The Vite baseline ships **106.5 KB gzip** JS in 1 file (92 KB Brotli), with 6 requests.
 
-### Expo against Vite: LOCAL (`wrangler dev` on localhost, before the cf switch)
+#### Expo against Vite: LOCAL (`wrangler dev` on localhost, before the cf switch)
 
 The Vite baseline was not deployed (it is comparison only), so this comparison is local. Same method as above, median of 3. Local Expo numbers are within 0.2 s of the live ones (live: FCP 1.58 s, interactive 3.98 s), so the comparison carries over.
 
@@ -245,7 +552,7 @@ The Vite baseline was not deployed (it is comparison only), so this comparison i
 
 Lighthouse 13.8.0 mobile, local: Expo 100 (FCP 0.6 s, TBT 60 ms, TTI 3.6 s), Vite 100 (FCP 0.8 s, TTI 0.8 s). The first local run, before the diagnostics fix, scored 90 with LCP 3.7 s. Raw JSON: `measurements/local-expo.json` and `measurements/local-vite.json`.
 
-### How to measure again
+#### How to measure again
 
 ```sh
 # tools need puppeteer-core + lighthouse; install them outside the repo, e.g. in a scratch dir:
@@ -259,7 +566,7 @@ CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
 
 LINE's guideline: Lighthouse Performance 50 or above, measured in production and without running LINE Login (https://developers.line.biz/en/docs/line-mini-app/develop/performance-guidelines/).
 
-## Switch from Wrangler to the cf CLI
+### Switch from Wrangler to the cf CLI
 
 The owner switched the Worker from Wrangler to the cf CLI (1.0 GA on 2026-12-08) after both Workers were already deployed with Wrangler.
 
@@ -305,7 +612,7 @@ The generated config starts with `throw new Error("Migration incomplete")` until
 - `cf dev` does not apply `_headers` (the Vite dev server serves `publicDir` directly; packs come back `no-cache`). Check cache headers on the deployed site, not locally.
 - `cf dev` prints a long Local Explorer banner when it detects an AI agent. This is cosmetic.
 
-### Redeploy through cf (2026-12-11)
+#### Redeploy through cf (2026-12-11)
 
 The owner signed in with `bunx cf auth login`; `bunx cf auth whoami` showed the login with access to GoGoCash (`187ab61ed9dbc6e616cb23e6b95aa8f1`). From `apps/worker` I then ran `./scripts/provision.sh dev` and `./scripts/provision.sh staging`. No new account, no `--temporary-account`, no `--force`.
 
@@ -361,9 +668,9 @@ Compared with the Wrangler versions (`cf workers versions get`, `cf workers get`
 4. **Assets reused.** cf's asset manifest matched the files Wrangler had uploaded ("No updated asset files to upload"), so the served page is byte for byte the one that was measured.
 5. **Deployments record `source: cf_cli`.** `cf d1 migrations apply` prints `[]` when nothing is pending.
 
-## Gotchas
+### Gotchas
 
-### LIFF init and Expo Router
+#### LIFF init and Expo Router
 
 - **SDK 58 splits routes into async chunks on web by default** (async routes are stable and on by default). The root layout is its own chunk, so "call `liff.init()` from the root layout" does *not* automatically mean "before the router starts". It works because:
   - the layout chunk and the LIFF code in `__common` are preloaded and evaluated before Expo Router's first history write;
@@ -379,7 +686,7 @@ Compared with the Wrangler versions (`cf workers versions get`, `cf workers get`
 - **Use the pluggable SDK** (`@line/liff/core` plus only the plugins you call). Even so, LIFF is about 110 KB raw, roughly 30 KB gzip, because init pulls in sub-window and message-bus.
 - **In a normal browser,** `liff.init()` resolves with `isInClient() === false`, and sign-in uses Better Auth's redirect instead of `liff.login()`. One login code path outside LINE, one inside.
 
-### Better Auth and the LINE ID token
+#### Better Auth and the LINE ID token
 
 - **Audience.** Better Auth's LINE provider verifies ID tokens by `POST https://api.line.me/oauth2/v2.1/verify` with `client_id = LINE_CHANNEL_ID`, then checks `aud === clientId`. The LIFF app must therefore belong to the same LINE Login channel whose ID is in `LINE_CHANNEL_ID`.
 - **The MINI App will have a different channel ID.** Once the real LINE MINI App channel is approved, its ID tokens will have `aud = <MINI App channel ID>`, while web login outside LINE keeps using the LINE Login channel. Better Auth's `line` provider takes one `clientId`. Expect to add one of these:
@@ -389,7 +696,7 @@ Compared with the Wrangler versions (`cf workers versions get`, `cf workers get`
 - **Latency.** Each in-LINE sign-in costs one round trip from the Worker to `api.line.me`: about 0.2 s extra, measured from the Bangkok edge with a rejected token. It happens only at sign-in. Later requests use the session cookie, and the 5-minute cookie cache keeps most of them off D1.
 - **Expiry (not yet tested).** LIFF ID tokens expire. If `/verify` rejects an expired token, the home screen shows the error text. How to recover inside LINE, where `liff.login()` is not used, is still to be decided once it happens on a real device.
 
-### D1 migrations
+#### D1 migrations
 
 - **No native D1 adapter in Better Auth.** It runs through `drizzleAdapter(drizzle(env.DB), {provider: "sqlite", transaction: false})`. D1 has no interactive transactions.
 - **Pipeline:**
@@ -400,7 +707,7 @@ Compared with the Wrangler versions (`cf workers versions get`, `cf workers get`
 - **One auth instance per request.** Bindings only exist per request, so `createAuth(env)` runs per request. If profiling shows that initialisation cost matters, cache the instance per isolate.
 - **Local state.** `cf dev` and `cf … --local` keep local D1 data in `apps/worker/.cloudflare/state/v3` (gitignored). With Wrangler, two dev processes on one state directory crashed with `SQLITE_BUSY`; use `--persist-to` to separate them.
 
-### Cloudflare Workers static assets
+#### Cloudflare Workers static assets
 
 - Use `runWorkerFirst: ["/api/*"]`, so only API calls invoke the Worker and the HTML/JS/fonts are served straight from the asset store.
 - Paths containing `@` are 307-redirected (see "What broke", item 1).
@@ -408,14 +715,14 @@ Compared with the Wrangler versions (`cf workers versions get`, `cf workers get`
 - Compression is on the fly and light: Brotli and zstd come out at gzip size (see "Live").
 - The Worker bundle (Better Auth, Hono, Drizzle) is 1.8 MB raw / 383 KB gzip through Vite, under the limits.
 
-### Bun (owner switched from pnpm mid-spike)
+#### Bun (owner switched from pnpm mid-spike)
 
 - Bun workspaces work with Expo SDK 58 and Metro. I used `linker = "hoisted"` (`bunfig.toml`) for the same reason Expo's docs give for pnpm's `nodeLinker: hoisted`. Isolated installs were not tried.
 - `trustedDependencies` must list `esbuild` and `workerd`, or their postinstall scripts do not run.
 - Hoisting picks one copy of shared tooling packages. That is how jiti 1 shadowed jiti 2 (item 4 above); watch for the same with other peer-dependency tools.
 - cf, Wrangler and the Expo CLI run on Node through `bunx` (cf does not support running on Bun). No Bun-only APIs are used in Worker code.
 
-## Turning on LINE sign-in (the owner's last step)
+### Turning on LINE sign-in (the owner's last step)
 
 0. **If cf is not signed in yet:** `cd apps/worker && bunx cf auth login` as a user of the GoGoCash account.
 1. **LINE Developers Console.**
@@ -430,7 +737,7 @@ Compared with the Wrangler versions (`cf workers versions get`, `cf workers get`
    - `apps/worker/.dev.vars`: set `LINE_CHANNEL_SECRET=` (gitignored; never commit it). Set `LINE_CHANNEL_ID=` there too for local dev.
 3. **Redeploy:** `cd apps/worker && ./scripts/provision.sh dev && ./scripts/provision.sh staging`. The script uploads the secret with the deploy (`--secrets-file`, a temporary file deleted on exit) without printing it. Without the script: `printf %s "$SECRET" | bunx cf workers secrets update LINE_CHANNEL_SECRET --worker beeready-dev --type secret_text`.
 
-## Device test checklist (for the owner)
+### Device test checklist (for the owner)
 
 - **Plain web URL (Safari/Chrome, including iPad), live now:** `https://beeready-dev.myinternal.workers.dev/`. Before LINE is set up, the LINE button ends on LINE's error page; everything else can be tested already.
 - **LIFF URL (inside LINE), after LINE setup:** `https://liff.line.me/<dev LIFF ID>`. Send it to yourself in a LINE chat and tap it.
@@ -447,7 +754,7 @@ Compared with the Wrangler versions (`cf workers versions get`, `cf workers get`
 
 Tapping the diagnostics line at the bottom of the home screen shows the user agent, load timings and `liff.init` duration. A screenshot of it is the most useful thing to send back.
 
-## Local development
+### Local development
 
 ```sh
 bun install

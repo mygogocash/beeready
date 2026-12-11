@@ -21,3 +21,7 @@ experiments/*/dist/
 apps/admin/.cloudflare/
 apps/admin/.next/
 apps/admin/.open-next/
+
+# Playwright
+test-results/
+playwright-report/

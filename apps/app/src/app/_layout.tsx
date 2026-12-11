@@ -1,33 +1,24 @@
 import '../../global.css';
 
 import { Stack } from 'expo-router';
-import type { Metadata } from 'expo-router/server';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAppFonts } from '@/lib/fonts';
-import { startLiff } from '@/lib/liff';
+import { startSync } from '@/lib/store';
 
-// Start liff.init() during module evaluation of the root layout: before React renders and before
-// Expo Router writes its first history entry, so LIFF sees the untouched endpoint URL
-// (?liff.state=..., #access_token=... inside LINE, ?code=... after an external-browser login).
-// No-op on native and during static rendering.
-startLiff();
-
-export function generateMetadata(): Metadata {
-  return {
-    title: 'BeeReady · เตรียมสอบ ก.พ.',
-    description: 'ฝึกทำข้อสอบ ก.พ. ภาค ก แบบจับเวลา',
-  };
-}
+// LINE: src/lib/liff*.ts and use-line-session.ts are kept but not imported, so LIFF stays inactive
+// (and out of the bundle) until LINE sign-in is switched on. The page <title> is in +html.tsx.
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
   useEffect(() => {
     // First effect after hydration: React is attached and taps work. Used for TTI measurements.
     if (Platform.OS === 'web') performance.mark('bee:hydrated');
+    // Read localStorage, then make sure there is a session (a guest if needed) and sync progress.
+    startSync();
   }, []);
   // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.
   if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;
@@ -35,12 +26,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: '#FFF9E8' },
-        }}
-      />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FBF7EF' } }} />
     </SafeAreaProvider>
   );
 }

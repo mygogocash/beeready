@@ -1,15 +1,25 @@
 /**
  * Content model: exams, subjects, topics, units, question packs.
  *
- * Question packs are static JSON under /packs (apps/app/public/packs), versioned in the file name
- * (e.g. /packs/ocsc-a/analytic.v1.json) and served with cache headers. The catalog describes the
- * exam structure; it is bundled into the app and the Worker, so the home screen needs no request.
+ * Question packs are versioned JSON (e.g. analytic.v2.json). The source, with the answer key, is in
+ * content/packs and is bundled into the Worker only. The browser downloads the public copy from
+ * /packs (apps/app/public/packs, written by `bun run packs`), which has no answers or explanations;
+ * practice checks one answer at a time with GET /api/check, and mock exams are scored on the server.
+ * The catalog describes the exam structure; it is bundled into the app and the Worker, so the home
+ * screen needs no request.
  */
 
 export interface Catalog {
   /** Bumped whenever the structure changes (units, topics, pack versions). */
   version: number;
   exams: ExamInfo[];
+}
+
+/** Facts about the real exam's format that may be confirmed or not. */
+export type ExamFact = 'questionCount' | 'realMinutes';
+
+export function isConfirmed(exam: Pick<ExamInfo, 'unconfirmed'>, fact: ExamFact): boolean {
+  return !exam.unconfirmed?.includes(fact);
 }
 
 export interface ExamSource {
@@ -26,9 +36,15 @@ export interface ExamInfo {
   subtitle: string;
   /** false = shown as "เร็ว ๆ นี้" in onboarding and not selectable. */
   available: boolean;
-  /** Real exam length in minutes and question count (used to scale mock-exam timers). */
+  /** Length of one real sitting in minutes (used to scale mock-exam timers). */
   realMinutes?: number;
+  /** Real question count, the sum of the subjects' questionCount. */
   realQuestionCount?: number;
+  /**
+   * Format values that no official source states (see source.notes). The UI labels them
+   * "ยังไม่ยืนยัน". "questionCount" covers realQuestionCount and every subject's questionCount.
+   */
+  unconfirmed?: ExamFact[];
   subjects?: SubjectInfo[];
   mocks?: MockInfo[];
   /** Question IDs (from the subject packs) used by the 10-question placement quiz. */
@@ -42,7 +58,7 @@ export interface SubjectInfo {
   /** Short label for chips and tabs. */
   shortTitle: string;
   fullMarks: number;
-  /** Questions in the real exam (reported; see source.notes). */
+  /** Questions in the real exam (see the exam's `unconfirmed` and source.notes). */
   questionCount: number;
   /** Pass mark in percent of fullMarks for this exam level. */
   passPct: number;
@@ -75,7 +91,14 @@ export interface MockInfo {
   minutes: number;
 }
 
-export interface QuestionPack {
+/**
+ * A question pack. Two forms exist:
+ * - KeyedPack (content/packs, server only): questions carry the answer and the explanation. The
+ *   Worker bundles these to score attempts and to answer GET /api/check.
+ * - QuestionPack (apps/app/public/packs, what the browser downloads): the same pack through
+ *   toPublicPack(), which keeps only PUBLIC_QUESTION_FIELDS, so no answer ever reaches the browser.
+ */
+export interface QuestionPack<Q extends Question = Question> {
   id: string;
   /** Must match the ".vN.json" suffix of the file name. */
   version: number;
@@ -87,9 +110,13 @@ export interface QuestionPack {
   subjectId?: string;
   /** Mock packs only: time limit in seconds. */
   timeLimitSec?: number;
-  questions: Question[];
+  questions: Q[];
 }
 
+/** A pack with its answer key (content/packs). Never served to the browser. */
+export type KeyedPack = QuestionPack<KeyedQuestion>;
+
+/** A question as the browser gets it: no answer and no explanation. */
 export interface Question {
   id: string;
   subjectId: string;
@@ -101,13 +128,66 @@ export interface Question {
   /** Prompt; the key term is wrapped in **double asterisks** and rendered highlighted. */
   prompt: string;
   choices: string[];
+  /** Optional hint behind the bulb button (practice mode only). It must not give the answer away. */
+  hint?: string;
+  sample: true;
+}
+
+/** A question with its answer key, as the server holds it. */
+export interface KeyedQuestion extends Question {
   /** Index into `choices`. */
   answerIndex: number;
   /** Short explanation shown after answering. */
   explanation: string;
-  /** Optional hint behind the bulb button (practice mode only). */
-  hint?: string;
-  sample: true;
+}
+
+/** What answering reveals about one question: the right choice and why. */
+export type AnswerReveal = Pick<KeyedQuestion, 'answerIndex' | 'explanation'>;
+
+/** The fields a question served to the browser may carry; everything else is dropped. */
+export const PUBLIC_QUESTION_FIELDS = [
+  'id',
+  'subjectId',
+  'topicId',
+  'passage',
+  'table',
+  'prompt',
+  'choices',
+  'hint',
+  'sample',
+] as const satisfies readonly (keyof Question)[];
+
+/** The fields a pack served to the browser may carry. */
+export const PUBLIC_PACK_FIELDS = [
+  'id',
+  'version',
+  'examId',
+  'title',
+  'kind',
+  'sample',
+  'subjectId',
+  'timeLimitSec',
+  'questions',
+] as const satisfies readonly (keyof QuestionPack)[];
+
+/** Fields that hold the answer key. They must never appear in a pack served to the browser. */
+export const ANSWER_FIELDS = ['answerIndex', 'explanation'] as const satisfies readonly (keyof KeyedQuestion)[];
+
+function pick<T extends object>(source: T, fields: readonly string[]): Partial<T> {
+  const out: Record<string, unknown> = {};
+  for (const f of fields) {
+    const v = (source as Record<string, unknown>)[f];
+    if (v !== undefined) out[f] = v;
+  }
+  return out as Partial<T>;
+}
+
+/** The browser's copy of a pack: an allow-list of fields, so answers (and any new field) stay out. */
+export function toPublicPack(pack: KeyedPack): QuestionPack {
+  return {
+    ...(pick(pack, PUBLIC_PACK_FIELDS.filter((f) => f !== 'questions')) as Omit<QuestionPack, 'questions'>),
+    questions: pack.questions.map((q) => pick(q, PUBLIC_QUESTION_FIELDS) as Question),
+  };
 }
 
 export interface QuestionTable {
@@ -116,7 +196,7 @@ export interface QuestionTable {
   rows: string[][];
 }
 
-/** Legacy 5-question pack from the spike (/packs/sample-5.json), still used by experiments/vite-baseline. */
+/** Legacy 5-question pack from the spike, served only by experiments/vite-baseline (public/packs/sample-5.json). */
 export interface SamplePack {
   id: string;
   title: string;

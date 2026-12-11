@@ -9,6 +9,7 @@ import {
   placementLevel,
   placementUnlocks,
   topicMastery,
+  unitState,
   weakestTopics,
 } from '../src';
 
@@ -169,5 +170,26 @@ describe('placement', () => {
       'advanced',
       'advanced',
     ]);
+  });
+});
+
+describe('unitState', () => {
+  const units = [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }, { id: 'u4' }];
+  const done = (unitId: string, bestPct: number) => ({ unitId, bestPct, stars: 0, attempts: 1 });
+
+  it('only the first unit is open on a fresh path', () => {
+    expect(unitState(units, {}, 0, 'u1')).toBe('current');
+    expect(unitState(units, {}, 0, 'u2')).toBe('locked');
+    expect(unitState(units, {}, 0, 'nope')).toBeUndefined();
+  });
+  it('passing a unit opens the next; failing does not', () => {
+    expect(unitState(units, { u1: done('u1', 80) }, 0, 'u2')).toBe('current');
+    expect(unitState(units, { u1: done('u1', 40) }, 0, 'u2')).toBe('locked');
+    expect(unitState(units, { u1: done('u1', 80) }, 0, 'u1')).toBe('done');
+  });
+  it('placement skips open the leading units and the one after them', () => {
+    expect(unitState(units, {}, 2, 'u2')).toBe('skipped');
+    expect(unitState(units, {}, 2, 'u3')).toBe('current');
+    expect(unitState(units, {}, 2, 'u4')).toBe('locked');
   });
 });
