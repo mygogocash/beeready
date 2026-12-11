@@ -47,7 +47,15 @@ bun run --filter @beeready/admin deploy:dev
 openssl rand -hex 32 | bunx wrangler secret put PAYLOAD_SECRET --config apps/admin/wrangler.jsonc
 ```
 
-Payload requires the Workers Paid plan for this bundle. Do not upgrade the account; stop if Cloudflare rejects the bundle size or reports any paid account change. The deployed dev admin is <https://beeready-admin-dev.myinternal.workers.dev/admin>. The owner creates the first admin account on the first-run screen; no account was created during deployment.
+`migrate:dev` reaches the remote D1 through Wrangler's remote proxy, which goes through the Access-protected `beeready-admin-dev.myinternal.workers.dev` host. In a non-interactive shell it then stops with "no Access Service Token credentials were found". Set `CLOUDFLARE_ACCESS_CLIENT_ID` and `CLOUDFLARE_ACCESS_CLIENT_SECRET` for that run; the service token in `apps/admin/.env.access-smoke` works, without printing it:
+
+```sh
+cd apps/admin
+( set -a; eval "$(grep -E '^CF_ACCESS_CLIENT_(ID|SECRET)=' .env.access-smoke | sed 's/^CF_/CLOUDFLARE_/')"; set +a; bun run deploy:dev )
+bun run smoke:admin
+```
+
+Payload requires the Workers Paid plan for this bundle. Do not upgrade the account; stop if Cloudflare rejects the bundle size or reports any paid account change. The deployed dev admin is <https://beeready-admin-dev.myinternal.workers.dev/admin>. The owner creates the first admin account on the first-run screen; no account was created during deployment. Version `5f6b7ee4` (2026-12-11) is the first with the `content/packs` export; `smoke:admin` passed on it.
 
 ## Runtime D1 migration fix
 
