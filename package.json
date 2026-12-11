@@ -24,6 +24,7 @@
     "typecheck": "bun run --filter '*' typecheck"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "jiti": "^2.7.0"
   }
 }

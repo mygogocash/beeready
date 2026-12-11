@@ -8,7 +8,7 @@
 # Steps: build the Expo web export -> find or create the D1 database (APAC location hint) and
 # write its ID into cloudflare.config.ts -> apply D1 migrations -> deploy with `cf deploy --mode`,
 # uploading BETTER_AUTH_SECRET (generated, only if the Worker does not have it yet) and
-# LINE_CHANNEL_SECRET (only if .dev.vars has a real value) through a temporary --secrets-file
+# LINE_CHANNEL_SECRET and GOOGLE_CLIENT_SECRET (only if .dev.vars has real values) through a temporary --secrets-file
 # that is deleted on exit. Secret values are never printed or committed.
 set -euo pipefail
 
@@ -78,6 +78,18 @@ else
   echo "   LINE_CHANNEL_SECRET: not set (no real value in .dev.vars); LINE sign-in stays off"
 fi
 unset LINE_SECRET
+GOOGLE_SECRET="$(grep -E '^GOOGLE_CLIENT_SECRET=' .dev.vars 2>/dev/null | head -1 | cut -d= -f2- || true)"
+GOOGLE_ID="$(python3 -c '
+import re, sys
+m = re.search(r"name: \"beeready-%s\"[\s\S]*?googleClientId: \"([^\"]*)\"" % sys.argv[1], open("cloudflare.config.ts").read())
+print(m.group(1) if m else "")' "$MODE")"
+if [[ -n "$GOOGLE_SECRET" && -n "$GOOGLE_ID" ]]; then
+  printf 'GOOGLE_CLIENT_SECRET=%s\n' "$GOOGLE_SECRET" >>"$SECRETS_FILE"
+  echo "   GOOGLE_CLIENT_SECRET: uploaded from .dev.vars"
+else
+  echo "   GOOGLE_CLIENT_SECRET: not uploaded (needs the secret in .dev.vars and the client ID in cloudflare.config.ts)"
+fi
+unset GOOGLE_SECRET
 
 echo "==> Deploy $WORKER_NAME"
 DEPLOY=("${CF[@]}" deploy --mode "$MODE")

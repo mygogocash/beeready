@@ -1,20 +1,27 @@
-import { bindings, defineConfig } from "cf/config";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { bindings, defineConfig, exports } from "cf/config";
 
 /**
  * cf configuration for the BeeReady Worker (Hono API + Expo static export).
  *
  * Modes replace the Wrangler environments:
- *   cf dev    --mode dev
+ *   cf dev                     -> local (reads .dev.vars)
  *   cf deploy --mode dev       -> beeready-dev.myinternal.workers.dev
  *   cf deploy --mode staging   -> beeready-staging.myinternal.workers.dev
+ *   vitest (mode "test")       -> API tests in the Workers runtime, fixed test values
  *
  * Static assets: with the Vite bundler there is no assets.directory field.
  * vite.config.mts points Vite's publicDir at ../app/dist (the Expo export), so
  * run `bun run --filter @beeready/app export:web` before `cf build`/`cf deploy`.
  *
- * D1 migrations: there is no migrations_dir field either. Apply them with
+ * D1 (Better Auth only) migrations: there is no migrations_dir field either.
  *   cf d1 migrations apply <DATABASE_ID> --dir migrations [--local]
- * (see the db:migrate:* scripts in package.json).
+ *
+ * Progress lives in one SQLite-backed Durable Object per user (UserProgress,
+ * declared under `exports`). The Worker reaches it through ctx.exports, so it
+ * needs no binding.
  *
  * Secrets are never set here. Remote: `cf workers secrets update` (or
  * `cf deploy --secrets-file`). Local: the gitignored .dev.vars file.
@@ -31,14 +38,39 @@ const MODES = {
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
+		// The Google OAuth client ID is public (it appears in the sign-in URL).
+		// Empty = Google sign-in off; the app hides the button.
+		googleClientId: "" as string,
 	},
 	staging: {
 		name: "beeready-staging",
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
+		googleClientId: "" as string,
 	},
 } as const;
+
+const WORKER_EXPORTS = {
+	UserProgress: exports.durableObject({ storage: "sqlite" }),
+};
+
+const COMPAT = {
+	compatibilityDate: "2026-12-01",
+	compatibilityFlags: ["nodejs_compat"],
+};
+
+/** Values in the gitignored .dev.vars, for deciding which optional secrets exist locally. */
+function readDevVars(): Record<string, string> {
+	const path = fileURLToPath(new URL(".dev.vars", import.meta.url));
+	if (!existsSync(path)) return {};
+	const out: Record<string, string> = {};
+	for (const line of readFileSync(path, "utf8").split("\n")) {
+		const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+		if (m && m[2]) out[m[1]!] = m[2];
+	}
+	return out;
+}
 
 // Local runs: `cf dev` without --mode runs as "development", and resource
 // commands such as `cf d1 migrations apply --local` load this file with no mode
@@ -50,14 +82,36 @@ const MODES = {
 // stray Worker is never deployed.
 //
 // cf refuses to deploy while any declared secret is unset on the Worker, and
-// bindings.secret() has no "optional" flag. LINE_CHANNEL_SECRET is therefore
-// declared for a deployed mode only once that mode has a real lineChannelId:
-// until then the Worker has no LINE secret (as with the Wrangler deploys), and
-// once the channel ID is set, cf deploy enforces that the secret is uploaded
-// too (provision.sh sends it from .dev.vars).
+// bindings.secret() has no "optional" flag. LINE_CHANNEL_SECRET and
+// GOOGLE_CLIENT_SECRET are therefore declared for a deployed mode only once
+// that mode has a real channel/client ID: until then the Worker has no such
+// secret, and once the ID is set, cf deploy enforces that the secret is
+// uploaded too (provision.sh sends it from .dev.vars).
 const LOCAL_MODES = new Set<string | undefined>([undefined, "development"]);
 
 export default defineConfig((ctx) => {
+	if (ctx.mode === "test") {
+		// Vitest (@cloudflare/vitest-plugin): fixed, non-secret test values so the
+		// suite runs the same on every machine and in CI.
+		return {
+			accountId: ACCOUNT_ID,
+			worker: {
+				name: "beeready-test",
+				...COMPAT,
+				entrypoint: "src/index.ts",
+				env: {
+					BETTER_AUTH_URL: bindings.text("http://localhost"),
+					BETTER_AUTH_SECRET: bindings.text("test-only-secret-0123456789abcdef0123456789abcdef"),
+					LINE_CHANNEL_ID: bindings.text(LINE_CHANNEL_ID_PLACEHOLDER),
+					GOOGLE_CLIENT_ID: bindings.text("beeready-test.apps.googleusercontent.com"),
+					GOOGLE_CLIENT_SECRET: bindings.text("test-google-client-secret"),
+					DB: bindings.d1({ name: "beeready-test" }),
+				},
+				exports: WORKER_EXPORTS,
+			},
+		};
+	}
+
 	const local = LOCAL_MODES.has(ctx.mode);
 	const mode = MODES[(local ? "dev" : ctx.mode) as keyof typeof MODES];
 	if (!mode) {
@@ -65,16 +119,21 @@ export default defineConfig((ctx) => {
 			`Unknown mode "${ctx.mode}". Pass --mode dev or --mode staging.`,
 		);
 	}
+	const devVars = local ? readDevVars() : {};
+	const googleClientId = local ? (devVars.GOOGLE_CLIENT_ID ?? "") : mode.googleClientId;
 	const lineSecret =
 		local || mode.lineChannelId !== LINE_CHANNEL_ID_PLACEHOLDER
 			? { LINE_CHANNEL_SECRET: bindings.secret() }
+			: {};
+	const googleSecret =
+		googleClientId && (!local || devVars.GOOGLE_CLIENT_SECRET)
+			? { GOOGLE_CLIENT_SECRET: bindings.secret() }
 			: {};
 	return {
 		accountId: ACCOUNT_ID,
 		worker: {
 			name: mode.name,
-			compatibilityDate: "2026-12-01",
-			compatibilityFlags: ["nodejs_compat"],
+			...COMPAT,
 			entrypoint: "src/index.ts",
 			workersDev: true,
 			previewUrls: false,
@@ -89,11 +148,14 @@ export default defineConfig((ctx) => {
 				LINE_CHANNEL_ID: local
 					? bindings.secret()
 					: bindings.text(mode.lineChannelId),
+				GOOGLE_CLIENT_ID: bindings.text(googleClientId),
 				BETTER_AUTH_SECRET: bindings.secret(),
 				...lineSecret,
+				...googleSecret,
 				DB: bindings.d1(mode.d1),
 				ASSETS: bindings.assets(),
 			},
+			exports: WORKER_EXPORTS,
 		},
 	};
 });

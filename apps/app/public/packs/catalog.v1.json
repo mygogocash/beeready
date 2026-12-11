@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "exams": [
+    {
+      "id": "ocsc-a-bachelor",
+      "title": "ก.พ. ภาค ก ระดับปริญญาตรี",
+      "subtitle": "สอบวัดความรู้ความสามารถทั่วไป · e-Exam และ Paper & Pencil",
+      "available": true,
+      "realMinutes": 180,
+      "realQuestionCount": 100,
+      "source": {
+        "urls": [
+          "https://www.ocsc.go.th/general-exam/general-exam-intro/",
+          "https://s3-bkk.nipa.cloud/job3ocsc-pub/OcscNews/326901_20261127_01.pdf"
+        ],
+        "checkedAt": "2026-12-11",
+        "notes": "วิชา ขอบเขต คะแนนเต็ม (100/50/50 รวม 200) และเกณฑ์ผ่านรายวิชา (60/50/60 สำหรับต่ำกว่า ป.ตรี และ ป.ตรี; คิดวิเคราะห์ 65 สำหรับ ป.โท) มาจากหน้าแนะนำการสอบ ภาค ก ของสำนักงาน ก.พ. และประกาศรับสมัครสอบ e-Exam ประจำปี 2570 ข้อ 6 และ 7 จำนวนข้อ 50/25/25 (ข้อละ 2 คะแนน) และเวลาสอบ 3 ชั่วโมง ไม่ปรากฏในหน้าทางการที่ตรวจ: เวลา 09.00-12.00 และ 14.30-17.30 น. มาจากข่าวกำหนดการสอบ e-Exam ปี 2569 ส่วนจำนวนข้อเป็นตัวเลขที่รายงานกันทั่วไป"
+      },
+      "subjects": [
+        {
+          "id": "analytic",
+          "title": "ความสามารถในการคิดวิเคราะห์",
+          "shortTitle": "คิดวิเคราะห์",
+          "fullMarks": 100,
+          "questionCount": 50,
+          "passPct": 60,
+          "pack": "/packs/ocsc-a/analytic.v1.json",
+          "topics": [
+            { "id": "analytic.series", "title": "อนุกรมและตัวเลข" },
+            { "id": "analytic.math", "title": "โจทย์คณิตศาสตร์และร้อยละ" },
+            { "id": "analytic.data", "title": "ตารางและความเพียงพอของข้อมูล" },
+            { "id": "analytic.language", "title": "การใช้ภาษาไทย" },
+            { "id": "analytic.reading", "title": "การอ่านจับใจความ" },
+            { "id": "analytic.reasoning", "title": "เหตุผลเชิงนามธรรม" }
+          ],
+          "units": [
+            {
+              "id": "ana-u1",
+              "title": "อนุกรมตัวเลข",
+              "description": "หาความสัมพันธ์ของลำดับตัวเลข",
+              "topicIds": ["analytic.series"],
+              "questionIds": ["ana-001", "ana-002", "ana-003", "ana-004", "ana-005"]
+            },
+            {
+              "id": "ana-u2",
+              "title": "โจทย์คณิตและร้อยละ",
+              "description": "ร้อยละ อัตราส่วน ค่าเฉลี่ย และงาน",
+              "topicIds": ["analytic.math"],
+              "questionIds": ["ana-006", "ana-007", "ana-008", "ana-009", "ana-010"]
+            },
+            {
+              "id": "ana-u3",
+              "title": "อ่านตารางและข้อมูลเพียงพอ",
+              "description": "วิเคราะห์ตัวเลขจากตาราง และดูว่าข้อมูลพอหรือไม่",
+              "topicIds": ["analytic.data"],
+              "questionIds": ["ana-011", "ana-012", "ana-013", "ana-014", "ana-015"]
+            },
+            {
+              "id": "ana-u4",
+              "title": "การใช้ภาษาไทย",
+              "description": "สะกดคำ ประโยคกำกวม การเรียงข้อความ ลักษณนาม สำนวน",
+              "topicIds": ["analytic.language"],
+              "questionIds": ["ana-016", "ana-017", "ana-018", "ana-019", "ana-020"]
+            },
+            {
+              "id": "ana-u5",
+              "title": "อ่านจับใจความ",
+              "description": "หาใจความสำคัญ และสรุปจากบทความสั้น",
+              "topicIds": ["analytic.reading"],
+              "questionIds": ["ana-021", "ana-022", "ana-023", "ana-024", "ana-025"]
+            },
+            {
+              "id": "ana-u6",
+              "title": "เหตุผลและเงื่อนไข",
+              "description": "อุปมาอุปไมย เงื่อนไขภาษา เงื่อนไขสัญลักษณ์",
+              "topicIds": ["analytic.reasoning"],
+              "questionIds": ["ana-026", "ana-027", "ana-028", "ana-029", "ana-030"]
+            }
+          ]
+        },
+        {
+          "id": "english",
+          "title": "ภาษาอังกฤษ",
+          "shortTitle": "อังกฤษ",
+          "fullMarks": 50,
+          "questionCount": 25,
+          "passPct": 50,
+          "pack": "/packs/ocsc-a/english.v1.json",
+          "topics": [
+            { "id": "english.grammar", "title": "Grammar · ไวยากรณ์" },
+            { "id": "english.vocab", "title": "Vocabulary · คำศัพท์" },
+            { "id": "english.conversation", "title": "Conversation · บทสนทนา" },
+            { "id": "english.reading", "title": "Reading · การอ่าน" }
+          ],
+          "units": [
+            {
+              "id": "eng-u1",
+              "title": "Grammar พื้นฐาน",
+              "description": "Tense, passive, if-clause, subject-verb agreement",
+              "topicIds": ["english.grammar"],
+              "questionIds": ["eng-001", "eng-002", "eng-003", "eng-004", "eng-005"]
+            },
+            {
+              "id": "eng-u2",
+              "title": "คำศัพท์ที่ใช้ในงาน",
+              "description": "ความหมาย คำตรงข้าม คำที่ใช้ในเอกสาร",
+              "topicIds": ["english.vocab"],
+              "questionIds": ["eng-006", "eng-007", "eng-008", "eng-009", "eng-010"]
+            },
+            {
+              "id": "eng-u3",
+              "title": "บทสนทนา",
+              "description": "ตอบโต้ให้เหมาะกับสถานการณ์",
+              "topicIds": ["english.conversation"],
+              "questionIds": ["eng-011", "eng-012", "eng-013", "eng-014", "eng-015"]
+            },
+            {
+              "id": "eng-u4",
+              "title": "อ่านประกาศและบทความ",
+              "description": "จับใจความจากข้อความภาษาอังกฤษ",
+              "topicIds": ["english.reading"],
+              "questionIds": ["eng-016", "eng-017", "eng-018", "eng-019", "eng-020"]
+            }
+          ]
+        },
+        {
+          "id": "civil",
+          "title": "ความรู้และลักษณะการเป็นข้าราชการที่ดี",
+          "shortTitle": "ข้าราชการที่ดี",
+          "fullMarks": 50,
+          "questionCount": 25,
+          "passPct": 60,
+          "pack": "/packs/ocsc-a/civil.v1.json",
+          "topics": [
+            { "id": "civil.admin", "title": "ระเบียบบริหารราชการแผ่นดิน" },
+            { "id": "civil.goodgov", "title": "หลักการบริหารกิจการบ้านเมืองที่ดี" },
+            { "id": "civil.adminproc", "title": "วิธีปฏิบัติราชการทางปกครอง" },
+            { "id": "civil.liability", "title": "หน้าที่และความรับผิดของเจ้าหน้าที่" },
+            { "id": "civil.ethics", "title": "เจตคติและจริยธรรม" }
+          ],
+          "units": [
+            {
+              "id": "civ-u1",
+              "title": "ระเบียบบริหารราชการแผ่นดิน",
+              "description": "ส่วนกลาง ส่วนภูมิภาค ส่วนท้องถิ่น",
+              "topicIds": ["civil.admin"],
+              "questionIds": ["civ-001", "civ-002", "civ-003", "civ-004"]
+            },
+            {
+              "id": "civ-u2",
+              "title": "บริหารกิจการบ้านเมืองที่ดี",
+              "description": "เป้าหมายตามพระราชกฤษฎีกา พ.ศ. 2546 และหลักธรรมาภิบาล",
+              "topicIds": ["civil.goodgov"],
+              "questionIds": ["civ-005", "civ-006", "civ-007", "civ-008"]
+            },
+            {
+              "id": "civ-u3",
+              "title": "วิธีปฏิบัติราชการทางปกครอง",
+              "description": "คำสั่งทางปกครอง การอุทธรณ์ ความเป็นกลาง",
+              "topicIds": ["civil.adminproc"],
+              "questionIds": ["civ-009", "civ-010", "civ-011", "civ-012"]
+            },
+            {
+              "id": "civ-u4",
+              "title": "ความรับผิดของเจ้าหน้าที่",
+              "description": "ละเมิดของเจ้าหน้าที่ และความผิดต่อตำแหน่งหน้าที่ราชการ",
+              "topicIds": ["civil.liability"],
+              "questionIds": ["civ-013", "civ-014", "civ-015", "civ-016"]
+            },
+            {
+              "id": "civ-u5",
+              "title": "จริยธรรมข้าราชการ",
+              "description": "มาตรฐานทางจริยธรรม และการตัดสินใจในสถานการณ์จริง",
+              "topicIds": ["civil.ethics"],
+              "questionIds": ["civ-017", "civ-018", "civ-019", "civ-020"]
+            }
+          ]
+        }
+      ],
+      "mocks": [
+        {
+          "id": "mock-1",
+          "title": "สอบจำลอง ก.พ. ภาค ก ชุดที่ 1",
+          "pack": "/packs/ocsc-a/mock-1.v1.json",
+          "questionCount": 30,
+          "minutes": 54
+        }
+      ],
+      "placement": [
+        "ana-002",
+        "ana-007",
+        "ana-017",
+        "ana-028",
+        "eng-001",
+        "eng-007",
+        "eng-017",
+        "civ-001",
+        "civ-011",
+        "civ-016"
+      ]
+    },
+    {
+      "id": "ocsc-a-vocational",
+      "title": "ก.พ. ภาค ก ระดับ ปวช. / ปวส.",
+      "subtitle": "วิชาเดียวกับ ป.ตรี ระดับความยากต่างกัน",
+      "available": false
+    },
+    {
+      "id": "ocsc-a-master",
+      "title": "ก.พ. ภาค ก ระดับปริญญาโท",
+      "subtitle": "เกณฑ์ผ่านวิชาคิดวิเคราะห์ร้อยละ 65",
+      "available": false
+    },
+    {
+      "id": "local-gov",
+      "title": "สอบท้องถิ่น (อปท.)",
+      "subtitle": "ภาค ก สำหรับองค์กรปกครองส่วนท้องถิ่น",
+      "available": false
+    }
+  ]
+}
