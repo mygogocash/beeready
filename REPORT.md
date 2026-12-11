@@ -51,18 +51,21 @@ Reasons it could still be NO-GO:
 
 Both are on the GoGoCash account (`187ab61ed9dbc6e616cb23e6b95aa8f1`). Each D1 has the `0000_init` migration applied, and each Worker has its own generated `BETTER_AUTH_SECRET`. Until LINE is set up, the LINE button reaches LINE's login page with a placeholder channel ID, so LINE shows an error there.
 
+Both Workers are now deployed through the cf CLI (2026-12-11, active versions `21e3900e` for dev and `dec19d37` for staging, deployment source `cf_cli`). They keep the same names, D1 databases, bindings and `BETTER_AUTH_SECRET`s as the earlier Wrangler deploys. See "Redeploy through cf".
+
 ## What is still open
 
 | Item | Status | What unblocks it |
 |---|---|---|
 | LINE sign-in, inside LINE and in Safari/Chrome | **Code ready and deployed, not tested against a real channel.** The owner creates the LINE Login channel and LIFF apps last. | Steps in "Turning on LINE sign-in". |
-| Redeploy both Workers through the cf CLI | **Not done.** The live Workers were deployed with Wrangler before the switch to cf. cf does not reuse the Wrangler login, and cf is not signed in on this Mac. I asked once; the coordinator stopped without an answer. The code is the same, and `cf deploy --dry-run` passes for both modes. | Owner runs `cd apps/worker && bunx cf auth login` (GoGoCash account), then `./scripts/provision.sh dev` and `./scripts/provision.sh staging`. |
+| Redeploy both Workers through the cf CLI | **Done (2026-12-11).** The owner signed in to cf; `./scripts/provision.sh dev` and `staging` deployed both Workers. All live checks pass on both. | Nothing. |
 | Owner's device tests (iPhone, Android, iPad; inside LINE and in Safari/Chrome) | **Web URLs are live; LINE parts wait for the channel.** | URLs and checklist in "Device test checklist". |
 
 Decisions I made on my own (the coordinator stopped without answering, with the instruction to decide myself):
 
 - **Temporary Cloudflare accounts.** I did not use them. Wrangler 4.173 offers `wrangler deploy --temporary`, and cf offers `cf deploy --temporary-account`, which it suggests whenever it is not signed in. Both deploy without a login, but they accept Cloudflare's Terms of Service and Privacy Policy on the owner's behalf, and they deploy to a different account.
-- **cf sign-in did not come.** I did not wait any longer, and I did not hand cf the Wrangler OAuth token. The owner said cf must be signed in separately. I kept the Wrangler-deployed Workers (the owner said they can stay), ran every cf command that needs no login, and left the cf redeploy as one command per mode.
+- **cf sign-in did not come (at first).** I did not wait any longer, and I did not hand cf the Wrangler OAuth token. The owner said cf must be signed in separately. I kept the Wrangler-deployed Workers (the owner said they can stay), ran every cf command that needs no login, and left the cf redeploy as one command per mode. The owner later signed in, and both Workers were redeployed through cf (see "Redeploy through cf").
+- **LINE secret declared only once the channel exists.** cf refused the first redeploy because `LINE_CHANNEL_SECRET` was declared but not set. I made the declaration conditional rather than uploading a placeholder secret, so the deployed bindings stay identical to the Wrangler deploys (details in "Redeploy through cf").
 - **Bundler.** I kept the Vite bundler that `cf migrate` chose (it has no option to keep Wrangler's). I removed `wrangler.jsonc`, so `cloudflare.config.ts` is the only configuration. The old file is in git history (`git show d90a15f:apps/worker/wrangler.jsonc`).
 - **Vite comparison.** I built a minimal React + Vite version of the same screens, so the go/no-go rests on a measured comparison rather than an estimate.
 
@@ -153,6 +156,7 @@ One Worker per environment serves both the static Expo export (Workers static as
   - `cf build --mode dev|staging` and `cf deploy --dry-run --mode dev|staging` pass. The dry runs show the right D1 binding and 50 asset files.
   - `cf dev` serves the app and API locally. The same checks pass there: routes, 404, redirect URL, 401 on a fake token, 403 on a foreign origin.
   - `cf d1 migrations apply <id> --dir migrations --local`, and `cf workers types` + `tsc`, also work.
+- **cf CLI, signed in (2026-12-11).** `./scripts/provision.sh dev|staging` deployed both Workers through cf. The live checks under "Deployed site" were repeated on the cf deploys and all pass on both (details in "Redeploy through cf").
 
 ## What broke and how I fixed it
 
@@ -172,6 +176,8 @@ One Worker per environment serves both the static Expo export (Workers static as
 ## Measurements
 
 ### Live: deployed `beeready-dev` Worker (the numbers the verdict uses)
+
+These were measured on the Wrangler deploy, before the cf redeploy, and were not re-run. The page itself is unchanged: cf found every static asset already uploaded ("No updated asset files to upload"), so HTML, JS, CSS and fonts are byte for byte the same. Only the Worker bundle behind `/api/*` changed (Vite instead of Wrangler's bundler). `/api/health` still answers in about 45–55 ms warm from the Bangkok edge.
 
 Method: `tools/measure.mjs`, headless Chrome 159.0.8154.59 on this Mac (in Thailand, served from the Bangkok edge), Moto G Power user agent and viewport, cold cache and fresh cookies, DevTools network presets plus CPU throttling, median of 5. "Interactive" is the `bee:hydrated` mark: the root layout's first effect after hydration, after which taps work.
 
@@ -271,7 +277,7 @@ The generated config starts with `throw new Error("Migration incomplete")` until
 3. **Default mode.** The generated `default` case would have deployed a third Worker named `beeready` with no D1. `cf build`/`cf deploy` without `--mode` run as `production`, which now throws "Pass --mode dev or --mode staging".
 4. **Resource commands load the config with no mode.** `cf d1 migrations apply --local` failed on my first strict version. No mode (and `development`, the `cf dev` default) now means the local configuration.
 5. **`.dev.vars` no longer overrides vars.** In `cf dev`, the Vite plugin only fills **secret** bindings from `.dev.vars`; text bindings keep the config value. Wrangler did override vars. As a result, local sign-in used the deployed URL as `BETTER_AUTH_URL`, and every local POST got `403 invalid_origin`. In local mode, `BETTER_AUTH_URL` and `LINE_CHANNEL_ID` are therefore declared as secrets, read from `.dev.vars`; `cf dev` fails clearly if one is missing.
-6. **Secrets.** `cf migrate` never touches secrets. `BETTER_AUTH_SECRET` and `LINE_CHANNEL_SECRET` are declared with `bindings.secret()` so they are typed. They are uploaded by `provision.sh` through a temporary `--secrets-file` (mode 600, deleted on exit), or one at a time with `cf workers secrets update NAME --worker beeready-dev --type secret_text` (value on stdin).
+6. **Secrets.** `cf migrate` never touches secrets. `BETTER_AUTH_SECRET` and `LINE_CHANNEL_SECRET` are declared with `bindings.secret()` so they are typed. In `dev` and `staging`, `LINE_CHANNEL_SECRET` is declared only once that mode has a real `lineChannelId` (added during the cf redeploy; see "Redeploy through cf"). They are uploaded by `provision.sh` through a temporary `--secrets-file` (mode 600, deleted on exit), or one at a time with `cf workers secrets update NAME --worker beeready-dev --type secret_text` (value on stdin).
 7. **Types.** `cf workers types` writes `.cloudflare/types/index.d.ts` (gitignored), so `typecheck` runs it before `tsc`. The old `wrangler types` file was removed.
 
 **Commands now:**
@@ -287,11 +293,9 @@ The generated config starts with `throw new Error("Migration incomplete")` until
 
 **Worked without a login:** `cf migrate`, `cf build`, `cf deploy --dry-run`, `cf dev`, `cf d1 migrations apply --local`, `cf workers types`, `cf auth whoami`.
 
-**Not yet run with cf, because cf is not signed in:** a real `cf deploy`, `cf d1 list`/`create`, `cf workers secrets list`, `--secrets-file`, and `cf observability tail`. Things to watch on the first run of `provision.sh`:
-- **Missing secret.** `LINE_CHANNEL_SECRET` is declared but not set until LINE is ready. If `cf deploy` refuses to deploy because of it, remove that declaration from the deployed modes (or set the secret first).
-- **Conflict with the Wrangler deploy.** cf may report a conflict with "remote Worker changes", because the current versions came from Wrangler. `cf deploy` has `--force` for that.
+**Run with cf once the owner signed in (2026-12-11):** a real `cf deploy`, `cf d1 list`, `cf d1 query`, `cf d1 migrations apply` (remote), `cf workers secrets list`, `cf workers versions get`, `cf workers deployments list`, `cf workers get` and `cf observability tail`. `cf d1 create` and an actual `--secrets-file` upload were not needed (both databases exist, and no secret had to be uploaded). See "Redeploy through cf".
 
-**What still needed Wrangler:** the current live Workers, D1 databases, migrations and `BETTER_AUTH_SECRET`s were all created with Wrangler before the switch. No script in the repository calls Wrangler now. It stays a devDependency (owner's instruction, for non-Vite Workers), and cf itself does not depend on it.
+**What still comes from Wrangler:** the D1 databases, the applied `0000_init` migration and the `BETTER_AUTH_SECRET`s were created with Wrangler before the switch and were kept as they are. The Workers themselves are now deployed by cf. No script in the repository calls Wrangler. It stays a devDependency (owner's instruction, for non-Vite Workers), and cf itself does not depend on it.
 
 **cf issues and notes:**
 - `cf migrate` chose the Vite bundler because it detected Hono, and there is no option to keep the Wrangler bundler. It also warned that Hono 5.0.1 is "not officially supported". Build, dev and dry-run work regardless. The Worker upload is 1,765 KiB / 383 KiB gzip (Wrangler: 2,065 KiB / 380 KiB).
@@ -300,6 +304,62 @@ The generated config starts with `throw new Error("Migration incomplete")` until
 - cf reads `accountId` from the config, and a deploy fails before any API call if `CLOUDFLARE_ACCOUNT_ID` names a different account. That is a useful guard, since this login can also see another account.
 - `cf dev` does not apply `_headers` (the Vite dev server serves `publicDir` directly; packs come back `no-cache`). Check cache headers on the deployed site, not locally.
 - `cf dev` prints a long Local Explorer banner when it detects an AI agent. This is cosmetic.
+
+### Redeploy through cf (2026-12-11)
+
+The owner signed in with `bunx cf auth login`; `bunx cf auth whoami` showed the login with access to GoGoCash (`187ab61ed9dbc6e616cb23e6b95aa8f1`). From `apps/worker` I then ran `./scripts/provision.sh dev` and `./scripts/provision.sh staging`. No new account, no `--temporary-account`, no `--force`.
+
+**Checked before deploying.** A wrong parse in `provision.sh` could have created a new D1 database or replaced the auth secret, so I ran the read-only commands it relies on first:
+- `cf d1 list` prints the JSON array on stdout and a `result_info:` line on stderr. The script's lookup found both existing IDs, so no database was created and the IDs in `cloudflare.config.ts` did not change.
+- `cf workers secrets list` returns `[{"name": "BETTER_AUTH_SECRET", "type": "secret_text"}]` for both Workers, so the script kept the existing secret ("BETTER_AUTH_SECRET: kept").
+
+**Result.**
+
+| | dev | staging |
+|---|---|---|
+| Active version | `21e3900e-3853-43a1-98b6-870498490e5c` (version 3) | `dec19d37-1ae1-4c1c-b1d8-7d2544a707b4` (version 3) |
+| Deployment source | `cf_cli` (versions 1–2: `wrangler`) | `cf_cli` (versions 1–2: `wrangler`) |
+| Bindings | `ASSETS`, `BETTER_AUTH_SECRET` (kept), `BETTER_AUTH_URL`, `DB` → `e64fae69…`, `LINE_CHANNEL_ID` (placeholder) | same, `DB` → `1ee1a693…` |
+| Upload | 1,765 KiB / 383 KiB gzip; 50 asset files, none uploaded again | same |
+| Startup time | 72 ms | 54 ms |
+| Migrations | nothing pending; `0000_init.sql` (applied by Wrangler) | same |
+
+Compared with the Wrangler versions (`cf workers versions get`, `cf workers get`), these are all unchanged:
+- the bindings;
+- the compatibility date and flags;
+- the assets config (`auto-trailing-slash`, `404-page`, `run_worker_first: ["/api/*"]`);
+- observability (logs and invocation logs on);
+- workers.dev on, preview URLs off.
+
+**Live checks on both Workers, all passing:**
+- `/` and `/practice` return 200, an unknown path returns 404 with the not-found page, and `/packs/sample-5.json` returns 200.
+- Cache-Control is unchanged:
+  - HTML: `public, max-age=0, must-revalidate`;
+  - bundles: `public, max-age=31536000, immutable`;
+  - packs: `public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400`.
+- These all return 200:
+  - `/api/health` returns `{"ok":true,"env":"beeready-<mode>.myinternal.workers.dev"}`;
+  - `/api/me` returns `{"user":null}`;
+  - `/api/auth/get-session` returns `null`;
+  - `/api/auth/ok` returns `{"ok":true}`.
+- `POST /api/auth/sign-in/social {provider:"line"}` returns the `access.line.me` authorize URL. It has the right `redirect_uri`, `scope=openid profile`, PKCE S256 and a `state`, and it sets `__Secure-better-auth.state` (HttpOnly). The `client_id` is still the placeholder.
+- A fake LINE ID token gets 401 `INVALID_TOKEN` (0.2–0.35 s), and a foreign `Origin` gets 403 `invalid_origin`.
+- **D1 through the Worker.** Each sign-in POST wrote a short-lived state row to `verification` (dev 1 → 2, staging 0 → 1). `cf d1 query` shows the same tables as before the redeploy, one applied migration and no users. The tables are `account`, `session`, `user`, `verification` and `d1_migrations`, plus D1's own `_cf_KV` and `sqlite_sequence`.
+- `cf observability tail --worker beeready-dev` connects and prints one JSON line per request.
+
+**What cf did differently from Wrangler:**
+1. **Unset secrets block the deploy.**
+   - The first `provision.sh dev` stopped at `cf deploy` with "The following required secrets have not been set: LINE_CHANNEL_SECRET". Nothing was uploaded.
+   - Wrangler deployed without it, and `bindings.secret()` has no "optional" setting.
+   - The fix is in `cloudflare.config.ts`. In `dev` and `staging`, `LINE_CHANNEL_SECRET` is declared only once that mode's `lineChannelId` is no longer `REPLACE_WITH_LINE_CHANNEL_ID`. Local modes always declare it, so it is still read from `.dev.vars`.
+   - Until the channel exists, the Worker sees `env.LINE_CHANNEL_SECRET` as undefined, as it did on the Wrangler deploys.
+   - Once a real channel ID is set, every deploy of that mode fails until the secret is set too. That is a useful guard.
+2. **`--secrets-file` uploads declared keys only** (per `cf deploy --help`).
+   - A real `LINE_CHANNEL_SECRET` in `.dev.vars` is ignored until the channel ID is set in the config, even though `provision.sh` prints "uploaded from .dev.vars".
+   - Set both together, as "Turning on LINE sign-in" already says.
+3. **No conflict with the Wrangler versions.** cf did not report "remote Worker changes" and needed no `--force`. It ran with stdin closed and did not prompt.
+4. **Assets reused.** cf's asset manifest matched the files Wrangler had uploaded ("No updated asset files to upload"), so the served page is byte for byte the one that was measured.
+5. **Deployments record `source: cf_cli`.** `cf d1 migrations apply` prints `[]` when nothing is pending.
 
 ## Gotchas
 
@@ -365,7 +425,7 @@ The generated config starts with `throw new Error("Migration incomplete")` until
      - `https://beeready-staging.myinternal.workers.dev/api/auth/callback/line`
    - Under LIFF, add two apps (dev and staging). For each: Size Full, Endpoint URL `https://beeready-<mode>.myinternal.workers.dev/`, scopes `openid` and `profile` only, Add friend option Off.
 2. **Put the values in the repo:**
-   - `apps/worker/cloudflare.config.ts`: set `lineChannelId` for `dev` and `staging` in `MODES`. The channel ID is public.
+   - `apps/worker/cloudflare.config.ts`: set `lineChannelId` for `dev` and `staging` in `MODES`. The channel ID is public. This also declares `LINE_CHANNEL_SECRET` for that mode, so from then on `cf deploy` refuses to deploy it until the secret is set (next two steps).
    - `apps/app/src/lib/config.ts`: add the two hostname → LIFF ID entries to `LIFF_ID_BY_HOST`. LIFF IDs are public.
    - `apps/worker/.dev.vars`: set `LINE_CHANNEL_SECRET=` (gitignored; never commit it). Set `LINE_CHANNEL_ID=` there too for local dev.
 3. **Redeploy:** `cd apps/worker && ./scripts/provision.sh dev && ./scripts/provision.sh staging`. The script uploads the secret with the deploy (`--secrets-file`, a temporary file deleted on exit) without printing it. Without the script: `printf %s "$SECRET" | bunx cf workers secrets update LINE_CHANNEL_SECRET --worker beeready-dev --type secret_text`.
