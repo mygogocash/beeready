@@ -1,12 +1,27 @@
 export interface Env {
   DB: D1Database;
-  ASSETS: Fetcher;
+  /** Absent in the Vitest runtime, which does not serve static assets. */
+  ASSETS?: Fetcher;
   /** Public origin of this environment, e.g. https://beeready-dev.<subdomain>.workers.dev */
   BETTER_AUTH_URL: string;
-  /** wrangler secret / .dev.vars */
+  /** Secret (cf workers secrets / .dev.vars). */
   BETTER_AUTH_SECRET: string;
-  /** LINE Login channel ID. Must be the channel that owns the LIFF app (ID token `aud`). */
+  /** LINE Login channel ID, or the placeholder while LINE is not set up (LINE sign-in stays off). */
   LINE_CHANNEL_ID: string;
-  /** wrangler secret / .dev.vars */
-  LINE_CHANNEL_SECRET: string;
+  /** Secret; only declared once LINE_CHANNEL_ID is real. */
+  LINE_CHANNEL_SECRET?: string;
+  /** Google OAuth client ID (public). Empty = Google sign-in off. */
+  GOOGLE_CLIENT_ID: string;
+  /** Secret; only declared once GOOGLE_CLIENT_ID is set. */
+  GOOGLE_CLIENT_SECRET?: string;
+}
+
+export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';
+
+export function googleEnabled(env: Env): boolean {
+  return !!env.GOOGLE_CLIENT_ID && !!env.GOOGLE_CLIENT_SECRET;
+}
+
+export function lineEnabled(env: Env): boolean {
+  return !!env.LINE_CHANNEL_ID && env.LINE_CHANNEL_ID !== LINE_CHANNEL_ID_PLACEHOLDER && !!env.LINE_CHANNEL_SECRET;
 }

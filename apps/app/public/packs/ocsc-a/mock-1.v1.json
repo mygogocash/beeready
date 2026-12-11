@@ -1,0 +1,375 @@
+{
+  "id": "mock-1",
+  "version": 1,
+  "examId": "ocsc-a-bachelor",
+  "title": "สอบจำลอง ก.พ. ภาค ก ชุดที่ 1 (ตัวอย่าง)",
+  "kind": "mock",
+  "timeLimitSec": 3240,
+  "sample": true,
+  "questions": [
+    {
+      "id": "m1-01",
+      "subjectId": "analytic",
+      "topicId": "analytic.series",
+      "prompt": "จงหาตัวเลขถัดไปของอนุกรม **4, 9, 19, 39, 79, ?**",
+      "choices": ["149", "158", "159", "160"],
+      "answerIndex": 2,
+      "explanation": "แต่ละตัว = ตัวก่อนหน้า × 2 + 1 ดังนั้น 79 × 2 + 1 = 159",
+      "sample": true
+    },
+    {
+      "id": "m1-02",
+      "subjectId": "analytic",
+      "topicId": "analytic.series",
+      "prompt": "จงหาตัวเลขถัดไปของอนุกรม **1, 2, 6, 24, 120, ?**",
+      "choices": ["600", "720", "840", "960"],
+      "answerIndex": 1,
+      "explanation": "คูณด้วย 2, 3, 4, 5 ตามลำดับ ตัวถัดไปคูณ 6: 120 × 6 = 720",
+      "sample": true
+    },
+    {
+      "id": "m1-03",
+      "subjectId": "analytic",
+      "topicId": "analytic.series",
+      "prompt": "จงหาตัวเลขถัดไปของอนุกรม **100, 95, 85, 70, 50, ?**",
+      "choices": ["25", "30", "35", "40"],
+      "answerIndex": 0,
+      "explanation": "ลดลง 5, 10, 15, 20 ตัวถัดไปลดลง 25: 50 − 25 = 25",
+      "sample": true
+    },
+    {
+      "id": "m1-04",
+      "subjectId": "analytic",
+      "topicId": "analytic.math",
+      "prompt": "ฝากเงิน 20,000 บาท ได้**ดอกเบี้ยแบบเชิงเดียว**ร้อยละ 2 ต่อปี เมื่อครบ 3 ปี จะได้ดอกเบี้ยรวมกี่บาท",
+      "choices": ["400 บาท", "600 บาท", "1,200 บาท", "1,224 บาท"],
+      "answerIndex": 2,
+      "explanation": "ดอกเบี้ยเชิงเดียวต่อปี = 20,000 × 2% = 400 บาท 3 ปี = 1,200 บาท (1,224 บาท คือผลของดอกเบี้ยทบต้นโดยประมาณ)",
+      "sample": true
+    },
+    {
+      "id": "m1-05",
+      "subjectId": "analytic",
+      "topicId": "analytic.math",
+      "prompt": "ห้องประชุมมีเก้าอี้ 120 ตัว ผู้เข้าประชุมนั่ง **3 ใน 4** ของเก้าอี้ทั้งหมด จะเหลือเก้าอี้ว่างกี่ตัว",
+      "choices": ["20 ตัว", "30 ตัว", "40 ตัว", "90 ตัว"],
+      "answerIndex": 1,
+      "explanation": "ถูกนั่ง 120 × 3/4 = 90 ตัว เหลือว่าง 120 − 90 = 30 ตัว",
+      "sample": true
+    },
+    {
+      "id": "m1-06",
+      "subjectId": "analytic",
+      "topicId": "analytic.math",
+      "prompt": "ซื้อของ 3 ชิ้น ราคา 45, 78 และ 127 บาท แล้ว**จ่ายด้วยธนบัตร 500 บาท** จะได้เงินทอนกี่บาท",
+      "choices": ["220 บาท", "230 บาท", "240 บาท", "250 บาท"],
+      "answerIndex": 3,
+      "explanation": "ราคารวม 45 + 78 + 127 = 250 บาท เงินทอน 500 − 250 = 250 บาท",
+      "sample": true
+    },
+    {
+      "id": "m1-07",
+      "subjectId": "analytic",
+      "topicId": "analytic.data",
+      "table": {
+        "caption": "จำนวนผู้ใช้บริการของศูนย์บริการแห่งหนึ่ง (คน)",
+        "header": ["วัน", "หน้าเคาน์เตอร์", "ออนไลน์"],
+        "rows": [
+          ["จันทร์", "120", "80"],
+          ["อังคาร", "100", "110"],
+          ["พุธ", "90", "150"]
+        ]
+      },
+      "prompt": "วันใดมีผู้ใช้บริการ**ออนไลน์มากกว่าหน้าเคาน์เตอร์มากที่สุด**",
+      "choices": ["จันทร์", "อังคาร", "พุธ", "เท่ากันทุกวัน"],
+      "answerIndex": 2,
+      "explanation": "จันทร์ ออนไลน์น้อยกว่า 40 คน อังคารมากกว่า 10 คน พุธมากกว่า 60 คน จึงเป็นวันพุธ",
+      "sample": true
+    },
+    {
+      "id": "m1-08",
+      "subjectId": "analytic",
+      "topicId": "analytic.data",
+      "table": {
+        "caption": "จำนวนผู้ใช้บริการของศูนย์บริการแห่งหนึ่ง (คน)",
+        "header": ["วัน", "หน้าเคาน์เตอร์", "ออนไลน์"],
+        "rows": [
+          ["จันทร์", "120", "80"],
+          ["อังคาร", "100", "110"],
+          ["พุธ", "90", "150"]
+        ]
+      },
+      "prompt": "ในวันอังคาร ผู้ใช้บริการออนไลน์คิดเป็น**ประมาณร้อยละเท่าใดของผู้ใช้บริการทั้งหมด**",
+      "choices": ["ประมาณร้อยละ 48", "ประมาณร้อยละ 52", "ประมาณร้อยละ 55", "ประมาณร้อยละ 110"],
+      "answerIndex": 1,
+      "explanation": "ผู้ใช้บริการทั้งหมดวันอังคาร 100 + 110 = 210 คน ออนไลน์ 110/210 ≈ 0.524 หรือประมาณร้อยละ 52",
+      "sample": true
+    },
+    {
+      "id": "m1-09",
+      "subjectId": "analytic",
+      "topicId": "analytic.language",
+      "prompt": "ข้อใด**สะกดถูกต้องทุกคำ**",
+      "choices": ["สังเกตุ ปรากฎ ผูกพัน", "สังเกต ปรากฎ ผูกพันธ์", "สังเกตุ ปรากฏ ผูกพันธ์", "สังเกต ปรากฏ ผูกพัน"],
+      "answerIndex": 3,
+      "explanation": "คำที่ถูกคือ สังเกต (ไม่มีสระอุ) ปรากฏ (ฏ ปฏัก) และ ผูกพัน (ไม่มี ธ์ การันต์) ส่วน สังเกตุ ปรากฎ และ ผูกพันธ์ เป็นคำที่เขียนผิด",
+      "sample": true
+    },
+    {
+      "id": "m1-10",
+      "subjectId": "analytic",
+      "topicId": "analytic.language",
+      "prompt": "คำว่า **\"ขาดตกบกพร่อง\"** ในประโยค \"หากเอกสารขาดตกบกพร่อง เจ้าหน้าที่จะแจ้งให้ทราบ\" มีความหมายใกล้เคียงกับข้อใด",
+      "choices": ["ไม่ครบถ้วน", "สูญหาย", "ล่าช้า", "ปลอมแปลง"],
+      "answerIndex": 0,
+      "explanation": "ขาดตกบกพร่อง หมายถึง ไม่ครบถ้วน มีส่วนที่ขาดหายหรือไม่สมบูรณ์",
+      "sample": true
+    },
+    {
+      "id": "m1-11",
+      "subjectId": "analytic",
+      "topicId": "analytic.reading",
+      "passage": "การออมเงินไม่จำเป็นต้องเริ่มจากจำนวนมาก การแบ่งเงินเพียงเล็กน้อยทุกครั้งที่ได้รับรายได้ แล้วทำอย่างสม่ำเสมอ จะช่วยสร้างนิสัยการออมและสะสมเป็นเงินก้อนได้ในระยะยาว",
+      "prompt": "ผู้เขียน**ต้องการสื่อ**สิ่งใดมากที่สุด",
+      "choices": [
+        "ควรออมเงินจำนวนมากตั้งแต่ครั้งแรก",
+        "ความสม่ำเสมอในการออมสำคัญกว่าจำนวนเงินในแต่ละครั้ง",
+        "การออมเงินเหมาะกับผู้มีรายได้สูงเท่านั้น",
+        "การออมระยะสั้นให้ผลดีกว่าการออมระยะยาว"
+      ],
+      "answerIndex": 1,
+      "explanation": "ข้อความบอกว่าไม่ต้องเริ่มจากจำนวนมาก แต่ให้ทำอย่างสม่ำเสมอ ประเด็นจึงอยู่ที่ความสม่ำเสมอ",
+      "sample": true
+    },
+    {
+      "id": "m1-12",
+      "subjectId": "analytic",
+      "topicId": "analytic.reading",
+      "passage": "แม้เทคโนโลยีจะช่วยให้การติดต่อสื่อสารรวดเร็วขึ้น แต่หากผู้ส่งสารเขียนข้อความไม่ชัดเจน ผู้รับสารก็อาจเข้าใจผิด และต้องเสียเวลาสอบถามกลับไปมา",
+      "prompt": "ข้อใด**สรุปได้ถูกต้อง**ตามข้อความ",
+      "choices": [
+        "เทคโนโลยีทำให้ไม่เกิดความเข้าใจผิดอีกต่อไป",
+        "ผู้รับสารควรสอบถามกลับทุกครั้ง",
+        "การสื่อสารแบบเดิมดีกว่าการใช้เทคโนโลยี",
+        "ความชัดเจนของข้อความยังสำคัญ แม้การสื่อสารจะรวดเร็วขึ้น"
+      ],
+      "answerIndex": 3,
+      "explanation": "คำว่า \"แม้…แต่…\" บอกว่าความเร็วไม่ได้แก้ปัญหาข้อความที่ไม่ชัดเจน ความชัดเจนจึงยังสำคัญ",
+      "sample": true
+    },
+    {
+      "id": "m1-13",
+      "subjectId": "analytic",
+      "topicId": "analytic.reading",
+      "passage": "ร้านค้าแห่งหนึ่งพบว่า หลังจากเปิดให้ชำระเงินผ่านคิวอาร์โค้ด ลูกค้าใช้เวลารอคิวสั้นลง และร้านมีปัญหาเงินทอนไม่พอน้อยลง",
+      "prompt": "ข้อใดเป็น**ผลของการเปิดให้ชำระเงินผ่านคิวอาร์โค้ด**ตามข้อความ",
+      "choices": [
+        "ลูกค้าใช้เวลารอคิวสั้นลง",
+        "ยอดขายเพิ่มขึ้นเป็นสองเท่า",
+        "ร้านไม่ต้องใช้เงินสดอีกต่อไป",
+        "ร้านลดจำนวนพนักงานลง"
+      ],
+      "answerIndex": 0,
+      "explanation": "ข้อความระบุผลไว้สองอย่าง คือ ลูกค้ารอคิวสั้นลง และปัญหาเงินทอนไม่พอน้อยลง ข้ออื่นไม่ได้กล่าวถึง",
+      "sample": true
+    },
+    {
+      "id": "m1-14",
+      "subjectId": "analytic",
+      "topicId": "analytic.reasoning",
+      "prompt": "**ชาวนา : นา** เปรียบได้กับ **ชาวประมง : ?**",
+      "choices": ["ปลา", "อวน", "ทะเล", "เรือ"],
+      "answerIndex": 2,
+      "explanation": "นาเป็นสถานที่ทำงานของชาวนา ทะเลเป็นสถานที่ทำงานของชาวประมง (ปลาเป็นผลผลิต อวนและเรือเป็นเครื่องมือ)",
+      "sample": true
+    },
+    {
+      "id": "m1-15",
+      "subjectId": "analytic",
+      "topicId": "analytic.reasoning",
+      "passage": "ข้อมูล: นักกีฬาทุกคนในทีมนี้ซ้อมทุกเช้า และบางคนที่ซ้อมทุกเช้าเป็นนักศึกษา\nข้อสรุป: นักกีฬาบางคนในทีมนี้เป็นนักศึกษา",
+      "prompt": "ข้อสรุปนี้**เป็นอย่างไร**ตามข้อมูลที่ให้",
+      "choices": ["ข้อสรุปถูก", "ข้อสรุปผิด", "สรุปแน่นอนไม่ได้", "ข้อมูลขัดแย้งกันเอง"],
+      "answerIndex": 2,
+      "explanation": "คนที่ซ้อมทุกเช้าและเป็นนักศึกษา อาจไม่ได้อยู่ในทีมนี้เลยก็ได้ จึงสรุปแน่นอนไม่ได้",
+      "sample": true
+    },
+    {
+      "id": "m1-16",
+      "subjectId": "english",
+      "topicId": "english.grammar",
+      "prompt": "**By the time we arrived**, the meeting ___.",
+      "choices": ["already starts", "has already started", "had already started", "is already starting"],
+      "answerIndex": 2,
+      "explanation": "เหตุการณ์ที่เกิดก่อนอีกเหตุการณ์ในอดีต (ก่อนที่เราจะมาถึง) ใช้ Past Perfect: had already started",
+      "sample": true
+    },
+    {
+      "id": "m1-17",
+      "subjectId": "english",
+      "topicId": "english.grammar",
+      "prompt": "**Each of the applicants** ___ required to bring two photos.",
+      "choices": ["are", "is", "were", "be"],
+      "answerIndex": 1,
+      "explanation": "Each of + คำนามพหูพจน์ ประธานจริงคือ Each ซึ่งเป็นเอกพจน์ จึงใช้ is",
+      "sample": true
+    },
+    {
+      "id": "m1-18",
+      "subjectId": "english",
+      "topicId": "english.vocab",
+      "prompt": "The minister will **postpone** the visit until next month.\n\"Postpone\" is closest in meaning to ___.",
+      "choices": ["delay", "cancel", "announce", "shorten"],
+      "answerIndex": 0,
+      "explanation": "postpone แปลว่า เลื่อนออกไป ใกล้เคียงกับ delay ส่วน cancel คือยกเลิก",
+      "sample": true
+    },
+    {
+      "id": "m1-19",
+      "subjectId": "english",
+      "topicId": "english.vocab",
+      "prompt": "Please keep this information **confidential**.\n\"Confidential\" means ___.",
+      "choices": ["public", "private and secret", "incorrect", "official and printed"],
+      "answerIndex": 1,
+      "explanation": "confidential แปลว่า เป็นความลับ ห้ามเปิดเผย",
+      "sample": true
+    },
+    {
+      "id": "m1-20",
+      "subjectId": "english",
+      "topicId": "english.conversation",
+      "prompt": "A: **Would you mind** closing the window?\nB: ___",
+      "choices": ["Yes, I would close it.", "No, thank you.", "I'm afraid so.", "Not at all."],
+      "answerIndex": 3,
+      "explanation": "Would you mind…? แปลตรงตัวว่า \"คุณรังเกียจไหม\" ถ้ายินดีทำให้ ต้องตอบปฏิเสธการรังเกียจ คือ \"Not at all.\"",
+      "sample": true
+    },
+    {
+      "id": "m1-21",
+      "subjectId": "english",
+      "topicId": "english.conversation",
+      "prompt": "A: **What does your job involve?**\nB: ___",
+      "choices": [
+        "I've worked there for two years.",
+        "I mainly handle customer complaints.",
+        "It's near the train station.",
+        "I go to work by train."
+      ],
+      "answerIndex": 1,
+      "explanation": "What does your job involve? ถามว่างานมีหน้าที่อะไรบ้าง คำตอบจึงเป็นลักษณะงาน",
+      "sample": true
+    },
+    {
+      "id": "m1-22",
+      "subjectId": "english",
+      "topicId": "english.reading",
+      "passage": "The library now lends laptops to registered members. Laptops can be borrowed for up to three hours and must be returned to the front desk. Members who return a laptop late will not be able to borrow one again for one week.",
+      "prompt": "What happens if a member **returns a laptop late**?",
+      "choices": [
+        "They must pay a fine.",
+        "They lose their membership.",
+        "They cannot borrow a laptop for one week.",
+        "They must buy a new laptop."
+      ],
+      "answerIndex": 2,
+      "explanation": "ข้อความบอกว่าผู้ที่คืนช้า \"will not be able to borrow one again for one week\" คือยืมไม่ได้ 1 สัปดาห์",
+      "sample": true
+    },
+    {
+      "id": "m1-23",
+      "subjectId": "english",
+      "topicId": "english.reading",
+      "passage": "The library now lends laptops to registered members. Laptops can be borrowed for up to three hours and must be returned to the front desk. Members who return a laptop late will not be able to borrow one again for one week.",
+      "prompt": "**Who** can borrow laptops?",
+      "choices": ["Anyone who visits the library", "Registered members", "Library staff only", "Students only"],
+      "answerIndex": 1,
+      "explanation": "ประโยคแรกบอกว่าห้องสมุดให้ยืมแล็ปท็อปแก่ registered members (สมาชิกที่ลงทะเบียนแล้ว)",
+      "sample": true
+    },
+    {
+      "id": "m1-24",
+      "subjectId": "civil",
+      "topicId": "civil.admin",
+      "prompt": "ข้อใดเป็นราชการบริหาร**ส่วนกลาง**",
+      "choices": ["จังหวัด", "อำเภอ", "กรม", "เทศบาล"],
+      "answerIndex": 2,
+      "explanation": "ราชการบริหารส่วนกลาง ได้แก่ สำนักนายกรัฐมนตรี กระทรวง ทบวง และกรม ส่วนจังหวัดและอำเภอเป็นส่วนภูมิภาค เทศบาลเป็นส่วนท้องถิ่น",
+      "sample": true
+    },
+    {
+      "id": "m1-25",
+      "subjectId": "civil",
+      "topicId": "civil.admin",
+      "prompt": "ส่วนราชการใด**ไม่มีฐานะเป็นนิติบุคคล**",
+      "choices": ["กระทรวง", "กรม", "จังหวัด", "อำเภอ"],
+      "answerIndex": 3,
+      "explanation": "กระทรวงและกรมเป็นนิติบุคคล จังหวัดก็เป็นนิติบุคคล แต่อำเภอไม่มีฐานะเป็นนิติบุคคล",
+      "sample": true
+    },
+    {
+      "id": "m1-26",
+      "subjectId": "civil",
+      "topicId": "civil.goodgov",
+      "prompt": "การที่ส่วนราชการ**จัดทำแผนปฏิบัติราชการและกำหนดตัวชี้วัดความสำเร็จของงาน** สอดคล้องกับเป้าหมายใดของการบริหารกิจการบ้านเมืองที่ดีมากที่สุด",
+      "choices": [
+        "เกิดผลสัมฤทธิ์ต่อภารกิจของรัฐ",
+        "ไม่มีขั้นตอนการปฏิบัติงานเกินความจำเป็น",
+        "ประชาชนได้รับการอำนวยความสะดวก",
+        "มีการปรับปรุงภารกิจให้ทันต่อสถานการณ์"
+      ],
+      "answerIndex": 0,
+      "explanation": "การวางแผนล่วงหน้าและวัดผลด้วยตัวชี้วัด เป็นแนวทางของการบริหารราชการเพื่อให้เกิดผลสัมฤทธิ์ต่อภารกิจของรัฐ",
+      "sample": true
+    },
+    {
+      "id": "m1-27",
+      "subjectId": "civil",
+      "topicId": "civil.adminproc",
+      "prompt": "เจ้าหน้าที่แจ้งคำสั่งทางปกครองเป็นหนังสือ**โดยส่งทางไปรษณีย์ตอบรับภายในประเทศ** ให้ถือว่าผู้รับได้รับแจ้งเมื่อครบกี่วันนับแต่วันส่ง",
+      "choices": ["3 วัน", "7 วัน", "15 วัน", "30 วัน"],
+      "answerIndex": 1,
+      "explanation": "ตามพระราชบัญญัติวิธีปฏิบัติราชการทางปกครอง พ.ศ. 2539 การแจ้งทางไปรษณีย์ตอบรับให้ถือว่าได้รับเมื่อครบ 7 วันนับแต่วันส่งสำหรับในประเทศ (15 วันสำหรับต่างประเทศ) เว้นแต่พิสูจน์ได้ว่าได้รับก่อนหรือหลังจากนั้น",
+      "sample": true
+    },
+    {
+      "id": "m1-28",
+      "subjectId": "civil",
+      "topicId": "civil.liability",
+      "prompt": "ความเสียหายแก่ประชาชนเกิดจาก**ความประมาทเลินเล่อเพียงเล็กน้อย**ของเจ้าหน้าที่ในการปฏิบัติหน้าที่ ผู้ใดต้องรับผิดชดใช้ต่อผู้เสียหาย",
+      "choices": [
+        "เจ้าหน้าที่ผู้นั้นเป็นการส่วนตัว",
+        "หน่วยงานของรัฐ",
+        "ผู้บังคับบัญชาของเจ้าหน้าที่",
+        "ไม่มีผู้ใดต้องรับผิด"
+      ],
+      "answerIndex": 1,
+      "explanation": "ละเมิดในการปฏิบัติหน้าที่ หน่วยงานของรัฐรับผิดต่อผู้เสียหาย และไล่เบี้ยเจ้าหน้าที่ไม่ได้ถ้าเป็นเพียงความประมาทเล็กน้อย",
+      "sample": true
+    },
+    {
+      "id": "m1-29",
+      "subjectId": "civil",
+      "topicId": "civil.liability",
+      "prompt": "เจ้าพนักงานที่**เบียดบังทรัพย์ซึ่งตนมีหน้าที่ดูแลรักษาไว้เป็นของตนโดยทุจริต** มีความผิดตามประมวลกฎหมายอาญามาตราใด",
+      "choices": ["มาตรา 147", "มาตรา 149", "มาตรา 157", "มาตรา 165"],
+      "answerIndex": 0,
+      "explanation": "มาตรา 147 คือความผิดฐานเจ้าพนักงานยักยอกหรือเบียดบังทรัพย์ที่ตนมีหน้าที่ซื้อ ทำ จัดการ หรือรักษา",
+      "sample": true
+    },
+    {
+      "id": "m1-30",
+      "subjectId": "civil",
+      "topicId": "civil.ethics",
+      "prompt": "คุณตรวจคำขอของประชาชน แล้วพบว่า**เอกสารของคนรู้จักยังไม่ครบถ้วน** คุณควรทำอย่างไร",
+      "choices": [
+        "อนุมัติให้ก่อน แล้วค่อยให้ส่งเอกสารภายหลัง",
+        "ช่วยกรอกเอกสารส่วนที่ขาดให้เอง",
+        "แจ้งให้ยื่นเอกสารให้ครบถ้วนเช่นเดียวกับผู้ยื่นคำขอรายอื่น",
+        "ส่งต่อให้เพื่อนร่วมงานพิจารณาแทนโดยไม่แจ้งเหตุผล"
+      ],
+      "answerIndex": 2,
+      "explanation": "ต้องปฏิบัติต่อทุกคนอย่างเท่าเทียมและไม่เลือกปฏิบัติ จึงแจ้งให้ยื่นเอกสารให้ครบตามหลักเกณฑ์เดียวกับคนอื่น",
+      "sample": true
+    }
+  ]
+}

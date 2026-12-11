@@ -1,0 +1,190 @@
+import type {
+	AnswerInput,
+	AttemptKind,
+	AttemptRequest,
+	Catalog,
+	ExamInfo,
+	MeResponse,
+	ProgressSummary,
+	Question,
+	QuestionPack,
+	UnitInfo,
+} from "@beeready/shared";
+import { exports } from "cloudflare:workers";
+import { expect } from "vitest";
+
+import type { UserProgress } from "../src/progress-do";
+import catalogJson from "../../app/public/packs/catalog.v1.json";
+import analyticJson from "../../app/public/packs/ocsc-a/analytic.v1.json";
+import civilJson from "../../app/public/packs/ocsc-a/civil.v1.json";
+import englishJson from "../../app/public/packs/ocsc-a/english.v1.json";
+import mock1Json from "../../app/public/packs/ocsc-a/mock-1.v1.json";
+
+/** BETTER_AUTH_URL in the "test" mode of cloudflare.config.ts. */
+export const ORIGIN = "http://localhost";
+export const EXAM_ID = "ocsc-a-bachelor";
+
+/**
+ * A user's UserProgress object, through the same `exports` entry the Worker uses (ctx.exports).
+ * The generated Cloudflare.Exports type cannot infer the entry module, so it is cast here as in
+ * src/index.ts.
+ */
+export function userProgress(userId: string): DurableObjectStub<UserProgress> {
+	return (exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>).getByName(userId);
+}
+
+// ---- content: answers come from the pack JSON, not from the Worker's own answer key ----------------
+
+export const catalog = catalogJson as unknown as Catalog;
+export const exam: ExamInfo = catalog.exams.find((e) => e.id === EXAM_ID)!;
+export const mock1Pack = mock1Json as unknown as QuestionPack;
+
+const questions = new Map<string, Question>(
+	[analyticJson, englishJson, civilJson, mock1Json].flatMap((p) =>
+		(p as unknown as QuestionPack).questions.map((q) => [q.id, q] as const),
+	),
+);
+
+export function question(id: string): Question {
+	const q = questions.get(id);
+	if (!q) throw new Error(`question ${id} is not in the packs`);
+	return q;
+}
+
+export function unit(unitId: string): UnitInfo {
+	for (const s of exam.subjects ?? []) {
+		const u = s.units.find((x) => x.id === unitId);
+		if (u) return u;
+	}
+	throw new Error(`unit ${unitId} is not in the catalog`);
+}
+
+/** Answers for `ids`: the right choice, except a wrong one for the IDs in `wrong`. */
+export function answersFor(ids: readonly string[], wrong: ReadonlySet<string> = new Set()): AnswerInput[] {
+	return ids.map((id) => {
+		const q = question(id);
+		const choice = wrong.has(id) ? (q.answerIndex + 1) % q.choices.length : q.answerIndex;
+		return { questionId: id, choice, timeMs: 5_000 };
+	});
+}
+
+export function attempt(
+	kind: AttemptKind,
+	setId: string,
+	answers: AnswerInput[],
+	extra: Partial<AttemptRequest> = {},
+): AttemptRequest {
+	const finishedAt = Date.now();
+	return {
+		id: crypto.randomUUID(),
+		kind,
+		examId: EXAM_ID,
+		setId,
+		startedAt: finishedAt - 60_000,
+		finishedAt,
+		answers,
+		...extra,
+	};
+}
+
+// ---- HTTP client with a cookie jar ---------------------------------------------------------------
+
+export interface JsonResponse<T = any> {
+	status: number;
+	body: T;
+	headers: Headers;
+}
+
+interface RequestOptions {
+	/** Origin header; null sends none. Defaults to the app's own origin, except on GET. */
+	origin?: string | null;
+	/** Raw body (sent as-is instead of JSON). */
+	raw?: string;
+}
+
+/** One browser: keeps the cookies the Worker sets and sends them back. */
+export class Client {
+	readonly cookies = new Map<string, string>();
+
+	async request<T = any>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<JsonResponse<T>> {
+		const headers = new Headers();
+		if (body !== undefined || opts.raw !== undefined) headers.set("content-type", "application/json");
+		if (this.cookies.size > 0) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
+		// Like a browser's fetch(): Origin on everything but GET, unless the test sets one.
+		const origin = opts.origin !== undefined ? opts.origin : method === "GET" ? null : ORIGIN;
+		if (origin) headers.set("origin", origin);
+		const res = await exports.default!.fetch(
+			new Request(`${ORIGIN}${path}`, {
+				method,
+				headers,
+				body: opts.raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+			}),
+		);
+		this.storeCookies(res.headers);
+		const text = await res.text();
+		let parsed: unknown = text;
+		try {
+			parsed = text ? JSON.parse(text) : null;
+		} catch {
+			// not JSON; keep the text
+		}
+		return { status: res.status, body: parsed as T, headers: res.headers };
+	}
+
+	get<T = any>(path: string, opts?: RequestOptions) {
+		return this.request<T>("GET", path, undefined, opts);
+	}
+	post<T = any>(path: string, body?: unknown, opts?: RequestOptions) {
+		return this.request<T>("POST", path, body, opts);
+	}
+	put<T = any>(path: string, body?: unknown, opts?: RequestOptions) {
+		return this.request<T>("PUT", path, body, opts);
+	}
+
+	async me(): Promise<NonNullable<MeResponse["user"]>> {
+		const res = await this.get<MeResponse>("/api/me");
+		expect(res.status).toBe(200);
+		expect(res.body.user).not.toBeNull();
+		return res.body.user!;
+	}
+
+	async progress(): Promise<ProgressSummary> {
+		const res = await this.get<ProgressSummary>("/api/progress");
+		expect(res.status).toBe(200);
+		return res.body;
+	}
+
+	async record(a: AttemptRequest) {
+		const res = await this.post("/api/attempts", a);
+		expect(res.status, JSON.stringify(res.body)).toBe(201);
+		return res.body;
+	}
+
+	private storeCookies(headers: Headers) {
+		for (const line of headers.getSetCookie()) {
+			const [pair = "", ...attrs] = line.split(";");
+			const eq = pair.indexOf("=");
+			if (eq <= 0) continue;
+			const name = pair.slice(0, eq).trim();
+			const value = pair.slice(eq + 1).trim();
+			const expired = value === "" || attrs.some((a) => /^\s*max-age\s*=\s*0\s*$/i.test(a));
+			if (expired) this.cookies.delete(name);
+			else this.cookies.set(name, value);
+		}
+	}
+}
+
+/** A new guest: POST /api/auth/sign-in/anonymous, cookies kept in the returned client. */
+export async function signInGuest(): Promise<Client> {
+	const client = new Client();
+	const res = await client.post("/api/auth/sign-in/anonymous");
+	expect(res.status, JSON.stringify(res.body)).toBe(200);
+	return client;
+}
+
+export const validProfile = {
+	examId: EXAM_ID,
+	examDate: "2027-03-01",
+	startMode: "scratch",
+	dailyGoal: 20,
+} as const;

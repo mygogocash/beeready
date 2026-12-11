@@ -1,4 +1,4 @@
-import type { QuestionPack } from '@beeready/shared';
+import type { SamplePack } from '@beeready/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Route, Switch } from 'wouter';
 
@@ -77,7 +77,7 @@ const clock = (s: number) =>
   `${String(Math.floor(Math.max(0, s) / 60)).padStart(2, '0')}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
 
 function Practice() {
-  const [pack, setPack] = useState<QuestionPack | null>(null);
+  const [pack, setPack] = useState<SamplePack | null>(null);
   const [answers, setAnswers] = useState<(number | null)[]>([]);
   const [current, setCurrent] = useState(0);
   const [deadline, setDeadline] = useState<number | null>(null);
@@ -85,7 +85,7 @@ function Practice() {
   const [submitted, setSubmitted] = useState(false);
   useEffect(() => {
     fetch('/packs/sample-5.json')
-      .then((r) => r.json() as Promise<QuestionPack>)
+      .then((r) => r.json() as Promise<SamplePack>)
       .then((p) => {
         setPack(p);
         setAnswers(p.questions.map(() => null));

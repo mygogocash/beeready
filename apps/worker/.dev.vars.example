@@ -1,9 +1,12 @@
 # Copy to .dev.vars (gitignored) for `cf dev` (bun run dev). In local mode cloudflare.config.ts
-# declares all four as secret bindings, so cf dev reads them from here and fails if one is missing.
-# Deployed modes: BETTER_AUTH_URL/LINE_CHANNEL_ID live in cloudflare.config.ts; the secrets are
-# uploaded with `cf workers secrets update` or `cf deploy --secrets-file` (see scripts/provision.sh).
+# reads these values from here; the Google pair is optional (empty = Google sign-in off).
+# Deployed modes: BETTER_AUTH_URL, LINE_CHANNEL_ID and the Google client ID live in
+# cloudflare.config.ts. scripts/provision.sh uploads the secrets (LINE_CHANNEL_SECRET and
+# GOOGLE_CLIENT_SECRET from this file) through `cf deploy --secrets-file`.
 BETTER_AUTH_URL=http://localhost:8787
 # openssl rand -hex 32
 BETTER_AUTH_SECRET=
 LINE_CHANNEL_ID=
 LINE_CHANNEL_SECRET=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
