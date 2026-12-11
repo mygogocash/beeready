@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
-# Provision and deploy one environment (dev or staging) on Cloudflare. Idempotent.
+# Provision and deploy one mode (dev or staging) on Cloudflare with the cf CLI. Idempotent.
 #
-#   bunx wrangler login                     # once, as a user of the GoGoCash account
+#   bunx cf auth login                      # once, as a user of the GoGoCash account
 #   ./scripts/provision.sh dev              # from apps/worker
 #   ./scripts/provision.sh staging
 #
 # Steps: build the Expo web export -> find or create the D1 database (APAC location hint) and
-# write its ID into wrangler.jsonc -> apply D1 migrations -> deploy -> set BETTER_AUTH_SECRET
-# (generated, only if missing) and LINE_CHANNEL_SECRET (only if .dev.vars has a real value).
-# Secrets are piped to `wrangler secret put` and never printed.
+# write its ID into cloudflare.config.ts -> apply D1 migrations -> deploy with `cf deploy --mode`,
+# uploading BETTER_AUTH_SECRET (generated, only if the Worker does not have it yet) and
+# LINE_CHANNEL_SECRET (only if .dev.vars has a real value) through a temporary --secrets-file
+# that is deleted on exit. Secret values are never printed or committed.
 set -euo pipefail
 
-ENV_NAME="${1:?usage: provision.sh dev|staging}"
-case "$ENV_NAME" in dev | staging) ;; *) echo "env must be dev or staging" >&2; exit 1 ;; esac
-DB_NAME="beeready-$ENV_NAME"
-WORKER_NAME="beeready-$ENV_NAME"
+MODE="${1:?usage: provision.sh dev|staging}"
+case "$MODE" in dev | staging) ;; *) echo "mode must be dev or staging" >&2; exit 1 ;; esac
+ACCOUNT_ID="187ab61ed9dbc6e616cb23e6b95aa8f1" # GoGoCash; also accountId in cloudflare.config.ts
+DB_NAME="beeready-$MODE"
+WORKER_NAME="beeready-$MODE"
 cd "$(dirname "$0")/.."
-WR=(bunx wrangler)
+CF=(bunx cf)
+export CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID"
 
-"${WR[@]}" whoami | grep -q "187ab61ed9dbc6e616cb23e6b95aa8f1" || {
-  echo "Not signed in to the GoGoCash account (187ab61e...). Run: bunx wrangler login" >&2
+"${CF[@]}" auth whoami 2>/dev/null | grep -q '"authenticated": *true' || {
+  echo "cf is not signed in. Run: bunx cf auth login" >&2
   exit 1
 }
 
@@ -27,18 +30,25 @@ echo "==> Building the Expo web export"
 (cd ../app && bun run export:web >/dev/null)
 
 echo "==> D1 database $DB_NAME"
-DB_ID="$("${WR[@]}" d1 list --json | python3 -c "import json,sys; print(next((d['uuid'] for d in json.load(sys.stdin) if d['name']=='$DB_NAME'),''))")"
+find_db() {
+  "${CF[@]}" d1 list --mode "$MODE" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+items = d.get("result", d) if isinstance(d, dict) else d
+print(next((x["uuid"] for x in items if x.get("name") == sys.argv[1]), ""))' "$DB_NAME"
+}
+DB_ID="$(find_db)"
 if [[ -z "$DB_ID" ]]; then
-  OUT="$("${WR[@]}" d1 create "$DB_NAME" --location apac)"
-  DB_ID="$(printf '%s' "$OUT" | grep -oE '"database_id": *"[0-9a-f-]{36}"' | grep -oE '[0-9a-f-]{36}')"
+  "${CF[@]}" d1 create --name "$DB_NAME" --primary-location-hint apac --mode "$MODE" >/dev/null
+  DB_ID="$(find_db)"
 fi
-[[ -n "$DB_ID" ]] || { echo "could not determine database_id for $DB_NAME" >&2; exit 1; }
+[[ -n "$DB_ID" ]] || { echo "could not determine the D1 ID for $DB_NAME" >&2; exit 1; }
 python3 - "$DB_NAME" "$DB_ID" <<'PY'
 import re, sys
 name, db_id = sys.argv[1], sys.argv[2]
-p = "wrangler.jsonc"
+p = "cloudflare.config.ts"
 s = open(p).read()
-pat = re.compile(r'("database_name": "%s",\s*"database_id": ")[^"]*(")' % re.escape(name))
+pat = re.compile(r'(d1: \{ name: "%s", id: ")[^"]*(")' % re.escape(name))
 s2, n = pat.subn(lambda m: m.group(1) + db_id + m.group(2), s)
 if n != 1:
     sys.exit(f"expected one d1 entry named {name} in {p}, found {n}")
@@ -47,23 +57,32 @@ print(f"   {name} = {db_id}")
 PY
 
 echo "==> Migrations"
-"${WR[@]}" d1 migrations apply DB --remote --env "$ENV_NAME"
-
-echo "==> Deploy $WORKER_NAME"
-"${WR[@]}" deploy --env "$ENV_NAME"
+"${CF[@]}" d1 migrations apply "$DB_ID" --dir migrations --mode "$MODE"
 
 echo "==> Secrets"
-EXISTING="$("${WR[@]}" secret list --env "$ENV_NAME" --format json 2>/dev/null || echo '[]')"
+SECRETS_FILE="$(mktemp)"
+chmod 600 "$SECRETS_FILE"
+trap 'rm -f "$SECRETS_FILE"' EXIT
+EXISTING="$("${CF[@]}" workers secrets list --worker "$WORKER_NAME" --mode "$MODE" 2>/dev/null || echo '[]')"
 if ! printf '%s' "$EXISTING" | grep -q '"BETTER_AUTH_SECRET"'; then
-  openssl rand -base64 32 | tr -d '\n' | "${WR[@]}" secret put BETTER_AUTH_SECRET --env "$ENV_NAME"
+  printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$SECRETS_FILE"
+  echo "   BETTER_AUTH_SECRET: new value generated"
+else
+  echo "   BETTER_AUTH_SECRET: kept"
 fi
 LINE_SECRET="$(grep -E '^LINE_CHANNEL_SECRET=' .dev.vars 2>/dev/null | head -1 | cut -d= -f2- || true)"
 if [[ -n "$LINE_SECRET" && "$LINE_SECRET" != "local-placeholder" ]]; then
-  printf '%s' "$LINE_SECRET" | "${WR[@]}" secret put LINE_CHANNEL_SECRET --env "$ENV_NAME"
+  printf 'LINE_CHANNEL_SECRET=%s\n' "$LINE_SECRET" >>"$SECRETS_FILE"
+  echo "   LINE_CHANNEL_SECRET: uploaded from .dev.vars"
 else
-  echo "   LINE_CHANNEL_SECRET not set (no real value in .dev.vars); LINE sign-in stays off."
+  echo "   LINE_CHANNEL_SECRET: not set (no real value in .dev.vars); LINE sign-in stays off"
 fi
 unset LINE_SECRET
+
+echo "==> Deploy $WORKER_NAME"
+DEPLOY=("${CF[@]}" deploy --mode "$MODE")
+[[ -s "$SECRETS_FILE" ]] && DEPLOY+=(--secrets-file "$SECRETS_FILE")
+"${DEPLOY[@]}"
 
 echo "==> Smoke test (a new workers.dev route can take a few seconds to appear)"
 for _ in $(seq 1 15); do

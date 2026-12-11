@@ -1,0 +1,46 @@
+===== measure.mjs live
+
+low-end Android (Slow 4G, 6x CPU) — median of 5
+  ttfb       595
+  fcp        1584
+  lcp        1584
+  hydrated   3977
+  load       3867
+  tbt        127
+  requests   12
+  jsBytes    380360
+  totalBytes 452001
+  redirects  0
+
+mid-range Android (Fast 4G, 4x CPU) — median of 5
+  ttfb       203
+  fcp        592
+  lcp        608
+  hydrated   1006
+  load       936
+  tbt        64
+  requests   12
+  jsBytes    380347
+  totalBytes 451929
+  redirects  0
+
+requests (run 1):
+  200 Document 8023 /
+  200 Stylesheet 3168 /_expo/static/css/web-9218ed958c7f2ed71a2f0bf4a7779e56.css
+  200 Script 2150 /_expo/static/js/web/__expo-metro-runtime-6e3724ee93cf01d4fc4eda69f1d718fc.js
+  200 Font 28380 /assets/assets/fonts/NotoSansThai_700Bold.41916065aee5eae670ae746bea86426f.ttf
+  200 Font 28488 /assets/assets/fonts/NotoSansThai_400Regular.427671697e1a490b1e0015e2d7eb4653.ttf
+  200 Script 40691 /_expo/static/js/web/__common-1fbf3aed0fa5cd3aff99fe5713348363.js
+  200 Script 25998 /_expo/static/js/web/index-da8491005f29ab970d222d77990869e0.js
+  200 Script 9827 /_expo/static/js/web/_layout-54a1a22216fa8ec6143511317fab6012.js
+  200 Script 301765 /_expo/static/js/web/entry-8fb700de01fe8a27b6e902576f5c8f3c.js
+  200 Other 2710 /favicon.ico
+  200 Fetch 430 /api/auth/get-session
+  200 Fetch 435 /api/me
+LH run 1 score 100 FCP 0.8 s LCP 0.8 s TBT 30 ms SI 1.4 s CLS 0.014 TTI 2.8 s TTFB Root document took 30 ms bytes 452064 reqs 12
+LH run 2 score 100 FCP 0.8 s LCP 0.8 s TBT 80 ms SI 0.8 s CLS 0.013 TTI 2.8 s TTFB Root document took 20 ms bytes 451937 reqs 12
+LH run 3 score 100 FCP 0.8 s LCP 0.8 s TBT 80 ms SI 0.8 s CLS 0.014 TTI 2.8 s TTFB Root document took 20 ms bytes 452032 reqs 12
+LH low-end devtools 6x run 1 score 98 FCP 1.6 s LCP 1.6 s TBT 130 ms TTI 3.7 s
+LH low-end devtools 6x run 2 score 98 FCP 1.6 s LCP 1.6 s TBT 130 ms TTI 3.8 s
+LH low-end devtools 6x run 3 score 98 FCP 1.6 s LCP 1.6 s TBT 140 ms TTI 3.8 s
+finished
