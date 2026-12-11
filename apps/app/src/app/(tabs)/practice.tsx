@@ -111,9 +111,9 @@ function PracticeContent() {
         {mocks.map((m) => (
           <Cell key={m.id}>
             <View className={CARD} testID={`mock-card-${m.id}`}>
-              <CardHead icon="clock" tint="bg-navy-50" title={m.title} sub={`${m.questionCount} ข้อ · ${m.minutes} นาที`} />
+              <CardHead icon="clock" tint="bg-navy-50" title={m.title} sub={`${m.questionCount} ข้อ · ${m.minutes} นาที (เวลาตามสัดส่วน)`} />
               <View className="gap-1.5">
-                <Bullet>จับเวลาเหมือนสอบจริง</Bullet>
+                <Bullet>จับเวลาตามสัดส่วนสอบจริง</Bullet>
                 <Bullet>ไม่มีเฉลยระหว่างทำ ดูเฉลยได้หลังส่ง</Bullet>
                 <Bullet>ผ่านเมื่อได้ถึงเกณฑ์ทุกวิชา</Bullet>
               </View>

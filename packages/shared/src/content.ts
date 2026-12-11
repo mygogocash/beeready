@@ -12,6 +12,13 @@ export interface Catalog {
   exams: ExamInfo[];
 }
 
+/** Facts about the real exam's format that may be confirmed or not. */
+export type ExamFact = 'questionCount' | 'realMinutes';
+
+export function isConfirmed(exam: Pick<ExamInfo, 'unconfirmed'>, fact: ExamFact): boolean {
+  return !exam.unconfirmed?.includes(fact);
+}
+
 export interface ExamSource {
   /** Where the structure was checked. */
   urls: string[];
@@ -26,9 +33,15 @@ export interface ExamInfo {
   subtitle: string;
   /** false = shown as "เร็ว ๆ นี้" in onboarding and not selectable. */
   available: boolean;
-  /** Real exam length in minutes and question count (used to scale mock-exam timers). */
+  /** Length of one real sitting in minutes (used to scale mock-exam timers). */
   realMinutes?: number;
+  /** Real question count, the sum of the subjects' questionCount. */
   realQuestionCount?: number;
+  /**
+   * Format values that no official source states (see source.notes). The UI labels them
+   * "ยังไม่ยืนยัน". "questionCount" covers realQuestionCount and every subject's questionCount.
+   */
+  unconfirmed?: ExamFact[];
   subjects?: SubjectInfo[];
   mocks?: MockInfo[];
   /** Question IDs (from the subject packs) used by the 10-question placement quiz. */
@@ -42,7 +55,7 @@ export interface SubjectInfo {
   /** Short label for chips and tabs. */
   shortTitle: string;
   fullMarks: number;
-  /** Questions in the real exam (reported; see source.notes). */
+  /** Questions in the real exam (see the exam's `unconfirmed` and source.notes). */
   questionCount: number;
   /** Pass mark in percent of fullMarks for this exam level. */
   passPct: number;
