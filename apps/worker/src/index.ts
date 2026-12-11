@@ -1,14 +1,19 @@
 import {
   type AttemptKind,
   type AttemptRequest,
+  type CheckResponse,
   DAILY_GOALS,
   type FeaturesResponse,
   type MeResponse,
   type Profile,
   REPORT_REASONS,
+  type RecordAttemptResponse,
   type ReportRequest,
+  type ReviewItem,
+  SERVER_SCORED_KINDS,
   UnknownQuestionError,
   bangkokDay,
+  checkAnswerSet,
   isDayKey,
   scoreAnswers,
   xpFor,
@@ -16,9 +21,10 @@ import {
 import { type Context, Hono } from 'hono';
 
 import { createAuth } from './auth';
-import { allowedQuestionIds, getExam, mockTimeLimitSec } from './content';
+import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
+import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import type { ScoredAttempt, UserProgress } from './progress-do';
 
 export { UserProgress } from './progress-do';
@@ -34,10 +40,15 @@ type AppEnv = { Bindings: Env };
 const app = new Hono<AppEnv>().basePath('/api');
 
 const ATTEMPT_KINDS: readonly AttemptKind[] = ['lesson', 'drill', 'placement', 'mock'];
-const MAX_ANSWERS = 100;
+/** A drill picks its questions from the whole practice pool: at most this many per set. */
+const MAX_DRILL_ANSWERS = 20;
 
 function progressNs(c: Context<AppEnv>): DurableObjectNamespace<UserProgress> {
-  return (c.executionCtx as ExecutionContext).exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
+  return progressOf(c.executionCtx as ExecutionContext);
+}
+
+function progressOf(ctx: ExecutionContext): DurableObjectNamespace<UserProgress> {
+  return ctx.exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
 }
 
 function authFor(c: Context<AppEnv>, db?: D1Database) {
@@ -50,6 +61,12 @@ async function requireUser(c: Context<AppEnv>) {
 }
 
 const noStore = { 'Cache-Control': 'private, no-store' };
+/**
+ * A checked answer never changes for a given pack version, and it only repeats what this user was
+ * just told, so the browser may keep it (never a shared cache): retrying a unit with the same
+ * choices costs no request. One hour matches the browser cache of the packs themselves.
+ */
+const checkCache = { 'Cache-Control': 'private, max-age=3600' };
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
@@ -60,6 +77,14 @@ app.use('*', async (c, next) => {
       return c.json({ error: 'invalid_origin' }, 403);
     }
   }
+  await next();
+});
+
+// Every guest sign-up creates a D1 user: limit it per client IP (Workers rate-limit binding).
+app.post('/auth/sign-in/anonymous', async (c, next) => {
+  const key = c.req.header('cf-connecting-ip') ?? 'local';
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
 });
 
@@ -108,6 +133,31 @@ app.put('/profile', async (c) => {
   return c.json(summary, 200, noStore);
 });
 
+/**
+ * Practice-mode feedback for one answer: whether it is right, the right choice and the explanation.
+ * The browser's packs have no answers, so this is the only way to learn one before a set is sent,
+ * and it answers practice questions only (never a mock exam's). Rate-limited per user.
+ */
+app.get('/check', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: user.id });
+  if (!success) return c.json({ error: 'too_many_checks' }, 429, { ...noStore, 'Retry-After': '60' });
+  const question = checkableQuestion(c.req.query('q') ?? '');
+  if (!question) return c.json({ error: 'not_checkable' }, 404, noStore);
+  const raw = c.req.query('c') ?? '';
+  const choice = /^\d{1,2}$/.test(raw) ? Number(raw) : -1;
+  if (choice < 0 || choice >= question.choices.length) return c.json({ error: 'invalid_choice' }, 400, noStore);
+  const body: CheckResponse = {
+    questionId: question.id,
+    choice,
+    correct: choice === question.answerIndex,
+    answerIndex: question.answerIndex,
+    explanation: question.explanation,
+  };
+  return c.json(body, 200, checkCache);
+});
+
 app.post('/attempts', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
@@ -116,7 +166,14 @@ app.post('/attempts', async (c) => {
   const result = scoreRequest(body, now);
   if ('error' in result) return c.json({ error: result.error }, 400, noStore);
   const saved = await progressNs(c).getByName(user.id).recordAttempt(user.id, result.attempt, now);
-  return c.json(saved, saved.duplicate ? 200 : 201, noStore);
+  if ('error' in saved) return c.json({ error: saved.error }, 409, noStore);
+  // Mock exams and placement get no feedback until submit, and the browser cannot score them: send
+  // the scored questions with their answers now that the set is in. A retry of the same attempt ID
+  // sends the same answers, so the review is rebuilt from this request's scoring.
+  const response: RecordAttemptResponse = SERVER_SCORED_KINDS.includes(result.attempt.kind)
+    ? { ...saved, review: reviewOf(result.attempt) }
+    : saved;
+  return c.json(response, saved.duplicate ? 200 : 201, noStore);
 });
 
 app.post('/reports', async (c) => {
@@ -126,17 +183,19 @@ app.post('/reports', async (c) => {
   if (
     !body ||
     typeof body.questionId !== 'string' ||
-    body.questionId.length > 40 ||
+    !answerKey.has(body.questionId) ||
     !(REPORT_REASONS as readonly string[]).includes(body.reason)
   ) {
     return c.json({ error: 'invalid_report' }, 400, noStore);
   }
   const note = typeof body.note === 'string' ? body.note.slice(0, 500) : null;
   const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
-  await progressNs(c).getByName(user.id).addReport(report);
-  // Structured log: Workers Logs (observability) is where reports are reviewed until the admin exists.
-  console.log(JSON.stringify({ event: 'question_report', ...report, userId: user.id }));
-  return c.json({ ok: true }, 201, noStore);
+  const outcome = await progressNs(c).getByName(user.id).addReport(report);
+  if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
+  // Structured log, once per user and question: Workers Logs (observability) is where reports are
+  // reviewed until the admin exists.
+  if (outcome === 'created') console.log(JSON.stringify({ event: 'question_report', ...report, userId: user.id }));
+  return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
 });
 
 app.post('/progress/reset', async (c) => {
@@ -150,7 +209,15 @@ app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL)
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
-export default app;
+export default {
+  fetch: app.fetch,
+  /** Daily Cron Trigger (cloudflare.config.ts): delete guests inactive for 90 days. */
+  async scheduled(_controller, env, ctx) {
+    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
+    // Counts only: no user IDs or emails in the logs.
+    console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+  },
+} satisfies ExportedHandler<Env>;
 
 // ---- validation and scoring -----------------------------------------------------------------------
 
@@ -161,21 +228,15 @@ function parseProfile(body: unknown): Profile | null {
   if (b.examDate !== null && !isDayKey(b.examDate)) return null;
   if (b.startMode !== 'scratch' && b.startMode !== 'placement') return null;
   if (!(DAILY_GOALS as readonly unknown[]).includes(b.dailyGoal)) return null;
-  const unlocked: Record<string, number> = {};
-  if (b.unlocked && typeof b.unlocked === 'object') {
-    for (const [k, v] of Object.entries(b.unlocked as Record<string, unknown>)) {
-      if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 20 && k.length <= 40) unlocked[k] = v;
-    }
-  }
-  const placementPct =
-    typeof b.placementPct === 'number' && b.placementPct >= 0 && b.placementPct <= 100 ? Math.round(b.placementPct) : null;
+  // `unlocked` and `placementPct` from the client are ignored: the Durable Object keeps its own,
+  // derived from placement attempts it scored.
   return {
     examId: b.examId,
     examDate: b.examDate as string | null,
     startMode: b.startMode,
     dailyGoal: b.dailyGoal as Profile['dailyGoal'],
-    unlocked,
-    placementPct,
+    unlocked: {},
+    placementPct: null,
     updatedAt: Date.now(),
   };
 }
@@ -189,12 +250,15 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
   if (typeof body.setId !== 'string') return { error: 'invalid_set' };
   const allowed = allowedQuestionIds(exam, body.kind, body.setId);
   if (!allowed) return { error: 'invalid_set' };
-  if (!Array.isArray(body.answers) || body.answers.length === 0 || body.answers.length > MAX_ANSWERS) {
-    return { error: 'invalid_answers' };
-  }
+  if (!Array.isArray(body.answers)) return { error: 'invalid_answers' };
   for (const a of body.answers) {
-    if (!a || typeof a.questionId !== 'string' || !allowed.has(a.questionId)) return { error: 'question_not_in_set' };
+    if (!a || typeof a !== 'object' || typeof a.questionId !== 'string') return { error: 'invalid_answers' };
   }
+  // Lessons, placement and mocks must answer exactly their set (unanswered = choice null), so a
+  // partial set cannot score as a perfect one. Drills pick a few questions from the pool.
+  const problem = checkAnswerSet(body.answers, allowed, body.kind === 'drill' ? 'subset' : 'exact', MAX_DRILL_ANSWERS);
+  if (problem === 'unexpected') return { error: 'question_not_in_set' };
+  if (problem) return { error: `answers_${problem}` };
   let score;
   try {
     score = scoreAnswers(
@@ -233,7 +297,11 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
   };
 }
 
-import { answerKey } from './content';
 function answerKeyFor(id: string) {
   return answerKey.get(id);
+}
+
+function reviewOf(attempt: ScoredAttempt): ReviewItem[] {
+  // Every ID was scored from the bundled packs, so each has a reveal.
+  return attempt.answers.map((a) => ({ ...a, ...revealOf(a.questionId)! }));
 }

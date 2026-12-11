@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import type { Catalog, KeyedPack, QuestionPack } from '@beeready/shared';
 import { type Page, expect, test } from '@playwright/test';
 
 /**
@@ -97,5 +101,58 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
   await expect(id(page, 'share-button')).toBeVisible();
   await shot(page, '08-results');
 
+  // The server recorded both sets (not only the optimistic state on the device).
+  await expect
+    .poll(async () => {
+      const res = await page.request.get('/api/progress');
+      return res.ok() ? ((await res.json()) as { totals: { attempts: number; mocks: number } }).totals : null;
+    })
+    .toMatchObject({ attempts: 2, mocks: 1 });
+  const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}').pending?.length ?? -1);
+  expect(pending).toBe(0);
+
   expect(errors, errors.join('\n')).toEqual([]);
+});
+
+/**
+ * What the browser can download carries no answer key: the packs (field by field), the app's
+ * scripts (searched for every explanation in content/packs), the retired v1 packs, and the check
+ * API, which answers practice questions only.
+ */
+test('answer key stays on the server', async ({ page }) => {
+  const root = path.join(__dirname, '..');
+  const catalog = JSON.parse(readFileSync(path.join(root, 'apps/app/public/packs/catalog.v1.json'), 'utf8')) as Catalog;
+  const exam = catalog.exams.find((e) => e.available)!;
+  const packPaths = [...exam.subjects!.map((s) => s.pack), ...exam.mocks!.map((m) => m.pack)];
+  const explanations = packPaths.flatMap((p) =>
+    (JSON.parse(readFileSync(path.join(root, 'content', p), 'utf8')) as KeyedPack).questions.map((q) => q.explanation),
+  );
+
+  for (const p of packPaths) {
+    const res = await page.request.get(p);
+    expect(res.status(), p).toBe(200);
+    const text = await res.text();
+    expect(text, p).not.toMatch(/"(answerIndex|explanation)"\s*:/);
+    expect((JSON.parse(text) as QuestionPack).questions.length, p).toBeGreaterThan(0);
+  }
+  for (const old of ['/packs/ocsc-a/analytic.v1.json', '/packs/ocsc-a/mock-1.v1.json', '/packs/sample-5.json']) {
+    expect((await page.request.get(old)).status(), old).toBe(404);
+  }
+
+  // Every script the first page loads.
+  await page.goto('/welcome');
+  const scripts = await page.locator('script[src]').evaluateAll((els) => els.map((e) => (e as HTMLScriptElement).src));
+  expect(scripts.length).toBeGreaterThan(0);
+  const bodies = [await (await page.request.get('/welcome')).text()];
+  for (const src of scripts) bodies.push(await (await page.request.get(src)).text());
+  const leaked = explanations.filter((x) => bodies.some((b) => b.includes(x) || b.includes(JSON.stringify(x).slice(1, -1))));
+  expect(leaked).toEqual([]);
+
+  // The check API needs a session, answers practice questions, and never a mock exam's.
+  await expect.poll(async () => (await page.request.get('/api/me')).json()).toMatchObject({ user: { isAnonymous: true } });
+  const practice = await page.request.get('/api/check?q=ana-001&c=0');
+  expect(practice.status()).toBe(200);
+  expect(Object.keys(await practice.json()).sort()).toEqual(['answerIndex', 'choice', 'correct', 'explanation', 'questionId']);
+  const mockCheck = await page.request.get('/api/check?q=m1-01&c=0');
+  expect(mockCheck.status()).toBe(404);
 });

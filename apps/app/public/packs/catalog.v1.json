@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "exams": [
     {
       "id": "ocsc-a-bachelor",
@@ -8,13 +8,14 @@
       "available": true,
       "realMinutes": 180,
       "realQuestionCount": 100,
+      "unconfirmed": ["questionCount"],
       "source": {
         "urls": [
-          "https://www.ocsc.go.th/general-exam/general-exam-intro/",
-          "https://s3-bkk.nipa.cloud/job3ocsc-pub/OcscNews/326901_20261127_01.pdf"
+          "https://s3-bkk.nipa.cloud/job3ocsc-pub/OcscNews/326901_20261127_01.pdf",
+          "https://www.ocsc.go.th/general-exam/general-exam-intro/"
         ],
         "checkedAt": "2026-12-11",
-        "notes": "วิชา ขอบเขต คะแนนเต็ม (100/50/50 รวม 200) และเกณฑ์ผ่านรายวิชา (60/50/60 สำหรับต่ำกว่า ป.ตรี และ ป.ตรี; คิดวิเคราะห์ 65 สำหรับ ป.โท) มาจากหน้าแนะนำการสอบ ภาค ก ของสำนักงาน ก.พ. และประกาศรับสมัครสอบ e-Exam ประจำปี 2570 ข้อ 6 และ 7 จำนวนข้อ 50/25/25 (ข้อละ 2 คะแนน) และเวลาสอบ 3 ชั่วโมง ไม่ปรากฏในหน้าทางการที่ตรวจ: เวลา 09.00-12.00 และ 14.30-17.30 น. มาจากข่าวกำหนดการสอบ e-Exam ปี 2569 ส่วนจำนวนข้อเป็นตัวเลขที่รายงานกันทั่วไป"
+        "notes": "ยืนยันจากประกาศสำนักงาน ก.พ. เรื่อง รับสมัครสอบเพื่อวัดความรู้ความสามารถทั่วไปด้วยระบบอิเล็กทรอนิกส์ ประจำปี 2570 (ประกาศ ณ วันที่ 27 พฤศจิกายน 2569): ข้อ 6 วิชาและคะแนนเต็ม (คิดวิเคราะห์ 100 ภาษาอังกฤษ 50 ความรู้และลักษณะการเป็นข้าราชการที่ดี 50 รวม 200); ข้อ 7 เกณฑ์ผ่าน (ต่ำกว่า ป.ตรี และ ป.ตรี 60/50/60, ป.โท 65/50/60); เอกสารแนบท้าย 3 หมายเหตุข้อ 2-3 สอบภาคเช้า 09.00-12.00 น. ภาคบ่าย 14.30-17.30 น. (รอบละ 3 ชั่วโมง) หน้าแนะนำการสอบ ภาค ก (ตรวจ 2026-12-11) ยืนยันวิชา คะแนนเต็ม และเกณฑ์ผ่านเดียวกัน ยังไม่ยืนยัน: จำนวนข้อต่อวิชา 50/25/25 (รวม 100 ข้อ) ไม่มีในเอกสารทางการทั้งสองแหล่ง เป็นตัวเลขที่รายงานกันทั่วไป"
       },
       "subjects": [
         {
@@ -24,7 +25,7 @@
           "fullMarks": 100,
           "questionCount": 50,
           "passPct": 60,
-          "pack": "/packs/ocsc-a/analytic.v1.json",
+          "pack": "/packs/ocsc-a/analytic.v2.json",
           "topics": [
             { "id": "analytic.series", "title": "อนุกรมและตัวเลข" },
             { "id": "analytic.math", "title": "โจทย์คณิตศาสตร์และร้อยละ" },
@@ -85,7 +86,7 @@
           "fullMarks": 50,
           "questionCount": 25,
           "passPct": 50,
-          "pack": "/packs/ocsc-a/english.v1.json",
+          "pack": "/packs/ocsc-a/english.v2.json",
           "topics": [
             { "id": "english.grammar", "title": "Grammar · ไวยากรณ์" },
             { "id": "english.vocab", "title": "Vocabulary · คำศัพท์" },
@@ -130,7 +131,7 @@
           "fullMarks": 50,
           "questionCount": 25,
           "passPct": 60,
-          "pack": "/packs/ocsc-a/civil.v1.json",
+          "pack": "/packs/ocsc-a/civil.v2.json",
           "topics": [
             { "id": "civil.admin", "title": "ระเบียบบริหารราชการแผ่นดิน" },
             { "id": "civil.goodgov", "title": "หลักการบริหารกิจการบ้านเมืองที่ดี" },
@@ -181,7 +182,7 @@
         {
           "id": "mock-1",
           "title": "สอบจำลอง ก.พ. ภาค ก ชุดที่ 1",
-          "pack": "/packs/ocsc-a/mock-1.v1.json",
+          "pack": "/packs/ocsc-a/mock-1.v2.json",
           "questionCount": 30,
           "minutes": 54
         }

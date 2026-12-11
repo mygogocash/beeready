@@ -1,22 +1,24 @@
 /**
- * Validates the question packs in apps/app/public/packs against the catalog: structure, answer
- * keys, topics, units, the placement list and the mock exam's proportions and timer.
+ * Validates the source question packs (content/packs, with the answer key) against the catalog:
+ * structure, answer keys, topics, units, the placement list and the mock exam's proportions and
+ * timer. What the browser gets (apps/app/public/packs) is checked in answer-key.test.ts.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { type Catalog, type QuestionPack, proportionalMinutes, splitHighlights } from '../src';
+import { type Catalog, type KeyedPack, isConfirmed, proportionalMinutes, splitHighlights } from '../src';
 
-const PACKS_DIR = join(__dirname, '../../../apps/app/public/packs');
+const PUBLIC_DIR = join(__dirname, '../../../apps/app/public/packs');
+const PACKS_DIR = join(__dirname, '../../../content/packs');
 const readJson = <T>(rel: string): T => JSON.parse(readFileSync(join(PACKS_DIR, rel), 'utf8')) as T;
 
-const catalog = readJson<Catalog>('catalog.v1.json');
+const catalog = JSON.parse(readFileSync(join(PUBLIC_DIR, 'catalog.v1.json'), 'utf8')) as Catalog;
 const exam = catalog.exams.find((e) => e.id === 'ocsc-a-bachelor')!;
 const subjects = exam.subjects!;
 const packFiles = readdirSync(join(PACKS_DIR, 'ocsc-a')).filter((f) => f.endsWith('.json'));
-const packs = new Map(packFiles.map((f) => [f, readJson<QuestionPack>(`ocsc-a/${f}`)]));
+const packs = new Map(packFiles.map((f) => [f, readJson<KeyedPack>(`ocsc-a/${f}`)]));
 const allQuestions = [...packs.values()].flatMap((p) => p.questions);
 const topicIds = new Set(subjects.flatMap((s) => s.topics.map((t) => t.id)));
 
@@ -30,8 +32,19 @@ describe('catalog', () => {
     ]);
     expect(subjects.reduce((n, s) => n + s.fullMarks, 0)).toBe(200);
     expect(subjects.reduce((n, s) => n + s.questionCount, 0)).toBe(exam.realQuestionCount);
-    expect(exam.realMinutes).toBe(180);
     expect(exam.source?.urls.length).toBeGreaterThan(0);
+  });
+
+  it('cites the official format: 3-hour sittings confirmed, question counts unconfirmed', () => {
+    // Announcement for 2570 (27 Nov 2569), attachment 3: sittings 09.00-12.00 and 14.30-17.30.
+    expect(exam.realMinutes).toBe(180);
+    expect(isConfirmed(exam, 'realMinutes')).toBe(true);
+    // No official source states 50/25/25: the UI must keep labelling them "ยังไม่ยืนยัน".
+    expect(isConfirmed(exam, 'questionCount')).toBe(false);
+    expect(exam.source!.urls[0]).toMatch(/^https:\/\/s3-bkk\.nipa\.cloud\/job3ocsc-pub\/OcscNews\/.+\.pdf$/);
+    expect(exam.source!.notes).toContain('ข้อ 6');
+    expect(exam.source!.notes).toContain('ข้อ 7');
+    expect(exam.source!.notes).toContain('เอกสารแนบท้าย 3');
   });
 
   it('lists other exams as coming soon', () => {
