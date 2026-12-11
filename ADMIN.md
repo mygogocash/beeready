@@ -18,3 +18,7 @@ Reviewers or admins publish questions after an editor submits them for review. R
 ## Dev deployment
 
 The Worker uses its own D1 database, R2 bucket, and `PAYLOAD_SECRET`. Create the dedicated `beeready-admin-dev` D1 database and R2 bucket and bind them before running `bun run --filter @beeready/admin deploy:dev`. Do not reuse the app's D1. Payload requires the Workers Paid plan for this bundle. The deployment script does not create resources or change plans.
+
+## Deployment status
+
+The dedicated D1 database and R2 bucket have been created. Deployment is currently blocked: `bunx cf build --mode dev` reports, “OpenNext builds are not supported by cf. To use cf, migrate this project to vinext.” No Worker was deployed and no admin URL is available. Keep the Payload Cloudflare template on OpenNext only if the deploy path is explicitly allowed to use its Wrangler adapter; otherwise migrate the Next.js adapter to vinext before deploying with cf.
