@@ -86,7 +86,7 @@ const COMPAT = {
 
 /** Values in the gitignored .dev.vars, for deciding which optional secrets exist locally. */
 function readDevVars(): Record<string, string> {
-	const path = fileURLToPath(new URL(".dev.vars", import.meta.url));
+	const path = fileURLToPath(new URL(".dev.vars", import.meta.url).href);
 	if (!existsSync(path)) return {};
 	const out: Record<string, string> = {};
 	for (const line of readFileSync(path, "utf8").split("\n")) {

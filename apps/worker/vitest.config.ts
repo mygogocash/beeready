@@ -11,7 +11,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
 	plugins: [
 		cloudflareTest(async () => {
-			const migrations = await readD1Migrations(fileURLToPath(new URL("./migrations", import.meta.url)));
+			const migrations = await readD1Migrations(fileURLToPath(new URL("./migrations", import.meta.url).href));
 			return {
 				config: true,
 				remoteBindings: false,
