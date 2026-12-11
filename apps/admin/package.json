@@ -1,0 +1,42 @@
+{
+  "name": "@beeready/admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3001",
+    "build": "next build && opennextjs-cloudflare build",
+    "preview": "opennextjs-cloudflare preview",
+    "deploy:dev": "bun run build && cf deploy --mode dev",
+    "payload:types": "payload generate:types",
+    "payload:importmap": "payload generate:importmap",
+    "import:packs": "bun run scripts/import-packs.ts",
+    "export:packs": "bun run scripts/export-packs.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@beeready/shared": "workspace:*",
+    "@opennextjs/cloudflare": "1.20.20",
+    "@payloadcms/db-d1-sqlite": "3.96.0",
+    "@payloadcms/next": "3.96.0",
+    "@payloadcms/richtext-lexical": "3.96.0",
+    "@payloadcms/storage-r2": "3.96.0",
+    "@payloadcms/ui": "3.96.0",
+    "graphql": "16.12.0",
+    "next": "16.5.1",
+    "payload": "3.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "4.5.2",
+    "@types/node": "24.12.3",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2",
+    "vite-tsconfig-paths": "6.0.5",
+    "cf": "1.1.0",
+    "wrangler": "4.173.1"
+  }
+}
