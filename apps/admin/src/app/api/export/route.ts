@@ -9,6 +9,9 @@ const CURRENT: Record<string, any> = { analytic: analyticJson, civil: civilJson,
 export const GET = async (request: Request) => {
  const payload = await getPayload({ config: configPromise })
  try {
+  const { user } = await payload.auth({ headers: request.headers })
+  if (!user) return Response.json({ error: 'Authentication required' }, { status: 401 })
+  if (user.role !== 'admin' && user.role !== 'reviewer') return Response.json({ error: 'Reviewer access required' }, { status: 403 })
   const url = new URL(request.url)
   const subjectId = url.searchParams.get('subject')
   const rows = await payload.find({ collection: 'questions', where: { status: { equals: 'published' }, ...(subjectId ? { 'subject.subjectId': { equals: subjectId } } : {}) }, limit: 1000, depth: 2 })
