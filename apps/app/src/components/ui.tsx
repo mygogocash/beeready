@@ -141,17 +141,21 @@ export function ProgressBar({
   className = '',
   barClassName = 'bg-honey-400',
   testID,
+  label = 'ความคืบหน้า',
 }: {
   value: number;
   className?: string;
   barClassName?: string;
   testID?: string;
+  /** Accessible name (screen readers announce it with the percentage). */
+  label?: string;
 }) {
   const pct = Math.round(Math.min(1, Math.max(0, value)) * 100);
   return (
     <View
       testID={testID}
       accessibilityRole="progressbar"
+      accessibilityLabel={label}
       accessibilityValue={{ min: 0, max: 100, now: pct }}
       className={`h-2.5 flex-1 overflow-hidden rounded-full bg-ink-100 ${className}`}
     >

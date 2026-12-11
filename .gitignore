@@ -18,3 +18,7 @@ apps/worker/.wrangler/
 # measurement scratch
 measurements/raw/
 experiments/*/dist/
+
+# Playwright
+test-results/
+playwright-report/

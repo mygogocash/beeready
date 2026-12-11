@@ -301,14 +301,25 @@ function adopt(server: Profile): Profile {
 }
 
 let syncing: Promise<void> | null = null;
+let syncAgain = false;
 
-/** Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the summary. */
+/**
+ * Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the
+ * summary. A call while a sync is running schedules one more run right after it, so a set recorded
+ * mid-sync is sent at once instead of waiting for the next trigger.
+ */
 export function sync(): Promise<void> {
-  if (!syncing) {
-    syncing = doSync().finally(() => {
-      syncing = null;
-    });
+  if (syncing) {
+    syncAgain = true;
+    return syncing;
   }
+  syncing = doSync().finally(() => {
+    syncing = null;
+    if (syncAgain) {
+      syncAgain = false;
+      void sync();
+    }
+  });
   return syncing;
 }
 

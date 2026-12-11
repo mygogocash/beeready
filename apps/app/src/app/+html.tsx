@@ -31,6 +31,8 @@ export default function Root({ children }: PropsWithChildren) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#FBF7EF" />
+        <title>BeeReady · เตรียมสอบ ก.พ. ภาค ก</title>
+        <meta name="description" content="ฝึกข้อสอบ ก.พ. ภาค ก วันละนิด พร้อมข้อสอบเสมือนจริงแบบจับเวลา (ข้อสอบตัวอย่างที่เขียนขึ้นใหม่)" />
         <script dangerouslySetInnerHTML={{ __html: ROUTE_SCRIPT }} />
         <style dangerouslySetInnerHTML={{ __html: BASE_CSS }} />
         <ScrollViewStyleReset />
