@@ -131,7 +131,11 @@ export interface UserAuthOperations {
  */
 export interface User {
   id: number;
-  role: 'admin' | 'editor' | 'reviewer';
+  name?: string | null;
+  /**
+   * admin: users, catalog, unpublish, export. editor: writes drafts and sends them for review. reviewer: publishes or sends back questions in review.
+   */
+  role?: ('admin' | 'editor' | 'reviewer') | null;
   updatedAt: string;
   createdAt: string;
   email: string;
@@ -245,9 +249,13 @@ export interface Question {
       }[]
     | null;
   source?: string | null;
+  /**
+   * Editors send drafts for review. Reviewers and admins publish or send back; nobody publishes a question they wrote. Only admins unpublish.
+   */
   status: 'draft' | 'in-review' | 'published';
   sample?: boolean | null;
   reportedByUsers?: number | null;
+  createdBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
 }
@@ -364,6 +372,7 @@ export interface PayloadMigration {
  * via the `definition` "users_select".
  */
 export interface UsersSelect<T extends boolean = true> {
+  name?: T;
   role?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -455,6 +464,7 @@ export interface QuestionsSelect<T extends boolean = true> {
   status?: T;
   sample?: T;
   reportedByUsers?: T;
+  createdBy?: T;
   updatedAt?: T;
   createdAt?: T;
 }

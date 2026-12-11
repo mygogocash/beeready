@@ -48,6 +48,8 @@ try {
         await page.locator('input[type="email"]').waitFor({ state: 'visible' })
         const passwords = page.locator('input[type="password"]')
         assert.equal(await passwords.count(), 2, 'first-user page must show password and confirm-password fields')
+        const roleFields = await page.locator('#field-role, label[for="field-role"]').count() + await page.getByText('Role', { exact: true }).count()
+        assert.equal(roleFields, 0, 'first-user page must not offer a role: the first user is always an admin')
       }
       await page.screenshot({ path: join(screenshotDir, `${viewport.width}x${viewport.height}-${route.split('/').at(-1)}.png`), fullPage: true })
       assert.deepEqual(clientErrors, [], `${route} at ${viewport.width}x${viewport.height} browser errors: ${clientErrors.join('; ')}`)
