@@ -1,6 +1,9 @@
-# Copy to .dev.vars (gitignored) for `wrangler dev`. Deployed envs use `wrangler secret put`.
+# Copy to .dev.vars (gitignored) for `cf dev` (bun run dev). In local mode cloudflare.config.ts
+# declares all four as secret bindings, so cf dev reads them from here and fails if one is missing.
+# Deployed modes: BETTER_AUTH_URL/LINE_CHANNEL_ID live in cloudflare.config.ts; the secrets are
+# uploaded with `cf workers secrets update` or `cf deploy --secrets-file` (see scripts/provision.sh).
 BETTER_AUTH_URL=http://localhost:8787
-# openssl rand -base64 32
+# openssl rand -hex 32
 BETTER_AUTH_SECRET=
 LINE_CHANNEL_ID=
 LINE_CHANNEL_SECRET=

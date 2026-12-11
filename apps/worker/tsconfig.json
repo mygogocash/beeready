@@ -3,12 +3,20 @@
     "target": "ES2024",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2024"],
-    "types": ["./worker-configuration.d.ts"],
+    "lib": [
+      "ES2024"
+    ],
+    "types": [],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["src", "drizzle.config.ts"]
+  "include": [
+    "src",
+    "drizzle.config.ts",
+    "cloudflare.config.ts",
+    "vite.config.mts",
+    ".cloudflare/types"
+  ]
 }

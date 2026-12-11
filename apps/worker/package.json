@@ -4,16 +4,21 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --env dev",
-    "deploy:dev": "wrangler deploy --env dev",
-    "deploy:staging": "wrangler deploy --env staging",
+    "assets": "cd ../app && bun run export:web",
+    "dev": "cf dev --port 8787",
+    "build:dev": "bun run assets && cf build --mode dev",
+    "build:staging": "bun run assets && cf build --mode staging",
+    "deploy:dev": "bun run assets && cf deploy --mode dev",
+    "deploy:staging": "bun run assets && cf deploy --mode staging",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local --env dev",
-    "db:migrate:dev": "wrangler d1 migrations apply DB --remote --env dev",
-    "db:migrate:staging": "wrangler d1 migrations apply DB --remote --env staging",
+    "db:migrate:local": "cf d1 migrations apply e64fae69-196a-4beb-86d1-6989512ccbab --dir migrations --local",
+    "db:migrate:dev": "cf d1 migrations apply e64fae69-196a-4beb-86d1-6989512ccbab --dir migrations --mode dev",
+    "db:migrate:staging": "cf d1 migrations apply 1ee1a693-c37e-461d-b448-b0e43fd29dc0 --dir migrations --mode staging",
     "auth:schema": "auth generate --config src/auth.cli.ts --output src/db/auth-schema.ts --yes",
-    "cf-typegen": "wrangler types --env-interface CloudflareBindings",
-    "typecheck": "tsc --noEmit"
+    "tail:dev": "cf observability tail --worker beeready-dev",
+    "tail:staging": "cf observability tail --worker beeready-staging",
+    "types": "cf workers types",
+    "typecheck": "cf workers types && tsc --noEmit"
   },
   "dependencies": {
     "@beeready/shared": "workspace:*",
@@ -22,9 +27,12 @@
     "hono": "^5.0.1"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.3",
     "auth": "1.7.30",
+    "cf": "^1.1.0",
     "drizzle-kit": "^0.31.11",
     "typescript": "^7.0.2",
+    "vite": "^8.4.2",
     "wrangler": "^4.173.1"
   }
 }
