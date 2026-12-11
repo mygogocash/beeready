@@ -21,7 +21,9 @@
     "app:export": "bun run --filter @beeready/app export:web",
     "worker:dev": "bun run --filter @beeready/worker dev",
     "build": "bun run app:export",
-    "typecheck": "bun run --filter '*' typecheck"
+    "typecheck": "bun run --filter '*' typecheck",
+    "packs": "bun scripts/build-packs.ts",
+    "packs:check": "bun scripts/build-packs.ts --check"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

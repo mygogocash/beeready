@@ -4,10 +4,10 @@ import type {
 	AttemptRequest,
 	Catalog,
 	ExamInfo,
+	KeyedPack,
+	KeyedQuestion,
 	MeResponse,
 	ProgressSummary,
-	Question,
-	QuestionPack,
 	UnitInfo,
 } from "@beeready/shared";
 import { exports } from "cloudflare:workers";
@@ -15,10 +15,10 @@ import { expect } from "vitest";
 
 import type { UserProgress } from "../src/progress-do";
 import catalogJson from "../../app/public/packs/catalog.v1.json";
-import analyticJson from "../../app/public/packs/ocsc-a/analytic.v1.json";
-import civilJson from "../../app/public/packs/ocsc-a/civil.v1.json";
-import englishJson from "../../app/public/packs/ocsc-a/english.v1.json";
-import mock1Json from "../../app/public/packs/ocsc-a/mock-1.v1.json";
+import analyticJson from "../../../content/packs/ocsc-a/analytic.v2.json";
+import civilJson from "../../../content/packs/ocsc-a/civil.v2.json";
+import englishJson from "../../../content/packs/ocsc-a/english.v2.json";
+import mock1Json from "../../../content/packs/ocsc-a/mock-1.v2.json";
 
 /** BETTER_AUTH_URL in the "test" mode of cloudflare.config.ts. */
 export const ORIGIN = "http://localhost";
@@ -33,19 +33,18 @@ export function userProgress(userId: string): DurableObjectStub<UserProgress> {
 	return (exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>).getByName(userId);
 }
 
-// ---- content: answers come from the pack JSON, not from the Worker's own answer key ----------------
+// ---- content: answers come from the source pack JSON (content/packs), not from the Worker's key ----
 
 export const catalog = catalogJson as unknown as Catalog;
 export const exam: ExamInfo = catalog.exams.find((e) => e.id === EXAM_ID)!;
-export const mock1Pack = mock1Json as unknown as QuestionPack;
+export const mock1Pack = mock1Json as unknown as KeyedPack;
+export const practicePacks = [analyticJson, englishJson, civilJson] as unknown as KeyedPack[];
 
-const questions = new Map<string, Question>(
-	[analyticJson, englishJson, civilJson, mock1Json].flatMap((p) =>
-		(p as unknown as QuestionPack).questions.map((q) => [q.id, q] as const),
-	),
+const questions = new Map<string, KeyedQuestion>(
+	[...practicePacks, mock1Pack].flatMap((p) => p.questions.map((q) => [q.id, q] as const)),
 );
 
-export function question(id: string): Question {
+export function question(id: string): KeyedQuestion {
 	const q = questions.get(id);
 	if (!q) throw new Error(`question ${id} is not in the packs`);
 	return q;

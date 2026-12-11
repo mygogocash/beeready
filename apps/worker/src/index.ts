@@ -1,12 +1,16 @@
 import {
   type AttemptKind,
   type AttemptRequest,
+  type CheckResponse,
   DAILY_GOALS,
   type FeaturesResponse,
   type MeResponse,
   type Profile,
   REPORT_REASONS,
+  type RecordAttemptResponse,
   type ReportRequest,
+  type ReviewItem,
+  SERVER_SCORED_KINDS,
   UnknownQuestionError,
   bangkokDay,
   checkAnswerSet,
@@ -17,7 +21,7 @@ import {
 import { type Context, Hono } from 'hono';
 
 import { createAuth } from './auth';
-import { allowedQuestionIds, answerKey, getExam, mockTimeLimitSec } from './content';
+import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import type { ScoredAttempt, UserProgress } from './progress-do';
@@ -52,6 +56,12 @@ async function requireUser(c: Context<AppEnv>) {
 }
 
 const noStore = { 'Cache-Control': 'private, no-store' };
+/**
+ * A checked answer never changes for a given pack version, and it only repeats what this user was
+ * just told, so the browser may keep it (never a shared cache): retrying a unit with the same
+ * choices costs no request. One hour matches the browser cache of the packs themselves.
+ */
+const checkCache = { 'Cache-Control': 'private, max-age=3600' };
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
@@ -118,6 +128,31 @@ app.put('/profile', async (c) => {
   return c.json(summary, 200, noStore);
 });
 
+/**
+ * Practice-mode feedback for one answer: whether it is right, the right choice and the explanation.
+ * The browser's packs have no answers, so this is the only way to learn one before a set is sent,
+ * and it answers practice questions only (never a mock exam's). Rate-limited per user.
+ */
+app.get('/check', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: user.id });
+  if (!success) return c.json({ error: 'too_many_checks' }, 429, { ...noStore, 'Retry-After': '60' });
+  const question = checkableQuestion(c.req.query('q') ?? '');
+  if (!question) return c.json({ error: 'not_checkable' }, 404, noStore);
+  const raw = c.req.query('c') ?? '';
+  const choice = /^\d{1,2}$/.test(raw) ? Number(raw) : -1;
+  if (choice < 0 || choice >= question.choices.length) return c.json({ error: 'invalid_choice' }, 400, noStore);
+  const body: CheckResponse = {
+    questionId: question.id,
+    choice,
+    correct: choice === question.answerIndex,
+    answerIndex: question.answerIndex,
+    explanation: question.explanation,
+  };
+  return c.json(body, 200, checkCache);
+});
+
 app.post('/attempts', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
@@ -127,7 +162,13 @@ app.post('/attempts', async (c) => {
   if ('error' in result) return c.json({ error: result.error }, 400, noStore);
   const saved = await progressNs(c).getByName(user.id).recordAttempt(user.id, result.attempt, now);
   if ('error' in saved) return c.json({ error: saved.error }, 409, noStore);
-  return c.json(saved, saved.duplicate ? 200 : 201, noStore);
+  // Mock exams and placement get no feedback until submit, and the browser cannot score them: send
+  // the scored questions with their answers now that the set is in. A retry of the same attempt ID
+  // sends the same answers, so the review is rebuilt from this request's scoring.
+  const response: RecordAttemptResponse = SERVER_SCORED_KINDS.includes(result.attempt.kind)
+    ? { ...saved, review: reviewOf(result.attempt) }
+    : saved;
+  return c.json(response, saved.duplicate ? 200 : 201, noStore);
 });
 
 app.post('/reports', async (c) => {
@@ -245,4 +286,9 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
 
 function answerKeyFor(id: string) {
   return answerKey.get(id);
+}
+
+function reviewOf(attempt: ScoredAttempt): ReviewItem[] {
+  // Every ID was scored from the bundled packs, so each has a reveal.
+  return attempt.answers.map((a) => ({ ...a, ...revealOf(a.questionId)! }));
 }

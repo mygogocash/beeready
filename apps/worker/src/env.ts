@@ -16,6 +16,8 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   /** Rate limiter for guest sign-up, keyed by client IP. */
   GUEST_SIGNUP_LIMIT: RateLimit;
+  /** Rate limiter for GET /api/check (practice answers), keyed by user ID. */
+  ANSWER_CHECK_LIMIT: RateLimit;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';

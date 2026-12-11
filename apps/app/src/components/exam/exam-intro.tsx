@@ -93,9 +93,9 @@ export function ExamIntro({
             </T>
           ) : null}
           <T testID="exam-real-counts" className="text-sm text-ink-700">
-            {`จำนวนข้อ ${subjects.map((s) => s.questionCount).join('/')} ข้อ${countsConfirmed ? '' : ` (${unconfirmed})`}`}
+            {`จำนวนข้อ ${subjects.map((s) => s.questionCount).join('/')} ข้อ${countsConfirmed ? '' : ` (${unconfirmed} ไม่มีในประกาศ)`}`}
           </T>
-          <T className="text-xs text-ink-500">ตามประกาศรับสมัครสอบ e-Exam ของสำนักงาน ก.พ.</T>
+          <T className="text-xs text-ink-500">คะแนนและเวลาสอบตามประกาศรับสมัครสอบ e-Exam ปี 2570 ของสำนักงาน ก.พ.</T>
         </Card>
 
         <Card className="gap-3">

@@ -1,5 +1,6 @@
 import type { Readiness, TopicStat } from './readiness';
-import type { AnswerInput, AttemptKind, SubjectScore, TopicScore } from './scoring';
+import type { AnswerReveal } from './content';
+import type { AnswerInput, AttemptKind, ScoredAnswer, SubjectScore, TopicScore } from './scoring';
 import type { StreakInfo } from './streak';
 import type { UnitProgress } from './path';
 
@@ -67,6 +68,28 @@ export interface RecordAttemptResponse {
   summary: ProgressSummary;
   /** True when this attempt ID had already been saved; nothing was counted twice. */
   duplicate: boolean;
+  /**
+   * Server-scored sets only (SERVER_SCORED_KINDS: mock exams and placement): each question of the
+   * set as scored, with its answer and explanation, for the results screen. The browser has no
+   * answer key, so this is how it learns the score of these sets.
+   */
+  review?: ReviewItem[];
+}
+
+/** Kinds the browser cannot score itself: no feedback until submit, then the server's score. */
+export const SERVER_SCORED_KINDS: readonly AttemptKind[] = ['mock', 'placement'];
+
+/** One question of a submitted mock exam or placement quiz, with its answer revealed. */
+export interface ReviewItem extends ScoredAnswer, AnswerReveal {}
+
+/**
+ * GET /api/check?q=<questionId>&c=<choice>: practice-mode feedback for one answer. Only practice
+ * questions (the subject packs) can be checked; mock questions are revealed only after submit.
+ */
+export interface CheckResponse extends AnswerReveal {
+  questionId: string;
+  choice: number;
+  correct: boolean;
 }
 
 export const REPORT_REASONS = ['wrong-answer', 'unclear', 'typo', 'other'] as const;

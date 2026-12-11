@@ -1,14 +1,6 @@
-import {
-  type AnswerInput,
-  type AttemptScore,
-  type ExamInfo,
-  type Question,
-  placementUnlocks,
-  scoreAnswers,
-  xpFor,
-} from '@beeready/shared';
+import { type AnswerInput, type ExamInfo, type Question, placementUnlocks } from '@beeready/shared';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { Icon } from '@/components/icons';
@@ -17,11 +9,13 @@ import { PlacementResult } from '@/components/onboarding/placement-result';
 import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
 import { findSubject, getExam, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
-import { newId, recordResult, saveProfile, useStore } from '@/lib/store';
+import { MascotSay } from '@/components/mascot-say';
+import { newId, recordResult, retrySync, saveProfile, useStore } from '@/lib/store';
 
 /**
  * Placement quiz (/placement): 10 questions across the subjects, no per-question feedback. The
- * score unlocks leading units per subject (placementUnlocks), then the level is shown.
+ * server scores it (the packs have no answers); the score unlocks leading units per subject
+ * (placementUnlocks, enforced on the server), then the level is shown.
  */
 export default function Placement() {
   const hydrated = useStore((s) => s.hydrated);
@@ -60,7 +54,7 @@ function CloseRow({ onClose = () => router.dismissTo('/') }: { onClose?: () => v
   );
 }
 
-type Finished = { score: AttemptScore; unlocked: Record<string, number> };
+type Finished = { id: string };
 
 function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
   const [startedAt] = useState(() => Date.now());
@@ -77,22 +71,24 @@ function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
 
   const finish = (all: AnswerInput[]) => {
     const finishedAt = Date.now();
-    const score = scoreAnswers(new Map(questions.map((x) => [x.id, x])), all);
-    recordResult({
-      id: newId(),
-      kind: 'placement',
-      examId: exam.id,
-      setId: 'placement',
-      title: 'วัดระดับ',
-      startedAt,
-      finishedAt,
-      durationSec: Math.max(1, Math.round((finishedAt - startedAt) / 1000)),
-      xp: xpFor('placement', score),
-      score,
-    });
-    const unlocked = placementUnlocks(subjectsOf(exam), score.bySubject);
-    saveProfile({ startMode: 'placement', unlocked, placementPct: score.pct });
-    setDone({ score, unlocked });
+    const id = newId();
+    recordResult(
+      {
+        id,
+        kind: 'placement',
+        examId: exam.id,
+        setId: 'placement',
+        title: 'วัดระดับ',
+        startedAt,
+        finishedAt,
+        durationSec: Math.max(1, Math.round((finishedAt - startedAt) / 1000)),
+        xp: 0,
+        score: null,
+      },
+      all,
+    );
+    saveProfile({ startMode: 'placement' });
+    setDone({ id });
   };
 
   const answer = (picked: number | null) => {
@@ -108,25 +104,7 @@ function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
     setIndex(index + 1);
   };
 
-  if (done) {
-    return (
-      <Screen
-        testID="placement-done-screen"
-        footer={
-          <Button
-            testID="placement-done"
-            size="lg"
-            label="ไปที่บทเรียน"
-            onPress={() => router.dismissTo('/')}
-            className="md:min-h-16"
-          />
-        }
-        className="pt-4 md:pt-10"
-      >
-        <PlacementResult exam={exam} score={done.score} unlocked={done.unlocked} />
-      </Screen>
-    );
-  }
+  if (done) return <PlacementDone exam={exam} id={done.id} />;
 
   const subject = findSubject(exam, q.subjectId);
   const close = () => (answers.length > 0 || choice !== null ? setConfirmClose(true) : router.dismissTo('/'));
@@ -200,5 +178,46 @@ function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
         </View>
       </Sheet>
     </>
+  );
+}
+
+/** After the last answer: waits for the server's score, then shows the level and the skipped units. */
+function PlacementDone({ exam, id }: { exam: ExamInfo; id: string }) {
+  const result = useStore((s) => s.results[id]);
+  const sync = useStore((s) => s.sync);
+  const score = result?.score ?? null;
+  const unlocked = useMemo(() => (score ? placementUnlocks(subjectsOf(exam), score.bySubject) : null), [score, exam]);
+  const saved = useRef(false);
+  useEffect(() => {
+    // Shows the unlocks at once; the server derives its own from the attempt it scored.
+    if (!score || !unlocked || saved.current) return;
+    saved.current = true;
+    saveProfile({ startMode: 'placement', unlocked, placementPct: score.pct });
+  }, [score, unlocked]);
+
+  return (
+    <Screen
+      testID="placement-done-screen"
+      footer={
+        <Button testID="placement-done" size="lg" label="ไปที่บทเรียน" onPress={() => router.dismissTo('/')} className="md:min-h-16" />
+      }
+      className="pt-4 md:pt-10"
+    >
+      {score && unlocked ? (
+        <PlacementResult exam={exam} score={score} unlocked={unlocked} />
+      ) : result?.rejected ? (
+        <MascotSay mood="think">{`ตรวจผลวัดระดับไม่สำเร็จ (${result.rejected}) เริ่มเรียนจากบทแรกได้เลย`}</MascotSay>
+      ) : sync === 'offline' ? (
+        <View testID="placement-offline" className="gap-4">
+          <MascotSay mood="think">ยังส่งคำตอบไม่ได้</MascotSay>
+          <T className="text-center text-ink-700">คำตอบเก็บไว้ในเครื่องแล้ว ต่ออินเทอร์เน็ตแล้วระบบจะตรวจให้ทันที</T>
+          <Button testID="placement-retry" variant="ghost" label="ลองอีกครั้ง" onPress={() => void retrySync()} />
+        </View>
+      ) : (
+        <View testID="placement-scoring">
+          <Loading label="กำลังตรวจผลวัดระดับ…" />
+        </View>
+      )}
+    </Screen>
   );
 }
