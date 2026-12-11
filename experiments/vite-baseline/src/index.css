@@ -1,0 +1,37 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-honey-50: #fff9e8;
+  --color-honey-100: #fff1c7;
+  --color-honey-400: #f5b700;
+  --color-honey-500: #e0a200;
+  --color-honey-700: #8a6400;
+  --color-ink-900: #1d1b16;
+  --color-ink-700: #4a463d;
+  --color-ink-500: #7a7466;
+  --color-line: #06c755;
+  --font-thai: 'NotoSansThai', system-ui, sans-serif;
+}
+
+@font-face {
+  font-family: 'NotoSansThai';
+  src: url('/fonts/NotoSansThai_400Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'NotoSansThai';
+  src: url('/fonts/NotoSansThai_700Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+html,
+body {
+  background: var(--color-honey-50);
+  font-family: var(--font-thai);
+  color: var(--color-ink-900);
+}
+.liff-redirecting #root {
+  visibility: hidden;
+}

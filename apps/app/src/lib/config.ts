@@ -5,8 +5,8 @@
  */
 const LIFF_ID_BY_HOST: Record<string, string> = {
   // Filled in after the owner creates the LIFF apps in the LINE Developers Console.
-  // 'beeready-dev.<subdomain>.workers.dev': '2000000000-xxxxxxxx',
-  // 'beeready-staging.<subdomain>.workers.dev': '2000000000-yyyyyyyy',
+  // 'beeready-dev.myinternal.workers.dev': '<dev LIFF ID>',
+  // 'beeready-staging.myinternal.workers.dev': '<staging LIFF ID>',
 };
 
 export function getLiffId(): string | undefined {
