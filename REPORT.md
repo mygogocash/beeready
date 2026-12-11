@@ -253,7 +253,7 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 
 1. **Mock answers after submit.** A submitted mock's review shows its 30 answers, so retakes of the same mock can score 100%. Fine for self-study. For a leaderboard, count only first attempts, or add more mocks and rotate them.
 2. **Answer-check rate limit.** 60 checks a minute per user only. A script could create new guests (30 a minute per IP) to check more, and the 70 practice answers can be collected over time whatever the limit, because instant feedback reveals them. A per-IP limit on `/api/check` was not added; say if you want one.
-3. **The admin CMS branch (`codex-admin`, not touched).** Its export/import reads and writes `apps/app/public/packs` with answers and uses `QuestionPack` with `answerIndex`. Before it merges, it must write to `content/packs`, run `bun run packs`, and use the `KeyedPack` type, or it will put the answers back in the public packs. `bun run packs:check` and the answer-key tests will fail if it does.
+3. **The admin CMS branch (`codex-admin`): done, merged.** Its export and import now read and write the source packs in `content/packs` as `KeyedPack`, and the export runs `bun run packs`, so the public packs stay without answers. `apps/admin/test/export.test.ts` checks it; see ADMIN.md, "Publish to the app".
 4. **Question counts.** 50/25/25 stays, labelled unconfirmed. Confirm it with OCSC or accept the label.
 5. **Guest clean-up on a future production Worker.** It deletes for real on dev and staging (`GUEST_CLEANUP_DRY_RUN=false`). For production, you may want a few nights of dry runs first to check the counts in Workers Logs.
 
@@ -261,7 +261,7 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 
 - **Not built (outside the task list):**
   - the AI tutor buttons and the paywall from the UX brief;
-  - payments, LINE sign-in, the Payload admin, real Ranking data and native builds.
+  - payments, LINE sign-in, real Ranking data and native builds. (The Payload question admin is on `beeready-admin-dev`; see ADMIN.md.)
   - อันดับ is a placeholder showing your own XP, and there is no weekly XP yet.
 - **Answers a user has been shown can be collected.** The packs no longer carry answers, but instant feedback reveals one answer per check (60 a minute per user), and a submitted mock's review reveals that mock's 30 answers, even after a blank submit. So a retake of the same mock can score 100%. A leaderboard should count first attempts only, or use rotating mocks.
 - **Question reports have no inbox.** They are stored in each user's Durable Object and logged once as `{"event":"question_report",…}` in Workers Logs (observability is on). There is no admin view yet.

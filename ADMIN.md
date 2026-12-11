@@ -9,11 +9,25 @@ The admin uses Payload's official Cloudflare template with pinned stable Payload
 3. Keep `apps/admin/wrangler.jsonc` pointed at the dedicated admin D1 and R2 bindings, then run `bun run --filter @beeready/admin dev` (port 3001).
 4. Create the first account through Payload's first-run screen. Add later users in the Users collection and assign `admin`, `editor`, or `reviewer`.
 
-Import sample questions with `bun run --filter @beeready/admin import:packs`. Export published questions with `bun run --filter @beeready/admin export:packs`; `GET /api/export` returns versioned QuestionPack JSON and requires an authenticated reviewer or admin.
+Import the sample questions with `bun run --filter @beeready/admin import:packs`. It reads the catalog (`apps/app/public/packs/catalog.v1.json`) and each subject's source pack, `content/packs/<exam>/<subject>.v<N>.json`: a `KeyedPack` (`packages/shared`) with the answer key (`answerIndex`, `explanation`). The questions start as drafts. Mock-exam packs are not imported; the admin manages subject packs only.
+
+`GET /api/export` needs a signed-in reviewer or admin (401 otherwise). It writes nothing: it returns, as JSON, the next version of each subject pack whose published questions changed (a `KeyedPack` with its target path under `content/packs`), and the packs that did not change. `?subject=<id>` limits it to one subject.
 
 ## Publish to the app
 
-A reviewer or admin publishes a question after an editor submits it for review. Run the export script, review and commit the generated versioned JSON pack(s) and catalog reference under `apps/app/public/packs`, then redeploy the app with `bun run app:export` and the normal dev app deployment command. The updated questions reach users when the app assets are redeployed.
+A reviewer or admin publishes a question after an editor submits it for review. The answer key never goes to `apps/app/public/packs`: the browser downloads those files, and since main's hardening (REPORT.md, "Hardening") they carry no answers. The admin writes the source packs in `content/packs`, and `bun run packs` builds the public copies from them.
+
+1. Run `bun run --filter @beeready/admin export:packs`. It reads the published questions from the D1 that `payload.config.ts` connects to (the local Wrangler D1 unless `NODE_ENV=production`). For every subject whose published questions differ from its current source pack, it:
+   - writes the next version, `content/packs/<exam>/<subject>.v<N+1>.json`, as a `KeyedPack` with the same pack `id`, `examId`, `title` and question order (new questions last), and removes `.v<N>.json`;
+   - points the subject's `pack` in `catalog.v1.json` at the new file and bumps the catalog `version`;
+   - replaces the old file name in the files that import source packs by name: `apps/worker/src/content.ts`, `apps/worker/test/helpers.ts` and `apps/admin/src/lib/source-packs.ts`;
+   - runs `bun run packs`, which rewrites `apps/app/public/packs` from `content/packs` without answers and removes the old public version.
+
+   A subject whose questions did not change keeps its version. The export writes nothing if a published question fails validation (stem, at least two choices, exactly one correct, an explanation), uses a topic of another subject, or if a question that the catalog's units or placement quiz use is not published.
+2. Review the diff, then run `bun run packs:check`, `bun run typecheck` and the tests (`packages/shared`, `apps/worker`, `apps/admin`). If you edit `content/packs` by hand instead, run `bun run packs` yourself afterwards.
+3. Commit, and redeploy the app Worker (`cd apps/worker && ./scripts/provision.sh dev`, or `staging`). It bundles the new answer key and serves the rebuilt public packs. Users get the new questions after that deploy.
+
+`apps/admin/test/export.test.ts` runs the export and the real `scripts/build-packs.ts` on a copy of the pack folders. It checks that the export writes nothing under `apps/app/public/packs` except the catalog, and that after `bun run packs` no public pack has an answer field or the explanation text. `bun run packs:check` and the answer-key tests in `packages/shared` and `apps/worker` guard the committed packs.
 
 ## Dev deployment
 
