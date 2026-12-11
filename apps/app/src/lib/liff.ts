@@ -1,0 +1,28 @@
+/**
+ * Native stub. LIFF only exists in the LINE in-app browser (web), so native builds never import
+ * @line/liff. Metro picks liff.web.ts on web.
+ */
+import type { LiffStatus, LiffTokens } from './liff.types';
+
+export type { LiffStatus, LiffTokens } from './liff.types';
+
+export const bootUrl = '';
+export const isLiffRedirect = false;
+export const liffStartedAt = 0;
+export const liffReadyAt: number | undefined = undefined;
+
+const DISABLED: LiffStatus = { state: 'disabled' };
+
+export function startLiff(): void {}
+export function getLiffStatus(): LiffStatus {
+  return DISABLED;
+}
+export function getServerLiffStatus(): LiffStatus {
+  return DISABLED;
+}
+export function subscribeLiff(_listener: () => void): () => void {
+  return () => {};
+}
+export function getLiffTokens(): LiffTokens | null {
+  return null;
+}

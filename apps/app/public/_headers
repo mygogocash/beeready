@@ -1,0 +1,11 @@
+# Workers static assets: custom response headers.
+# Hashed bundles never change, so cache them forever.
+/_expo/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Question packs: cache at the edge and in the browser, revalidate daily.
+/packs/*
+  Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400

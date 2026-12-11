@@ -1,0 +1,6 @@
+# Copy to .dev.vars (gitignored) for `wrangler dev`. Deployed envs use `wrangler secret put`.
+BETTER_AUTH_URL=http://localhost:8787
+# openssl rand -base64 32
+BETTER_AUTH_SECRET=
+LINE_CHANNEL_ID=
+LINE_CHANNEL_SECRET=
