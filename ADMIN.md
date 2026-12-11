@@ -7,15 +7,40 @@ The admin uses Payload's official Cloudflare template with pinned stable Payload
 1. From the repository root, run `bun install`.
 2. Create `apps/admin/.env.local` with a random 32+ character `PAYLOAD_SECRET`. Do not commit this file.
 3. Keep `apps/admin/wrangler.jsonc` pointed at the dedicated admin D1 and R2 bindings, then run `bun run --filter @beeready/admin dev` (port 3001).
-4. Create the first account through Payload's first-run screen. Add later users in the Users collection and assign `admin`, `editor`, or `reviewer`.
+4. Create the first account through Payload's first-run screen. It asks only for an email and a password: the first account is always an admin. Then add the other users in the Users collection and give each one a role (see "Roles").
 
 Import the sample questions with `bun run --filter @beeready/admin import:packs`. It reads the catalog (`apps/app/public/packs/catalog.v1.json`) and each subject's source pack, `content/packs/<exam>/<subject>.v<N>.json`: a `KeyedPack` (`packages/shared`) with the answer key (`answerIndex`, `explanation`). The questions start as drafts. Mock-exam packs are not imported; the admin manages subject packs only.
 
-`GET /api/export` needs a signed-in reviewer or admin (401 otherwise). It writes nothing: it returns, as JSON, the next version of each subject pack whose published questions changed (a `KeyedPack` with its target path under `content/packs`), and the packs that did not change. `?subject=<id>` limits it to one subject.
+`GET /api/export` needs a signed-in admin (401 when not signed in, 403 for other roles). It writes nothing: it returns, as JSON, the next version of each subject pack whose published questions changed (a `KeyedPack` with its target path under `content/packs`), and the packs that did not change. `?subject=<id>` limits it to one subject.
+
+## Roles
+
+Every user has one role. `admin`, `editor` and `reviewer` can sign in to the panel; a user with any other or no role cannot, and gets no access to any collection.
+
+- **admin:** manages users and their roles, and the catalog collections (exams, subjects, topics). Writes and edits drafts, sends them for review, publishes or sends back questions in review, unpublishes (published → draft), deletes questions and media, and is the only role allowed to use `GET /api/export`.
+- **editor:** writes questions, edits them only while they are drafts, and sends drafts for review. Uploads media. Reads the catalog. Sees only their own user account.
+- **reviewer:** publishes (approves) a question in review or sends it back to draft. Cannot write or change question content, and cannot touch drafts or published questions. Reads the catalog. Sees only their own user account.
+
+Question status moves:
+
+| Move | Who |
+|---|---|
+| new question | admin, editor (it starts as a draft; a new question cannot be published) |
+| draft → in-review | admin, editor (needs an explanation and exactly one correct choice) |
+| in-review → published | admin, reviewer, but **never the question's author** (`createdBy`, set from the signed-in user) |
+| in-review → draft (send back) | admin, reviewer |
+| published → draft (unpublish) | admin |
+| anything else (draft → published, published → in-review) | nobody |
+
+Question content can be changed only while the question is a draft; for reviewers and for questions in review or published, the content fields are read-only. Imported sample questions have no author, so any reviewer or admin may publish them after review.
+
+Users: only an admin creates, edits or deletes other users, and only an admin sets or changes a role (field-level access on create and update). A user can change their own name and password, never their own role. The first user is always made an admin by a hook, whatever the first-run form sends; the first-run form does not show the role field. The last admin cannot lose the admin role or be deleted.
+
+`apps/admin/test/roles.test.ts` checks all of this through Payload's local API (`overrideAccess: false`, one user per role) on a temporary local D1 built from the real migrations. Migration `20261211_124452_roles` adds `users.name` and `questions.createdBy`, and rebuilds the (empty on dev) `users` table, because the role column becomes nullable once the field is hidden on the first-run screen. A user stored without a role cannot sign in to the panel.
 
 ## Publish to the app
 
-A reviewer or admin publishes a question after an editor submits it for review. The answer key never goes to `apps/app/public/packs`: the browser downloads those files, and since main's hardening (REPORT.md, "Hardening") they carry no answers. The admin writes the source packs in `content/packs`, and `bun run packs` builds the public copies from them.
+An editor sends a question for review; a reviewer (or an admin) other than its author publishes it (see "Roles"). The answer key never goes to `apps/app/public/packs`: the browser downloads those files, and since main's hardening (REPORT.md, "Hardening") they carry no answers. The admin writes the source packs in `content/packs`, and `bun run packs` builds the public copies from them.
 
 1. Run `bun run --filter @beeready/admin export:packs`. It reads the published questions from the D1 that `payload.config.ts` connects to (the local Wrangler D1 unless `NODE_ENV=production`). For every subject whose published questions differ from its current source pack, it:
    - writes the next version, `content/packs/<exam>/<subject>.v<N+1>.json`, as a `KeyedPack` with the same pack `id`, `examId`, `title` and question order (new questions last), and removes `.v<N>.json`;
@@ -71,4 +96,4 @@ The current Worker deployment is behind Cloudflare Access. Do not alter the acco
 
 The live tail on version `1fd65955` showed Payload's D1 `findOne` failing inside the admin root's first-user check with `Cannot read properties of undefined (reading 'id')`. The `/api/export` handler called `payload.destroy()` in `finally`; `getPayload()` returns the process-wide cached instance, and `destroy()` cleared that instance's `db.tables` schema. The next request then failed resolving the users table. The handler now leaves the shared Payload instance alive. The smoke checks `/api/users/init` both before and after `/api/export` so this regression is covered.
 
-For Access-protected dev smoke runs, the ignored, mode-600 `apps/admin/.env.access-smoke` file may define `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. `smoke:admin` reads those values without printing them and sends them as Cloudflare Access request headers; it stops with a clear error if the file or variables are missing. It opens `/admin/login` and `/admin/create-first-user` in headless Chromium at 1280×800 and 390×844, checks the first-user email/password/confirm-password fields, error text, and browser console, then confirms `initialized: false` and the unauthenticated export 401. It never submits the form or creates an account.
+For Access-protected dev smoke runs, the ignored, mode-600 `apps/admin/.env.access-smoke` file may define `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. `smoke:admin` reads those values without printing them and sends them as Cloudflare Access request headers; it stops with a clear error if the file or variables are missing. It opens `/admin/login` and `/admin/create-first-user` in headless Chromium at 1280×800 and 390×844, checks the first-user email/password/confirm-password fields, that the first-user form offers no role field, error text, and browser console, then confirms `initialized: false` and the unauthenticated export 401. It never submits the form or creates an account.

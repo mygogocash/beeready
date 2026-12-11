@@ -2,12 +2,13 @@ import configPromise from '@payload-config'
 import type { Catalog } from '@beeready/shared'
 import { getPayload } from 'payload'
 
+import { hasRole } from '@/access'
 import { type CmsQuestion, ExportError, planExport } from '@/lib/packs'
 import { SOURCE_PACKS } from '@/lib/source-packs'
 import catalogJson from '../../../../../app/public/packs/catalog.v1.json'
 
 /**
- * Preview of `export:packs` for a signed-in reviewer or admin: the published questions as the next
+ * Preview of `export:packs` for a signed-in admin: the published questions as the next
  * versions of the source packs (KeyedPack, with the answer key, for content/packs). It writes
  * nothing; the browser's public packs are built from content/packs by `bun run packs`.
  */
@@ -15,7 +16,7 @@ export const GET = async (request: Request) => {
   const payload = await getPayload({ config: configPromise })
   const { user } = await payload.auth({ headers: request.headers })
   if (!user) return Response.json({ error: 'Authentication required' }, { status: 401 })
-  if (user.role !== 'admin' && user.role !== 'reviewer') return Response.json({ error: 'Reviewer access required' }, { status: 403 })
+  if (!hasRole(user, 'admin')) return Response.json({ error: 'Admin access required' }, { status: 403 })
   const subjectId = new URL(request.url).searchParams.get('subject')
   const rows = await payload.find({
     collection: 'questions',

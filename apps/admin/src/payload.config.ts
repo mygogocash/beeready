@@ -8,12 +8,8 @@ import { CloudflareContext, getCloudflareContext } from '@opennextjs/cloudflare'
 import { GetPlatformProxyOptions } from 'wrangler'
 import { r2Storage } from '@payloadcms/storage-r2'
 
+import { collections } from './collections'
 import { Users } from './collections/Users'
-import { Media } from './collections/Media'
-import { Exams } from './collections/Exams'
-import { Subjects } from './collections/Subjects'
-import { Topics } from './collections/Topics'
-import { Questions } from './collections/Questions'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -54,7 +50,7 @@ export default buildConfig({
       baseDir: path.resolve(dirname),
     },
   },
-  collections: [Users, Exams, Subjects, Topics, Questions, Media],
+  collections,
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',
   typescript: {
