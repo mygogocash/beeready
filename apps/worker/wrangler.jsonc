@@ -2,6 +2,8 @@
   "$schema": "../../node_modules/wrangler/config-schema.json",
   // One Worker per environment: beeready-dev, beeready-staging (wrangler --env dev|staging).
   "name": "beeready",
+  // GoGoCash account. Explicit because the logged-in user can see more than one account.
+  "account_id": "187ab61ed9dbc6e616cb23e6b95aa8f1",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -24,7 +26,7 @@
   "env": {
     "dev": {
       "vars": {
-        "BETTER_AUTH_URL": "https://beeready-dev.REPLACE_WITH_SUBDOMAIN.workers.dev",
+        "BETTER_AUTH_URL": "https://beeready-dev.myinternal.workers.dev",
         "LINE_CHANNEL_ID": "REPLACE_WITH_LINE_CHANNEL_ID"
       },
       "d1_databases": [
@@ -38,7 +40,7 @@
     },
     "staging": {
       "vars": {
-        "BETTER_AUTH_URL": "https://beeready-staging.REPLACE_WITH_SUBDOMAIN.workers.dev",
+        "BETTER_AUTH_URL": "https://beeready-staging.myinternal.workers.dev",
         "LINE_CHANNEL_ID": "REPLACE_WITH_LINE_CHANNEL_ID"
       },
       "d1_databases": [
