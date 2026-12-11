@@ -1,4 +1,4 @@
-import type { Question } from '@beeready/shared';
+import { type Question, unitState } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
@@ -9,7 +9,7 @@ import { LessonPlayer } from '@/components/lesson/lesson-player';
 import { resolveLessonSet } from '@/components/lesson/lesson-set';
 import { Bee } from '@/components/mascot';
 import { Button, ErrorState, IconButton, Loading, Screen } from '@/components/ui';
-import { getExam, useAsync } from '@/lib/content';
+import { findUnitInfo, getExam, useAsync } from '@/lib/content';
 import { useStore } from '@/lib/store';
 
 /**
@@ -23,6 +23,8 @@ export default function LessonScreen() {
   const hydrated = useStore((s) => s.hydrated);
   const examId = useStore((s) => s.profile?.examId);
   const exam = getExam(examId ?? undefined);
+  const units = useStore((s) => s.summary.units);
+  const unlocked = useStore((s) => s.profile?.unlocked);
 
   // The static HTML has no query string: resolve it only after hydration (same first paint).
   const { unit, topics, mode } = params;
@@ -41,6 +43,12 @@ export default function LessonScreen() {
 
   if (!hydrated) return <Frame><Loading /></Frame>;
   if (!set) return <Problem message="ไม่พบบทเรียนนี้ ลองเลือกบทเรียนจากหน้าหลักอีกครั้ง" />;
+  if (set.kind === 'lesson') {
+    // The server only records lessons for open units (done, skipped by placement, or current).
+    const info = findUnitInfo(exam, set.setId);
+    const state = info && unitState(info.subject.units, units, unlocked?.[info.subject.id] ?? 0, set.setId);
+    if (state === 'locked') return <Problem message="บทนี้ยังล็อกอยู่ ทำบทก่อนหน้าให้ผ่านก่อนนะ" />;
+  }
   if (pool.status === 'error') return <Problem message={pool.message} onRetry={pool.retry} />;
   if (!questions || !poolData) return <Frame><Loading label="กำลังเตรียมบทเรียน…" /></Frame>;
   if (questions.length === 0) return <Problem message="ยังไม่มีข้อฝึกในหัวข้อนี้" />;

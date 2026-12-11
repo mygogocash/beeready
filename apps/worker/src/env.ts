@@ -14,6 +14,8 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   /** Secret; only declared once GOOGLE_CLIENT_ID is set. */
   GOOGLE_CLIENT_SECRET?: string;
+  /** Rate limiter for guest sign-up, keyed by client IP. */
+  GUEST_SIGNUP_LIMIT: RateLimit;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';

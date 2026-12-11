@@ -41,6 +41,7 @@ const MODES = {
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
 		// Empty = Google sign-in off; the app hides the button.
 		googleClientId: "" as string,
+		rateLimitNamespace: "7101",
 	},
 	staging: {
 		name: "beeready-staging",
@@ -48,12 +49,18 @@ const MODES = {
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
+		rateLimitNamespace: "7102",
 	},
 } as const;
 
 const WORKER_EXPORTS = {
 	UserProgress: exports.durableObject({ storage: "sqlite" }),
 };
+
+// Guest sign-up (POST /api/auth/sign-in/anonymous) per client IP: each call creates a D1 user, so
+// cap it. 30 a minute leaves room for many devices behind one carrier-grade NAT or school network.
+// Namespace IDs are account-wide integers chosen by us; one per mode keeps the counters apart.
+const GUEST_SIGNUP_LIMIT = { limit: 30, period: 60 } as const;
 
 const COMPAT = {
 	compatibilityDate: "2026-12-01",
@@ -106,6 +113,7 @@ export default defineConfig((ctx) => {
 					GOOGLE_CLIENT_ID: bindings.text("beeready-test.apps.googleusercontent.com"),
 					GOOGLE_CLIENT_SECRET: bindings.text("test-google-client-secret"),
 					DB: bindings.d1({ name: "beeready-test" }),
+					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -154,6 +162,7 @@ export default defineConfig((ctx) => {
 				...googleSecret,
 				DB: bindings.d1(mode.d1),
 				ASSETS: bindings.assets(),
+				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
 			},
 			exports: WORKER_EXPORTS,
 		},

@@ -97,5 +97,15 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
   await expect(id(page, 'share-button')).toBeVisible();
   await shot(page, '08-results');
 
+  // The server recorded both sets (not only the optimistic state on the device).
+  await expect
+    .poll(async () => {
+      const res = await page.request.get('/api/progress');
+      return res.ok() ? ((await res.json()) as { totals: { attempts: number; mocks: number } }).totals : null;
+    })
+    .toMatchObject({ attempts: 2, mocks: 1 });
+  const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}').pending?.length ?? -1);
+  expect(pending).toBe(0);
+
   expect(errors, errors.join('\n')).toEqual([]);
 });
