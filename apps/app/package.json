@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@beeready/shared": "workspace:*",
-    "@expo-google-fonts/noto-sans-thai": "^0.4.2",
     "@line/liff": "^2.32.1",
     "better-auth": "1.7.30",
     "expo": "~58.1.2",

@@ -2,7 +2,7 @@ import type { MeResponse } from '@beeready/shared';
 import { Image } from 'react-native';
 import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Card, T } from '@/components/ui';
@@ -108,58 +108,44 @@ function describeLiff(liff: ReturnType<typeof useLiffStatus>): string {
   }
 }
 
-/** Small diagnostics block so testers can report what they see on each device. */
+/**
+ * Diagnostics so testers can report what they see on each device. One status line is always shown;
+ * details (UA, boot URL, timings) are behind a tap so they do not become the page's LCP element.
+ */
 function Diagnostics({ liffLabel }: { liffLabel: string }) {
   const [me, setMe] = useState<string>('…');
-  const [timing, setTiming] = useState<string>('');
-  // Client-only values go through state so the static HTML and the first client render match.
-  const [client, setClient] = useState<{ ua: string; boot: string } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState<string[]>([]);
   useEffect(() => {
-    setClient({ ua: typeof navigator !== 'undefined' ? navigator.userAgent : Platform.OS, boot: bootUrl.split('#')[0] });
     fetch(`${getApiOrigin()}/api/me`, { credentials: 'include' })
       .then((r) => r.json() as Promise<MeResponse>)
       .then((d) => setMe(d.user ? `${d.user.name} (${d.sessionSource})` : 'no session'))
       .catch((e) => setMe(`error: ${String(e)}`));
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const lines: string[] = [];
     if (Platform.OS === 'web') {
       const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-      const update = () =>
-        setTiming(
-          [
-            nav ? `DOMContentLoaded ${Math.round(nav.domContentLoadedEventEnd)}ms` : null,
-            liffReadyAt ? `liff.init ${Math.round(liffReadyAt - liffStartedAt)}ms` : null,
-          ]
-            .filter(Boolean)
-            .join(' · '),
-        );
-      update();
-      const id = setInterval(update, 1000);
-      return () => clearInterval(id);
+      if (nav) lines.push(`DOMContentLoaded ${Math.round(nav.domContentLoadedEventEnd)}ms · load ${Math.round(nav.loadEventEnd)}ms`);
+      if (liffReadyAt) lines.push(`liff.init ${Math.round(liffReadyAt - liffStartedAt)}ms`);
+      lines.push(`UA: ${navigator.userAgent}`);
+      if (bootUrl) lines.push(`boot: ${bootUrl.split('#')[0]}`);
     }
-  }, []);
+    setDetails(lines);
+  }, [open]);
   return (
-    <View className="mt-6 gap-1 rounded-xl border border-ink-500/20 p-3">
-      <T className="text-xs font-bold text-ink-500">ข้อมูลสำหรับทดสอบ (diagnostics)</T>
+    <Pressable onPress={() => setOpen((o) => !o)} className="mt-6 gap-1 rounded-xl border border-ink-500/20 p-3">
       <T className="text-xs text-ink-500" selectable>
-        LIFF: {liffLabel}
+        LIFF: {liffLabel} · /api/me: {me} {open ? '▾' : '▸'}
       </T>
-      <T className="text-xs text-ink-500" selectable>
-        /api/me: {me}
-      </T>
-      {timing ? (
-        <T className="text-xs text-ink-500" selectable>
-          {timing}
-        </T>
-      ) : null}
-      {client ? (
-        <T className="text-xs text-ink-500" selectable numberOfLines={2}>
-          UA: {client.ua}
-        </T>
-      ) : null}
-      {client?.boot ? (
-        <T className="text-xs text-ink-500" selectable numberOfLines={1}>
-          boot: {client.boot}
-        </T>
-      ) : null}
-    </View>
+      {open
+        ? details.map((line) => (
+            <T key={line} className="text-xs text-ink-500" selectable>
+              {line}
+            </T>
+          ))
+        : null}
+    </Pressable>
   );
 }

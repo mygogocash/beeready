@@ -6,9 +6,9 @@ import type { LiffStatus, LiffTokens } from './liff.types';
 
 export type { LiffStatus, LiffTokens } from './liff.types';
 
-export const bootUrl = '';
-export const isLiffRedirect = false;
-export const liffStartedAt = 0;
+export const bootUrl: string = '';
+export const isLiffRedirect: boolean = false;
+export const liffStartedAt: number = 0;
 export const liffReadyAt: number | undefined = undefined;
 
 const DISABLED: LiffStatus = { state: 'disabled' };
