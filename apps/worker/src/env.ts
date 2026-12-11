@@ -18,6 +18,8 @@ export interface Env {
   GUEST_SIGNUP_LIMIT: RateLimit;
   /** Rate limiter for GET /api/check (practice answers), keyed by user ID. */
   ANSWER_CHECK_LIMIT: RateLimit;
+  /** "false": the guest clean-up cron deletes. Anything else (or unset): it only logs counts. */
+  GUEST_CLEANUP_DRY_RUN?: string;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';
