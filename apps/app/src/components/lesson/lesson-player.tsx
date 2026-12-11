@@ -1,5 +1,6 @@
 import {
   type AnswerInput,
+  type AnswerReveal,
   type ExamInfo,
   type Question,
   nextCombo,
@@ -10,11 +11,13 @@ import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { ApiError } from '@/lib/api';
+
 import { Icon } from '@/components/icons';
 import { AnswerCard, type AnswerState, QuestionBody } from '@/components/question';
 import { ReportSheet } from '@/components/report-sheet';
 import { Button, IconButton, Screen, Sheet } from '@/components/ui';
-import { type LocalResult, newId, recordResult } from '@/lib/store';
+import { type LocalResult, checkAnswer, newId, recordResult } from '@/lib/store';
 
 import { FeedbackPanel } from './feedback-panel';
 import type { LessonSet } from './lesson-set';
@@ -23,15 +26,23 @@ import { LessonTopBar } from './top-bar';
 import { Txt } from './txt';
 import { useLessonKeys } from './use-lesson-keys';
 
-function cardState(i: number, choice: number | null, checked: boolean, answerIndex: number): AnswerState {
-  if (!checked) return i === choice ? 'selected' : 'idle';
-  if (i === choice) return i === answerIndex ? 'correct' : 'wrong';
-  if (i === answerIndex) return 'reveal';
+function cardState(i: number, choice: number | null, reveal: AnswerReveal | undefined): AnswerState {
+  if (!reveal) return i === choice ? 'selected' : 'idle';
+  if (i === choice) return i === reveal.answerIndex ? 'correct' : 'wrong';
+  if (i === reveal.answerIndex) return 'reveal';
   return 'dim';
+}
+
+function checkErrorText(e: unknown): string {
+  if (e instanceof ApiError && e.status === 429) return 'ตรวจถี่เกินไป รอสักครู่แล้วลองอีกครั้ง';
+  if (e instanceof ApiError) return 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง';
+  return 'ยังไม่ได้เชื่อมต่ออินเทอร์เน็ต ต่อเน็ตแล้วกดตรวจอีกครั้ง';
 }
 
 /**
  * Practice mode: one question at a time, Check, feedback, Continue; then the summary.
+ * The packs carry no answers: Check asks the server (GET /api/check) for this one answer, and the
+ * reveals are kept to score the set at the end and to review the wrong answers.
  * The result is recorded once, from the last Continue press (an event, so strict-mode double
  * rendering cannot repeat it; a ref also guards double taps).
  */
@@ -55,6 +66,9 @@ export function LessonPlayer({
   const [reportOpen, setReportOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [result, setResult] = useState<LocalResult | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const [reveals, setReveals] = useState<ReadonlyMap<string, AnswerReveal>>(new Map());
 
   const startedAt = useRef(Date.now());
   const shownAt = useRef(Date.now());
@@ -63,25 +77,44 @@ export function LessonPlayer({
   const total = questions.length;
   const q = questions[index]!;
   const isLast = index + 1 >= total;
-  const correct = checked && choice === q.answerIndex;
+  const reveal = checked ? reveals.get(q.id) : undefined;
+  const correct = !!reveal && choice === reveal.answerIndex;
 
   const select = (i: number) => {
-    if (checked || i < 0 || i >= q.choices.length) return;
+    if (checked || checking || i < 0 || i >= q.choices.length) return;
     setChoice(i);
+    setCheckError(null);
   };
 
-  const check = () => {
-    if (checked || choice === null) return;
-    const ok = choice === q.answerIndex;
-    setAnswers((a) => [...a, { questionId: q.id, choice, timeMs: Date.now() - shownAt.current }]);
-    setCombo((c) => nextCombo(c, ok));
-    setChecked(true);
+  const check = async () => {
+    if (checked || checking || choice === null) return;
+    const timeMs = Date.now() - shownAt.current;
+    setChecking(true);
+    setCheckError(null);
+    try {
+      const res = await checkAnswer(q.id, choice);
+      setReveals((m) => new Map(m).set(q.id, { answerIndex: res.answerIndex, explanation: res.explanation }));
+      setAnswers((a) => [...a, { questionId: q.id, choice, timeMs }]);
+      setCombo((c) => nextCombo(c, res.correct));
+      setChecked(true);
+    } catch (e) {
+      setCheckError(checkErrorText(e));
+    } finally {
+      setChecking(false);
+    }
   };
 
   const finish = () => {
     if (recorded.current) return;
     recorded.current = true;
-    const score = scoreAnswers(new Map(questions.map((x) => [x.id, x])), answers);
+    // Every answered question was checked, so its reveal holds the answer the server scores against.
+    const key = new Map(
+      questions.flatMap((x) => {
+        const r = reveals.get(x.id);
+        return r ? [[x.id, { ...x, answerIndex: r.answerIndex }] as const] : [];
+      }),
+    );
+    const score = scoreAnswers(key, answers);
     const finishedAt = Date.now();
     const r: LocalResult = {
       id: newId(),
@@ -94,8 +127,9 @@ export function LessonPlayer({
       durationSec: Math.max(1, Math.round((finishedAt - startedAt.current) / 1000)),
       xp: xpFor(set.kind, score),
       score,
+      review: Object.fromEntries(reveals),
     };
-    recordResult(r);
+    recordResult(r, answers);
     setResult(r);
   };
 
@@ -105,6 +139,7 @@ export function LessonPlayer({
     setIndex((i) => i + 1);
     setChoice(null);
     setChecked(false);
+    setCheckError(null);
     setHintOpen(false);
     shownAt.current = Date.now();
   };
@@ -119,29 +154,30 @@ export function LessonPlayer({
     if (result || reportOpen || leaveOpen) return false;
     if (key >= '1' && key <= '9') {
       const i = Number(key) - 1;
-      if (checked || i >= q.choices.length) return false;
+      if (checked || checking || i >= q.choices.length) return false;
       select(i);
       return true;
     }
     if (key === 'Enter') {
       if (checked) next();
-      else if (choice !== null) check();
+      else if (choice !== null && !checking) void check();
       else return false;
       return true;
     }
     return false;
   });
 
-  if (result) return <LessonSummary set={set} result={result} questions={questions} onAgain={onAgain} />;
+  if (result) return <LessonSummary set={set} result={result} questions={questions} reveals={reveals} onAgain={onAgain} />;
 
   return (
     <Screen
       header={<LessonTopBar done={index + (checked ? 1 : 0)} total={total} combo={combo} onClose={requestClose} />}
       footer={
-        checked ? (
+        checked && reveal ? (
           <FeedbackPanel
             key={q.id}
             question={q}
+            reveal={reveal}
             correct={correct}
             index={index}
             combo={combo}
@@ -150,7 +186,22 @@ export function LessonPlayer({
             onReport={() => setReportOpen(true)}
           />
         ) : (
-          <Button testID="check-button" size="lg" label="ตรวจคำตอบ" disabled={choice === null} onPress={check} />
+          <View className="gap-2">
+            {checkError ? (
+              <View testID="check-error" accessibilityLiveRegion="polite" className="flex-row items-center gap-2 rounded-2xl bg-bad-50 px-3 py-2">
+                <Icon name="info" size={18} color="#A12F2F" />
+                <Txt className="flex-1 text-sm text-bad-700">{checkError}</Txt>
+              </View>
+            ) : null}
+            <Button
+              testID="check-button"
+              size="lg"
+              label={checking ? 'กำลังตรวจ…' : 'ตรวจคำตอบ'}
+              busy={checking}
+              disabled={choice === null}
+              onPress={() => void check()}
+            />
+          </View>
         )
       }
     >
@@ -193,8 +244,8 @@ export function LessonPlayer({
               key={`${q.id}-${i}`}
               index={i}
               text={text}
-              state={cardState(i, choice, checked, q.answerIndex)}
-              disabled={checked}
+              state={cardState(i, choice, reveal)}
+              disabled={checked || checking}
               onPress={() => select(i)}
             />
           ))}

@@ -1,4 +1,4 @@
-import { COMBO_THRESHOLD, type Question } from '@beeready/shared';
+import { type AnswerReveal, COMBO_THRESHOLD, type Question } from '@beeready/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, ScrollView, View } from 'react-native';
 
@@ -16,6 +16,7 @@ const PRAISE = ['เก่งมาก ไปต่อกันเลย', 'แ�
  */
 export function FeedbackPanel({
   question,
+  reveal,
   correct,
   index,
   combo,
@@ -24,6 +25,8 @@ export function FeedbackPanel({
   onReport,
 }: {
   question: Question;
+  /** The right choice and the explanation, from the server's check. */
+  reveal: AnswerReveal;
   correct: boolean;
   /** Question position, used to vary the praise. */
   index: number;
@@ -45,7 +48,7 @@ export function FeedbackPanel({
   }, [anim]);
 
   const praise = combo >= COMBO_THRESHOLD ? `ถูกติดต่อกัน ${combo} ข้อแล้ว` : PRAISE[index % PRAISE.length];
-  const answer = `${CHOICE_LETTERS[question.answerIndex]}. ${question.choices[question.answerIndex]}`;
+  const answer = `${CHOICE_LETTERS[reveal.answerIndex]}. ${question.choices[reveal.answerIndex]}`;
   const tone = correct
     ? { panel: 'border-ok-100 bg-ok-50', badge: 'bg-ok-500', title: 'text-ok-700' }
     : { panel: 'border-bad-100 bg-bad-50', badge: 'bg-bad-500', title: 'text-bad-700' };
@@ -91,7 +94,7 @@ export function FeedbackPanel({
 
         {showWhy ? (
           <ScrollView className="max-h-40 md:max-h-56" testID="feedback-explanation">
-            <RichTxt text={question.explanation} className="text-sm text-ink-700" />
+            <RichTxt text={reveal.explanation} className="text-sm text-ink-700" />
           </ScrollView>
         ) : (
           <Pressable

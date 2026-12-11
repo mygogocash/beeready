@@ -1,4 +1,6 @@
 import {
+  type AnswerReveal,
+  type AttemptScore,
   type ExamInfo,
   type ExamResult,
   type Question,
@@ -41,16 +43,17 @@ export function PassPill({ passed, size = 'sm' }: { passed: boolean; size?: 'sm'
 /** Big score, percentage, the OCSC verdict and the mascot's reaction. */
 export function ScoreCard({
   result,
+  score,
   judged,
   onShare,
   sharing,
 }: {
   result: LocalResult;
+  score: AttemptScore;
   judged: ExamResult | null;
   onShare: () => void;
   sharing: boolean;
 }) {
-  const { score } = result;
   const passed = judged?.passed ?? false;
   const failed = judged ? judged.subjects.filter((s) => !s.passed) : [];
   const limit = result.timeLimitSec ?? 0;
@@ -256,14 +259,16 @@ export function WeakCard({
 
 type ReviewFilter = 'all' | 'wrong' | 'blank';
 
-/** Every question: your answer against the correct one, with the explanation. */
+/** Every question: your answer against the correct one, with the explanation (revealed by the server). */
 export function ReviewCard({
   answers,
+  reveals,
   questions,
   status,
   onRetry,
 }: {
   answers: readonly ScoredAnswer[];
+  reveals: Readonly<Record<string, AnswerReveal>>;
   questions: ReadonlyMap<string, Question> | null;
   status: 'loading' | 'error' | 'ready';
   onRetry: () => void;
@@ -294,7 +299,8 @@ export function ReviewCard({
       {status === 'ready' && questions
         ? rows.map(({ a, n }) => {
             const q = questions.get(a.questionId);
-            if (!q) return null;
+            const reveal = reveals[a.questionId];
+            if (!q || !reveal) return null;
             const isOpen = !!open[a.questionId];
             return (
               <ReviewRow
@@ -302,6 +308,7 @@ export function ReviewCard({
                 n={n}
                 answer={a}
                 question={q}
+                reveal={reveal}
                 open={isOpen}
                 onToggle={() => setOpen((o) => ({ ...o, [a.questionId]: !isOpen }))}
               />
@@ -333,19 +340,21 @@ function ReviewRow({
   n,
   answer,
   question,
+  reveal,
   open,
   onToggle,
 }: {
   n: number;
   answer: ScoredAnswer;
   question: Question;
+  reveal: AnswerReveal;
   open: boolean;
   onToggle: () => void;
 }) {
   const blank = answer.choice === null;
   const badge = answer.correct ? 'bg-ok-500' : blank ? 'bg-ink-300' : 'bg-bad-500';
   const stateFor = (i: number): AnswerState => {
-    if (i === question.answerIndex) return answer.correct ? 'correct' : 'reveal';
+    if (i === reveal.answerIndex) return answer.correct ? 'correct' : 'reveal';
     if (i === answer.choice) return 'wrong';
     return 'dim';
   };
@@ -382,11 +391,11 @@ function ReviewRow({
           </View>
           <T className="text-sm text-ink-700">
             {blank ? 'ไม่ได้ตอบ' : `คุณตอบ ${CHOICE_LETTERS[answer.choice!]}`}
-            {` · เฉลย ${CHOICE_LETTERS[question.answerIndex]}`}
+            {` · เฉลย ${CHOICE_LETTERS[reveal.answerIndex]}`}
           </T>
           <View className="flex-row gap-2 rounded-2xl bg-white p-3">
             <Icon name="bulb" size={20} color="#B37F00" />
-            <RichText text={question.explanation} className="flex-1 text-sm text-ink-700" />
+            <RichText text={reveal.explanation} className="flex-1 text-sm text-ink-700" />
           </View>
         </View>
       ) : null}

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "exams": [
     {
       "id": "ocsc-a-bachelor",
@@ -25,7 +25,7 @@
           "fullMarks": 100,
           "questionCount": 50,
           "passPct": 60,
-          "pack": "/packs/ocsc-a/analytic.v1.json",
+          "pack": "/packs/ocsc-a/analytic.v2.json",
           "topics": [
             { "id": "analytic.series", "title": "อนุกรมและตัวเลข" },
             { "id": "analytic.math", "title": "โจทย์คณิตศาสตร์และร้อยละ" },
@@ -86,7 +86,7 @@
           "fullMarks": 50,
           "questionCount": 25,
           "passPct": 50,
-          "pack": "/packs/ocsc-a/english.v1.json",
+          "pack": "/packs/ocsc-a/english.v2.json",
           "topics": [
             { "id": "english.grammar", "title": "Grammar · ไวยากรณ์" },
             { "id": "english.vocab", "title": "Vocabulary · คำศัพท์" },
@@ -131,7 +131,7 @@
           "fullMarks": 50,
           "questionCount": 25,
           "passPct": 60,
-          "pack": "/packs/ocsc-a/civil.v1.json",
+          "pack": "/packs/ocsc-a/civil.v2.json",
           "topics": [
             { "id": "civil.admin", "title": "ระเบียบบริหารราชการแผ่นดิน" },
             { "id": "civil.goodgov", "title": "หลักการบริหารกิจการบ้านเมืองที่ดี" },
@@ -182,7 +182,7 @@
         {
           "id": "mock-1",
           "title": "สอบจำลอง ก.พ. ภาค ก ชุดที่ 1",
-          "pack": "/packs/ocsc-a/mock-1.v1.json",
+          "pack": "/packs/ocsc-a/mock-1.v2.json",
           "questionCount": 30,
           "minutes": 54
         }

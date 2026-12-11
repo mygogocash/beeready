@@ -1,4 +1,4 @@
-import type { Question } from './content';
+import type { KeyedQuestion } from './content';
 
 /** What the client sends for one question of a set. `choice` is null when unanswered. */
 export interface AnswerInput {
@@ -8,7 +8,7 @@ export interface AnswerInput {
   timeMs?: number;
 }
 
-export type AnswerKey = Pick<Question, 'subjectId' | 'topicId' | 'answerIndex' | 'choices'>;
+export type AnswerKey = Pick<KeyedQuestion, 'subjectId' | 'topicId' | 'answerIndex' | 'choices'>;
 
 export interface ScoredAnswer {
   questionId: string;

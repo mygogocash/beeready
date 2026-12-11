@@ -42,6 +42,7 @@ const MODES = {
 		// Empty = Google sign-in off; the app hides the button.
 		googleClientId: "" as string,
 		rateLimitNamespace: "7101",
+		checkLimitNamespace: "7111",
 	},
 	staging: {
 		name: "beeready-staging",
@@ -50,6 +51,7 @@ const MODES = {
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
+		checkLimitNamespace: "7112",
 	},
 } as const;
 
@@ -61,6 +63,11 @@ const WORKER_EXPORTS = {
 // cap it. 30 a minute leaves room for many devices behind one carrier-grade NAT or school network.
 // Namespace IDs are account-wide integers chosen by us; one per mode keeps the counters apart.
 const GUEST_SIGNUP_LIMIT = { limit: 30, period: 60 } as const;
+
+// Practice answer checks (GET /api/check) per user. The browser's packs carry no answers, so each
+// check reveals one; 60 a minute is far above a person answering (one every few seconds) and
+// slows a script that walks the question IDs. The Vitest mode uses the same limit.
+const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
 
 const COMPAT = {
 	compatibilityDate: "2026-12-01",
@@ -114,6 +121,7 @@ export default defineConfig((ctx) => {
 					GOOGLE_CLIENT_SECRET: bindings.text("test-google-client-secret"),
 					DB: bindings.d1({ name: "beeready-test" }),
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
+					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -163,6 +171,7 @@ export default defineConfig((ctx) => {
 				DB: bindings.d1(mode.d1),
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
+				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 			},
 			exports: WORKER_EXPORTS,
 		},

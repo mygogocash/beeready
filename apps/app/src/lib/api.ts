@@ -1,5 +1,6 @@
 import type {
   AttemptRequest,
+  CheckResponse,
   FeaturesResponse,
   MeResponse,
   Profile,
@@ -52,6 +53,9 @@ export const api = {
   progress: () => request<ProgressSummary>('GET', '/api/progress'),
   saveProfile: (profile: Profile) => request<ProgressSummary>('PUT', '/api/profile', profile),
   recordAttempt: (attempt: AttemptRequest) => request<RecordAttemptResponse>('POST', '/api/attempts', attempt),
+  /** Practice feedback for one answer (the packs carry no answers). A GET the browser may cache. */
+  check: (questionId: string, choice: number) =>
+    request<CheckResponse>('GET', `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`),
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
 

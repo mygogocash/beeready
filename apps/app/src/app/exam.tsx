@@ -4,10 +4,7 @@ import {
   type QuestionPack,
   deadlineFrom,
   elapsedSeconds,
-  judgeExam,
   remainingSeconds,
-  scoreAnswers,
-  xpFor,
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,7 +23,10 @@ import { findMock, getExam, loadPack, subjectsOf, useAsync } from '@/lib/content
 import { useLayout } from '@/lib/layout';
 import { newId, recordResult, useStore } from '@/lib/store';
 
-/** Mock exam (/exam?id=mock-1): timed, no feedback until submit, like the OCSC e-Exam. */
+/**
+ * Mock exam (/exam?id=mock-1): timed, no feedback until submit, like the OCSC e-Exam. The pack has no
+ * answers: the submitted set is scored on the server, and /results shows the score once it is in.
+ */
 export default function ExamScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const hydrated = useStore((s) => s.hydrated);
@@ -187,22 +187,25 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
       const times = s.times.slice();
       times[s.current] = (times[s.current] ?? 0) + Math.max(0, Math.min(t, s.deadline) - enteredAtRef.current);
       const answers = questions.map((q, i) => ({ questionId: q.id, choice: s.answers[i] ?? null, timeMs: times[i] ?? 0 }));
-      const score = scoreAnswers(new Map(questions.map((q) => [q.id, q])), answers);
       const attemptId = newId();
-      recordResult({
-        id: attemptId,
-        kind: 'mock',
-        examId: exam.id,
-        setId: mock.id,
-        title: mock.title,
-        startedAt: s.startedAt,
-        finishedAt: end,
-        durationSec: elapsedSeconds(s.startedAt, end, limitSec),
-        xp: xpFor('mock', score),
-        score,
-        exam: judgeExam(score, subjects),
-        timeLimitSec: limitSec,
-      });
+      // Scored on the server: the result has no score until the response arrives (or, offline, until
+      // the queued set is sent).
+      recordResult(
+        {
+          id: attemptId,
+          kind: 'mock',
+          examId: exam.id,
+          setId: mock.id,
+          title: mock.title,
+          startedAt: s.startedAt,
+          finishedAt: end,
+          durationSec: elapsedSeconds(s.startedAt, end, limitSec),
+          xp: 0,
+          score: null,
+          timeLimitSec: limitSec,
+        },
+        answers,
+      );
       clearSession(mock.id);
       const href = `/results?id=${attemptId}`;
       setDialog(null);
@@ -213,7 +216,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
         router.replace(href);
       }
     },
-    [exam.id, limitSec, mock.id, mock.title, questions, subjects],
+    [exam.id, limitSec, mock.id, mock.title, questions],
   );
 
   const remaining = session ? remainingSeconds(session.deadline, now) : limitSec;

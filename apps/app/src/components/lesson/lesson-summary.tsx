@@ -1,4 +1,4 @@
-import { type Question, UNIT_PASS_PCT, starsFor } from '@beeready/shared';
+import { type AnswerReveal, type Question, UNIT_PASS_PCT, starsFor } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -25,11 +25,14 @@ export function LessonSummary({
   set,
   result,
   questions,
+  reveals,
   onAgain,
 }: {
   set: LessonSet;
   result: LocalResult;
   questions: readonly Question[];
+  /** Answers and explanations the server revealed during the lesson. */
+  reveals: ReadonlyMap<string, AnswerReveal>;
   onAgain: () => void;
 }) {
   const streak = useStore((s) => s.summary.streak.current);
@@ -37,7 +40,9 @@ export function LessonSummary({
   const dailyGoal = useStore((s) => s.profile?.dailyGoal ?? 20);
   const [reviewOpen, setReviewOpen] = useState(false);
 
-  const { score, xp } = result;
+  const { xp } = result;
+  // A practice result is scored on the device from the checks, so it always has a score.
+  const score = result.score!;
   const isUnit = set.kind === 'lesson';
   const passed = score.pct >= UNIT_PASS_PCT;
   const stars = starsFor(score.pct);
@@ -135,7 +140,8 @@ export function LessonSummary({
         <View className="mt-2 gap-3" testID="summary-review-list">
           {wrong.map((a) => {
             const q = byId.get(a.questionId);
-            if (!q) return null;
+            const r = reveals.get(a.questionId);
+            if (!q || !r) return null;
             return (
               <Card key={a.questionId} className="gap-2">
                 <RichTxt text={q.prompt} className="text-base font-bold text-navy-900" />
@@ -145,9 +151,9 @@ export function LessonSummary({
                   </Txt>
                 ) : null}
                 <Txt className="text-sm font-bold text-ok-700">
-                  คำตอบที่ถูก: {CHOICE_LETTERS[q.answerIndex]}. {q.choices[q.answerIndex]}
+                  คำตอบที่ถูก: {CHOICE_LETTERS[r.answerIndex]}. {q.choices[r.answerIndex]}
                 </Txt>
-                <RichTxt text={q.explanation} className="text-sm text-ink-700" />
+                <RichTxt text={r.explanation} className="text-sm text-ink-700" />
               </Card>
             );
           })}

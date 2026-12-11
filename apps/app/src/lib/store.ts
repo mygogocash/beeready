@@ -1,19 +1,23 @@
 import {
   type AnswerInput,
+  type AnswerReveal,
   type AttemptKind,
   type AttemptRequest,
   type AttemptScore,
   type AttemptSummary,
+  type CheckResponse,
   type DailyGoal,
   type ExamResult,
   type FeaturesResponse,
   type Profile,
   type ProgressSummary,
+  type RecordAttemptResponse,
   type ReportReason,
   type TopicStat,
   bangkokDay,
   computeReadiness,
   daysBetween,
+  judgeExam,
   mergeUnitProgress,
 } from '@beeready/shared';
 import { useSyncExternalStore } from 'react';
@@ -24,10 +28,16 @@ import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
 /**
  * Client state: one small external store (useSyncExternalStore), persisted to localStorage.
  *
- * Offline-tolerant and optimistic: a finished set is scored on the device (the packs carry the
- * answers), shown at once, queued in `pending` and sent to POST /api/attempts, which re-scores it
- * and saves it in the user's Durable Object in one write. `summary` is the server's summary with
- * the still-pending sets applied on top, so the path, streak and XP update without waiting.
+ * The packs carry no answers; the server holds the answer key. A finished set is queued in
+ * `pending` and sent to POST /api/attempts, which scores it and saves it in the user's Durable
+ * Object in one write.
+ * - Practice sets (lessons, drills) are checked one answer at a time (GET /api/check), so the
+ *   device already knows the score: it is shown at once, and the set is sent in the background
+ *   (optimistic, and tolerant of a dropped connection at the end).
+ * - Mock exams and placement get no feedback until submit: their local result has `score: null`
+ *   until the server's response fills it in (with the answer review).
+ * `summary` is the server's summary with the still-pending scored sets applied on top, so the path,
+ * streak and XP update without waiting.
  *
  * The profile lives in its own key (bee.profile.v1): the pre-paint script in +html.tsx reads it
  * to send first-time visitors to /welcome before anything renders.
@@ -48,10 +58,16 @@ export interface LocalResult {
   startedAt: number;
   finishedAt: number;
   durationSec: number;
+  /** 0 until the server has scored a mock exam or placement quiz. */
   xp: number;
-  score: AttemptScore;
+  /** null while a mock exam or placement quiz waits for the server's score. */
+  score: AttemptScore | null;
   /** Mock exams: pass/fail per subject (judgeExam). */
   exam?: ExamResult;
+  /** Answer and explanation per question ID, as revealed by the server (checks, or the review). */
+  review?: Record<string, AnswerReveal>;
+  /** The server rejected the set for good (its error code); it will not be scored. */
+  rejected?: string;
   timeLimitSec?: number;
 }
 
@@ -210,13 +226,12 @@ function deriveSummary(s: StoreState, nowMs: number): ProgressSummary {
   }
   for (const p of s.pending) {
     const r = s.results[p.id];
-    if (r) out = applyResult(out, r, today);
+    if (r?.score) out = applyResult(out, r, r.score, today);
   }
   return out;
 }
 
-function applyResult(sum: ProgressSummary, r: LocalResult, today: string): ProgressSummary {
-  const { score } = r;
+function applyResult(sum: ProgressSummary, r: LocalResult, score: AttemptScore, today: string): ProgressSummary {
   const day = bangkokDay(r.finishedAt);
   const topics = new Map<string, TopicStat>(sum.topics.map((t) => [t.topicId, { ...t }]));
   for (const t of score.byTopic) {
@@ -237,7 +252,7 @@ function applyResult(sum: ProgressSummary, r: LocalResult, today: string): Progr
   if (r.kind === 'lesson') units[r.setId] = mergeUnitProgress(units[r.setId], r.setId, score.pct);
   const recentMocks =
     r.kind === 'mock'
-      ? [toAttemptSummary(r), ...sum.recentMocks.filter((m) => m.id !== r.id)].slice(0, 5)
+      ? [toAttemptSummary(r, score), ...sum.recentMocks.filter((m) => m.id !== r.id)].slice(0, 5)
       : sum.recentMocks;
   const exam = getExam(r.examId);
   return {
@@ -267,20 +282,47 @@ function applyResult(sum: ProgressSummary, r: LocalResult, today: string): Progr
   };
 }
 
-function toAttemptSummary(r: LocalResult): AttemptSummary {
+function toAttemptSummary(r: LocalResult, score: AttemptScore): AttemptSummary {
   return {
     id: r.id,
     kind: r.kind,
     setId: r.setId,
     finishedAt: r.finishedAt,
     day: bangkokDay(r.finishedAt),
-    total: r.score.total,
-    correct: r.score.correct,
-    pct: r.score.pct,
+    total: score.total,
+    correct: score.correct,
+    pct: score.pct,
     xp: r.xp,
     durationSec: r.durationSec,
-    bySubject: r.score.bySubject,
-    byTopic: r.score.byTopic,
+    bySubject: score.bySubject,
+    byTopic: score.byTopic,
+  };
+}
+
+/**
+ * A server-scored set (mock exam, placement) as the server scored it: fills in the local result's
+ * score, XP, verdict and answer review. Practice results are already scored and stay as they are.
+ */
+function withServerScore(r: LocalResult, res: RecordAttemptResponse): LocalResult {
+  if (r.score || !res.review) return r;
+  const answers = res.review.map(({ answerIndex: _a, explanation: _e, ...scored }) => scored);
+  const score: AttemptScore = {
+    total: res.attempt.total,
+    correct: res.attempt.correct,
+    answered: answers.filter((a) => a.choice !== null).length,
+    pct: res.attempt.pct,
+    bySubject: res.attempt.bySubject,
+    byTopic: res.attempt.byTopic,
+    answers,
+  };
+  const review: Record<string, AnswerReveal> = {};
+  for (const item of res.review) review[item.questionId] = { answerIndex: item.answerIndex, explanation: item.explanation };
+  return {
+    ...r,
+    score,
+    xp: res.attempt.xp,
+    review,
+    ...(r.kind === 'mock' ? { exam: judgeExam(score, subjectsOf(getExam(r.examId))) } : {}),
   };
 }
 
@@ -373,9 +415,11 @@ function flushPending(): Promise<void> {
       for (const attempt of [...state.pending]) {
         try {
           const res = await api.recordAttempt(attempt);
+          const local = state.results[attempt.id];
           setState({
             server: res.summary,
             pending: state.pending.filter((p) => p.id !== attempt.id),
+            ...(local && !local.score ? { results: { ...state.results, [attempt.id]: withServerScore(local, res) } } : {}),
             ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
           });
         } catch (e) {
@@ -383,7 +427,11 @@ function flushPending(): Promise<void> {
             // The server rejected the set for good (a pack changed, a locked unit): drop it rather
             // than retry forever and block the sets queued after it.
             console.warn('[bee] attempt rejected', attempt.id, e.status, e.code);
-            setState({ pending: state.pending.filter((p) => p.id !== attempt.id) });
+            const local = state.results[attempt.id];
+            setState({
+              pending: state.pending.filter((p) => p.id !== attempt.id),
+              ...(local && !local.score ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
+            });
             continue;
           }
           if (e instanceof ApiError && e.status === 401) {
@@ -429,14 +477,10 @@ export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile
 
 /**
  * Records a finished set: stores the local result (for the results screen), queues it for the
- * server and starts sending it. Returns immediately.
+ * server and starts sending it. Returns immediately. A mock exam or placement quiz is recorded with
+ * `score: null`; the server's response fills it in (useStore re-renders the results screen).
  */
-export function recordResult(result: LocalResult): void {
-  const answers: AnswerInput[] = result.score.answers.map((a) => ({
-    questionId: a.questionId,
-    choice: a.choice,
-    timeMs: a.timeMs,
-  }));
+export function recordResult(result: LocalResult, answers: AnswerInput[]): void {
   const request: AttemptRequest = {
     id: result.id,
     kind: result.kind,
@@ -457,6 +501,25 @@ export function recordResult(result: LocalResult): void {
   }
   setState({ results, pending: [...state.pending.filter((p) => p.id !== request.id), request] });
   void sync();
+}
+
+/** Sends what is queued now (for a "ลองอีกครั้ง" button while a set waits for its score). */
+export function retrySync(): Promise<void> {
+  return sync();
+}
+
+/**
+ * Practice feedback for one answer, from the server. Creates the guest session first if this
+ * device has none yet (the check is rate-limited per user).
+ */
+export async function checkAnswer(questionId: string, choice: number): Promise<CheckResponse> {
+  try {
+    return await api.check(questionId, choice);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 401) throw e;
+    await ensureSession();
+    return api.check(questionId, choice);
+  }
 }
 
 export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {

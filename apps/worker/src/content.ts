@@ -1,29 +1,55 @@
 /**
- * The question packs, bundled into the Worker so attempts are scored on the server from the same
- * JSON the app downloads from /packs. The client's own scoring is only for instant feedback.
+ * The question packs with their answer key (content/packs), bundled into the Worker only. The
+ * browser downloads the public copies from /packs, which have no answers or explanations (see
+ * toPublicPack and scripts/build-packs.ts). So the server is the only place that can:
+ * - score attempts (POST /api/attempts), and reveal a mock exam's answers after it is submitted;
+ * - check one practice answer (GET /api/check).
  */
-import type { AnswerKey, Catalog, ExamInfo, QuestionPack } from '@beeready/shared';
+import type { AnswerKey, AnswerReveal, Catalog, ExamInfo, KeyedPack, KeyedQuestion } from '@beeready/shared';
 
 import catalogJson from '../../app/public/packs/catalog.v1.json';
-import analyticJson from '../../app/public/packs/ocsc-a/analytic.v1.json';
-import civilJson from '../../app/public/packs/ocsc-a/civil.v1.json';
-import englishJson from '../../app/public/packs/ocsc-a/english.v1.json';
-import mock1Json from '../../app/public/packs/ocsc-a/mock-1.v1.json';
+import analyticJson from '../../../content/packs/ocsc-a/analytic.v2.json';
+import civilJson from '../../../content/packs/ocsc-a/civil.v2.json';
+import englishJson from '../../../content/packs/ocsc-a/english.v2.json';
+import mock1Json from '../../../content/packs/ocsc-a/mock-1.v2.json';
 
 export const catalog = catalogJson as unknown as Catalog;
 
-const PACKS: Record<string, QuestionPack> = {
-  '/packs/ocsc-a/analytic.v1.json': analyticJson as unknown as QuestionPack,
-  '/packs/ocsc-a/english.v1.json': englishJson as unknown as QuestionPack,
-  '/packs/ocsc-a/civil.v1.json': civilJson as unknown as QuestionPack,
-  '/packs/ocsc-a/mock-1.v1.json': mock1Json as unknown as QuestionPack,
+/** Keyed by the catalog's pack path (the URL of the public copy). */
+export const PACKS: Readonly<Record<string, KeyedPack>> = {
+  '/packs/ocsc-a/analytic.v2.json': analyticJson as unknown as KeyedPack,
+  '/packs/ocsc-a/english.v2.json': englishJson as unknown as KeyedPack,
+  '/packs/ocsc-a/civil.v2.json': civilJson as unknown as KeyedPack,
+  '/packs/ocsc-a/mock-1.v2.json': mock1Json as unknown as KeyedPack,
 };
 
-export const answerKey: ReadonlyMap<string, AnswerKey> = new Map(
-  Object.values(PACKS).flatMap((p) =>
-    p.questions.map((q) => [q.id, { subjectId: q.subjectId, topicId: q.topicId, answerIndex: q.answerIndex, choices: q.choices }] as const),
-  ),
+const questions: ReadonlyMap<string, KeyedQuestion> = new Map(
+  Object.values(PACKS).flatMap((p) => p.questions.map((q) => [q.id, q] as const)),
 );
+
+export const answerKey: ReadonlyMap<string, AnswerKey> = new Map(
+  [...questions].map(([id, q]) => [id, { subjectId: q.subjectId, topicId: q.topicId, answerIndex: q.answerIndex, choices: q.choices }]),
+);
+
+/**
+ * Practice questions (the subject packs of available exams): the only ones GET /api/check answers.
+ * Mock-exam questions are left out, so a mock's answers are revealed only after it is submitted.
+ */
+const checkable: ReadonlySet<string> = new Set(
+  catalog.exams
+    .filter((e) => e.available)
+    .flatMap((e) => (e.subjects ?? []).flatMap((s) => PACKS[s.pack]?.questions.map((q) => q.id) ?? [])),
+);
+
+export function checkableQuestion(id: string): KeyedQuestion | undefined {
+  return checkable.has(id) ? questions.get(id) : undefined;
+}
+
+/** The answer and explanation of a question, for the review of a set that was just scored. */
+export function revealOf(id: string): AnswerReveal | undefined {
+  const q = questions.get(id);
+  return q ? { answerIndex: q.answerIndex, explanation: q.explanation } : undefined;
+}
 
 export function getExam(examId: string): ExamInfo | undefined {
   return catalog.exams.find((e) => e.id === examId && e.available);
