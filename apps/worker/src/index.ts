@@ -24,6 +24,7 @@ import { createAuth } from './auth';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
+import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import type { ScoredAttempt, UserProgress } from './progress-do';
 
 export { UserProgress } from './progress-do';
@@ -43,7 +44,11 @@ const ATTEMPT_KINDS: readonly AttemptKind[] = ['lesson', 'drill', 'placement', '
 const MAX_DRILL_ANSWERS = 20;
 
 function progressNs(c: Context<AppEnv>): DurableObjectNamespace<UserProgress> {
-  return (c.executionCtx as ExecutionContext).exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
+  return progressOf(c.executionCtx as ExecutionContext);
+}
+
+function progressOf(ctx: ExecutionContext): DurableObjectNamespace<UserProgress> {
+  return ctx.exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
 }
 
 function authFor(c: Context<AppEnv>, db?: D1Database) {
@@ -204,7 +209,15 @@ app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL)
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
-export default app;
+export default {
+  fetch: app.fetch,
+  /** Daily Cron Trigger (cloudflare.config.ts): delete guests inactive for 90 days. */
+  async scheduled(_controller, env, ctx) {
+    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
+    // Counts only: no user IDs or emails in the logs.
+    console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+  },
+} satisfies ExportedHandler<Env>;
 
 // ---- validation and scoring -----------------------------------------------------------------------
 

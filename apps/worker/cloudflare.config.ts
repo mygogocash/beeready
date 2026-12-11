@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { bindings, defineConfig, exports } from "cf/config";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
 
 /**
  * cf configuration for the BeeReady Worker (Hono API + Expo static export).
@@ -23,6 +23,9 @@ import { bindings, defineConfig, exports } from "cf/config";
  * declared under `exports`). The Worker reaches it through ctx.exports, so it
  * needs no binding.
  *
+ * Cron: once a day, guests inactive for 90 days are deleted (src/guest-cleanup.ts).
+ * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only.
+ *
  * Secrets are never set here. Remote: `cf workers secrets update` (or
  * `cf deploy --secrets-file`). Local: the gitignored .dev.vars file.
  */
@@ -43,6 +46,8 @@ const MODES = {
 		googleClientId: "" as string,
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
+		// "false" = the guest clean-up deletes; anything else only logs counts.
+		guestCleanupDryRun: "false" as string,
 	},
 	staging: {
 		name: "beeready-staging",
@@ -52,6 +57,7 @@ const MODES = {
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
+		guestCleanupDryRun: "false" as string,
 	},
 } as const;
 
@@ -68,6 +74,10 @@ const GUEST_SIGNUP_LIMIT = { limit: 30, period: 60 } as const;
 // check reveals one; 60 a minute is far above a person answering (one every few seconds) and
 // slows a script that walks the question IDs. The Vitest mode uses the same limit.
 const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
+
+// 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
+// many cron jobs that start at :00.
+const GUEST_CLEANUP_CRON = "17 20 * * *";
 
 const COMPAT = {
 	compatibilityDate: "2026-12-01",
@@ -122,6 +132,7 @@ export default defineConfig((ctx) => {
 					DB: bindings.d1({ name: "beeready-test" }),
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
+					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -172,8 +183,11 @@ export default defineConfig((ctx) => {
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
+				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
+				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},
 			exports: WORKER_EXPORTS,
+			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON })],
 		},
 	};
 });
