@@ -3,6 +3,7 @@ import '../../global.css';
 import { Stack } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -24,6 +25,10 @@ export function generateMetadata(): Metadata {
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
+  useEffect(() => {
+    // First effect after hydration: React is attached and taps work. Used for TTI measurements.
+    if (Platform.OS === 'web') performance.mark('bee:hydrated');
+  }, []);
   // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.
   if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;
 

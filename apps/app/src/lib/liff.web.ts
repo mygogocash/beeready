@@ -69,6 +69,7 @@ export function startLiff(): void {
     .init({ liffId })
     .then(() => {
       liffReadyAt = performance.now();
+      performance.mark('bee:liff-ready');
       setStatus({
         state: 'ready',
         inClient: liff.isInClient(),
