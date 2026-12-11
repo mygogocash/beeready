@@ -1,0 +1,20 @@
+/**
+ * Wraps a D1 binding and counts statements, so /api/me can prove whether a session came from the
+ * signed cookie cache (0 queries) or from D1.
+ */
+export function countingD1(db: D1Database): { db: D1Database; count: () => number } {
+  let n = 0;
+  const wrapped = new Proxy(db, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (prop === 'prepare' || prop === 'batch' || prop === 'exec') {
+        return (...args: unknown[]) => {
+          n += prop === 'batch' && Array.isArray(args[0]) ? (args[0] as unknown[]).length : 1;
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { db: wrapped, count: () => n };
+}

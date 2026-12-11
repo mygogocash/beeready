@@ -1,0 +1,4 @@
+[install]
+# React Native / Metro tooling is most reliable with a flat node_modules
+# (same reason Expo docs give for pnpm's `nodeLinker: hoisted`).
+linker = "hoisted"

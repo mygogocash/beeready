@@ -1,0 +1,19 @@
+node_modules/
+.DS_Store
+*.tsbuildinfo
+
+# secrets: never commit
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+
+# build output
+apps/app/dist/
+apps/worker/.wrangler/
+.wrangler/
+
+# measurement scratch
+measurements/raw/
