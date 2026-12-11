@@ -6,7 +6,7 @@
     "dev": "next dev --port 3001",
     "build": "next build",
     "preview": "bunx opennextjs-cloudflare preview",
-    "deploy:dev": "bunx opennextjs-cloudflare build && bunx opennextjs-cloudflare deploy",
+    "deploy:dev": "bun run migrate:dev && bunx opennextjs-cloudflare build && bunx wrangler deploy --config wrangler.jsonc",
     "payload:types": "payload generate:types",
     "payload:importmap": "payload generate:importmap",
     "import:packs": "bun run scripts/import-packs.ts",
@@ -14,7 +14,8 @@
     "test": "vitest run",
     "typecheck": "bunx cf workers types && tsc --noEmit",
     "build:worker": "bunx opennextjs-cloudflare build",
-    "migrate:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload migrate"
+    "migrate:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload migrate",
+    "smoke:admin": "bun run scripts/smoke-admin.ts"
   },
   "dependencies": {
     "@beeready/shared": "workspace:*",
@@ -24,7 +25,7 @@
     "@payloadcms/storage-r2": "3.96.0",
     "@payloadcms/ui": "3.96.0",
     "graphql": "16.12.0",
-    "next": "16.5.1",
+    "next": "15.4.11",
     "payload": "3.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -39,6 +40,7 @@
     "vite-tsconfig-paths": "6.0.5",
     "wrangler": "4.173.1",
     "cf": "1.1.0",
-    "@opennextjs/cloudflare": "1.20.20"
+    "@opennextjs/cloudflare": "1.20.20",
+    "@playwright/test": "1.66.0"
   }
 }
