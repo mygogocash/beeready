@@ -56,6 +56,33 @@ export function percent(correct: number, total: number): number {
   return total > 0 ? Math.round((correct / total) * 100) : 0;
 }
 
+/** Why a submitted answer set does not match the set that was asked (see checkAnswerSet). */
+export type AnswerSetProblem = 'empty' | 'too_many' | 'duplicate' | 'unexpected' | 'missing';
+
+/**
+ * Checks a submitted answer set against the questions of its set, before scoring.
+ * - "exact" (lessons, placement, mock exams): every question of the set exactly once; unanswered
+ *   questions are sent with `choice: null`. A partial set would otherwise score as a perfect one.
+ * - "subset" (drills, which pick questions from a pool): 1..maxSubset distinct questions of the pool.
+ */
+export function checkAnswerSet(
+  answers: readonly Pick<AnswerInput, 'questionId'>[],
+  expected: ReadonlySet<string>,
+  mode: 'exact' | 'subset',
+  maxSubset = 20,
+): AnswerSetProblem | null {
+  if (answers.length === 0) return 'empty';
+  if (answers.length > (mode === 'exact' ? expected.size : Math.min(maxSubset, expected.size))) return 'too_many';
+  const seen = new Set<string>();
+  for (const a of answers) {
+    if (seen.has(a.questionId)) return 'duplicate';
+    seen.add(a.questionId);
+    if (!expected.has(a.questionId)) return 'unexpected';
+  }
+  if (mode === 'exact' && seen.size !== expected.size) return 'missing';
+  return null;
+}
+
 /**
  * Scores a set of answers against the answer key. Each question counts once (the first answer for a
  * repeated ID wins). Unanswered questions count as wrong. Throws UnknownQuestionError for IDs that

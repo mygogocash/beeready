@@ -4,6 +4,7 @@ import {
   type AnswerKey,
   COMBO_THRESHOLD,
   UnknownQuestionError,
+  checkAnswerSet,
   judgeExam,
   nextCombo,
   percent,
@@ -157,5 +158,30 @@ describe('highlight markup', () => {
     ]);
     expect(splitHighlights('no markup')).toEqual([{ text: 'no markup', highlight: false }]);
     expect(stripHighlights('a **b** c **d**')).toBe('a b c d');
+  });
+});
+
+describe('checkAnswerSet', () => {
+  const set = new Set(['q1', 'q2', 'q3']);
+  const a = (...ids: string[]) => ids.map((questionId) => ({ questionId }));
+
+  it('accepts exactly the set, in any order', () => {
+    expect(checkAnswerSet(a('q3', 'q1', 'q2'), set, 'exact')).toBeNull();
+  });
+  it('rejects a partial set, which would otherwise score as perfect', () => {
+    expect(checkAnswerSet(a('q1'), set, 'exact')).toBe('missing');
+    expect(checkAnswerSet(a('q1', 'q2'), set, 'exact')).toBe('missing');
+  });
+  it('rejects duplicates, unknown questions, empty and oversized sets', () => {
+    expect(checkAnswerSet(a('q1', 'q1', 'q2'), set, 'exact')).toBe('duplicate');
+    expect(checkAnswerSet(a('q1', 'q2', 'x'), set, 'exact')).toBe('unexpected');
+    expect(checkAnswerSet([], set, 'exact')).toBe('empty');
+    expect(checkAnswerSet(a('q1', 'q2', 'q3', 'q1'), set, 'exact')).toBe('too_many');
+  });
+  it('subset mode (drills): 1..max distinct questions of the pool', () => {
+    expect(checkAnswerSet(a('q2'), set, 'subset')).toBeNull();
+    expect(checkAnswerSet(a('q2', 'q2'), set, 'subset')).toBe('duplicate');
+    expect(checkAnswerSet(a('q1', 'q2', 'q3'), set, 'subset', 2)).toBe('too_many');
+    expect(checkAnswerSet(a('zz'), set, 'subset')).toBe('unexpected');
   });
 });

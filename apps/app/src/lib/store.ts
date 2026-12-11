@@ -286,6 +286,20 @@ function toAttemptSummary(r: LocalResult): AttemptSummary {
 
 // ---- server sync ------------------------------------------------------------------------------------
 
+/**
+ * The server's profile, keeping this device's placement unlocks until the server has caught up:
+ * the server derives unlocks from the placement attempt it scored and ignores the client's, and the
+ * profile PUT can arrive before that attempt. Unlocks only matter for display here; the server
+ * enforces its own when lessons are recorded.
+ */
+function adopt(server: Profile): Profile {
+  const local = state.profile;
+  if (!local) return server;
+  const unlocked = { ...server.unlocked };
+  for (const [k, v] of Object.entries(local.unlocked ?? {})) unlocked[k] = Math.max(unlocked[k] ?? 0, v);
+  return { ...server, unlocked, placementPct: server.placementPct ?? local.placementPct };
+}
+
 let syncing: Promise<void> | null = null;
 
 /** Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the summary. */
@@ -332,7 +346,7 @@ async function doSync() {
     if (local && (!server.profile || server.profile.updatedAt < local.updatedAt)) {
       server = await api.saveProfile(local);
     }
-    const profile = server.profile && (!local || server.profile.updatedAt >= local.updatedAt) ? server.profile : local;
+    const profile = server.profile && (!local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
     setState({ server, profile, sync: 'ok' });
   } catch (e) {
     console.warn('[bee] sync failed', e);
@@ -348,11 +362,16 @@ function flushPending(): Promise<void> {
       for (const attempt of [...state.pending]) {
         try {
           const res = await api.recordAttempt(attempt);
-          setState({ server: res.summary, pending: state.pending.filter((p) => p.id !== attempt.id) });
+          setState({
+            server: res.summary,
+            pending: state.pending.filter((p) => p.id !== attempt.id),
+            ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
+          });
         } catch (e) {
-          if (e instanceof ApiError && e.status === 400) {
-            // The server rejected the set (e.g. a pack changed): drop it rather than retry forever.
-            console.warn('[bee] attempt rejected', attempt.id, e.code);
+          if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
+            // The server rejected the set for good (a pack changed, a locked unit): drop it rather
+            // than retry forever and block the sets queued after it.
+            console.warn('[bee] attempt rejected', attempt.id, e.status, e.code);
             setState({ pending: state.pending.filter((p) => p.id !== attempt.id) });
             continue;
           }
@@ -391,7 +410,7 @@ export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile
   const profile: Profile = { ...DEFAULT_PROFILE, ...state.profile, ...patch, updatedAt: Date.now() };
   setState({ profile });
   api.saveProfile(profile).then(
-    (server) => setState({ server, profile: server.profile ?? profile }),
+    (server) => setState({ server, profile: server.profile ? adopt(server.profile) : profile }),
     () => {}, // reconciled on the next sync (profile.updatedAt decides)
   );
   return profile;
