@@ -1,4 +1,4 @@
-import type { ExamInfo, MockInfo, QuestionPack, SubjectInfo } from '@beeready/shared';
+import { type ExamInfo, type MockInfo, type QuestionPack, type SubjectInfo, isConfirmed } from '@beeready/shared';
 import { View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icons';
@@ -26,17 +26,23 @@ export function ExamIntro({
 }) {
   const count = pack.questions.length || mock.questionCount;
   const minutes = Math.round(limitSec / 60);
-  const realNote =
+  const countsConfirmed = isConfirmed(exam, 'questionCount');
+  const minutesConfirmed = isConfirmed(exam, 'realMinutes');
+  const timerNote =
     exam.realMinutes && exam.realQuestionCount
-      ? `เวลาเทียบจากสอบจริง (${exam.realMinutes} นาที/${exam.realQuestionCount} ข้อ)`
-      : 'เวลาเทียบตามสัดส่วนข้อสอบจริง';
+      ? `เวลาชุดนี้คิดตามสัดส่วน ${exam.realMinutes} นาทีต่อ ${exam.realQuestionCount} ข้อ${
+          countsConfirmed && minutesConfirmed ? '' : ' (ค่าประมาณ เพราะยังไม่ยืนยันจำนวนข้อสอบจริง)'
+        }`
+      : 'ชุดนี้ใช้เวลาเฉพาะของชุด (ยังไม่ยืนยันเวลาและจำนวนข้อสอบจริง)';
   const rules: { icon: IconName; text: string }[] = [
     { icon: 'lock', text: 'ยังไม่เฉลยระหว่างทำ ดูคำตอบได้หลังกดส่ง' },
     { icon: 'flag', text: 'ทำเครื่องหมายข้อที่อยากกลับมาทวนได้' },
     { icon: 'clock', text: 'หมดเวลาแล้ว ระบบส่งคำตอบให้อัตโนมัติ' },
-    { icon: 'target', text: realNote },
+    { icon: 'target', text: timerNote },
     { icon: 'refresh', text: 'ออกไปก่อนได้ คำตอบยังอยู่ แต่เวลาเดินต่อ' },
   ];
+  const totalMarks = subjects.reduce((n, s) => n + s.fullMarks, 0);
+  const unconfirmed = 'ยังไม่ยืนยัน';
 
   return (
     <Screen
@@ -76,6 +82,20 @@ export function ExamIntro({
           <View className="rounded-2xl bg-navy-50 px-3 py-2">
             <T className="text-sm text-navy-800">เกณฑ์ ก.พ.: ต้องผ่านทุกวิชาในการสอบครั้งเดียวกัน</T>
           </View>
+        </Card>
+
+        <Card className="gap-2" testID="exam-real-format">
+          <T className="font-bold text-navy-900">รูปแบบสอบจริง</T>
+          <T className="text-sm text-ink-700">{`คะแนนเต็ม ${totalMarks}: ${subjects.map((s) => `${s.shortTitle} ${s.fullMarks}`).join(' · ')}`}</T>
+          {exam.realMinutes ? (
+            <T className="text-sm text-ink-700">
+              {`เวลาสอบ ${exam.realMinutes / 60} ชั่วโมงต่อรอบ${minutesConfirmed ? '' : ` (${unconfirmed})`}`}
+            </T>
+          ) : null}
+          <T testID="exam-real-counts" className="text-sm text-ink-700">
+            {`จำนวนข้อ ${subjects.map((s) => s.questionCount).join('/')} ข้อ${countsConfirmed ? '' : ` (${unconfirmed})`}`}
+          </T>
+          <T className="text-xs text-ink-500">ตามประกาศรับสมัครสอบ e-Exam ของสำนักงาน ก.พ.</T>
         </Card>
 
         <Card className="gap-3">

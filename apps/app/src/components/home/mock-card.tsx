@@ -16,11 +16,11 @@ export function HomeMockCard({ mock }: { mock: MockInfo }) {
         <View className="flex-1">
           <T className="text-lg font-bold text-white">ข้อสอบเสมือนจริง</T>
           <T className="text-sm text-navy-100">
-            {mock.questionCount} ข้อ · {mock.minutes} นาที
+            {mock.questionCount} ข้อ · {mock.minutes} นาที (เวลาตามสัดส่วน)
           </T>
         </View>
       </View>
-      <T className="text-sm text-navy-100">จับเวลาเหมือนสอบจริง ดูผลและเฉลยละเอียดเมื่อส่งคำตอบ</T>
+      <T className="text-sm text-navy-100">จับเวลาตามสัดส่วนสอบจริง ดูผลและเฉลยละเอียดเมื่อส่งคำตอบ</T>
       <Link href={`/exam?id=${mock.id}`} asChild>
         <Button testID="home-mock-start" variant="honey" label="เริ่มทำข้อสอบ" icon={<Icon name="play" size={18} color="#0C1633" />} />
       </Link>

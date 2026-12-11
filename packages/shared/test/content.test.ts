@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { type Catalog, type QuestionPack, proportionalMinutes, splitHighlights } from '../src';
+import { type Catalog, type QuestionPack, isConfirmed, proportionalMinutes, splitHighlights } from '../src';
 
 const PACKS_DIR = join(__dirname, '../../../apps/app/public/packs');
 const readJson = <T>(rel: string): T => JSON.parse(readFileSync(join(PACKS_DIR, rel), 'utf8')) as T;
@@ -30,8 +30,19 @@ describe('catalog', () => {
     ]);
     expect(subjects.reduce((n, s) => n + s.fullMarks, 0)).toBe(200);
     expect(subjects.reduce((n, s) => n + s.questionCount, 0)).toBe(exam.realQuestionCount);
-    expect(exam.realMinutes).toBe(180);
     expect(exam.source?.urls.length).toBeGreaterThan(0);
+  });
+
+  it('cites the official format: 3-hour sittings confirmed, question counts unconfirmed', () => {
+    // Announcement for 2570 (27 Nov 2569), attachment 3: sittings 09.00-12.00 and 14.30-17.30.
+    expect(exam.realMinutes).toBe(180);
+    expect(isConfirmed(exam, 'realMinutes')).toBe(true);
+    // No official source states 50/25/25: the UI must keep labelling them "ยังไม่ยืนยัน".
+    expect(isConfirmed(exam, 'questionCount')).toBe(false);
+    expect(exam.source!.urls[0]).toMatch(/^https:\/\/s3-bkk\.nipa\.cloud\/job3ocsc-pub\/OcscNews\/.+\.pdf$/);
+    expect(exam.source!.notes).toContain('ข้อ 6');
+    expect(exam.source!.notes).toContain('ข้อ 7');
+    expect(exam.source!.notes).toContain('เอกสารแนบท้าย 3');
   });
 
   it('lists other exams as coming soon', () => {
