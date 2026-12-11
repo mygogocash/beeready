@@ -22,19 +22,21 @@ import { bindings, defineConfig } from "cf/config";
 
 const ACCOUNT_ID = "187ab61ed9dbc6e616cb23e6b95aa8f1"; // GoGoCash
 
+const LINE_CHANNEL_ID_PLACEHOLDER = "REPLACE_WITH_LINE_CHANNEL_ID";
+
 const MODES = {
 	dev: {
 		name: "beeready-dev",
 		url: "https://beeready-dev.myinternal.workers.dev",
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
-		lineChannelId: "REPLACE_WITH_LINE_CHANNEL_ID",
+		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 	},
 	staging: {
 		name: "beeready-staging",
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
-		lineChannelId: "REPLACE_WITH_LINE_CHANNEL_ID",
+		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 	},
 } as const;
 
@@ -46,6 +48,13 @@ const MODES = {
 // .dev.vars and never overrides a text binding (Wrangler did override vars).
 // `cf build`/`cf deploy` default to "production", which is rejected so that a
 // stray Worker is never deployed.
+//
+// cf refuses to deploy while any declared secret is unset on the Worker, and
+// bindings.secret() has no "optional" flag. LINE_CHANNEL_SECRET is therefore
+// declared for a deployed mode only once that mode has a real lineChannelId:
+// until then the Worker has no LINE secret (as with the Wrangler deploys), and
+// once the channel ID is set, cf deploy enforces that the secret is uploaded
+// too (provision.sh sends it from .dev.vars).
 const LOCAL_MODES = new Set<string | undefined>([undefined, "development"]);
 
 export default defineConfig((ctx) => {
@@ -56,6 +65,10 @@ export default defineConfig((ctx) => {
 			`Unknown mode "${ctx.mode}". Pass --mode dev or --mode staging.`,
 		);
 	}
+	const lineSecret =
+		local || mode.lineChannelId !== LINE_CHANNEL_ID_PLACEHOLDER
+			? { LINE_CHANNEL_SECRET: bindings.secret() }
+			: {};
 	return {
 		accountId: ACCOUNT_ID,
 		worker: {
@@ -77,7 +90,7 @@ export default defineConfig((ctx) => {
 					? bindings.secret()
 					: bindings.text(mode.lineChannelId),
 				BETTER_AUTH_SECRET: bindings.secret(),
-				LINE_CHANNEL_SECRET: bindings.secret(),
+				...lineSecret,
 				DB: bindings.d1(mode.d1),
 				ASSETS: bindings.assets(),
 			},
