@@ -4,18 +4,21 @@ import { type PropsWithChildren } from 'react';
 /**
  * Runs only in Node during static rendering.
  *
- * The inline script runs before first paint: when LINE opens the endpoint URL with ?liff.state=...
- * (a deep link like https://liff.line.me/<id>/practice), liff.init() will location.replace() to the
- * real path. Hiding #root until then avoids flashing the home screen. No React state is involved,
- * so hydration is unaffected.
+ * The inline script runs before first paint and routes by the onboarding profile in localStorage
+ * (written by src/lib/store.ts): first-time visitors go from the app pages to /welcome, onboarded
+ * users skip /welcome (unless ?edit=1). #root stays hidden while the redirect happens, so the wrong
+ * page never flashes. No React state is involved, so hydration is unaffected.
+ *
+ * LINE: the LIFF code is kept in src/lib (liff*.ts) but not started; the LIFF ?liff.state handling
+ * that used to live here returns when LINE sign-in is switched on.
  */
-const LIFF_REDIRECT_SCRIPT = `(function(){try{if(/[?&]liff\\.state=/.test(location.search)){document.documentElement.classList.add('liff-redirecting')}}catch(e){}})();`;
+const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
 
 const BASE_CSS = `
-html,body{background:#FFF9E8}
-.liff-redirecting #root{visibility:hidden}
-.liff-redirecting body::after{content:"";position:fixed;left:50%;top:45%;width:28px;height:28px;margin:-14px;border-radius:50%;border:3px solid #F5B700;border-top-color:transparent;animation:bee-spin .8s linear infinite}
-@keyframes bee-spin{to{transform:rotate(360deg)}}
+html,body{background:#FBF7EF;-webkit-text-size-adjust:100%}
+body{font-family:NotoSansThai,"Noto Sans Thai",Thonburi,Tahoma,system-ui,sans-serif}
+.bee-redirecting #root{visibility:hidden}
+:focus-visible{outline:3px solid #F5B400;outline-offset:2px}
 `;
 
 export default function Root({ children }: PropsWithChildren) {
@@ -27,8 +30,8 @@ export default function Root({ children }: PropsWithChildren) {
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="theme-color" content="#FFF9E8" />
-        <script dangerouslySetInnerHTML={{ __html: LIFF_REDIRECT_SCRIPT }} />
+        <meta name="theme-color" content="#FBF7EF" />
+        <script dangerouslySetInnerHTML={{ __html: ROUTE_SCRIPT }} />
         <style dangerouslySetInnerHTML={{ __html: BASE_CSS }} />
         <ScrollViewStyleReset />
         {headNodes}

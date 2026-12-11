@@ -1,0 +1,467 @@
+import {
+  type AnswerInput,
+  type AttemptKind,
+  type AttemptRequest,
+  type AttemptScore,
+  type AttemptSummary,
+  type DailyGoal,
+  type ExamResult,
+  type FeaturesResponse,
+  type Profile,
+  type ProgressSummary,
+  type ReportReason,
+  type TopicStat,
+  bangkokDay,
+  computeReadiness,
+  daysBetween,
+  mergeUnitProgress,
+} from '@beeready/shared';
+import { useSyncExternalStore } from 'react';
+
+import { ApiError, api } from './api';
+import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
+
+/**
+ * Client state: one small external store (useSyncExternalStore), persisted to localStorage.
+ *
+ * Offline-tolerant and optimistic: a finished set is scored on the device (the packs carry the
+ * answers), shown at once, queued in `pending` and sent to POST /api/attempts, which re-scores it
+ * and saves it in the user's Durable Object in one write. `summary` is the server's summary with
+ * the still-pending sets applied on top, so the path, streak and XP update without waiting.
+ *
+ * The profile lives in its own key (bee.profile.v1): the pre-paint script in +html.tsx reads it
+ * to send first-time visitors to /welcome before anything renders.
+ */
+
+export const PROFILE_KEY = 'bee.profile.v1';
+const STATE_KEY = 'bee.store.v1';
+const MAX_RESULTS = 20;
+
+export interface LocalResult {
+  /** Attempt ID (also the idempotency key on the server). */
+  id: string;
+  kind: AttemptKind;
+  examId: string;
+  /** Unit ID, mock ID, "placement" or "drill". */
+  setId: string;
+  title: string;
+  startedAt: number;
+  finishedAt: number;
+  durationSec: number;
+  xp: number;
+  score: AttemptScore;
+  /** Mock exams: pass/fail per subject (judgeExam). */
+  exam?: ExamResult;
+  timeLimitSec?: number;
+}
+
+export interface StoreUser {
+  id: string;
+  name: string;
+  image: string | null;
+  isAnonymous: boolean;
+}
+
+export interface StoreState {
+  /** False during static rendering and the hydration pass; true once localStorage was read. */
+  hydrated: boolean;
+  /** "syncing" until the first server round trip ends; "offline" when the API is unreachable. */
+  sync: 'idle' | 'syncing' | 'ok' | 'offline';
+  user: StoreUser | null;
+  features: FeaturesResponse | null;
+  profile: Profile | null;
+  /** Last summary from the server. */
+  server: ProgressSummary | null;
+  /** Finished sets not yet accepted by the server. */
+  pending: AttemptRequest[];
+  /** Recent results by attempt ID (results screen, review). */
+  results: Record<string, LocalResult>;
+  /** Derived: server summary + pending sets. Always present. */
+  summary: ProgressSummary;
+}
+
+const listeners = new Set<() => void>();
+
+function emptySummary(profile: Profile | null, nowMs: number): ProgressSummary {
+  return {
+    userId: '',
+    profile,
+    xp: 0,
+    streak: { current: 0, longest: 0, practisedToday: false, atRisk: false },
+    today: { day: bangkokDay(nowMs), questions: 0, correct: 0, xp: 0 },
+    totals: { questions: 0, correct: 0, seconds: 0, attempts: 0, mocks: 0 },
+    units: {},
+    topics: [],
+    readiness: null,
+    recentMocks: [],
+    updatedAt: 0,
+  };
+}
+
+const INITIAL: StoreState = {
+  hydrated: false,
+  sync: 'idle',
+  user: null,
+  features: null,
+  profile: null,
+  server: null,
+  pending: [],
+  results: {},
+  summary: emptySummary(null, 0),
+};
+
+let state: StoreState = INITIAL;
+
+function emit() {
+  for (const l of listeners) l();
+}
+
+function setState(patch: Partial<StoreState>) {
+  const next = { ...state, ...patch };
+  if ('server' in patch || 'pending' in patch || 'results' in patch || 'profile' in patch) {
+    next.summary = deriveSummary(next, Date.now());
+  }
+  state = next;
+  persist();
+  emit();
+}
+
+export function getState(): StoreState {
+  return state;
+}
+
+/** Subscribe to a slice. The selector must return existing objects or primitives (no new objects). */
+export function useStore<T>(selector: (s: StoreState) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => selector(state),
+    () => selector(INITIAL),
+  );
+}
+
+// ---- persistence ------------------------------------------------------------------------------------
+
+function storage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function persist() {
+  const ls = storage();
+  if (!ls || !state.hydrated) return;
+  try {
+    if (state.profile) ls.setItem(PROFILE_KEY, JSON.stringify(state.profile));
+    else ls.removeItem(PROFILE_KEY);
+    ls.setItem(
+      STATE_KEY,
+      JSON.stringify({ user: state.user, server: state.server, pending: state.pending, results: state.results }),
+    );
+  } catch {
+    // storage full or blocked: the app keeps working for this session
+  }
+}
+
+function readJson<T>(ls: Storage, key: string): T | null {
+  try {
+    const raw = ls.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads localStorage once on the client. Called from the root layout's first effect. */
+export function hydrate() {
+  if (state.hydrated) return;
+  const ls = storage();
+  const saved = ls ? readJson<Partial<StoreState>>(ls, STATE_KEY) : null;
+  setState({
+    hydrated: true,
+    profile: ls ? readJson<Profile>(ls, PROFILE_KEY) : null,
+    user: saved?.user ?? null,
+    server: saved?.server ?? null,
+    pending: Array.isArray(saved?.pending) ? saved.pending : [],
+    results: saved?.results && typeof saved.results === 'object' ? saved.results : {},
+  });
+}
+
+// ---- derived summary --------------------------------------------------------------------------------
+
+function deriveSummary(s: StoreState, nowMs: number): ProgressSummary {
+  const today = bangkokDay(nowMs);
+  const base = s.server ?? emptySummary(s.profile, nowMs);
+  let out: ProgressSummary = { ...base, profile: s.profile ?? base.profile };
+  if (out.today.day !== today) {
+    // The cached summary is from an earlier day: roll "today" and the streak forward.
+    const gap = daysBetween(out.today.day, today);
+    // Alive only if the cached day was practised and it was yesterday.
+    const alive = out.streak.current > 0 && out.streak.practisedToday && gap === 1;
+    out = {
+      ...out,
+      today: { day: today, questions: 0, correct: 0, xp: 0 },
+      streak: { ...out.streak, current: alive ? out.streak.current : 0, practisedToday: false, atRisk: alive },
+    };
+  }
+  for (const p of s.pending) {
+    const r = s.results[p.id];
+    if (r) out = applyResult(out, r, today);
+  }
+  return out;
+}
+
+function applyResult(sum: ProgressSummary, r: LocalResult, today: string): ProgressSummary {
+  const { score } = r;
+  const day = bangkokDay(r.finishedAt);
+  const topics = new Map<string, TopicStat>(sum.topics.map((t) => [t.topicId, { ...t }]));
+  for (const t of score.byTopic) {
+    const cur = topics.get(t.topicId) ?? { topicId: t.topicId, subjectId: t.subjectId, attempts: 0, correct: 0 };
+    cur.attempts += t.total;
+    cur.correct += t.correct;
+    topics.set(t.topicId, cur);
+  }
+  const topicList = [...topics.values()];
+  const streak = { ...sum.streak };
+  if (day === today && !streak.practisedToday) {
+    streak.current = streak.current + 1;
+    streak.practisedToday = true;
+    streak.atRisk = false;
+    streak.longest = Math.max(streak.longest, streak.current);
+  }
+  const units = { ...sum.units };
+  if (r.kind === 'lesson') units[r.setId] = mergeUnitProgress(units[r.setId], r.setId, score.pct);
+  const recentMocks =
+    r.kind === 'mock'
+      ? [toAttemptSummary(r), ...sum.recentMocks.filter((m) => m.id !== r.id)].slice(0, 5)
+      : sum.recentMocks;
+  const exam = getExam(r.examId);
+  return {
+    ...sum,
+    xp: sum.xp + r.xp,
+    streak,
+    today:
+      day === sum.today.day
+        ? {
+            ...sum.today,
+            questions: sum.today.questions + score.total,
+            correct: sum.today.correct + score.correct,
+            xp: sum.today.xp + r.xp,
+          }
+        : sum.today,
+    totals: {
+      questions: sum.totals.questions + score.total,
+      correct: sum.totals.correct + score.correct,
+      seconds: sum.totals.seconds + r.durationSec,
+      attempts: sum.totals.attempts + 1,
+      mocks: sum.totals.mocks + (r.kind === 'mock' ? 1 : 0),
+    },
+    units,
+    topics: topicList,
+    readiness: computeReadiness(subjectsOf(exam), topicList),
+    recentMocks,
+  };
+}
+
+function toAttemptSummary(r: LocalResult): AttemptSummary {
+  return {
+    id: r.id,
+    kind: r.kind,
+    setId: r.setId,
+    finishedAt: r.finishedAt,
+    day: bangkokDay(r.finishedAt),
+    total: r.score.total,
+    correct: r.score.correct,
+    pct: r.score.pct,
+    xp: r.xp,
+    durationSec: r.durationSec,
+    bySubject: r.score.bySubject,
+    byTopic: r.score.byTopic,
+  };
+}
+
+// ---- server sync ------------------------------------------------------------------------------------
+
+let syncing: Promise<void> | null = null;
+
+/** Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the summary. */
+export function sync(): Promise<void> {
+  if (!syncing) {
+    syncing = doSync().finally(() => {
+      syncing = null;
+    });
+  }
+  return syncing;
+}
+
+async function ensureSession(): Promise<StoreUser> {
+  let me = await api.me();
+  if (!me.user) {
+    await api.signInAnonymous();
+    me = await api.me();
+  }
+  if (!me.user) throw new Error('no session after guest sign-in');
+  const user: StoreUser = {
+    id: me.user.id,
+    name: me.user.name,
+    image: me.user.image ?? null,
+    isAnonymous: !!me.user.isAnonymous,
+  };
+  if (state.user?.id !== user.id) {
+    // Another account (Google sign-in, or a new guest after the cookie was lost): drop the
+    // previous account's cached summary. Pending sets stay and are saved to this account.
+    setState({ user, server: null });
+  } else if (JSON.stringify(state.user) !== JSON.stringify(user)) {
+    setState({ user });
+  }
+  return user;
+}
+
+async function doSync() {
+  if (state.sync !== 'ok') setState({ sync: 'syncing' });
+  try {
+    await ensureSession();
+    if (!state.features) api.features().then((features) => setState({ features }), () => {});
+    await flushPending();
+    let server = await api.progress();
+    const local = state.profile;
+    if (local && (!server.profile || server.profile.updatedAt < local.updatedAt)) {
+      server = await api.saveProfile(local);
+    }
+    const profile = server.profile && (!local || server.profile.updatedAt >= local.updatedAt) ? server.profile : local;
+    setState({ server, profile, sync: 'ok' });
+  } catch (e) {
+    console.warn('[bee] sync failed', e);
+    setState({ sync: 'offline' });
+  }
+}
+
+let flushing: Promise<void> | null = null;
+
+function flushPending(): Promise<void> {
+  if (!flushing) {
+    flushing = (async () => {
+      for (const attempt of [...state.pending]) {
+        try {
+          const res = await api.recordAttempt(attempt);
+          setState({ server: res.summary, pending: state.pending.filter((p) => p.id !== attempt.id) });
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 400) {
+            // The server rejected the set (e.g. a pack changed): drop it rather than retry forever.
+            console.warn('[bee] attempt rejected', attempt.id, e.code);
+            setState({ pending: state.pending.filter((p) => p.id !== attempt.id) });
+            continue;
+          }
+          if (e instanceof ApiError && e.status === 401) {
+            await ensureSession();
+            continue; // retried on the next sync
+          }
+          throw e;
+        }
+      }
+    })().finally(() => {
+      flushing = null;
+    });
+  }
+  return flushing;
+}
+
+// ---- actions ----------------------------------------------------------------------------------------
+
+export function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export const DEFAULT_PROFILE: Omit<Profile, 'updatedAt'> = {
+  examId: DEFAULT_EXAM_ID,
+  examDate: null,
+  startMode: 'scratch',
+  dailyGoal: 20 as DailyGoal,
+  unlocked: {},
+  placementPct: null,
+};
+
+/** Saves (part of) the profile locally at once and on the server in the background. */
+export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile {
+  const profile: Profile = { ...DEFAULT_PROFILE, ...state.profile, ...patch, updatedAt: Date.now() };
+  setState({ profile });
+  api.saveProfile(profile).then(
+    (server) => setState({ server, profile: server.profile ?? profile }),
+    () => {}, // reconciled on the next sync (profile.updatedAt decides)
+  );
+  return profile;
+}
+
+/**
+ * Records a finished set: stores the local result (for the results screen), queues it for the
+ * server and starts sending it. Returns immediately.
+ */
+export function recordResult(result: LocalResult): void {
+  const answers: AnswerInput[] = result.score.answers.map((a) => ({
+    questionId: a.questionId,
+    choice: a.choice,
+    timeMs: a.timeMs,
+  }));
+  const request: AttemptRequest = {
+    id: result.id,
+    kind: result.kind,
+    examId: result.examId,
+    setId: result.setId,
+    startedAt: result.startedAt,
+    finishedAt: result.finishedAt,
+    answers,
+  };
+  const results = { ...state.results, [result.id]: result };
+  const ids = Object.keys(results);
+  if (ids.length > MAX_RESULTS) {
+    const pendingIds = new Set([...state.pending.map((p) => p.id), result.id]);
+    const removable = ids
+      .filter((id) => !pendingIds.has(id))
+      .sort((a, b) => results[a].finishedAt - results[b].finishedAt);
+    for (const id of removable.slice(0, ids.length - MAX_RESULTS)) delete results[id];
+  }
+  setState({ results, pending: [...state.pending.filter((p) => p.id !== request.id), request] });
+  void sync();
+}
+
+export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
+  await api.report({ questionId, reason, note: note?.trim() || undefined });
+}
+
+/** Sends pending sets first (so they are in the guest's account), then goes to Google. */
+export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
+  await sync();
+  const { url } = await api.signInGoogleUrl(returnTo);
+  window.location.assign(url);
+}
+
+function clearLocal() {
+  setState({ user: null, server: null, pending: [], results: {}, profile: null, sync: 'idle' });
+}
+
+export async function signOut(): Promise<void> {
+  await api.signOut().catch(() => {});
+  clearLocal();
+}
+
+/** Erases this account's progress on the server and this device. */
+export async function resetProgress(): Promise<void> {
+  await api.resetProgress();
+  clearLocal();
+}
+
+/** Starts syncing in the background and again when the tab comes back or the network returns. */
+export function startSync() {
+  hydrate();
+  void sync();
+  if (typeof window === 'undefined') return;
+  window.addEventListener('online', () => void sync());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void sync();
+  });
+}
