@@ -33,7 +33,7 @@
         {
           "binding": "DB",
           "database_name": "beeready-dev",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "e64fae69-196a-4beb-86d1-6989512ccbab",
           "migrations_dir": "migrations"
         }
       ]
@@ -47,7 +47,7 @@
         {
           "binding": "DB",
           "database_name": "beeready-staging",
-          "database_id": "00000000-0000-0000-0000-000000000001",
+          "database_id": "1ee1a693-c37e-461d-b448-b0e43fd29dc0",
           "migrations_dir": "migrations"
         }
       ]
