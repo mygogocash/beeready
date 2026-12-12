@@ -36,7 +36,7 @@ import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimi
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
-import { leaderboards } from './leaderboard-do';
+import { type Standings, leaderboards } from './leaderboard-do';
 import type { ScoredAttempt, UserProgress } from './progress-do';
 
 export { WeeklyLeaderboard } from './leaderboard-do';
@@ -247,11 +247,22 @@ app.get('/ranking', async (c) => {
   // Monday 00:00, for the previous week) is on the board they see.
   const { name } = await progressNs(c).getByName(user.id).prepareRanking(user.id);
   const standings = await leaderboards(c.executionCtx.exports).getByName(week).standings(week, user.id, RANKING_TOP);
+  const { body, headers } = rankingBody(week, now, standings, name);
+  return c.json(body, 200, headers);
+});
+
+/** GET /api/ranking's body and caching for a week's standings read at `now` (exported for tests). */
+export function rankingBody(
+  week: string,
+  now: number,
+  standings: Standings,
+  name: string,
+): { body: RankingResponse; headers: Record<string, string> } {
   const range = weekRange(week);
   const final = weekFinal(week, now);
   const body: RankingResponse = {
     week: { id: week, startsAt: range.start, endsAt: range.end, final },
-    msLeft: which === 'current' ? Math.max(0, range.end - now) : 0,
+    msLeft: Math.max(0, range.end - now),
     dailyCap: RANKING_DAILY_XP_CAP,
     players: standings.players,
     top: standings.top,
@@ -259,8 +270,8 @@ app.get('/ranking', async (c) => {
       ? { rank: standings.me.rank, xp: standings.me.xp, name, inTop: standings.top.some((r) => r.me) }
       : { rank: null, xp: 0, name, inTop: false },
   };
-  return c.json(body, 200, final ? rankingCache.final : rankingCache.open);
-});
+  return { body, headers: final ? rankingCache.final : rankingCache.open };
+}
 
 /** The name on the weekly board: validated here (length, characters, profanity) and in the object. */
 app.put('/display-name', async (c) => {

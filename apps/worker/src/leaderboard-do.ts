@@ -38,6 +38,15 @@ export interface XpDelta {
   at: number;
 }
 
+/**
+ * A guest's week moving to their account (id "merge:<guest>:<week>", xp may be 0): the guest's
+ * row leaves and the account gets the XP in one step, so the week never shows the XP under both
+ * or under neither.
+ */
+export interface XpTransfer extends XpDelta {
+  fromUserId: string;
+}
+
 /** The WeeklyLeaderboard namespace from ctx.exports (Worker or Durable Object context). */
 export function leaderboards(exports: unknown): DurableObjectNamespace<WeeklyLeaderboard> {
   return (exports as { WeeklyLeaderboard: DurableObjectNamespace<WeeklyLeaderboard> }).WeeklyLeaderboard;
@@ -67,6 +76,9 @@ const SCHEMA = [
      user_id TEXT NOT NULL, id TEXT NOT NULL, xp INTEGER NOT NULL, PRIMARY KEY (user_id, id))`,
   // Guests whose XP moved to a Google account: later deltas for them are ignored.
   `CREATE TABLE IF NOT EXISTS removed (user_id TEXT PRIMARY KEY)`,
+  // The newest name sent by rename(), also for a user with no XP yet: a first delta sent earlier
+  // with an older name takes this one.
+  `CREATE TABLE IF NOT EXISTS names (user_id TEXT PRIMARY KEY, name TEXT NOT NULL, name_ver INTEGER NOT NULL)`,
 ];
 
 type EntryRow = { user_id: string; name: string; xp: number; reached_at: number };
@@ -92,58 +104,109 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
     this.bindWeek(week);
     if (!Number.isInteger(delta.xp) || delta.xp <= 0 || delta.xp > MAX_DELTA_XP) throw new Error('invalid xp delta');
     if (weekFinal(week, nowMs)) return { applied: false, closed: true };
-    const nameVer = delta.nameVer ?? 0;
     const applied = this.ctx.storage.transactionSync(() => {
-      if (this.sql.exec(`SELECT 1 FROM removed WHERE user_id = ?`, delta.userId).toArray().length) return false;
-      const insert = this.sql.exec(
-        `INSERT INTO applied (user_id, id, xp) VALUES (?, ?, ?) ON CONFLICT (user_id, id) DO NOTHING`,
-        delta.userId,
-        delta.id,
-        delta.xp,
-      );
-      insert.toArray();
-      if (insert.rowsWritten === 0) return false;
-      const isNew = this.sql.exec(`SELECT 1 FROM entries WHERE user_id = ?`, delta.userId).toArray().length === 0;
-      this.sql.exec(
-        `INSERT INTO entries (user_id, name, name_ver, xp, reached_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (user_id) DO UPDATE SET xp = xp + excluded.xp,
-           name = CASE WHEN excluded.name_ver >= name_ver THEN excluded.name ELSE name END,
-           name_ver = max(name_ver, excluded.name_ver),
-           reached_at = max(reached_at, excluded.reached_at)`,
-        delta.userId,
-        delta.name,
-        nameVer,
-        delta.xp,
-        delta.at,
-      );
-      if (isNew) this.sql.exec(`UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'players'`);
+      if (this.isRemoved(delta.userId) || !this.markApplied(delta)) return false;
+      this.credit(delta);
       return true;
     });
     return { applied };
   }
 
   /**
-   * A new display name, shown at once (a no-op when the user has no XP this week, or when the row
-   * already has a newer name). Settled weeks are renamed too: the name is the user's to change.
+   * A guest's week moves to their account (XpTransfer): the guest's row leaves (for good: later
+   * deltas for the guest are ignored) and the account gets the XP, in one transaction and once per
+   * ID. A settled week is left as it is: its standings are final.
    */
-  rename(week: string, userId: string, name: string, nameVer: number = 0): void {
+  transfer(week: string, t: XpTransfer, nowMs: number = Date.now()): { applied: boolean; closed?: true } {
     this.bindWeek(week);
-    this.sql.exec(`UPDATE entries SET name = ?, name_ver = ? WHERE user_id = ? AND name_ver <= ?`, name, nameVer, userId, nameVer);
+    if (!Number.isInteger(t.xp) || t.xp < 0 || t.xp > MAX_DELTA_XP) throw new Error('invalid xp transfer');
+    if (weekFinal(week, nowMs)) return { applied: false, closed: true };
+    const applied = this.ctx.storage.transactionSync(() => {
+      if (!this.markApplied(t)) return false;
+      this.remove(t.fromUserId);
+      if (t.xp > 0 && !this.isRemoved(t.userId)) this.credit(t);
+      return true;
+    });
+    return { applied };
   }
 
   /**
-   * Takes a user off this week's board for good (a guest whose XP moved to their account). A
-   * settled week is left as it is: its standings are final.
+   * A new display name, shown at once (when the row has no newer name), and kept for a first
+   * delta that may still be on its way with an older one. Settled weeks are renamed too: the name
+   * is the user's to change.
+   */
+  rename(week: string, userId: string, name: string, nameVer: number = 0): void {
+    this.bindWeek(week);
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        `INSERT INTO names (user_id, name, name_ver) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, name_ver = excluded.name_ver
+         WHERE excluded.name_ver >= names.name_ver`,
+        userId,
+        name,
+        nameVer,
+      );
+      this.sql.exec(`UPDATE entries SET name = ?, name_ver = ? WHERE user_id = ? AND name_ver <= ?`, name, nameVer, userId, nameVer);
+    });
+  }
+
+  /**
+   * Takes a user off this week's board for good. A settled week is left as it is. (Moves of a
+   * guest's XP use transfer(), which does both steps at once.)
    */
   removeUser(week: string, userId: string, nowMs: number = Date.now()): void {
     this.bindWeek(week);
     if (weekFinal(week, nowMs)) return;
-    this.ctx.storage.transactionSync(() => {
-      const cursor = this.sql.exec(`DELETE FROM entries WHERE user_id = ?`, userId);
-      cursor.toArray();
-      if (cursor.rowsWritten > 0) this.sql.exec(`UPDATE meta SET value = CAST(value AS INTEGER) - 1 WHERE key = 'players'`);
-      this.sql.exec(`INSERT INTO removed (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING`, userId);
-    });
+    this.ctx.storage.transactionSync(() => this.remove(userId));
+  }
+
+  // ---- inside a transaction --------------------------------------------------------------------
+
+  private isRemoved(userId: string): boolean {
+    return this.sql.exec(`SELECT 1 FROM removed WHERE user_id = ?`, userId).toArray().length > 0;
+  }
+
+  /** Records the delta's ID for its user; false when it was applied before. */
+  private markApplied(d: XpDelta): boolean {
+    const insert = this.sql.exec(
+      `INSERT INTO applied (user_id, id, xp) VALUES (?, ?, ?) ON CONFLICT (user_id, id) DO NOTHING`,
+      d.userId,
+      d.id,
+      d.xp,
+    );
+    insert.toArray();
+    return insert.rowsWritten > 0;
+  }
+
+  /** Adds the XP to the user's row, with the newest name known (the delta's or a rename's). */
+  private credit(d: XpDelta) {
+    let name = d.name;
+    let nameVer = d.nameVer ?? 0;
+    const known = this.sql.exec<{ name: string; name_ver: number }>(`SELECT name, name_ver FROM names WHERE user_id = ?`, d.userId).toArray()[0];
+    if (known && known.name_ver > nameVer) ({ name, name_ver: nameVer } = known);
+    const isNew = this.sql.exec(`SELECT 1 FROM entries WHERE user_id = ?`, d.userId).toArray().length === 0;
+    this.sql.exec(
+      `INSERT INTO entries (user_id, name, name_ver, xp, reached_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET xp = xp + excluded.xp,
+         name = CASE WHEN excluded.name_ver >= name_ver THEN excluded.name ELSE name END,
+         name_ver = max(name_ver, excluded.name_ver),
+         reached_at = max(reached_at, excluded.reached_at)`,
+      d.userId,
+      name,
+      nameVer,
+      d.xp,
+      d.at,
+    );
+    if (isNew) this.sql.exec(`UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'players'`);
+  }
+
+  /** Deletes the user's row and name, and ignores their deltas from now on. */
+  private remove(userId: string) {
+    const cursor = this.sql.exec(`DELETE FROM entries WHERE user_id = ?`, userId);
+    cursor.toArray();
+    if (cursor.rowsWritten > 0) this.sql.exec(`UPDATE meta SET value = CAST(value AS INTEGER) - 1 WHERE key = 'players'`);
+    this.sql.exec(`DELETE FROM names WHERE user_id = ?`, userId);
+    this.sql.exec(`INSERT INTO removed (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING`, userId);
   }
 
   /** The top `limit` and the asking user's own place. No user ID leaves this object. */

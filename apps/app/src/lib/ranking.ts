@@ -1,4 +1,4 @@
-import { type RankingResponse, weekIdOf } from '@beeready/shared';
+import { RANKING_SETTLE_MS, type RankingResponse, weekIdOf } from '@beeready/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from './api';
@@ -15,6 +15,8 @@ export interface RankingData {
   previous: RankingResponse | null;
   /** Device time when the current week ends (receipt time + msLeft). */
   endsAt: number;
+  /** Device time when last week's standings become final, while they are not yet. */
+  settlesAt: number | null;
   /** Whose board it is and the refresh key it was fetched with. */
   userId: string;
   key: string;
@@ -59,7 +61,12 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
         api.ranking('previous', previousKey).catch(() => null),
       ]);
       if (call !== latest.current) return;
-      const data: RankingData = { current, previous, endsAt: Date.now() + current.msLeft, userId: uid, key: k };
+      const received = Date.now();
+      // The server's clock when it answered: the current week's end minus the time left.
+      const serverNow = current.week.endsAt - current.msLeft;
+      const settlesAt =
+        previous && !previous.week.final ? received + Math.max(0, previous.week.endsAt + RANKING_SETTLE_MS - serverNow) : null;
+      const data: RankingData = { current, previous, endsAt: received + current.msLeft, settlesAt, userId: uid, key: k };
       cache = data;
       setState({ status: 'ok', data, refreshing: false });
     } catch {
@@ -89,6 +96,14 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
     if (ended && userId) void load(userId, `${key}.end${endsAt}`, `${week}.${name}.end${endsAt}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ended]);
+
+  // Last week's standings were still settling: load them again once they are final.
+  const settlesAt = state.data?.settlesAt ?? null;
+  const settled = settlesAt !== null && now >= settlesAt;
+  useEffect(() => {
+    if (settled && userId) void load(userId, key, `${week}.${name}.final${settlesAt}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
 
   return {
     ...state,

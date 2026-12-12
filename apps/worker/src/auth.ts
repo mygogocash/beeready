@@ -63,7 +63,7 @@ export async function moveProgress(
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
-  const dump = await from.exportForMove(Date.now());
+  const dump = await from.exportForMove();
   let result: { attemptsAdded: number };
   try {
     result = await to.importData(dump, Date.now(), toUserId);

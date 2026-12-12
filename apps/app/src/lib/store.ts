@@ -423,6 +423,19 @@ async function doSync() {
 
 let flushing: Promise<void> | null = null;
 
+/** Syncs again a few times while a guest's move to their account finishes (401 session_moved). */
+let moveRetries = 0;
+let moveRetry: ReturnType<typeof setTimeout> | null = null;
+const MOVE_RETRY_MS = [2_000, 5_000, 10_000, 30_000, 60_000];
+
+function retryAfterMove() {
+  if (moveRetry || moveRetries >= MOVE_RETRY_MS.length) return;
+  moveRetry = setTimeout(() => {
+    moveRetry = null;
+    void sync();
+  }, MOVE_RETRY_MS[moveRetries++]);
+}
+
 function flushPending(): Promise<void> {
   if (!flushing) {
     flushing = (async () => {
@@ -430,6 +443,7 @@ function flushPending(): Promise<void> {
         try {
           const since = nameWrites;
           const res = await api.recordAttempt(attempt);
+          moveRetries = 0;
           const local = state.results[attempt.id];
           setState({
             server: keepNewerName(res.summary, since),
@@ -451,6 +465,8 @@ function flushPending(): Promise<void> {
           }
           if (e instanceof ApiError && e.status === 401) {
             await ensureSession();
+            // A guest moving to their Google account refuses sets for a moment: try again soon.
+            if (e.code === 'session_moved') retryAfterMove();
             continue; // retried on the next sync
           }
           throw e;
@@ -548,6 +564,11 @@ export async function setDisplayName(name: string | null): Promise<void> {
     const res = await api.setDisplayName(name);
     if (state.server) setState({ server: { ...state.server, displayName: res.displayName, nickname: res.nickname } });
     else void sync();
+  } catch (e) {
+    // The server may have saved the name even though the reply was lost: ask for the summary again
+    // (it starts after this write, so keepNewerName lets its name through).
+    void sync();
+    throw e;
   } finally {
     nameWrites++;
   }
