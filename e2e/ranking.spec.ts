@@ -113,3 +113,36 @@ test('finishing a lesson puts you on the weekly board', async ({ page }) => {
 
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test("last week's top 3 comes only from the week just before this one", async ({ page }) => {
+  await onboard(page);
+  // Around Monday 00:00 the two board requests can fall on either side of the change of week:
+  // here "previous" answers with the week before last.
+  const previous = '**/api/ranking?week=previous*';
+  await page.route(previous, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.week.startsAt -= 7 * 86_400_000;
+    body.week.endsAt -= 7 * 86_400_000;
+    body.top = [{ rank: 1, name: 'ผึ้งสองสัปดาห์ก่อน', xp: 999, me: false }];
+    await route.fulfill({ response: res, json: body });
+  });
+  await id(page, 'tab-ranking').click();
+  await expect(id(page, 'ranking-refresh-error')).toBeVisible();
+  await expect(id(page, 'ranking-champions')).not.toContainText('ผึ้งสองสัปดาห์ก่อน');
+  await page.unroute(previous);
+  await id(page, 'ranking-refresh-retry').click();
+  await expect(id(page, 'ranking-refresh-error')).toBeHidden();
+});
+
+test('a request that hangs is given up, so the board can be loaded again', async ({ page }) => {
+  await onboard(page);
+  let hang = true;
+  // The first board request never answers (a stalled connection).
+  await page.route('**/api/ranking?week=current*', (route) => (hang ? undefined : route.continue()));
+  await id(page, 'tab-ranking').click();
+  await expect(page.getByText('โหลดตารางอันดับไม่สำเร็จ')).toBeVisible({ timeout: 25_000 });
+  hang = false;
+  await id(page, 'ranking').getByRole('button', { name: 'ลองอีกครั้ง' }).click();
+  await expect(id(page, 'ranking-my-rank')).toContainText('ยังไม่มี');
+});

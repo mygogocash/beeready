@@ -31,14 +31,33 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * How long a request may take, reply included. A request that hangs (a stalled connection) fails
+ * like a lost network instead of holding the sync forever: sets stay queued and are sent again
+ * under the same ID, which the server counts once.
+ */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(getApiOrigin() + path, {
-    method,
-    credentials: 'include',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(getApiOrigin() + path, {
+      method,
+      credentials: 'include',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    text = await res.text();
+  } catch (e) {
+    if (controller.signal.aborted) throw new Error(`${method} ${path} timed out`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;

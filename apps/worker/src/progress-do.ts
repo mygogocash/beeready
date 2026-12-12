@@ -109,8 +109,11 @@ export interface RankingDump {
   days: { day: string; xp: number }[];
   /** Mock exams already taken (their retakes never count). */
   mocks: string[];
-  /** Attempts already charged to `days` (also ones a reset erased), so a resend is not charged again. */
-  receipts?: { id: string; day: string; kind: string; set_id: string }[];
+  /**
+   * Attempts already charged to `days` (also ones a reset erased), with the ranked XP each was
+   * given: a resend is not charged again, and a mock the account already took does not count twice.
+   */
+  receipts?: { id: string; day: string; kind: string; set_id: string; xp: number }[];
 }
 
 /**
@@ -182,7 +185,8 @@ const SCHEMA = [
      id TEXT PRIMARY KEY, week TEXT NOT NULL, xp INTEGER NOT NULL, at INTEGER NOT NULL, from_user TEXT)`,
   // Attempts already charged to rank_days (kept like rank_days), with their set: an attempt resent
   // after a reset is not charged again, and its ID cannot be reused for another set.
-  `CREATE TABLE IF NOT EXISTS rank_attempts (id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, set_id TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS rank_attempts (
+     id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, set_id TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0)`,
 ];
 
 type OutboxRow = { id: string; week: string; xp: number; at: number; from_user: string | null };
@@ -381,6 +385,7 @@ export class UserProgress extends DurableObject<Env> {
               ? await board.transfer(r.week, { ...delta, fromUserId: r.from_user })
               : await board.addXp(r.week, delta);
             if (res.closed) console.warn(JSON.stringify({ event: 'ranking_delta_after_settle', week: r.week, xp: r.xp }));
+            if ('taken' in res && res.taken) console.warn(JSON.stringify({ event: 'ranking_guest_moved_elsewhere', week: r.week, xp: r.xp }));
           } catch (e) {
             failedWeeks.push(r.week);
             sendFailed ??= e;
@@ -504,16 +509,19 @@ export class UserProgress extends DurableObject<Env> {
    * the move erases this object (or endMove, if it fails), attempts and name changes are refused,
    * so nothing is accepted here after the snapshot and then lost.
    */
-  exportForMove(): ProgressDump | { error: 'moving' } {
+  exportForMove(): { token: string; dump: ProgressDump } | { error: 'moving' } {
     // One move at a time: a second sign-in of the same guest must not copy it to another account.
     if (this.moving()) return { error: 'moving' };
-    this.setMeta('moving_since', Date.now());
-    return this.exportData();
+    // The token ties finishMove and endMove to this move: a slow move whose fence lapsed must not
+    // finish or lift the fence of a later one.
+    const token = crypto.randomUUID();
+    this.setMeta('moving', { at: Date.now(), token });
+    return { token, dump: this.exportData() };
   }
 
   /** Lifts the fence of exportForMove (the move failed and the guest stays a guest). */
-  endMove(): void {
-    this.sql.exec(`DELETE FROM meta WHERE key = 'moving_since'`);
+  endMove(token: string): void {
+    if (this.getMeta<{ token: string }>('moving')?.token === token) this.sql.exec(`DELETE FROM meta WHERE key = 'moving'`);
   }
 
   /**
@@ -521,8 +529,8 @@ export class UserProgress extends DurableObject<Env> {
    * stands, so nothing was accepted after the snapshot. False when the fence has lapsed (the move
    * took too long): nothing is erased, and the move fails rather than lose those writes.
    */
-  async finishMove(): Promise<boolean> {
-    if (!this.moving()) return false;
+  async finishMove(token: string): Promise<boolean> {
+    if (!this.moving() || this.getMeta<{ token: string }>('moving')?.token !== token) return false;
     await this.erase();
     return true;
   }
@@ -539,7 +547,7 @@ export class UserProgress extends DurableObject<Env> {
         days: this.sql.exec<{ day: string; xp: number }>(`SELECT day, xp FROM rank_days ORDER BY day`).toArray(),
         mocks: this.sql.exec<{ set_id: string }>(`SELECT set_id FROM rank_mocks`).toArray().map((r) => r.set_id),
         receipts: this.sql
-          .exec<{ id: string; day: string; kind: string; set_id: string }>(`SELECT id, day, kind, set_id FROM rank_attempts`)
+          .exec<{ id: string; day: string; kind: string; set_id: string; xp: number }>(`SELECT id, day, kind, set_id, xp FROM rank_attempts`)
           .toArray(),
       },
     };
@@ -634,11 +642,18 @@ export class UserProgress extends DurableObject<Env> {
       kept = {
         userId: this.userId(),
         // The name, its change history (for the daily limit), its version and a pending rename.
-        meta: RANK_META_KEYS.map((k) => [k, this.getMeta(k)] as [string, unknown]).filter(([, v]) => v !== null),
+        meta: [
+          ...RANK_META_KEYS.map((k) => [k, this.getMeta(k)] as [string, unknown]).filter(([, v]) => v !== null),
+          // What each guest moved here already gave (see mergeRanking): a retried move adds only the rest.
+          ...this.sql
+            .exec<{ key: string; value: string }>(`SELECT key, value FROM meta WHERE key LIKE 'rank_merged:%'`)
+            .toArray()
+            .map((r) => [r.key, JSON.parse(r.value)] as [string, unknown]),
+        ],
         days: all(`SELECT day, xp FROM rank_days`),
         mocks: all(`SELECT set_id, attempt_id, at FROM rank_mocks`),
         outbox: all(`SELECT id, week, xp, at, from_user FROM rank_outbox`),
-        receipts: all(`SELECT id, day, kind, set_id FROM rank_attempts`),
+        receipts: all(`SELECT id, day, kind, set_id, xp FROM rank_attempts`),
       };
     }
     await this.ctx.storage.deleteAll();
@@ -657,7 +672,7 @@ export class UserProgress extends DurableObject<Env> {
           this.sql.exec(`INSERT INTO rank_outbox (id, week, xp, at, from_user) VALUES (?, ?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
         }
         for (const r of k.receipts) {
-          this.sql.exec(`INSERT INTO rank_attempts (id, day, kind, set_id) VALUES (?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
+          this.sql.exec(`INSERT INTO rank_attempts (id, day, kind, set_id, xp) VALUES (?, ?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
         }
       });
       if (this.hasRankingWork()) await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
@@ -707,8 +722,8 @@ export class UserProgress extends DurableObject<Env> {
    * the time the Worker stamped on the request, which can be earlier than the snapshot).
    */
   private moving(): boolean {
-    const since = this.getMeta<number>('moving_since');
-    return since !== null && Date.now() - since < MOVE_FENCE_MS;
+    const fence = this.getMeta<{ at: number }>('moving');
+    return fence !== null && Date.now() - fence.at < MOVE_FENCE_MS;
   }
 
   /**
@@ -745,6 +760,7 @@ export class UserProgress extends DurableObject<Env> {
     const today = this.sql.exec<{ xp: number }>(`SELECT xp FROM rank_days WHERE day = ?`, day).toArray()[0]?.xp ?? 0;
     const xp = rankedXp({ kind: a.kind, xp: a.xp, mockTakenBefore, rankedToday: today });
     if (xp <= 0) return 0;
+    this.sql.exec(`UPDATE rank_attempts SET xp = ? WHERE id = ?`, xp, a.id);
     this.sql.exec(
       `INSERT INTO rank_days (day, xp) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET xp = xp + excluded.xp`,
       day,
@@ -761,9 +777,10 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   /**
-   * A guest's ranked XP joins this user's (importData). Per day, only what still fits under this
-   * user's cap is added; the current and previous week are queued as one transfer each (the guest's
-   * row leaves, this user gets the added XP), keyed by the guest, so a repeated move adds nothing.
+   * A guest's ranked XP joins this user's (importData). Per day, only what the guest has not given
+   * yet and what still fits under this user's cap is added (a mock this user had taken already
+   * counts once); the current and previous week are queued as one transfer each (the guest's row
+   * leaves, this user gets the added XP), so a repeated move adds only what the guest earned since.
    */
   private mergeRanking(r: RankingDump, boardWeeks: string[], nowMs: number): void {
     if (r.displayName && !this.getMeta<string>('display_name')) {
@@ -781,23 +798,42 @@ export class UserProgress extends DurableObject<Env> {
     }
     for (const rc of r.receipts ?? []) {
       this.sql.exec(
-        `INSERT INTO rank_attempts (id, day, kind, set_id) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO rank_attempts (id, day, kind, set_id, xp) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
         rc.id,
         rc.day,
         rc.kind,
         rc.set_id,
+        rc.xp ?? 0,
       );
     }
     if (!r.userId || r.userId === this.userId()) return;
+    // A mock this user had taken before (not through this guest) counts once: the guest's ranked
+    // XP for it stays behind.
+    const ownMocks = new Set(
+      this.sql
+        .exec<{ set_id: string }>(`SELECT set_id FROM rank_mocks WHERE attempt_id != ?`, `merged:${r.userId}`)
+        .toArray()
+        .map((m) => m.set_id),
+    );
+    const overlap = new Map<string, number>();
+    for (const rc of r.receipts ?? []) {
+      if (rc.kind === 'mock' && ownMocks.has(rc.set_id)) overlap.set(rc.day, (overlap.get(rc.day) ?? 0) + (rc.xp ?? 0));
+    }
+    // What this guest already gave per day (a move can be retried after the guest earned more):
+    // only the rest is added, and each move gets new transfer IDs.
     const mergedKey = `rank_merged:${r.userId}`;
-    if (this.getMeta<boolean>(mergedKey)) return;
-    this.setMeta(mergedKey, true);
+    const merged = this.getMeta<{ moves: number; days: Record<string, number> }>(mergedKey) ?? { moves: 0, days: {} };
+    merged.moves += 1;
     const byWeek = new Map<string, number>();
     const firstDay = bangkokDay(weekStart(boardWeeks[boardWeeks.length - 1]!)!);
-    for (const { day, xp } of r.days) {
-      if (day < firstDay || !(xp > 0)) continue;
+    for (const { day, xp: dayXp } of r.days) {
+      if (day < firstDay || !(dayXp > 0)) continue;
+      const guestXp = Math.max(0, Math.floor(dayXp) - (overlap.get(day) ?? 0));
+      const before = merged.days[day] ?? 0;
+      merged.days[day] = Math.max(before, guestXp);
+      const fresh = guestXp - before;
       const mine = this.sql.exec<{ xp: number }>(`SELECT xp FROM rank_days WHERE day = ?`, day).toArray()[0]?.xp ?? 0;
-      const add = Math.max(0, Math.min(Math.floor(xp), RANKING_DAILY_XP_CAP - mine));
+      const add = Math.max(0, Math.min(fresh, RANKING_DAILY_XP_CAP - mine));
       if (add <= 0) continue;
       this.sql.exec(
         `INSERT INTO rank_days (day, xp) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET xp = xp + excluded.xp`,
@@ -808,11 +844,13 @@ export class UserProgress extends DurableObject<Env> {
       const week = weekIdOf(Date.parse(`${day}T12:00:00+07:00`));
       byWeek.set(week, (byWeek.get(week) ?? 0) + add);
     }
+    for (const day of Object.keys(merged.days)) if (day < firstDay) delete merged.days[day];
+    this.setMeta(mergedKey, merged);
     // One transfer per board week, also with no XP to add: the guest's row leaves either way.
     for (const week of boardWeeks) {
       this.sql.exec(
         `INSERT INTO rank_outbox (id, week, xp, at, from_user) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-        `merge:${r.userId}:${week}`,
+        `merge:${r.userId}:${week}:${merged.moves}`,
         week,
         byWeek.get(week) ?? 0,
         nowMs,

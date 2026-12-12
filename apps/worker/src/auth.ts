@@ -64,19 +64,20 @@ export async function moveProgress(
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
-  const dump = await from.exportForMove();
-  if ('error' in dump) throw new Error('this guest is already being moved to an account');
+  const move = await from.exportForMove();
+  if ('error' in move) throw new Error('this guest is already being moved to an account');
+  const { token, dump } = move;
   let result: { attemptsAdded: number };
   try {
     result = await to.importData(dump, Date.now(), toUserId);
   } catch (e) {
-    await from.endMove().catch(() => {}); // the guest stays a guest: lift the fence
+    await from.endMove(token).catch(() => {}); // the guest stays a guest: lift this move's fence
     throw e;
   }
   // The import took longer than the fence: the guest may have saved more since the snapshot, so it
-  // is not erased and the sign-in fails. Signing in again copies what was saved since (attempts
-  // are keyed by ID, so nothing is counted twice).
-  if (!(await from.finishMove())) throw new Error('guest move took too long; the guest was kept');
+  // is not erased and the sign-in fails. Signing in again copies what was saved since: attempts are
+  // keyed by ID, and the weekly XP the guest earned since is added (see mergeRanking).
+  if (!(await from.finishMove(token))) throw new Error('guest move took too long; the guest was kept');
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
 }

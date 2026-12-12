@@ -26,7 +26,7 @@ import type { Env } from './env';
 
 /** One accepted attempt's ranked XP, or a guest's XP moved to their new account. */
 export interface XpDelta {
-  /** Attempt ID (or "merge:<guest user ID>:<week>"): with userId, the idempotency key. */
+  /** Attempt ID (or "merge:<guest user ID>:<week>:<move>"): with userId, the idempotency key. */
   id: string;
   userId: string;
   /** The name shown on the board (display name or generated nickname). */
@@ -39,9 +39,9 @@ export interface XpDelta {
 }
 
 /**
- * A guest's week moving to their account (id "merge:<guest>:<week>", xp may be 0): the guest's
- * row leaves and the account gets the XP in one step, so the week never shows the XP under both
- * or under neither.
+ * A guest's week moving to their account (id "merge:<guest>:<week>:<move>", xp may be 0): the
+ * guest's row leaves and the account gets the XP in one step, so the week never shows the XP under
+ * both or under neither.
  */
 export interface XpTransfer extends XpDelta {
   fromUserId: string;
@@ -62,6 +62,8 @@ export interface Standings {
 
 /** A delta is at most a week of capped XP (7 x 500); anything larger is a bug, not a score. */
 const MAX_DELTA_XP = 10_000;
+/** The name version of a settled guest row: higher than any rename can reach, so none applies. */
+const NAME_LOCKED = Number.MAX_SAFE_INTEGER;
 const RETAIN_AFTER_END_MS = 35 * 86_400_000;
 
 const SCHEMA = [
@@ -74,8 +76,9 @@ const SCHEMA = [
   // Attempt IDs are chosen by each user's app: two users may use the same one.
   `CREATE TABLE IF NOT EXISTS applied (
      user_id TEXT NOT NULL, id TEXT NOT NULL, xp INTEGER NOT NULL, PRIMARY KEY (user_id, id))`,
-  // Guests whose XP moved to a Google account: later deltas for them are ignored.
-  `CREATE TABLE IF NOT EXISTS removed (user_id TEXT PRIMARY KEY)`,
+  // Users taken off the board for good (later deltas for them are ignored). For a guest whose XP
+  // moved, moved_to is the account it went to: no other account can take it as well.
+  `CREATE TABLE IF NOT EXISTS removed (user_id TEXT PRIMARY KEY, moved_to TEXT)`,
   // The newest name sent by rename(), also for a user with no XP yet: a first delta sent earlier
   // with an older name takes this one.
   `CREATE TABLE IF NOT EXISTS names (user_id TEXT PRIMARY KEY, name TEXT NOT NULL, name_ver INTEGER NOT NULL)`,
@@ -115,23 +118,36 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
   /**
    * A guest's week moves to their account (XpTransfer): the guest's row leaves (for good: later
    * deltas for the guest are ignored) and the account gets the XP, in one transaction and once per
-   * ID. A settled week keeps its standings: the guest's row stays, but under the guest's generated
-   * nickname, so a name the person chose is not left behind under an identity they no longer use.
+   * ID. A guest goes to one account only: once it has moved, a transfer to another account is
+   * refused (`taken`). A settled week keeps its standings: the guest's row stays, but under the
+   * guest's generated nickname for good, so a name the person chose is not left behind under an
+   * identity they no longer use.
    */
-  transfer(week: string, t: XpTransfer, nowMs: number = Date.now()): { applied: boolean; closed?: true } {
+  transfer(week: string, t: XpTransfer, nowMs: number = Date.now()): { applied: boolean; closed?: true; taken?: true } {
     this.bindWeek(week);
     if (!Number.isInteger(t.xp) || t.xp < 0 || t.xp > MAX_DELTA_XP) throw new Error('invalid xp transfer');
     if (weekFinal(week, nowMs)) {
-      this.sql.exec(`UPDATE entries SET name = ? WHERE user_id = ?`, nicknameFor(t.fromUserId), t.fromUserId);
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec(
+          `UPDATE entries SET name = ?, name_ver = ? WHERE user_id = ?`,
+          nicknameFor(t.fromUserId),
+          NAME_LOCKED,
+          t.fromUserId,
+        );
+        this.sql.exec(`DELETE FROM names WHERE user_id = ?`, t.fromUserId);
+      });
       return { applied: false, closed: true };
     }
-    const applied = this.ctx.storage.transactionSync(() => {
-      if (!this.markApplied(t)) return false;
-      this.remove(t.fromUserId);
+    return this.ctx.storage.transactionSync(() => {
+      const movedTo = this.sql
+        .exec<{ moved_to: string | null }>(`SELECT moved_to FROM removed WHERE user_id = ?`, t.fromUserId)
+        .toArray()[0]?.moved_to;
+      if (movedTo && movedTo !== t.userId) return { applied: false, taken: true as const };
+      if (!this.markApplied(t)) return { applied: false };
+      this.remove(t.fromUserId, t.userId);
       if (t.xp > 0 && !this.isRemoved(t.userId)) this.credit(t);
-      return true;
+      return { applied: true };
     });
-    return { applied };
   }
 
   /**
@@ -204,13 +220,21 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
     if (isNew) this.sql.exec(`UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'players'`);
   }
 
-  /** Deletes the user's row and name, and ignores their deltas from now on. */
-  private remove(userId: string) {
+  /**
+   * Deletes the user's row and name, and ignores their deltas from now on. `movedTo` (a guest's
+   * transfer) claims the guest for that account, also when it was removed before without one.
+   */
+  private remove(userId: string, movedTo: string | null = null) {
     const cursor = this.sql.exec(`DELETE FROM entries WHERE user_id = ?`, userId);
     cursor.toArray();
     if (cursor.rowsWritten > 0) this.sql.exec(`UPDATE meta SET value = CAST(value AS INTEGER) - 1 WHERE key = 'players'`);
     this.sql.exec(`DELETE FROM names WHERE user_id = ?`, userId);
-    this.sql.exec(`INSERT INTO removed (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING`, userId);
+    this.sql.exec(
+      `INSERT INTO removed (user_id, moved_to) VALUES (?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET moved_to = coalesce(removed.moved_to, excluded.moved_to)`,
+      userId,
+      movedTo,
+    );
   }
 
   /** The top `limit` and the asking user's own place. No user ID leaves this object. */

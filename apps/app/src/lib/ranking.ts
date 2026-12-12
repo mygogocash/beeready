@@ -65,9 +65,13 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
         }),
       ]);
       if (call !== latest.current) return;
-      // Last week's board could not be loaded: keep the one already shown, if it is still last week.
+      // The server picks each request's week on its own: around Monday 00:00 the two answers can
+      // straddle the change, so only a board that ends where this week starts is last week's. If
+      // the new one is not, keep the one already shown when it is, and offer a refresh.
+      const lastWeek = (r: RankingResponse | null) => (r && r.week.endsAt === current.week.startsAt ? r : null);
       const shown = cache?.userId === uid ? cache.previous : null;
-      const previous = fetched ?? (shown && shown.week.endsAt === current.week.startsAt ? shown : null);
+      const previous = lastWeek(fetched) ?? lastWeek(shown);
+      if (fetched && !lastWeek(fetched)) previousFailed = true;
       const received = Date.now();
       // The server's clock when it answered: the current week's end minus the time left.
       const serverNow = current.week.endsAt - current.msLeft;

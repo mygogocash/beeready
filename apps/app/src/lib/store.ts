@@ -453,7 +453,6 @@ function flushPending(): Promise<void> {
         try {
           const since = nameWrites;
           const res = await api.recordAttempt(attempt);
-          resetMoveRetries();
           const local = state.results[attempt.id];
           setState({
             server: keepNewerName(res.summary, since),
@@ -461,6 +460,8 @@ function flushPending(): Promise<void> {
             ...(local && !local.score ? { results: { ...state.results, [attempt.id]: withServerScore(local, res) } } : {}),
             ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
           });
+          // Only once nothing is queued: a set refused during a move (session_moved) keeps its retry.
+          if (state.pending.length === 0) resetMoveRetries();
         } catch (e) {
           if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
             // The server rejected the set for good (a pack changed, a locked unit): drop it rather
