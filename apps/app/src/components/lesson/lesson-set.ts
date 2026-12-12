@@ -1,18 +1,18 @@
-import type { ExamInfo, Question } from '@beeready/shared';
+import type { ExamInfo, Question, ReviewSchedule } from '@beeready/shared';
 
 import { findUnitInfo, loadAllPractice, loadQuestions, shuffle } from '@/lib/content';
 
 /** Questions in a weak-topic drill or a quick practice set. */
 export const DRILL_SIZE = 10;
 
-/** What /lesson plays, resolved from the query string. */
+/** What /lesson (or /review) plays, resolved from the query string. */
 export interface LessonSet {
   /** Stable key for useAsync (the loaded pool depends only on this). */
   key: string;
-  kind: 'lesson' | 'drill';
-  /** Unit ID for unit lessons, "drill" otherwise. */
+  kind: 'lesson' | 'drill' | 'review';
+  /** Unit ID for unit lessons, "drill" or "review" otherwise. */
   setId: string;
-  /** Thai title: the unit title, "ฝึกจุดอ่อน" or "ฝึกเร็ว". */
+  /** Thai title: the unit title, "ฝึกจุดอ่อน", "ฝึกเร็ว" or "ทบทวนข้อที่ผิด". */
   title: string;
   /** Unit lessons: the subject's short title. */
   subjectTitle?: string;
@@ -20,6 +20,11 @@ export interface LessonSet {
   load: () => Promise<Question[]>;
   /** Picks the questions to play from the pool. Drills shuffle, so a new call gives a new set. */
   pick: (pool: readonly Question[]) => Question[];
+  /**
+   * Reviews: the questions of this set that were due when it started, with their schedules (from
+   * GET /api/review). A correct answer moves only these on (see nextReview).
+   */
+  due?: ReadonlyMap<string, ReviewSchedule>;
 }
 
 type Param = string | string[] | undefined;

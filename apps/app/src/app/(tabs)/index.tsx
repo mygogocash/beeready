@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { Bar } from '@/components/home/bar';
 import { LearningPath } from '@/components/home/learning-path';
 import { HomeMockCard } from '@/components/home/mock-card';
+import { HomeReviewCard } from '@/components/home/review-card';
 import { HomeSkeleton } from '@/components/home/skeleton';
 import { DailyGoalCard, StatsRow } from '@/components/home/stats';
 import { SubjectTabs } from '@/components/home/subject-tabs';
@@ -16,7 +17,10 @@ import { findMock, getExam, subjectsOf } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
 import { useStore } from '@/lib/store';
 
-/** Home (tab เรียน): stats, daily goal, the learning path of one subject, unit details, the mock exam. */
+/**
+ * Home (tab เรียน): stats, daily goal, the mistakes due for review, the learning path of one subject,
+ * unit details, the mock exam.
+ */
 export default function Home() {
   const hydrated = useStore((s) => s.hydrated);
   return (
@@ -79,6 +83,8 @@ function HomeContent() {
         </View>
         <DailyGoalCard done={summary.today.questions} goal={profile?.dailyGoal ?? 20} className="md:w-[340px] lg:w-[400px]" />
       </View>
+
+      <HomeReviewCard due={summary.review.due} />
 
       <View className="gap-4 md:flex-row md:items-start md:gap-6">
         <View className="gap-3 md:flex-1">

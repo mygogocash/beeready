@@ -70,6 +70,21 @@ export async function loadQuestions(exam: ExamInfo, ids: readonly string[]): Pro
   return ids.map((id) => byId.get(id)).filter((q): q is Question => !!q);
 }
 
+/**
+ * Loads questions by ID, in the given order, from the subject packs or the mock packs (a review can
+ * hold both). IDs found in no pack are left out.
+ */
+export async function loadAnyQuestions(exam: ExamInfo, ids: readonly string[]): Promise<Question[]> {
+  const practice = ids.filter((id) => packPathOf(exam, id));
+  const other = ids.length > practice.length;
+  const [fromSubjects, mockPacks] = await Promise.all([
+    loadQuestions(exam, practice),
+    other ? Promise.all((exam.mocks ?? []).map((m) => loadPack(m.pack))) : Promise.resolve([]),
+  ]);
+  const byId = new Map([...fromSubjects, ...mockPacks.flatMap((p) => p.questions)].map((q) => [q.id, q]));
+  return ids.map((id) => byId.get(id)).filter((q): q is Question => !!q);
+}
+
 /** All practice questions of the exam (the three subject packs). */
 export async function loadAllPractice(exam: ExamInfo): Promise<Question[]> {
   const packs = await Promise.all(subjectsOf(exam).map((s) => loadPack(s.pack)));

@@ -38,7 +38,7 @@ export function LessonSummary({
   const streak = useStore((s) => s.summary.streak.current);
   const todayQuestions = useStore((s) => s.summary.today.questions);
   const dailyGoal = useStore((s) => s.profile?.dailyGoal ?? 20);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [answersOpen, setAnswersOpen] = useState(false);
 
   const { xp } = result;
   // A practice result is scored on the device from the checks, so it always has a score.
@@ -117,13 +117,23 @@ export function LessonSummary({
 
       <View className="mt-4 gap-2">
         {wrong.length > 0 ? (
-          <Button
-            testID="summary-review"
-            variant="ghost"
-            label={reviewOpen ? 'ซ่อนข้อที่ผิด' : `ทบทวนข้อที่ผิด (${wrong.length})`}
-            accessibilityState={{ expanded: reviewOpen }}
-            onPress={() => setReviewOpen((v) => !v)}
-          />
+          <>
+            {/* The mistakes are in the review queue already: redo them now, with feedback. */}
+            <Button
+              testID="summary-review"
+              variant="honey"
+              icon={<Icon name="refresh" size={18} color="#0C1633" />}
+              label={`ทบทวนข้อที่ผิด (${wrong.length})`}
+              onPress={() => router.push(`/review?ids=${wrong.map((a) => a.questionId).join(',')}`)}
+            />
+            <Button
+              testID="summary-answers"
+              variant="ghost"
+              label={answersOpen ? 'ซ่อนเฉลยข้อที่ผิด' : 'ดูเฉลยข้อที่ผิด'}
+              accessibilityState={{ expanded: answersOpen }}
+              onPress={() => setAnswersOpen((v) => !v)}
+            />
+          </>
         ) : null}
         {!isUnit || !passed ? (
           <Button
@@ -136,7 +146,7 @@ export function LessonSummary({
         ) : null}
       </View>
 
-      {reviewOpen ? (
+      {answersOpen ? (
         <View className="mt-2 gap-3" testID="summary-review-list">
           {wrong.map((a) => {
             const q = byId.get(a.questionId);

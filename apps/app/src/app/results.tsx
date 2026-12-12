@@ -88,6 +88,8 @@ export default function ResultsScreen() {
   }
 
   const judged = result.exam ?? (result.kind === 'mock' ? judgeExam(score, subjects) : null);
+  // Wrong and unanswered: the server queued them for review when it scored this set.
+  const mistakes = score.answers.filter((a) => !a.correct).map((a) => a.questionId);
 
   const showToast = (message: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -134,6 +136,20 @@ export default function ResultsScreen() {
         <View className="gap-5 pt-1 md:flex-row md:items-start md:gap-6">
           <View className="gap-5 md:flex-1">
             <ScoreCard result={result} score={score} judged={judged} onShare={onShare} sharing={sharing} />
+            {mistakes.length > 0 ? (
+              <View testID="results-mistakes" className="gap-2 rounded-3xl border border-honey-200 bg-honey-50 p-4">
+                <T className="text-sm text-ink-700">
+                  {`ข้อที่ผิดและข้อที่ไม่ได้ตอบ ${mistakes.length} ข้อ เข้าคิวทบทวนแล้ว ทำซ้ำจนจำได้`}
+                </T>
+                <Button
+                  testID="results-review-mistakes"
+                  variant="honey"
+                  label={`ทบทวนข้อที่ผิด (${mistakes.length})`}
+                  icon={<Icon name="refresh" size={18} color="#0C1633" />}
+                  onPress={() => router.push(`/review?ids=${mistakes.join(',')}`)}
+                />
+              </View>
+            ) : null}
             {judged ? <SubjectsCard judged={judged} subjects={subjects} /> : null}
           </View>
           <View className="gap-5 md:flex-1">

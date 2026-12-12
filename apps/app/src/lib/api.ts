@@ -7,6 +7,7 @@ import type {
   ProgressSummary,
   RecordAttemptResponse,
   ReportRequest,
+  ReviewQueueResponse,
 } from '@beeready/shared';
 import { AUTH_BASE_PATH } from '@beeready/shared';
 
@@ -57,6 +58,8 @@ export const api = {
   check: (questionId: string, choice: number) =>
     request<CheckResponse>('GET', `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`),
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
+  /** The mistake-review queue: counts and today's due question IDs (no answers). */
+  review: () => request<ReviewQueueResponse>('GET', '/api/review'),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
 
   /** Better Auth anonymous plugin: creates a guest user and sets the session cookie. */

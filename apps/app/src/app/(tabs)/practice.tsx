@@ -1,4 +1,4 @@
-import { formatThaiDate, topicTitle, weakestTopics } from '@beeready/shared';
+import { formatThaiDate, reviewMinutes, topicTitle, weakestTopics } from '@beeready/shared';
 import { Link } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
@@ -11,7 +11,7 @@ import { Button, Screen, T } from '@/components/ui';
 import { findMock, getExam } from '@/lib/content';
 import { useStore } from '@/lib/store';
 
-/** Practice tab (ฝึก): quick practice, weak-topic drill, mock exams and recent mock results. */
+/** Practice tab (ฝึก): mistake review, quick practice, weak-topic drill, mock exams and recent mock results. */
 export default function Practice() {
   const hydrated = useStore((s) => s.hydrated);
   return (
@@ -49,6 +49,13 @@ function PracticeContent() {
   const exam = getExam(profile?.examId);
   const weak = weakestTopics(summary.topics, 3);
   const mocks = exam.mocks ?? [];
+  const { due, queued, nextDueDay, learned } = summary.review;
+  const reviewSub =
+    due > 0
+      ? `ถึงรอบทบทวน ${due} ข้อ · ราว ${reviewMinutes(due)} นาที`
+      : queued > 0 && nextDueDay
+        ? `รอบถัดไป ${formatThaiDate(nextDueDay)} · รอทบทวน ${queued} ข้อ`
+        : 'ข้อที่ตอบผิดจะกลับมาให้ทบทวนที่นี่';
 
   return (
     <View className="gap-4 pt-4">
@@ -61,6 +68,38 @@ function PracticeContent() {
       </View>
 
       <View className="-mx-2 flex-row flex-wrap">
+        <Cell full>
+          <View
+            // Swap the colours rather than add to them: in the generated CSS bg-white beats bg-honey-50.
+            className={due > 0 ? CARD.replace('border-ink-100 bg-white', 'border-honey-200 bg-honey-50') : CARD}
+            testID="practice-review"
+          >
+            <CardHead icon="refresh" tint="bg-honey-100" title="ทบทวนข้อที่ผิด" sub={reviewSub} />
+            <T className="text-sm text-ink-700">
+              {`ตอบถูกแล้วจะเว้นไปทบทวนอีกใน 1 และ 3 วัน ถูก 3 ครั้งติดกันถือว่าจำได้แล้ว${learned > 0 ? ` · จำได้แล้ว ${learned} ข้อ` : ''}`}
+            </T>
+            {due > 0 ? (
+              <Link href="/review" asChild>
+                <Button
+                  testID="practice-review-start"
+                  variant="honey"
+                  label="เริ่มทบทวน"
+                  icon={<Icon name="play" size={18} color="#0C1633" />}
+                  className="md:self-start md:min-w-[220px]"
+                />
+              </Link>
+            ) : (
+              <Button
+                testID="practice-review-start"
+                variant="ghost"
+                label="ยังไม่มีข้อที่ถึงรอบ"
+                disabled
+                className="md:self-start md:min-w-[220px]"
+              />
+            )}
+          </View>
+        </Cell>
+
         <Cell>
           <View className={CARD}>
             <CardHead icon="bolt" tint="bg-honey-100" title="ฝึกเร็ว 10 ข้อ" sub="สุ่มจากทุกวิชา ใช้เวลาราว 10 นาที" />

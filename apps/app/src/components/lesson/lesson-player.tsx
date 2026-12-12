@@ -8,10 +8,11 @@ import {
   xpFor,
 } from '@beeready/shared';
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { ApiError } from '@/lib/api';
+import { revealInScroll } from '@/lib/scroll';
 
 import { Icon } from '@/components/icons';
 import { AnswerCard, type AnswerState, QuestionBody } from '@/components/question';
@@ -22,6 +23,7 @@ import { type LocalResult, checkAnswer, newId, recordResult } from '@/lib/store'
 import { FeedbackPanel } from './feedback-panel';
 import type { LessonSet } from './lesson-set';
 import { LessonSummary } from './lesson-summary';
+import { ReviewSummary } from './review-summary';
 import { LessonTopBar } from './top-bar';
 import { Txt } from './txt';
 import { useLessonKeys } from './use-lesson-keys';
@@ -41,6 +43,7 @@ function checkErrorText(e: unknown): string {
 
 /**
  * Practice mode: one question at a time, Check, feedback, Continue; then the summary.
+ * Lessons, drills and mistake reviews all play here (a review ends on ReviewSummary).
  * The packs carry no answers: Check asks the server (GET /api/check) for this one answer, and the
  * reveals are kept to score the set at the end and to review the wrong answers.
  * The result is recorded once, from the last Continue press (an event, so strict-mode double
@@ -51,11 +54,15 @@ export function LessonPlayer({
   exam,
   questions,
   onAgain,
+  onMore,
 }: {
   set: LessonSet;
   exam: ExamInfo;
   questions: readonly Question[];
-  onAgain: () => void;
+  /** "Again" from the summary, with the result just recorded (a review replays its mistakes). */
+  onAgain: (result: LocalResult) => void;
+  /** Reviews: start the next round of the due queue from the end screen. */
+  onMore?: () => void;
 }) {
   const [index, setIndex] = useState(0);
   const [choice, setChoice] = useState<number | null>(null);
@@ -79,6 +86,15 @@ export function LessonPlayer({
   const isLast = index + 1 >= total;
   const reveal = checked ? reveals.get(q.id) : undefined;
   const correct = !!reveal && choice === reveal.answerIndex;
+  const isReview = set.kind === 'review';
+
+  // The footer grows when the feedback panel (or a check error) appears, which shortens the
+  // scrolling area above it: keep the chosen answer in view, never under the panel.
+  useEffect(() => {
+    if (choice === null || (!checked && !checkError)) return;
+    const frame = requestAnimationFrame(() => revealInScroll(`choice-${choice}`));
+    return () => cancelAnimationFrame(frame);
+  }, [checked, checkError, choice]);
 
   const select = (i: number) => {
     if (checked || checking || i < 0 || i >= q.choices.length) return;
@@ -128,6 +144,7 @@ export function LessonPlayer({
       xp: xpFor(set.kind, score),
       score,
       review: Object.fromEntries(reveals),
+      ...(set.due ? { reviewDue: [...set.due.keys()] } : {}),
     };
     recordResult(r, answers);
     setResult(r);
@@ -167,7 +184,13 @@ export function LessonPlayer({
     return false;
   });
 
-  if (result) return <LessonSummary set={set} result={result} questions={questions} reveals={reveals} onAgain={onAgain} />;
+  if (result) {
+    return isReview ? (
+      <ReviewSummary set={set} result={result} onAgain={() => onAgain(result)} onMore={onMore} />
+    ) : (
+      <LessonSummary set={set} result={result} questions={questions} reveals={reveals} onAgain={() => onAgain(result)} />
+    );
+  }
 
   return (
     <Screen
@@ -254,16 +277,24 @@ export function LessonPlayer({
 
       <ReportSheet questionId={q.id} visible={reportOpen} onClose={() => setReportOpen(false)} />
 
-      <Sheet kind="dialog" visible={leaveOpen} onClose={() => setLeaveOpen(false)} testID="leave-dialog" label="ออกจากบทเรียน">
+      <Sheet
+        kind="dialog"
+        visible={leaveOpen}
+        onClose={() => setLeaveOpen(false)}
+        testID="leave-dialog"
+        label={isReview ? 'ออกจากการทบทวน' : 'ออกจากบทเรียน'}
+      >
         <View className="gap-4">
-          <Txt className="text-xl font-bold text-navy-900">ออกจากบทเรียนไหม</Txt>
-          <Txt className="text-base text-ink-700">ข้อที่ทำไปในรอบนี้จะไม่ถูกบันทึก</Txt>
+          <Txt className="text-xl font-bold text-navy-900">{isReview ? 'ออกจากการทบทวนไหม' : 'ออกจากบทเรียนไหม'}</Txt>
+          <Txt className="text-base text-ink-700">
+            {isReview ? 'ข้อที่ทบทวนไปในรอบนี้จะไม่ถูกบันทึก ข้อที่ผิดยังรอให้ทบทวนอยู่' : 'ข้อที่ทำไปในรอบนี้จะไม่ถูกบันทึก'}
+          </Txt>
           <View className="gap-2">
-            <Button testID="leave-cancel" label="เรียนต่อ" onPress={() => setLeaveOpen(false)} />
+            <Button testID="leave-cancel" label={isReview ? 'ทบทวนต่อ' : 'เรียนต่อ'} onPress={() => setLeaveOpen(false)} />
             <Button
               testID="leave-confirm"
               variant="plain"
-              label="ออกจากบทเรียน"
+              label={isReview ? 'ออกจากการทบทวน' : 'ออกจากบทเรียน'}
               onPress={() => {
                 setLeaveOpen(false);
                 router.dismissTo('/');
