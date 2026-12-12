@@ -21,6 +21,7 @@ import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, Card, Chip, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
 import { findMock, getExam, loadPack, subjectsOf, useAsync } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
+import { track } from '@/lib/analytics';
 import { newId, recordResult, useStore } from '@/lib/store';
 
 /**
@@ -140,6 +141,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
     setSession(s);
     setNow(startedAt);
     setPhase('running');
+    track('mock_start', { mock: mock.id });
   };
 
   const goTo = useCallback(

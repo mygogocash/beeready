@@ -1,4 +1,5 @@
 import {
+  type AnalyticsIdResponse,
   type AttemptKind,
   type AttemptRequest,
   type CheckResponse,
@@ -20,6 +21,7 @@ import {
 } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
 
+import { analyticsId, posthogConfig } from './analytics';
 import { createAuth } from './auth';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
@@ -95,6 +97,7 @@ app.get('/features', (c) => {
     google: googleEnabled(c.env),
     line: lineEnabled(c.env),
     env: new URL(c.env.BETTER_AUTH_URL).hostname,
+    posthog: posthogConfig(c.env),
   };
   return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
 });
@@ -113,6 +116,20 @@ app.get('/me', async (c) => {
         sessionSource: count() === 0 ? 'cookie-cache' : 'database',
       }
     : { user: null };
+  return c.json(body, 200, noStore);
+});
+
+/**
+ * The learner's pseudonymous analytics ID. The app asks for it only after the learner accepted
+ * analytics (ยอมรับทั้งหมด), and sends PostHog this ID, never the user ID, email or name. It is
+ * derived from a seed kept in the user's Durable Object, which moves with the guest's progress when
+ * they sign in with Google, so the ID (and the funnels) stay the same.
+ */
+app.get('/analytics/id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const seed = await progressNs(c).getByName(user.id).analyticsSeed(user.id);
+  const body: AnalyticsIdResponse = { id: await analyticsId(c.env.BETTER_AUTH_SECRET, seed) };
   return c.json(body, 200, noStore);
 });
 

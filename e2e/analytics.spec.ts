@@ -1,0 +1,446 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
+
+import type { KeyedPack } from '@beeready/shared';
+import { type Page, type Request, expect, test } from '@playwright/test';
+
+/**
+ * Analytics and PDPA consent:
+ * - before a choice and after "เฉพาะที่จำเป็น" the browser sends nothing to PostHog and never even
+ *   downloads posthog-js;
+ * - after "ยอมรับทั้งหมด" the product events reach PostHog, identified with the server's analytics
+ *   ID, with no personal data and no answer content;
+ * - withdrawing consent in ฉัน → ความเป็นส่วนตัว stops it;
+ * - the Cloudflare beacon is absent where no site token is configured (localhost);
+ * - the banner sits under the onboarding button and above the tab bar, and is hidden before first
+ *   paint once a choice is stored;
+ * - /privacy and /terms render at both sizes.
+ *
+ * Local and CI Workers have no PostHog key, so these tests give /api/features a made-up project
+ * on a host that only exists inside the test (every request to it is answered here and recorded).
+ */
+
+const id = (page: Page, testId: string) => page.getByTestId(testId);
+
+// posthog-js drops events from browsers that look like bots (a HeadlessChrome user agent or brand,
+// navigator.webdriver). Production keeps that filter; the test browser looks like an ordinary phone.
+test.use({
+  userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
+});
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
+    Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true });
+  });
+});
+
+const FAKE_HOST = 'https://ph.beeready.test';
+const FAKE_KEY = 'phc_e2eOnlyKey0123456789abcdef';
+/** A string only posthog-js contains (its opt-out storage key prefix). */
+const POSTHOG_MARKER = '__ph_opt_in_out_';
+
+async function shot(page: Page, name: string) {
+  const dir = process.env.SHOTS_DIR;
+  if (dir) await page.screenshot({ path: `${dir}/${test.info().project.name}-${name}.png`, fullPage: false });
+}
+
+interface Captured {
+  event: string;
+  properties: Record<string, unknown>;
+  [k: string]: unknown;
+}
+
+/** Everything the page sends to PostHog (decoded), and every script it loads. */
+interface Recorder {
+  posthogRequests: string[];
+  events: Captured[];
+  bodies: string[];
+  scripts: Set<string>;
+  beacon: string[];
+}
+
+function decodeBatch(req: Request): string | null {
+  const buf = req.postDataBuffer();
+  if (!buf || buf.length === 0) return null;
+  const url = new URL(req.url());
+  const compression = url.searchParams.get('compression');
+  if (compression === 'gzip-js' || (buf[0] === 0x1f && buf[1] === 0x8b)) return gunzipSync(buf).toString('utf8');
+  const text = buf.toString('utf8');
+  if (compression === 'base64' || text.startsWith('data=')) {
+    const data = new URLSearchParams(text).get('data') ?? '';
+    return Buffer.from(data, 'base64').toString('utf8');
+  }
+  return text;
+}
+
+async function record(page: Page, opts: { posthog: boolean }): Promise<Recorder> {
+  const rec: Recorder = { posthogRequests: [], events: [], bodies: [], scripts: new Set(), beacon: [] };
+  page.on('request', (req) => {
+    const url = req.url();
+    if (req.resourceType() === 'script' && url.includes('/_expo/static/js/')) rec.scripts.add(url);
+    if (url.includes('cloudflareinsights.com')) rec.beacon.push(url);
+  });
+  if (opts.posthog) {
+    await page.route('**/api/features', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as Record<string, unknown>;
+      await route.fulfill({ response: res, json: { ...body, posthog: { key: FAKE_KEY, host: FAKE_HOST } } });
+    });
+  }
+  // The fake PostHog: answers like an empty project (no flags, no replay) and records every request.
+  await page.route(`${FAKE_HOST}/**`, async (route) => {
+    const req = route.request();
+    rec.posthogRequests.push(`${req.method()} ${req.url()}`);
+    const text = req.method() === 'POST' ? decodeBatch(req) : null;
+    if (text) {
+      rec.bodies.push(text);
+      try {
+        const parsed = JSON.parse(text) as unknown;
+        const list = Array.isArray(parsed) ? parsed : ((parsed as { batch?: unknown[] }).batch ?? [parsed]);
+        for (const e of list as Captured[]) if (e && typeof e.event === 'string') rec.events.push(e);
+      } catch {
+        // not an event batch
+      }
+    }
+    if (req.url().endsWith('.js')) await route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
+    else await route.fulfill({ status: 200, json: { status: 1, featureFlags: {}, sessionRecording: false } });
+  });
+  // Nothing may reach the real PostHog either.
+  await page.route(/posthog\.com/, async (route) => {
+    rec.posthogRequests.push(`${route.request().method()} ${route.request().url()}`);
+    await route.abort();
+  });
+  return rec;
+}
+
+/** Whether any script the page loaded is posthog-js. */
+async function loadedPosthog(page: Page, rec: Recorder): Promise<boolean> {
+  for (const src of rec.scripts) {
+    if ((await (await page.request.get(src)).text()).includes(POSTHOG_MARKER)) return true;
+  }
+  return false;
+}
+
+function examDateIn(days: number): string {
+  const d = new Date(Date.now() + 7 * 3600_000 + days * 86_400_000);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Onboarding from the intro to home (consent is chosen by the caller, or not at all). */
+async function onboard(page: Page, beforeFirstStep?: () => Promise<void>) {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/welcome$/);
+  await expect(id(page, 'onboarding-step-intro')).toBeVisible();
+  if (beforeFirstStep) await beforeFirstStep();
+  await id(page, 'onboarding-next').click();
+  await id(page, 'exam-option-ocsc-a-bachelor').click();
+  await id(page, 'onboarding-next').click();
+  await id(page, 'date-input').fill(examDateIn(90));
+  await id(page, 'onboarding-next').click();
+  await id(page, 'start-scratch').click();
+  await id(page, 'onboarding-next').click();
+  await id(page, 'goal-20').click();
+  await id(page, 'onboarding-next').click();
+  await expect(page).toHaveURL(/\/$/);
+}
+
+/** Plays the first unit's lesson to its summary; reports the first question on the way. */
+async function playLesson(page: Page, reportNote?: string) {
+  await id(page, 'unit-start').first().click();
+  await expect(page).toHaveURL(/\/lesson\?unit=/);
+  if (reportNote !== undefined) {
+    await id(page, 'flag-button').click();
+    await id(page, 'report-reason-unclear').click();
+    await page.getByPlaceholder('รายละเอียดเพิ่มเติม (ไม่บังคับ)').fill(reportNote);
+    await id(page, 'report-send').click();
+    await id(page, 'report-close').click();
+  }
+  for (let i = 0; i < 20; i++) {
+    if (await id(page, 'lesson-summary').isVisible()) break;
+    await id(page, 'choice-0').click();
+    await id(page, 'check-button').click();
+    await expect(id(page, 'feedback-sheet')).toBeVisible();
+    await id(page, 'continue-button').click();
+  }
+  await expect(id(page, 'lesson-summary')).toBeVisible();
+  await id(page, 'summary-done').click();
+  await expect(page).toHaveURL(/\/$/);
+}
+
+/** Starts the first mock exam, answers two questions and submits it. */
+async function takeMock(page: Page) {
+  await id(page, 'tab-practice').click();
+  await id(page, 'mock-start-mock-1').click();
+  await id(page, 'exam-start').click();
+  await id(page, 'choice-1').click();
+  await id(page, 'exam-next').click();
+  await id(page, 'choice-2').click();
+  await id(page, 'exam-submit').click();
+  await id(page, 'submit-confirm').click();
+  await expect(id(page, 'results-score')).toContainText(/\d+\s*\/\s*30/);
+}
+
+test.describe('consent', () => {
+  test('no PostHog before a choice, nor after "เฉพาะที่จำเป็น"', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    const rec = await record(page, { posthog: true });
+
+    // First visit: the banner sits under the onboarding button, which stays usable.
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/welcome$/);
+    await expect(id(page, 'consent-banner')).toBeVisible();
+    const next = await id(page, 'onboarding-next').boundingBox();
+    const banner = await id(page, 'consent-banner').boundingBox();
+    expect(next && banner && next.y + next.height <= banner.y + 1).toBe(true);
+    expect(banner!.y + banner!.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+    await shot(page, 'consent-01-welcome-banner');
+
+    // Onboarding and a lesson without choosing: nothing is sent.
+    await onboard(page);
+    await expect(id(page, 'consent-banner')).toBeVisible();
+    // On the tabs it sits right above the tab bar.
+    const tabs = await id(page, 'tab-learn').boundingBox();
+    const above = await id(page, 'consent-banner').boundingBox();
+    expect(above && tabs && above.y + above.height <= tabs.y + 1).toBe(true);
+    await expect(id(page, 'unit-start').first()).toBeVisible();
+    await shot(page, 'consent-02-home-banner');
+    await playLesson(page);
+
+    // "เฉพาะที่จำเป็น": the banner goes, and still nothing is sent.
+    await id(page, 'consent-essential').click();
+    await expect(id(page, 'consent-banner')).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bee.consent.v1') ?? 'null'))).toMatchObject({
+      v: 1,
+      choice: 'essential',
+    });
+    await playLesson(page);
+    await id(page, 'tab-ranking').click();
+    await expect(id(page, 'ranking')).toBeVisible();
+    await page.reload();
+    await expect(id(page, 'ranking')).toBeVisible();
+    await expect(id(page, 'consent-banner')).toHaveCount(0);
+    await page.waitForTimeout(1500);
+
+    expect(rec.posthogRequests).toEqual([]);
+    expect(await loadedPosthog(page, rec)).toBe(false);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('ph_')))).toEqual([]);
+    expect((await page.context().cookies()).map((c) => c.name).filter((n) => n.startsWith('ph_'))).toEqual([]);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('after "ยอมรับทั้งหมด" the events reach PostHog with the server ID and no personal data', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    const rec = await record(page, { posthog: true });
+    const note = 'ติดต่อ learner@example.com ชื่อ สมชาย ใจดี';
+    // Share falls back to copying the link (no native share sheet in the test browser).
+    await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));
+
+    await onboard(page, async () => {
+      expect(rec.posthogRequests).toEqual([]);
+      await id(page, 'consent-accept').click();
+      await expect(id(page, 'consent-banner')).toHaveCount(0);
+    });
+    await playLesson(page, note);
+    await takeMock(page);
+    await id(page, 'share-button').click();
+    await id(page, 'results-home').click();
+    await id(page, 'tab-ranking').click();
+    await expect(id(page, 'ranking')).toBeVisible();
+
+    const expected = [
+      'onboarding_step',
+      'onboarding_done',
+      'lesson_start',
+      'report_question',
+      'lesson_done',
+      'mock_start',
+      'mock_submit',
+      'results_share',
+      'ranking_view',
+    ];
+    await expect
+      .poll(() => expected.filter((e) => !rec.events.some((x) => x.event === e)), { timeout: 20_000 })
+      .toEqual([]);
+    expect(await loadedPosthog(page, rec)).toBe(true);
+
+    // Identified from the first event with the server's pseudonymous ID, never the user ID.
+    const me = (await (await page.request.get('/api/me')).json()) as { user: { id: string; name: string } };
+    const analyticsId = ((await (await page.request.get('/api/analytics/id')).json()) as { id: string }).id;
+    expect(analyticsId).toMatch(/^[0-9a-f]{32}$/);
+    const ours = rec.events.filter((e) => expected.includes(e.event));
+    for (const e of ours) expect(e.properties.distinct_id, e.event).toBe(analyticsId);
+
+    // The documented properties.
+    const steps = ours.filter((e) => e.event === 'onboarding_step').map((e) => e.properties.step);
+    expect(steps).toEqual(expect.arrayContaining(['exam', 'date', 'start', 'goal']));
+    expect(ours.find((e) => e.event === 'onboarding_done')!.properties).toMatchObject({
+      exam: 'ocsc-a-bachelor',
+      start_mode: 'scratch',
+      daily_goal: 20,
+      has_exam_date: true,
+    });
+    const lessonDone = ours.find((e) => e.event === 'lesson_done')!.properties;
+    expect(lessonDone).toMatchObject({ kind: 'lesson', unit: expect.stringMatching(/^[a-z]+-u\d+$/) });
+    expect(lessonDone.score).toEqual(expect.any(Number));
+    const mockSubmit = ours.find((e) => e.event === 'mock_submit')!.properties;
+    expect(mockSubmit).toMatchObject({ mock: 'mock-1', answered: 2, total: 30, passed: false });
+    expect(mockSubmit.score).toEqual(expect.any(Number));
+    expect(ours.find((e) => e.event === 'report_question')!.properties).toMatchObject({ reason: 'unclear', question: expect.any(String) });
+    expect(ours.find((e) => e.event === 'results_share')!.properties).toMatchObject({ kind: 'mock' });
+
+    // No personal data and no answer content anywhere in what was sent.
+    const root = path.join(__dirname, '..');
+    const texts = ['analytic.v2.json', 'mock-1.v2.json']
+      .flatMap((f) => (JSON.parse(readFileSync(path.join(root, 'content/packs/ocsc-a', f), 'utf8')) as KeyedPack).questions)
+      .flatMap((q) => [q.prompt, q.explanation, ...q.choices])
+      .filter((t) => t.length >= 12);
+    const sent = rec.bodies.join('\n');
+    for (const bad of [me.user.id, me.user.name, 'guest.beeready.invalid', 'learner@example.com', 'สมชาย', note]) {
+      expect(sent.includes(bad) || sent.includes(JSON.stringify(bad).slice(1, -1)), bad).toBe(false);
+    }
+    expect(sent).not.toMatch(/"(answerIndex|explanation|choice|prompt|email|name|note)"\s*:/);
+    expect(texts.filter((t) => sent.includes(t) || sent.includes(JSON.stringify(t).slice(1, -1)))).toEqual([]);
+    // Our events carry only their declared properties (PostHog's own are $-prefixed).
+    for (const e of ours) {
+      const own = Object.keys(e.properties).filter((k) => !k.startsWith('$') && k !== 'token' && k !== 'distinct_id');
+      for (const k of own) expect(typeof e.properties[k], `${e.event}.${k}`).toMatch(/^(string|number|boolean)$/);
+    }
+    // No cookies: PostHog keeps its state in localStorage.
+    expect((await page.context().cookies()).map((c) => c.name).filter((n) => n.startsWith('ph_'))).toEqual([]);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('withdrawing consent in ฉัน → ความเป็นส่วนตัว stops PostHog', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await id(page, 'tab-ranking').click();
+    await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view'), { timeout: 20_000 }).toBe(true);
+
+    await id(page, 'tab-me').click();
+    await expect(id(page, 'privacy-settings')).toBeVisible();
+    await expect(id(page, 'privacy-choice-all')).toHaveAttribute('aria-checked', 'true');
+    await id(page, 'privacy-settings').scrollIntoViewIfNeeded();
+    await shot(page, 'consent-03-me-privacy');
+    await id(page, 'privacy-choice-essential').click();
+    await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+    const withdrawnAt = Date.now();
+    // PostHog's identity on this device is gone (only its opt-out flag stays).
+    await expect
+      .poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ph_'))))
+      .toEqual([]);
+    // A batch of events from before the withdrawal may still be on its way: let it land.
+    await page.waitForTimeout(3500);
+    const sentBefore = rec.posthogRequests.length;
+
+    await id(page, 'tab-ranking').click();
+    await expect(id(page, 'ranking')).toBeVisible();
+    await id(page, 'tab-learn').click();
+    await playLesson(page);
+    await page.waitForTimeout(4000);
+    expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
+    // Nothing that happened after the withdrawal was ever sent.
+    for (const e of rec.events) {
+      const at = Date.parse(String(e.timestamp ?? e.properties.$time ?? ''));
+      if (Number.isFinite(at)) expect(at, e.event).toBeLessThan(withdrawnAt + 500);
+    }
+    expect(rec.events.filter((e) => e.event === 'lesson_start' || e.event === 'lesson_done')).toEqual([]);
+
+    // After a reload PostHog does not load at all.
+    const fresh = await record(page, { posthog: true });
+    await page.reload();
+    await expect(id(page, 'tab-learn')).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(fresh.posthogRequests).toEqual([]);
+    expect(await loadedPosthog(page, fresh)).toBe(false);
+  });
+
+  test('without a PostHog key (local, CI) nothing loads even after "ยอมรับทั้งหมด"', async ({ page }) => {
+    const rec = await record(page, { posthog: false });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await playLesson(page);
+    await page.waitForTimeout(1500);
+    expect(rec.posthogRequests).toEqual([]);
+    expect(await loadedPosthog(page, rec)).toBe(false);
+  });
+
+  test('a stored choice hides the banner before first paint (no flash, even before the app starts)', async ({ page }) => {
+    // Block the app's scripts: what shows is the static HTML plus the inline head scripts only.
+    await page.route('**/_expo/static/js/**', (route) => route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('bee.profile.v1', JSON.stringify({ examId: 'ocsc-a-bachelor', examDate: null, startMode: 'scratch', dailyGoal: 20, unlocked: {}, placementPct: null, updatedAt: 1 }));
+    });
+    await page.goto('/me');
+    await expect(page.locator('#consent-banner')).toBeVisible();
+
+    await page.evaluate(() => localStorage.setItem('bee.consent.v1', JSON.stringify({ v: 1, choice: 'essential', at: 1 })));
+    await page.goto('/me');
+    await expect(page.locator('#consent-banner')).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.classList.contains('bee-consent-set'))).toBe(true);
+  });
+});
+
+test.describe('Cloudflare Web Analytics', () => {
+  test('no beacon on a host without a site token', async ({ page }) => {
+    const rec = await record(page, { posthog: false });
+    await page.goto('/welcome');
+    await expect(id(page, 'onboarding-step-intro')).toBeVisible();
+    await expect(page.locator('script[src*="cloudflareinsights"]')).toHaveCount(0);
+    await page.goto('/privacy');
+    await expect(id(page, 'privacy-page')).toBeVisible();
+    expect(rec.beacon).toEqual([]);
+    // The head script is in the static HTML (it adds the beacon on hosts that have a token).
+    expect(await (await page.request.get('/welcome')).text()).toContain('bee-consent-set');
+  });
+});
+
+test.describe('privacy and terms pages', () => {
+  for (const p of [
+    { path: '/privacy', testId: 'privacy-page', title: 'นโยบายความเป็นส่วนตัว', must: ['90 วัน', 'Cloudflare', 'PostHog', 'Google', '[อีเมลติดต่อ]', '[ชื่อและช่องทางติดต่อ DPO]', '[ชื่อนิติบุคคลตามกฎหมาย]', '[ที่อยู่ตามที่จดทะเบียน]'] },
+    { path: '/terms', testId: 'terms-page', title: 'ข้อกำหนดการใช้งาน', must: ['ข้อสอบตัวอย่าง', '90 วัน', '[อีเมลติดต่อ]', '[ชื่อนิติบุคคลตามกฎหมาย]'] },
+  ]) {
+    test(`${p.path} renders as a draft, without sideways scrolling`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      const res = await page.goto(p.path);
+      expect(res?.status()).toBe(200);
+      // A first-time visitor stays on the page (it is not an app page that needs onboarding).
+      await expect(page).toHaveURL(new RegExp(`${p.path}$`));
+      await expect(id(page, p.testId)).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(p.title);
+      await expect(id(page, 'legal-draft')).toContainText('ฉบับร่าง');
+      for (const text of p.must) await expect(id(page, p.testId)).toContainText(text);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+      await shot(page, `legal-${p.path.slice(1)}`);
+      await id(page, 'legal-other-link').click();
+      await expect(page).toHaveURL(p.path === '/privacy' ? /\/terms$/ : /\/privacy$/);
+      expect(errors, errors.join('\n')).toEqual([]);
+    });
+  }
+
+  test('linked from the banner, the welcome screen and ฉัน', async ({ page }) => {
+    await page.goto('/welcome');
+    await id(page, 'consent-privacy-link').click();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await id(page, 'legal-back').click();
+    await expect(page).toHaveURL(/\/welcome$/);
+    await id(page, 'welcome-terms-link').click();
+    await expect(page).toHaveURL(/\/terms$/);
+    await id(page, 'legal-back').click();
+    await id(page, 'welcome-privacy-link').click();
+    await expect(page).toHaveURL(/\/privacy$/);
+
+    await onboard(page);
+    await id(page, 'tab-me').click();
+    await id(page, 'me-terms-link').click();
+    await expect(page).toHaveURL(/\/terms\?from=me$/);
+    await id(page, 'legal-back').click();
+    await expect(page).toHaveURL(/\/me$/);
+    await id(page, 'me-privacy-link').click();
+    await expect(page).toHaveURL(/\/privacy\?from=me$/);
+    await id(page, 'legal-back').click();
+    await expect(id(page, 'privacy-settings')).toBeVisible();
+  });
+});

@@ -10,3 +10,6 @@ LINE_CHANNEL_ID=
 LINE_CHANNEL_SECRET=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+# PostHog (optional): a project API key (phc_…, public) and its host. Empty = PostHog off locally.
+POSTHOG_KEY=
+POSTHOG_HOST=https://us.i.posthog.com

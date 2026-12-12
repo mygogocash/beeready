@@ -83,6 +83,8 @@ export interface ProgressDump {
   profile: Profile | null;
   attempts: AttemptRow[];
   reports: ReportRow[];
+  /** The analytics seed (see analyticsSeed), present once the analytics ID was first asked for. */
+  analyticsSeed?: string;
 }
 
 /**
@@ -287,6 +289,18 @@ export class UserProgress extends DurableObject<Env> {
     });
   }
 
+  /**
+   * The seed of this account's analytics ID (GET /api/analytics/id): the user ID it was first asked
+   * for, kept in `meta`. importData() carries a guest's seed to the Google account they sign in with,
+   * so their analytics ID stays the same. Objects from before analytics get the key on first use; no
+   * table changes, so no schema version bump.
+   */
+  analyticsSeed(userId: string): string {
+    this.setUser(userId);
+    this.sql.exec(`INSERT INTO meta (key, value) VALUES ('analytics_seed', ?) ON CONFLICT (key) DO NOTHING`, JSON.stringify(userId));
+    return this.getMeta<string>('analytics_seed') ?? userId;
+  }
+
   /** For the scale benchmark in the tests: the rows one summary reads. */
   summaryCost(userId: string, nowMs: number = Date.now()): { rowsRead: number } {
     const stats = { rowsRead: 0 };
@@ -295,11 +309,13 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   exportData(): ProgressDump {
+    const analyticsSeed = this.getMeta<string>('analytics_seed');
     return {
       version: 1,
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
+      ...(analyticsSeed ? { analyticsSeed } : {}),
     };
   }
 
@@ -336,6 +352,14 @@ export class UserProgress extends DurableObject<Env> {
         this.sql.exec(`UPDATE totals SET longest_streak = max(longest_streak, ?) WHERE id = 1`, longest);
       }
       for (const r of dump.reports) this.insertReport(r.id, r.question_id, r.reason, r.note, r.created_at);
+      // A new Google account takes the guest's analytics identity; an account that already has
+      // one keeps it.
+      if (typeof dump.analyticsSeed === 'string' && dump.analyticsSeed) {
+        this.sql.exec(
+          `INSERT INTO meta (key, value) VALUES ('analytics_seed', ?) ON CONFLICT (key) DO NOTHING`,
+          JSON.stringify(dump.analyticsSeed),
+        );
+      }
     });
     return { attemptsAdded: added };
   }

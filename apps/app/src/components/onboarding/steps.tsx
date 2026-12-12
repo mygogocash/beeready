@@ -1,4 +1,5 @@
 import { DAILY_GOALS, type DailyGoal, type ExamInfo, type StartMode, daysUntilExam, formatThaiDate, isDayKey } from '@beeready/shared';
+import { Link } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
 import { Icon, type IconName } from '../icons';
@@ -33,6 +34,16 @@ export function IntroBody() {
         <Icon name="sparkle" size={18} color="#B37F00" />
         <T className="text-sm text-ink-700">ไม่ต้องสมัครสมาชิก เริ่มใช้ได้ทันที</T>
       </View>
+      <T className="px-2 text-center text-xs text-ink-500" testID="welcome-legal">
+        เมื่อเริ่มใช้งาน ถือว่าคุณยอมรับ{' '}
+        <Link href="/terms" testID="welcome-terms-link" className="font-bold text-navy-700 underline">
+          ข้อกำหนดการใช้งาน
+        </Link>{' '}
+        และรับทราบ{' '}
+        <Link href="/privacy" testID="welcome-privacy-link" className="font-bold text-navy-700 underline">
+          นโยบายความเป็นส่วนตัว
+        </Link>
+      </T>
     </View>
   );
 }

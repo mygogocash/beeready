@@ -176,10 +176,12 @@ export function Chip({ label, className = '', textClassName = '' }: { label: str
  * Page frame: safe area, warm background, a centred column.
  * width "lesson" = ~600 px column (lessons, onboarding); "wide" = up to 1100 px (home, mock exam on tablet).
  * `footer` is pinned to the bottom (the big bottom button), inside the same column.
+ * `bottom` goes under the footer, full width, inside the bottom safe area (the consent banner).
  */
 export function Screen({
   children,
   footer,
+  bottom,
   header,
   width = 'lesson',
   scroll = true,
@@ -189,6 +191,7 @@ export function Screen({
 }: {
   children: ReactNode;
   footer?: ReactNode;
+  bottom?: ReactNode;
   header?: ReactNode;
   width?: 'lesson' | 'wide';
   scroll?: boolean;
@@ -213,6 +216,7 @@ export function Screen({
           <View className={`mx-auto w-full ${column} px-4 py-3`}>{footer}</View>
         </View>
       ) : null}
+      {bottom}
     </SafeAreaView>
   );
 }

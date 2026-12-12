@@ -20,6 +20,10 @@ export interface Env {
   ANSWER_CHECK_LIMIT: RateLimit;
   /** "false": the guest clean-up cron deletes. Anything else (or unset): it only logs counts. */
   GUEST_CLEANUP_DRY_RUN?: string;
+  /** PostHog project API key (public client token, phc_…). Empty = PostHog off (src/analytics.ts). */
+  POSTHOG_KEY?: string;
+  /** PostHog ingestion host, e.g. https://us.i.posthog.com or https://eu.i.posthog.com. */
+  POSTHOG_HOST?: string;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';

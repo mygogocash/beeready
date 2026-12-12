@@ -82,10 +82,15 @@ describe("guest sign-in", () => {
 });
 
 describe("GET /api/features", () => {
-	it("reports Google on and LINE off in test mode", async () => {
+	it("reports Google on, LINE off and the test PostHog project in test mode", async () => {
 		const res = await new Client().get<FeaturesResponse>("/api/features");
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ google: true, line: false, env: "localhost" });
+		expect(res.body).toEqual({
+			google: true,
+			line: false,
+			env: "localhost",
+			posthog: { key: "phc_testOnlyKey0123456789abcdef", host: "https://posthog.test.invalid" },
+		});
 	});
 });
 

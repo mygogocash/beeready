@@ -22,6 +22,7 @@ import {
 } from '@beeready/shared';
 import { useSyncExternalStore } from 'react';
 
+import { forgetAnalyticsIdentity, track } from './analytics';
 import { ApiError, api } from './api';
 import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
 
@@ -379,6 +380,8 @@ async function ensureSession(): Promise<StoreUser> {
     isAnonymous: !!me.user.isAnonymous,
   };
   if (state.user?.id !== user.id) {
+    // A guest came back from Google signed in: their progress (and analytics ID) moved with them.
+    if (state.user?.isAnonymous && !user.isAnonymous) track('google_link_done', {});
     // Another account (Google sign-in, or a new guest after the cookie was lost): drop the
     // previous account's cached summary. Pending sets stay and are saved to this account.
     setState({ user, server: null });
@@ -416,6 +419,7 @@ function flushPending(): Promise<void> {
         try {
           const res = await api.recordAttempt(attempt);
           const local = state.results[attempt.id];
+          if (local && !local.score && res.review) trackServerScored(local, res);
           setState({
             server: res.summary,
             pending: state.pending.filter((p) => p.id !== attempt.id),
@@ -446,6 +450,23 @@ function flushPending(): Promise<void> {
     });
   }
   return flushing;
+}
+
+/** Mock exams and placement: tracked once, when the server's score arrives. */
+function trackServerScored(local: LocalResult, res: RecordAttemptResponse) {
+  const { attempt } = res;
+  if (local.kind === 'placement') {
+    track('placement_done', { score: attempt.pct, correct: attempt.correct, total: attempt.total });
+  } else if (local.kind === 'mock') {
+    const scored = withServerScore(local, res);
+    track('mock_submit', {
+      mock: local.setId,
+      score: attempt.pct,
+      passed: !!scored.exam?.passed,
+      answered: scored.score?.answered ?? 0,
+      total: attempt.total,
+    });
+  }
 }
 
 // ---- actions ----------------------------------------------------------------------------------------
@@ -500,6 +521,17 @@ export function recordResult(result: LocalResult, answers: AnswerInput[]): void 
     for (const id of removable.slice(0, ids.length - MAX_RESULTS)) delete results[id];
   }
   setState({ results, pending: [...state.pending.filter((p) => p.id !== request.id), request] });
+  // Practice sets are already scored (each answer was checked by the server).
+  if (result.score && (result.kind === 'lesson' || result.kind === 'drill')) {
+    track('lesson_done', {
+      kind: result.kind,
+      unit: result.setId,
+      score: result.score.pct,
+      correct: result.score.correct,
+      total: result.score.total,
+      duration_sec: result.durationSec,
+    });
+  }
   void sync();
 }
 
@@ -524,10 +556,13 @@ export async function checkAnswer(questionId: string, choice: number): Promise<C
 
 export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
   await api.report({ questionId, reason, note: note?.trim() || undefined });
+  // The note is free text: it never goes to analytics.
+  track('report_question', { question: questionId, reason });
 }
 
 /** Sends pending sets first (so they are in the guest's account), then goes to Google. */
 export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
+  track('google_link_start', {}, { now: true });
   await sync();
   const { url } = await api.signInGoogleUrl(returnTo);
   window.location.assign(url);
@@ -539,12 +574,14 @@ function clearLocal() {
 
 export async function signOut(): Promise<void> {
   await api.signOut().catch(() => {});
+  forgetAnalyticsIdentity();
   clearLocal();
 }
 
 /** Erases this account's progress on the server and this device. */
 export async function resetProgress(): Promise<void> {
   await api.resetProgress();
+  forgetAnalyticsIdentity();
   clearLocal();
 }
 

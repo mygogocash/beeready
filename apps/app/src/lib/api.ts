@@ -1,4 +1,5 @@
 import type {
+  AnalyticsIdResponse,
   AttemptRequest,
   CheckResponse,
   FeaturesResponse,
@@ -58,6 +59,8 @@ export const api = {
     request<CheckResponse>('GET', `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`),
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
+  /** The pseudonymous analytics ID; asked for only after the learner accepts analytics. */
+  analyticsId: () => request<AnalyticsIdResponse>('GET', '/api/analytics/id'),
 
   /** Better Auth anonymous plugin: creates a guest user and sets the session cookie. */
   signInAnonymous: () => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/anonymous`, {}),

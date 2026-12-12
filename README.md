@@ -21,3 +21,11 @@ Tests:
 - `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
 
 Deploy with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`).
+
+## Analytics and privacy (PDPA)
+
+- **Cloudflare Web Analytics** is a cookieless beacon. It loads only on hosts that have a site token in `WEB_ANALYTICS_TOKEN_BY_HOST` (`apps/app/src/lib/config.ts`). The token is a public site token, and a blank one means no beacon. The same build serves dev and staging, so the token is chosen by hostname.
+- **PostHog** loads only after "ยอมรับทั้งหมด" in the consent banner, or later in ฉัน → ความเป็นส่วนตัว. Its key and host come from the Worker (`POSTHOG_KEY` and `POSTHOG_HOST`, per mode in `apps/worker/cloudflare.config.ts`, or `.dev.vars` locally) through `/api/features`. The key is a public `phc_…` project key; with no key, PostHog is off. Session replay masks all text and inputs.
+  - The person ID is a salted hash from `/api/analytics/id`, never the account ID, email or name. It stays the same when a guest links Google.
+  - Events are typed in `packages/shared/src/analytics.ts`; use `track()` from `apps/app/src/lib/analytics.ts`.
+- `/privacy` and `/terms` are Thai **drafts that need legal review**. The text in `[brackets]` is for the owner to fill in.

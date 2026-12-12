@@ -9,6 +9,19 @@ const LIFF_ID_BY_HOST: Record<string, string> = {
   // 'beeready-staging.myinternal.workers.dev': '<staging LIFF ID>',
 };
 
+/**
+ * Cloudflare Web Analytics site tokens, per host (public: they appear in every page). The beacon is
+ * cookieless, so it runs without consent; it is added only on a host listed here with a token, so
+ * local runs, CI and any host without a token send nothing. +html.tsx puts it in the static HTML,
+ * which is the same build for dev and staging, hence the lookup by host.
+ * PostHog is configured per mode in apps/worker/cloudflare.config.ts instead (via /api/features).
+ */
+export const WEB_ANALYTICS_TOKEN_BY_HOST: Record<string, string> = {
+  // Filled in once the owner adds each host as a site in Cloudflare → Web Analytics (manual JS snippet).
+  'beeready-dev.myinternal.workers.dev': '',
+  'beeready-staging.myinternal.workers.dev': '',
+};
+
 export function getLiffId(): string | undefined {
   const fromEnv = process.env.EXPO_PUBLIC_LIFF_ID;
   if (fromEnv) return fromEnv;

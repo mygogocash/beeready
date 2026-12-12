@@ -8,12 +8,15 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAppFonts } from '@/lib/fonts';
 import { startSync } from '@/lib/store';
+import { useAnalytics } from '@/lib/use-analytics';
 
 // LINE: src/lib/liff*.ts and use-line-session.ts are kept but not imported, so LIFF stays inactive
 // (and out of the bundle) until LINE sign-in is switched on. The page <title> is in +html.tsx.
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
+  // PostHog follows the learner's PDPA choice (nothing loads without "ยอมรับทั้งหมด").
+  useAnalytics();
   useEffect(() => {
     // First effect after hydration: React is attached and taps work. Used for TTI measurements.
     if (Platform.OS === 'web') performance.mark('bee:hydrated');

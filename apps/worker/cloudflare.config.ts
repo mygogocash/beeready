@@ -26,6 +26,12 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * Cron: once a day, guests inactive for 90 days are deleted (src/guest-cleanup.ts).
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only.
  *
+ * Analytics: PostHog's project key and host per mode (posthogKey, posthogHost; locally POSTHOG_KEY
+ * and POSTHOG_HOST in .dev.vars). The key is a public client token; empty = PostHog off, and the
+ * app only loads it after the learner accepts analytics. Served to the app by GET /api/features.
+ * The Cloudflare Web Analytics site token is per host in apps/app/src/lib/config.ts, because the
+ * beacon goes in the static HTML, which is the same build for every mode.
+ *
  * Secrets are never set here. Remote: `cf workers secrets update` (or
  * `cf deploy --secrets-file`). Local: the gitignored .dev.vars file.
  */
@@ -44,6 +50,9 @@ const MODES = {
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
 		// Empty = Google sign-in off; the app hides the button.
 		googleClientId: "" as string,
+		// PostHog project API key (phc_…, public) and ingestion host. Empty key = PostHog off.
+		posthogKey: "" as string,
+		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
 		// "false" = the guest clean-up deletes; anything else only logs counts.
@@ -55,6 +64,8 @@ const MODES = {
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
+		posthogKey: "" as string,
+		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
 		guestCleanupDryRun: "false" as string,
@@ -133,6 +144,9 @@ export default defineConfig((ctx) => {
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
+					// A made-up project key, so /api/features reports PostHog in the tests.
+					POSTHOG_KEY: bindings.text("phc_testOnlyKey0123456789abcdef"),
+					POSTHOG_HOST: bindings.text("https://posthog.test.invalid"),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -185,6 +199,8 @@ export default defineConfig((ctx) => {
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
+				POSTHOG_KEY: bindings.text(local ? (devVars.POSTHOG_KEY ?? "") : mode.posthogKey),
+				POSTHOG_HOST: bindings.text(local ? (devVars.POSTHOG_HOST ?? mode.posthogHost) : mode.posthogHost),
 			},
 			exports: WORKER_EXPORTS,
 			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON })],

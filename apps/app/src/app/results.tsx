@@ -11,6 +11,7 @@ import { MascotSay } from '@/components/mascot-say';
 import { Button, IconButton, Loading, Screen, T } from '@/components/ui';
 import { findMock, getExam, loadPack, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
 import { shareText } from '@/lib/share';
+import { track } from '@/lib/analytics';
 import { retrySync, useStore } from '@/lib/store';
 
 /** Pops back to home (or replaces when home is not in the stack); replace('/') would stack a second tabs screen. */
@@ -105,6 +106,7 @@ export default function ResultsScreen() {
       text: `ฉันทำ${what} ได้ ${correct}/${total} (${pct}%) บน BeeReady 🐝`,
     });
     setSharing(false);
+    track('results_share', { kind: result.kind, outcome });
     if (outcome === 'copied') showToast('คัดลอกลิงก์แล้ว');
     else if (outcome === 'failed') showToast('แชร์ไม่สำเร็จ ลองอีกครั้งนะ');
   };

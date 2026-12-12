@@ -1,8 +1,10 @@
+import { useEffect } from 'react';
 import { View } from 'react-native';
 
 import { Icon } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Screen, T } from '@/components/ui';
+import { track } from '@/lib/analytics';
 import { useStore } from '@/lib/store';
 
 /** Ranking (tab อันดับ): a placeholder until leaderboards exist. Shows only the user's own XP. */
@@ -11,6 +13,8 @@ export default function Ranking() {
   const xp = useStore((s) => s.summary.xp);
   const todayXp = useStore((s) => s.summary.today.xp);
   const show = (n: number) => (hydrated ? n.toLocaleString('th-TH') : '–');
+  // The tab renders only while focused (see (tabs)/_layout.tsx), so this is once per visit.
+  useEffect(() => track('ranking_view', {}), []);
 
   return (
     <Screen inTabs testID="ranking" className="items-center justify-center gap-6 py-8">

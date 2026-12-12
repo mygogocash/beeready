@@ -8,9 +8,10 @@ import {
   xpFor,
 } from '@beeready/shared';
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { track } from '@/lib/analytics';
 import { ApiError } from '@/lib/api';
 
 import { Icon } from '@/components/icons';
@@ -73,6 +74,11 @@ export function LessonPlayer({
   const startedAt = useRef(Date.now());
   const shownAt = useRef(Date.now());
   const recorded = useRef(false);
+
+  // The player is mounted once per set (a new key for "again"), so this is once per start.
+  useEffect(() => {
+    track('lesson_start', { kind: set.kind, unit: set.setId, total: questions.length });
+  }, [set.kind, set.setId, questions.length]);
 
   const total = questions.length;
   const q = questions[index]!;
