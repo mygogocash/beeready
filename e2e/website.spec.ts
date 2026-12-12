@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { type Page, type Request, expect, test } from '@playwright/test';
 
@@ -28,6 +28,7 @@ async function shot(page: Page, name: string) {
     return scrolling.sort((a, b) => b.scrollHeight - a.scrollHeight)[0] ?? null;
   });
   const element = scroller.asElement();
+  mkdirSync(dir, { recursive: true });
   const file = `${dir}/${test.info().project.name}-${name}.png`;
   if (!element) {
     await page.screenshot({ path: file });

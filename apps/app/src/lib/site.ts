@@ -15,7 +15,8 @@ import { isIndexingAllowed } from '@beeready/shared';
  * sitemap files always agree. This module must stay free of React Native imports for that reason.
  */
 
-const DEFAULT_SITE_URL = 'https://beeready-dev.myinternal.workers.dev';
+/** The dev site; never indexable (build-seo.ts refuses an indexable build that points here). */
+export const DEFAULT_SITE_URL = 'https://beeready-dev.myinternal.workers.dev';
 
 /** The origin of a URL like "https://www.example.co.th/" (no path), or null when it is not one. */
 function origin(url: string | undefined): string | null {
@@ -25,8 +26,6 @@ function origin(url: string | undefined): string | null {
 
 const configuredUrl = origin(process.env.EXPO_PUBLIC_SITE_URL);
 export const SITE_URL = configuredUrl ?? DEFAULT_SITE_URL;
-/** True when the build was given EXPO_PUBLIC_SITE_URL (build-seo.ts refuses indexing without it). */
-export const SITE_URL_CONFIGURED = configuredUrl !== null;
 /** The production build: public pages indexed (EXPO_PUBLIC_ALLOW_INDEXING=true). */
 export const INDEXING_ALLOWED = isIndexingAllowed(process.env.EXPO_PUBLIC_ALLOW_INDEXING);
 export const SITE_NAME = 'BeeReady';

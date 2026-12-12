@@ -38,13 +38,14 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
         // signed-in user before the plugin deletes the guest user from D1.
         onLinkAccount: async ({ anonymousUser, newUser }) => {
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
-          await moveProgress(deps.progress, anonymousUser.user.id, newUser.user.id);
           // Contact messages sent as the guest point at the signed-in user from now on, so support
-          // finds the account that actually holds the progress.
+          // finds the account that holds the progress. First, so that if it fails, sign-in fails
+          // before anything has moved and a retry starts clean; it is idempotent.
           await (deps.db ?? env.DB)
             .prepare('UPDATE contact_message SET user_id = ? WHERE user_id = ?')
             .bind(newUser.user.id, anonymousUser.user.id)
             .run();
+          await moveProgress(deps.progress, anonymousUser.user.id, newUser.user.id);
         },
       }),
     ],

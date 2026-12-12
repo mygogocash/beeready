@@ -37,6 +37,26 @@ export function robotsMetaContent(d: RobotsDirectives): string {
 }
 
 /**
+ * The indexing mode and site origin a built page was rendered with, read from its <head>: the
+ * robots meta tag and og:url. scripts/build-seo.ts uses the exported index.html, so robots.txt and
+ * the sitemap follow what Expo actually rendered, wherever Expo took its settings from (the shell
+ * or an .env file). Null when the tags are missing.
+ */
+export function seoFromHtml(html: string): { indexingAllowed: boolean; origin: string } | null {
+  const head = html.split('</head>')[0] ?? '';
+  const robots = /<meta name="robots" content="([^"]*)"/.exec(head)?.[1];
+  const url = /<meta property="og:url" content="([^"]*)"/.exec(head)?.[1];
+  if (robots === undefined || !url) return null;
+  let origin: string;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    return null;
+  }
+  return { indexingAllowed: /^index\b/.test(robots.trim()), origin };
+}
+
+/**
  * robots.txt. Production: everything but the API, plus the sitemap. The app screens stay
  * crawlable on purpose, so search engines can read their noindex tag (a URL blocked here can
  * still be listed from links). Any other build: nothing.
