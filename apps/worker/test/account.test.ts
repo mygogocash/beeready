@@ -78,11 +78,11 @@ async function signInGoogle(client: Client, tag: string): Promise<string> {
 /** Profile, a lesson, a mock exam and a report: data in every table of the progress object. */
 async function addProgress(client: Client) {
 	await client.put("/api/profile", validProfile);
-	// Two distinct finish times on one Bangkok day, the lesson first.
-	const now = Date.now();
-	const bangkokMidnight = Math.floor((now + 7 * 3_600_000) / 86_400_000) * 86_400_000 - 7 * 3_600_000;
-	const lessonAt = Math.max(bangkokMidnight, now - 2_000);
-	const mockAt = Math.min(now, lessonAt + 1_000);
+	// Two distinct finish times on one Bangkok day, the lesson first: noon and a second later,
+	// yesterday in Bangkok (the server takes sets finished up to 7 days ago).
+	const bangkokMidnight = Math.floor((Date.now() + 7 * 3_600_000) / 86_400_000) * 86_400_000 - 7 * 3_600_000;
+	const lessonAt = bangkokMidnight - 12 * 3_600_000;
+	const mockAt = lessonAt + 1_000;
 	const at = (finishedAt: number) => ({ startedAt: finishedAt - 60_000, finishedAt });
 	await client.record(attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds, new Set(["ana-003"])), at(lessonAt)));
 	await client.record(attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id)), at(mockAt)));

@@ -148,7 +148,7 @@ test('a deletion whose answer never arrived is finished on the next visit, befor
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('another open tab of a deleted guest uploads none of its unsent sets to the next account', async ({ page, context }) => {
+test('another open tab of a deleted guest uploads none of its unsent sets and keeps the next account saved', async ({ page, context }) => {
   await onboard(page);
   await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
   const before = (await me(page.request))!;
@@ -178,19 +178,94 @@ test('another open tab of a deleted guest uploads none of its unsent sets to the
   await id(page, 'delete-confirm').click();
   await expect(id(page, 'account-deleted')).toBeVisible();
 
-  // The other tab comes back online: it drops the deleted guest's set and starts a new guest.
+  // The first tab starts again as a new guest, whose state is saved in this browser.
+  await id(page, 'account-start-over').click();
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  const after = (await me(page.request))!;
+  expect(after.id).not.toBe(before.id);
+  await expect.poll(async () => (await stored()).user?.id).toBe(after.id);
+  // ...including what only this device has: a mock exam in progress.
+  await id(page, 'tab-practice').click();
+  await id(page, 'mock-start-mock-1').click();
+  await id(page, 'exam-start').click();
+  await id(page, 'choice-0').click();
+  const draftOwner = () => other.evaluate(() => JSON.parse(localStorage.getItem('bee.exam.mock-1') ?? 'null')?.owner ?? null);
+  await expect.poll(draftOwner).toBe(after.id);
+
+  // The other tab (its sync failed, so it is not "ok") comes back online: it drops the deleted
+  // guest's set without writing it over the new guest's saved state, and adopts that state.
   await other.unroute('**/api/attempts');
   await other.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect.poll(async () => (await me(other.request))?.id ?? null).not.toBeNull();
-  const after = (await me(other.request))!;
-  expect(after.id).not.toBe(before.id);
   await expect.poll(async () => {
     const s = await stored();
     return s.user?.id === after.id && !!s.server && (s.pending?.length ?? 0) === 0;
   }).toBe(true);
+  expect(await other.evaluate(() => JSON.parse(localStorage.getItem('bee.profile.v1') ?? 'null')?.dailyGoal)).toBe(20);
+  expect(await draftOwner()).toBe(after.id);
+  expect((await me(other.request))!.id).toBe(after.id);
   const progress = await other.request.get('/api/progress');
   expect(progress.status()).toBe(200);
   expect(((await progress.json()) as { totals: { attempts: number } }).totals.attempts).toBe(0);
+});
+
+test('a delete request with no outcome yet: syncing waits for it, then carries on with the same account', async ({ page }) => {
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  const before = (await me(page.request))!;
+
+  // The request never reaches the server (both tries), so there is no receipt yet.
+  await page.route('**/api/account/delete', (route) => route.abort('failed'));
+  await page.goto('/account');
+  await id(page, 'delete-account').click();
+  await id(page, 'delete-confirm-input').fill('ลบ');
+  await id(page, 'delete-confirm').click();
+  await expect(id(page, 'delete-error')).toContainText('ลบไม่สำเร็จ');
+  await page.unroute('**/api/account/delete');
+
+  // Next visit: "no such deletion" is not final yet, so nothing is created, adopted or uploaded.
+  const calls: string[] = [];
+  page.on('request', (r) => calls.push(new URL(r.url()).pathname));
+  await page.goto('/');
+  await expect.poll(() => calls.filter((p) => p === '/api/account/deletion').length).toBeGreaterThan(0);
+  await page.waitForTimeout(1000);
+  expect(calls.filter((p) => p === '/api/me' || p === '/api/attempts' || p === '/api/progress')).toEqual([]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bee.delete.pending') ?? 'null')?.userId)).toBe(before.id);
+
+  // Once the request can no longer commit, the record goes and syncing carries on as before.
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('bee.delete.pending') ?? '{}');
+    localStorage.setItem('bee.delete.pending', JSON.stringify({ ...saved, at: Date.now() - 10 * 60_000 }));
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.delete.pending'))).toBeNull();
+  await expect.poll(() => calls.filter((p) => p === '/api/progress').length).toBeGreaterThan(0);
+  expect((await me(page.request))!.id).toBe(before.id);
+});
+
+test('a mock exam in progress is resumed only by the account that started it', async ({ page }) => {
+  await onboard(page);
+  await expect.poll(async () => (await me(page.request))?.id ?? null).not.toBeNull();
+  const user = (await me(page.request))!;
+  await id(page, 'tab-practice').click();
+  await id(page, 'mock-start-mock-1').click();
+  await id(page, 'exam-start').click();
+  await id(page, 'choice-0').click();
+  await expect(id(page, 'exam-timer')).toBeVisible();
+  const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem('bee.exam.mock-1') ?? 'null') as { owner?: string | null } | null);
+  await expect.poll(async () => (await draft())?.owner).toBe(user.id);
+
+  await page.reload();
+  await expect(id(page, 'exam-timer')).toBeVisible();
+
+  // The same saved exam, started by another account on this device: not resumed.
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('bee.exam.mock-1') ?? '{}');
+    localStorage.setItem('bee.exam.mock-1', JSON.stringify({ ...saved, owner: 'another-account' }));
+  });
+  await page.reload();
+  await expect(id(page, 'exam-intro')).toBeVisible();
+  await expect(id(page, 'exam-timer')).toHaveCount(0);
 });
 
 test('the home-screen manifest is served, with valid icons', async ({ page, request }) => {

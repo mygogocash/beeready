@@ -21,7 +21,7 @@ import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, Card, Chip, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
 import { findMock, getExam, loadPack, subjectsOf, useAsync } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
-import { newId, recordResult, useStore } from '@/lib/store';
+import { getState, newId, recordResult, useStore } from '@/lib/store';
 
 /**
  * Mock exam (/exam?id=mock-1): timed, no feedback until submit, like the OCSC e-Exam. The pack has no
@@ -90,7 +90,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
 
   // Resume a saved exam (reload, or coming back after leaving), otherwise show the intro.
   useEffect(() => {
-    const saved = readSession(mock.id, pack);
+    const saved = readSession(mock.id, pack, getState().user?.id ?? null);
     if (saved && !(Date.now() >= saved.deadline && saved.answers.every((a) => a === null))) {
       sessionRef.current = saved;
       enteredAtRef.current = Date.now();
@@ -132,7 +132,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
 
   const start = () => {
     const startedAt = Date.now();
-    const s = newSession(pack, startedAt, deadlineFrom(startedAt, limitSec / 60));
+    const s = newSession(pack, startedAt, deadlineFrom(startedAt, limitSec / 60), getState().user?.id ?? null);
     finishedRef.current = false;
     sessionRef.current = s;
     enteredAtRef.current = startedAt;

@@ -19,6 +19,11 @@ export interface ExamSession {
   current: number;
   /** Milliseconds spent on each question (added when leaving it). */
   times: number[];
+  /**
+   * The account that started it, when known: another account on this device never resumes it, and
+   * deleting that account removes it (store.ts, dropAccount).
+   */
+  owner?: string | null;
 }
 
 export const sessionKey = (mockId: string) => `bee.exam.${mockId}`;
@@ -31,10 +36,11 @@ function storage(): Storage | null {
   }
 }
 
-export function newSession(pack: QuestionPack, startedAt: number, deadline: number): ExamSession {
+export function newSession(pack: QuestionPack, startedAt: number, deadline: number, owner: string | null = null): ExamSession {
   const n = pack.questions.length;
   return {
     v: 1,
+    owner,
     packId: pack.id,
     packVersion: pack.version,
     startedAt,
@@ -46,14 +52,18 @@ export function newSession(pack: QuestionPack, startedAt: number, deadline: numb
   };
 }
 
-/** The saved session for this pack, or null when there is none or it no longer fits the pack. */
-export function readSession(mockId: string, pack: QuestionPack): ExamSession | null {
+/**
+ * The saved session for this pack, or null when there is none, it no longer fits the pack, or
+ * another account started it (`owner`: the account on this device now, when known).
+ */
+export function readSession(mockId: string, pack: QuestionPack, owner: string | null = null): ExamSession | null {
   const ls = storage();
   if (!ls) return null;
   try {
     const raw = ls.getItem(sessionKey(mockId));
     if (!raw) return null;
     const s = JSON.parse(raw) as Partial<ExamSession>;
+    if (s?.owner && owner && s.owner !== owner) return null;
     const n = pack.questions.length;
     const valid =
       s &&
