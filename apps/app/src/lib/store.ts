@@ -395,7 +395,14 @@ async function doSync() {
   if (state.sync !== 'ok') setState({ sync: 'syncing' });
   try {
     await ensureSession();
-    if (!state.features) api.features().then((features) => setState({ features }), () => {});
+    // Every sync (focus, online), so a page left open follows a change of settings, e.g. PostHog
+    // being turned off for this environment.
+    api.features().then(
+      (features) => {
+        if (JSON.stringify(features) !== JSON.stringify(state.features)) setState({ features });
+      },
+      () => {},
+    );
     await flushPending();
     let server = await api.progress();
     const local = state.profile;
@@ -583,6 +590,9 @@ export async function resetProgress(): Promise<void> {
   await api.resetProgress();
   forgetAnalyticsIdentity();
   clearLocal();
+  // The session is still valid: pick the (now empty) account up again at once, so the analytics ID
+  // is back before the learner finishes onboarding.
+  void sync();
 }
 
 /** Starts syncing in the background and again when the tab comes back or the network returns. */

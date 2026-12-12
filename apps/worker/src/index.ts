@@ -129,7 +129,7 @@ app.get('/analytics/id', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const seed = await progressNs(c).getByName(user.id).analyticsSeed(user.id);
-  const body: AnalyticsIdResponse = { id: await analyticsId(c.env.BETTER_AUTH_SECRET, seed) };
+  const body: AnalyticsIdResponse = { id: await analyticsId(c.env.BETTER_AUTH_SECRET, seed), userId: user.id };
   return c.json(body, 200, noStore);
 });
 

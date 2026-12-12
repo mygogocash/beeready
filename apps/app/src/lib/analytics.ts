@@ -11,6 +11,7 @@ import type { PostHog, PostHogConfig } from 'posthog-js';
 import { Platform } from 'react-native';
 
 import { api } from './api';
+import { refreshConsent } from './consent';
 
 /**
  * Product analytics (PostHog), only with the learner's consent.
@@ -20,15 +21,19 @@ import { api } from './api';
  * - After "ยอมรับทั้งหมด": posthog-js loads, identified from the start with the server-derived
  *   analytics ID (GET /api/analytics/id, an HMAC: never the user ID, email or name), and the events
  *   tracked since are sent. Session replay masks every input and all text.
- * - Withdrawing consent (ฉัน → ความเป็นส่วนตัว) stops recording, opts PostHog out (nothing more is
- *   sent from this tab) and removes its identity from this device's storage; after a reload it does
- *   not load at all.
+ * - Withdrawing consent (ฉัน → ความเป็นส่วนตัว, in this tab or another) opts PostHog out, which also
+ *   stops replay, and removes its identity from this device's storage; after a reload it does not
+ *   load at all.
+ * - PostHog captures only while the identity matches the signed-in account: it is paused on sign-out
+ *   and reset, and while the next ID is fetched. Events tracked meanwhile wait (up to MAX_QUEUE) and
+ *   are dropped at an account boundary, so nothing is sent under another learner's ID.
  *
  * Events and their properties are declared in packages/shared (ANALYTICS_EVENTS); `cleanProps`
  * drops anything undeclared or unsafe, and `before_send` checks again.
  */
 
 export interface AnalyticsContext {
+  /** Only triggers a check: the runtime always re-reads the stored choice (refreshConsent). */
   consent: ConsentChoice | null | undefined;
   /** undefined while /api/features has not answered; null when this environment has no PostHog. */
   posthog: PosthogConfig | null | undefined;
@@ -43,24 +48,37 @@ interface Queued {
 
 /** Events tracked (with consent) before PostHog is ready: at most this many wait. */
 const MAX_QUEUE = 50;
+/** After a failed start (offline, API down): try again after these delays, then on focus/online. */
+const RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 
 let ctx: AnalyticsContext = { consent: undefined, posthog: undefined, user: null };
 let client: PostHog | null = null;
 let clientKey: string | null = null;
-/** Capturing for the current consent (false after a withdrawal, until consent is given again). */
+/** PostHog is capturing: consent, the project and the identity all match. */
 let active = false;
 let identity: { userId: string; id: string } | null = null;
 let account: string | null = null;
 let queue: Queued[] = [];
+/** Bumped at every account boundary (sign-out, reset): work started before it is dropped. */
+let epoch = 0;
 let running: Promise<void> | null = null;
 let again = false;
+let failures = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let watching = false;
+
+function allowed(): boolean {
+  return refreshConsent()?.choice === 'all';
+}
 
 /**
  * Tracks a product event. Without consent it does nothing at all; with consent it is sent once
  * PostHog is ready. `now` sends it at once (before a redirect, e.g. to Google).
  */
 export function track<E extends AnalyticsEventName>(event: E, props: AnalyticsProps<E>, opts: { now?: boolean } = {}): void {
-  if (ctx.consent !== 'all' || ctx.posthog === null) return;
+  if (Platform.OS !== 'web') return;
+  // The stored choice, not the context: a screen's first effect runs before the root layout's.
+  if (!allowed() || ctx.posthog === null) return;
   const clean = cleanProps(event, props as Record<string, unknown>);
   if (clean.dropped.length && typeof __DEV__ !== 'undefined' && __DEV__) {
     console.warn(`[bee] analytics: dropped ${clean.dropped.join(', ')} from ${event}`);
@@ -76,15 +94,21 @@ export function track<E extends AnalyticsEventName>(event: E, props: AnalyticsPr
 export function updateAnalytics(next: AnalyticsContext): void {
   ctx = next;
   if (Platform.OS !== 'web') return;
+  watchConnectivity();
   if (running) {
     again = true;
     return;
   }
   running = reconcile()
-    .catch((e) => {
-      // Offline or the API is down: try again on the next change (the store syncs on focus/online).
-      console.warn('[bee] analytics', e);
-    })
+    .then(
+      () => {
+        failures = 0;
+      },
+      (e) => {
+        console.warn('[bee] analytics', e);
+        scheduleRetry();
+      },
+    )
     .finally(() => {
       running = null;
       if (again) {
@@ -94,54 +118,96 @@ export function updateAnalytics(next: AnalyticsContext): void {
     });
 }
 
-/** After "ล้างความคืบหน้า" or signing out: the next analytics ID is asked for again. */
+function scheduleRetry() {
+  if (retryTimer || failures >= RETRY_MS.length) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    updateAnalytics(ctx);
+  }, RETRY_MS[failures++]);
+}
+
+/** After the bounded retries: try again when the tab comes back or the network returns. */
+function watchConnectivity() {
+  if (watching || typeof window === 'undefined') return;
+  watching = true;
+  const retry = () => {
+    if (failures > 0 && !retryTimer) updateAnalytics(ctx);
+  };
+  window.addEventListener('online', retry);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') retry();
+  });
+}
+
+/**
+ * An account boundary ("ล้างความคืบหน้า", signing out): PostHog pauses until the next account's ID
+ * is installed, and events not sent yet are dropped. A late ID response for the old account is
+ * ignored.
+ */
 export function forgetAnalyticsIdentity(): void {
+  epoch += 1;
   identity = null;
   account = null;
-  if (client && active) client.reset();
+  queue = [];
+  if (client) pause(client);
 }
 
 async function reconcile(): Promise<void> {
-  const { consent, posthog: cfg, user } = ctx;
-  if (consent !== 'all') {
+  const started = epoch;
+  const { posthog: cfg, user } = ctx;
+  if (!allowed()) {
     queue = [];
-    if (client && active) withdraw(client);
+    if (client) withdraw(client);
     return;
   }
-  if (cfg === null) {
+  if (cfg === null || (client && cfg && cfg.key !== clientKey)) {
+    // PostHog turned off for this environment, or moved to another project: stop the running client
+    // (a new project takes effect on the next page load).
     queue = [];
+    if (client) pause(client);
     return;
   }
-  if (!cfg || !user) return; // features or session not there yet: keep the queue
+  if (!cfg || !user) {
+    // Features or session not there yet (or signed out): keep the queue, capture nothing.
+    if (client) pause(client);
+    return;
+  }
+  const stale = () => !allowed() || epoch !== started || ctx.user?.id !== user.id || ctx.posthog?.key !== cfg.key;
   if (identity?.userId !== user.id) {
-    const { id } = await api.analyticsId();
-    identity = { userId: user.id, id };
-  }
-  const id = identity.id;
-  // The context may have changed while waiting: start over with the latest.
-  if (ctx.consent !== 'all' || ctx.user?.id !== user.id) {
-    again = true;
-    return;
-  }
-  if (!client) {
-    client = await load(cfg, id);
-    clientKey = cfg.key;
-    if (ctx.consent !== 'all') {
+    if (client) pause(client); // nothing under the previous identity meanwhile
+    const res = await api.analyticsId();
+    if (stale()) {
       again = true;
-      active = true; // so that the next run withdraws what init started
       return;
     }
-  } else if (!active) {
-    // Consent given again after a withdrawal in this tab.
-    client.opt_in_capturing({ captureEventName: false });
+    // The session cookie belongs to another account (signed in or out in another tab): this tab's
+    // user is out of date. Try again once the store has caught up.
+    if (res.userId !== user.id) throw new Error('analytics ID for another account');
+    identity = { userId: user.id, id: res.id };
   }
-  active = true;
+  const id = identity.id;
+  if (!client) {
+    // A separate chunk: never downloaded without consent.
+    const { default: posthog } = await import('posthog-js');
+    // Withdrawn (here or in another tab), signed out or reset while it downloaded: start over.
+    if (stale()) {
+      again = true;
+      return;
+    }
+    posthog.init(cfg.key, posthogOptions(cfg, id));
+    client = posthog;
+    clientKey = cfg.key;
+  }
   if (client.get_distinct_id() !== id) {
-    // Another person on this device (sign-out, a different Google account): a fresh identity.
-    client.reset();
-    client.identify(id);
+    // Another person on this device (sign-out, a different Google account): their identity straight
+    // away, never a random anonymous one in between.
+    client.reset({ bootstrap: { distinctID: id, isIdentifiedID: true } });
     account = null;
   }
+  // Paused, withdrawn earlier in this tab, or opted out by a withdrawal in an earlier visit. Opting in
+  // also restarts replay if the project records sessions.
+  if (client.has_opted_out_capturing()) client.opt_in_capturing({ captureEventName: false });
+  active = true;
   const kind = user.isAnonymous ? 'guest' : 'google';
   if (account !== kind) {
     client.setPersonProperties({ account: kind });
@@ -222,22 +288,18 @@ export function guardEvent<T extends { event: string; properties: Record<string,
   return e;
 }
 
-async function load(cfg: PosthogConfig, distinctId: string): Promise<PostHog> {
-  // A separate chunk: never downloaded without consent.
-  const { default: posthog } = await import('posthog-js');
-  posthog.init(cfg.key, posthogOptions(cfg, distinctId));
-  // A withdrawal in an earlier visit left PostHog opted out on this device.
-  if (posthog.has_opted_out_capturing()) posthog.opt_in_capturing({ captureEventName: false });
-  return posthog;
+/** Stops capturing (and replay) without touching consent: an opt-out until the next opt-in. */
+function pause(ph: PostHog) {
+  active = false;
+  if (!ph.has_opted_out_capturing()) ph.opt_out_capturing();
 }
 
+/** Consent withdrawn: stop, and remove PostHog's identity from this device. */
 function withdraw(ph: PostHog) {
-  active = false;
+  pause(ph);
   queue = [];
   account = null;
-  ph.stopSessionRecording();
   // No reset(): it would fetch flags for a new anonymous ID, and it clears the opt-out state.
-  ph.opt_out_capturing();
   removePosthogStorage(clientKey);
 }
 

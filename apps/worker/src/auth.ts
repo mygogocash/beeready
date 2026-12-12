@@ -60,6 +60,9 @@ export async function moveProgress(
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
+  // Fix the guest's analytics seed before the snapshot: an ID handed out to the guest while this
+  // runs (it is the same seed) then stays valid on the Google account.
+  await from.analyticsSeed(fromUserId);
   const dump = await from.exportData();
   const result = await to.importData(dump);
   await from.erase();

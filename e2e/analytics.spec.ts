@@ -79,7 +79,8 @@ async function record(page: Page, opts: { posthog: boolean }): Promise<Recorder>
   page.on('request', (req) => {
     const url = req.url();
     if (req.resourceType() === 'script' && url.includes('/_expo/static/js/')) rec.scripts.add(url);
-    if (url.includes('cloudflareinsights.com')) rec.beacon.push(url);
+    const host = new URL(url).hostname;
+    if (host === 'cloudflareinsights.com' || host.endsWith('.cloudflareinsights.com')) rec.beacon.push(url);
   });
   if (opts.posthog) {
     await page.route('**/api/features', async (route) => {
@@ -130,6 +131,11 @@ function examDateIn(days: number): string {
 /** Onboarding from the intro to home (consent is chosen by the caller, or not at all). */
 async function onboard(page: Page, beforeFirstStep?: () => Promise<void>) {
   await page.goto('/');
+  await onboardHere(page, beforeFirstStep);
+}
+
+/** The same, from the welcome screen already on screen. */
+async function onboardHere(page: Page, beforeFirstStep?: () => Promise<void>) {
   await expect(page).toHaveURL(/\/welcome$/);
   await expect(id(page, 'onboarding-step-intro')).toBeVisible();
   if (beforeFirstStep) await beforeFirstStep();
@@ -143,6 +149,32 @@ async function onboard(page: Page, beforeFirstStep?: () => Promise<void>) {
   await id(page, 'goal-20').click();
   await id(page, 'onboarding-next').click();
   await expect(page).toHaveURL(/\/$/);
+}
+
+/**
+ * Holds back the posthog-js chunk until `release()`; `requested` resolves once the page asked for
+ * it. (Routing disables the HTTP cache, so a reload asks again.)
+ */
+async function holdPosthogChunk(page: Page) {
+  let release!: () => void;
+  let requested!: () => void;
+  const released = new Promise<void>((r) => (release = r));
+  const asked = new Promise<void>((r) => (requested = r));
+  await page.route('**/_expo/static/js/**', async (route) => {
+    const res = await route.fetch();
+    const body = await res.text();
+    if (body.includes(POSTHOG_MARKER)) {
+      requested();
+      await released;
+    }
+    await route.fulfill({ response: res, body });
+  });
+  return { release, requested: asked };
+}
+
+/** The account's analytics ID, from the app's own API (with the page's session). */
+async function analyticsIdOf(page: Page): Promise<string> {
+  return ((await (await page.request.get('/api/analytics/id')).json()) as { id: string }).id;
 }
 
 /** Plays the first unit's lesson to its summary; reports the first question on the way. */
@@ -271,7 +303,8 @@ test.describe('consent', () => {
     const analyticsId = ((await (await page.request.get('/api/analytics/id')).json()) as { id: string }).id;
     expect(analyticsId).toMatch(/^[0-9a-f]{32}$/);
     const ours = rec.events.filter((e) => expected.includes(e.event));
-    for (const e of ours) expect(e.properties.distinct_id, e.event).toBe(analyticsId);
+    // Every event, PostHog's own ($pageview, $set…) included.
+    for (const e of rec.events) expect(e.properties.distinct_id, e.event).toBe(analyticsId);
 
     // The documented properties.
     const steps = ours.filter((e) => e.event === 'onboarding_step').map((e) => e.properties.step);
@@ -364,6 +397,105 @@ test.describe('consent', () => {
     await page.waitForTimeout(1500);
     expect(rec.posthogRequests).toEqual([]);
     expect(await loadedPosthog(page, rec)).toBe(false);
+  });
+
+  test('a returning learner who accepted is counted on a reload straight into อันดับ', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    rec.events.length = 0;
+    // The screen's effect runs before the root layout has read the consent: the event still counts.
+    await page.goto('/ranking');
+    await expect(id(page, 'ranking')).toBeVisible();
+    await expect.poll(() => rec.events.filter((e) => e.event === 'ranking_view').length, { timeout: 20_000 }).toBe(1);
+  });
+
+  test('withdrawing consent in another tab stops this one too', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await id(page, 'tab-ranking').click();
+    await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view'), { timeout: 20_000 }).toBe(true);
+
+    const other = await page.context().newPage();
+    await record(other, { posthog: true });
+    await other.goto('/me');
+    await id(other, 'privacy-choice-essential').click();
+    await expect(id(other, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+    const withdrawnAt = Date.now();
+    await other.close();
+
+    // The first tab learns it from the storage event: its ฉัน shows the new choice.
+    await id(page, 'tab-me').click();
+    await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+    await page.waitForTimeout(3500);
+    const sentBefore = rec.posthogRequests.length;
+    await id(page, 'tab-learn').click();
+    await playLesson(page);
+    await page.waitForTimeout(4000);
+    expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
+    expect(rec.events.filter((e) => e.event === 'lesson_start' || e.event === 'lesson_done')).toEqual([]);
+    for (const e of rec.events) {
+      const at = Date.parse(String(e.timestamp ?? e.properties.$time ?? ''));
+      if (Number.isFinite(at)) expect(at, e.event).toBeLessThan(withdrawnAt + 500);
+    }
+  });
+
+  test('withdrawing while posthog-js is still downloading never starts it (even opted in before)', async ({ page }) => {
+    // An earlier visit: accepted, then withdrew (which leaves PostHog's opt-out flag on the device).
+    await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await id(page, 'tab-me').click();
+    await id(page, 'privacy-choice-essential').click();
+    await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+
+    // This visit: accept again, then withdraw while the SDK is on its way.
+    const rec = await record(page, { posthog: true });
+    const chunk = await holdPosthogChunk(page);
+    await page.reload();
+    await expect(id(page, 'privacy-settings')).toBeVisible();
+    await id(page, 'privacy-choice-all').click();
+    await chunk.requested;
+    await id(page, 'privacy-choice-essential').click();
+    await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+    chunk.release();
+    await page.waitForTimeout(1000);
+    await id(page, 'tab-learn').click();
+    await playLesson(page);
+    await page.waitForTimeout(3000);
+    expect(rec.posthogRequests).toEqual([]);
+  });
+
+  test('a failed analytics ID request is tried again', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    let calls = 0;
+    await page.route('**/api/analytics/id', async (route) => {
+      calls += 1;
+      if (calls === 1) await route.fulfill({ status: 503, json: { error: 'unavailable' } });
+      else await route.continue();
+    });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    expect(calls).toBeGreaterThanOrEqual(2);
+    const analyticsId = await analyticsIdOf(page);
+    for (const e of rec.events) expect(e.properties.distinct_id, e.event).toBe(analyticsId);
+  });
+
+  test('after "ล้างความคืบหน้า" the next events go out under the account\'s ID only', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await playLesson(page);
+    await expect.poll(() => rec.events.some((e) => e.event === 'lesson_done'), { timeout: 20_000 }).toBe(true);
+    const before = await analyticsIdOf(page);
+
+    await id(page, 'tab-me').click();
+    await id(page, 'reset-progress').click();
+    await id(page, 'reset-confirm').click();
+    rec.events.length = 0;
+    await onboardHere(page);
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    // The same guest keeps the same ID, and nothing went out under a random one in between.
+    expect(await analyticsIdOf(page)).toBe(before);
+    for (const e of rec.events) expect(e.properties.distinct_id, e.event).toBe(before);
   });
 
   test('a stored choice hides the banner before first paint (no flash, even before the app starts)', async ({ page }) => {

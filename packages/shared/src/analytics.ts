@@ -186,4 +186,10 @@ export interface AnalyticsIdResponse {
    * It stays the same when a guest signs in with Google.
    */
   id: string;
+  /**
+   * The account the ID belongs to (the session's user, as in /api/me). The app checks it against the
+   * user it holds, so an ID for an account signed in from another tab is never used. It stays in the
+   * browser: only `id` goes to PostHog.
+   */
+  userId: string;
 }

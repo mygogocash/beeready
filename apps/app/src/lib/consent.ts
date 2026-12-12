@@ -8,11 +8,17 @@ import { useSyncExternalStore } from 'react';
  * - `null`: no choice yet, so the banner shows and PostHog stays off;
  * - a record: "all" (ยอมรับทั้งหมด, PostHog on) or "essential" (เฉพาะที่จำเป็น, no PostHog at all).
  *
+ * A choice made in another tab reaches this one through the `storage` event, and analytics re-reads
+ * the stored choice (refreshConsent) right before it starts or resumes PostHog.
+ *
  * The static HTML always contains the banner; the pre-paint script in +html.tsx hides it when a
  * choice is stored (see headAnalyticsScript), so returning visitors never see it flash.
  */
 
 let current: ConsentRecord | null | undefined;
+/** False when the last choice could not be saved (blocked storage): it then holds for this tab only. */
+let saved = true;
+let watching = false;
 const listeners = new Set<() => void>();
 
 function storage(): Storage | null {
@@ -23,16 +29,54 @@ function storage(): Storage | null {
   }
 }
 
-/** The stored choice (read once from localStorage on the client). */
+/** The stored record; `undefined` when storage cannot be read. */
+function readStored(): ConsentRecord | null | undefined {
+  const store = storage();
+  if (!store) return undefined;
+  try {
+    return parseConsent(store.getItem(CONSENT_KEY));
+  } catch {
+    return undefined;
+  }
+}
+
+function same(a: ConsentRecord | null | undefined, b: ConsentRecord | null | undefined): boolean {
+  return a === b || (!!a && !!b && a.choice === b.choice && a.at === b.at && a.v === b.v);
+}
+
+function notify() {
+  for (const l of listeners) l();
+}
+
+function watchOtherTabs() {
+  if (watching || typeof window === 'undefined') return;
+  watching = true;
+  window.addEventListener('storage', (e) => {
+    if (e.key !== null && e.key !== CONSENT_KEY) return;
+    refreshConsent();
+  });
+}
+
+/** The choice (read once from localStorage on the client, then kept in step with other tabs). */
 export function getConsent(): ConsentRecord | null | undefined {
   if (current === undefined && typeof window !== 'undefined') {
-    let raw: string | null = null;
-    try {
-      raw = storage()?.getItem(CONSENT_KEY) ?? null;
-    } catch {
-      // blocked storage: no choice yet
-    }
-    current = parseConsent(raw);
+    current = readStored() ?? null;
+    watchOtherTabs();
+  }
+  return current;
+}
+
+/**
+ * Reads the stored choice again (another tab may have changed it a moment ago) and tells the
+ * subscribers if it changed. Analytics calls it before starting or resuming PostHog.
+ */
+export function refreshConsent(): ConsentRecord | null | undefined {
+  if (typeof window === 'undefined') return current;
+  if (current === undefined || !saved) return getConsent();
+  const stored = readStored();
+  if (stored !== undefined && !same(stored, current)) {
+    current = stored;
+    notify();
   }
   return current;
 }
@@ -40,12 +84,16 @@ export function getConsent(): ConsentRecord | null | undefined {
 /** Saves the learner's choice on this device and tells the subscribers (analytics, the banner). */
 export function setConsent(choice: ConsentChoice): void {
   current = makeConsent(choice, Date.now());
+  watchOtherTabs();
   try {
-    storage()?.setItem(CONSENT_KEY, JSON.stringify(current));
+    const store = storage();
+    store?.setItem(CONSENT_KEY, JSON.stringify(current));
+    saved = !!store;
   } catch {
     // storage full or blocked: the choice holds for this visit only
+    saved = false;
   }
-  for (const l of listeners) l();
+  notify();
 }
 
 export function subscribeConsent(listener: () => void): () => void {

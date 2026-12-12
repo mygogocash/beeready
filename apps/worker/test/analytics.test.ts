@@ -22,7 +22,8 @@ async function idOf(client: Client): Promise<string> {
 	const res = await client.get<AnalyticsIdResponse>("/api/analytics/id");
 	expect(res.status, JSON.stringify(res.body)).toBe(200);
 	expect(res.headers.get("cache-control")).toBe("private, no-store");
-	expect(Object.keys(res.body)).toEqual(["id"]);
+	expect(Object.keys(res.body).sort()).toEqual(["id", "userId"]);
+	expect(res.body.userId).toBe((await client.me()).id);
 	return res.body.id;
 }
 
@@ -88,10 +89,19 @@ describe("GET /api/analytics/id", () => {
 		expect(await idOf(second)).toBe(firstId);
 	});
 
-	it("a guest who never asked for an ID gets one from their Google account", async () => {
+	it("a guest's seed moves even if they never asked for an ID, so an ID handed out while they sign in stays valid", async () => {
 		const guest = await signInGuest();
+		const guestId = (await guest.me()).id;
 		const { userId } = await signInWithGoogle(guest, "late");
-		expect(await idOf(guest)).toBe(await analyticsId(env.BETTER_AUTH_SECRET, userId));
+		expect(userId).not.toBe(guestId);
+		expect(await idOf(guest)).toBe(await analyticsId(env.BETTER_AUTH_SECRET, guestId));
+	});
+
+	it("a new Google account without a guest before it gets an ID from its own user ID", async () => {
+		const client = new Client();
+		const { userId } = await signInWithGoogle(client, "direct");
+		expect((await userProgress(userId).exportData()).analyticsSeed).toBeUndefined();
+		expect(await idOf(client)).toBe(await analyticsId(env.BETTER_AUTH_SECRET, userId));
 	});
 
 	it("is not in the progress dump until it was asked for (older dumps import unchanged)", async () => {
