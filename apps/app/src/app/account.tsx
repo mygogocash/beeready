@@ -126,20 +126,28 @@ function DownloadCard({ userId }: { userId: string | null }) {
   // The downloaded data stays tied to its account: another account in this tab never sees it.
   const [data, setData] = useState<{ userId: string; text: string } | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  // A download answers only the account it was started for, and only while that account has stayed
+  // on screen: `current` catches a change at once, `generation` a change back (A, then B, then A).
   const current = useRef(userId);
   current.current = userId;
+  const generation = useRef(0);
   useEffect(() => {
     setData(null);
     setMessage(null);
+    return () => {
+      generation.current += 1; // the account changed, or the page closed
+    };
   }, [userId]);
   const download = async () => {
     if (!userId) return;
+    const at = generation.current;
+    const stale = () => current.current !== userId || generation.current !== at;
     setBusy(true);
     setMessage(null);
     try {
       const { blob, fileName } = await exportMyData(userId);
       const text = await blob.text();
-      if (current.current !== userId) return; // the account changed meanwhile: drop it
+      if (stale()) return; // the account changed meanwhile: drop it
       setData({ userId, text });
       setMessage(
         saveFile(blob, fileName)
@@ -147,7 +155,7 @@ function DownloadCard({ userId }: { userId: string | null }) {
           : { ok: false, text: 'เบราว์เซอร์นี้ดาวน์โหลดไฟล์ไม่ได้ ใช้ "คัดลอกข้อมูล" ด้านล่างแทน' },
       );
     } catch (e) {
-      if (current.current !== userId) return;
+      if (stale()) return;
       setMessage({
         ok: false,
         text:
