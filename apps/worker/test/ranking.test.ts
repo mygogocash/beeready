@@ -1050,6 +1050,94 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		expect((await leaderboard(week).standings(week, accountId)).me?.xp).toBe(RANKING_DAILY_XP_CAP);
 	});
 
+	it("a move counts with the time after the guest's snapshot, so a set from just after Monday 00:00 moves with its week", async () => {
+		const week = "2031-W35";
+		const monday = weekRange(week).start + 60_000; // 00:01 Bangkok
+		const guestId = `guest-${crypto.randomUUID()}`;
+		const accountId = `account-${crypto.randomUUID()}`;
+		const real = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
+		const guest = real.getByName(guestId);
+		// The sign-in starts on Sunday 23:59; the guest finishes a set at 00:01, just before the snapshot.
+		let now = monday - 120_000;
+		vi.spyOn(Date, "now").mockImplementation(() => now);
+		const ns = {
+			getByName: (name: string) =>
+				name !== guestId
+					? real.getByName(name)
+					: {
+							exportForMove: async (to: string) => {
+								now = monday;
+								await recordAt(guestId, perfectLesson(), monday);
+								return guest.exportForMove(to);
+							},
+							endMove: (token: string, imported?: boolean | null) => guest.endMove(token, imported),
+							finishMove: (token: string, to: string) => guest.finishMove(token, to),
+						},
+		} as unknown as DurableObjectNamespace<UserProgress>;
+		await moveProgress(ns, guestId, accountId);
+		expect(await rankDays(accountId)).toEqual([{ day: bangkokDay(monday), xp: LESSON_XP }]);
+		await userProgress(accountId).flushRanking();
+		expect((await leaderboard(week).standings(week, accountId)).me?.xp).toBe(LESSON_XP);
+		expect((await leaderboard(week).standings(week, guestId)).me).toBeNull();
+	});
+
+	it("a sign-in with another account does not rename the account that has the guest's weekly XP", async () => {
+		const week = "2031-W37";
+		const at = quietWednesday(week);
+		const guestId = `guest-${crypto.randomUUID()}`;
+		const [a, b] = [`account-a-${crypto.randomUUID()}`, `account-b-${crypto.randomUUID()}`];
+		await recordAt(guestId, perfectLesson(), at);
+		const guest = userProgress(guestId);
+		expect(await guest.setDisplayName(guestId, "ผึ้งแขก", at)).not.toHaveProperty("error");
+		// The move to A takes longer than the fence: A has the weekly XP and the guest's name, and the
+		// guest is kept.
+		const toA = await guest.exportForMove(a);
+		if ("error" in toA) throw new Error(toA.error);
+		await userProgress(a).importData(toA.dump, at, a);
+		await runInDurableObject(guest, (_instance, state) => {
+			state.storage.sql.exec(`UPDATE meta SET value = ? WHERE key = 'moving'`, JSON.stringify({ at: Date.now() - 3 * 60_000, token: toA.token }));
+		});
+		expect(await guest.finishMove(toA.token, a)).toBe(false);
+		expect((await userProgress(a).getSummary(a)).displayName).toBe("ผึ้งแขก");
+		// A clears its name; the guest picks another one and signs in with B.
+		expect(await userProgress(a).setDisplayName(a, null, at + 60_000)).not.toHaveProperty("error");
+		expect(await guest.setDisplayName(guestId, "ผึ้งเครื่องเดิม", at + 60_000)).not.toHaveProperty("error");
+		await recordAt(guestId, perfectLesson(), at + 60_000);
+		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
+		await moveProgress(ns, guestId, b, at + 120_000);
+		// A gets the new XP but keeps the name it chose (none); B, signed in now, gets the guest's.
+		expect(await rankDays(a)).toEqual([{ day: bangkokDay(at), xp: 2 * LESSON_XP }]);
+		expect((await userProgress(a).getSummary(a)).displayName).toBeNull();
+		expect((await userProgress(b).getSummary(b)).displayName).toBe("ผึ้งเครื่องเดิม");
+	});
+
+	it("a board send that fails after the guest moved keeps the alarm that deletes it", async () => {
+		const guestId = `guest-${crypto.randomUUID()}`;
+		const accountId = `account-${crypto.randomUUID()}`;
+		await recordAt(guestId, perfectLesson(), Date.now());
+		const guest = userProgress(guestId);
+		const move = await guest.exportForMove(accountId);
+		if ("error" in move) throw new Error(move.error);
+		const after = await runInDurableObject(guest, async (instance: UserProgress, state) => {
+			// The alarm's board call is on its way when the move erases the guest, then it fails.
+			instance.flushRanking = async () => {
+				expect(await instance.finishMove(move.token, accountId)).toBe(true);
+				throw new Error("board unreachable");
+			};
+			try {
+				await instance.alarm();
+			} finally {
+				delete (instance as Partial<UserProgress>).flushRanking;
+			}
+			return {
+				alarm: await state.storage.getAlarm(),
+				retired: state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM meta WHERE key = 'retired'`).one().n,
+			};
+		});
+		expect(after.retired).toBe(1);
+		expect(after.alarm).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+	});
+
 	it("a moved guest refuses requests that arrive late, then deletes itself", async () => {
 		const guestId = `guest-${crypto.randomUUID()}`;
 		const accountId = `account-${crypto.randomUUID()}`;

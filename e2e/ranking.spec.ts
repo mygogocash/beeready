@@ -49,6 +49,14 @@ async function onboard(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
+/** The placement quiz from its page, every question skipped. */
+async function skipPlacement(page: Page) {
+  await page.goto('/placement');
+  await expect(id(page, 'placement-quiz')).toBeVisible();
+  const total = Number((await id(page, 'placement-count').innerText()).split('/')[1]);
+  for (let i = 0; i < total; i++) await id(page, 'placement-skip').click();
+}
+
 /** A perfect first lesson (ana-u1), back on the learning home. */
 async function perfectFirstLesson(page: Page) {
   await id(page, 'tab-learn').click();
@@ -119,6 +127,18 @@ test('finishing a lesson puts you on the weekly board', async ({ page }) => {
 });
 
 test("last week's top 3 comes only from the week just before this one", async ({ page }) => {
+  // The page's own fetch options: Playwright turns the HTTP cache off while routing, so a retry
+  // that stopped asking past the cache would still get the new board here.
+  await page.addInitScript(() => {
+    const seen: { url: string; cache: string | null }[] = [];
+    (window as unknown as { rankingFetches: typeof seen }).rankingFetches = seen;
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/ranking')) seen.push({ url: new URL(url, location.href).href, cache: init?.cache ?? null });
+      return original(input, init);
+    };
+  });
   await onboard(page);
   // Around Monday 00:00 the two board requests can fall on either side of the change of week:
   // here "previous" first answers with the week before last; the retry gets last week.
@@ -146,6 +166,11 @@ test("last week's top 3 comes only from the week just before this one", async ({
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBeTruthy();
   expect(keys[1]).toBe(keys[0]);
+  // Opening the tab uses the browser cache; the retry asks the server past it, for both weeks.
+  const fetches = await page.evaluate(() => (window as unknown as { rankingFetches: { url: string; cache: string | null }[] }).rankingFetches);
+  const cacheOf = (week: string) => fetches.filter((f) => new URL(f.url).searchParams.get('week') === week).map((f) => f.cache);
+  expect(cacheOf('current')).toEqual([null, 'reload']);
+  expect(cacheOf('previous')).toEqual([null, 'reload']);
 });
 
 test('a profile edit refused during a guest move is replayed after sync', async ({ page }) => {
@@ -167,6 +192,52 @@ test('a profile edit refused during a guest move is replayed after sync', async 
   const response = await saved;
   expect((await response.json()).profile.dailyGoal).toBe(20);
   expect(refused?.dailyGoal).toBe(20);
+});
+
+test('a refused edit is replayed onto the account, which keeps the fields the learner did not edit', async ({ page }) => {
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok());
+  await onboard(page);
+  await saved;
+  // Starting placement edits the start mode only. That save meets the move (401 session_moved);
+  // then the summary is the account's, with its own exam date and daily goal.
+  const accountDate = examDateIn(200);
+  const puts: Profile[] = [];
+  await page.route('**/api/profile', (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    puts.push(route.request().postDataJSON() as Profile);
+    return puts.length === 1 ? route.fulfill({ status: 401, json: { error: 'session_moved' } }) : route.continue();
+  });
+  await page.route('**/api/progress', async (route) => {
+    if (puts.length === 0) return route.continue();
+    const response = await route.fetch();
+    const summary = await response.json();
+    summary.profile = { ...summary.profile, examDate: accountDate, dailyGoal: 10, updatedAt: puts[0]!.updatedAt + 60_000 };
+    await route.fulfill({ response, json: summary });
+  });
+  await skipPlacement(page);
+  await expect.poll(() => puts.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  expect(puts[0]).toMatchObject({ startMode: 'placement', examDate: examDateIn(90), dailyGoal: 20 });
+  expect(puts[1]).toMatchObject({ startMode: 'placement', examDate: accountDate, dailyGoal: 10 });
+});
+
+test('a profile edit is saved even while a finished set cannot be sent', async ({ page }) => {
+  await onboard(page);
+  // The server cannot take sets for now (a 500); the placement quiz's set stays queued.
+  let failed = 0;
+  await page.route('**/api/attempts', (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    failed += 1;
+    return route.fulfill({ status: 500, json: { error: 'internal' } });
+  });
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.request().postDataJSON()?.startMode === 'placement',
+    { timeout: 20_000 },
+  );
+  await skipPlacement(page);
+  expect((await saved).ok()).toBe(true);
+  expect(failed).toBeGreaterThan(0);
+  const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}').pending?.length ?? 0);
+  expect(pending).toBe(1);
 });
 
 test('a set refused while the guest is being moved to an account is sent again on its own', async ({ page }) => {

@@ -71,6 +71,9 @@ export interface LocalResult {
   timeLimitSec?: number;
 }
 
+/** The fields of a profile edit (saveProfile). */
+export type ProfilePatch = Partial<Omit<Profile, 'updatedAt'>>;
+
 export interface StoreUser {
   id: string;
   name: string;
@@ -86,8 +89,11 @@ export interface StoreState {
   user: StoreUser | null;
   features: FeaturesResponse | null;
   profile: Profile | null;
-  /** A local profile edit that has yet to be accepted by the server. */
-  profilePending: boolean;
+  /**
+   * The fields of local profile edits the server has yet to accept (null: none). They are replayed
+   * onto the server's profile, so an account a guest moved to keeps the fields not edited here.
+   */
+  profilePatch: ProfilePatch | null;
   /** Last summary from the server. */
   server: ProgressSummary | null;
   /** Finished sets not yet accepted by the server. */
@@ -124,7 +130,7 @@ const INITIAL: StoreState = {
   user: null,
   features: null,
   profile: null,
-  profilePending: false,
+  profilePatch: null,
   server: null,
   pending: [],
   results: {},
@@ -182,7 +188,7 @@ function persist() {
     ls.setItem(
       STATE_KEY,
       JSON.stringify({
-        user: state.user, server: state.server, pending: state.pending, results: state.results, profilePending: state.profilePending,
+        user: state.user, server: state.server, pending: state.pending, results: state.results, profilePatch: state.profilePatch,
       }),
     );
   } catch {
@@ -207,7 +213,7 @@ export function hydrate() {
   setState({
     hydrated: true,
     profile: ls ? readJson<Profile>(ls, PROFILE_KEY) : null,
-    profilePending: saved?.profilePending === true,
+    profilePatch: saved?.profilePatch && typeof saved.profilePatch === 'object' ? saved.profilePatch : null,
     user: saved?.user ?? null,
     server: saved?.server ?? null,
     pending: Array.isArray(saved?.pending) ? saved.pending : [],
@@ -412,31 +418,48 @@ async function doSync() {
   try {
     await ensureSession();
     if (!state.features) api.features().then((features) => setState({ features }), () => {});
-    await flushPending();
-    const userId = state.user?.id;
-    const since = nameWrites;
-    let server = await api.progress();
-    if (state.user?.id !== userId) return;
-    const local = state.profile;
-    const needsSave = local && (state.profilePending || !server.profile || server.profile.updatedAt < local.updatedAt);
-    if (needsSave) {
-      server = await api.saveProfile(local);
-      if (state.user?.id !== userId) return;
+    // A set the server cannot take now (a 5xx) stays queued for the next sync, but does not hold
+    // back the profile: an edit is still saved, and the sync then counts as failed.
+    let unsent: { error: unknown } | null = null;
+    try {
+      await flushPending();
+    } catch (error) {
+      unsent = { error };
     }
-    // A newer local edit may have arrived while the save was in flight. The next sync sends it.
-    if (state.profile !== local) {
-      setState({ server: keepNewerName(server, since), sync: 'ok' });
-      return;
-    }
-    const profile = server.profile && (needsSave || !local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
-    setState({ server: keepNewerName(server, since), profile, profilePending: false, sync: 'ok' });
-    if (state.pending.length === 0) resetMoveRetries();
+    await syncProfile(unsent ? 'offline' : 'ok');
+    if (unsent) throw unsent.error;
   } catch (e) {
     console.warn('[bee] sync failed', e);
     // The profile save met a guest being moved to its account: try again soon.
     if (e instanceof ApiError && e.code === 'session_moved') retryAfterMove();
     setState({ sync: 'offline' });
   }
+}
+
+/** Refreshes the summary and reconciles the profile, saving an edit the server has yet to accept. */
+async function syncProfile(status: 'ok' | 'offline') {
+  const userId = state.user?.id;
+  const since = nameWrites;
+  let server = await api.progress();
+  if (state.user?.id !== userId) return;
+  const local = state.profile;
+  const patch = state.profilePatch;
+  const needsSave = local && (patch || !server.profile || server.profile.updatedAt < local.updatedAt);
+  if (needsSave) {
+    // Only the edited fields go onto the server's profile: after a guest moved to an account, a
+    // refused edit (say, the start mode when placement began) must not overwrite what the account
+    // has and the learner did not change here (its exam date).
+    server = await api.saveProfile(patch && server.profile ? { ...server.profile, ...patch, updatedAt: local.updatedAt } : local);
+    if (state.user?.id !== userId) return;
+  }
+  // A newer local edit may have arrived while the save was in flight. The next sync sends it.
+  if (state.profile !== local) {
+    setState({ server: keepNewerName(server, since), sync: status });
+    return;
+  }
+  const profile = server.profile && (needsSave || !local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
+  setState({ server: keepNewerName(server, since), profile, profilePatch: null, sync: status });
+  if (state.pending.length === 0) resetMoveRetries();
 }
 
 let flushing: Promise<void> | null = null;
@@ -476,11 +499,11 @@ function flushPending(): Promise<void> {
             server: keepNewerName(res.summary, since),
             pending: state.pending.filter((p) => p.id !== attempt.id),
             ...(local && !local.score ? { results: { ...state.results, [attempt.id]: withServerScore(local, res) } } : {}),
-            ...(res.summary.profile && !state.profilePending ? { profile: adopt(res.summary.profile) } : {}),
+            ...(res.summary.profile && !state.profilePatch ? { profile: adopt(res.summary.profile) } : {}),
           });
           // Only once nothing is queued (here or when a set is rejected below): a set refused during
           // a move (session_moved) keeps its retry.
-          if (!state.profilePending && state.pending.length === 0) resetMoveRetries();
+          if (!state.profilePatch && state.pending.length === 0) resetMoveRetries();
         } catch (e) {
           if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
             // The server rejected the set for good (a pack changed, a locked unit): drop it rather
@@ -491,7 +514,7 @@ function flushPending(): Promise<void> {
               pending: state.pending.filter((p) => p.id !== attempt.id),
               ...(local && !local.score ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
             });
-            if (!state.profilePending && state.pending.length === 0) resetMoveRetries();
+            if (!state.profilePatch && state.pending.length === 0) resetMoveRetries();
             continue;
           }
           if (e instanceof ApiError && e.status === 401) {
@@ -526,10 +549,14 @@ export const DEFAULT_PROFILE: Omit<Profile, 'updatedAt'> = {
   placementPct: null,
 };
 
-/** Saves (part of) the profile locally at once and on the server in the background. */
-export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile {
+/**
+ * Saves (part of) the profile locally at once and on the server in the background. Until the
+ * server accepts it, the edited fields are kept apart (profilePatch) and sent on top of the
+ * server's profile.
+ */
+export function saveProfile(patch: ProfilePatch): Profile {
   const profile: Profile = { ...DEFAULT_PROFILE, ...state.profile, ...patch, updatedAt: Date.now() };
-  setState({ profile, profilePending: true });
+  setState({ profile, profilePatch: { ...state.profilePatch, ...patch } });
   void sync();
   return profile;
 }
@@ -614,7 +641,7 @@ export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
 
 function clearLocal() {
   resetMoveRetries();
-  setState({ user: null, server: null, pending: [], results: {}, profile: null, profilePending: false, sync: 'idle' });
+  setState({ user: null, server: null, pending: [], results: {}, profile: null, profilePatch: null, sync: 'idle' });
 }
 
 export async function signOut(): Promise<void> {

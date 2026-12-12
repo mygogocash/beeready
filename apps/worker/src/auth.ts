@@ -60,8 +60,11 @@ export async function moveProgress(
   ns: DurableObjectNamespace<UserProgress>,
   fromUserId: string,
   toUserId: string,
-  /** The server time the import counts with (its weeks); the sign-in's own time by default. */
-  nowMs: number = Date.now(),
+  /**
+   * The server time the import counts with (its weeks). By default the time just after the guest's
+   * snapshot, so the weeks include every set the snapshot holds.
+   */
+  nowMs?: number,
 ): Promise<{ attemptsAdded: number }> {
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
@@ -75,16 +78,22 @@ export async function moveProgress(
   }
   if ('error' in move) throw new Error('this guest is already being moved to an account');
   const { token, dump } = move;
+  // Not the time the sign-in started: a set the guest finished just after Monday 00:00, before the
+  // snapshot, must move with its week (the import charges its day and transfers only its weeks).
+  const at = nowMs ?? Date.now();
   const owner = dump.ranking?.movedTo;
   let result: { attemptsAdded: number };
   try {
-    const imported = await to.importData(dump, nowMs, toUserId, { guestId: fromUserId, token });
+    const imported = await to.importData(dump, at, toUserId, { guestId: fromUserId, token });
     if (imported.cancelled) throw new Error('guest move was cancelled');
     result = imported;
     if (dump.ranking && owner && owner !== toUserId) {
       // The guest's weekly XP belongs to the account an earlier move went to: what the guest
-      // earned since goes there too (only what it has not had), before the guest is erased.
-      await ns.getByName(owner).importData({ version: 1, profile: null, attempts: [], reports: [], ranking: dump.ranking }, nowMs, owner);
+      // earned since goes there too (only what it has not had), before the guest is erased. Only
+      // the XP: that account's name stays its own (one it cleared is not brought back by a sign-in
+      // with another account); its first move already offered it the guest's name.
+      const ranking = { ...dump.ranking, displayName: null };
+      await ns.getByName(owner).importData({ version: 1, profile: null, attempts: [], reports: [], ranking }, at, owner);
     }
   } catch (e) {
     // Resolve the claim at the destination because the reply can be lost after it commits.

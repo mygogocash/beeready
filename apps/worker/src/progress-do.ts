@@ -443,6 +443,10 @@ export class UserProgress extends DurableObject<Env> {
     } catch (e) {
       const tries = (info?.retryCount ?? 0) + 1;
       console.warn(JSON.stringify({ event: 'ranking_send_failed', tries, error: String(e) }));
+      // The guest moved to an account while this send was on its way (finishMove): its one alarm
+      // now deletes it a day later, and a retry must not replace it (it would end the late-write
+      // fence early). Nothing can be sent from a moved guest anyway.
+      if (this.retired()) return;
       await this.ctx.storage.setAlarm(Date.now() + Math.min(RANK_RETRY_MS * 2 ** Math.min(tries, 5), RANK_RETRY_MAX_MS));
     }
   }
