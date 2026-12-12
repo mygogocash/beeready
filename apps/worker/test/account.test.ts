@@ -12,6 +12,7 @@ import {
 	Client,
 	answersFor,
 	attempt,
+	inOneRateLimitWindow,
 	mock1Pack,
 	practicePacks,
 	question,
@@ -585,16 +586,18 @@ describe("download my data", () => {
 
 	it("needs a session, and is rate-limited per user: 3 a minute, then 429 with Retry-After", async () => {
 		expect((await new Client().get(exportPath("someone"))).status).toBe(401);
-		const guest = await signInGuest();
-		const id = (await guest.me()).id;
-		for (let i = 0; i < 3; i++) expect((await guest.get(exportPath(id))).status).toBe(200);
-		const limited = await guest.get(exportPath(id));
-		expect(limited.status).toBe(429);
-		expect(limited.body).toEqual({ error: "too_many_exports" });
-		expect(limited.headers.get("retry-after")).toBe("60");
-		// Another user is not affected.
-		const other = await signInGuest();
-		expect((await other.get(exportPath((await other.me()).id))).status).toBe(200);
+		await inOneRateLimitWindow(60, async () => {
+			const guest = await signInGuest();
+			const id = (await guest.me()).id;
+			for (let i = 0; i < 3; i++) expect((await guest.get(exportPath(id))).status).toBe(200);
+			const limited = await guest.get(exportPath(id));
+			expect(limited.status).toBe(429);
+			expect(limited.body).toEqual({ error: "too_many_exports" });
+			expect(limited.headers.get("retry-after")).toBe("60");
+			// Another user is not affected.
+			const other = await signInGuest();
+			expect((await other.get(exportPath((await other.me()).id))).status).toBe(200);
+		});
 	});
 
 	it("exports only the account the learner is looking at: no userId is 400, another account is 409", async () => {
