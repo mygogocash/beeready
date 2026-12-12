@@ -38,9 +38,12 @@ jobs:
     environment:
       name: ${{ inputs.mode }}
       url: https://beeready-${{ inputs.mode }}.myinternal.workers.dev/
+    # One deploy at a time per mode. queue: max keeps every waiting job (up to 100) in arrival order;
+    # the default would cancel a waiting job whenever another arrives, even a newer commit's.
     concurrency:
       group: deploy-app-${{ inputs.mode }}
       cancel-in-progress: false
+      queue: max
     env:
       MODE: ${{ inputs.mode }}
       CF_SEND_TELEMETRY: "false"

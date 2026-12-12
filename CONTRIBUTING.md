@@ -48,7 +48,7 @@ bunx playwright test
 
 **Dev:** after a push to `main`, and once every CI job has passed, the same workflow delivers to dev. The app and the admin are separate targets. Each one's deploy job takes the target's lock (its concurrency group, `deploy-app-dev` or `deploy-admin-dev`), then its first step, the dev release gate (`.github/actions/dev-gate`), decides whether this commit deploys. It reads the target's release record: the artifacts `dev-<target>-deploying`, written just before the deploy changes anything, and `dev-<target>-verified`, written once the target's smoke has passed. In order:
 
-1. **A stale commit never deploys.** If the target already runs a newer commit, the job leaves it live and logs a "Stale commit not deployed" notice. CI runs on `main` can finish out of order; this keeps an older run from replacing a newer release. GitHub keeps only one waiting job per lock, so an older run can also push the newest commit's deploy job out of the queue (that job shows as cancelled). When the stale job sees that `main`'s head is not released, a second notice says so. Run CI on `main` by hand to deliver it, or let the next push do it.
+1. **A stale commit never deploys.** If the target already runs a newer commit, the job leaves it live and logs a "Stale commit not deployed" notice. CI runs on `main` can finish out of order; this keeps an older run from replacing a newer release. The locks keep every waiting job, in arrival order (`queue: max`; GitHub's default would cancel a waiting job whenever another arrives). A waiting job can still be cancelled, by hand or past GitHub's limit of 100 waiting jobs. When the stale job sees that `main`'s head is not released, a second notice says so. Run CI on `main` by hand to deliver it, or let the next push do it.
 2. **A manual run deploys.** To redeploy both to dev without a change, open Actions > CI > Run workflow on `main`.
 3. **A pending target deploys.** If the target's last release was not verified (its deploy or its smoke failed, or was cancelled), the next push deploys it, even a push that changes nothing for it.
 4. **Otherwise, only what changed deploys,** compared with the commit of the target's last verified release:
@@ -78,6 +78,8 @@ With no record (the first run, or after the records expired), the target deploys
 | `CLOUDFLARE_ACCOUNT_ID` | variable | repository | the GoGoCash account ID; cf and Wrangler refuse to deploy to any other account | repository admins |
 
 The `dev` and `staging` environments accept deployments from `main` only, so a pull request cannot read their secrets.
+
+Cloudflare grants the token's Workers Scripts and D1 permissions per account, not per Worker or per database. So a job that holds the token for dev could also change the staging Worker or the staging D1. What keeps dev jobs off staging is the workflow code on `main`, which only reaches `main` through a reviewed pull request, not the token. A separate token per environment would not change this; only a separate Cloudflare account would.
 
 Set or rotate a secret without it appearing in your shell history or in logs: `gh secret set NAME --env dev -R mygogocash/beeready` prompts for the value and hides it. Never pass a value with `--body` or put it in a file in the repository.
 

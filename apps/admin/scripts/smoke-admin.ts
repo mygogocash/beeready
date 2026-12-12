@@ -6,13 +6,13 @@
  * no request to another host (the account avatar is Payload's built-in icon, not Gravatar).
  *
  * The service token goes to the admin origin only, and never to a redirect: the browser never holds
- * it. Each browser request to the admin origin is sent from here with the token, without following
- * redirects, and its response is handed back to the browser. A redirect is handed back only once
- * every hop of its chain has been checked to stay on the admin origin. Access answers with its
- * host-only CF_Authorization cookie, which authenticates the redirects the browser follows itself and
- * which the browser sends to no other host. A request to any other origin is blocked before it is sent.
+ * it. Each browser request to the admin origin is sent from here, with the browser's cookies and the
+ * token, without following redirects, and its response is handed back to the browser. A request to
+ * any other origin is blocked before it is sent. Chromium follows a redirect without calling the
+ * guard, so it never gets one: the guard checks each redirect's destination and either requests it
+ * itself (a subresource) or stops the navigation there, and the smoke navigates to it (a page).
  */
-import { chromium, type Route } from '@playwright/test'
+import { chromium, type APIResponse, type Route } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -43,21 +43,9 @@ const origin = new URL(base).origin
 const offOrigin = (url: string) => !url.startsWith('data:') && !url.startsWith('blob:') && new URL(url).origin !== origin
 // Node-side request to the admin origin with the token; a redirect is returned, never followed.
 const accessGet = (path: string) => fetch(new URL(path, origin), { headers: accessHeaders, redirect: 'manual' })
-// Chromium follows a redirect without calling the route guard, so before a redirect is handed to it,
-// every hop is checked from here: the chain is followed with the token on each same-origin hop, and
-// the first destination on another origin is returned. The smoke only loads pages, hence GET.
-async function redirectExit(from: string, status: number, location: string | undefined): Promise<string | undefined> {
-  for (let hop = 1; status >= 300 && status < 400 && location; hop++) {
-    const next = new URL(location, from).href
-    if (offOrigin(next)) return next
-    if (hop > 10) return `${next} (more than 10 redirects)`
-    const response = await fetch(next, { headers: accessHeaders, redirect: 'manual' })
-    await response.body?.cancel()
-    from = next
-    status = response.status
-    location = response.headers.get('location') ?? undefined
-  }
-  return undefined
+const redirectTarget = (response: APIResponse, from: string) => {
+  const location = response.headers().location
+  return response.status() >= 300 && response.status() < 400 && location ? new URL(location, from).href : undefined
 }
 
 const initProbe = await accessGet('/api/users/init')
@@ -78,27 +66,48 @@ try {
       const elsewhere: string[] = []
       page.on('pageerror', error => clientErrors.push(error.message))
       page.on('console', message => { if (message.type() === 'error') clientErrors.push(message.text()) })
-      // A second net: the guard cannot see a request the browser makes for a redirect.
+      // Destinations of page redirects the guard stopped, for the smoke to navigate to.
+      const redirects: string[] = []
       page.on('request', request => { if (offOrigin(request.url())) elsewhere.push(request.url()) })
       await page.route('**/*', async (intercepted: Route) => {
         const request = intercepted.request()
         if (offOrigin(request.url())) return intercepted.abort('blockedbyclient')
+        const headers = { ...request.headers(), ...accessHeaders }
         try {
-          const response = await intercepted.fetch({ headers: { ...request.headers(), ...accessHeaders }, maxRedirects: 0 })
-          const exit = await redirectExit(request.url(), response.status(), response.headers().location)
-          if (exit) {
-            elsewhere.push(exit)
-            return await intercepted.abort('blockedbyclient')
+          let url = request.url()
+          let response = await intercepted.fetch({ headers, maxRedirects: 0 })
+          // Each destination is checked before it is requested. Later hops are GETs: the smoke only loads pages.
+          for (let next = redirectTarget(response, url), hop = 1; next; next = redirectTarget(response, url), hop++) {
+            if (offOrigin(next)) {
+              elsewhere.push(next)
+              return await intercepted.abort('blockedbyclient')
+            }
+            if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+              redirects.push(next)
+              return await intercepted.abort('aborted')
+            }
+            if (hop > 10) throw new Error(`${request.url()}: more than 10 redirects`)
+            url = next
+            response = await intercepted.fetch({ url, method: 'GET', headers, maxRedirects: 0 })
           }
           await intercepted.fulfill({ response })
         } catch {
           await intercepted.abort('failed').catch(() => {})
         }
       })
-      const response = await page.goto(`${base}${route}`, { waitUntil: 'networkidle' }).catch((error: unknown) => {
-        assert.deepEqual(elsewhere, [], `${route} at ${viewport.width}x${viewport.height} requests to other hosts`)
-        throw error
-      })
+      let response: Awaited<ReturnType<typeof page.goto>> = null
+      for (let url = `${base}${route}`, hop = 0; ; hop++) {
+        assert.ok(hop <= 10, `${route}: more than 10 redirects`)
+        redirects.length = 0
+        response = await page.goto(url, { waitUntil: 'networkidle' }).catch((error: unknown): null => {
+          if (redirects.length) return null
+          assert.deepEqual(elsewhere, [], `${route} at ${viewport.width}x${viewport.height} requests to other hosts`)
+          throw error
+        })
+        const next = redirects.shift()
+        if (!next) break
+        url = next
+      }
       assert.equal(response?.status(), 200, `${route} should load at ${viewport.width}x${viewport.height}`)
       await page.locator('body').waitFor({ state: 'visible' })
       const bodyText = await page.locator('body').innerText()
@@ -113,9 +122,10 @@ try {
         const roleFields = await page.locator('#field-role, label[for="field-role"]').count() + await page.getByText('Role', { exact: true }).count()
         assert.equal(roleFields, 0, 'first-user page must not offer a role: the first user is always an admin')
       }
+      assert.deepEqual(elsewhere, [], `${route} at ${viewport.width}x${viewport.height} requests to other hosts`)
+      assert.deepEqual(redirects, [], `${route} at ${viewport.width}x${viewport.height}: a later page redirect was stopped`)
       const broken = await page.locator('img').evaluateAll(images => (images as HTMLImageElement[]).filter(image => !image.complete || image.naturalWidth === 0).map(image => image.src || image.alt))
       assert.deepEqual(broken, [], `${route} at ${viewport.width}x${viewport.height} broken images`)
-      assert.deepEqual(elsewhere, [], `${route} at ${viewport.width}x${viewport.height} requests to other hosts`)
       const shot = join(screenshotDir, `${viewport.width}x${viewport.height}-${route.split('/').at(-1)}.png`)
       await page.screenshot({ path: shot, fullPage: true })
       assert.deepEqual(clientErrors, [], `${route} at ${viewport.width}x${viewport.height} browser errors: ${clientErrors.join('; ')}`)

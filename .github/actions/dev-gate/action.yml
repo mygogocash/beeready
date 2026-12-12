@@ -67,8 +67,8 @@ runs:
           deploy "The $TARGET's recorded release, $last_sha, is not in this repository's history: deploy $head." true
         elif [[ "$last_sha" != "$head" ]] && git merge-base --is-ancestor "$head" "$last_sha"; then
           echo "::notice title=Stale commit not deployed::$head is older than $last_sha, which is already released to the dev $TARGET. The $TARGET was not deployed, and $last_sha stays live."
-          # GitHub keeps one pending job per concurrency group, so this older job may have displaced
-          # main's head from the queue. Say so when the head is not the released commit.
+          # The deploy locks queue every waiting job, but a queued job can still be cancelled (by
+          # hand, or past GitHub's 100 waiting jobs). Say so when main's head is not released.
           main_head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
           if [[ "$main_head" != "$last_sha" ]]; then
             echo "::notice title=main's head not released to the $TARGET yet::$main_head is not released to the dev $TARGET yet. Its own CI run delivers it; if that run's deploy job for the $TARGET was cancelled, run CI on main by hand (Actions > CI > Run workflow)."

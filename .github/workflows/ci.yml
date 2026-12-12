@@ -19,8 +19,9 @@ on:
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older run. Runs on main are never
-# cancelled: each commit gets its own group. The deploy jobs queue on one group per target, where
-# the dev release gate keeps an older commit from replacing a newer release.
+# cancelled: each commit gets its own group. The deploy jobs queue on one group per target
+# (queue: max, so no waiting job is dropped), where the dev release gate keeps an older commit from
+# replacing a newer release.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -172,9 +173,11 @@ jobs:
     environment:
       name: dev
       url: https://beeready-admin-dev.myinternal.workers.dev/admin
+    # Same lock rules as the app's deploy job (deploy-app.yml).
     concurrency:
       group: deploy-admin-dev
       cancel-in-progress: false
+      queue: max
     env:
       WRANGLER_SEND_METRICS: "false"
       CF_SEND_TELEMETRY: "false"
