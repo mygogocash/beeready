@@ -548,6 +548,62 @@ export async function resetProgress(): Promise<void> {
   clearLocal();
 }
 
+/**
+ * Deletes this account and all its data on the server (POST /api/account/delete), then this
+ * device's copy: the browser ends up as on a first visit (no session, no local data). A running
+ * sync finishes first, so nothing is written after the delete. When the request gets no answer (a
+ * dropped connection), it is sent once more: a 401 then means the first one went through, because
+ * the session is gone. Returns whether the server erased the progress store at once (otherwise its
+ * daily job does).
+ */
+export async function deleteAccount(confirm: string): Promise<{ progressErased: boolean }> {
+  await syncing?.catch(() => {});
+  let progressErased = true;
+  try {
+    progressErased = (await api.deleteAccount(confirm)).progressErased;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    try {
+      progressErased = (await api.deleteAccount(confirm)).progressErased;
+    } catch (again) {
+      if (!(again instanceof ApiError && again.status === 401)) throw again;
+    }
+  }
+  clearLocal();
+  wipeDeviceData();
+  return { progressErased };
+}
+
+/** Removes every BeeReady key (bee.*) from this browser's storage: the store, mock exams in progress, hints. */
+function wipeDeviceData() {
+  const ls = storage();
+  if (!ls) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i);
+      if (key?.startsWith('bee.')) keys.push(key);
+    }
+    for (const key of keys) ls.removeItem(key);
+  } catch {
+    // storage blocked: nothing was stored either
+  }
+}
+
+/**
+ * "Download my data": the learner's data from the server as a JSON file. Creates the session first
+ * if this device has none yet. Throws ApiError (429 when asked too often) or a network error.
+ */
+export async function exportMyData(): Promise<{ blob: Blob; fileName: string }> {
+  try {
+    return await api.exportData();
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 401) throw e;
+    await ensureSession();
+    return api.exportData();
+  }
+}
+
 /** Starts syncing in the background and again when the tab comes back or the network returns. */
 export function startSync() {
   hydrate();

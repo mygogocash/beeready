@@ -1,0 +1,259 @@
+import { readFileSync } from 'node:fs';
+
+import type { DataExport } from '@beeready/shared';
+import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
+
+/**
+ * บัญชีและข้อมูล (download my data, delete my account), the home-screen manifest, and the in-app
+ * browser notice. Runs at 360x800 and 820x1180 like the smoke test.
+ */
+
+const id = (page: Page, testId: string) => page.getByTestId(testId);
+
+async function shot(page: Page, name: string, scrollTo?: string) {
+  const dir = process.env.SHOTS_DIR;
+  if (!dir) return;
+  if (scrollTo) await id(page, scrollTo).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400); // let sheets finish fading in
+  await page.screenshot({ path: `${dir}/${test.info().project.name}-${name}.png`, fullPage: false });
+}
+
+/** A new guest through onboarding (scratch start, goal 20), ending on home. */
+async function onboard(page: Page) {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/welcome$/);
+  await id(page, 'onboarding-next').click();
+  await id(page, 'exam-option-ocsc-a-bachelor').click();
+  await id(page, 'onboarding-next').click();
+  await id(page, 'date-unknown').click();
+  await id(page, 'onboarding-next').click();
+  await id(page, 'start-scratch').click();
+  await id(page, 'onboarding-next').click();
+  await id(page, 'goal-20').click();
+  await id(page, 'onboarding-next').click();
+  await expect(page).toHaveURL(/\/$/);
+}
+
+/** The signed-in user as the server sees this browser (cookies shared with the page). */
+async function me(request: APIRequestContext): Promise<{ id: string } | null> {
+  const res = await request.get('/api/me');
+  return ((await res.json()) as { user: { id: string } | null }).user;
+}
+
+test('a guest downloads their data, then deletes the account and starts fresh', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await onboard(page);
+  // The profile reached the server (the export reads it from there).
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  const before = await me(page.request);
+  expect(before).not.toBeNull();
+
+  // ฉัน → บัญชีและข้อมูล
+  await id(page, 'tab-me').click();
+  await expect(id(page, 'me-account-section')).toBeVisible();
+  await id(page, 'account-link').click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(id(page, 'delete-card')).toContainText('ลบบัญชีและข้อมูล');
+  await expect(id(page, 'privacy-link')).toHaveAttribute('href', '/privacy');
+  await shot(page, 'account-01');
+
+  // Download my data: a JSON file of this learner's data, without the answer key.
+  const download = page.waitForEvent('download');
+  await id(page, 'download-data').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^beeready-data-\d{4}-\d{2}-\d{2}\.json$/);
+  const text = readFileSync((await file.path())!, 'utf8');
+  const data = JSON.parse(text) as DataExport;
+  expect(data).toMatchObject({ format: 'beeready-data-export', version: 1, account: { id: before!.id, isGuest: true } });
+  expect(data.profile).toMatchObject({ examId: 'ocsc-a-bachelor', dailyGoal: 20 });
+  expect(text).not.toMatch(/answerIndex|explanation/);
+  await expect(id(page, 'download-message')).toContainText('ดาวน์โหลดแล้ว');
+
+  // Delete: the confirm button waits for the typed word.
+  await id(page, 'delete-account').click();
+  await expect(id(page, 'delete-dialog')).toBeVisible();
+  await expect(id(page, 'delete-confirm')).toBeDisabled();
+  await id(page, 'delete-confirm-input').fill('ลบบ');
+  await expect(id(page, 'delete-confirm')).toBeDisabled();
+  await id(page, 'delete-confirm-input').fill('ลบ');
+  await expect(id(page, 'delete-confirm')).toBeEnabled();
+  await shot(page, 'account-02-confirm');
+  await id(page, 'delete-confirm').click();
+
+  // A short confirmation; the browser is signed out and holds no BeeReady data.
+  await expect(id(page, 'account-deleted')).toBeVisible();
+  await expect(id(page, 'account-deleted')).toContainText('ลบบัญชีและข้อมูลแล้ว');
+  await shot(page, 'account-03-deleted');
+  expect(await me(page.request)).toBeNull();
+  const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('bee.') && k !== 'bee.store.v1'));
+  expect(keys).toEqual([]);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}'));
+  expect(stored.user ?? null).toBeNull();
+  expect(stored.pending ?? []).toEqual([]);
+
+  // Starting over is a first visit: onboarding, as a new guest.
+  await id(page, 'account-start-over').click();
+  await expect(page).toHaveURL(/\/welcome$/);
+  await expect.poll(async () => (await me(page.request))?.id ?? null).not.toBeNull();
+  expect((await me(page.request))!.id).not.toBe(before!.id);
+
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('the home-screen manifest is served, with valid icons', async ({ page, request }) => {
+  const res = await request.get('/manifest.webmanifest');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toContain('application/manifest+json');
+  const manifest = (await res.json()) as {
+    name: string;
+    short_name: string;
+    display: string;
+    start_url: string;
+    scope: string;
+    lang: string;
+    theme_color: string;
+    background_color: string;
+    icons: { src: string; sizes: string; type: string; purpose: string }[];
+  };
+  expect(manifest).toMatchObject({ display: 'standalone', start_url: '/', scope: '/', lang: 'th', theme_color: '#FBF7EF', background_color: '#FBF7EF' });
+  expect(manifest.name).toContain('BeeReady');
+  expect(manifest.short_name).toMatch(/[฀-๿]/); // Thai
+  const sizes = (purpose: string) => manifest.icons.filter((i) => i.purpose === purpose).map((i) => i.sizes);
+  expect(sizes('any')).toEqual(expect.arrayContaining(['192x192', '512x512']));
+  expect(sizes('maskable')).toEqual(expect.arrayContaining(['512x512']));
+
+  // Every icon is a PNG of the size it claims.
+  const pngSize = (buf: Buffer) => `${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`;
+  for (const icon of manifest.icons) {
+    const img = await request.get(icon.src);
+    expect(img.status(), icon.src).toBe(200);
+    expect(img.headers()['content-type']).toBe('image/png');
+    const body = await img.body();
+    expect(body.subarray(1, 4).toString('latin1')).toBe('PNG');
+    expect(pngSize(body), icon.src).toBe(icon.sizes);
+  }
+
+  // The page links the manifest and has the iOS home-screen tags and icon.
+  await page.goto('/welcome');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest');
+  await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
+  await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'default');
+  await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', manifest.short_name);
+  const touch = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  const touchImg = await request.get(touch!);
+  expect(touchImg.headers()['content-type']).toBe('image/png');
+  expect(pngSize(await touchImg.body())).toBe('180x180');
+  // No service worker is registered.
+  expect(await page.evaluate(async () => (navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0))).toBe(0);
+});
+
+test.describe('inside LINE', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (Linux; Android 13; SM-A536E Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/125.0.6422.165 Mobile Safari/537.36 Line/14.9.1/IAB',
+  });
+
+  test('practice works with no warning; ฉัน explains once how to open in Chrome', async ({ page }) => {
+    await onboard(page);
+    await expect(id(page, 'unit-start').first()).toBeVisible();
+    await expect(id(page, 'in-app-notice')).toHaveCount(0);
+    await expect(id(page, 'in-app-sheet')).toHaveCount(0);
+
+    await id(page, 'tab-me').click();
+    await expect(id(page, 'in-app-notice')).toContainText('LINE');
+    await expect(id(page, 'install-hint')).toHaveCount(0);
+    await shot(page, 'inapp-01-notice', 'in-app-notice');
+    await id(page, 'in-app-notice-how').click();
+    await expect(id(page, 'in-app-sheet')).toBeVisible();
+    // LINE opens a link outside when it carries openExternalBrowser=1.
+    await expect(id(page, 'in-app-open')).toContainText('เปิดใน Chrome');
+    await expect(id(page, 'in-app-copy')).toBeVisible();
+    await shot(page, 'inapp-02-sheet');
+    await id(page, 'in-app-close').click();
+
+    // Once: not shown again on the next visit.
+    await page.reload();
+    await expect(id(page, 'me-account-section')).toBeVisible();
+    await expect(id(page, 'in-app-notice')).toHaveCount(0);
+  });
+});
+
+test.describe('inside Facebook on iPhone', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/470.0.0.40.99;FBBV/615316484;FBDV/iPhone14,5;FBMD/iPhone;FBSN/iOS;FBSV/17.5;FBSS/3;FBID/phone;FBLC/th_TH;FBOP/5;FBRV/617458530]',
+  });
+
+  test('the Google button explains why sign-in needs Safari instead of starting it', async ({ page }) => {
+    // Google sign-in switched on, as on beeready-dev (local and CI runs have no Google client).
+    await page.route('**/api/features', (route) =>
+      route.fulfill({ json: { google: true, line: false, env: 'localhost' }, headers: { 'Cache-Control': 'no-store' } }),
+    );
+    await onboard(page);
+    await id(page, 'tab-me').click();
+    await id(page, 'google-signin').click();
+    await expect(id(page, 'in-app-sheet')).toBeVisible();
+    await expect(id(page, 'in-app-sheet')).toContainText('disallowed_useragent');
+    // Facebook on iPhone has no way to open Safari from a link: the menu steps, and copy link.
+    await expect(id(page, 'in-app-open')).toHaveCount(0);
+    await expect(id(page, 'in-app-steps')).toContainText('Safari');
+    await expect(id(page, 'in-app-copy')).toBeVisible();
+    await shot(page, 'inapp-03-google');
+    await id(page, 'in-app-close').click();
+    await expect(id(page, 'in-app-sheet')).toBeHidden();
+    await expect(page).toHaveURL(/\/me$/); // no trip to Google
+  });
+});
+
+test.describe('add to home screen', () => {
+  test.describe('Safari on iPhone', () => {
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    });
+
+    test('ฉัน shows the Share-menu steps until closed', async ({ page }) => {
+      await onboard(page);
+      await id(page, 'tab-me').click();
+      await expect(id(page, 'install-steps-ios')).toContainText('เพิ่มไปยังหน้าจอโฮม');
+      await expect(id(page, 'in-app-notice')).toHaveCount(0);
+      await shot(page, 'install-01-ios', 'install-hint');
+      await id(page, 'install-hint-close').click();
+      await expect(id(page, 'install-hint')).toHaveCount(0);
+      await page.reload();
+      await expect(id(page, 'me-account-section')).toBeVisible();
+      await expect(id(page, 'install-hint')).toHaveCount(0);
+    });
+  });
+
+  test.describe('Chrome on Android', () => {
+    test.use({
+      userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+    });
+
+    test("ฉัน offers Chrome's install prompt when the browser has one", async ({ page }) => {
+      await onboard(page);
+      await id(page, 'tab-me').click();
+      // Before Chrome offers to install: the menu steps.
+      await expect(id(page, 'install-steps-android')).toBeVisible();
+      // Chrome fires beforeinstallprompt (simulated: a local http origin is not installable).
+      await page.evaluate(() => {
+        const w = window as unknown as { __prompted: number };
+        w.__prompted = 0;
+        const e = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+          prompt: async () => {
+            w.__prompted += 1;
+          },
+          userChoice: Promise.resolve({ outcome: 'accepted' as const }),
+        });
+        window.dispatchEvent(e);
+      });
+      await expect(id(page, 'install-button')).toBeVisible();
+      await shot(page, 'install-02-android', 'install-hint');
+      await id(page, 'install-button').click();
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __prompted: number }).__prompted)).toBe(1);
+      await expect(id(page, 'install-hint')).toHaveCount(0);
+    });
+  });
+});
