@@ -225,13 +225,33 @@ describe("POST /api/tutor", () => {
 		expect(calls).toHaveLength(3);
 	});
 
-	it("counts a lesson or drill set that was submitted as shown", async () => {
+	it("does not count a submitted lesson or drill: only its checks show answers", async () => {
 		const ip = newIp();
 		const guest = await signInGuest();
+		// A drill submission returns no answers, so it unlocks nothing (no way around the check limit).
 		await guest.record(attempt("drill", "drill", answersFor(["eng-001", "civ-001"])));
+		expect((await askTutor(guest, "eng-001", "explain", ip)).status).toBe(403);
+		await check(guest, "eng-001");
 		expect((await askTutor(guest, "eng-001", "explain", ip)).status).toBe(200);
-		expect((await askTutor(guest, "civ-001", "explain", ip)).status).toBe(200);
-		expect((await askTutor(guest, "eng-002", "explain", ip)).status).toBe(403);
+		expect((await askTutor(guest, "civ-001", "explain", ip)).status).toBe(403);
+	});
+
+	it("counts a retried mock submission again (its review is sent again)", async () => {
+		const ip = newIp();
+		const guest = await signInGuest();
+		const mock = attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id)));
+		await guest.record(mock);
+		// As if the set was recorded before schema v3 and its answers were compacted since.
+		const { id } = await guest.me();
+		await runInDurableObject(userProgress(id), (_i, state) => {
+			state.storage.sql.exec(`DELETE FROM revealed`);
+		});
+		expect((await askTutor(guest, "m1-02", "explain", ip)).status).toBe(403);
+		const retry = await guest.post<{ duplicate: boolean; review?: unknown[] }>("/api/attempts", mock);
+		expect(retry.status).toBe(200);
+		expect(retry.body.duplicate).toBe(true);
+		expect(retry.body.review).toHaveLength(mock1Pack.questions.length);
+		expect((await askTutor(guest, "m1-02", "explain", ip)).status).toBe(200);
 	});
 
 	it("generates once per question, pack version, kind and prompt version, and serves every learner from D1", async () => {
@@ -516,6 +536,7 @@ describe("questions a user has been shown (UserProgress schema v3)", () => {
 	it("fills `revealed` from the attempts of an object migrated from version 2", async () => {
 		const ip = newIp();
 		const guest = await signInGuest();
+		await check(guest, "ana-011");
 		await guest.record(attempt("drill", "drill", answersFor(["ana-011", "eng-003"])));
 		await guest.record(attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id))));
 		const { id } = await guest.me();
@@ -526,14 +547,15 @@ describe("questions a user has been shown (UserProgress schema v3)", () => {
 			state.storage.sql.exec(`UPDATE meta SET value = '2' WHERE key = 'schema_version'`);
 			(instance as unknown as { schemaReady: boolean }).schemaReady = false;
 		});
-		expect((await askTutor(guest, "ana-011", "explain", ip)).status).toBe(200);
+		// Mocks are backfilled; practice checks were not recorded before v3, and drills reveal nothing.
 		expect((await askTutor(guest, "m1-05", "explain", ip)).status).toBe(200);
-		expect((await askTutor(guest, "ana-012", "explain", ip)).status).toBe(403);
+		expect((await askTutor(guest, "ana-011", "explain", ip)).status).toBe(403);
+		expect((await askTutor(guest, "eng-003", "explain", ip)).status).toBe(403);
 		const version = await runInDurableObject(userProgress(id), (_i, state) =>
 			state.storage.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).one().value,
 		);
 		expect(version).toBe("3");
-		expect((await userProgress(id).exportData()).revealed).toHaveLength(2 + mock1Pack.questions.length);
+		expect((await userProgress(id).exportData()).revealed).toHaveLength(mock1Pack.questions.length);
 	});
 
 	it("imports `revealed` from a dump, and from the attempts of a dump made before version 3", async () => {
@@ -544,10 +566,12 @@ describe("questions a user has been shown (UserProgress schema v3)", () => {
 
 		const source = await signInGuest();
 		await source.record(attempt("drill", "drill", answersFor(["ana-014"])));
+		await source.record(attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id))));
 		const old = await userProgress((await source.me()).id).exportData();
 		delete old.revealed;
 		await stub.importData(old);
-		expect(await stub.hasRevealed("ana-014")).toBe(true);
+		expect(await stub.hasRevealed("m1-07")).toBe(true);
+		expect(await stub.hasRevealed("ana-014")).toBe(false);
 	});
 
 	it("is erased with the rest of the progress", async () => {

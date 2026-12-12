@@ -19,6 +19,7 @@ import {
   type SubjectScore,
   type TopicScore,
   type UnitProgress,
+  SERVER_SCORED_KINDS,
   bangkokDay,
   addDays,
   computeReadiness,
@@ -90,7 +91,7 @@ export interface ProgressDump {
 /**
  * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary);
  * 3 = `revealed`, the questions whose answer the user has been shown (the AI tutor answers only
- * those), filled from the stored attempts on migration. Migrations run in ensureSchema().
+ * those), filled from the stored mocks and placements on migration. Migrations run in ensureSchema().
  */
 const SCHEMA_VERSION = 3;
 
@@ -132,9 +133,18 @@ const SCHEMA = [
      correct INTEGER NOT NULL, seconds INTEGER NOT NULL, attempts INTEGER NOT NULL, mocks INTEGER NOT NULL,
      longest_streak INTEGER NOT NULL)`,
   // v3: questions whose answer this user has been shown: checked in practice (GET /api/check) or in
-  // a submitted set (POST /api/attempts). POST /api/tutor answers only these.
+  // a submitted mock or placement (POST /api/attempts). POST /api/tutor answers only these.
   `CREATE TABLE IF NOT EXISTS revealed (question_id TEXT PRIMARY KEY, revealed_at INTEGER NOT NULL)`,
 ];
+
+/**
+ * Attempt kinds whose submission reveals its questions' answers: the server sends a review of every
+ * question (mock exams and placement, SERVER_SCORED_KINDS). Lessons and drills reveal through
+ * GET /api/check only, one checked question at a time.
+ */
+function revealsOnSubmit(kind: string): boolean {
+  return (SERVER_SCORED_KINDS as readonly string[]).includes(kind);
+}
 
 /** Adds the question IDs of one attempt's answers ([questionId, choice, correct, timeMs] JSON) to `revealed`. */
 const REVEAL_FROM_ANSWERS = `INSERT OR IGNORE INTO revealed (question_id, revealed_at)
@@ -196,12 +206,15 @@ export class UserProgress extends DurableObject<Env> {
         );
       }
       if (version < 3) {
-        // v2 → v3: every question of a stored attempt was revealed (checked in a lesson or drill, or
-        // in a submitted mock's or placement's review). Attempts older than the latest 1,000 keep no
-        // per-question detail, so their questions are not added.
-        const rows = sql.exec<{ answers: string; finished_at: number }>(`SELECT answers, finished_at FROM attempts`).toArray();
+        // v2 → v3: every question of a stored mock or placement was revealed by its review. Practice
+        // checks were not recorded before v3; the app checks such a question again when the tutor
+        // answers 403. Attempts older than the latest 1,000 keep no per-question detail, so their
+        // questions are not added (a retry of the same attempt reveals them, see recordAttempt).
+        const rows = sql
+          .exec<{ kind: string; answers: string; finished_at: number }>(`SELECT kind, answers, finished_at FROM attempts`)
+          .toArray();
         for (const a of rows) {
-          sql.exec(REVEAL_FROM_ANSWERS, a.finished_at, a.answers);
+          if (revealsOnSubmit(a.kind)) sql.exec(REVEAL_FROM_ANSWERS, a.finished_at, a.answers);
         }
       }
       sql.exec(
@@ -244,7 +257,12 @@ export class UserProgress extends DurableObject<Env> {
   ): RecordAttemptResponse | { error: 'unit_locked' } {
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
-    if (existing) return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
+    if (existing) {
+      // A retry of a mock or placement gets its review again (POST /api/attempts), so it reveals
+      // again too: this covers a set recorded before schema v3 whose answers were since compacted.
+      if (revealsOnSubmit(attempt.kind)) this.insertRevealed(attempt.answers.map((a) => a.questionId), nowMs);
+      return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
+    }
     // Progression: a lesson only counts for a unit that is open on the user's path (done, skipped
     // by placement, or the current one).
     if (attempt.kind === 'lesson') {
@@ -273,8 +291,8 @@ export class UserProgress extends DurableObject<Env> {
       this.insertAttempt(row);
       this.applyToDerived(row);
       if (attempt.kind === 'placement') this.applyPlacement(attempt, nowMs);
-      // A submitted set reveals its questions (a mock's or placement's review shows every answer).
-      this.sql.exec(REVEAL_FROM_ANSWERS, nowMs, row.answers);
+      // A submitted mock or placement reveals its questions: its review shows every answer.
+      if (revealsOnSubmit(row.kind)) this.sql.exec(REVEAL_FROM_ANSWERS, nowMs, row.answers);
     });
     return { attempt: toSummary(row), summary: this.summary(userId, nowMs), duplicate: false };
   }
@@ -310,14 +328,16 @@ export class UserProgress extends DurableObject<Env> {
 
   /** Remembers that the user was shown these questions' answers (GET /api/check). */
   markRevealed(questionIds: string[], nowMs: number = Date.now()): void {
-    this.ctx.storage.transactionSync(() => {
-      for (const id of questionIds) {
-        this.sql.exec(`INSERT OR IGNORE INTO revealed (question_id, revealed_at) VALUES (?, ?)`, id, nowMs);
-      }
-    });
+    this.ctx.storage.transactionSync(() => this.insertRevealed(questionIds, nowMs));
   }
 
-  /** Whether the user has been shown this question's answer: checked in practice or in a submitted set. */
+  private insertRevealed(questionIds: readonly string[], nowMs: number): void {
+    for (const id of questionIds) {
+      this.sql.exec(`INSERT OR IGNORE INTO revealed (question_id, revealed_at) VALUES (?, ?)`, id, nowMs);
+    }
+  }
+
+  /** Whether the user has been shown this question's answer: checked in practice, or in a submitted mock or placement. */
   hasRevealed(questionId: string): boolean {
     return this.sql.exec(`SELECT 1 FROM revealed WHERE question_id = ?`, questionId).toArray().length > 0;
   }
@@ -368,11 +388,9 @@ export class UserProgress extends DurableObject<Env> {
           added += 1;
         }
         // Also for a dump from before schema v3, which has no `revealed` list.
-        this.sql.exec(REVEAL_FROM_ANSWERS, row.finished_at, row.answers);
+        if (revealsOnSubmit(row.kind)) this.sql.exec(REVEAL_FROM_ANSWERS, row.finished_at, row.answers);
       }
-      for (const id of dump.revealed ?? []) {
-        this.sql.exec(`INSERT OR IGNORE INTO revealed (question_id, revealed_at) VALUES (?, ?)`, id, nowMs);
-      }
+      this.insertRevealed(dump.revealed ?? [], nowMs);
       if (added > 0) {
         // The longest streak once for the whole import, not once per imported attempt.
         const days = this.sql.exec<{ day: string }>(`SELECT day FROM days ORDER BY day`).toArray().map((d) => d.day);

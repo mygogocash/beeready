@@ -50,6 +50,8 @@ describe("guest -> Google sign-in", () => {
 		await guest.record(attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds, new Set(["ana-003"]))));
 		await guest.record(attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id))));
 		await guest.post("/api/reports", { questionId: "ana-003", reason: "unclear" });
+		// A practice check reveals that question (a submitted lesson does not; its checks do).
+		expect((await guest.get("/api/check?q=ana-003&c=0")).status).toBe(200);
 		const before = await guest.progress();
 		expect(before.totals.attempts).toBe(2);
 		const guestDump = await dump(guestId);
@@ -76,7 +78,7 @@ describe("guest -> Google sign-in", () => {
 		expect(newDump.attempts).toEqual(guestDump.attempts);
 		expect(newDump.reports).toEqual(guestDump.reports);
 		// The answers the guest was shown stay shown (the AI tutor answers only those).
-		expect(guestDump.revealed).toHaveLength(5 + mock1Pack.questions.length);
+		expect(new Set(guestDump.revealed)).toEqual(new Set(["ana-003", ...mock1Pack.questions.map((q) => q.id)]));
 		expect(new Set(newDump.revealed)).toEqual(new Set(guestDump.revealed));
 
 		// The anonymous user is gone from D1, with its sessions; the Google account is linked.

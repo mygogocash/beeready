@@ -57,8 +57,8 @@ Nothing below was created or set by the PR's author. Do the steps in this order:
 4. **Validation.** A bad body gives 400; an unknown question gives 404.
 5. **Answer-key gate.** The route answers only if this user has already been shown the question's answer; otherwise it gives 403 `answer_not_checked`. The prompt contains the answer key, so the tutor must never work before that. The user's Durable Object keeps a new `revealed` table (schema v3):
    - `/api/check` adds the question (the practice check);
-   - a recorded attempt adds every question it contains (a lesson, a drill, or a submitted mock with all 30 of its questions);
-   - the migration from v2 backfills the table from existing attempts, and a guest's revealed set moves to Google with the rest of their progress.
+   - a submitted mock or placement adds all of its questions, because its review shows every answer (a retry of the same submission adds them again). A submitted lesson or drill adds nothing: its questions were checked one by one;
+   - the migration from v2 backfills the table from stored mocks and placements, and a guest's revealed set moves to Google with the rest of their progress. Practice checks from before the upgrade were not recorded; on a 403 the app checks that question again with the learner's choice and retries once.
 6. **Shared cache.**
    - **D1 table:** `tutor_answers` (migration `0003`), with the key `(question_id, pack_version, kind, prompt_version)`.
    - **Cache hit:** the text is returned and Claude is not called.

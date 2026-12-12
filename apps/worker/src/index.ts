@@ -225,7 +225,7 @@ app.post('/reports', async (c) => {
 /**
  * The AI tutor: "อธิบายเพิ่ม" (kind "explain") or "ยกตัวอย่าง" (kind "example") for one question.
  * - Off (503) unless the ANTHROPIC_API_KEY secret is set; /api/features tells the app.
- * - Only for a question whose answer this user has been shown (checked, or in a submitted set):
+ * - Only for a question whose answer this user has been shown (checked, or in a submitted mock or placement):
  *   the text explains the answer, so it must never come before the answer (403 otherwise).
  * - Free and unlimited for real use, with burst limits: per user, and per IP for guests (a script
  *   can create 30 guests a minute from one IP).
