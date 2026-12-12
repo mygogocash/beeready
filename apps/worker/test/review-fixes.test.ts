@@ -138,7 +138,7 @@ describe("review 3: question reports are bounded", () => {
 		const start = Date.now() - 170 * DAY_MS;
 		// 260 reports over 13.7 days (19 a day, under the daily cap).
 		for (let i = 0; i < 260; i++) {
-			const outcome = await stub.addReport({ id: `r${i}`, questionId: `q-${i}`, reason: "typo", note: null, createdAt: start + i * (DAY_MS / 19) });
+			const outcome = await stub.addReport({ id: `r${i}`, questionId: `q-${i}`, catalogVersion: 2, reason: "typo", note: null, createdAt: start + i * (DAY_MS / 19) });
 			expect(outcome).toBe("created");
 		}
 		let dump = await stub.exportData();
@@ -146,7 +146,7 @@ describe("review 3: question reports are bounded", () => {
 		expect(dump.reports.some((r) => r.id === "r0")).toBe(false);
 
 		// A report 30 days later: everything older than 180 days is gone.
-		await stub.addReport({ id: "late", questionId: "q-late", reason: "typo", note: null, createdAt: start + 30 * DAY_MS });
+		await stub.addReport({ id: "late", questionId: "q-late", catalogVersion: 2, reason: "typo", note: null, createdAt: start + 30 * DAY_MS });
 		dump = await stub.exportData();
 		const cutoff = start + 30 * DAY_MS - 180 * DAY_MS;
 		expect(dump.reports.every((r) => r.created_at >= cutoff)).toBe(true);

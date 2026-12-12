@@ -5,7 +5,8 @@
 #   ./scripts/provision.sh dev              # from apps/worker
 #   ./scripts/provision.sh staging
 #
-# Steps: build the Expo web export -> find or create the D1 database (APAC location hint) and
+# Steps: check the mode's private content bucket (scripts/content-preflight.ts, read with the cf
+# session above, or with CLOUDFLARE_API_TOKEN when set) -> build the Expo web export -> find or create the D1 database (APAC location hint) and
 # write its ID into cloudflare.config.ts -> apply D1 migrations -> deploy with `cf deploy --mode`,
 # uploading BETTER_AUTH_SECRET (generated, only if the Worker does not have it yet) and
 # LINE_CHANNEL_SECRET and GOOGLE_CLIENT_SECRET (only if .dev.vars has real values) through a temporary --secrets-file

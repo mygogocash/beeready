@@ -9,8 +9,10 @@
  * A Content is one catalog version with its keyed packs: immutable, so it is cached per version in
  * memory (per isolate) and in the Cache API (per data centre). Requests may name the version they
  * were played on (catalogVersion); older versions stay in the bucket, so a set started before a
- * publish is checked and scored against the questions it showed. Which version is live comes from
- * catalog/current.json, re-read at most every CURRENT_TTL_MS.
+ * publish is checked and scored against the questions it showed. Which version is live, and which
+ * versions are completed releases, comes from catalog/current.json, re-read at most every
+ * CURRENT_TTL_MS. Only completed releases are served: objects an interrupted or losing publish left
+ * in the bucket are never reachable.
  */
 import {
   type AnswerKey,
@@ -18,7 +20,6 @@ import {
   CURRENT_CATALOG_KEY,
   LEGACY_CATALOG_VERSION,
   type Catalog,
-  type CurrentCatalog,
   type ExamInfo,
   type KeyedPack,
   type KeyedQuestion,
@@ -27,6 +28,7 @@ import {
   contentProblems,
   isCatalogVersion,
   keyedPackKey,
+  parseCurrentCatalog,
 } from '@beeready/shared';
 
 import type { Env } from './env';
@@ -140,7 +142,13 @@ const IMMUTABLE_CACHE = 'max-age=86400';
 /** The Cache API cache that holds bucket objects (never the default cache, which serves requests). */
 export const CONTENT_CACHE = 'beeready-content';
 
-let current: { at: number; version: Promise<number> } | null = null;
+/** catalog/current.json: the live version and every completed release. */
+interface Pointer {
+  version: number;
+  released: ReadonlySet<number>;
+}
+
+let current: { at: number; pointer: Promise<Pointer> } | null = null;
 const versions = new Map<number, Promise<Content | null>>();
 /** Part of every Cache API key; only clearContentCache() changes it (tests). */
 let generation = 0;
@@ -171,11 +179,14 @@ async function openCache(): Promise<Cache | null> {
   }
 }
 
-/** An object's text, or null when it does not exist. Throws ContentUnavailableError when R2 fails. */
-async function readObject(env: ContentEnv, key: string, cacheControl: string): Promise<string | null> {
+/**
+ * An object's text, or null when it does not exist. Throws ContentUnavailableError when R2 fails.
+ * `fresh` skips the cached copy (and replaces it).
+ */
+async function readObject(env: ContentEnv, key: string, cacheControl: string, fresh = false): Promise<string | null> {
   const cache = await openCache();
   const url = cacheUrl(env, key);
-  const hit = await cache?.match(url).catch(() => undefined);
+  const hit = fresh ? undefined : await cache?.match(url).catch(() => undefined);
   if (hit) return hit.text();
   let text: string;
   try {
@@ -205,14 +216,38 @@ function parse<T>(key: string, text: string): T {
   }
 }
 
-async function liveVersion(env: ContentEnv): Promise<number> {
-  const text = await readObject(env, CURRENT_CATALOG_KEY, `max-age=${CURRENT_TTL_MS / 1000}`);
+async function readPointer(env: ContentEnv, fresh: boolean): Promise<Pointer> {
+  const text = await readObject(env, CURRENT_CATALOG_KEY, `max-age=${CURRENT_TTL_MS / 1000}`, fresh);
   if (text === null) {
     throw new ContentUnavailableError(`the content bucket has no ${CURRENT_CATALOG_KEY}: seed it (ADMIN.md, "Content bucket")`);
   }
-  const { version } = parse<CurrentCatalog>(CURRENT_CATALOG_KEY, text);
-  if (!isCatalogVersion(version)) throw new ContentUnavailableError(`${CURRENT_CATALOG_KEY} names no catalog version`);
-  return version;
+  const pointer = parseCurrentCatalog(parse<unknown>(CURRENT_CATALOG_KEY, text));
+  if (!pointer) throw new ContentUnavailableError(`${CURRENT_CATALOG_KEY} names no valid catalog version`);
+  return { version: pointer.version, released: new Set(pointer.released) };
+}
+
+/** This isolate's copy of the pointer, re-read after CURRENT_TTL_MS, or now when `fresh`. */
+function livePointer(env: ContentEnv, nowMs: number, fresh = false): Promise<Pointer> {
+  if (fresh || !current || nowMs - current.at >= CURRENT_TTL_MS) {
+    const pointer = readPointer(env, fresh);
+    const entry = { at: nowMs, pointer };
+    current = entry;
+    pointer.catch(() => {
+      if (current === entry) current = null;
+    });
+  }
+  return current.pointer;
+}
+
+/**
+ * Whether `version` is a completed release. A version newer than this isolate's copy of the
+ * pointer is checked against the bucket, so a device that just loaded a new release from another
+ * isolate is not turned away.
+ */
+export async function isReleased(env: ContentEnv, version: number, nowMs: number = Date.now()): Promise<boolean> {
+  const pointer = await livePointer(env, nowMs);
+  if (pointer.released.has(version) || version <= pointer.version) return pointer.released.has(version);
+  return (await livePointer(env, nowMs, true)).released.has(version);
 }
 
 async function loadVersion(env: ContentEnv, version: number): Promise<Content | null> {
@@ -233,7 +268,10 @@ async function loadVersion(env: ContentEnv, version: number): Promise<Content | 
   return new Content(catalog, new Map(packs));
 }
 
-/** Catalog version `version` with its packs, or null when the bucket has no such version. */
+/**
+ * Catalog version `version` with its packs, or null when the bucket has no such version. It does
+ * not check that the version was released: requests go through requestedContent().
+ */
 export function contentAt(env: ContentEnv, version: number): Promise<Content | null> {
   let loading = versions.get(version);
   if (!loading) {
@@ -249,15 +287,7 @@ export function contentAt(env: ContentEnv, version: number): Promise<Content | n
 
 /** The live catalog version with its packs. Throws ContentUnavailableError when there is none. */
 export async function currentContent(env: ContentEnv, nowMs: number = Date.now()): Promise<Content> {
-  if (!current || nowMs - current.at >= CURRENT_TTL_MS) {
-    const version = liveVersion(env);
-    const entry = { at: nowMs, version };
-    current = entry;
-    version.catch(() => {
-      if (current === entry) current = null;
-    });
-  }
-  const version = await current.version;
+  const { version } = await livePointer(env, nowMs);
   const content = await contentAt(env, version);
   if (!content) throw new ContentUnavailableError(`${CURRENT_CATALOG_KEY} names version ${version}, but ${catalogKey(version)} is missing`);
   return content;
@@ -266,13 +296,14 @@ export async function currentContent(env: ContentEnv, nowMs: number = Date.now()
 /**
  * The content a request was played on: `catalogVersion` when it names one (a number, or digits in
  * a query string), the pre-R2 catalog when absent (legacy clients). null when it names a version that is not
- * a positive integer or not in the bucket.
+ * a positive integer, not a completed release or not in the bucket.
  */
 export async function requestedContent(env: ContentEnv, catalogVersion: unknown): Promise<Content | null> {
   if (catalogVersion === undefined) {
     const live = await currentContent(env);
-    return live.version === LEGACY_CATALOG_VERSION ? live : (await contentAt(env, LEGACY_CATALOG_VERSION)) ?? live;
+    if (live.version === LEGACY_CATALOG_VERSION || !(await isReleased(env, LEGACY_CATALOG_VERSION))) return live;
+    return (await contentAt(env, LEGACY_CATALOG_VERSION)) ?? live;
   }
   const version = typeof catalogVersion === 'string' && /^\d{1,9}$/.test(catalogVersion) ? Number(catalogVersion) : catalogVersion;
-  return isCatalogVersion(version) ? contentAt(env, version) : null;
+  return isCatalogVersion(version) && (await isReleased(env, version)) ? contentAt(env, version) : null;
 }

@@ -5,11 +5,13 @@
  *   copy on the device and revalidates it on every start (ETag per catalog version).
  * - GET /packs/<exam>/<name>.v<N>.json: a public pack, read from the bucket's public/ prefix only.
  *   Versions are immutable and old ones stay, so a device on an older catalog still gets its packs.
+ *   A publish names new packs after its catalog version, so a pack is served only when that
+ *   version is a completed release (content.ts, isReleased).
  * Nothing here reads keyed/ objects, and a public object that carries an answer field is refused.
  */
-import { answerFieldPaths, isPackPath, publicPackKey } from '@beeready/shared';
+import { answerFieldPaths, isPackPath, packPathVersion, publicPackKey } from '@beeready/shared';
 
-import { currentContent, isContentUnavailable, readPublicObject, requestedContent } from './content';
+import { currentContent, isContentUnavailable, isReleased, readPublicObject, requestedContent } from './content';
 import type { Env } from './env';
 
 export const CATALOG_PATH = '/packs/catalog.json';
@@ -38,7 +40,7 @@ export async function servePacks(request: Request, env: Env): Promise<Response> 
       if (answerFieldPaths(content.catalog).length) return json(503, { error: 'content_unavailable' }, { 'Retry-After': '30' });
       return respond(request, JSON.stringify(content.catalog), `"catalog-v${content.version}"`, version === null ? 'no-cache' : PACK_CACHE);
     }
-    if (!isPackPath(path)) return json(404, { error: 'not_found' });
+    if (!isPackPath(path) || !(await isReleased(env, packPathVersion(path)!))) return json(404, { error: 'not_found' });
     const key = publicPackKey(path);
     const text = await readPublicObject(env, key);
     if (text === null) return json(404, { error: 'not_found' });

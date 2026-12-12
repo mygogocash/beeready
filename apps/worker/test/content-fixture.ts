@@ -50,7 +50,10 @@ export async function putContent(
 	}
 	await bucket.put(catalogKey(catalog.version), JSON.stringify(catalog));
 	if (current) {
-		const pointer: CurrentCatalog = { version: catalog.version, publishedAt: new Date().toISOString() };
+		// The live version, appended to the releases the bucket's pointer already lists (as a publish does).
+		const previous = await (await bucket.get(CURRENT_CATALOG_KEY))?.json<CurrentCatalog>();
+		const released = [...new Set([...(previous?.released ?? []), catalog.version])].sort((a, b) => a - b);
+		const pointer: CurrentCatalog = { version: catalog.version, publishedAt: new Date().toISOString(), released };
 		await bucket.put(CURRENT_CATALOG_KEY, JSON.stringify(pointer));
 	}
 }

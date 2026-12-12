@@ -3,7 +3,7 @@ import configPromise from '@payload-config'
 import { getPayload } from 'payload'
 
 import { hasRole } from '@/access'
-import { bootstrapSnapshot, publishContent, PublishConflict } from '@/lib/content-publish'
+import { exportSnapshot, publishContent, PublishConflict } from '@/lib/content-publish'
 import { type CmsQuestion, ExportError } from '@/lib/packs'
 
 export const dynamic = 'force-dynamic'
@@ -37,9 +37,13 @@ async function withAdmin(
   }
 }
 
-/** Private export for inspection or seeding the local Worker from the CMS. */
+/**
+ * Private export for inspection or seeding the local Worker from the CMS. It applies the catalog's
+ * rules but not the first-release ones (every original question, unchanged), which only the first
+ * remote release needs.
+ */
 export const GET = (request: Request) => withAdmin(request, async (readQuestions) => {
-  const { catalog, packs } = bootstrapSnapshot(await readQuestions())
+  const { catalog, packs } = exportSnapshot(await readQuestions())
   const subject = new URL(request.url).searchParams.get('subject')
   return json({
     catalog,

@@ -11,7 +11,7 @@ The admin uses Payload's official Cloudflare template with pinned stable Payload
 
 Run `bun run --filter @beeready/admin import:packs` to import the synthetic fixture into local D1. It creates the exam structure and 100 clearly fake questions with the same IDs as the initial release. The import leaves existing records intact.
 
-`GET /api/export` returns a private JSON snapshot of currently published CMS questions in the initial catalog structure, including the unchanged packs. Sign in as a Payload admin before opening it. Adding `?subject=<id>` filters the returned packs for inspection. For a private local seed, save the **complete** response outside the checkout with permissions restricted to your account and pass its absolute path to `bun run content:seed /absolute/path/to/private-export.json`.
+`GET /api/export` returns a private JSON snapshot of currently published CMS questions in the initial catalog structure, including the unchanged packs. It applies the catalog's checks but not the first release's (below), so it also previews a bank whose original questions were edited or replaced. Sign in as a Payload admin before opening it. Adding `?subject=<id>` filters the returned packs for inspection. For a private local seed, save the **complete** response outside the checkout with permissions restricted to your account and pass its absolute path to `bun run content:seed /absolute/path/to/private-export.json`.
 
 ## Roles
 
@@ -47,7 +47,9 @@ const response = await fetch('/api/export?mode=dev', { method: 'POST' });
 console.log(response.status, await response.json());
 ```
 
-Use `mode=staging` for staging. The response includes the active catalog version, changed pack paths, and question count. A repeated release with identical published questions keeps the current version. The publisher checks catalog references, answer fields, and mock counts, then writes immutable keyed and public copies. It advances the live pointer after all writes succeed. Browser sessions that started before a release keep using their version. New page loads pick up the current catalog within about a minute.
+Use `mode=staging` for staging. The response includes the active catalog version, changed pack paths, and question count. A repeated release with identical published questions keeps the current version. The publisher checks catalog references, answer fields, and mock counts, then writes immutable keyed and public copies. It advances the live pointer after all writes succeed; the pointer also lists every completed release, and the app serves only those, so what an interrupted or conflicting release wrote stays unreachable. Browser sessions that started before a release keep using their version. New page loads pick up the current catalog within about a minute.
+
+The first release of a bucket is catalog v2, the version browsers used before the move: saved mock exams resume on it and clients from before the move are scored with it. The publisher therefore accepts it only when every pack is byte for byte the original release (`INITIAL_RELEASE_SHA256` in `apps/admin/src/lib/source-packs.ts`); same IDs, order and counts are not enough, because a saved mock keeps the positions of its answers. Each attempt is rebuilt from the questions published at that moment, so a retry after an interrupted first release cannot release a question that was edited or unpublished meanwhile. If the response names a pack that differs from the original release, restore those questions in the CMS as they were imported, release v2, and then release the edits: they become a later version.
 
 ## Content bucket
 
@@ -63,9 +65,13 @@ Keep R2 public access and public custom domains disabled. The bindings are alrea
 ### One-time migration
 
 1. Create both buckets before GitHub deploys the merged admin. Once the PR lands, confirm the admin deploy has finished. An app deploy trying to use an empty bucket fails preflight before changing the Worker, which keeps the existing app live.
-2. Sign in to the deployed admin and run the publish command above with `mode=dev`. Confirm the response reports catalog version 2 and 100 questions. This seeds the original pack paths and question order for legacy attempts.
+2. Sign in to the deployed admin and run the publish command above with `mode=dev`. Confirm the response reports catalog version 2 and 100 questions. This seeds the original packs, byte for byte, for legacy attempts and saved mock exams.
 3. In GitHub Actions, run **CI** on `main` to deploy the app with the seeded bucket. Confirm the app smoke checks pass. Before the first staging deploy, publish with `mode=staging` and then run **Deploy staging**.
 4. Git history still contains the earlier question bank. Decide separately whether to rewrite history.
+
+### Rolling back the app
+
+Once a release other than v2 has been live, do not roll the app Worker back to a version from before this move. That Worker ignores `catalogVersion` and scores every set against its bundled v2 key, so a queued set from a newer release could be scored wrongly or rejected and dropped by the app, and bringing the new Worker back does not replay it. Roll back only to a Worker version that reads the content bucket; it honours every released version. To withdraw content, release a corrected version from the admin instead.
 
 ## Dev deployment
 

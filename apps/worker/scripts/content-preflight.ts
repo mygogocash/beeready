@@ -1,18 +1,21 @@
-/** Checks the bound remote bucket before any deploy or migration changes live state. */
-import { type Catalog, type CurrentCatalog, type KeyedPack, CURRENT_CATALOG_KEY, answerFieldPaths, catalogKey, catalogPackPaths, contentProblems, isCatalogVersion, keyedPackKey, publicPackJson, publicPackKey } from '@beeready/shared'
+/**
+ * Checks the bound remote bucket before any deploy or migration changes live state. It reads with
+ * CLOUDFLARE_API_TOKEN (Workers R2 Storage Read) when set, as CI does, and otherwise through the cf
+ * CLI's signed-in session (`bunx cf auth login`), as provision.sh does.
+ */
+import { type Catalog, type KeyedPack, CURRENT_CATALOG_KEY, answerFieldPaths, catalogKey, catalogPackPaths, contentProblems, keyedPackKey, parseCurrentCatalog, publicPackJson, publicPackKey } from '@beeready/shared'
 
-import { contentConfig } from './content-config'
+import { contentConfig, workerRoot } from './content-config'
 
 const mode = Bun.argv[2]
 if (mode !== 'dev' && mode !== 'staging') throw new Error('Usage: bun scripts/content-preflight.ts dev|staging')
 const { accountId, bucket } = await contentConfig(mode)
 const token = process.env.CLOUDFLARE_API_TOKEN
-if (!token) throw new Error('CLOUDFLARE_API_TOKEN with Workers R2 Storage Read is required')
 if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_ACCOUNT_ID !== accountId) {
   throw new Error('CLOUDFLARE_ACCOUNT_ID differs from the app Worker configuration')
 }
 const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${bucket}/objects/`
-async function read(key: string) {
+async function readWithToken(key: string) {
   const response = await fetch(base + key.split('/').map(encodeURIComponent).join('/'), {
     headers: { Authorization: `Bearer ${token}` },
     redirect: 'error',
@@ -21,10 +24,27 @@ async function read(key: string) {
   if (!response.ok) throw new Error(`${key} could not be read (HTTP ${response.status})`)
   return response.text()
 }
+/** One object through `cf r2 objects get`, which prints only the body; its errors are not printed (they could quote the request). */
+async function readWithCf(key: string) {
+  const cf = Bun.spawn(['bunx', 'cf', 'r2', 'objects', 'get', key, '--bucket-name', bucket, '--text', '--quiet'], {
+    cwd: workerRoot,
+    env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: accountId },
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const timer = setTimeout(() => cf.kill(), 60_000)
+  const [text, code] = await Promise.all([new Response(cf.stdout).text(), cf.exited, new Response(cf.stderr).text()])
+  clearTimeout(timer)
+  if (code !== 0) throw new Error(`${key} could not be read with the cf session (exit ${code}); run \`bunx cf auth login\` or set CLOUDFLARE_API_TOKEN`)
+  return text
+}
+const read = token ? readWithToken : readWithCf
 
 try {
-  const { version } = JSON.parse(await read(CURRENT_CATALOG_KEY)) as CurrentCatalog
-  if (!isCatalogVersion(version)) throw new Error('Invalid live catalog pointer')
+  const pointer = parseCurrentCatalog(JSON.parse(await read(CURRENT_CATALOG_KEY)))
+  if (!pointer) throw new Error('Invalid live catalog pointer')
+  const { version } = pointer
   const catalog = JSON.parse(await read(catalogKey(version))) as Catalog
   if (catalog.version !== version || catalog.fixture || answerFieldPaths(catalog).length) throw new Error('Expected a matching, real content catalog')
   const paths = [...new Set(catalogPackPaths(catalog))]

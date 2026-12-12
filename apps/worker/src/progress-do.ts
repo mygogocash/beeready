@@ -19,6 +19,7 @@ import {
   type SubjectScore,
   type TopicScore,
   type UnitProgress,
+  LEGACY_CATALOG_VERSION,
   bangkokDay,
   addDays,
   computeReadiness,
@@ -77,7 +78,34 @@ type ReportRow = {
   reason: string;
   note: string | null;
   created_at: number;
+  /** The catalog version the question was shown from (absent in a dump from an older object). */
+  catalog_version?: number;
 };
+
+/** A question report as the Worker validated it. */
+export interface QuestionReport {
+  id: string;
+  questionId: string;
+  /** The catalog version the reported question was shown from: one question ID can name several revisions. */
+  catalogVersion: number;
+  reason: string;
+  note: string | null;
+  createdAt: number;
+}
+
+/**
+ * The object was exported (moved to another account) or erased while a call waited for the content
+ * bucket, so the call wrote nothing. The Worker answers 503: the app keeps the set queued and sends
+ * it again, which after a move reaches the signed-in account.
+ */
+export class ProgressChangedError extends Error {
+  override name = 'ProgressChangedError';
+}
+
+/** True for a ProgressChangedError, also one rethrown by a Durable Object RPC (which keeps the name only). */
+export function isProgressChanged(e: unknown): boolean {
+  return e instanceof ProgressChangedError || (e instanceof Error && e.name === 'ProgressChangedError');
+}
 
 /** Everything a user's object holds, for moving a guest's progress to a new account. */
 export interface ProgressDump {
@@ -88,10 +116,10 @@ export interface ProgressDump {
 }
 
 /**
- * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary).
- * Migrations run in ensureSchema().
+ * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary);
+ * 3 = reports keep the catalog version they were made on. Migrations run in ensureSchema().
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Streaks are computed from the active days in this window (current streaks up to ~3 years are exact). */
 const STREAK_WINDOW_DAYS = 1000;
@@ -124,7 +152,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS units (
      unit_id TEXT PRIMARY KEY, best_pct INTEGER NOT NULL, stars INTEGER NOT NULL, attempts INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS reports (
-     id TEXT PRIMARY KEY, question_id TEXT NOT NULL, reason TEXT NOT NULL, note TEXT, created_at INTEGER NOT NULL)`,
+     id TEXT PRIMARY KEY, question_id TEXT NOT NULL, reason TEXT NOT NULL, note TEXT, created_at INTEGER NOT NULL,
+     catalog_version INTEGER NOT NULL DEFAULT ${LEGACY_CATALOG_VERSION})`,
   // v2: running totals, updated in the same transaction as each attempt.
   `CREATE TABLE IF NOT EXISTS totals (
      id INTEGER PRIMARY KEY CHECK (id = 1), xp INTEGER NOT NULL, questions INTEGER NOT NULL,
@@ -145,6 +174,13 @@ type TotalsRow = {
 export class UserProgress extends DurableObject<Env> {
   /** False until the tables exist. erase() drops every table, so it resets this. */
   private schemaReady = false;
+  /**
+   * Moves on with every exportData() and erase(). A call that waits for the content bucket and finds
+   * it changed writes nothing (see afterContent), so a reset is never undone by a set that was
+   * waiting, and a set that was waiting while a guest moved to an account is not written to the
+   * retired guest after the export.
+   */
+  private epoch = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -187,6 +223,13 @@ export class UserProgress extends DurableObject<Env> {
           longest,
         );
       }
+      if (version < 3) {
+        // v2 → v3: reports made before the column existed were made on the pre-R2 catalog (v2).
+        const columns = sql.exec<{ name: string }>(`PRAGMA table_info(reports)`).toArray();
+        if (!columns.some((c) => c.name === 'catalog_version')) {
+          sql.exec(`ALTER TABLE reports ADD COLUMN catalog_version INTEGER NOT NULL DEFAULT ${LEGACY_CATALOG_VERSION}`);
+        }
+      }
       sql.exec(
         `INSERT INTO totals (id, xp, questions, correct, seconds, attempts, mocks, longest_streak)
          VALUES (1, 0, 0, 0, 0, 0, 0, 0) ON CONFLICT (id) DO NOTHING`,
@@ -202,16 +245,25 @@ export class UserProgress extends DurableObject<Env> {
   // ---- RPC methods -------------------------------------------------------------------------------
 
   // Summaries need the live catalog (readiness weights each subject by its marks); it comes from the
-  // content bucket, so these methods are async. Everything after the await runs without yielding.
+  // content bucket, so these methods are async. Other calls (a reset, a move) can run during that
+  // wait: afterContent() checks for them, and everything after it runs without yielding.
+
+  /** Awaits content loaded for this call; throws ProgressChangedError when the object was exported or erased meanwhile. */
+  private async afterContent<T>(loading: Promise<T>): Promise<T> {
+    const epoch = this.epoch;
+    const value = await loading;
+    if (epoch !== this.epoch) throw new ProgressChangedError('progress was moved or erased while this call waited for content');
+    return value;
+  }
 
   async getSummary(userId: string, nowMs: number = Date.now()): Promise<ProgressSummary> {
-    const content = await currentContent(this.env);
+    const content = await this.afterContent(currentContent(this.env));
     this.setUser(userId);
     return this.summary(userId, nowMs, content);
   }
 
   async saveProfile(userId: string, profile: Profile, nowMs: number = Date.now()): Promise<ProgressSummary> {
-    const content = await currentContent(this.env);
+    const content = await this.afterContent(currentContent(this.env));
     this.setUser(userId);
     const prev = this.getMeta<Profile>('profile');
     // Unlocks and the placement score belong to the server: they come only from placement attempts
@@ -231,7 +283,9 @@ export class UserProgress extends DurableObject<Env> {
     nowMs: number = Date.now(),
   ): Promise<RecordAttemptResponse | { error: 'unit_locked' }> {
     // The version the set was played on (the Worker checked that it exists), and the live one.
-    const [played, content] = await Promise.all([contentAt(this.env, attempt.catalogVersion), currentContent(this.env)]);
+    const [played, content] = await this.afterContent(
+      Promise.all([contentAt(this.env, attempt.catalogVersion), currentContent(this.env)]),
+    );
     if (!played) throw new Error(`catalog version ${attempt.catalogVersion} is not in the content bucket`);
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
@@ -269,14 +323,19 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   /**
-   * Stores a question report: one per question per user (a new report replaces the reason and note),
-   * at most REPORTS_PER_DAY new ones per 24 hours, kept 180 days and at most MAX_REPORTS.
+   * Stores a question report: one per question and catalog version per user (a new report on the
+   * same version replaces the reason and note; one on another revision of the question is a new
+   * report), at most REPORTS_PER_DAY new ones per 24 hours, kept 180 days and at most MAX_REPORTS.
    */
-  addReport(report: { id: string; questionId: string; reason: string; note: string | null; createdAt: number }): ReportOutcome {
+  addReport(report: QuestionReport): ReportOutcome {
     return this.ctx.storage.transactionSync((): ReportOutcome => {
       this.sql.exec(`DELETE FROM reports WHERE created_at < ?`, report.createdAt - REPORT_RETENTION_MS);
       const existing = this.sql
-        .exec<{ id: string }>(`SELECT id FROM reports WHERE question_id = ?`, report.questionId)
+        .exec<{ id: string }>(
+          `SELECT id FROM reports WHERE question_id = ? AND catalog_version = ?`,
+          report.questionId,
+          report.catalogVersion,
+        )
         .toArray()[0];
       if (existing) {
         this.sql.exec(
@@ -292,20 +351,23 @@ export class UserProgress extends DurableObject<Env> {
         .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM reports WHERE created_at >= ?`, report.createdAt - DAY_MS)
         .one().n;
       if (recent >= REPORTS_PER_DAY) return 'limited';
-      this.insertReport(report.id, report.questionId, report.reason, report.note, report.createdAt);
+      this.insertReport({ id: report.id, question_id: report.questionId, reason: report.reason, note: report.note, created_at: report.createdAt, catalog_version: report.catalogVersion });
       return 'created';
     });
   }
 
   /** For the scale benchmark in the tests: the rows one summary reads. */
   async summaryCost(userId: string, nowMs: number = Date.now()): Promise<{ rowsRead: number }> {
-    const content = await currentContent(this.env);
+    const content = await this.afterContent(currentContent(this.env));
     const stats = { rowsRead: 0 };
     this.summary(userId, nowMs, content, stats);
     return stats;
   }
 
   exportData(): ProgressDump {
+    // A call waiting for content now writes nothing here: what it would write is not in this dump,
+    // and the guest's object is erased next. It fails with 503 and the app sends it again.
+    this.epoch += 1;
     return {
       version: 1,
       profile: this.getMeta<Profile>('profile'),
@@ -346,12 +408,13 @@ export class UserProgress extends DurableObject<Env> {
         const longest = days.length ? computeStreak(days, days[days.length - 1]!).longest : 0;
         this.sql.exec(`UPDATE totals SET longest_streak = max(longest_streak, ?) WHERE id = 1`, longest);
       }
-      for (const r of dump.reports) this.insertReport(r.id, r.question_id, r.reason, r.note, r.created_at);
+      for (const r of dump.reports) this.insertReport(r);
     });
     return { attemptsAdded: added };
   }
 
   async erase(): Promise<void> {
+    this.epoch += 1;
     await this.ctx.storage.deleteAll();
     // deleteAll() also drops the SQL tables, but this instance stays alive: recreate them on the
     // next call (not now, so an erased guest object holds no storage).
@@ -360,18 +423,21 @@ export class UserProgress extends DurableObject<Env> {
 
   // ---- internals ---------------------------------------------------------------------------------
 
-  /** Inserts a report unless one exists for the question, then trims to MAX_REPORTS. */
-  private insertReport(id: string, questionId: string, reason: string, note: string | null, createdAt: number) {
+  /** Inserts a report unless one exists for the question and catalog version, then trims to MAX_REPORTS. */
+  private insertReport(r: ReportRow) {
+    const version = r.catalog_version ?? LEGACY_CATALOG_VERSION;
     this.sql.exec(
-      `INSERT INTO reports (id, question_id, reason, note, created_at)
-       SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM reports WHERE question_id = ?)
+      `INSERT INTO reports (id, question_id, reason, note, created_at, catalog_version)
+       SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM reports WHERE question_id = ? AND catalog_version = ?)
        ON CONFLICT (id) DO NOTHING`,
-      id,
-      questionId,
-      reason,
-      note,
-      createdAt,
-      questionId,
+      r.id,
+      r.question_id,
+      r.reason,
+      r.note,
+      r.created_at,
+      version,
+      r.question_id,
+      version,
     );
     this.sql.exec(
       `DELETE FROM reports WHERE id IN (SELECT id FROM reports ORDER BY created_at DESC LIMIT -1 OFFSET ?)`,

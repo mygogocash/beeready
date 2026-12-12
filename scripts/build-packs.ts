@@ -1,10 +1,12 @@
 /** Verify the synthetic question bank and the exact public representation used by the publisher. */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { type Catalog, type KeyedPack, catalogPackPaths, contentProblems, isPackPath, notFixtureQuestions, publicPackJson } from '../packages/shared/src';
 
-const root = new URL('../', import.meta.url).pathname;
+// A file path, not URL.pathname: a checkout path with a space (or other escaped character) stays as it is.
+const root = fileURLToPath(new URL('../', import.meta.url));
 const fixture = join(root, 'content/fixture');
 const check = process.argv.includes('--check');
 const generated = Bun.spawnSync([process.execPath, join(root, 'scripts/make-fixture.ts'), ...(check ? ['--check'] : [])], { stdio: ['ignore', 'inherit', 'inherit'] });

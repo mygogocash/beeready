@@ -7,16 +7,16 @@ import {
   catalogKey,
   catalogPackPaths,
   contentProblems,
-  isCatalogVersion,
   keyedPackKey,
   packPathVersion,
+  parseCurrentCatalog,
   publicPackJson,
   publicPackKey,
 } from '@beeready/shared'
 
 import fixtureCatalog from '../../../../content/fixture/catalog.json'
 import { type CmsQuestion, ExportError, nextPackPath, planExport } from './packs'
-import { SOURCE_PACKS } from './source-packs'
+import { INITIAL_RELEASE_SHA256, SOURCE_PACKS } from './source-packs'
 
 export type ContentBucket = Pick<R2Bucket, 'get' | 'put'>
 
@@ -27,7 +27,6 @@ interface Snapshot {
 
 const newObject = new Headers({ 'If-None-Match': '*' })
 const metadata = { contentType: 'application/json' }
-const bootstrapKey = 'keyed/bootstrap.json'
 
 function validate({ catalog, packs }: Snapshot) {
   const problems = contentProblems(catalog, (path) => packs[path], 'keyed')
@@ -38,21 +37,50 @@ function validate({ catalog, packs }: Snapshot) {
   if (problems.length) throw new ExportError(problems.join('\n'))
 }
 
-export function bootstrapSnapshot(questions: CmsQuestion[], templates = SOURCE_PACKS): Snapshot {
+/**
+ * The published CMS questions in the initial catalog's structure (v2 pack paths), validated: the
+ * private preview of GET /api/export, and what bootstrapSnapshot() checks. It does not apply the
+ * first-release rules, so a bank that replaced or edited original questions after the first
+ * release can still be previewed and seeded locally.
+ */
+export function exportSnapshot(questions: CmsQuestion[], templates = SOURCE_PACKS): Snapshot {
   const { fixture: _fixture, ...catalog } = fixtureCatalog as Catalog
   const plan = planExport(catalog, (path) => templates[path], questions)
   const packs: Record<string, KeyedPack> = Object.fromEntries([
     ...plan.reproduced.map(({ path, pack }) => [path, pack]),
     ...plan.changes.map(({ from, pack }) => [from, { ...pack, version: templates[from]!.version }]),
   ])
-  for (const path of catalogPackPaths(catalog)) {
-    const ids = new Set(packs[path]?.questions.map((question) => question.id))
-    if (templates[path]?.questions.some((question) => !ids.has(question.id))) {
-      throw new ExportError(`${path}: all original questions must be published for the first release`)
-    }
-  }
   const snapshot = { catalog, packs }
   validate(snapshot)
+  return snapshot
+}
+
+/** SHA-256 (hex) of a keyed pack as the publisher writes it to keyed/. */
+export async function packDigest(pack: KeyedPack): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(pack)))
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * The first release, catalog v2: exportSnapshot(), accepted only when every pack is byte for byte
+ * the original release (`original`, SHA-256 by pack path). Matching IDs, order and counts is not
+ * enough: a saved mock exam keeps positional choices, so an edited choice or answer under an
+ * original ID would score it against content the learner never saw. Edits made in the CMS before
+ * the first release are released after it, as a later version.
+ */
+export async function bootstrapSnapshot(questions: CmsQuestion[], original = INITIAL_RELEASE_SHA256, templates = SOURCE_PACKS): Promise<Snapshot> {
+  const snapshot = exportSnapshot(questions, templates)
+  const problems: string[] = []
+  for (const path of catalogPackPaths(snapshot.catalog)) {
+    const pack = snapshot.packs[path]!
+    const ids = new Set(pack.questions.map((question) => question.id))
+    const missing = templates[path]!.questions.filter((question) => !ids.has(question.id)).map((question) => question.id)
+    if (missing.length) problems.push(`${path}: the first release needs every original question; publish ${missing.join(', ')}`)
+    else if (await packDigest(pack) !== original[path]) {
+      problems.push(`${path}: differs from the original release. Restore these questions in the CMS as they were imported and release them as v2 first; release the edits after that, as a later version`)
+    }
+  }
+  if (problems.length) throw new ExportError(problems.join('\n'))
   return snapshot
 }
 
@@ -63,10 +91,11 @@ async function readRequired<T>(bucket: ContentBucket, key: string): Promise<T> {
 }
 
 export async function readLive(bucket: ContentBucket) {
-  const pointer = await bucket.get(CURRENT_CATALOG_KEY)
-  if (!pointer) return null
-  const { version } = await pointer.json<CurrentCatalog>()
-  if (!isCatalogVersion(version)) throw new ExportError('Invalid live catalog version')
+  const object = await bucket.get(CURRENT_CATALOG_KEY)
+  if (!object) return null
+  const pointer = parseCurrentCatalog(await object.json())
+  if (!pointer) throw new ExportError('Invalid live catalog pointer')
+  const { version, released } = pointer
   const catalog = await readRequired<Catalog>(bucket, catalogKey(version))
   if (catalog.version !== version) throw new ExportError('Live catalog version does not match the pointer')
   const packs = Object.fromEntries(await Promise.all(catalogPackPaths(catalog).map(async (path) =>
@@ -74,7 +103,7 @@ export async function readLive(bucket: ContentBucket) {
   )))
   const snapshot = { catalog, packs }
   validate(snapshot)
-  return { snapshot, etag: pointer.httpEtag }
+  return { snapshot, etag: object.httpEtag, released }
 }
 
 async function putImmutable(bucket: ContentBucket, key: string, value: string) {
@@ -88,9 +117,10 @@ async function writePack(bucket: ContentBucket, path: string, pack: KeyedPack) {
   await putImmutable(bucket, publicPackKey(path), publicPackJson(pack))
 }
 
-async function changePointer(bucket: ContentBucket, version: number, etag?: string) {
-  const body: CurrentCatalog = { version, publishedAt: new Date().toISOString() }
-  const onlyIf = etag ? new Headers({ 'If-Match': etag }) : newObject
+/** Makes `version` live and lists it as released, in one conditional write: the commit point of a publish. */
+async function changePointer(bucket: ContentBucket, version: number, live?: { etag: string; released: number[] }) {
+  const body: CurrentCatalog = { version, publishedAt: new Date().toISOString(), released: [...(live?.released ?? []), version] }
+  const onlyIf = live ? new Headers({ 'If-Match': live.etag }) : newObject
   if (!await bucket.put(CURRENT_CATALOG_KEY, JSON.stringify(body), { onlyIf, httpMetadata: metadata })) {
     throw new PublishConflict()
   }
@@ -102,21 +132,19 @@ export class PublishConflict extends Error {
   }
 }
 
-export async function publishContent(bucket: ContentBucket, readQuestions: () => Promise<CmsQuestion[]>) {
+/**
+ * Releases the published CMS questions to `bucket`. `original` is the first release's pack digests
+ * (tests pass the synthetic fixture's).
+ */
+export async function publishContent(bucket: ContentBucket, readQuestions: () => Promise<CmsQuestion[]>, original = INITIAL_RELEASE_SHA256) {
   const live = await readLive(bucket)
   const questions = await readQuestions()
   if (!live) {
-    // Persist the first snapshot so a retry can finish the exact same v2 even if the CMS changed.
-    // v2 pack paths were used before R2, including in saved mock sessions.
-    let saved = await bucket.get(bootstrapKey)
-    if (!saved) {
-      const candidate = bootstrapSnapshot(questions)
-      await bucket.put(bootstrapKey, JSON.stringify(candidate), { onlyIf: newObject, httpMetadata: metadata })
-      saved = await bucket.get(bootstrapKey)
-    }
-    if (!saved) throw new ExportError('Could not reserve the initial release')
-    const snapshot = await saved.json<Snapshot>()
-    validate(snapshot)
+    // The first release keeps the v2 pack paths that saved mock sessions and legacy clients use.
+    // Each attempt rebuilds it from the questions published now and checks it against the original
+    // release, so a retry after an interrupted attempt writes the same objects again (putImmutable
+    // accepts identical ones), and a question unpublished or edited meanwhile stops the release.
+    const snapshot = await bootstrapSnapshot(questions, original)
     const paths = catalogPackPaths(snapshot.catalog)
     await Promise.all(paths.map((path) => writePack(bucket, path, snapshot.packs[path]!)))
     const { version } = snapshot.catalog
@@ -152,6 +180,6 @@ export async function publishContent(bucket: ContentBucket, readQuestions: () =>
   validate({ catalog: next, packs: { ...packs, ...Object.fromEntries(updated.map(({ path, pack }) => [path, pack])) } })
   await Promise.all(updated.map(({ path, pack }) => writePack(bucket, path, pack)))
   await putImmutable(bucket, catalogKey(version), JSON.stringify(next))
-  await changePointer(bucket, version, live.etag)
+  await changePointer(bucket, version, live)
   return { catalogVersion: version, changedPacks: updated.map(({ path }) => path), questions: questionCount }
 }

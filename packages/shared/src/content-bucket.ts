@@ -6,7 +6,8 @@
  * Layout (every object but the pointer is immutable once written; old versions are never deleted,
  * so a device that is still on an older catalog keeps working):
  *
- *   catalog/current.json                      {"version": N, "publishedAt": "…"}: the live version
+ *   catalog/current.json                      {"version": N, "publishedAt": "…", "released": […, N]}:
+ *                                             the live version and every completed release
  *   catalog/v<N>.json                         Catalog version N
  *   keyed/packs/<exam>/<name>.v<M>.json       KeyedPack: questions with answerIndex and explanation
  *   public/packs/<exam>/<name>.v<M>.json      toPublicPack() of the same pack: no answers
@@ -37,6 +38,25 @@ export interface CurrentCatalog {
   version: number;
   /** ISO time of the publish that wrote it. */
   publishedAt: string;
+  /**
+   * Every completed release, oldest first, including `version`. The pointer is the commit point of
+   * a publish, so a version whose objects an interrupted or losing publish left in the bucket is not
+   * listed and is never served.
+   */
+  released: number[];
+}
+
+/**
+ * The live version and the completed releases of a catalog/current.json value, or null when it is
+ * malformed. A pointer written without `released` (a local seed made before the list existed)
+ * counts as releasing its own version only.
+ */
+export function parseCurrentCatalog(value: unknown): { version: number; released: number[] } | null {
+  if (!value || typeof value !== 'object') return null;
+  const { version, released = [version] } = value as Partial<CurrentCatalog>;
+  if (!isCatalogVersion(version) || !Array.isArray(released) || !released.every(isCatalogVersion)) return null;
+  if (!released.includes(version)) return null;
+  return { version, released: [...new Set(released)].sort((a, b) => a - b) };
 }
 
 /** The URL path of a pack, e.g. /packs/ocsc-a/analytic.v3.json (lowercase name, version suffix). */
@@ -107,8 +127,8 @@ export function keyProblems(q: KeyedQuestion): string[] {
  * - every pack the catalog names exists, its file name matches its `version`, and it belongs to
  *   the exam (and subject) that names it;
  * - every question's subject and topic exist, and a question ID appears in one pack only;
- * - units, placement and mock exams only use questions their packs hold, and a mock exam has
- *   exactly `questionCount` questions;
+ * - units, placement and mock exams only use questions their packs hold, a unit's questions have
+ *   one of the unit's topics, and a mock exam has exactly `questionCount` questions;
  * - with `keyed`, every question carries a valid answer key, and with `public`, none does.
  * `pack(path)` returns the pack at a catalog path (keyed or public), or undefined.
  */
@@ -142,15 +162,21 @@ export function contentProblems(
       if (form === 'keyed') problems.push(...keyProblems(q as KeyedQuestion));
       else problems.push(...answerFieldPaths(q).map((f) => `${q.id}: answer field ${f.slice(1)} in a public pack`));
     }
-    return new Set(p.questions.map((q) => q.id));
+    return new Map(p.questions.map((q) => [q.id, q.topicId]));
   };
   for (const exam of catalog.exams) {
     const practice = new Set<string>();
     for (const subject of exam.subjects ?? []) {
-      const ids = check(exam, subject.pack, 'subject', subject.id) ?? new Set<string>();
-      for (const id of ids) practice.add(id);
+      const topics = check(exam, subject.pack, 'subject', subject.id) ?? new Map<string, string>();
+      for (const id of topics.keys()) practice.add(id);
       for (const unit of subject.units) {
-        for (const id of unit.questionIds) if (!ids.has(id)) problems.push(`${unit.id}: question ${id} is not in ${subject.pack}`);
+        for (const id of unit.questionIds) {
+          const topic = topics.get(id);
+          if (topic === undefined) problems.push(`${unit.id}: question ${id} is not in ${subject.pack}`);
+          // A lesson practises and scores its unit's topics: a question moved to another topic of
+          // the subject must also move to a unit of that topic.
+          else if (!unit.topicIds.includes(topic)) problems.push(`${unit.id}: question ${id} has topic ${topic}, which is not a topic of the unit`);
+        }
         for (const t of unit.topicIds) if (!subject.topics.some((x) => x.id === t)) problems.push(`${unit.id}: topic ${t} is not a topic of ${subject.id}`);
       }
     }

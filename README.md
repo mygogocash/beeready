@@ -20,7 +20,7 @@ Tests:
 - `cd apps/worker && bunx vitest run` runs the API tests on workerd.
 - `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
 
-Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
+Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Its first step checks the mode's content bucket with the same signed-in session, so that login needs read access to R2 in the GoGoCash account; with `CLOUDFLARE_API_TOKEN` set (Workers R2 Storage Read), the check uses the token instead, as CI does. Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
 
 ## Question bank
 

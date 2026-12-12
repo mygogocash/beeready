@@ -266,7 +266,7 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
   - payments, LINE sign-in, real Ranking data and native builds. (The Payload question admin is on `beeready-admin-dev`; see ADMIN.md.)
   - อันดับ is a placeholder showing your own XP, and there is no weekly XP yet.
 - **Answers a user has been shown can be collected.** The packs no longer carry answers, but instant feedback reveals one answer per check (60 a minute per user), and a submitted mock's review reveals that mock's 30 answers, even after a blank submit. So a retake of the same mock can score 100%. A leaderboard should count first attempts only, or use rotating mocks.
-- **Question reports have no inbox.** They are stored in each user's Durable Object and logged once as `{"event":"question_report",…}` in Workers Logs (observability is on). There is no admin view yet.
+- **Question reports have no inbox.** They are stored in each user's Durable Object, one per question and catalog version, and logged once as `{"event":"question_report",…}` in Workers Logs (observability is on), with the `catalogVersion` the question was shown from. There is no admin view yet.
 - **Exam structure:** the question counts per subject (50/25/25) are not in any official source; they are marked unconfirmed in the data and the app (see "Hardening → 2").
 - **Content volume:** 70 practice and 30 mock questions, enough to try the flows, not to study for weeks. The review left three questions it was unsure of:
   - m1-14: the analogy ชาวประมง : ทะเล is defensible but debatable;

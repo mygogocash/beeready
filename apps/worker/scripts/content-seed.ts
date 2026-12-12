@@ -57,7 +57,10 @@ try {
       await put(publicPackKey(path), publicPackJson(pack))
     }
     await put(catalogKey(snapshot.catalog.version), JSON.stringify(snapshot.catalog))
-    if (!pointer) await put(CURRENT_CATALOG_KEY, JSON.stringify({ version: snapshot.catalog.version, publishedAt: new Date().toISOString() }))
+    if (!pointer) {
+      const { version } = snapshot.catalog
+      await put(CURRENT_CATALOG_KEY, JSON.stringify({ version, publishedAt: new Date().toISOString(), released: [version] }))
+    }
     console.log(`Seeded local ${bucket}, catalog v${snapshot.catalog.version} (${paths.length} packs)`)
   } finally {
     await proxy.dispose()

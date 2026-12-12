@@ -25,7 +25,7 @@ import { type Content, currentContent, isContentUnavailable, requestedContent } 
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
-import type { ScoredAttempt, UserProgress } from './progress-do';
+import { type QuestionReport, type ScoredAttempt, type UserProgress, isProgressChanged } from './progress-do';
 import { servePacks } from './public-packs';
 
 export { UserProgress } from './progress-do';
@@ -207,11 +207,19 @@ app.post('/reports', async (c) => {
     return c.json({ error: 'invalid_report' }, 400, noStore);
   }
   const note = typeof body.note === 'string' ? body.note.slice(0, 500) : null;
-  const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
+  // The version the question was shown from: a question ID can name a different revision in each.
+  const report: QuestionReport = {
+    id: crypto.randomUUID(),
+    questionId: body.questionId,
+    catalogVersion: content.version,
+    reason: body.reason,
+    note,
+    createdAt: Date.now(),
+  };
   const outcome = await progressNs(c).getByName(user.id).addReport(report);
   if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
-  // Structured log, once per user and question: Workers Logs (observability) is where reports are
-  // reviewed until the admin exists.
+  // Structured log, once per user, question and catalog version: Workers Logs (observability) is
+  // where reports are reviewed until the admin exists.
   if (outcome === 'created') console.log(JSON.stringify({ event: 'question_report', ...report, userId: user.id }));
   return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
 });
@@ -229,6 +237,9 @@ app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 // The content bucket is empty or unreachable: say so, and log why (no user data in the line).
 app.onError((err, c) => {
+  // The user's object was reset or moved to another account while this call waited for content:
+  // nothing was written, and the app sends a queued set again (to the signed-in account after a move).
+  if (isProgressChanged(err)) return c.json({ error: 'progress_changed' }, 503, { ...noStore, 'Retry-After': '1' });
   if (!isContentUnavailable(err)) throw err;
   console.error(JSON.stringify({ event: 'content_unavailable', path: c.req.path, message: err.message }));
   return c.json({ error: 'content_unavailable' }, 503, { ...noStore, 'Retry-After': '30' });

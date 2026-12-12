@@ -5,13 +5,19 @@ import { CURRENT_CATALOG_KEY, answerFieldPaths, keyedPackKey, publicPackKey, toP
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getPlatformProxy } from 'wrangler'
 
-import { type ContentBucket, PublishConflict, readLive } from '../src/lib/content-publish'
+import { type ContentBucket, PublishConflict, packDigest, readLive } from '../src/lib/content-publish'
 import { type CmsQuestion, toCmsFields } from '../src/lib/packs'
-import { SOURCE_PACKS } from '../src/lib/source-packs'
+import { INITIAL_RELEASE_SHA256, SOURCE_PACKS } from '../src/lib/source-packs'
 
-const { publishContent } = await vi.importActual<typeof import('../src/lib/content-publish')>('../src/lib/content-publish')
+const actual = await vi.importActual<typeof import('../src/lib/content-publish')>('../src/lib/content-publish')
+
+/** The synthetic fixture stands in for the original release, whose digests are INITIAL_RELEASE_SHA256. */
+const fixtureRelease = Object.fromEntries(await Promise.all(Object.entries(SOURCE_PACKS).map(async ([p, pack]) => [p, await packDigest(pack)] as const)))
+const publishContent = (bucket: ContentBucket, readQuestions: () => Promise<CmsQuestion[]>) => actual.publishContent(bucket, readQuestions, fixtureRelease)
+const pointer = async (bucket: ContentBucket) => (await bucket.get(CURRENT_CATALOG_KEY))?.json<{ version: number; released: number[] }>()
 
 const path = '/packs/ocsc-a/analytic.v2.json'
+const mockPath = '/packs/ocsc-a/mock-1.v2.json'
 const docs = (): CmsQuestion[] => Object.values(SOURCE_PACKS).flatMap((pack) => pack.questions.map((q) => ({
   ...toCmsFields(q),
   exam: { examId: pack.examId },
@@ -28,7 +34,7 @@ beforeAll(async () => {
   await writeFile(configPath, JSON.stringify({
     name: 'beeready-export-test',
     compatibility_date: '2026-12-01',
-    r2_buckets: ['normal', 'retry', 'race', 'invalid'].map((binding) => ({ binding, bucket_name: binding })),
+    r2_buckets: ['normal', 'retry', 'race', 'invalid', 'original'].map((binding) => ({ binding, bucket_name: binding })),
   }))
   proxy = await getPlatformProxy({ configPath, persist: false, remoteBindings: false })
 })
@@ -46,6 +52,7 @@ describe('release to R2', () => {
     expect(pub).toEqual(toPublicPack(SOURCE_PACKS[path]!))
     expect(answerFieldPaths(pub)).toEqual([])
     expect((await readLive(bucket))?.snapshot.catalog.fixture).toBeUndefined()
+    expect(await pointer(bucket)).toMatchObject({ version: 2, released: [2] })
     expect(await publishContent(bucket, async () => docs())).toMatchObject({ catalogVersion: 2, changedPacks: [] })
 
     const changed = docs()
@@ -56,9 +63,34 @@ describe('release to R2', () => {
     expect(await (await bucket.get(keyedPackKey(path)))?.json()).toEqual(SOURCE_PACKS[path])
     expect(await bucket.get(publicPackKey(path))).not.toBeNull()
     expect(answerFieldPaths(await (await bucket.get(publicPackKey(updatedPath)))?.json())).toEqual([])
+    // The pointer lists every completed release, so the Worker keeps serving v2 to saved sessions.
+    expect(await pointer(bucket)).toMatchObject({ version: 3, released: [2, 3] })
   })
 
-  it('leaves the pointer absent on interrupted bootstrap and retries the same snapshot', async () => {
+  it('releases v2 only when every pack is byte for byte the original release', async () => {
+    const bucket = proxy.env.original!
+    // The real original release is not the synthetic fixture.
+    expect(Object.keys(INITIAL_RELEASE_SHA256).sort()).toEqual(Object.keys(SOURCE_PACKS).sort())
+    await expect(actual.publishContent(bucket, async () => docs())).rejects.toThrow(/differs from the original release/)
+    // The IDs, order and count are unchanged, but the correct choice moved: saved mock answers would
+    // be scored against a key the learner never saw.
+    const moved = docs()
+    const m101 = moved.find((q) => q.questionId === 'm1-01')!
+    m101.choices = [...m101.choices!].reverse()
+    await expect(publishContent(bucket, async () => moved)).rejects.toThrow(`${mockPath}: differs from the original release`)
+    const missing = docs().filter((q) => q.questionId !== 'm1-01')
+    missing.push({ ...docs().find((q) => q.questionId === 'm1-01')!, questionId: 'm1-new' })
+    await expect(publishContent(bucket, async () => missing)).rejects.toThrow(`${mockPath}: the first release needs every original question; publish m1-01`)
+    expect(await bucket.get(CURRENT_CATALOG_KEY)).toBeNull()
+    expect(await bucket.get(keyedPackKey(mockPath))).toBeNull()
+
+    expect(await publishContent(bucket, async () => docs())).toMatchObject({ catalogVersion: 2 })
+    // The edit goes out after v2, under a new version; v2 keeps the original.
+    expect(await publishContent(bucket, async () => moved)).toMatchObject({ catalogVersion: 3, changedPacks: [mockPath.replace('.v2.', '.v3.')] })
+    expect(await (await bucket.get(keyedPackKey(mockPath)))?.json()).toEqual(SOURCE_PACKS[mockPath])
+  })
+
+  it('leaves the pointer absent on an interrupted first release, and a retry releases only what is still approved', async () => {
     const bucket = proxy.env.retry!
     let failed = false
     const failOnce: ContentBucket = {
@@ -73,10 +105,15 @@ describe('release to R2', () => {
     }
     await expect(publishContent(failOnce, async () => docs())).rejects.toThrow('interrupted')
     expect(await bucket.get(CURRENT_CATALOG_KEY)).toBeNull()
+    // The retry reads the questions published now: an edit or an unpublish since the interruption
+    // stops it, rather than releasing what was approved before.
     const edited = docs()
     edited[0]!.explanation = 'changed after interruption'
-    await publishContent(bucket, async () => edited)
-    expect((await readLive(bucket))?.snapshot.packs[path]?.questions[0]?.explanation).toBe(docs()[0]?.explanation)
+    await expect(publishContent(bucket, async () => edited)).rejects.toThrow(/differs from the original release/)
+    await expect(publishContent(bucket, async () => docs().slice(1))).rejects.toThrow()
+    expect(await bucket.get(CURRENT_CATALOG_KEY)).toBeNull()
+    expect(await publishContent(bucket, async () => docs())).toMatchObject({ catalogVersion: 2, questions: 100 })
+    expect((await readLive(bucket))?.snapshot.packs[path]).toEqual(SOURCE_PACKS[path])
   })
 
   it('rejects an incomplete CMS snapshot and a nested answer field before activating a release', async () => {
@@ -143,5 +180,20 @@ describe('admin export route', () => {
     publish.mockResolvedValue({ catalogVersion: 2 })
     expect((await POST(new Request(url, { method: 'POST', headers: { Origin: 'https://admin.example.com' } }))).status).toBe(200)
     expect(publish).toHaveBeenCalledOnce()
+  })
+
+  it('previews a bank that replaced an original question, which only the first release must keep', async () => {
+    const { GET } = await import('../src/app/api/export/route')
+    auth.mockResolvedValue({ user: { role: 'admin' } })
+    const replaced = docs().filter((q) => q.questionId !== 'm1-01')
+    replaced.push({ ...docs().find((q) => q.questionId === 'm1-01')!, questionId: 'm1-31', explanation: 'ข้อใหม่ที่อนุมัติแล้ว' })
+    find.mockResolvedValue({ docs: replaced })
+    const response = await GET(new Request(url))
+    expect(response.status).toBe(200)
+    const { packs } = await response.json() as { packs: { path: string; pack: { questions: { id: string }[] } }[] }
+    const mock = packs.find((entry) => entry.path === mockPath)!.pack.questions.map((q) => q.id)
+    expect(mock).toHaveLength(30)
+    expect(mock).toContain('m1-31')
+    expect(mock).not.toContain('m1-01')
   })
 })

@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { IMPORT_PACKS_CONTEXT } from '../src/collections/Questions'
 import { REPO_ROOT, readCatalog, readSourcePack } from '../src/lib/pack-files'
-import { bootstrapSnapshot } from '../src/lib/content-publish'
+import { exportSnapshot } from '../src/lib/content-publish'
 import { IMPORTED_COLLECTIONS, importPacks } from '../src/lib/pack-import'
 import { type CmsQuestion, promptToStem } from '../src/lib/packs'
 import type { Question } from '../src/payload-types'
@@ -63,7 +63,7 @@ describe('import:packs', () => {
   })
 
   it('round trip: an export preview from the CMS rebuilds every content/fixture/packs file byte for byte', async () => {
-    const snapshot = bootstrapSnapshot(await published())
+    const snapshot = exportSnapshot(await published())
     expect(snapshot.packs).toEqual(Object.fromEntries(packs.map(({ path, pack }) => [path, pack])))
   })
 

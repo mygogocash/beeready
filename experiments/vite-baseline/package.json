@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Comparison only: the same LIFF + Better Auth logic (imported from apps/app/src/lib) in plain React + Vite, to measure what Expo Router web costs.",
   "scripts": {
-    "build": "vite build && cp -R ../../apps/app/public/packs dist/packs",
+    "build": "vite build",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
