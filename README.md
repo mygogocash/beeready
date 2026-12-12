@@ -21,3 +21,18 @@ Tests:
 - `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
 
 Deploy with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`).
+
+## Maintenance mode
+
+With the Worker secret `MAINTENANCE` set to `true`, app pages answer with a Thai "ปิดปรับปรุงชั่วคราว" page (HTTP 503, `Retry-After: 600`) and `/api/*` answers `{"error":"maintenance","retryAfter":600}` (503). `/api/health` keeps working and reports `"maintenance": true`. Static files (the app bundle, packs, icons) are still served, and learners' progress is untouched.
+
+Switch it without a redeploy (each command makes a new version of the running Worker with only that secret changed; `cf deploy` keeps it):
+
+```sh
+cd apps/worker
+bunx cf workers secrets update MAINTENANCE --text true --worker beeready-dev --mode dev    # on
+bunx cf workers secrets delete MAINTENANCE --worker beeready-dev --mode dev                # off
+curl -s https://beeready-dev.myinternal.workers.dev/api/health                             # "maintenance":true|false
+```
+
+Use `--worker beeready-staging --mode staging` for staging. Only `true` (any case) turns it on; any other value, or no secret, means off. Locally, put `MAINTENANCE=true` in `apps/worker/.dev.vars` and restart `bun run dev`.

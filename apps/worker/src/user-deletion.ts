@@ -12,8 +12,12 @@ import type { UserProgress } from './progress-do';
  *   state keyed by the state value, not by user, and expires within minutes.
  * - D1, BeeReady: the tables in PER_USER_TABLES (none yet).
  * - The user's UserProgress Durable Object: profile, attempts, stats and question reports.
- * test/user-data.test.ts fails when a D1 table or a Durable Object table is not accounted for here
- * (deleted, exported or explicitly not per-user).
+ * test/user-data.test.ts fails when a D1 table, a table of the progress object or a new Durable
+ * Object class is not accounted for here (deleted, exported or explicitly not per-user).
+ *
+ * Shared Durable Objects that hold rows about many users (such as a weekly ranking board: user
+ * ID, display name, XP) are not erased with the user's own object: remove the user's rows from
+ * them in deleteAccount (see the note there).
  *
  * Crash safety: one D1 transaction queues the user IDs in `guest_purge` (the purge queue; both
  * callers use it despite the name) and deletes their D1 rows. The Durable Objects are erased
@@ -131,6 +135,10 @@ export async function deleteAccount(
     ...deleteUsersStatements(db, '?', [userId]),
   ]);
   const usersDeleted = steps[steps.length - 1]?.meta.changes ?? 0;
+  // Hook for shared Durable Objects with per-user rows (the weekly ranking): remove this user's
+  // rows here, before the progress object is erased, e.g. removeUser() on the current and previous
+  // week boards. Guests deleted by the clean-up are inactive for 90 days, longer than any board is
+  // kept, so only this path needs it.
   // Erase now rather than waiting for the daily job; one quick retry for a transient failure.
   let erased = (await eraseQueued(db, progress, [userId], 1)).erased;
   if (erased === 0) erased = (await eraseQueued(db, progress, [userId], 1)).erased;

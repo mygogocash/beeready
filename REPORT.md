@@ -152,6 +152,66 @@ Three commits on top of v1, each with tests, all live on dev and staging.
   - the real `scheduled()` handler runs, and its log has counts only.
 - **Live state.** Migration `0002` is applied on dev and staging. The oldest guest on either is from 2026-12-11, so the first runs delete nothing.
 
+## Before public launch: delete my account, download my data, in-app browsers, home screen, maintenance
+
+From the checklist.design review. All of it sits behind ฉัน → **บัญชีและข้อมูล** (`/account`) and one section of ฉัน (`src/components/account/me-account-section.tsx`), so ฉัน itself changes in one place.
+
+### Delete my account (ฉัน → บัญชีและข้อมูล → ลบบัญชีและข้อมูล)
+- **What the learner sees.** The card lists what is deleted (account and sign-in, progress and stats, practice and mock history, question reports, the copy on this device), says a Google account itself is not touched, suggests downloading the data first and links to `/privacy` (added by the privacy PR; until it merges, the link 404s). The dialog asks them to type **ลบ**; "ลบถาวร" stays disabled until they do. Afterwards: "ลบบัญชีและข้อมูลแล้ว" and **เริ่มต้นใหม่**, which opens onboarding as a new guest.
+- **Server** (`POST /api/account/delete`, body `{"confirm":"ลบ"}`; origin-checked like every write). It checks the session in D1, not the 5-minute cookie cache, then:
+  1. one D1 transaction queues the user ID in `guest_purge` and deletes the user's rows: `PER_USER_TABLES` (none yet), `session`, `account`, then `user`;
+  2. erases the user's UserProgress Durable Object (one retry);
+  3. returns `{ok: true, progressErased}` with expired session cookies, so the browser is signed out.
+  The app then clears every `bee.*` key in localStorage.
+- **One deletion path.** The guest clean-up and account deletion share `src/user-deletion.ts` (`deleteUsersStatements`, `erasePending`); the clean-up's own behaviour and tests are unchanged.
+- **Crash-safe and idempotent.** If the erase fails or the Worker stops after the transaction, the daily Cron Trigger (`finishPurges`, which runs whatever the clean-up's dry-run flag) erases the object later; the app then says the rest is gone within 24 hours. Repeating a deletion finds nothing in D1 and erases an empty object.
+- **Other devices.** Writes now check the session in D1 (profile, attempts, reports, reset, delete, export), so a device still holding a cached session cookie gets 401 and cannot recreate the data; reading the summary no longer writes to the object. That device keeps its local copy and carries on as a new guest.
+- **Logs:** `{"event":"account_deleted","guest":…,"usersDeleted":…,"progressErased":…}`. No IDs or emails.
+- **Weekly ranking hook.** Ranking is not on main yet (PR #6 keeps board entries, with display names, in a shared `WeeklyLeaderboard` Durable Object). `deleteAccount` has a marked place for `removeUser()` on the current and previous week boards. `test/user-data.test.ts` fails when a new D1 table, a new table of the progress object or a **new Durable Object class** is not covered by deletion and the export, so whichever PR merges second has to wire it up.
+
+### Download my data (ฉัน → บัญชีและข้อมูล → ดาวน์โหลดข้อมูลของฉัน)
+- `GET /api/account/export` returns `beeready-data-YYYY-MM-DD.json` (Bangkok date): format `beeready-data-export`, version 1, a Thai note on what the file holds, then:
+  - `account`: name, email (null for guests), guest or not, sign-in methods (provider, account ID, date), sessions (dates, IP address, user agent, which one is this device);
+  - `profile`, `stats` (XP, streak, totals, readiness, units, topics, days);
+  - `attempts`: each with the learner's own answers (`questionId`, `choice`, `correct`, `timeMs`);
+  - `reports`: question reports they sent.
+- It never contains the answer key, explanations, tokens or password hashes (tested). There is no review queue on main yet; the guard test lists every progress table and where the export carries it.
+- Rate limit: 3 downloads a minute per user (`EXPORT_LIMIT`, namespaces 7121 dev / 7122 staging / 7123 tests); then 429 and a Thai message.
+
+### In-app browsers (LINE, Facebook, Messenger, Instagram, TikTok)
+- Detected from the user agent (`packages/shared/src/in-app-browser.ts`, 30 tests with real UA strings, including Safari, Chrome, Samsung Internet, Firefox and desktop browsers that must not be flagged).
+- **Practice never warns.** Tapping "เข้าสู่ระบบด้วย Google" opens a sheet instead of a sign-in Google would refuse ("disallowed_useragent"). ฉัน shows a small notice once per device.
+- **Open in Safari/Chrome:** LINE gets `?openExternalBrowser=1` (iOS and Android); other apps on Android get an `intent:` URL for Chrome with a web fallback; Facebook, Messenger, Instagram and TikTok on iPhone cannot be opened from a link, so the sheet shows the menu steps. Every sheet has **คัดลอกลิงก์**.
+- The sheet says that guest progress made inside the app does not move to Safari/Chrome (each has its own cookies).
+
+### Add to home screen
+- `apps/app/public/manifest.webmanifest`: name "BeeReady · เตรียมสอบ ก.พ. ภาค ก", short name **บีเรดดี้**, `lang` th, `display` standalone, `start_url` and `scope` "/", theme and background `#FBF7EF`, icons 192 and 512 (any and maskable). `apple-touch-icon` (180) and the iOS meta tags are in `+html.tsx`. The icons and the favicon are drawn from the mascot by `node tools/make-icons.mjs` (system Chrome via Playwright).
+- **No service worker.** Chrome no longer needs one to offer installation, and a cached app shell would outlive deploys; `/api` and answers are never cached.
+- The **เพิ่มไว้หน้าจอหลัก** card in ฉัน uses Chrome's install prompt when the browser offers one (`beforeinstallprompt`, caught by a pre-paint script), the Share-menu steps on iPhone and iPad, and the menu steps on other Android browsers. It is hidden once opened from the home screen, inside in-app browsers, on desktops without the prompt, and after ×.
+
+### Maintenance mode
+- `MAINTENANCE=true` (a Worker secret, deliberately not declared in `cloudflare.config.ts`) makes app pages answer with a Thai 503 page and `Retry-After: 600`, and `/api/*` with JSON 503; `/api/health` keeps working and reports it. How to switch it with the cf CLI, without a redeploy: README, "Maintenance mode". This was tested locally (`cf dev`, `.dev.vars`) and in the Worker tests, not on a deployed Worker.
+- To answer page requests, the Worker now runs first for pages (`runWorkerFirst`, with `/_expo`, `/assets`, `/packs`, `/icons`, the favicon and the manifest still served straight from static assets) and hands them to the assets binding when maintenance is off.
+
+### Tests added
+- Shared: `in-app-browser.test.ts` (30).
+- Worker: `account.test.ts` (12: guest and Google deletion including the Durable Object, idempotent, crash-safe with the cron finishing, stale devices refused, export contents and rate limit), `user-data.test.ts` (3 guards), `maintenance.test.ts` (4).
+- Playwright `e2e/account.spec.ts` (6 tests × 2 sizes): download then delete as a guest and start fresh; the manifest and every icon; inside LINE (no warning in practice, the notice once); inside Facebook on iPhone (the Google button opens the sheet); the install card on iPhone Safari and with Chrome's prompt on Android.
+
+### Owner decisions
+1. **Short name "บีเรดดี้"** under the home-screen icon (the full name is too long). Say if you prefer "BeeReady".
+2. **Pages now go through the Worker first** (for maintenance mode): one Worker request per page view, where static pages were free before. The bundle, packs and icons are still free.
+3. **Export limit** 3 a minute per user.
+4. **Google is not told about the deletion.** The Google account link (`account` row, with its tokens) is deleted; access is not revoked at Google. The learner can remove BeeReady at myaccount.google.com. Signing in again starts a new, empty account.
+5. **Guest progress inside LINE or Facebook does not carry over** to Safari/Chrome. A hand-off link was not built (it would need a one-time token flow); the sheet says so.
+
+### Known gaps
+- `/privacy` comes from the privacy PR; until then the link on the delete card 404s.
+- In some in-app browsers a file download may do nothing; the copy link (open in Safari/Chrome) is the way out.
+- Someone opening the external-browser link for the first time lands on onboarding (a new guest there).
+- No iOS startup images: the home-screen app opens on the background colour.
+- Admin tests time out at Vitest's 5-second default on a busy machine (they pass with `--testTimeout 60000`); the CI branch raises it to 30 seconds.
+
 ## Tests
 
 | Suite | Where | Result |
