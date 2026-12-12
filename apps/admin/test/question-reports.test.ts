@@ -1,12 +1,15 @@
 import { QUESTION_REPORT_REVISIONS_PER_MS, type QuestionReportMessage } from '@beeready/shared'
 import { REST_GET, REST_POST } from '@payloadcms/next/routes'
 import type { MigrateUpArgs } from '@payloadcms/db-d1-sqlite'
+import type { Migration } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ROLES } from '../src/access'
 import { receiveQuestionReports } from '../src/lib/question-report-queue'
+import { REPORT_MIGRATIONS, retireQuestionReports } from '../src/lib/question-report-retirement'
 import { type CmsQuestion, promptToStem, toKeyedQuestion } from '../src/lib/packs'
 import { down as removeReports, up as migrateReports } from '../src/migrations/20261212_032110_question_reports'
 import { down as removeRevision, up as migrateRevision } from '../src/migrations/20261212_060111_question_report_revision'
+import { migrations } from '../src/migrations'
 import type { Question, User } from '../src/payload-types'
 import { type LocalPayload, startLocalPayload } from './local-payload'
 
@@ -244,6 +247,7 @@ describe('question report migrations', () => {
     cutoffs: await rows('SELECT * FROM question_report_deletions ORDER BY question_id, pack_version, reporter_hash'),
   })
   const blocked = /The question report inbox holds \d+ reports and \d+ deletion cutoffs/
+  const inboxObjects = () => rows("SELECT type, name, sql FROM sqlite_schema WHERE tbl_name LIKE 'question_report%' ORDER BY name")
 
   it('refuses to roll back stored reports, triage, cutoffs or revisions', async () => {
     const { payload } = local
@@ -280,7 +284,6 @@ describe('question report migrations', () => {
   })
 
   it('keeps intake fenced after a bulk discard, and removes the schema only once the cutoffs go too', async () => {
-    const inboxObjects = () => rows("SELECT type, name, sql FROM sqlite_schema WHERE tbl_name LIKE 'question_report%' ORDER BY name")
     const schema = await inboxObjects()
     const discarded = { ...report, questionId: 'discarded', submissionRevision: Date.parse(report.reportedAt) * QUESTION_REPORT_REVISIONS_PER_MS + 1 }
     await send(discarded).handling
@@ -310,6 +313,37 @@ describe('question report migrations', () => {
     expect((await snapshot()).reports).toEqual([expect.objectContaining({ question_id: 'after-retire', status: 'new' })])
     await local.d1.prepare('DELETE FROM question_reports').run()
     await local.d1.prepare('DELETE FROM question_report_deletions').run()
+  })
+
+  it('retires only the report migrations, and only from an empty inbox', async () => {
+    const { payload } = local
+    // Like a fresh environment, this D1 ran every migration in one batch, which migrate:down would roll back.
+    const ledger = async () => (await payload.find({ collection: 'payload-migrations', limit: 0, sort: 'name' })).docs.map((row) => row.name)
+    const applied = await ledger()
+    expect(applied).toEqual(expect.arrayContaining(REPORT_MIGRATIONS))
+    const schema = await inboxObjects()
+    const questions = (await payload.count({ collection: 'questions' })).totalDocs
+    await send({ ...report, questionId: 'retire' }).handling
+    const stored = await snapshot()
+
+    await expect(retireQuestionReports(payload)).rejects.toThrow(blocked)
+    expect(await snapshot()).toEqual(stored)
+    expect(await inboxObjects()).toEqual(schema)
+    expect(await ledger()).toEqual(applied)
+
+    await local.d1.prepare('DELETE FROM question_reports').run()
+    await local.d1.prepare('DELETE FROM question_report_deletions').run()
+    await retireQuestionReports(payload)
+    expect(await inboxObjects()).toEqual([])
+    expect(await ledger()).toEqual(applied.filter((name) => !REPORT_MIGRATIONS.includes(name)))
+    // Earlier migrations keep their schema and data, such as questions.mock from 20261212_024414_question_mock.
+    expect(await rows("SELECT name FROM pragma_table_info('questions') WHERE name = 'mock'")).toEqual([{ name: 'mock' }])
+    expect((await payload.count({ collection: 'questions' })).totalDocs).toBe(questions)
+    await retireQuestionReports(payload)
+
+    await payload.db.migrate({ migrations: migrations as unknown as Migration[] })
+    expect(await inboxObjects()).toEqual(schema)
+    expect(await ledger()).toEqual(applied)
   })
 
   it('resumes report migrations and rejects an existing index with a different definition', async () => {

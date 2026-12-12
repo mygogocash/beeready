@@ -73,7 +73,7 @@ bunx wrangler queues create beeready-question-reports-staging-dlq
 
 Roll back the admin by redeploying an earlier version through the authorized deployment path, without running the down migrations. Payload's `migrate` skips the migrations that the earlier version does not know, and that version ignores the inbox tables and the `submission_revision` column. Reports, triage statuses, deletion cutoffs and submission revisions therefore stay in D1, and intake continues from them once the current version is deployed again. Admin versions from before the inbox have no queue handler, so first pause delivery with `bunx wrangler queues pause-delivery beeready-question-reports-dev` (or `-staging`), and resume it with `resume-delivery` after the roll-forward. Messages sent in the meantime wait in the queue for its retention period. Messages in the dead-letter queue can be replayed with their original body: the stored cutoffs and revisions keep a replay from restoring a deleted report or replacing newer details.
 
-The down migrations stop with an error rather than discard stored data: `20261212_060111_question_report_revision` while any report has a submission revision, and `20261212_032110_question_reports` while the inbox holds reports or deletion cutoffs.
+The report down migrations stop with an error rather than discard stored data: `20261212_060111_question_report_revision` while any report has a submission revision, and `20261212_032110_question_reports` while the inbox holds reports or deletion cutoffs.
 
 ### Discarding reports
 
@@ -87,13 +87,13 @@ To keep a copy of the discarded reports, the copy and the deletion must cover th
 
 ### Retiring the inbox schema
 
-The down migrations are only for retiring report intake. They succeed only when the inbox holds no reports and no deletion cutoffs. Without cutoffs, an earlier delivery would restore a discarded report, so nothing may reach the inbox once the cutoffs go:
+Retiring report intake removes the inbox tables and the two report migrations with `retire:reports`, which stops without changing anything while the inbox holds reports or deletion cutoffs. Do not use Payload's `migrate:down` for this: it rolls back the whole latest migration batch, and an environment migrated in one run, such as a new staging, has every admin migration in that batch. Without cutoffs, an earlier delivery would restore a discarded report, so nothing may reach the inbox once the cutoffs go:
 
 1. Deploy an app Worker version that no longer sends reports to the queue, and wait until requests to the earlier version have finished. From then on no learner is told that a report was sent into a queue that is about to be dropped.
 2. Pause delivery, stop dead-letter replay, wait for in-flight consumer batches to finish, and stop staff changes to reports. A purge does not stop a consumer batch that is already running, so wait before going on.
 3. Purge the report queue and its dead-letter queue with `bunx wrangler queues purge <queue>`, and delete any saved replay copies.
 4. If the reports must be kept, export `question_reports` and `question_report_deletions`. Then run `DELETE FROM question_reports`, followed by `DELETE FROM question_report_deletions`. The first statement records a cutoff for each report, and the second removes them.
-5. Run the down migrations. Keep delivery paused until report intake is enabled again.
+5. From `apps/admin`, run `bun run retire:reports:dev` with the Access service token env, as for `migrate:dev` (`CLOUDFLARE_ENV=staging` for staging). It drops the inbox tables and removes only `20261212_032110_question_reports` and `20261212_060111_question_report_revision` from `payload_migrations`, so a later `migrate` can recreate the inbox. Keep delivery paused until report intake is enabled again.
 
 ## Publish to the app
 

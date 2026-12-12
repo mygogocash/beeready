@@ -13,6 +13,8 @@
     "import:packs:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/import-packs.ts",
     "export:packs": "bun run scripts/export-packs.ts",
     "export:packs:preview:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/export-packs.ts preview",
+    "retire:reports": "bun run scripts/retire-question-reports.ts",
+    "retire:reports:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/retire-question-reports.ts",
     "test": "vitest run",
     "types": "cf workers types",
     "typecheck": "bun run types && next typegen && tsc --noEmit",
