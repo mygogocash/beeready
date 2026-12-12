@@ -111,4 +111,6 @@ Coverage:
 
 Workers observability is on in `wrangler.jsonc` (`"observability": { "enabled": true }`), so the deployed admin's errors appear in Workers Logs.
 
+Version `52b0e415` (2026-12-12, branch `fix/admin-first-user`) is the first deployed with the fix and with observability; `smoke:admin` passed on it with `initialized: false`. No account was created.
+
 Never test the first-user flow on the deployed admin: the first user becomes the only admin, and the last admin cannot be deleted. The owner creates that account.
