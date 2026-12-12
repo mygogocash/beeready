@@ -90,15 +90,18 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
   - an attempt older than the one that last moved the question is ignored (late uploads from an offline device).
 - **Migration.** Version-2 objects migrate on first use: the queue is backfilled from the stored attempts' answers, oldest first, with the same rules. Answers older than the latest 1,000 attempts were already trimmed and cannot be backfilled.
 - **API:**
-  - `GET /api/review`: `{ today, due, nextDueDay, queued, learned, questionIds, items }`. `questionIds` holds today's due questions, oldest due first, at most 20. The home summary (`GET /api/progress`) carries the same counts under `review`.
+  - `GET /api/review`: `{ today, due, dueIds, nextDueDay, queued, learned, questionIds, items }`. `questionIds` holds today's due questions for a session, oldest due first, at most 20, and `items` their schedules. `?ids=a,b,c` (at most 30) returns those questions' schedules as `items` instead, for reviewing one attempt's mistakes. The home summary (`GET /api/progress`) carries the counts and `dueIds`, every due question, under `review`.
   - `POST /api/attempts` with `kind: "review"`, `setId: "review"`: 1–30 distinct questions from the exam's practice and mock packs. It is scored, idempotent by attempt ID and counted like a drill (XP, streak, topic stats). A mock question must already be in the user's queue (409 `not_in_review` otherwise).
-  - `GET /api/check` answers a mock question only when it is in the user's queue, which means that mock's results already showed it.
+  - `GET /api/check` answers a mock question only when it is in the user's queue, which means that mock's results already showed it. That answer is sent `no-store`: the browser cache is per browser, not per account, so it must not outlive a sign-out or a reset. Practice answers keep the one-hour private cache.
   - Guest-to-Google moves, export and import carry the queue (newer rows win). Reset erases it.
 - **App:**
   - the home card (hidden when nothing is due), the ฝึก badge and the review card at the top of ฝึก;
   - `/review` (today's queue) and `/review?ids=…` (one attempt's mistakes, from the results and lesson end screens);
   - the end screen with the learned count, the 1/3/7 plan, "ทบทวนข้อที่ยังผิดอีกครั้ง" and "ทบทวนข้อที่ถึงรอบต่อ".
-  - Offline, the review behaves like a lesson: feedback needs the network and shows a retry message. The due count updates at once from the sets waiting to upload.
+  - A review round starts only once the sets done before it are on the server, so the queue and schedules it reads are current. Otherwise it shows a retry.
+  - Offline, the review behaves like a lesson: feedback needs the network and shows a retry message.
+  - The due count updates at once from the sets waiting to upload. They are applied to the server's set of due IDs (`dueAfterPending`), so a set the server already has never counts twice.
+  - The app syncs again when the Bangkok day changes, so a tab left open past midnight shows the questions that became due.
 
 ### Small UI fixes
 - **The chosen card stays above the feedback panel.** After a check, the lesson scrolls the chosen card into view above the panel (smoothly, unless reduced motion is on).
@@ -188,8 +191,8 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 
 | Suite | Where | Result |
 |---|---|---|
-| Unit tests (scoring, timer, dates, streak, readiness, path, placement, review scheduling, Thai line breaks, pack validation, public packs and the built site carry no answers) | `packages/shared/test`, `bunx vitest run` | **95 passed** (the 2 built-site tests run once `apps/app/dist` exists) |
-| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **151 passed** |
+| Unit tests (scoring, timer, dates, streak, readiness, path, placement, review scheduling and the offline due count, Thai line breaks, pack validation, public packs and the built site carry no answers) | `packages/shared/test`, `bunx vitest run` | **101 passed** (the 2 built-site tests run once `apps/app/dist` exists) |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **153 passed** |
 | Admin tests | `apps/admin`, `bunx vitest run` | **47 passed** |
 | Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev` |
 | Playwright: mistake review. A wrong answer, then the home card and badge, then a review (offline retry first) clears it and the server has it due tomorrow. Also the empty state, Back/Forward in onboarding, auto-scroll at 360x640, reset offline, and a mock's mistakes reviewed from its results. | `e2e/review.spec.ts`, both sizes | **4 passed** on local `cf dev` |
@@ -204,7 +207,7 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 - reports and their limits; reset; the origin check;
 - the 5,000-attempt benchmark and the v1→v2 migration;
 - the answer check API, server reviews and the guest clean-up (see "Hardening");
-- the review queue (`test/review.test.ts`): `GET /api/review` and its ordering and limit; which attempts enter the queue (mocks and placement only once scored); scheduling across days; the reset after a wrong answer; early reviews; idempotency and late attempts; validation; the v2→v3 and v1→v3 backfills; the import merge; and that no review payload carries an answer.
+- the review queue (`test/review.test.ts`): `GET /api/review` and its ordering and limit, `dueIds`, and `?ids=` with its validation; mock answers sent `no-store`; which attempts enter the queue (mocks and placement only once scored); scheduling across days; the reset after a wrong answer; early reviews; idempotency and late attempts; validation; the v2→v3 and v1→v3 backfills; the import merge; and that no review payload carries an answer.
 
 **The guest-to-Google move is tested end to end.** The test signs its own RS256 Google ID token against a mocked JWKS. It checks that:
 - the progress moved and the guest was deleted;
@@ -318,6 +321,11 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 - **Small UI gaps:**
   - Resetting progress ("ล้างความคืบหน้า") needs the network. The dialog says so when offline.
   - Thai line breaks: the rules catch the syllable splits found in the packs, but not every possible dictionary mistake. A missed one still breaks between syllables, which is ordinary for Thai. Copying text keeps the invisible hints (zero-width space, word joiner).
+  - Mistake review, races that are not handled (rare, and they were already there for attempts):
+    - A set whose upload is already in flight when the user resets progress can recreate review rows after the reset. The app no longer sends sets that a reset removed, but the server has no reset boundary.
+    - During a guest-to-Google move, a set the guest finishes in another tab between the export and the erase is lost, together with its review changes.
+    - Rolling the Worker back to the version before this one would keep the `review` table, but a guest-to-Google move under the old code would not carry it.
+    - The review end screen shows the outcome computed on the device with the server's rules. If the server applies it differently (the schedule changed meanwhile), the next sync shows the server's counts.
   - Practice feedback needs the network (one request per check). Offline, the lesson shows a retry message.
   - The mock answer review needs the pack (question text) and the server's score; offline, results wait with a retry.
   - After a deploy that bumps the pack version, a tab left open from before cannot load the old packs until it reloads, and a mock in progress on the old version is dropped.

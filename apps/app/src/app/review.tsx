@@ -1,4 +1,4 @@
-import { REVIEW_SET_MAX, type ReviewQueueResponse, type ReviewSchedule, formatThaiDate } from '@beeready/shared';
+import { REVIEW_SET_MAX, type ReviewSchedule, formatThaiDate } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
@@ -10,7 +10,7 @@ import type { LessonSet } from '@/components/lesson/lesson-set';
 import { Bee } from '@/components/mascot';
 import { Button, ErrorState, IconButton, Loading, Screen, T } from '@/components/ui';
 import { getExam, loadAnyQuestions, useAsync } from '@/lib/content';
-import { fetchReviewQueue, useStore } from '@/lib/store';
+import { fetchReviewQueue, sendPending, useStore } from '@/lib/store';
 
 /**
  * /review: a mistake review, played like practice (feedback after each answer).
@@ -19,7 +19,10 @@ import { fetchReviewQueue, useStore } from '@/lib/store';
  * Each answer is checked with GET /api/check, so a review needs the network like a lesson. The end
  * screen counts the questions learned; the set is recorded as a "review" attempt, which moves the
  * questions on in the server's queue.
+ * A round starts only once the sets done before it are on the server (the last round, the lesson
+ * whose mistakes these are), so the queue and the schedules it reads are current.
  */
+const NOT_SENT = 'pending_not_sent';
 export default function ReviewScreen() {
   const params = useLocalSearchParams<{ ids?: string }>();
   const hydrated = useStore((s) => s.hydrated);
@@ -33,16 +36,10 @@ export default function ReviewScreen() {
 
   const key = hydrated ? `review:${round.n}:${wanted ? wanted.join(',') : 'due'}` : null;
   const load = useAsync(key, async () => {
-    // The queue gives the due questions and their schedules (for the end screen). A review of
-    // given questions can start without it; their answers still need the network.
-    let queue: ReviewQueueResponse | null = null;
-    try {
-      queue = await fetchReviewQueue();
-    } catch (e) {
-      if (!wanted) throw e;
-    }
-    const ids = wanted ?? queue?.questionIds ?? [];
-    const questions = await loadAnyQuestions(exam, ids);
+    if (!(await sendPending())) throw new Error(NOT_SENT);
+    // The due questions (or the ones asked for) with their schedules, for the end screen.
+    const queue = await fetchReviewQueue(wanted ?? undefined);
+    const questions = await loadAnyQuestions(exam, wanted ?? queue.questionIds);
     return { queue, questions };
   });
 
@@ -51,7 +48,7 @@ export default function ReviewScreen() {
     if (!data) return null;
     const { queue, questions } = data;
     const due = new Map<string, ReviewSchedule>(
-      (queue?.items ?? []).map((i) => [i.questionId, { step: i.step, dueDay: i.dueDay, learned: false }]),
+      queue.items.map((i) => [i.questionId, { step: i.step, dueDay: i.dueDay, learned: i.learned }]),
     );
     return {
       key: key ?? 'review',
@@ -68,7 +65,7 @@ export default function ReviewScreen() {
   if (load.status === 'error') return <Problem message={reviewErrorText(load.message)} onRetry={load.retry} />;
   if (!data || !set) return <Frame><Loading label="กำลังเตรียมข้อทบทวน…" /></Frame>;
   const { questions, queue } = data;
-  if (questions.length === 0) return <Empty nextDueDay={queue?.nextDueDay ?? null} />;
+  if (questions.length === 0) return <Empty nextDueDay={queue.nextDueDay} />;
 
   return (
     <LessonPlayer
@@ -95,6 +92,7 @@ function parseIds(raw: string | string[] | undefined): string[] | null {
 
 /** Offline (fetch failed) or a server error, in the lesson's wording. */
 function reviewErrorText(message: string): string {
+  if (message === NOT_SENT) return 'ยังบันทึกผลที่ทำไว้ไม่สำเร็จ ต่อเน็ตแล้วลองอีกครั้ง';
   if (/fetch|network|load failed/i.test(message)) return 'ยังไม่ได้เชื่อมต่ออินเทอร์เน็ต ต่อเน็ตแล้วลองอีกครั้ง';
   return 'โหลดข้อทบทวนไม่สำเร็จ ลองอีกครั้ง';
 }

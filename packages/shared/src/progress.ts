@@ -69,6 +69,11 @@ export interface ProgressSummary {
 export interface ReviewSummary {
   /** Questions due today or earlier (Bangkok days). */
   due: number;
+  /**
+   * Every due question, oldest due first (`due` of them). The app applies sets still waiting to
+   * upload to this set, which gives the same due count whether or not the server already has them.
+   */
+  dueIds: string[];
   /** Earliest day after today on which a queued question becomes due; null when none. */
   nextDueDay: string | null;
   /** Questions in the queue (due or not), learned ones excluded. */
@@ -77,24 +82,28 @@ export interface ReviewSummary {
   learned: number;
 }
 
-/** One due question of GET /api/review. */
-export interface ReviewDueItem {
+/** One question's review schedule (GET /api/review). */
+export interface ReviewScheduleItem {
   questionId: string;
-  /** Correct reviews in a row so far (0 to 2). */
+  /** Correct reviews in a row so far (0 to 3). */
   step: number;
   dueDay: string;
+  learned: boolean;
 }
 
 /**
  * GET /api/review: the queue's counts and today's due questions, oldest first, at most
  * REVIEW_SESSION_MAX. IDs and schedules only: answers come from GET /api/check, one at a time.
+ * With `?ids=a,b,c` (at most REVIEW_SET_MAX), `items` holds those questions' schedules instead
+ * (the ones in the queue, in any state), for reviewing one attempt's mistakes.
  */
 export interface ReviewQueueResponse extends ReviewSummary {
   /** The Bangkok day the queue was read for. */
   today: string;
+  /** Today's due questions for a session (at most REVIEW_SESSION_MAX). */
   questionIds: string[];
-  /** The same questions with their schedules. */
-  items: ReviewDueItem[];
+  /** The schedules of `questionIds`, or of the questions asked for with `ids`. */
+  items: ReviewScheduleItem[];
 }
 
 export interface RecordAttemptResponse {

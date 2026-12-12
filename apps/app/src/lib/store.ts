@@ -19,6 +19,7 @@ import {
   bangkokDay,
   computeReadiness,
   daysBetween,
+  dueAfterPending,
   judgeExam,
   mergeUnitProgress,
 } from '@beeready/shared';
@@ -71,8 +72,6 @@ export interface LocalResult {
   /** The server rejected the set for good (its error code); it will not be scored. */
   rejected?: string;
   timeLimitSec?: number;
-  /** Review sessions: the questions that were due when the session started (for the due count). */
-  reviewDue?: string[];
 }
 
 export interface StoreUser {
@@ -96,15 +95,13 @@ export interface StoreState {
   pending: AttemptRequest[];
   /** Recent results by attempt ID (results screen, review). */
   results: Record<string, LocalResult>;
-  /** The review queue as last read from the server (GET /api/review): today's due IDs, at most 20. */
-  reviewQueue: ReviewQueueResponse | null;
   /** Derived: server summary + pending sets. Always present. */
   summary: ProgressSummary;
 }
 
 const listeners = new Set<() => void>();
 
-export const EMPTY_REVIEW: ReviewSummary = { due: 0, nextDueDay: null, queued: 0, learned: 0 };
+export const EMPTY_REVIEW: ReviewSummary = { due: 0, dueIds: [], nextDueDay: null, queued: 0, learned: 0 };
 
 function emptySummary(profile: Profile | null, nowMs: number): ProgressSummary {
   return {
@@ -132,7 +129,6 @@ const INITIAL: StoreState = {
   server: null,
   pending: [],
   results: {},
-  reviewQueue: null,
   summary: emptySummary(null, 0),
 };
 
@@ -142,9 +138,13 @@ function emit() {
   for (const l of listeners) l();
 }
 
+/** Bumped whenever the server summary is replaced: a read started before that is out of date. */
+let serverGeneration = 0;
+
 function setState(patch: Partial<StoreState>) {
   const next = { ...state, ...patch };
-  if ('server' in patch || 'pending' in patch || 'results' in patch || 'profile' in patch || 'reviewQueue' in patch) {
+  if ('server' in patch) serverGeneration += 1;
+  if ('server' in patch || 'pending' in patch || 'results' in patch || 'profile' in patch) {
     next.summary = deriveSummary(next, Date.now());
   }
   state = next;
@@ -191,7 +191,6 @@ function persist() {
         server: state.server,
         pending: state.pending,
         results: state.results,
-        reviewQueue: state.reviewQueue,
       }),
     );
   } catch {
@@ -220,7 +219,6 @@ export function hydrate() {
     server: saved?.server ?? null,
     pending: Array.isArray(saved?.pending) ? saved.pending : [],
     results: saved?.results && typeof saved.results === 'object' ? saved.results : {},
-    reviewQueue: saved?.reviewQueue && Array.isArray(saved.reviewQueue.questionIds) ? saved.reviewQueue : null,
   });
 }
 
@@ -229,8 +227,9 @@ export function hydrate() {
 function deriveSummary(s: StoreState, nowMs: number): ProgressSummary {
   const today = bangkokDay(nowMs);
   const base = s.server ?? emptySummary(s.profile, nowMs);
-  // A summary cached before the review queue existed has no `review`.
-  let out: ProgressSummary = { ...base, profile: s.profile ?? base.profile, review: base.review ?? EMPTY_REVIEW };
+  // A summary cached before the review queue (or its due IDs) existed has none.
+  const review = base.review && Array.isArray(base.review.dueIds) ? base.review : EMPTY_REVIEW;
+  let out: ProgressSummary = { ...base, profile: s.profile ?? base.profile, review };
   if (out.today.day !== today) {
     // The cached summary is from an earlier day: roll "today" and the streak forward.
     const gap = daysBetween(out.today.day, today);
@@ -249,29 +248,15 @@ function deriveSummary(s: StoreState, nowMs: number): ProgressSummary {
   return { ...out, review: pendingReview(out.review, s) };
 }
 
-/**
- * The due count with the pending sets on top: their mistakes become due, and a review's correct
- * answers to due questions are no longer due. Questions the server listed as due (at most 20 known
- * here) are not counted twice. The server's count replaces this once the sets are in.
- */
+/** The due questions with the pending sets on top (dueAfterPending); the server's summary replaces it. */
 function pendingReview(review: ReviewSummary, s: StoreState): ReviewSummary {
-  const due = new Set(s.reviewQueue?.questionIds ?? []);
-  let count = review.due;
-  for (const p of s.pending) {
+  const sets = s.pending.flatMap((p) => {
     const r = s.results[p.id];
-    if (!r?.score) continue;
-    for (const id of r.reviewDue ?? []) due.add(id);
-    for (const a of r.score.answers) {
-      if (!a.correct && !due.has(a.questionId)) {
-        due.add(a.questionId);
-        count += 1;
-      } else if (a.correct && r.kind === 'review' && due.has(a.questionId)) {
-        due.delete(a.questionId);
-        count -= 1;
-      }
-    }
-  }
-  return count === review.due ? review : { ...review, due: Math.max(0, count) };
+    return r?.score ? [{ kind: r.kind, answers: r.score.answers }] : [];
+  });
+  if (sets.length === 0) return review;
+  const dueIds = dueAfterPending(review.dueIds, sets);
+  return { ...review, due: dueIds.length, dueIds };
 }
 
 function applyResult(sum: ProgressSummary, r: LocalResult, score: AttemptScore, today: string): ProgressSummary {
@@ -456,13 +441,13 @@ function flushPending(): Promise<void> {
   if (!flushing) {
     flushing = (async () => {
       for (const attempt of [...state.pending]) {
+        // Dropped meanwhile (a reset or a sign-out): never send it.
+        if (!state.pending.some((p) => p.id === attempt.id)) continue;
         try {
           const res = await api.recordAttempt(attempt);
           const local = state.results[attempt.id];
           setState({
             server: res.summary,
-            // The due IDs read before this set went in may be out of date now.
-            reviewQueue: null,
             pending: state.pending.filter((p) => p.id !== attempt.id),
             ...(local && !local.score ? { results: { ...state.results, [attempt.id]: withServerScore(local, res) } } : {}),
             ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
@@ -554,22 +539,35 @@ export function retrySync(): Promise<void> {
 }
 
 /**
- * The review queue from the server (needs the network): counts and today's due question IDs.
- * Creates the guest session first if this device has none yet.
+ * The review queue from the server (needs the network): counts, today's due question IDs, and the
+ * schedules of `ids` when given. Creates the guest session first if this device has none yet.
+ * The counts replace the summary's, unless the summary was replaced while this read was out (a set
+ * went in meanwhile): then they may be older than it.
  */
-export async function fetchReviewQueue(): Promise<ReviewQueueResponse> {
+export async function fetchReviewQueue(ids?: readonly string[]): Promise<ReviewQueueResponse> {
+  const generation = serverGeneration;
   let queue: ReviewQueueResponse;
   try {
-    queue = await api.review();
+    queue = await api.review(ids);
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
     await ensureSession();
-    queue = await api.review();
+    queue = await api.review(ids);
   }
-  const { due, nextDueDay, queued, learned } = queue;
-  // Sets still pending are not in the server's counts yet; pendingReview() adds them.
-  setState({ reviewQueue: queue, ...(state.server ? { server: { ...state.server, review: { due, nextDueDay, queued, learned } } } : {}) });
+  if (generation === serverGeneration && state.server) {
+    const { due, dueIds, nextDueDay, queued, learned } = queue;
+    setState({ server: { ...state.server, review: { due, dueIds, nextDueDay, queued, learned } } });
+  }
   return queue;
+}
+
+/**
+ * Sends the sets still waiting (two tries: a sync may already be running). False when one could
+ * not be sent: the server's review queue would then be out of date for this device.
+ */
+export async function sendPending(): Promise<boolean> {
+  for (let i = 0; i < 2 && state.pending.length > 0; i++) await sync();
+  return state.pending.length === 0;
 }
 
 /**
@@ -598,7 +596,7 @@ export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
 }
 
 function clearLocal() {
-  setState({ user: null, server: null, pending: [], results: {}, reviewQueue: null, profile: null, sync: 'idle' });
+  setState({ user: null, server: null, pending: [], results: {}, profile: null, sync: 'idle' });
 }
 
 export async function signOut(): Promise<void> {
@@ -618,6 +616,15 @@ export function startSync() {
   void sync();
   if (typeof window === 'undefined') return;
   window.addEventListener('online', () => void sync());
+  // A tab left open past midnight (Bangkok): questions due on the new day, the streak.
+  let day = bangkokDay(Date.now());
+  setInterval(() => {
+    const now = bangkokDay(Date.now());
+    if (now !== day) {
+      day = now;
+      void sync();
+    }
+  }, 60_000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void sync();
   });

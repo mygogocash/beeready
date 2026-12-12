@@ -144,7 +144,6 @@ export function LessonPlayer({
       xp: xpFor(set.kind, score),
       score,
       review: Object.fromEntries(reveals),
-      ...(set.due ? { reviewDue: [...set.due.keys()] } : {}),
     };
     recordResult(r, answers);
     setResult(r);

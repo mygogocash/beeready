@@ -56,13 +56,15 @@ export function ReviewSummary({
   /** Start the next round of the due queue. */
   onMore?: () => void;
 }) {
-  const due = useStore((s) => s.summary.review.due);
+  const dueIds = useStore((s) => s.summary.review.dueIds);
   // A review result is scored on the device from the checks, so it always has a score.
   const score = result.score!;
   const { learned, later, wrong } = reviewOutcome(set, result);
   const perfect = wrong.length === 0;
   // The mistakes of this round are due again today; anything else due is the rest of the queue.
-  const moreDue = Math.max(0, due - wrong.length);
+  const moreDue = dueIds.filter((id) => !wrong.includes(id)).length;
+  // Right answers move a question on only on or after its due day (and never a learned one).
+  const moved = learned + later;
 
   return (
     <Screen
@@ -87,9 +89,13 @@ export function ReviewSummary({
         <Txt className="text-center text-base text-ink-700">
           {learned > 0
             ? `จำได้แล้ว ${learned} ข้อ ข้อเหล่านี้ไม่ต้องทบทวนอีก`
-            : perfect
-              ? 'ทุกข้อเลื่อนไปทบทวนรอบถัดไปแล้ว'
-              : 'ข้อที่ยังผิดจะรอให้ทบทวนอีกครั้งวันนี้'}
+            : !perfect
+              ? 'ข้อที่ยังผิดจะรอให้ทบทวนอีกครั้งวันนี้'
+              : moved === score.total
+                ? 'ทุกข้อเลื่อนไปทบทวนรอบถัดไปแล้ว'
+                : moved > 0
+                  ? `เลื่อนไปทบทวนรอบถัดไป ${moved} ข้อ ข้อที่เหลือยังไม่ถึงรอบ จึงยังอยู่รอบเดิม`
+                  : 'ข้อเหล่านี้ยังไม่ถึงรอบทบทวน จึงยังอยู่รอบเดิม'}
         </Txt>
       </View>
 

@@ -6,6 +6,7 @@ import {
   type ReviewSchedule,
   addDays,
   bangkokDay,
+  dueAfterPending,
   isReviewDue,
   nextReview,
   reviewMinutes,
@@ -122,5 +123,39 @@ describe('mistake review: Bangkok days and the minutes estimate', () => {
     expect(reviewMinutes(0)).toBe(1);
     expect(reviewMinutes(3)).toBe(3);
     expect(reviewMinutes(45)).toBe(20);
+  });
+});
+
+describe('the due count with sets not uploaded yet (dueAfterPending)', () => {
+  const wrong = (questionId: string) => ({ questionId, correct: false });
+  const right = (questionId: string) => ({ questionId, correct: true });
+
+  it('a mistake becomes due once, even if it was due already', () => {
+    expect(dueAfterPending(['a'], [{ kind: 'lesson', answers: [wrong('a'), wrong('b'), right('c')] }])).toEqual(['a', 'b']);
+  });
+
+  it('a right review answer clears a due question; outside a review it does not', () => {
+    expect(dueAfterPending(['a', 'b'], [{ kind: 'review', answers: [right('a'), wrong('b')] }])).toEqual(['b']);
+    expect(dueAfterPending(['a'], [{ kind: 'drill', answers: [right('a')] }])).toEqual(['a']);
+  });
+
+  it('a second right review of the same questions the same day clears nothing more', () => {
+    const first = { kind: 'review' as const, answers: [right('a'), right('b')] };
+    expect(dueAfterPending(['a', 'b', 'c'], [first, first])).toEqual(['c']);
+  });
+
+  it('a set the server already counted (its response was lost) changes nothing again', () => {
+    // The review cleared a and got b wrong; the server's fresh list already says so.
+    const review = { kind: 'review' as const, answers: [right('a'), wrong('b')] };
+    expect(dueAfterPending(['b'], [review])).toEqual(['b']);
+  });
+
+  it('a mistake then a right review of it, in order, leaves it cleared', () => {
+    expect(
+      dueAfterPending([], [
+        { kind: 'lesson', answers: [wrong('a')] },
+        { kind: 'review', answers: [right('a')] },
+      ]),
+    ).toEqual([]);
   });
 });

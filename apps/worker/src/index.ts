@@ -78,6 +78,8 @@ const noStore = { 'Cache-Control': 'private, no-store' };
  * choices costs no request. One hour matches the browser cache of the packs themselves.
  */
 const checkCache = { 'Cache-Control': 'private, max-age=3600' };
+// A mock question's answer depends on this account's review queue, which a sign-out or a reset
+// changes, and a browser cache is per browser, not per account: never keep those.
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
@@ -157,9 +159,13 @@ app.get('/check', async (c) => {
   if (!success) return c.json({ error: 'too_many_checks' }, 429, { ...noStore, 'Retry-After': '60' });
   const id = c.req.query('q') ?? '';
   let question = checkableQuestion(id);
+  let fromMock = false;
   if (!question) {
     const mock = mockQuestion(id);
-    if (mock && (await progressNs(c).getByName(user.id).hasReviewed(id))) question = mock;
+    if (mock && (await progressNs(c).getByName(user.id).hasReviewed(id))) {
+      question = mock;
+      fromMock = true;
+    }
   }
   if (!question) return c.json({ error: 'not_checkable' }, 404, noStore);
   const raw = c.req.query('c') ?? '';
@@ -172,17 +178,25 @@ app.get('/check', async (c) => {
     answerIndex: question.answerIndex,
     explanation: question.explanation,
   };
-  return c.json(body, 200, checkCache);
+  return c.json(body, 200, fromMock ? noStore : checkCache);
 });
 
 /**
  * The mistake-review queue: counts, the next due day and today's due question IDs (at most 20,
- * oldest first). IDs and schedules only; each answer is checked with GET /api/check.
+ * oldest first). `?ids=a,b,c` (at most REVIEW_SET_MAX) returns those questions' schedules as the
+ * items. IDs and schedules only; each answer is checked with GET /api/check.
  */
 app.get('/review', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  const queue = await progressNs(c).getByName(user.id).getReview(user.id, Date.now());
+  const raw = c.req.query('ids');
+  let ids: string[] | undefined;
+  if (raw !== undefined) {
+    ids = raw.split(',');
+    const valid = ids.every((id) => /^[A-Za-z0-9_-]{1,40}$/.test(id)) && new Set(ids).size === ids.length;
+    if (!valid || ids.length > REVIEW_SET_MAX) return c.json({ error: 'invalid_ids' }, 400, noStore);
+  }
+  const queue = await progressNs(c).getByName(user.id).getReview(user.id, Date.now(), ids);
   return c.json(queue, 200, noStore);
 });
 

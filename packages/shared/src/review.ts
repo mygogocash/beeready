@@ -1,4 +1,5 @@
 import { addDays } from './dates';
+import type { AttemptKind } from './scoring';
 
 /**
  * Mistake review: questions answered wrong come back until they are learned (simple spaced
@@ -68,4 +69,24 @@ export function isReviewDue(s: ReviewSchedule | null | undefined, today: string)
 /** Rough minutes for a review session of `count` due questions (one session holds at most 20). */
 export function reviewMinutes(count: number): number {
   return Math.max(1, Math.round(Math.min(count, REVIEW_SESSION_MAX) * REVIEW_MINUTES_PER_QUESTION));
+}
+
+/**
+ * Today's due questions once the sets not on the server yet are in, by the server's rules: a
+ * mistake is due (again) today, and a right answer in a review moves a due question to a later day.
+ * It works on the set of due IDs, so a set the server already counted (sent, but its response was
+ * lost) changes nothing a second time, and a question answered right twice in one day leaves once.
+ */
+export function dueAfterPending(
+  dueIds: readonly string[],
+  sets: readonly { kind: AttemptKind; answers: readonly { questionId: string; correct: boolean }[] }[],
+): string[] {
+  const due = new Set(dueIds);
+  for (const set of sets) {
+    for (const a of set.answers) {
+      if (!a.correct) due.add(a.questionId);
+      else if (set.kind === 'review') due.delete(a.questionId);
+    }
+  }
+  return [...due];
 }

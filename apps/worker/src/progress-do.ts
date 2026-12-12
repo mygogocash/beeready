@@ -16,7 +16,7 @@ import {
   type ProgressSummary,
   REVIEW_SESSION_MAX,
   type RecordAttemptResponse,
-  type ReviewDueItem,
+  type ReviewScheduleItem,
   type ReviewQueueResponse,
   type ReviewSchedule,
   type ReviewSummary,
@@ -315,21 +315,29 @@ export class UserProgress extends DurableObject<Env> {
 
   /**
    * The review queue: counts and today's due questions, oldest due first, at most
-   * REVIEW_SESSION_MAX (GET /api/review).
+   * REVIEW_SESSION_MAX (GET /api/review). With `ids`, the items are those questions' schedules
+   * (the ones in the queue, in any state) instead.
    */
-  getReview(userId: string, nowMs: number = Date.now()): ReviewQueueResponse {
+  getReview(userId: string, nowMs: number = Date.now(), ids?: readonly string[]): ReviewQueueResponse {
     this.setUser(userId);
     const today = bangkokDay(nowMs);
     const { summary, due } = this.readReview(today);
-    const items: ReviewDueItem[] = due.slice(0, REVIEW_SESSION_MAX).map((r) => ({
+    const session = due.slice(0, REVIEW_SESSION_MAX);
+    const rows = ids
+      ? ids.flatMap((id) => {
+          const row = isKnownQuestion(id) ? this.reviewRow(id) : undefined;
+          return row ? [row] : [];
+        })
+      : session;
+    const items: ReviewScheduleItem[] = rows.map((r) => ({
       questionId: r.question_id,
       step: r.step,
       dueDay: r.due_day,
+      learned: !!r.learned,
     }));
-    return { ...summary, today, questionIds: items.map((i) => i.questionId), items };
+    return { ...summary, today, questionIds: session.map((r) => r.question_id), items };
   }
 
-  /** True when the question is in the user's review queue, learned or not (GET /api/check of a mock question). */
   hasReviewed(questionId: string): boolean {
     return !!this.reviewRow(questionId);
   }
@@ -491,7 +499,13 @@ export class UserProgress extends DurableObject<Env> {
     const due = queued.filter((r) => r.due_day <= today);
     const later = queued.find((r) => r.due_day > today);
     return {
-      summary: { due: due.length, nextDueDay: later?.due_day ?? null, queued: queued.length, learned: rows.length - queued.length },
+      summary: {
+        due: due.length,
+        dueIds: due.map((r) => r.question_id),
+        nextDueDay: later?.due_day ?? null,
+        queued: queued.length,
+        learned: rows.length - queued.length,
+      },
       due,
     };
   }

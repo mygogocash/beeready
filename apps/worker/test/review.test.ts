@@ -47,13 +47,14 @@ describe("GET /api/review", () => {
 		expect(q).toEqual({
 			today: bangkokDay(Date.now()),
 			due: 0,
+			dueIds: [],
 			nextDueDay: null,
 			queued: 0,
 			learned: 0,
 			questionIds: [],
 			items: [],
 		});
-		expect((await guest.progress()).review).toEqual({ due: 0, nextDueDay: null, queued: 0, learned: 0 });
+		expect((await guest.progress()).review).toEqual({ due: 0, dueIds: [], nextDueDay: null, queued: 0, learned: 0 });
 		expect((await review(guest)).headers.get("cache-control")).toBe("private, no-store");
 	});
 
@@ -63,14 +64,14 @@ describe("GET /api/review", () => {
 		const res = await guest.post<RecordAttemptResponse>("/api/attempts", attempt("lesson", "ana-u1", answersFor(U1, wrong)));
 		expect(res.status).toBe(201);
 		// The attempt's response already counts them, so the app can show the card at once.
-		expect(res.body.summary.review).toEqual({ due: 2, nextDueDay: null, queued: 2, learned: 0 });
+		expect(res.body.summary.review).toEqual({ due: 2, dueIds: [U1[1], U1[3]], nextDueDay: null, queued: 2, learned: 0 });
 
 		const q = await queue(guest);
 		const today = bangkokDay(Date.now());
 		expect(q.questionIds).toEqual([U1[1], U1[3]]);
 		expect(q.items).toEqual([
-			{ questionId: U1[1], step: 0, dueDay: today },
-			{ questionId: U1[3], step: 0, dueDay: today },
+			{ questionId: U1[1], step: 0, dueDay: today, learned: false },
+			{ questionId: U1[3], step: 0, dueDay: today, learned: false },
 		]);
 		expect(q).toMatchObject({ due: 2, queued: 2, learned: 0, nextDueDay: null });
 	});
@@ -91,6 +92,35 @@ describe("GET /api/review", () => {
 		expect(q.due).toBe(25);
 		expect(q.questionIds).toEqual(ids.slice(0, 20));
 		expect(q.items[0]!.dueDay).toBe(bangkokDay(now - 4 * DAY_MS));
+		// The summary lists every due question (the app's baseline for sets not uploaded yet).
+		expect(q.dueIds).toEqual(ids);
+		expect((await stub.getSummary("many", now)).review.dueIds).toEqual(ids);
+	});
+
+	it("?ids= gives those questions' schedules, in any state; questions not in the queue are left out", async () => {
+		const guest = await signInGuest();
+		const [a, b, c] = [U1[0]!, U1[1]!, U1[2]!];
+		await guest.record(attempt("lesson", "ana-u1", answersFor(U1, new Set([a, b]))));
+		await guest.record(attempt("review", "review", [reviewAnswer(a, true)]));
+		const today = bangkokDay(Date.now());
+		const res = await guest.get<ReviewQueueResponse>(`/api/review?ids=${[c, a, b, "gone-001"].join(",")}`);
+		expect(res.status).toBe(200);
+		expect(res.body.items).toEqual([
+			{ questionId: a, step: 1, dueDay: addDays(today, 1), learned: false },
+			{ questionId: b, step: 0, dueDay: today, learned: false },
+		]);
+		// The rest of the response is the usual queue.
+		expect(res.body).toMatchObject({ due: 1, dueIds: [b], questionIds: [b] });
+	});
+
+	it("?ids= must be distinct question-like IDs, at most 30", async () => {
+		const guest = await signInGuest();
+		const tooMany = Array.from({ length: 31 }, (_, i) => `ana-${String(i).padStart(3, "0")}`).join(",");
+		for (const ids of ["", "ana-001,ana-001", "ana-001,<x>", "ana-001,,ana-002", tooMany]) {
+			const res = await guest.get(`/api/review?ids=${encodeURIComponent(ids)}`);
+			expect(res.status, ids).toBe(400);
+			expect(res.body, ids).toEqual({ error: "invalid_ids" });
+		}
 	});
 });
 
@@ -118,6 +148,10 @@ describe("mock exams and placement enter the queue only once scored", () => {
 		const check = await guest.get(`/api/check?q=${wrong}&c=${question(wrong).answerIndex}`);
 		expect(check.status).toBe(200);
 		expect(check.body).toMatchObject({ questionId: wrong, correct: true, answerIndex: question(wrong).answerIndex });
+		// Never kept by the browser: whether it may be answered depends on this account's queue, which a
+		// sign-out or a reset changes, and the browser cache is not per account. Practice answers are.
+		expect(check.headers.get("cache-control")).toBe("private, no-store");
+		expect((await guest.get(`/api/check?q=${U1[0]}&c=0`)).headers.get("cache-control")).toBe("private, max-age=3600");
 		expect((await guest.get(`/api/check?q=${blank}&c=0`)).status).toBe(200);
 		// A mock question this user got right is not in the queue: still not checkable.
 		expect((await guest.get(`/api/check?q=${right}&c=0`)).status).toBe(404);
@@ -156,10 +190,10 @@ describe("POST /api/attempts: review", () => {
 		expect(res.body.attempt).toMatchObject({ kind: "review", setId: "review", total: 2, correct: 1, xp: 10 });
 		expect(res.body.review).toBeUndefined();
 		const tomorrow = addDays(bangkokDay(Date.now()), 1);
-		expect(res.body.summary.review).toEqual({ due: 1, nextDueDay: tomorrow, queued: 2, learned: 0 });
+		expect(res.body.summary.review).toEqual({ due: 1, dueIds: [b], nextDueDay: tomorrow, queued: 2, learned: 0 });
 
 		const q = await queue(guest);
-		expect(q.items).toEqual([{ questionId: b, step: 0, dueDay: bangkokDay(Date.now()) }]);
+		expect(q.items).toEqual([{ questionId: b, step: 0, dueDay: bangkokDay(Date.now()), learned: false }]);
 		// It counts as practice: today's questions, XP and topic stats.
 		const p = await guest.progress();
 		expect(p.today.questions).toBe(5 + 2);
@@ -183,7 +217,7 @@ describe("POST /api/attempts: review", () => {
 
 		await send(attempt("drill", "drill", answersFor([id], new Set([id])), at(day0)), day0);
 		let q = await stub.getReview(userId, day0);
-		expect(q.items).toEqual([{ questionId: id, step: 0, dueDay: bangkokDay(day0) }]);
+		expect(q.items).toEqual([{ questionId: id, step: 0, dueDay: bangkokDay(day0), learned: false }]);
 
 		// Day 0: correct → due day 1. Day 1: correct → due day 4. Day 4: correct → learned.
 		const plan: [number, number, string | null][] = [
@@ -196,13 +230,13 @@ describe("POST /api/attempts: review", () => {
 			const saved = await send(attempt("review", "review", [reviewAnswer(id, true)], at(now)), now);
 			q = await stub.getReview(userId, now);
 			if (nextDue) {
-				expect(saved.summary.review).toEqual({ due: 0, nextDueDay: nextDue, queued: 1, learned: 0 });
+				expect(saved.summary.review).toEqual({ due: 0, dueIds: [], nextDueDay: nextDue, queued: 1, learned: 0 });
 				const row = await runInDurableObject(stub, (_i, state) =>
 					state.storage.sql.exec<{ step: number }>(`SELECT step FROM review WHERE question_id = ?`, id).one(),
 				);
 				expect(row.step).toBe(step);
 			} else {
-				expect(saved.summary.review).toEqual({ due: 0, nextDueDay: null, queued: 0, learned: 1 });
+				expect(saved.summary.review).toEqual({ due: 0, dueIds: [], nextDueDay: null, queued: 0, learned: 1 });
 			}
 		}
 		// Never due again by itself.
@@ -211,7 +245,7 @@ describe("POST /api/attempts: review", () => {
 		// A mistake in a later drill puts it back, due that day.
 		const later = day0 + 9 * DAY_MS;
 		const back = await send(attempt("drill", "drill", answersFor([id], new Set([id])), at(later)), later);
-		expect(back.summary.review).toEqual({ due: 1, nextDueDay: null, queued: 1, learned: 0 });
+		expect(back.summary.review).toEqual({ due: 1, dueIds: [id], nextDueDay: null, queued: 1, learned: 0 });
 	});
 
 	it("a wrong review resets the steps; a correct review before the due day changes nothing", async () => {
@@ -280,7 +314,7 @@ describe("POST /api/attempts: review", () => {
 		// A drill finished before that review (queued offline on another device) arrives now.
 		await send("drill", false, now - DAY_MS - 3_600_000);
 		const q = await stub.getReview(userId, now);
-		expect(q.items).toEqual([{ questionId: id, step: 1, dueDay: bangkokDay(now) }]);
+		expect(q.items).toEqual([{ questionId: id, step: 1, dueDay: bangkokDay(now), learned: false }]);
 	});
 
 	it.each<[string, () => AttemptRequest, number, string]>([
@@ -324,7 +358,7 @@ describe("POST /api/attempts: review", () => {
 		expect((await queue(guest)).due).toBe(5);
 		expect((await guest.post("/api/progress/reset")).status).toBe(200);
 		expect((await queue(guest)).due).toBe(0);
-		expect((await guest.progress()).review).toEqual({ due: 0, nextDueDay: null, queued: 0, learned: 0 });
+		expect((await guest.progress()).review).toEqual({ due: 0, dueIds: [], nextDueDay: null, queued: 0, learned: 0 });
 	});
 });
 
@@ -390,7 +424,7 @@ describe("schema v3: backfill from earlier attempts", () => {
 		});
 		const after = await guest.progress();
 		expect(after.totals).toEqual(before.totals);
-		expect(after.review).toEqual({ due: 1, nextDueDay: null, queued: 1, learned: 0 });
+		expect(after.review).toEqual({ due: 1, dueIds: [U1[1]], nextDueDay: null, queued: 1, learned: 0 });
 	});
 
 	it("attempts whose per-question detail was trimmed add nothing (only their aggregates remain)", async () => {
@@ -427,9 +461,9 @@ describe("moving a guest's queue to an account", () => {
 		await userProgress(accountId).importData(dump, now);
 		const q = await userProgress(accountId).getReview(accountId, now);
 		expect(q.items).toEqual([
-			{ questionId: "ana-002", step: 1, dueDay: today },
-			{ questionId: "ana-001", step: 0, dueDay: today },
-			{ questionId: "eng-001", step: 0, dueDay: today },
+			{ questionId: "ana-002", step: 1, dueDay: today, learned: false },
+			{ questionId: "ana-001", step: 0, dueDay: today, learned: false },
+			{ questionId: "eng-001", step: 0, dueDay: today, learned: false },
 		]);
 		// Importing again changes nothing.
 		await userProgress(accountId).importData(dump, now);
