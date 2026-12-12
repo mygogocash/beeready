@@ -246,7 +246,10 @@ function deriveSummary(s: StoreState, nowMs: number): ProgressSummary {
       streak: { ...out.streak, current: alive ? out.streak.current : 0, practisedToday: false, atRisk: alive },
     };
   }
-  // Sets the server already saved (only the response was lost) are in its summary already.
+  // Sets the server already saved (only the response was lost) are in its summary already. The
+  // upload order keeps such a set out of a newer summary anyway: pending sets are sent first in
+  // first out and a failed send stops the round, so a summary is only taken after every set before
+  // it was sent again (a duplicate) or refused; recentAttemptIds covers what remains.
   const counted = new Set(base.recentAttemptIds ?? []);
   const uncounted = s.pending.filter((p) => !counted.has(p.id));
   for (const p of uncounted) {
@@ -569,9 +572,10 @@ export async function fetchReviewQueue(ids?: readonly string[]): Promise<ReviewQ
     }
   };
   // A sync that replaced the summary while the queue was being read may have changed the queue:
-  // read again, so the round and its schedules are not older than what the app shows.
-  const { value: queue, current } = await readUnchanged(read, () => serverGeneration);
-  if (current && state.server) {
+  // read again, so the round and its schedules are not older than what the app shows (after three
+  // overtaken reads this throws, and the review screen offers a retry).
+  const queue = await readUnchanged(read, () => serverGeneration);
+  if (state.server) {
     const { due, dueIds, nextDueDay, queued, learned } = queue;
     setState({ server: { ...state.server, review: { due, dueIds, nextDueDay, queued, learned } } });
   }

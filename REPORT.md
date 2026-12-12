@@ -102,7 +102,7 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
   - Offline, the review behaves like a lesson: feedback needs the network and shows a retry message.
   - The due count updates at once from the sets waiting to upload. They are applied to the server's set of due IDs (`dueAfterPending`), so a set the server already has never counts twice. A review set keeps its round's schedules, so one left unsent since an earlier day becomes due again on the right day.
   - The summary lists the latest 50 saved attempt IDs (`recentAttemptIds`). A set still waiting whose ID is there was saved and only its response was lost, so its XP, totals and review changes are not applied a second time.
-  - A queue read that a sync overtook is read again (`readUnchanged`), so a round never starts from an older queue than the one the app shows.
+  - A queue read that a sync overtook is read again (`readUnchanged`); after three overtaken reads the screen offers a retry. A round never starts from an older queue than the one the app shows.
   - The app syncs again when the Bangkok day changes, so a tab left open past midnight shows the questions that became due.
 
 ### Small UI fixes

@@ -119,19 +119,19 @@ export function dueAfterPending(
   return [...due];
 }
 
+/** Thrown by readUnchanged() when every read raced a write (retry later). */
+export const READ_OVERTAKEN = 'read_overtaken';
+
 /**
  * Reads until no write landed while the read was out: `version` is bumped by every write that
- * replaces what the read returns. Gives up after `tries` reads and says so (`current: false`).
+ * replaces what the read returns. After `tries` reads that all raced a write it throws
+ * Error(READ_OVERTAKEN) rather than return a value that may be out of date.
  */
-export async function readUnchanged<T>(
-  read: () => Promise<T>,
-  version: () => number,
-  tries = 3,
-): Promise<{ value: T; current: boolean }> {
-  for (let i = 1; ; i++) {
+export async function readUnchanged<T>(read: () => Promise<T>, version: () => number, tries = 3): Promise<T> {
+  for (let i = 0; i < tries; i++) {
     const before = version();
     const value = await read();
-    if (version() === before) return { value, current: true };
-    if (i >= tries) return { value, current: false };
+    if (version() === before) return value;
   }
+  throw new Error(READ_OVERTAKEN);
 }

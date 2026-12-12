@@ -9,6 +9,7 @@ import {
   dueAfterPending,
   isReviewDue,
   nextReview,
+  READ_OVERTAKEN,
   readUnchanged,
   reviewMinutes,
 } from '../src';
@@ -190,8 +191,7 @@ describe('the due count with sets not uploaded yet (dueAfterPending)', () => {
 describe('reading the queue while a sync writes (readUnchanged)', () => {
   it('returns the first read when nothing was written meanwhile', async () => {
     let reads = 0;
-    const out = await readUnchanged(async () => ++reads, () => 0);
-    expect(out).toEqual({ value: 1, current: true });
+    expect(await readUnchanged(async () => ++reads, () => 0)).toBe(1);
   });
 
   it('reads again when a write landed during the read, and returns the newer read', async () => {
@@ -203,12 +203,17 @@ describe('reading the queue while a sync writes (readUnchanged)', () => {
       if (reads === 1) version += 1;
       return `read ${reads}`;
     };
-    expect(await readUnchanged(read, () => version)).toEqual({ value: 'read 2', current: true });
+    expect(await readUnchanged(read, () => version)).toBe('read 2');
   });
 
-  it('gives up after the tries and says the value may be out of date', async () => {
+  it('throws a retryable error when every read raced a write, never an out-of-date value', async () => {
     let version = 0;
-    const read = async () => ++version;
-    expect(await readUnchanged(read, () => version, 3)).toEqual({ value: 3, current: false });
+    let reads = 0;
+    const read = async () => {
+      reads += 1;
+      return ++version;
+    };
+    await expect(readUnchanged(read, () => version, 3)).rejects.toThrow(READ_OVERTAKEN);
+    expect(reads).toBe(3);
   });
 });
