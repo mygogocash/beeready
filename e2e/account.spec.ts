@@ -10,6 +10,9 @@ import { type APIRequestContext, type Page, expect, test } from '@playwright/tes
 
 const id = (page: Page, testId: string) => page.getByTestId(testId);
 
+const pendingDeletionKeys = (page: Page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('bee.delete.pending.')));
+
 async function shot(page: Page, name: string, scrollTo?: string) {
   const dir = process.env.SHOTS_DIR;
   if (!dir) return;
@@ -126,8 +129,8 @@ test('a deletion whose answer never arrived is finished on the next visit, befor
   await id(page, 'delete-confirm-input').fill('ลบ');
   await id(page, 'delete-confirm').click();
   await expect(id(page, 'delete-error')).toContainText('ลบไม่สำเร็จ');
-  const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('bee.delete.pending') ?? 'null'));
-  expect(pending).toMatchObject({ userId: before!.id });
+  const [pendingKey] = await pendingDeletionKeys(page);
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), pendingKey!)).toMatchObject({ userId: before!.id });
   expect(await page.evaluate(() => localStorage.getItem('bee.profile.v1'))).not.toBeNull();
 
   // The next visit, with the old cookies still in the browser: the app asks the server about that
@@ -135,7 +138,7 @@ test('a deletion whose answer never arrived is finished on the next visit, befor
   await page.unroute('**/api/account/delete');
   await context.addCookies(cookies);
   await page.goto('/');
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.delete.pending'))).toBeNull();
+  await expect.poll(() => pendingDeletionKeys(page)).toEqual([]);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.profile.v1'))).toBeNull();
   await expect.poll(async () => (await me(page.request))?.id ?? null).not.toBeNull();
   const after = (await me(page.request))!;
@@ -230,17 +233,47 @@ test('a delete request with no outcome yet: syncing waits for it, then carries o
   await expect.poll(() => calls.filter((p) => p === '/api/account/deletion').length).toBeGreaterThan(0);
   await page.waitForTimeout(1000);
   expect(calls.filter((p) => p === '/api/me' || p === '/api/attempts' || p === '/api/progress')).toEqual([]);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bee.delete.pending') ?? 'null')?.userId)).toBe(before.id);
+  const [pendingKey] = await pendingDeletionKeys(page);
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.userId, pendingKey!)).toBe(before.id);
 
-  // Once the request can no longer commit, the record goes and syncing carries on as before.
-  await page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('bee.delete.pending') ?? '{}');
-    localStorage.setItem('bee.delete.pending', JSON.stringify({ ...saved, at: Date.now() - 10 * 60_000 }));
-    window.dispatchEvent(new Event('online'));
+  // A profile edit meanwhile stays on this device: the session might be someone else's by now.
+  await page.goto('/welcome?edit=1');
+  for (let i = 0; i < 3; i++) await id(page, 'onboarding-next').click();
+  await id(page, 'goal-30').click();
+  await id(page, 'onboarding-next').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('bee.profile.v1') ?? 'null')?.dailyGoal)).toBe(30);
+  await page.waitForTimeout(500);
+  expect(calls.filter((p) => p === '/api/profile' || p === '/api/me' || p === '/api/attempts' || p === '/api/progress')).toEqual([]);
+
+  // Another tab retries just as this tab is about to get a negative receipt for the old timestamp.
+  const statusPath = '**/api/account/deletion?*';
+  await page.route(statusPath, async (route) => {
+    const response = await route.fetch();
+    await page.evaluate((key) => {
+      const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
+      localStorage.setItem(key, JSON.stringify({ ...saved, at: Date.now() - 6 * 60_000 }));
+    }, pendingKey!);
+    await route.fulfill({ response });
   });
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.delete.pending'))).toBeNull();
+  const agePending = () => page.evaluate((key) => {
+    const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...saved, at: Date.now() - 10 * 60_000 }));
+    window.dispatchEvent(new Event('online'));
+  }, pendingKey!);
+  const lookup = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/account/deletion');
+  await agePending();
+  expect((await lookup).status()).toBe(404);
+  await expect(id(page, 'tab-me')).toBeVisible();
+  expect(await pendingDeletionKeys(page)).toContain(pendingKey);
+  expect(calls.filter((p) => p === '/api/profile' || p === '/api/me' || p === '/api/attempts' || p === '/api/progress')).toEqual([]);
+  await page.unroute(statusPath);
+
+  // An unchanged, expired record can now be retired, allowing the profile edit to upload.
+  await agePending();
+  await expect.poll(() => pendingDeletionKeys(page)).toEqual([]);
   await expect.poll(() => calls.filter((p) => p === '/api/progress').length).toBeGreaterThan(0);
   expect((await me(page.request))!.id).toBe(before.id);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(30);
 });
 
 test('a mock exam in progress is resumed only by the account that started it', async ({ page }) => {
@@ -266,6 +299,47 @@ test('a mock exam in progress is resumed only by the account that started it', a
   await page.reload();
   await expect(id(page, 'exam-intro')).toBeVisible();
   await expect(id(page, 'exam-timer')).toHaveCount(0);
+});
+
+test('a mock exam open in another tab is dropped when its account is deleted, and never resumed', async ({ page, context }) => {
+  await onboard(page);
+  await expect.poll(async () => (await me(page.request))?.id ?? null).not.toBeNull();
+  const user = (await me(page.request))!;
+
+  // Another tab of the same guest is in the middle of a mock exam.
+  const other = await context.newPage();
+  await other.goto('/practice');
+  await id(other, 'mock-start-mock-1').click();
+  await id(other, 'exam-start').click();
+  await id(other, 'choice-0').click();
+  const draft = () => other.evaluate(() => localStorage.getItem('bee.exam.mock-1'));
+  await expect.poll(async () => JSON.parse((await draft()) ?? 'null')?.owner).toBe(user.id);
+  const saved = (await draft())!;
+  const profile = (await other.evaluate(() => localStorage.getItem('bee.profile.v1')))!;
+
+  // The first tab deletes the account.
+  await id(page, 'tab-me').click();
+  await id(page, 'account-link').click();
+  await id(page, 'delete-account').click();
+  await id(page, 'delete-confirm-input').fill('ลบ');
+  await id(page, 'delete-confirm').click();
+  await expect(id(page, 'account-deleted')).toBeVisible();
+  expect(await draft()).toBeNull();
+
+  // The open exam is invalidated by the other tab's deletion.
+  await expect(id(other, 'exam-intro')).toBeVisible();
+  expect(await draft()).toBeNull();
+
+  // A copy written back by an older page is not resumed by a fresh tab either, even before that
+  // tab knows which account it has (exam settings kept, so the exam screen opens).
+  await other.evaluate(([copy, settings]) => {
+    localStorage.setItem('bee.exam.mock-1', copy!);
+    localStorage.setItem('bee.profile.v1', settings!);
+  }, [saved, profile]);
+  const fresh = await context.newPage();
+  await fresh.goto('/exam?id=mock-1');
+  await expect(id(fresh, 'exam-intro')).toBeVisible();
+  expect(await draft()).toBeNull();
 });
 
 test('the home-screen manifest is served, with valid icons', async ({ page, request }) => {

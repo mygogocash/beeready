@@ -75,11 +75,18 @@ export const api = {
   /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
   deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body),
   /** Whether a deletion whose answer was lost went through: its outcome, or null if it did not. */
-  deletionStatus: (requestId: string) =>
-    request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`).catch((e: unknown) => {
-      if (e instanceof ApiError && e.status === 404) return null;
+  deletionStatus: async (requestId: string) => {
+    try {
+      const result = await request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`);
+      if (result?.ok !== true || typeof result.progressErased !== 'boolean') throw new Error('invalid_deletion_receipt');
+      return result;
+    } catch (e) {
+      // Only this code means "no such deletion"; any other 404 (an older Worker without the route)
+      // says nothing, like a network error.
+      if (e instanceof ApiError && e.status === 404 && e.code === 'no_such_deletion') return null;
       throw e;
-    }),
+    }
+  },
   /** For the account the learner is looking at (409 if the session is someone else's by now). */
   exportData: (userId: string) => download(`/api/account/export?userId=${encodeURIComponent(userId)}`),
 

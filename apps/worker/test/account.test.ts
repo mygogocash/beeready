@@ -3,6 +3,7 @@ import { createExecutionContext, createScheduledController, runInDurableObject, 
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { moveProgress } from "../src/auth";
 import worker from "../src/index";
 import type { UserProgress } from "../src/progress-do";
 import { PER_USER_TABLES, deleteAccount, finishPurges } from "../src/user-deletion";
@@ -266,7 +267,10 @@ describe("delete my account", () => {
 		const id = (await guest.me()).id;
 		const requestId = crypto.randomUUID();
 		const stranger = new Client();
-		expect((await stranger.get(`/api/account/deletion?requestId=${requestId}`)).status).toBe(404);
+		const none = await stranger.get(`/api/account/deletion?requestId=${requestId}`);
+		expect(none.status).toBe(404);
+		expect(none.body).toEqual({ error: "no_such_deletion" });
+		expect((await stranger.get("/api/no-such-route")).body).toEqual({ error: "not_found" });
 		await deleteViaApi(guest, id, requestId);
 		const res = await stranger.get<DeleteAccountResponse>(`/api/account/deletion?requestId=${requestId}`);
 		expect(res.status).toBe(200);
@@ -313,6 +317,26 @@ describe("delete my account", () => {
 		await expectProgressErased(id);
 		// Erasing again is harmless.
 		await stub.eraseDeleted();
+		await expectProgressErased(id);
+	});
+
+	it("retires a linked guest before erasing their object and retries the erase if it fails", async () => {
+		const guest = await signInGuest();
+		const id = (await guest.me()).id;
+		const target = await signInGuest();
+		const targetId = (await target.me()).id;
+		await addProgress(guest);
+		const erase = vi.spyOn((await import("../src/progress-do")).UserProgress.prototype, "eraseDeleted");
+		erase.mockRejectedValueOnce(new Error("unavailable"));
+		try {
+			expect(await moveProgress(env.DB, ns, id, targetId)).toEqual({ attemptsAdded: 2 });
+		} finally {
+			erase.mockRestore();
+		}
+		expect(await d1Rows(id)).toEqual({ user: 0, session: 0, account: 0, queued: 1 });
+		expect((await target.progress()).totals.attempts).toBe(2);
+		await finishPurges(env.DB, ns);
+		expect(await d1Rows(id)).toMatchObject({ queued: 0 });
 		await expectProgressErased(id);
 	});
 

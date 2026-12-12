@@ -297,7 +297,7 @@ app.get('/account/deletion', async (c) => {
   const requestId = c.req.query('requestId') ?? '';
   if (!DELETE_REQUEST_ID_PATTERN.test(requestId)) return c.json({ error: 'invalid_request' }, 400, noStore);
   const receipt = await deletionReceipt(c.env.DB, requestId);
-  if (!receipt) return c.json({ error: 'not_found' }, 404, noStore);
+  if (!receipt) return c.json({ error: 'no_such_deletion' }, 404, noStore);
   if (!(await requireUser(c, { fresh: true }))) await appendClearedCookies(c);
   const response: DeleteAccountResponse = { ok: true, progressErased: receipt.progressErased };
   return c.json(response, 200, noStore);

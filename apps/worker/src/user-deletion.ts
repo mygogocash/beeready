@@ -60,6 +60,21 @@ export function deleteUsersStatements(db: D1Database, idsSql: string, binds: unk
   ];
 }
 
+function enqueuePurge(db: D1Database, userId: string, now: number): D1PreparedStatement {
+  return db.prepare('INSERT INTO guest_purge (user_id, queued_at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING').bind(userId, now);
+}
+
+/** After a successful guest transfer, retire the identity before erasing its progress object. */
+export async function retireLinkedGuest(db: D1Database, progress: DurableObjectNamespace<UserProgress>, userId: string): Promise<void> {
+  await db.batch([enqueuePurge(db, userId, Date.now()), ...deleteUsersStatements(db, '?', [userId])]);
+  try {
+    await eraseQueued(db, progress, [userId], 1);
+  } catch (e) {
+    // The sign-in and identity retirement are complete. The scheduled purge retries the erase.
+    console.warn(JSON.stringify({ event: 'guest_move_followup_failed', error: String(e) }));
+  }
+}
+
 export interface EraseResult {
   /** Durable Objects erased (and unqueued). */
   erased: number;
@@ -177,7 +192,7 @@ export async function deleteAccount(
   now: number = Date.now(),
 ): Promise<{ usersDeleted: number; progressErased: boolean }> {
   const steps = await db.batch([
-    db.prepare(`INSERT INTO guest_purge (user_id, queued_at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING`).bind(userId, now),
+    enqueuePurge(db, userId, now),
     db
       .prepare(`INSERT INTO account_deletion (request_id, progress_erased, created_at) VALUES (?, 0, ?) ON CONFLICT (request_id) DO NOTHING`)
       .bind(requestId, now),

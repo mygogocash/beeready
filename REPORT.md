@@ -165,7 +165,7 @@ From the checklist.design review. All of it sits behind ฉัน → **บั�
 - **The app** fixes the account when the dialog opens (if another account takes over the tab, the dialog closes and the word must be typed again). It stops syncing before it sends the request (a running sync finishes first); syncs, queued sets and profile saves started before the wipe drop their results; then it clears every `bee.*` key in localStorage. Syncing stays off until the learner taps เริ่มต้นใหม่ or leaves the screen. The request ID is kept per account until a definite answer (also across a reload), so any retry is answered from the first request's receipt. A second tap while a deletion is in flight gets the same answer, and the device is wiped once per deletion.
 - **Before confirming,** the dialog says the account and this device's data go at once, and the stored progress goes with them or, if the system has a problem, automatically afterwards, usually within the hour.
 - **A lost answer.** If neither try gets an answer, the next sync asks `GET /api/account/deletion?requestId=…` before it creates or adopts any account.
-  - No session is needed: the random request ID is the proof. The answer is 404 when there is no receipt.
+  - No session is needed: the random request ID is the proof. Only a 404 with `no_such_deletion` means there is no receipt. A generic 404 from an older Worker leaves recovery pending.
   - If the account is gone, the same answer expires the browser's session cookies, but only if they hold no live session (checked in D1 in that request), so a sign-in made since then in another tab is never ended. The app then wipes the device as after a normal deletion.
   - If there is no receipt, the answer is final only 5 minutes after the last try ended (a request that is still running could commit). Until then the tab holding that account syncs nothing: it creates, adopts and uploads nothing, and asks again every 30 seconds. The request ID stays until the outcome is final, whichever account the tab shows meanwhile.
   - If the server cannot be asked, the sync stops there, so nothing of the deleted account is uploaded to a new guest.
@@ -226,7 +226,7 @@ Rolling the Worker back to a version before this work keeps deleted accounts del
 2. Wait 5 minutes, so no browser holds a cached session cookie of a deleted account.
 3. Roll back. The base Worker serves at once.
 
-Then keep the rollback short, since the hourly purge does not run on the base Worker. Migration `0003` needs no down migration: the base Worker never reads `account_deletion`.
+Keep the rollback short, since the hourly purge does not run on the base Worker and tabs with unresolved deletions wait for the receipt endpoint to return. Preserve migration `0003` and restore the receipt endpoint before its seven-day receipt retention window expires.
 
 ### Known gaps
 - Tabs are not coordinated beyond the cases above. If another tab signs in to another account while a delete request is in flight, that request's answer (or the receipt replay) still expires the browser's session cookies, so the other account is signed out and must sign in again. Its data on the server and on the device is kept.
