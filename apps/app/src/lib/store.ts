@@ -556,19 +556,25 @@ export function askTutor(questionId: string, kind: TutorKind, choice?: number | 
 }
 
 async function fetchTutor(questionId: string, kind: TutorKind, choice?: number | null): Promise<TutorResponse> {
-  try {
-    return await api.tutor(questionId, kind);
-  } catch (e) {
-    if (!(e instanceof ApiError)) throw e;
-    if (e.status === 401) {
-      await ensureSession();
-      return api.tutor(questionId, kind);
+  // Each recovery runs at most once, in any order: a lost session can come back as a new guest
+  // who has no record of the check yet, so a 403 after the session retry is recovered too.
+  let sessionRetried = false;
+  let checkRetried = false;
+  for (;;) {
+    try {
+      return await api.tutor(questionId, kind);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      if (e.status === 401 && !sessionRetried) {
+        sessionRetried = true;
+        await ensureSession();
+      } else if (e.status === 403 && e.code === 'answer_not_checked' && typeof choice === 'number' && !checkRetried) {
+        checkRetried = true;
+        await api.check(questionId, choice, { reload: true });
+      } else {
+        throw e;
+      }
     }
-    if (e.status === 403 && e.code === 'answer_not_checked' && typeof choice === 'number') {
-      await api.check(questionId, choice, { reload: true });
-      return api.tutor(questionId, kind);
-    }
-    throw e;
   }
 }
 

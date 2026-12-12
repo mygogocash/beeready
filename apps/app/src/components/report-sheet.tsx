@@ -1,5 +1,5 @@
 import { REPORT_REASONS, type ReportReason, type TutorKind } from '@beeready/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
 import { reportQuestion } from '@/lib/store';
@@ -34,8 +34,12 @@ export function ReportSheet({
   const reason: ReportReason | null = tutorKind ? 'ai-tutor' : picked;
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  // Bumped on close, so a send still in flight from a closed session cannot set the status of
+  // the next one (the sheet is reused, e.g. for an "explain" report and then an "example" one).
+  const session = useRef(0);
 
   const close = () => {
+    session.current += 1;
     onClose();
     setPicked(null);
     setNote('');
@@ -92,10 +96,11 @@ export function ReportSheet({
               busy={status === 'sending'}
               onPress={() => {
                 if (!reason) return;
+                const mine = session.current;
                 setStatus('sending');
                 reportQuestion(questionId, reason, note, tutorKind ?? undefined).then(
-                  () => setStatus('sent'),
-                  () => setStatus('error'),
+                  () => session.current === mine && setStatus('sent'),
+                  () => session.current === mine && setStatus('error'),
                 );
               }}
             />

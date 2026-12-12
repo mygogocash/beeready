@@ -44,11 +44,13 @@ interface TutorMock {
   asked: { questionId: string; kind: string }[];
   /** While true, /api/tutor fails as a request does with no network. */
   offline: boolean;
+  /** Error responses for the next /api/tutor requests, in order (then the text again). */
+  errors: { status: number; json: object }[];
 }
 
 /** Turns the tutor on (in /api/features) and answers /api/tutor after a short delay. */
 async function mockTutor(page: Page, enabled = true): Promise<TutorMock> {
-  const mock: TutorMock = { asked: [], offline: false };
+  const mock: TutorMock = { asked: [], offline: false, errors: [] };
   await page.route('**/api/features', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), tutor: enabled } });
@@ -57,6 +59,8 @@ async function mockTutor(page: Page, enabled = true): Promise<TutorMock> {
     if (mock.offline) return route.abort('internetdisconnected');
     const body = route.request().postDataJSON() as { questionId: string; kind: string };
     mock.asked.push(body);
+    const error = mock.errors.shift();
+    if (error) return route.fulfill({ status: error.status, json: error.json });
     await new Promise((r) => setTimeout(r, 1500));
     await route.fulfill({ json: { questionId: body.questionId, kind: body.kind, text: TEXT[body.kind] } });
   });
@@ -199,6 +203,51 @@ test('AI tutor in the mock exam answer review', async ({ page }) => {
   await expect(id(page, 'tutor-text')).toContainText('เคล็ดลับ');
   await shot(page, '18-results-review-tutor-text');
   expect(mock.asked).toEqual([{ questionId: 'm1-01', kind: 'explain' }]);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('AI tutor: a lost session and a forgotten check recover by themselves; a late report stays in its own sheet', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const mock = await mockTutor(page);
+  await onboard(page);
+  await id(page, 'unit-start').first().click();
+  await answer(page, 0);
+
+  // The session came back as a new guest with no record of the check: 401, then 403, then the text,
+  // with no tap on retry. The app checks the answer again (once) between the two.
+  mock.errors.push({ status: 401, json: { error: 'unauthorized' } }, { status: 403, json: { error: 'answer_not_checked' } });
+  const rechecks: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/check')) rechecks.push(r.url());
+  });
+  await id(page, 'tutor-explain').click();
+  await expect(id(page, 'tutor-text')).toContainText('เคล็ดลับ');
+  expect(mock.asked).toHaveLength(3);
+  expect(rechecks).toHaveLength(1);
+  expect(rechecks[0]).toContain('c=0');
+
+  // A report still sending when its sheet is cancelled does not show "sent" in the next report.
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/api/reports', async (route) => {
+    await held;
+    await route.fulfill({ json: { ok: true } });
+  });
+  await id(page, 'tutor-report').click();
+  await id(page, 'report-send').click();
+  await id(page, 'report-sheet').getByText('ยกเลิก').click();
+  await expect(id(page, 'report-sheet')).toHaveCount(0);
+  await id(page, 'tutor-example').click();
+  await expect(id(page, 'tutor-text')).toContainText('คำตอบ: ค. 48');
+  await id(page, 'tutor-report').click();
+  await expect(id(page, 'report-send')).toBeVisible();
+  release();
+  await page.waitForTimeout(500);
+  await expect(id(page, 'report-send')).toBeVisible();
+  await expect(id(page, 'report-close')).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
