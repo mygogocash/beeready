@@ -48,7 +48,7 @@ bunx playwright test
 
 **Dev:** after a push to `main`, and once every CI job has passed, the same workflow delivers to dev. The app and the admin are separate targets. Each one's deploy job takes the target's lock (its concurrency group, `deploy-app-dev` or `deploy-admin-dev`), then its first step, the dev release gate (`.github/actions/dev-gate`), decides whether this commit deploys. It reads the target's release record: the artifacts `dev-<target>-deploying`, written just before the deploy changes anything, and `dev-<target>-verified`, written once the target's smoke has passed. In order:
 
-1. **A stale commit never deploys.** If the target already runs a newer commit, the job leaves it live and logs a "Stale commit not deployed" notice. CI runs on `main` can finish out of order; this keeps an older run from replacing a newer release.
+1. **A stale commit never deploys.** If the target already runs a newer commit, the job leaves it live and logs a "Stale commit not deployed" notice. CI runs on `main` can finish out of order; this keeps an older run from replacing a newer release. GitHub keeps only one waiting job per lock, so an older run can also push the newest commit's deploy job out of the queue (that job shows as cancelled). When the stale job sees that `main`'s head is not released, a second notice says so. Run CI on `main` by hand to deliver it, or let the next push do it.
 2. **A manual run deploys.** To redeploy both to dev without a change, open Actions > CI > Run workflow on `main`.
 3. **A pending target deploys.** If the target's last release was not verified (its deploy or its smoke failed, or was cancelled), the next push deploys it, even a push that changes nothing for it.
 4. **Otherwise, only what changed deploys,** compared with the commit of the target's last verified release:
@@ -59,7 +59,9 @@ bunx playwright test
 | `apps/admin/`, `packages/shared/`, `content/`, and the same root files | **Admin** `beeready-admin-dev`, the way ADMIN.md describes: `bun run deploy:dev` (Payload migrations, OpenNext build, `wrangler deploy`), then `bun run smoke:admin`. |
 | Markdown files (`*.md`) only, or nothing in the table | Nothing. The commit is recorded as verified for that target, so an older commit cannot replace it. |
 
-With no record (the first run, or after the records expired), the target deploys. A redeploy restores the code, not an earlier D1 schema: migrations only move forward.
+With no record (the first run, or after the records expired), the target deploys. A redeploy restores the code, not an earlier D1 schema: migrations only move forward. Only runs of `main` in this repository count as records, never a fork's.
+
+**Deploy dev through Actions only.** A deploy by hand (`provision.sh dev`, `deploy:dev`) takes neither the lock nor the release record, so the gate cannot see it. A later run with no change for that target would then leave it live and record its own commit as verified. If dev must be deployed by hand, do it while no CI deploy is running. Afterwards, run CI on `main` by hand (Actions > CI > Run workflow): that run redeploys both targets under their locks and records them.
 
 `smoke:admin` sends the Access service token only to the admin's own origin, from the script and never to a redirect; the browser never holds it. It blocks any request to another origin.
 

@@ -45,17 +45,21 @@ runs:
         shared='packages/shared/|content/|scripts/build-packs\.ts$|package\.json$|bun\.lock$|bunfig\.toml$|\.nvmrc$'
         deploy() { echo "$1"; echo "DEPLOY=$2" >> "$GITHUB_ENV"; }
 
-        # The records, as "<created_at> <state> <sha>". Every page is read: artifact ids are not in
-        # time order. A failed call stops the job rather than hide a record.
+        # The records, as "<created_at> <state> <sha> <run id>", from runs of main in this repository
+        # only: a fork's pull request can have a branch named main. Every page is read: artifact ids
+        # are not in time order. A failed call stops the job rather than hide a record.
         records=""
         for state in deploying verified; do
           page="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=dev-$TARGET-$state&per_page=100" \
-            --jq '.artifacts[] | select(.workflow_run.head_branch == "main") | "\(.created_at) '"$state"' \(.workflow_run.head_sha)"')"
+            --jq '.artifacts[] | select(.workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)
+              | "\(.created_at) '"$state"' \(.workflow_run.head_sha) \(.workflow_run.id)"')"
           records+="$page"$'\n'
         done
         # The newest one; on a tie, deploying sorts first.
         last="$(sort -k1,1r -k2,2 <<<"$records" | awk 'NF && !found { print; found = 1 }')"
-        read -r _ last_state last_sha <<<"$last" || true
+        read -r _ last_state last_sha last_run <<<"$last" || true
+        # For .github/actions/dev-record, which never replaces the newest record.
+        { echo "DEV_LAST_RUN=${last_run:-}"; echo "DEV_LAST_STATE=${last_state:-}"; } >> "$GITHUB_ENV"
 
         if [[ -z "${last_sha:-}" ]]; then
           deploy "No release of the $TARGET is recorded: deploy $head." true
@@ -63,6 +67,12 @@ runs:
           deploy "The $TARGET's recorded release, $last_sha, is not in this repository's history: deploy $head." true
         elif [[ "$last_sha" != "$head" ]] && git merge-base --is-ancestor "$head" "$last_sha"; then
           echo "::notice title=Stale commit not deployed::$head is older than $last_sha, which is already released to the dev $TARGET. The $TARGET was not deployed, and $last_sha stays live."
+          # GitHub keeps one pending job per concurrency group, so this older job may have displaced
+          # main's head from the queue. Say so when the head is not the released commit.
+          main_head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [[ "$main_head" != "$last_sha" ]]; then
+            echo "::notice title=main's head not released to the $TARGET yet::$main_head is not released to the dev $TARGET yet. Its own CI run delivers it; if that run's deploy job for the $TARGET was cancelled, run CI on main by hand (Actions > CI > Run workflow)."
+          fi
           deploy "Stale commit: the $TARGET is not deployed." false
         elif [[ "$EVENT" == workflow_dispatch ]]; then
           deploy "Manual run: deploy $head." true

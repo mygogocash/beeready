@@ -7,9 +7,10 @@
  *
  * The service token goes to the admin origin only, and never to a redirect: the browser never holds
  * it. Each browser request to the admin origin is sent from here with the token, without following
- * redirects, and its response is handed back to the browser. Access answers with its host-only
- * CF_Authorization cookie, which authenticates the redirects the browser follows itself and which the
- * browser sends to no other host. A request to any other origin is blocked before it is sent.
+ * redirects, and its response is handed back to the browser. A redirect is handed back only once
+ * every hop of its chain has been checked to stay on the admin origin. Access answers with its
+ * host-only CF_Authorization cookie, which authenticates the redirects the browser follows itself and
+ * which the browser sends to no other host. A request to any other origin is blocked before it is sent.
  */
 import { chromium, type Route } from '@playwright/test'
 import assert from 'node:assert/strict'
@@ -42,6 +43,22 @@ const origin = new URL(base).origin
 const offOrigin = (url: string) => !url.startsWith('data:') && !url.startsWith('blob:') && new URL(url).origin !== origin
 // Node-side request to the admin origin with the token; a redirect is returned, never followed.
 const accessGet = (path: string) => fetch(new URL(path, origin), { headers: accessHeaders, redirect: 'manual' })
+// Chromium follows a redirect without calling the route guard, so before a redirect is handed to it,
+// every hop is checked from here: the chain is followed with the token on each same-origin hop, and
+// the first destination on another origin is returned. The smoke only loads pages, hence GET.
+async function redirectExit(from: string, status: number, location: string | undefined): Promise<string | undefined> {
+  for (let hop = 1; status >= 300 && status < 400 && location; hop++) {
+    const next = new URL(location, from).href
+    if (offOrigin(next)) return next
+    if (hop > 10) return `${next} (more than 10 redirects)`
+    const response = await fetch(next, { headers: accessHeaders, redirect: 'manual' })
+    await response.body?.cancel()
+    from = next
+    status = response.status
+    location = response.headers.get('location') ?? undefined
+  }
+  return undefined
+}
 
 const initProbe = await accessGet('/api/users/init')
 assert.equal(initProbe.status, 200, 'Access-authenticated init endpoint should return 200')
@@ -61,20 +78,27 @@ try {
       const elsewhere: string[] = []
       page.on('pageerror', error => clientErrors.push(error.message))
       page.on('console', message => { if (message.type() === 'error') clientErrors.push(message.text()) })
-      // Also catches what the guard cannot see: a redirect the browser follows. That request carries
-      // neither the token nor the admin's cookie.
+      // A second net: the guard cannot see a request the browser makes for a redirect.
       page.on('request', request => { if (offOrigin(request.url())) elsewhere.push(request.url()) })
       await page.route('**/*', async (intercepted: Route) => {
         const request = intercepted.request()
         if (offOrigin(request.url())) return intercepted.abort('blockedbyclient')
         try {
           const response = await intercepted.fetch({ headers: { ...request.headers(), ...accessHeaders }, maxRedirects: 0 })
+          const exit = await redirectExit(request.url(), response.status(), response.headers().location)
+          if (exit) {
+            elsewhere.push(exit)
+            return await intercepted.abort('blockedbyclient')
+          }
           await intercepted.fulfill({ response })
         } catch {
           await intercepted.abort('failed').catch(() => {})
         }
       })
-      const response = await page.goto(`${base}${route}`, { waitUntil: 'networkidle' })
+      const response = await page.goto(`${base}${route}`, { waitUntil: 'networkidle' }).catch((error: unknown) => {
+        assert.deepEqual(elsewhere, [], `${route} at ${viewport.width}x${viewport.height} requests to other hosts`)
+        throw error
+      })
       assert.equal(response?.status(), 200, `${route} should load at ${viewport.width}x${viewport.height}`)
       await page.locator('body').waitFor({ state: 'visible' })
       const bodyText = await page.locator('body').innerText()
