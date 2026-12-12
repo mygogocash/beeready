@@ -2,7 +2,7 @@ import { CONTACT_LIMITS } from "@beeready/shared";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CONTACT_DAILY_LIMIT, CONTACT_RETENTION_DAYS, ipHash } from "../src/contact";
+import { CONTACT_DAILY_LIMIT, CONTACT_RETENTION_DAYS, ipHash, relinkContactMessages } from "../src/contact";
 import worker from "../src/index";
 import { ORIGIN, signInGuest } from "./helpers";
 
@@ -264,5 +264,22 @@ describe("POST /api/contact", () => {
 		const events = log.mock.calls.map((c) => JSON.parse(String(c[0]))).map((e) => e.event);
 		expect(events).toContain("contact_cleanup");
 		expect(events).not.toContain("guest_cleanup");
+	});
+	it("re-points a guest's messages to their new account, and a failure never throws", async () => {
+		const log = vi.spyOn(console, "log");
+		await env.DB.prepare(
+			"INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES ('relink-1', ?, 'account', NULL, 'relink@example.com', 'ขอย้ายบัญชีไป Google', 'guest-relink', 'h')",
+		)
+			.bind(Date.now())
+			.run();
+		expect(await relinkContactMessages(env.DB, "guest-relink", "user-relink")).toBe(true);
+		expect((await rows("relink@example.com")).map((r) => r.user_id)).toEqual(["user-relink"]);
+
+		// A database error is logged (no IDs) and reported as false instead of failing the sign-in.
+		const broken = { prepare: () => { throw new Error("D1_ERROR: database unavailable"); } } as unknown as D1Database;
+		expect(await relinkContactMessages(broken, "user-relink", "other-user")).toBe(false);
+		const failed = log.mock.calls.map((c) => JSON.parse(String(c[0]))).filter((e) => e.event === "contact_relink_failed");
+		expect(failed).toEqual([{ event: "contact_relink_failed", error: "Error" }]);
+		expect((await rows("relink@example.com")).map((r) => r.user_id)).toEqual(["user-relink"]);
 	});
 });

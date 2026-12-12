@@ -181,7 +181,7 @@ The site now has a public front door. Everything is in Thai, phone first, in the
 ### Contact form and `POST /api/contact`
 
 - **Fields:** name (optional), email, topic (ปัญหาการใช้งาน, ข้อสอบหรือเฉลยผิด, บัญชีและข้อมูลส่วนตัว, ข้อเสนอแนะ, อื่น ๆ), message (10–2,000 characters). The browser and the Worker use the same check, `validateContact` in `packages/shared/src/contact.ts` (trims, removes control and bidi-override characters, counts characters not bytes).
-- **Stored in D1; the log gets only the ID and topic.** Each message is a row in D1 table `contact_message` (migration `0003_contact_messages`), the only copy of the name, email, text and user ID. Workers Logs get one `{"event":"contact_message","id":…,"topic":…}` line as a notification, with no personal data (decision from Momo, 2026-12-12). A signed-in sender's user ID is attached in D1, so support can find their progress; no session is created for the sender. If that guest later signs in with Google, their messages are re-pointed to the Google user before the progress moves (so a failure there stops the sign-in before anything has moved, and a retry starts clean).
+- **Stored in D1; the log gets only the ID and topic.** Each message is a row in D1 table `contact_message` (migration `0003_contact_messages`), the only copy of the name, email, text and user ID. Workers Logs get one `{"event":"contact_message","id":…,"topic":…}` line as a notification, with no personal data (decision from Momo, 2026-12-12). A signed-in sender's user ID is attached in D1, so support can find their progress; no session is created for the sender. If that guest later signs in with Google, their messages are re-pointed to the Google user once the progress has moved. That step is best effort: a failure is logged as `{"event":"contact_relink_failed"}` and never fails the sign-in; the messages then keep the old guest ID, and support still has the sender's email.
 - **Support reads messages from D1.** The row is written first, so a message is never lost even if the log line is. Until there is an inbox, read the messages with (not run yet: the table exists once this PR is deployed):
   ```sh
   cd apps/worker && bunx cf d1 query e64fae69-196a-4beb-86d1-6989512ccbab --mode dev \
@@ -239,7 +239,7 @@ The default (closed) build scores SEO 63 on purpose: its only failing check is "
 ### Tests
 
 - `packages/shared/test/contact.test.ts` (8): validation, lengths in characters, control characters, emails, topics, the honeypot.
-- `apps/worker/test/contact.test.ts` (13): stored and logged; IP only as a hash; a signed-in sender's ID attached; bad input 400 with the field errors; too large 413, also for a streamed body without Content-Length (reading stops early); the limit counts bytes (a full-length Thai message is accepted); honeypot accepted and dropped; cross-site origin 403; 5 a minute then 429; 10 a day then 429; two messages at once cannot exceed the daily cap; the cron deletes messages older than 180 days, also when the guest clean-up fails (and the run still reports the failure). `google-link.test.ts` checks that a guest's message follows them to their Google account.
+- `apps/worker/test/contact.test.ts` (14): stored and logged; IP only as a hash; a signed-in sender's ID attached; bad input 400 with the field errors; too large 413, also for a streamed body without Content-Length (reading stops early); the limit counts bytes (a full-length Thai message is accepted); honeypot accepted and dropped; cross-site origin 403; 5 a minute then 429; 10 a day then 429; two messages at once cannot exceed the daily cap; the cron deletes messages older than 180 days, also when the guest clean-up fails (and the run still reports the failure); re-pointing a guest's messages to their new account, where a database error is logged and never throws. `google-link.test.ts` checks that a guest's message follows them to their Google account.
 - `e2e/website.spec.ts` (16, at 360x800 and 820x1180; the overflow test runs at 360 only): first visit shows the landing page and the CTA reaches onboarding; no guest is created on the landing page; the mock CTA; a visitor who took the mock from the landing page is sent to onboarding before practice; a returning learner skips the landing page (also with a query string); app screens still send first-timers to onboarding; the FAQ accordion (click and keyboard) and its JSON-LD; the contact page; form validation (errors tied to their fields with `aria-describedby`); the form locked while sending, and the confirmation naming the address that was sent; the honeypot; a real message; no horizontal overflow at 360x800; the SEO tags, app screens noindex, robots.txt and sitemap.xml for a closed build (or for production with `EXPECT_INDEXING=true`); the OG image.
 - `packages/shared/test/seo.test.ts` (8): the indexing flag, the robots tag for public pages and app screens in both modes, robots.txt in both modes, reading the mode back from a built page.
 - `e2e/smoke.spec.ts` now starts from the landing page and expects home at `/home`.
@@ -249,7 +249,7 @@ The default (closed) build scores SEO 63 on purpose: its only failing check is "
 | Suite | Where | Result |
 |---|---|---|
 | Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers, contact form, search-engine rules) | `packages/shared/test`, `bunx vitest run` | **83 passed** |
-| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **137 passed** |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **138 passed** |
 | Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev`, live dev and live staging |
 | Playwright: the public website (landing, routing, FAQ, contact, SEO) | `e2e/website.spec.ts`, same two sizes | **31 passed, 1 skipped** (the phone-only overflow test on the tablet) on local `cf dev`; with the smoke test 35 passed |
 | Public packs match `content/packs` | `bun run packs:check` | clean |
@@ -389,18 +389,19 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 ## Development
 
 ```sh
+# Every line runs from the repository root (the subshells return there).
 bun install
 bun run packs                                   # public packs (no answers) from content/packs; export:web runs it too
 bun run build                                   # Expo static web export (apps/app/dist)
-cd apps/worker && cp .dev.vars.example .dev.vars  # fill in; the Google pair is optional
-bun run db:migrate:local && bun run dev         # cf dev on http://localhost:8787
-bun run typecheck                               # all workspaces (repo root)
+(cd apps/worker && cp .dev.vars.example .dev.vars)  # fill in; the Google pair is optional
+(cd apps/worker && bun run db:migrate:local && bun run dev)  # cf dev on http://localhost:8787, in its own terminal
+bun run typecheck                               # all workspaces
 (cd packages/shared && bunx vitest run)         # unit tests
 (cd apps/worker && bunx vitest run)             # API tests (workerd)
 bunx playwright test                            # smoke + website tests against localhost:8787; BASE_URL=… for a live URL
 (cd apps/app && bun run og-image)               # regenerate public/og.png (1200x630) after a design change
 node tools/js-size.mjs apps/app/dist            # first-load JS per page (gzip/brotli)
-cd apps/worker && ./scripts/provision.sh dev    # or staging: build, migrate, upload secrets, deploy, smoke check
+(cd apps/worker && ./scripts/provision.sh dev)  # or staging: build, migrate, upload secrets, deploy, smoke check
 ```
 
 Questions are edited in `content/packs/ocsc-a/*.v2.json` (with answers and explanations), never in `apps/app/public/packs`, which `bun run packs` overwrites. A change to answers or questions needs a pack version bump (file name, `version` and the catalog path), so that browsers do not keep an old copy.

@@ -73,6 +73,22 @@ export async function storeContact(db: D1Database, msg: StoredContact, hash: str
   return (res.meta.changes ?? 0) > 0;
 }
 
+/**
+ * Points a guest's contact messages at the account they signed in to (auth.ts, onLinkAccount, after
+ * the progress has moved), so support finds the account that holds the progress. Best effort: a
+ * failure is logged without IDs and never fails the sign-in; the messages then keep the old guest
+ * ID, and support still has the sender's email. Returns whether it worked.
+ */
+export async function relinkContactMessages(db: D1Database, fromUserId: string, toUserId: string): Promise<boolean> {
+  try {
+    await db.prepare('UPDATE contact_message SET user_id = ? WHERE user_id = ?').bind(toUserId, fromUserId).run();
+    return true;
+  } catch (e) {
+    console.log(JSON.stringify({ event: 'contact_relink_failed', error: e instanceof Error ? e.name : 'unknown' }));
+    return false;
+  }
+}
+
 /** Deletes messages older than the retention period; returns how many. */
 export async function purgeContactMessages(db: D1Database, now: number): Promise<number> {
   const res = await db.prepare('DELETE FROM contact_message WHERE created_at < ?').bind(now - CONTACT_RETENTION_DAYS * DAY_MS).run();

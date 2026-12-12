@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/d1';
 
 import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import * as schema from './db/schema';
+import { relinkContactMessages } from './contact';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import type { UserProgress } from './progress-do';
 
@@ -38,14 +39,10 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
         // signed-in user before the plugin deletes the guest user from D1.
         onLinkAccount: async ({ anonymousUser, newUser }) => {
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
-          // Contact messages sent as the guest point at the signed-in user from now on, so support
-          // finds the account that holds the progress. First, so that if it fails, sign-in fails
-          // before anything has moved and a retry starts clean; it is idempotent.
-          await (deps.db ?? env.DB)
-            .prepare('UPDATE contact_message SET user_id = ? WHERE user_id = ?')
-            .bind(newUser.user.id, anonymousUser.user.id)
-            .run();
           await moveProgress(deps.progress, anonymousUser.user.id, newUser.user.id);
+          // Then the guest's contact messages follow the progress. Best effort: it never fails the
+          // sign-in (src/contact.ts).
+          await relinkContactMessages(deps.db ?? env.DB, anonymousUser.user.id, newUser.user.id);
         },
       }),
     ],
