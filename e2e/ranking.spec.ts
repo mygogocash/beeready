@@ -49,19 +49,8 @@ async function onboard(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
-test('finishing a lesson puts you on the weekly board', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
-  await onboard(page);
-
-  // Before any XP: no place yet.
-  await id(page, 'tab-ranking').click();
-  await expect(page).toHaveURL(/\/ranking$/);
-  await expect(id(page, 'ranking-time-left')).toContainText(/เหลือเวลา/);
-  await expect(id(page, 'ranking-my-rank')).toContainText('ยังไม่มี');
-  await expect(id(page, 'ranking-row-me')).toHaveCount(0);
-
-  // A perfect first lesson (ana-u1).
+/** A perfect first lesson (ana-u1), back on the learning home. */
+async function perfectFirstLesson(page: Page) {
   await id(page, 'tab-learn').click();
   await id(page, 'unit-start').first().click();
   await expect(page).toHaveURL(/\/lesson\?unit=ana-u1/);
@@ -74,6 +63,21 @@ test('finishing a lesson puts you on the weekly board', async ({ page }) => {
   await expect(id(page, 'summary-xp')).toContainText('+60 XP');
   await id(page, 'summary-done').click();
   await expect(page).toHaveURL(/\/$/);
+}
+
+test('finishing a lesson puts you on the weekly board', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await onboard(page);
+
+  // Before any XP: no place yet.
+  await id(page, 'tab-ranking').click();
+  await expect(page).toHaveURL(/\/ranking$/);
+  await expect(id(page, 'ranking-time-left')).toContainText(/เหลือเวลา/);
+  await expect(id(page, 'ranking-my-rank')).toContainText('ยังไม่มี');
+  await expect(id(page, 'ranking-row-me')).toHaveCount(0);
+
+  await perfectFirstLesson(page);
 
   // On the board: the highlighted row, rank and XP; never an ID or an email. On a busy board (a
   // live URL) a new learner can be outside the top 50: then their row is the pinned one.
@@ -119,6 +123,10 @@ test("last week's top 3 comes only from the week just before this one", async ({
   // Around Monday 00:00 the two board requests can fall on either side of the change of week:
   // here "previous" answers with the week before last.
   const previous = '**/api/ranking?week=previous*';
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/ranking?week=previous')) asked.push(new URL(r.url()).searchParams.get('v') ?? '');
+  });
   await page.route(previous, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
@@ -133,6 +141,27 @@ test("last week's top 3 comes only from the week just before this one", async ({
   await page.unroute(previous);
   await id(page, 'ranking-refresh-retry').click();
   await expect(id(page, 'ranking-refresh-error')).toBeHidden();
+  // The retry asked past the browser cache (a new URL), which could still hold the wrong answer.
+  expect(new Set(asked).size).toBe(asked.length);
+});
+
+test('a set refused while the guest is being moved to an account is sent again on its own', async ({ page }) => {
+  await onboard(page);
+  // The first send meets the move fence (401 session_moved); later sends go through.
+  let refused = 0;
+  await page.route('**/api/attempts', (route) => {
+    if (route.request().method() === 'POST' && refused === 0) {
+      refused += 1;
+      return route.fulfill({ status: 401, json: { error: 'session_moved' } });
+    }
+    return route.continue();
+  });
+  const sent = page.waitForResponse((r) => r.url().endsWith('/api/attempts') && r.request().method() === 'POST' && r.ok());
+  await perfectFirstLesson(page);
+  await sent; // with no new set, reload or network event: the app's own retry sent it
+  expect(refused).toBe(1);
+  await id(page, 'tab-ranking').click();
+  await expect(id(page, 'ranking-my-xp')).toContainText('60 XP');
 });
 
 test('a request that hangs is given up, so the board can be loaded again', async ({ page }) => {

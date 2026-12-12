@@ -417,6 +417,8 @@ async function doSync() {
     setState({ server: keepNewerName(server, since), profile, sync: 'ok' });
   } catch (e) {
     console.warn('[bee] sync failed', e);
+    // The profile save met a guest being moved to its account: try again soon.
+    if (e instanceof ApiError && e.code === 'session_moved') retryAfterMove();
     setState({ sync: 'offline' });
   }
 }
@@ -460,7 +462,8 @@ function flushPending(): Promise<void> {
             ...(local && !local.score ? { results: { ...state.results, [attempt.id]: withServerScore(local, res) } } : {}),
             ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
           });
-          // Only once nothing is queued: a set refused during a move (session_moved) keeps its retry.
+          // Only once nothing is queued (here or when a set is rejected below): a set refused during
+          // a move (session_moved) keeps its retry.
           if (state.pending.length === 0) resetMoveRetries();
         } catch (e) {
           if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
@@ -472,6 +475,7 @@ function flushPending(): Promise<void> {
               pending: state.pending.filter((p) => p.id !== attempt.id),
               ...(local && !local.score ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
             });
+            if (state.pending.length === 0) resetMoveRetries();
             continue;
           }
           if (e instanceof ApiError && e.status === 401) {
@@ -513,7 +517,10 @@ export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile
   const since = nameWrites;
   api.saveProfile(profile).then(
     (server) => setState({ server: keepNewerName(server, since), profile: server.profile ? adopt(server.profile) : profile }),
-    () => {}, // reconciled on the next sync (profile.updatedAt decides)
+    // Reconciled on the next sync (profile.updatedAt decides), soon if a move refused it.
+    (e) => {
+      if (e instanceof ApiError && e.code === 'session_moved') retryAfterMove();
+    },
   );
   return profile;
 }

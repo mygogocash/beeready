@@ -152,6 +152,8 @@ app.put('/profile', async (c) => {
   const profile = parseProfile(body);
   if (!profile) return c.json({ error: 'invalid_profile' }, 400, noStore);
   const summary = await progressNs(c).getByName(user.id).saveProfile(user.id, profile, Date.now());
+  // A guest being moved to (or already moved to) an account: the app saves it to the account.
+  if ('error' in summary) return c.json({ error: 'session_moved' }, 401, noStore);
   return c.json(summary, 200, noStore);
 });
 

@@ -88,7 +88,10 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
   }, []);
 
   useEffect(() => {
-    if (userId) void load(userId, key, `${week}.${name}`);
+    // A retry asks past the browser cache, which can still hold the answer that failed (a final
+    // week is cached for 5 minutes). Opening the tab again uses the cache as usual.
+    const again = nonce ? `.r${nonce}` : '';
+    if (userId) void load(userId, key + again, `${week}.${name}${again}`);
     else if (sync === 'offline') setState((s) => ({ status: 'error', data: s.data }));
     // `key` covers week, attempts and name.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -64,19 +64,21 @@ export async function moveProgress(
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
-  const move = await from.exportForMove();
+  const move = await from.exportForMove(toUserId);
   if ('error' in move) throw new Error('this guest is already being moved to an account');
   const { token, dump } = move;
   let result: { attemptsAdded: number };
   try {
     result = await to.importData(dump, Date.now(), toUserId);
   } catch (e) {
-    await from.endMove(token).catch(() => {}); // the guest stays a guest: lift this move's fence
+    // The guest stays a guest: lift this move's fence and its claim on the weekly XP.
+    await from.endMove(token).catch(() => {});
     throw e;
   }
   // The import took longer than the fence: the guest may have saved more since the snapshot, so it
   // is not erased and the sign-in fails. Signing in again copies what was saved since: attempts are
-  // keyed by ID, and the weekly XP the guest earned since is added (see mergeRanking).
+  // keyed by ID, and the weekly XP the guest earned since is added (see mergeRanking). The weekly
+  // XP stays with this first account: a sign-in with another one copies the progress only.
   if (!(await from.finishMove(token))) throw new Error('guest move took too long; the guest was kept');
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
