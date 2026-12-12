@@ -1,0 +1,266 @@
+# CI on every pull request to main and every push to main; after CI passes on main, CD to dev.
+#
+# The CI job names (typecheck, test, build, e2e smoke) are required by the ruleset on main.
+# Rename a job only together with the ruleset. CI uses no Cloudflare credential.
+#
+# Dev deploys run only for a push to main (or a manual run on main). Each dev target (the app,
+# the admin) decides inside its own concurrency group, with .github/actions/dev-gate, whether this
+# commit deploys: never if a newer commit is already released there; always if the target's last
+# release was not verified; otherwise only if the target's paths changed since its last verified
+# release (Markdown-only changes deploy nothing). See CONTRIBUTING.md, "CD".
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  # Manual run on main: CI, then deploy both the app and the admin to dev.
+  workflow_dispatch:
+
+# A new push to a pull request cancels that pull request's older run. Runs on main are never
+# cancelled: each commit gets its own group. The deploy jobs queue on one group per target
+# (queue: max, so no waiting job is dropped), where the dev release gate keeps an older commit from
+# replacing a newer release.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Typecheck all workspaces
+        run: bun run typecheck
+
+  test:
+    name: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Shared unit tests
+        working-directory: packages/shared
+        run: bun run test
+      - name: Worker API tests (Vitest pool on workerd, local D1 and Durable Objects)
+        working-directory: apps/worker
+        run: bun run test
+      - name: Admin tests (Payload on a temporary local D1)
+        working-directory: apps/admin
+        run: bun run test
+
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Public packs match content/packs
+        run: bun run packs:check
+      # The app's D1 migrations target the database its Worker binds in each mode, read from
+      # cloudflare.config.ts (scripts/d1-migrate.ts). A dry run proves both resolve; nothing is applied.
+      - name: D1 migration targets come from the Worker config
+        working-directory: apps/worker
+        run: |
+          bun scripts/d1-migrate.ts dev --dry-run
+          bun scripts/d1-migrate.ts staging --dry-run
+      - name: Web build (Expo static export)
+        run: bun run build
+      - name: The build changed no tracked file
+        run: git diff --exit-code
+      - name: Keep the web export for the e2e smoke and the dev deploy
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: apps/app/dist
+          retention-days: 7
+          if-no-files-found: error
+
+  e2e:
+    name: e2e smoke
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PLAYWRIGHT_BROWSER: chromium
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: apps/app/dist
+      - uses: ./.github/actions/playwright
+      # Throwaway local values: a fresh random auth secret and the LINE placeholders.
+      - name: Local .dev.vars and D1
+        working-directory: apps/worker
+        run: |
+          umask 077
+          {
+            echo "BETTER_AUTH_URL=http://localhost:8787"
+            echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
+            echo "LINE_CHANNEL_ID=REPLACE_WITH_LINE_CHANNEL_ID"
+            echo "LINE_CHANNEL_SECRET=local-placeholder"
+          } > .dev.vars
+          bun run db:migrate:local
+      - name: Start the Worker (cf dev on localhost:8787)
+        working-directory: apps/worker
+        run: |
+          nohup bun run dev > "$RUNNER_TEMP/cf-dev.log" 2>&1 &
+          for _ in $(seq 1 90); do
+            if curl -fsS http://localhost:8787/api/health; then echo; exit 0; fi
+            sleep 1
+          done
+          echo "::error::cf dev did not answer on :8787"
+          cat "$RUNNER_TEMP/cf-dev.log"
+          exit 1
+      - name: Playwright smoke (360x800 and 820x1180)
+        run: bunx playwright test
+      - name: cf dev log
+        if: failure()
+        run: cat "$RUNNER_TEMP/cf-dev.log" || true
+      - name: Keep the Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-ci
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ---- CD to dev: a push to main (or a manual run on main), after every CI job above has passed ----
+  # Each target's job starts on every such run; its first step, the dev release gate, decides
+  # inside the target's concurrency group whether this commit deploys, and every later step runs
+  # only if it does.
+
+  deploy-dev:
+    name: deploy app to dev
+    needs: [typecheck, test, build, e2e]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # The called job's dev release gate lists the app's release records.
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      mode: dev
+      web-artifact: web-dist
+    # The called job reads CLOUDFLARE_API_TOKEN from its environment's secrets; a reusable workflow
+    # sees environment secrets only when the caller inherits secrets.
+    secrets: inherit
+
+  # The admin is deployed with Wrangler and OpenNext, not cf (see ADMIN.md, "Dev deployment").
+  deploy-admin-dev:
+    name: deploy admin to dev
+    needs: [typecheck, test, build, e2e]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    environment:
+      name: dev
+      url: https://beeready-admin-dev.myinternal.workers.dev/admin
+    # Same lock rules as the app's deploy job (deploy-app.yml).
+    concurrency:
+      group: deploy-admin-dev
+      cancel-in-progress: false
+      queue: max
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The dev release gate compares this commit with the admin's last release.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Dev release gate
+        uses: ./.github/actions/dev-gate
+        with:
+          target: admin
+          paths: 'apps/admin/'
+      - name: Check the credentials
+        if: env.DEPLOY == 'true'
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCESS: ${{ secrets.CF_ACCESS_CLIENT_ID != '' && secrets.CF_ACCESS_CLIENT_SECRET != '' }}
+        run: |
+          [[ "$HAS_TOKEN" == true ]] || { echo "::error::CLOUDFLARE_API_TOKEN is not set in the dev environment."; exit 1; }
+          [[ "$HAS_ACCESS" == true ]] || { echo "::error::CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET are not set in the dev environment."; exit 1; }
+      - if: env.DEPLOY == 'true'
+        uses: ./.github/actions/setup
+      - if: env.DEPLOY == 'true'
+        uses: ./.github/actions/playwright
+      # next build type-checks against .cloudflare/types (gitignored; the typecheck script writes it).
+      - name: Worker types for the Next.js build
+        if: env.DEPLOY == 'true'
+        working-directory: apps/admin
+        run: bunx cf workers types
+      # Recorded before the migrations: from here on, a failure leaves the dev admin pending.
+      - name: Record the release as deploying
+        if: env.DEPLOY == 'true'
+        uses: ./.github/actions/dev-record
+        with:
+          target: admin
+          state: deploying
+      # deploy:dev = Payload migrations on the remote D1, OpenNext build, wrangler deploy. The
+      # migrations and the build reach the remote D1 through Wrangler's proxy, which is behind
+      # Cloudflare Access, hence the service token. wrangler deploy keeps PAYLOAD_SECRET.
+      - name: Migrate, build and deploy beeready-admin-dev
+        if: env.DEPLOY == 'true'
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: bun run deploy:dev
+      # smoke:admin reads the service token from apps/admin/.env.access-smoke (mode 600). It sends
+      # the token to the admin origin only and never to a redirect; the browser never holds it.
+      - name: smoke:admin
+        if: env.DEPLOY == 'true'
+        working-directory: apps/admin
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          umask 077
+          printf 'CF_ACCESS_CLIENT_ID=%s\nCF_ACCESS_CLIENT_SECRET=%s\n' "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET" > .env.access-smoke
+          bun run smoke:admin
+      - name: Record the release as verified
+        if: env.DEPLOY == 'true'
+        uses: ./.github/actions/dev-record
+        with:
+          target: admin
+          state: verified
+      - name: Remove the service token file
+        if: always()
+        run: rm -f apps/admin/.env.access-smoke
+      - name: Keep the smoke screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: admin-smoke-screenshots
+          path: /tmp/beeready-admin-smoke/
+          retention-days: 7
+          if-no-files-found: ignore

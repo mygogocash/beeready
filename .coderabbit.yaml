@@ -1,0 +1,128 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit reviews every pull request to main. Its approval is the one approval that the ruleset
+# on main requires, next to the CI checks (see CONTRIBUTING.md).
+language: en-US
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  poem: false
+
+  # CodeRabbit requests changes for blocking findings. It approves once the latest commit is
+  # reviewed and its blocking threads are resolved. (The legacy key request_changes_workflow is
+  # not used; only one of the two may be set.)
+  auto_approvals:
+    enabled: true
+    # A PR author's own "@coderabbitai approve" / "@coderabbitai resolve" never approves their PR.
+    allow_author_approval: false
+
+  auto_review:
+    enabled: true
+    # Drafts are skipped. Marking a PR ready for review starts the review. Only PRs to the default
+    # branch (main) are reviewed.
+    drafts: false
+    auto_incremental_review: true
+    # Never pause after N reviewed commits: a paused review would hold back the approval.
+    auto_pause_after_reviewed_commits: 0
+
+  path_filters:
+    - "!bun.lock"
+    - "!apps/admin/src/payload-types.ts"
+    - "!apps/admin/src/migrations/*.json"
+    - "!measurements/**"
+
+  path_instructions:
+    - path: "apps/app/public/packs/**"
+      instructions: >-
+        These files are downloaded by every browser. `bun run packs` (scripts/build-packs.ts)
+        generates them from content/packs; they are never edited by hand. Flag as critical any
+        question that carries its answer: the fields `answerIndex` or `explanation`, or any other
+        field that reveals which choice is correct. Each pack path in the catalog must exist here,
+        and a pack whose questions changed needs a new version (file name, `version`, catalog).
+
+    - path: "{apps/app,experiments}/**"
+      instructions: >-
+        This code ships to the browser. Flag as critical any import of content/packs, of a
+        KeyedPack or KeyedQuestion value, or of apps/worker code, and any answer data in the
+        bundle: answers are checked on the server (/api/check and the server reviews), and the
+        browser only reads the answer the server returns for one question. No secrets or private
+        keys; only public IDs (LINE channel ID, LIFF IDs, Google client ID) may appear.
+
+    - path: "content/packs/**"
+      instructions: >-
+        Source packs with the answer key (KeyedPack). Server only: bundled into the app Worker and
+        read by the admin; never served or imported by browser code. A change to questions or
+        answers needs a pack version bump (file name, `version`, catalog path), and the public
+        copies in apps/app/public/packs must be regenerated in the same PR, without answers.
+
+    - path: "{packages/shared/**,scripts/build-packs.ts}"
+      instructions: >-
+        packages/shared is bundled by the browser app as well as the Worker and the admin, so it
+        must never import content/packs or hold answer data. Keep the server type (KeyedPack) and
+        the browser type (QuestionPack) apart; ANSWER_FIELDS must list every field that reveals an
+        answer, and build-packs.ts must strip all of them. `bun run packs:check` must fail on any
+        difference between content/packs and the public packs.
+
+    - path: "apps/worker/src/**"
+      instructions: >-
+        Hono API on Cloudflare Workers with Better Auth on D1 and one Durable Object per user. The
+        answer key is bundled here and revealed one question at a time, only through the
+        rate-limited /api/check and the server reviews after an attempt. Secrets
+        (BETTER_AUTH_SECRET, LINE_CHANNEL_SECRET, GOOGLE_CLIENT_SECRET) come from env bindings
+        only: never literals, never logged, never in a response. Do not log cookies, tokens, ID
+        tokens or request bodies. Origin checks and rate limits must stay on mutating routes.
+
+    - path: "apps/worker/migrations/**"
+      instructions: >-
+        D1 migrations for the app Worker. CD applies them to the remote database with
+        `cf d1 migrations apply` before it deploys the new Worker, so each one must be additive
+        and work with the Worker that is still live: no dropping or renaming a table or column the
+        live code uses in the same release. Never edit or delete a migration that is already
+        applied; add a new numbered file. Check that the SQL matches the drizzle schema change in
+        src/db, and that any statement that deletes data is intended and explained in the PR.
+        D1 has no interactive transactions.
+
+    - path: "{apps/admin/src/access.ts,apps/admin/src/auth.ts,apps/admin/src/collections/**,apps/admin/src/app/api/**,apps/admin/src/payload.config.ts}"
+      instructions: >-
+        Payload access rules, as ADMIN.md ("Roles") defines them. Only admin, editor and reviewer
+        can sign in. Editors write questions and edit them only while they are drafts, and send
+        drafts for review. Reviewers publish or send back questions in review and never change
+        content. The author (createdBy) can never publish their own question. Only admins manage
+        users, roles and the catalog collections, unpublish, delete, and use GET /api/export. The
+        role field is admin-only on create and update, the first user is always made an admin, and
+        the last admin cannot lose the role or be deleted. Flag any access function that allows a
+        wider set of users, `overrideAccess: true` in a request path, any way for a user to change
+        their own role, and access changes not covered by test/roles.test.ts. Passwords use PBKDF2
+        at 100,000 iterations, the Workers limit. PAYLOAD_SECRET comes from the environment only.
+
+    - path: "apps/admin/src/migrations/**"
+      instructions: >-
+        Payload migrations for the admin's D1. CD applies them to the remote database
+        (`payload migrate` in `deploy:dev`) before it deploys the new admin, so each one must work
+        with the admin that is still live. They are generated with `payload migrate:create`; never
+        edit or delete one that is already applied. Any statement that deletes data must be
+        intended and explained in the PR.
+
+    - path: ".github/**"
+      instructions: >-
+        CI/CD. Every third-party action is pinned to a full commit SHA with its version in a
+        comment; Bun only, never npm; runners pinned. Jobs that pull_request events trigger must
+        not use any secret or Cloudflare credential. CLOUDFLARE_API_TOKEN and the Access service
+        token are environment secrets (dev, staging), given only to the steps that call
+        Cloudflare; a secret is never echoed or printed, and is written to disk only as a mode-600
+        file that is removed afterwards. The required job names (typecheck, test, build,
+        e2e smoke) change only together with the ruleset on main. Deploys keep the Workers'
+        runtime secrets on Cloudflare and never upload them.
+
+    - path: "**/package.json"
+      instructions: >-
+        Bun workspace: never add npm lockfiles or npm-only scripts. Versions are pinned to an LTS
+        or the latest stable release, never a beta, rc, canary or next tag.
+
+    - path: "**"
+      instructions: >-
+        No secrets, tokens, passwords or private keys in code, config, tests, fixtures, docs or
+        logs. .dev.vars, .env* and apps/admin/.env.access-smoke are gitignored and must stay so.
+        Public identifiers (the Cloudflare account ID, D1 database IDs, the LINE channel ID, the
+        Google client ID) are fine.

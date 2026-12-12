@@ -1,0 +1,108 @@
+name: Dev release gate
+description: >
+  Decides whether this commit deploys to one dev target, and sets DEPLOY=true or DEPLOY=false for
+  the job's later steps. Run it first in the target's deploy job, after a full-history checkout:
+  the job's concurrency group is the target's lock, so the decision and the deploy cannot
+  interleave with another run's. Needs `actions: read`.
+
+  The target's release record is the newest of its dev-<target>-deploying and dev-<target>-verified
+  artifacts (.github/actions/dev-record): the commit the target last released, and whether that
+  release was verified. In order:
+    1. no record: deploy;
+    2. this commit is older than the recorded one: never deploy (a stale run cannot replace a newer release);
+    3. a manual run: deploy;
+    4. the recorded release was not verified (its deploy or smoke failed, or was cancelled): deploy,
+       whatever this commit changed;
+    5. otherwise deploy only if the target's paths changed since the recorded commit, Markdown left
+       out. If nothing changed, this commit is recorded as verified, so an older commit queued
+       behind it cannot replace it either.
+
+inputs:
+  target:
+    description: app or admin
+    required: true
+  paths:
+    description: >
+      Extended regex of the paths whose change deploys this target, matched from the start of the
+      path. The shared ones (packages/shared/, content/, scripts/build-packs.ts, package.json,
+      bun.lock, bunfig.toml, .nvmrc) deploy every target and are added here.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Should this commit deploy the ${{ inputs.target }}?
+      id: decide
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TARGET: ${{ inputs.target }}
+        PATHS: ${{ inputs.paths }}
+        EVENT: ${{ github.event_name }}
+      run: |
+        set -euo pipefail
+        head="$GITHUB_SHA"
+        shared='packages/shared/|content/|scripts/build-packs\.ts$|package\.json$|bun\.lock$|bunfig\.toml$|\.nvmrc$'
+        deploy() { echo "$1"; echo "DEPLOY=$2" >> "$GITHUB_ENV"; }
+
+        # The records, as "<created_at> <state> <sha> <run id>", from runs of main in this repository
+        # only: a fork's pull request can have a branch named main. Every page is read: artifact ids
+        # are not in time order. A failed call stops the job rather than hide a record.
+        records=""
+        for state in deploying verified; do
+          page="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=dev-$TARGET-$state&per_page=100" \
+            --jq '.artifacts[] | select(.workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)
+              | "\(.created_at) '"$state"' \(.workflow_run.head_sha) \(.workflow_run.id)"')"
+          records+="$page"$'\n'
+        done
+        # The newest one; on a tie, deploying sorts first.
+        last="$(sort -k1,1r -k2,2 <<<"$records" | awk 'NF && !found { print; found = 1 }')"
+        read -r _ last_state last_sha last_run <<<"$last" || true
+        # For .github/actions/dev-record, which never replaces the newest record.
+        { echo "DEV_LAST_RUN=${last_run:-}"; echo "DEV_LAST_STATE=${last_state:-}"; } >> "$GITHUB_ENV"
+
+        if [[ -z "${last_sha:-}" ]]; then
+          deploy "No release of the $TARGET is recorded: deploy $head." true
+        elif ! git cat-file -e "$last_sha^{commit}" 2>/dev/null; then
+          deploy "The $TARGET's recorded release, $last_sha, is not in this repository's history: deploy $head." true
+        elif [[ "$last_sha" != "$head" ]] && git merge-base --is-ancestor "$head" "$last_sha"; then
+          if [[ "$last_state" == verified ]]; then
+            echo "::notice title=Stale commit not deployed::$head is older than $last_sha, the dev $TARGET's verified release, which stays live. The $TARGET was not deployed."
+          else
+            # A deploy that did not verify may have failed before or after publishing.
+            echo "::notice title=Stale commit not deployed::$head is older than $last_sha, whose release to the dev $TARGET started but was not verified: the $TARGET runs $last_sha or the release before it. The $TARGET was not deployed; $last_sha stays pending and the next run of main redeploys it."
+          fi
+          # The deploy locks queue every waiting job, but a queued job can still be cancelled (by
+          # hand, or past GitHub's 100 waiting jobs). Say so when main's head is not released.
+          main_head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [[ "$main_head" != "$last_sha" ]]; then
+            echo "::notice title=main's head not released to the $TARGET yet::$main_head is not released to the dev $TARGET yet. Its own CI run delivers it; if that run's deploy job for the $TARGET was cancelled, run CI on main by hand (Actions > CI > Run workflow)."
+          elif [[ "$last_state" == deploying ]]; then
+            echo "::notice title=main's head not verified on the $TARGET::The release of main's head, $main_head, to the dev $TARGET was not verified. The next push to main redeploys it; to retry now, run CI on main by hand (Actions > CI > Run workflow)."
+          fi
+          deploy "Stale commit: the $TARGET is not deployed." false
+        elif [[ "$EVENT" == workflow_dispatch ]]; then
+          deploy "Manual run: deploy $head." true
+        elif [[ "$last_state" == deploying ]]; then
+          deploy "The $TARGET's last release, $last_sha, was not verified (its deploy or smoke failed, or was cancelled), so the $TARGET is pending: deploy $head." true
+        elif ! git merge-base --is-ancestor "$last_sha" "$head"; then
+          deploy "The $TARGET's last release, $last_sha, is not an ancestor of $head: deploy $head." true
+        else
+          changed="$(git diff --name-only "$last_sha" "$head")"
+          files="$(grep -vE '\.md$' <<<"$changed" | grep -E "^($PATHS|$shared)" || true)"
+          if [[ -n "$files" ]]; then
+            echo "Changed for the $TARGET since its last verified release, $last_sha:"
+            printf '%s\n' "$files"
+            deploy "Deploy $head." true
+          else
+            deploy "Nothing changed for the $TARGET since its last verified release, $last_sha (Markdown left out): not deployed, and $head is recorded as verified." false
+            echo "record=true" >> "$GITHUB_OUTPUT"
+          fi
+        fi
+
+    - name: Record the ${{ inputs.target }} as verified at this commit
+      if: steps.decide.outputs.record == 'true'
+      uses: ./.github/actions/dev-record
+      with:
+        target: ${{ inputs.target }}
+        state: verified

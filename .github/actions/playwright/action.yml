@@ -1,0 +1,24 @@
+name: Install Playwright's Chromium
+description: >
+  Playwright's headless Chromium shell, pinned by the Playwright version in bun.lock and cached
+  under that version, plus the system libraries it needs. Run after the setup action.
+
+runs:
+  using: composite
+  steps:
+    - name: Playwright version
+      id: version
+      shell: bash
+      run: echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the Playwright browser cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.version.outputs.version }}
+
+    # The download is skipped when the cache already has this version; the system libraries are
+    # installed every time, because each runner starts from a fresh image.
+    - name: Install Chromium (headless shell) and its system libraries
+      shell: bash
+      run: bunx playwright install --with-deps --only-shell chromium
