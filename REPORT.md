@@ -260,7 +260,7 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 ## Known gaps
 
 - **Not built (outside the task list):**
-  - the AI tutor buttons and the paywall from the UX brief;
+  - the paywall from the UX brief. (The AI tutor buttons are built and off until the owner sets them up; see TUTOR.md.)
   - payments, LINE sign-in, real Ranking data and native builds. (The Payload question admin is on `beeready-admin-dev`; see ADMIN.md.)
   - อันดับ is a placeholder showing your own XP, and there is no weekly XP yet.
 - **Answers a user has been shown can be collected.** The packs no longer carry answers, but instant feedback reveals one answer per check (60 a minute per user), and a submitted mock's review reveals that mock's 30 answers, even after a blank submit. So a retake of the same mock can score 100%. A leaderboard should count first attempts only, or use rotating mocks.

@@ -18,6 +18,8 @@ Tests:
 - `bun run typecheck` checks every workspace.
 - `cd packages/shared && bunx vitest run` runs the unit tests.
 - `cd apps/worker && bunx vitest run` runs the API tests on workerd.
-- `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
+- `bunx playwright test` runs the smoke and AI tutor tests against localhost:8787. Set `BASE_URL=` to run it against a live URL.
+
+AI tutor ("อธิบายเพิ่ม" / "ยกตัวอย่าง"): off until the owner creates the AI Gateway `beeready` and sets the Worker secret `ANTHROPIC_API_KEY`. See [TUTOR.md](TUTOR.md).
 
 Deploy with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`).

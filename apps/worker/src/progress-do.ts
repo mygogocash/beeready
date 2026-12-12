@@ -83,13 +83,16 @@ export interface ProgressDump {
   profile: Profile | null;
   attempts: AttemptRow[];
   reports: ReportRow[];
+  /** Questions whose answer the user has been shown (schema v3; absent in older dumps). */
+  revealed?: string[];
 }
 
 /**
- * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary).
- * Migrations run in ensureSchema().
+ * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary);
+ * 3 = `revealed`, the questions whose answer the user has been shown (the AI tutor answers only
+ * those), filled from the stored attempts on migration. Migrations run in ensureSchema().
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Streaks are computed from the active days in this window (current streaks up to ~3 years are exact). */
 const STREAK_WINDOW_DAYS = 1000;
@@ -128,7 +131,14 @@ const SCHEMA = [
      id INTEGER PRIMARY KEY CHECK (id = 1), xp INTEGER NOT NULL, questions INTEGER NOT NULL,
      correct INTEGER NOT NULL, seconds INTEGER NOT NULL, attempts INTEGER NOT NULL, mocks INTEGER NOT NULL,
      longest_streak INTEGER NOT NULL)`,
+  // v3: questions whose answer this user has been shown: checked in practice (GET /api/check) or in
+  // a submitted set (POST /api/attempts). POST /api/tutor answers only these.
+  `CREATE TABLE IF NOT EXISTS revealed (question_id TEXT PRIMARY KEY, revealed_at INTEGER NOT NULL)`,
 ];
+
+/** Adds the question IDs of one attempt's answers ([questionId, choice, correct, timeMs] JSON) to `revealed`. */
+const REVEAL_FROM_ANSWERS = `INSERT OR IGNORE INTO revealed (question_id, revealed_at)
+  SELECT json_extract(value, '$[0]'), ? FROM json_each(?) WHERE json_type(value, '$[0]') = 'text'`;
 
 type TotalsRow = {
   xp: number;
@@ -184,6 +194,15 @@ export class UserProgress extends DurableObject<Env> {
           t.mocks,
           longest,
         );
+      }
+      if (version < 3) {
+        // v2 → v3: every question of a stored attempt was revealed (checked in a lesson or drill, or
+        // in a submitted mock's or placement's review). Attempts older than the latest 1,000 keep no
+        // per-question detail, so their questions are not added.
+        const rows = sql.exec<{ answers: string; finished_at: number }>(`SELECT answers, finished_at FROM attempts`).toArray();
+        for (const a of rows) {
+          sql.exec(REVEAL_FROM_ANSWERS, a.finished_at, a.answers);
+        }
       }
       sql.exec(
         `INSERT INTO totals (id, xp, questions, correct, seconds, attempts, mocks, longest_streak)
@@ -254,6 +273,8 @@ export class UserProgress extends DurableObject<Env> {
       this.insertAttempt(row);
       this.applyToDerived(row);
       if (attempt.kind === 'placement') this.applyPlacement(attempt, nowMs);
+      // A submitted set reveals its questions (a mock's or placement's review shows every answer).
+      this.sql.exec(REVEAL_FROM_ANSWERS, nowMs, row.answers);
     });
     return { attempt: toSummary(row), summary: this.summary(userId, nowMs), duplicate: false };
   }
@@ -287,6 +308,20 @@ export class UserProgress extends DurableObject<Env> {
     });
   }
 
+  /** Remembers that the user was shown these questions' answers (GET /api/check). */
+  markRevealed(questionIds: string[], nowMs: number = Date.now()): void {
+    this.ctx.storage.transactionSync(() => {
+      for (const id of questionIds) {
+        this.sql.exec(`INSERT OR IGNORE INTO revealed (question_id, revealed_at) VALUES (?, ?)`, id, nowMs);
+      }
+    });
+  }
+
+  /** Whether the user has been shown this question's answer: checked in practice or in a submitted set. */
+  hasRevealed(questionId: string): boolean {
+    return this.sql.exec(`SELECT 1 FROM revealed WHERE question_id = ?`, questionId).toArray().length > 0;
+  }
+
   /** For the scale benchmark in the tests: the rows one summary reads. */
   summaryCost(userId: string, nowMs: number = Date.now()): { rowsRead: number } {
     const stats = { rowsRead: 0 };
@@ -300,6 +335,10 @@ export class UserProgress extends DurableObject<Env> {
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
+      revealed: this.sql
+        .exec<{ question_id: string }>(`SELECT question_id FROM revealed`)
+        .toArray()
+        .map((r) => r.question_id),
     };
   }
 
@@ -328,6 +367,11 @@ export class UserProgress extends DurableObject<Env> {
           this.applyToDerived(row, { streak: false });
           added += 1;
         }
+        // Also for a dump from before schema v3, which has no `revealed` list.
+        this.sql.exec(REVEAL_FROM_ANSWERS, row.finished_at, row.answers);
+      }
+      for (const id of dump.revealed ?? []) {
+        this.sql.exec(`INSERT OR IGNORE INTO revealed (question_id, revealed_at) VALUES (?, ?)`, id, nowMs);
       }
       if (added > 0) {
         // The longest streak once for the whole import, not once per imported attempt.

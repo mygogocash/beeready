@@ -75,6 +75,9 @@ describe("guest -> Google sign-in", () => {
 		const newDump = await dump(newId);
 		expect(newDump.attempts).toEqual(guestDump.attempts);
 		expect(newDump.reports).toEqual(guestDump.reports);
+		// The answers the guest was shown stay shown (the AI tutor answers only those).
+		expect(guestDump.revealed).toHaveLength(5 + mock1Pack.questions.length);
+		expect(new Set(newDump.revealed)).toEqual(new Set(guestDump.revealed));
 
 		// The anonymous user is gone from D1, with its sessions; the Google account is linked.
 		expect(await userRow(guestId)).toBeNull();
@@ -86,7 +89,7 @@ describe("guest -> Google sign-in", () => {
 		expect(account).toBe(newId);
 
 		// The guest's Durable Object is erased.
-		expect(await dump(guestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [] });
+		expect(await dump(guestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [], revealed: [] });
 	});
 
 	it("merges a second guest into the existing Google user instead of overwriting", async () => {
@@ -141,7 +144,7 @@ describe("guest -> Google sign-in", () => {
 
 		// The second guest is gone and its object erased; still one Google account for this person.
 		expect(await userRow(secondGuestId)).toBeNull();
-		expect(await dump(secondGuestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [] });
+		expect(await dump(secondGuestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [], revealed: [] });
 		const accounts = await env.DB.prepare("SELECT count(*) AS n FROM account WHERE provider_id = 'google' AND account_id = ?")
 			.bind(who.sub)
 			.first("n");

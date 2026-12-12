@@ -1,4 +1,4 @@
-import { REPORT_REASONS, type ReportReason } from '@beeready/shared';
+import { REPORT_REASONS, type ReportReason, type TutorKind } from '@beeready/shared';
 import { useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
@@ -6,30 +6,38 @@ import { reportQuestion } from '@/lib/store';
 
 import { Button, Sheet, T } from './ui';
 
-const REASON_LABEL: Record<ReportReason, string> = {
+const REASON_LABEL: Record<Exclude<ReportReason, 'ai-tutor'>, string> = {
   'wrong-answer': 'เฉลยไม่ถูกต้อง',
   unclear: 'โจทย์ไม่ชัดเจน',
   typo: 'พิมพ์ผิด',
   other: 'อื่น ๆ',
 };
+const QUESTION_REASONS = REPORT_REASONS.filter((r): r is Exclude<ReportReason, 'ai-tutor'> => r !== 'ai-tutor');
 
-/** "Report this question" sheet behind the flag button. Sends POST /api/reports. */
+/**
+ * "Report this question" sheet behind the flag button. Sends POST /api/reports. With `tutorKind`
+ * it reports the AI tutor's text instead (the "รายงาน" link under it): the reason is "ai-tutor"
+ * and only the note is asked for.
+ */
 export function ReportSheet({
   questionId,
   visible,
   onClose,
+  tutorKind,
 }: {
   questionId: string;
   visible: boolean;
   onClose: () => void;
+  tutorKind?: TutorKind | null;
 }) {
-  const [reason, setReason] = useState<ReportReason | null>(null);
+  const [picked, setPicked] = useState<ReportReason | null>(null);
+  const reason: ReportReason | null = tutorKind ? 'ai-tutor' : picked;
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
 
   const close = () => {
     onClose();
-    setReason(null);
+    setPicked(null);
     setNote('');
     setStatus('idle');
   };
@@ -44,14 +52,19 @@ export function ReportSheet({
         </View>
       ) : (
         <View className="gap-3">
-          <T className="text-xl font-bold text-navy-900">ข้อนี้มีปัญหาอะไร</T>
-          {REPORT_REASONS.map((r) => (
+          <T className="text-xl font-bold text-navy-900">{tutorKind ? 'คำอธิบายโดย AI มีปัญหาอะไร' : 'ข้อนี้มีปัญหาอะไร'}</T>
+          {tutorKind ? (
+            <T testID="report-tutor" className="text-sm text-ink-700">
+              บอกเราได้ว่าส่วนไหนผิดหรือไม่ชัด ทีมงานจะตรวจและให้ AI เขียนใหม่
+            </T>
+          ) : null}
+          {(tutorKind ? [] : QUESTION_REASONS).map((r) => (
             <Pressable
               key={r}
               accessibilityRole="radio"
               accessibilityState={{ selected: reason === r }}
               aria-checked={reason === r}
-              onPress={() => setReason(r)}
+              onPress={() => setPicked(r)}
               testID={`report-reason-${r}`}
               className={`min-h-12 justify-center rounded-2xl border-2 px-4 ${
                 reason === r ? 'border-navy-700 bg-navy-50' : 'border-ink-100 bg-white'
@@ -80,7 +93,7 @@ export function ReportSheet({
               onPress={() => {
                 if (!reason) return;
                 setStatus('sending');
-                reportQuestion(questionId, reason, note).then(
+                reportQuestion(questionId, reason, note, tutorKind ?? undefined).then(
                   () => setStatus('sent'),
                   () => setStatus('error'),
                 );

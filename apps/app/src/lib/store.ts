@@ -14,6 +14,8 @@ import {
   type RecordAttemptResponse,
   type ReportReason,
   type TopicStat,
+  type TutorKind,
+  type TutorResponse,
   bangkokDay,
   computeReadiness,
   daysBetween,
@@ -522,8 +524,52 @@ export async function checkAnswer(questionId: string, choice: number): Promise<C
   }
 }
 
-export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
-  await api.report({ questionId, reason, note: note?.trim() || undefined });
+export async function reportQuestion(
+  questionId: string,
+  reason: ReportReason,
+  note?: string,
+  tutorKind?: TutorKind,
+): Promise<void> {
+  await api.report({ questionId, reason, note: note?.trim() || undefined, tutorKind });
+}
+
+/**
+ * Tutor texts already fetched in this tab, by question and kind. A text is the same for every
+ * learner, so reopening it (or the same question in a later review) costs no request.
+ */
+const tutorTexts = new Map<string, Promise<string>>();
+
+/**
+ * The AI tutor's text ("อธิบายเพิ่ม" / "ยกตัวอย่าง") for a question whose answer this user has seen.
+ * `choice` is the practice answer that was checked: if the server has no record of that check
+ * (the browser may answer a check from its cache for an hour), it is checked again, once.
+ */
+export function askTutor(questionId: string, kind: TutorKind, choice?: number | null): Promise<string> {
+  const key = `${questionId}:${kind}`;
+  let text = tutorTexts.get(key);
+  if (!text) {
+    text = fetchTutor(questionId, kind, choice).then((r) => r.text);
+    tutorTexts.set(key, text);
+    text.catch(() => tutorTexts.delete(key));
+  }
+  return text;
+}
+
+async function fetchTutor(questionId: string, kind: TutorKind, choice?: number | null): Promise<TutorResponse> {
+  try {
+    return await api.tutor(questionId, kind);
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+    if (e.status === 401) {
+      await ensureSession();
+      return api.tutor(questionId, kind);
+    }
+    if (e.status === 403 && e.code === 'answer_not_checked' && typeof choice === 'number') {
+      await api.check(questionId, choice, { reload: true });
+      return api.tutor(questionId, kind);
+    }
+    throw e;
+  }
 }
 
 /** Sends pending sets first (so they are in the guest's account), then goes to Google. */

@@ -99,6 +99,8 @@ interface RequestOptions {
 	origin?: string | null;
 	/** Raw body (sent as-is instead of JSON). */
 	raw?: string;
+	/** Extra request headers, e.g. cf-connecting-ip (the client IP that Cloudflare adds). */
+	headers?: Record<string, string>;
 }
 
 /** One browser: keeps the cookies the Worker sets and sends them back. */
@@ -112,6 +114,7 @@ export class Client {
 		// Like a browser's fetch(): Origin on everything but GET, unless the test sets one.
 		const origin = opts.origin !== undefined ? opts.origin : method === "GET" ? null : ORIGIN;
 		if (origin) headers.set("origin", origin);
+		for (const [k, v] of Object.entries(opts.headers ?? {})) headers.set(k, v);
 		const res = await exports.default!.fetch(
 			new Request(`${ORIGIN}${path}`, {
 				method,

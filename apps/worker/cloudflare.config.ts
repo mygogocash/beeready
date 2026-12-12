@@ -26,6 +26,11 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * Cron: once a day, guests inactive for 90 days are deleted (src/guest-cleanup.ts).
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only.
  *
+ * AI tutor (src/tutor.ts): Claude through the Cloudflare AI Gateway "beeready" (TUTOR_GATEWAY_URL).
+ * It is on only when the Worker has the ANTHROPIC_API_KEY secret. That secret is optional, so it is
+ * not declared for deployed modes (cf refuses to deploy while a declared secret is unset): set it
+ * with `cf workers secrets update` and `cf deploy` keeps it (README, "AI tutor").
+ *
  * Secrets are never set here. Remote: `cf workers secrets update` (or
  * `cf deploy --secrets-file`). Local: the gitignored .dev.vars file.
  */
@@ -46,6 +51,8 @@ const MODES = {
 		googleClientId: "" as string,
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
+		tutorUserLimitNamespace: "7121",
+		tutorIpLimitNamespace: "7131",
 		// "false" = the guest clean-up deletes; anything else only logs counts.
 		guestCleanupDryRun: "false" as string,
 	},
@@ -57,12 +64,16 @@ const MODES = {
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
+		tutorUserLimitNamespace: "7122",
+		tutorIpLimitNamespace: "7132",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
 
 const WORKER_EXPORTS = {
 	UserProgress: exports.durableObject({ storage: "sqlite" }),
+	// One object per AI tutor cache key: concurrent first requests share one generation (src/tutor-do.ts).
+	TutorGenerator: exports.durableObject({ storage: "sqlite" }),
 };
 
 // Guest sign-up (POST /api/auth/sign-in/anonymous) per client IP: each call creates a D1 user, so
@@ -74,6 +85,17 @@ const GUEST_SIGNUP_LIMIT = { limit: 30, period: 60 } as const;
 // check reveals one; 60 a minute is far above a person answering (one every few seconds) and
 // slows a script that walks the question IDs. The Vitest mode uses the same limit.
 const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
+
+// AI tutor (POST /api/tutor): free and unlimited for real use, so these only stop bursts. A learner
+// taps a button after reading the feedback, far below 20 a minute. Every text is cached and shared,
+// so requests past the first per question cost a D1 read, not a model call.
+const TUTOR_USER_LIMIT = { limit: 20, period: 60 } as const;
+// Guests only, per client IP: a script can create 30 guests a minute from one IP. 120 a minute leaves
+// room for a classroom of guests behind one school network or carrier-grade NAT.
+const TUTOR_IP_LIMIT = { limit: 120, period: 60 } as const;
+
+/** Anthropic through Cloudflare AI Gateway: the gateway "beeready" in the GoGoCash account (logs, spend). */
+const TUTOR_GATEWAY_URL = `https://gateway.ai.cloudflare.com/v1/${ACCOUNT_ID}/beeready/anthropic`;
 
 // 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
 // many cron jobs that start at :00.
@@ -133,6 +155,11 @@ export default defineConfig((ctx) => {
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
+					// The tests mock every outbound fetch: this host is never reached.
+					ANTHROPIC_API_KEY: bindings.text("test-anthropic-key"),
+					TUTOR_GATEWAY_URL: bindings.text("https://gateway.test/v1/test-account/beeready/anthropic"),
+					TUTOR_USER_LIMIT: bindings.rateLimit({ namespace: "7123", simple: TUTOR_USER_LIMIT }),
+					TUTOR_IP_LIMIT: bindings.rateLimit({ namespace: "7133", simple: TUTOR_IP_LIMIT }),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -156,6 +183,15 @@ export default defineConfig((ctx) => {
 		googleClientId && (!local || devVars.GOOGLE_CLIENT_SECRET)
 			? { GOOGLE_CLIENT_SECRET: bindings.secret() }
 			: {};
+	// The AI tutor's key is optional: declared only for a local run whose .dev.vars has it (so
+	// `cf dev` loads it). Deployed modes never declare it, so a deploy cannot fail without it; once
+	// it is set on the Worker, `cf deploy` keeps it and the tutor turns on.
+	const tutorSecrets = local
+		? {
+				...(devVars.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: bindings.secret() } : {}),
+				...(devVars.AI_GATEWAY_TOKEN ? { AI_GATEWAY_TOKEN: bindings.secret() } : {}),
+			}
+		: {};
 	return {
 		accountId: ACCOUNT_ID,
 		worker: {
@@ -185,6 +221,10 @@ export default defineConfig((ctx) => {
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
+				TUTOR_GATEWAY_URL: bindings.text(TUTOR_GATEWAY_URL),
+				TUTOR_USER_LIMIT: bindings.rateLimit({ namespace: mode.tutorUserLimitNamespace, simple: TUTOR_USER_LIMIT }),
+				TUTOR_IP_LIMIT: bindings.rateLimit({ namespace: mode.tutorIpLimitNamespace, simple: TUTOR_IP_LIMIT }),
+				...tutorSecrets,
 			},
 			exports: WORKER_EXPORTS,
 			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON })],
