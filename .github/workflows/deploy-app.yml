@@ -102,7 +102,9 @@ jobs:
           state: deploying
 
       # Before the deploy, so the new code never runs against an old schema. Migrations must stay
-      # backward compatible with the Worker that is live until the deploy finishes.
+      # backward compatible with the Worker that is live until the deploy finishes. The database is
+      # the one the Worker binds as DB in cloudflare.config.ts for this mode, the config cf deploy
+      # publishes below (scripts/d1-migrate.ts), so both steps act on the same D1.
       - name: Apply remote D1 migrations
         if: env.DEPLOY == 'true'
         working-directory: apps/worker

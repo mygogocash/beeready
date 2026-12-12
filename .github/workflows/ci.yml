@@ -72,6 +72,13 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Public packs match content/packs
         run: bun run packs:check
+      # The app's D1 migrations target the database its Worker binds in each mode, read from
+      # cloudflare.config.ts (scripts/d1-migrate.ts). A dry run proves both resolve; nothing is applied.
+      - name: D1 migration targets come from the Worker config
+        working-directory: apps/worker
+        run: |
+          bun scripts/d1-migrate.ts dev --dry-run
+          bun scripts/d1-migrate.ts staging --dry-run
       - name: Web build (Expo static export)
         run: bun run build
       - name: The build changed no tracked file
