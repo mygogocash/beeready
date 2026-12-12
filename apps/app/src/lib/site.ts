@@ -61,9 +61,6 @@ export const PUBLIC_PAGES = {
 
 const PUBLIC_PATHS: ReadonlySet<string> = new Set(Object.values(PUBLIC_PAGES).map((p) => p.path));
 
-/** App screens: not indexed (robots.txt and a noindex meta tag), never in the sitemap. */
-export const APP_PATHS = ['/home', '/practice', '/ranking', '/me', '/welcome', '/placement', '/lesson', '/exam', '/results'] as const;
-
 /** True for the public pages, which never start a guest session or a sync. */
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.has(pathname.replace(/\/+$/, '') || '/');

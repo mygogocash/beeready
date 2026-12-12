@@ -188,6 +188,14 @@ test.describe('FAQ and contact pages', () => {
     await expect(id(page, 'contact-topic-error')).toBeVisible();
     await expect(id(page, 'contact-message-error')).toBeVisible();
     await expect(id(page, 'contact-name-error')).toHaveCount(0);
+    // Each error is tied to its control, so a screen reader reads it when the field gets focus.
+    for (const field of ['email', 'message']) {
+      await expect(id(page, `contact-${field}`)).toHaveAttribute('aria-describedby', `contact-${field}-error`);
+      await expect(id(page, `contact-${field}-error`)).toHaveAttribute('id', `contact-${field}-error`);
+      await expect(id(page, `contact-${field}`)).toHaveAttribute('aria-invalid', 'true');
+    }
+    await expect(page.getByRole('radiogroup')).toHaveAttribute('aria-describedby', 'contact-topic-error');
+    await expect(id(page, 'contact-name')).not.toHaveAttribute('aria-describedby');
 
     await id(page, 'contact-email').fill('not-an-email');
     await id(page, 'contact-topic-usage').click();
@@ -202,6 +210,7 @@ test.describe('FAQ and contact pages', () => {
     // Fixing a field clears its error.
     await id(page, 'contact-email').fill('learner@example.com');
     await expect(id(page, 'contact-email-error')).toHaveCount(0);
+    await expect(id(page, 'contact-email')).not.toHaveAttribute('aria-describedby');
     expect(posts).toEqual([]);
   });
 
@@ -278,8 +287,10 @@ test.describe('SEO', () => {
   test('robots.txt, sitemap.xml and the OG image', async ({ page }) => {
     const robots = await (await page.request.get('/robots.txt')).text();
     expect(robots).toMatch(/^Sitemap: https:\/\/[^/]+\/sitemap\.xml$/m);
-    for (const p of ['/api/', '/home', '/welcome', '/lesson', '/exam', '/results']) expect(robots).toContain(`Disallow: ${p}\n`);
-    expect(robots).not.toMatch(/^Disallow: \/(faq|contact)?$/m);
+    expect(robots).toContain('Disallow: /api/\n');
+    // App screens stay crawlable so search engines can read their noindex tag (a blocked URL can
+    // still be listed from links); they are only kept out of the sitemap.
+    expect(robots.match(/^Disallow: .*$/gm)).toEqual(['Disallow: /api/']);
 
     const sitemap = await (await page.request.get('/sitemap.xml')).text();
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname);

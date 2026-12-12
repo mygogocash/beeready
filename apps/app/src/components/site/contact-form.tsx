@@ -58,6 +58,8 @@ export function ContactForm() {
   const [errors, setErrors] = useState<ContactErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>('idle');
+  // The address the server stored, for the confirmation (the field may change while sending).
+  const [sentTo, setSentTo] = useState('');
   const emailRef = useRef<InputRef>(null);
   const messageRef = useRef<InputRef>(null);
 
@@ -81,6 +83,7 @@ export function ContactForm() {
     setStatus('sending');
     try {
       await api.contact(body);
+      setSentTo(checked.value.email);
       setStatus('sent');
     } catch (e) {
       setStatus('idle');
@@ -97,7 +100,7 @@ export function ContactForm() {
         <MascotSay mood="cheer" size={72}>
           <T className="text-lg font-bold text-navy-900">ได้รับข้อความแล้ว ขอบคุณนะ</T>
         </MascotSay>
-        <T className="text-ink-700">{`ทีมงานจะตอบกลับทางอีเมล ${email.trim()}`}</T>
+        <T className="text-ink-700">{`ทีมงานจะตอบกลับทางอีเมล ${sentTo}`}</T>
         <Button
           testID="contact-again"
           variant="ghost"
@@ -127,6 +130,8 @@ export function ContactForm() {
           autoComplete="name"
           textContentType="name"
           invalid={!!errors.name}
+          describedBy={errors.name ? 'contact-name-error' : undefined}
+          editable={status !== 'sending'}
         />
       </Field>
 
@@ -147,11 +152,18 @@ export function ContactForm() {
           autoComplete="email"
           textContentType="emailAddress"
           invalid={!!errors.email}
+          describedBy={errors.email ? 'contact-email-error' : undefined}
+          editable={status !== 'sending'}
         />
       </Field>
 
       <Field label="เรื่อง" error={errorText('topic', errors.topic)} testID="contact-topic">
-        <View role="radiogroup" aria-label="เรื่อง" className="flex-row flex-wrap gap-2">
+        <View
+          role="radiogroup"
+          aria-label="เรื่อง"
+          {...describedBy(errors.topic ? 'contact-topic-error' : undefined)}
+          className="flex-row flex-wrap gap-2"
+        >
           {CONTACT_TOPICS.map((t) => (
             <Pressable
               key={t}
@@ -193,6 +205,8 @@ export function ContactForm() {
           numberOfLines={6}
           className="min-h-36"
           invalid={!!errors.message}
+          describedBy={errors.message ? 'contact-message-error' : undefined}
+          editable={status !== 'sending'}
         />
       </Field>
 
@@ -234,7 +248,7 @@ function Field({
       </View>
       {children}
       {error ? (
-        <T testID={`${testID}-error`} className="text-sm text-bad-700" aria-live="polite">
+        <T testID={`${testID}-error`} nativeID={`${testID}-error`} className="text-sm text-bad-700" aria-live="polite">
           {error}
         </T>
       ) : null}
@@ -242,12 +256,22 @@ function Field({
   );
 }
 
-function Input({ invalid, className = '', ref, ...props }: TextInputProps & { invalid?: boolean; className?: string; ref?: Ref<InputRef> }) {
+/** Links a control to the error under it (the error's nativeID), so focusing the control reads it. */
+const describedBy = (id: string | undefined) => (id ? ({ 'aria-describedby': id } as object) : {});
+
+function Input({
+  invalid,
+  describedBy: errorId,
+  className = '',
+  ref,
+  ...props
+}: TextInputProps & { invalid?: boolean; describedBy?: string; className?: string; ref?: Ref<InputRef> }) {
   return (
     <TextInput
       ref={ref}
       placeholderTextColor="#687089"
       {...({ 'aria-invalid': invalid } as object)}
+      {...describedBy(errorId)}
       className={`min-h-12 rounded-2xl border-2 bg-white px-4 py-3 font-thai text-base text-ink-900 ${invalid ? 'border-bad-500' : 'border-ink-100'} ${className}`}
       {...props}
     />

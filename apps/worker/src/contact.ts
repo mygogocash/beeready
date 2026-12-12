@@ -5,7 +5,7 @@ import { CONTACT_RETENTION_DAYS, type ContactMessage } from '@beeready/shared';
  * `contact_message` event in Workers Logs, the same way question reports are forwarded today.
  *
  * Limits, in order: a Workers rate-limit binding (CONTACT_LIMIT, per IP per minute), then a daily cap
- * per IP counted here from D1. The IP is never stored: rows keep an HMAC of it (keyed with the
+ * per IP counted here from D1, in the same statement as the insert. The IP is never stored: rows keep an HMAC of it (keyed with the
  * Worker's BETTER_AUTH_SECRET), which is enough to count and cannot be reversed without the secret.
  */
 
@@ -20,13 +20,33 @@ export async function ipHash(secret: string, ip: string): Promise<string> {
   return [...new Uint8Array(mac).slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Messages from this IP hash in the last 24 hours. */
-export async function recentFromIp(db: D1Database, hash: string, now: number): Promise<number> {
-  const row = await db
-    .prepare('SELECT COUNT(*) AS n FROM contact_message WHERE ip_hash = ? AND created_at > ?')
-    .bind(hash, now - DAY_MS)
-    .first<{ n: number }>();
-  return row?.n ?? 0;
+/**
+ * Reads a request body as UTF-8 text, stopping as soon as it passes `max` bytes, so a large or
+ * chunked body (no Content-Length) is never buffered whole. Returns null when it is too large.
+ */
+export async function readTextLimited(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get('content-length') ?? 0) > max) return null;
+  if (!req.body) return '';
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 export interface StoredContact extends ContactMessage {
@@ -35,13 +55,21 @@ export interface StoredContact extends ContactMessage {
   userId: string | null;
 }
 
-export async function storeContact(db: D1Database, msg: StoredContact, hash: string): Promise<void> {
-  await db
+/**
+ * Stores the message unless this IP hash already sent CONTACT_DAILY_LIMIT in the last 24 hours.
+ * The count and the insert are one statement, so two requests at once cannot both take the last
+ * place. Returns false when the cap was reached (nothing stored).
+ */
+export async function storeContact(db: D1Database, msg: StoredContact, hash: string): Promise<boolean> {
+  const res = await db
     .prepare(
-      'INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      `INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE (SELECT COUNT(*) FROM contact_message WHERE ip_hash = ? AND created_at > ?) < ?`,
     )
-    .bind(msg.id, msg.createdAt, msg.topic, msg.name, msg.email, msg.message, msg.userId, hash)
+    .bind(msg.id, msg.createdAt, msg.topic, msg.name, msg.email, msg.message, msg.userId, hash, hash, msg.createdAt - DAY_MS, CONTACT_DAILY_LIMIT)
     .run();
+  return (res.meta.changes ?? 0) > 0;
 }
 
 /** Deletes messages older than the retention period; returns how many. */

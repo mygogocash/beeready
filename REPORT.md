@@ -186,7 +186,8 @@ The site now has a public front door. Everything is in Thai, phone first, in the
   - a Workers rate limit of 5 messages a minute per IP (`CONTACT_LIMIT`, namespaces 7121 dev, 7122 staging);
   - at most 10 messages per IP per 24 hours, counted in D1. The IP is stored only as an HMAC (keyed with `BETTER_AUTH_SECRET`), never in clear;
   - a honeypot field (`website`, off screen, `aria-hidden`, not tabbable). A filled honeypot gets the same `201 {"ok":true}` as a real message and is dropped, so a bot learns nothing;
-  - bodies over 16 KB are refused (413), and the usual same-site origin check applies.
+  - bodies over 16 KB are refused (413); the Worker stops reading as soon as the body passes the limit, with or without a Content-Length. The usual same-site origin check applies;
+  - the daily cap is checked in the same SQL statement as the insert, so two messages at once cannot both take the last place.
 - **Retention:** the nightly cron deletes messages older than 180 days and logs `{"event":"contact_cleanup",…}`. The form says so and links `/privacy`.
 - **Support email and LINE OA** are placeholders (`SUPPORT` in `apps/app/src/lib/site.ts`); while they are `null` the page shows "เร็ว ๆ นี้".
 
@@ -195,7 +196,7 @@ The site now has a public front door. Everything is in Thai, phone first, in the
 - **Per-page title and description**, canonical URL, Open Graph and Twitter card tags (`summary_large_image`) on `/`, `/faq` and `/contact`, in the static HTML. Expo Router 58's static export does not write `expo-router/head` tags into the HTML, so each public page exports `generateMetadata` (`src/lib/metadata.ts`), which the export does write. The app screens get a noindex fallback with the same link-preview card (`AppHead` in `+html.tsx`).
 - **One site URL:** canonical, `og:url`, `og:image`, robots.txt and the sitemap all come from `SITE_URL` in `src/lib/site.ts`, set at build time with `EXPO_PUBLIC_SITE_URL` (default: the dev URL).
 - **OG image:** `apps/app/public/og.png`, 1200x630, 62 KB, the mascot and the headline. Regenerate with `cd apps/app && bun run og-image` (`tools/og-image.tsx`, rendered with system Chrome).
-- **robots.txt and sitemap.xml** are written into `dist` by `scripts/build-seo.ts` at the end of `export:web`. robots.txt disallows `/api/` and the app screens; the sitemap lists the public pages that exist in the build (`/`, `/faq`, `/contact`; `/privacy` and `/terms` join automatically once built).
+- **robots.txt and sitemap.xml** are written into `dist` by `scripts/build-seo.ts` at the end of `export:web`. robots.txt disallows only `/api/`: the app screens stay crawlable so search engines can read their noindex tag (a URL blocked in robots.txt can still be listed from links). The sitemap lists the public pages that exist in the build (`/`, `/faq`, `/contact`; `/privacy` and `/terms` join automatically once built).
 - `<html lang="th">`; FAQPage JSON-LD on `/faq`; real landmarks and headings (`header`, `nav`, `main`, `footer`, `h1`–`h3`).
 
 ### Measurements (local `cf dev`, 2026-12-12)
@@ -227,8 +228,8 @@ The landing page costs no more than the old home page. The public pages' header,
 ### Tests
 
 - `packages/shared/test/contact.test.ts` (8): validation, lengths in characters, control characters, emails, topics, the honeypot.
-- `apps/worker/test/contact.test.ts` (9): stored and logged; IP only as a hash; a signed-in sender's ID attached; bad input 400 with the field errors; too large 413; honeypot accepted and dropped; cross-site origin 403; 5 a minute then 429; 10 a day then 429; the cron deletes messages older than 180 days.
-- `e2e/website.spec.ts` (13, at 360x800 and 820x1180): first visit shows the landing page and the CTA reaches onboarding; no guest is created on the landing page; the mock CTA; a returning learner skips the landing page (also with a query string); app screens still send first-timers to onboarding; the FAQ accordion (click and keyboard) and its JSON-LD; the contact page; form validation; the honeypot; a real message; the SEO tags; app screens noindex; robots.txt, sitemap.xml and the OG image.
+- `apps/worker/test/contact.test.ts` (12): stored and logged; IP only as a hash; a signed-in sender's ID attached; bad input 400 with the field errors; too large 413, also for a streamed body without Content-Length (reading stops early); the limit counts bytes (a full-length Thai message is accepted); honeypot accepted and dropped; cross-site origin 403; 5 a minute then 429; 10 a day then 429; two messages at once cannot exceed the daily cap; the cron deletes messages older than 180 days.
+- `e2e/website.spec.ts` (13, at 360x800 and 820x1180): first visit shows the landing page and the CTA reaches onboarding; no guest is created on the landing page; the mock CTA; a returning learner skips the landing page (also with a query string); app screens still send first-timers to onboarding; the FAQ accordion (click and keyboard) and its JSON-LD; the contact page; form validation (errors tied to their fields with `aria-describedby`); the honeypot; a real message; the SEO tags; app screens noindex; robots.txt, sitemap.xml and the OG image.
 - `e2e/smoke.spec.ts` now starts from the landing page and expects home at `/home`.
 
 ## Tests
@@ -236,7 +237,7 @@ The landing page costs no more than the old home page. The public pages' header,
 | Suite | Where | Result |
 |---|---|---|
 | Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers, contact form) | `packages/shared/test`, `bunx vitest run` | **75 passed** |
-| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **133 passed** |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **136 passed** |
 | Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev`, live dev and live staging |
 | Playwright: the public website (landing, routing, FAQ, contact, SEO) | `e2e/website.spec.ts`, same two sizes | **26 passed** on local `cf dev` (with the smoke test: 30 of 30) |
 | Public packs match `content/packs` | `bun run packs:check` | clean |

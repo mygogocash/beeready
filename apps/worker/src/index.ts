@@ -24,7 +24,7 @@ import {
 import { type Context, Hono } from 'hono';
 
 import { createAuth } from './auth';
-import { CONTACT_DAILY_LIMIT, CONTACT_RETENTION_DAYS, ipHash, purgeContactMessages, recentFromIp, storeContact } from './contact';
+import { CONTACT_RETENTION_DAYS, ipHash, purgeContactMessages, readTextLimited, storeContact } from './contact';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
@@ -212,10 +212,8 @@ app.post('/contact', async (c) => {
   const ip = c.req.header('cf-connecting-ip') ?? 'local';
   const { success } = await c.env.CONTACT_LIMIT.limit({ key: ip });
   if (!success) return c.json({ error: 'too_many_messages' }, 429, { ...noStore, 'Retry-After': '60' });
-  const length = Number(c.req.header('content-length') ?? 0);
-  if (length > CONTACT_LIMITS.body) return c.json({ error: 'too_large' }, 413, noStore);
-  const text = await c.req.text();
-  if (text.length > CONTACT_LIMITS.body) return c.json({ error: 'too_large' }, 413, noStore);
+  const text = await readTextLimited(c.req.raw, CONTACT_LIMITS.body);
+  if (text === null) return c.json({ error: 'too_large' }, 413, noStore);
   let body: unknown = null;
   try {
     body = JSON.parse(text);
@@ -226,14 +224,13 @@ app.post('/contact', async (c) => {
   const parsed = validateContact(body);
   if (!parsed.ok) return c.json({ error: 'invalid_contact', fields: parsed.errors }, 400, noStore);
 
-  const now = Date.now();
   const hash = await ipHash(c.env.BETTER_AUTH_SECRET, ip);
-  if ((await recentFromIp(c.env.DB, hash, now)) >= CONTACT_DAILY_LIMIT) {
+  const userId = c.req.header('cookie') ? await requireUser(c).then((u) => u?.id ?? null, () => null) : null;
+  const message = { id: crypto.randomUUID(), createdAt: Date.now(), userId, ...parsed.value };
+  if (!(await storeContact(c.env.DB, message, hash))) {
+    // The daily cap per IP (CONTACT_DAILY_LIMIT in src/contact.ts).
     return c.json({ error: 'too_many_messages' }, 429, { ...noStore, 'Retry-After': '3600' });
   }
-  const userId = c.req.header('cookie') ? await requireUser(c).then((u) => u?.id ?? null, () => null) : null;
-  const message = { id: crypto.randomUUID(), createdAt: now, userId, ...parsed.value };
-  await storeContact(c.env.DB, message, hash);
   // Forwarded as one structured event in Workers Logs (observability), like question reports.
   console.log(JSON.stringify({ event: 'contact_message', ...message }));
   return c.json({ ok: true }, 201, noStore);

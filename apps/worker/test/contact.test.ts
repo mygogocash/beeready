@@ -120,6 +120,42 @@ describe("POST /api/contact", () => {
 		expect(res.body).toEqual({ error: "too_large" });
 	});
 
+	it("stops reading a streamed body without Content-Length once it passes 16 KB", async () => {
+		const email = `big-${crypto.randomUUID()}@example.com`;
+		const encoder = new TextEncoder();
+		const head = encoder.encode(JSON.stringify({ ...valid, email }).slice(0, -1) + ',"pad":"');
+		let pulls = 0;
+		// 1 KB chunks for up to 1 MB: the Worker must give up long before the end.
+		const stream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				pulls++;
+				if (pulls === 1) controller.enqueue(head);
+				else if (pulls < 1024) controller.enqueue(encoder.encode("x".repeat(1024)));
+				else controller.close();
+			},
+		});
+		const req = new Request(`${ORIGIN}/api/contact`, {
+			method: "POST",
+			headers: { "content-type": "application/json", "cf-connecting-ip": newIp(), origin: ORIGIN },
+			body: stream,
+		});
+		expect(req.headers.get("content-length")).toBeNull();
+		const res = await exports.default!.fetch(req);
+		expect(res.status).toBe(413);
+		expect(await res.json()).toEqual({ error: "too_large" });
+		expect(pulls).toBeLessThan(40);
+		expect(await rows(email)).toEqual([]);
+	});
+
+	it("counts the size limit in bytes: a full-length Thai message (about 6 KB) is accepted", async () => {
+		const email = `thai-${crypto.randomUUID()}@example.com`;
+		const message = "ก".repeat(CONTACT_LIMITS.messageMax);
+		expect(new TextEncoder().encode(message).length).toBeGreaterThan(CONTACT_LIMITS.messageMax * 2);
+		const res = await send({ ...valid, email, message });
+		expect(res.status).toBe(201);
+		expect((await rows(email))[0]?.message).toBe(message);
+	});
+
 	it("answers a honeypot post like a real one, but stores and forwards nothing", async () => {
 		const log = vi.spyOn(console, "log");
 		const email = `d-${crypto.randomUUID()}@example.com`;
@@ -171,6 +207,23 @@ describe("POST /api/contact", () => {
 		expect(capped.status).toBe(429);
 		expect(capped.body).toEqual({ error: "too_many_messages" });
 		expect(capped.headers.get("retry-after")).toBe("3600");
+	});
+
+	it("two messages at once cannot both take the last place of the daily cap", async () => {
+		const ip = newIp();
+		const hash = await ipHash(env.BETTER_AUTH_SECRET, ip);
+		const now = Date.now();
+		for (let i = 0; i < CONTACT_DAILY_LIMIT - 1; i++) {
+			await env.DB.prepare(
+				"INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES (?, ?, 'other', NULL, 'x@example.com', 'ข้อความเก่า ๆ ทดสอบ', NULL, ?)",
+			)
+				.bind(`race-${ip}-${i}`, now - 3600_000, hash)
+				.run();
+		}
+		const results = await Promise.all([send(valid, { ip }), send(valid, { ip })]);
+		expect(results.map((r) => r.status).sort()).toEqual([201, 429]);
+		const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM contact_message WHERE ip_hash = ?").bind(hash).first<{ n: number }>();
+		expect(count?.n).toBe(CONTACT_DAILY_LIMIT);
 	});
 
 	it(`the daily Cron Trigger deletes messages older than ${CONTACT_RETENTION_DAYS} days`, async () => {

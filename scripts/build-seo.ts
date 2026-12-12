@@ -5,15 +5,16 @@
  *
  * - The sitemap lists the public pages only, and only those the export produced (so /privacy and
  *   /terms join it by themselves once their pages exist).
- * - robots.txt lets crawlers read the public pages and the assets they need to render, and keeps
- *   them out of the app screens and the API (those pages also carry a noindex meta tag).
+ * - robots.txt keeps crawlers out of the API only. The app screens stay crawlable on purpose: they
+ *   carry a noindex meta tag, and a crawler has to fetch a page to see it (a URL blocked in
+ *   robots.txt can still be listed from links). They are simply not in the sitemap.
  *
  *   bun scripts/build-seo.ts [dist=apps/app/dist]
  */
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { APP_PATHS, PUBLIC_PAGES, SITE_URL, absoluteUrl } from '../apps/app/src/lib/site';
+import { PUBLIC_PAGES, SITE_URL, absoluteUrl } from '../apps/app/src/lib/site';
 
 const dist = path.resolve(process.argv[2] ?? path.join(import.meta.dir, '../apps/app/dist'));
 if (!existsSync(path.join(dist, 'index.html'))) {
@@ -26,11 +27,10 @@ const pages = Object.values(PUBLIC_PAGES).filter((p) => existsSync(htmlFile(p.pa
 const missing = Object.values(PUBLIC_PAGES).filter((p) => !pages.includes(p));
 
 const robots = [
-  `# ${SITE_URL}: public pages only. The app screens are for signed-in learners and carry noindex.`,
+  `# ${SITE_URL}: the app screens carry noindex; the sitemap lists the public pages.`,
   'User-agent: *',
   'Allow: /',
   'Disallow: /api/',
-  ...APP_PATHS.map((p) => `Disallow: ${p}`),
   '',
   `Sitemap: ${absoluteUrl('/sitemap.xml')}`,
   '',
