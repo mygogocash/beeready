@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Catalog, KeyedPack } from '@beeready/shared';
+import type { Catalog, KeyedPack, ReviewQueueResponse } from '@beeready/shared';
 import { type Page, expect, test } from '@playwright/test';
 
 /**
@@ -216,16 +216,30 @@ test('review: mock results review that attempt\'s mistakes', async ({ page }) =>
   await id(page, 'results-mistakes').scrollIntoViewIfNeeded();
   await shot(page, '17-results-review-button');
 
-  // The review takes the mistakes in order; the queued mock question can now be checked.
+  // Simulate a pack update invalidating the first mock question's grant while its ID still exists.
+  await page.route('**/api/review?ids=*', async (route) => {
+    const response = await route.fetch();
+    const queue: ReviewQueueResponse = await response.json();
+    const first = new URL(route.request().url()).searchParams.get('ids')?.split(',')[0];
+    await route.fulfill({ response, json: { ...queue, items: queue.items.filter((item) => item.questionId !== first) } });
+  });
+
   await button.click();
   await expect(page).toHaveURL(/\/review\?ids=/);
   const ids = new URL(page.url()).searchParams.get('ids')!.split(',');
   expect(ids.length).toBeGreaterThanOrEqual(29);
   await expect(id(page, 'lesson-progress')).toBeVisible();
+  await expect(id(page, 'lesson-notice')).toContainText('ข้าม 1');
   await shot(page, '18-review-mock-mistakes');
-  await id(page, `choice-${correctChoice(ids[0]!)}`).click();
+  const check = page.waitForRequest((req) => new URL(req.url()).pathname === '/api/check');
+  await id(page, `choice-${correctChoice(ids[1]!)}`).click();
   await id(page, 'check-button').click();
+  expect(new URL((await check).url()).searchParams.get('q')).toBe(ids[1]);
   await expect(id(page, 'feedback-correct')).toBeVisible();
+
+  await page.goto(`/review?ids=${ids[0]}`);
+  await expect(id(page, 'review-empty')).toContainText('ข้อที่เลือกไว้ทบทวนไม่ได้');
+  await expect(id(page, 'lesson-progress')).toHaveCount(0);
 
   expect(errors, errors.join('\n')).toEqual([]);
 });

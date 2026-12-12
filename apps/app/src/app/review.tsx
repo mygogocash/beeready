@@ -9,7 +9,7 @@ import { LessonPlayer } from '@/components/lesson/lesson-player';
 import type { LessonSet } from '@/components/lesson/lesson-set';
 import { Bee } from '@/components/mascot';
 import { Button, ErrorState, IconButton, Loading, Screen, T } from '@/components/ui';
-import { getExam, loadAnyQuestions, useAsync } from '@/lib/content';
+import { getExam, loadAnyQuestions, packPathOf, useAsync } from '@/lib/content';
 import { fetchReviewQueue, sendPending, useStore } from '@/lib/store';
 
 /**
@@ -23,6 +23,7 @@ import { fetchReviewQueue, sendPending, useStore } from '@/lib/store';
  * whose mistakes these are), so the queue and the schedules it reads are current.
  */
 const NOT_SENT = 'pending_not_sent';
+const UNAVAILABLE = 'คำถามอาจได้รับการอัปเดตหรือออกจากรายการทบทวนแล้ว';
 export default function ReviewScreen() {
   const params = useLocalSearchParams<{ ids?: string }>();
   const hydrated = useStore((s) => s.hydrated);
@@ -39,10 +40,14 @@ export default function ReviewScreen() {
     if (!(await sendPending())) throw new Error(NOT_SENT);
     // The due questions (or the ones asked for) with their schedules, for the end screen. The
     // questions are loaded inside the queue read, so a sync meanwhile makes both be read again.
-    const { queue, prepared: questions } = await fetchReviewQueue(wanted ?? undefined, (q) =>
-      loadAnyQuestions(exam, wanted ?? q.questionIds),
-    );
-    return { queue, questions };
+    const { queue, prepared: questions } = await fetchReviewQueue(wanted ?? undefined, (q) => {
+      if (!wanted) return loadAnyQuestions(exam, q.questionIds);
+      // Practice feedback is always available. For mock questions, the schedule also confirms
+      // that the user has been shown the current version.
+      const queued = new Set(q.items.map((item) => item.questionId));
+      return loadAnyQuestions(exam, wanted.filter((id) => packPathOf(exam, id) || queued.has(id)));
+    });
+    return { queue, questions, unavailable: wanted ? wanted.length - questions.length : 0 };
   });
 
   const data = load.status === 'ready' ? load.data : null;
@@ -66,8 +71,8 @@ export default function ReviewScreen() {
   if (!hydrated) return <Frame><Loading /></Frame>;
   if (load.status === 'error') return <Problem message={reviewErrorText(load.message)} onRetry={load.retry} />;
   if (!data || !set) return <Frame><Loading label="กำลังเตรียมข้อทบทวน…" /></Frame>;
-  const { questions, queue } = data;
-  if (questions.length === 0) return <Empty nextDueDay={queue.nextDueDay} />;
+  const { questions, queue, unavailable } = data;
+  if (questions.length === 0) return <Empty nextDueDay={queue.nextDueDay} unavailable={unavailable > 0} />;
 
   return (
     <LessonPlayer
@@ -75,6 +80,7 @@ export default function ReviewScreen() {
       set={set}
       exam={exam}
       questions={questions}
+      notice={unavailable > 0 ? `ข้าม ${unavailable} ข้อที่ทบทวนไม่ได้ในรอบนี้ ${UNAVAILABLE}` : undefined}
       onAgain={(result) => {
         const wrong = result.score?.answers.filter((a) => !a.correct).map((a) => a.questionId) ?? [];
         setRound((r) => ({ n: r.n + 1, ids: wrong.length ? wrong : null }));
@@ -127,14 +133,18 @@ function Problem({ message, onRetry }: { message: string; onRetry?: () => void }
   );
 }
 
-function Empty({ nextDueDay }: { nextDueDay: string | null }) {
+function Empty({ nextDueDay, unavailable }: { nextDueDay: string | null; unavailable: boolean }) {
   return (
     <Frame>
       <View className="items-center gap-3 pt-8" testID="review-empty">
         <Bee mood="cheer" size={112} />
-        <T className="text-center text-xl font-bold text-navy-900">ไม่มีข้อที่ต้องทบทวนตอนนี้</T>
+        <T className="text-center text-xl font-bold text-navy-900">
+          {unavailable ? 'ข้อที่เลือกไว้ทบทวนไม่ได้ในตอนนี้' : 'ไม่มีข้อที่ต้องทบทวนตอนนี้'}
+        </T>
         <T className="text-center text-ink-700">
-          {nextDueDay ? `รอบทบทวนถัดไป ${formatThaiDate(nextDueDay)}` : 'ข้อที่ตอบผิดจะกลับมาให้ทบทวนที่นี่'}
+          {unavailable
+            ? UNAVAILABLE
+            : nextDueDay ? `รอบทบทวนถัดไป ${formatThaiDate(nextDueDay)}` : 'ข้อที่ตอบผิดจะกลับมาให้ทบทวนที่นี่'}
         </T>
         <Button testID="review-home" label="กลับหน้าหลัก" onPress={() => router.dismissTo('/')} className="mt-2 self-stretch" />
       </View>

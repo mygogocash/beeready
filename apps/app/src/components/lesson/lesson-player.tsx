@@ -53,12 +53,14 @@ export function LessonPlayer({
   set,
   exam,
   questions,
+  notice,
   onAgain,
   onMore,
 }: {
   set: LessonSet;
   exam: ExamInfo;
   questions: readonly Question[];
+  notice?: string;
   /** "Again" from the summary, with the result just recorded (a review replays its mistakes). */
   onAgain: (result: LocalResult) => void;
   /** Reviews: start the next round of the due queue from the end screen. */
@@ -232,6 +234,9 @@ export function LessonPlayer({
       }
     >
       <View className="gap-5 pt-3 md:pt-6">
+        {index === 0 && notice ? (
+          <Txt testID="lesson-notice" className="rounded-2xl bg-honey-50 px-4 py-3 text-sm text-ink-700">{notice}</Txt>
+        ) : null}
         <View className="flex-row items-center gap-2">
           <View className="rounded-full bg-honey-100 px-3 py-0.5">
             <Txt className="text-xs font-bold text-honey-700">ข้อสอบตัวอย่าง</Txt>
