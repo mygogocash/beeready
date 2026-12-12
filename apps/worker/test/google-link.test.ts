@@ -37,14 +37,8 @@ function dump(userId: string) {
 	return userProgress(userId).exportData();
 }
 
-/** An erased object: nothing left but its own name. */
-const ERASED = {
-	version: 1,
-	profile: null,
-	attempts: [],
-	reports: [],
-	ranking: { userId: expect.any(String), displayName: null, days: [], mocks: [], receipts: [] },
-};
+/** A moved guest's object: only its tombstone is left (eraseDeleted), so nothing to export. */
+const ERASED = { version: 1, profile: null, attempts: [], reports: [] };
 
 /** Comparable part of a summary (drops the IDs and timestamps that differ between users). */
 function progressOf(p: ProgressSummary) {

@@ -127,15 +127,7 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
     this.bindWeek(week);
     if (!Number.isInteger(t.xp) || t.xp < 0 || t.xp > MAX_DELTA_XP) throw new Error('invalid xp transfer');
     if (weekFinal(week, nowMs)) {
-      this.ctx.storage.transactionSync(() => {
-        this.sql.exec(
-          `UPDATE entries SET name = ?, name_ver = ? WHERE user_id = ?`,
-          nicknameFor(t.fromUserId),
-          NAME_LOCKED,
-          t.fromUserId,
-        );
-        this.sql.exec(`DELETE FROM names WHERE user_id = ?`, t.fromUserId);
-      });
+      this.ctx.storage.transactionSync(() => this.lockNickname(t.fromUserId));
       return { applied: false, closed: true };
     }
     return this.ctx.storage.transactionSync(() => {
@@ -180,7 +172,26 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => this.remove(userId));
   }
 
+  /**
+   * A deleted account: an open week drops its row for good (as removeUser); a settled week keeps
+   * its standings, with the row under the generated nickname for good, so a name the person chose
+   * does not outlive their account.
+   */
+  eraseUser(week: string, userId: string, nowMs: number = Date.now()): void {
+    this.bindWeek(week);
+    this.ctx.storage.transactionSync(() => {
+      if (weekFinal(week, nowMs)) this.lockNickname(userId);
+      else this.remove(userId);
+    });
+  }
+
   // ---- inside a transaction --------------------------------------------------------------------
+
+  /** The user's row keeps its XP under the generated nickname, which no rename replaces. */
+  private lockNickname(userId: string) {
+    this.sql.exec(`UPDATE entries SET name = ?, name_ver = ? WHERE user_id = ?`, nicknameFor(userId), NAME_LOCKED, userId);
+    this.sql.exec(`DELETE FROM names WHERE user_id = ?`, userId);
+  }
 
   private isRemoved(userId: string): boolean {
     return this.sql.exec(`SELECT 1 FROM removed WHERE user_id = ?`, userId).toArray().length > 0;

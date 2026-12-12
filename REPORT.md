@@ -194,6 +194,92 @@ Three commits on top of v1, each with tests, all live on dev and staging.
   - the real `scheduled()` handler runs, and its log has counts only.
 - **Live state.** Migration `0002` is applied on dev and staging. The oldest guest on either is from 2026-12-11, so the first runs delete nothing.
 
+## Before public launch: delete my account, download my data, in-app browsers, home screen, maintenance
+
+From the checklist.design review. All of it sits behind ฉัน → **บัญชีและข้อมูล** (`/account`) and one section of ฉัน (`src/components/account/me-account-section.tsx`), so ฉัน itself changes in one place.
+
+### Delete my account (ฉัน → บัญชีและข้อมูล → ลบบัญชีและข้อมูล)
+- **What the learner sees.** The card lists what is deleted (account and sign-in, progress and stats, practice and mock history, question reports, the copy on this device), says a Google account itself is not touched, suggests downloading the data first and links to `/privacy` (added by the privacy PR; until it merges, the link 404s). The dialog asks them to type **ลบ**; "ลบถาวร" stays disabled until they do. Afterwards: "ลบบัญชีและข้อมูลแล้ว" and **เริ่มต้นใหม่**, which opens onboarding as a new guest.
+- **Server** (`POST /api/account/delete`; origin-checked like every write). The body carries the typed word, the **account the learner confirmed** (`userId`) and a random **request ID**. The server checks the session in D1, not the 5-minute cookie cache, and answers 409 `account_changed` if the browser's session is someone else's by now (another tab signed in). Then:
+  1. one D1 transaction queues the user ID in `guest_purge`, writes a receipt for the request ID (`account_deletion`, migration `0003`: request ID, erased flag, time; no user ID; kept 7 days) and deletes the user's rows: `PER_USER_TABLES` (none yet), `session`, `account`, then `user`;
+  2. erases the user's UserProgress Durable Object (one retry) and leaves a **tombstone** in it: from then on the object refuses every call (`user_deleted` → 401), so a request that passed its session check just before the deletion cannot recreate data afterwards;
+  3. returns `{ok: true, progressErased}` with expired session cookies, so the browser is signed out. Nothing after the transaction can turn this into an error.
+- **The app** fixes the account when the dialog opens (if another account takes over the tab, the dialog closes and the word must be typed again). It stops syncing before it sends the request (a running sync finishes first); syncs, queued sets and profile saves started before the wipe drop their results; then it clears every `bee.*` key in localStorage. Syncing stays off until the learner taps เริ่มต้นใหม่ or leaves the screen. The request ID is kept per account until a definite answer (also across a reload), so any retry is answered from the first request's receipt. A second tap while a deletion is in flight gets the same answer, and the device is wiped once per deletion.
+- **Before confirming,** the dialog says the account and this device's data go at once, and the stored progress goes with them or, if the system has a problem, automatically afterwards, usually within the hour.
+- **A lost answer.** If neither try gets an answer, the next sync asks `GET /api/account/deletion?requestId=…` before it creates or adopts any account.
+  - No session is needed: the random request ID is the proof. Only a 404 with `no_such_deletion` means there is no receipt. A generic 404 from an older Worker leaves recovery pending.
+  - If the account is gone, the same answer expires the browser's session cookies, but only if they hold no live session (checked in D1 in that request), so a sign-in made since then in another tab is never ended. The app then wipes the device as after a normal deletion.
+  - If there is no receipt, the answer is final only 5 minutes after the last try ended (a request that is still running could commit). Until then the tab holding that account syncs nothing: it creates, adopts and uploads nothing, and asks again every 30 seconds. The request ID stays until the outcome is final, whichever account the tab shows meanwhile.
+  - If the server cannot be asked, the sync stops there, so nothing of the deleted account is uploaded to a new guest.
+- **Several tabs.**
+  - A deletion leaves a mark in this browser's storage for 7 days: a short one-way fingerprint of the account ID, not the ID. Another open tab still showing that account never writes it back to storage, and drops it, unsent sets included, before its next sync, so nothing of the deleted account reaches the next account.
+  - Mock exams in progress (`bee.exam.*`) now record the account that started them. Another account never resumes one, and when a deletion keeps another account's saved state, the deleted account's drafts are removed.
+  - If another tab has signed in as another account by the time the answer arrives, the wipe keeps that account's saved state (localStorage is shared) and this tab adopts it.
+- **One deletion path.** The guest clean-up and account deletion share `src/user-deletion.ts` (`deleteUsersStatements`, `erasePending`); the clean-up's own behaviour and tests are unchanged.
+- **Crash-safe and idempotent.** If the erase fails or the Worker stops after the transaction, a new **hourly** Cron Trigger (`47 * * * *`, purge queue only) erases the object later, and retries every hour; the daily run does a short pass too, whatever the clean-up's dry-run flag. It drains up to 300 rows an hour; an object whose erase fails goes to the back of the queue, so it never holds up the rows behind it. The app then says the rest is erased, usually within the hour. If the response is lost, the app retries once with the same request ID and gets the outcome from the receipt; a retry never claims an erase that the receipt does not record. If the browser is signed in as another account by the time of the retry, the server answers 409 and the app wipes nothing.
+- **Other devices.** Writes now check the session in D1 (profile, attempts, reports, reset, delete, export), and the tombstone refuses reads too, so a device still holding a cached session cookie gets 401. Once its cookie cache expires (at most 5 minutes) it becomes a new guest; the Google account's history on that device (unsent sets, cached results) is not handed to the guest. Its exam settings stay, as with any new guest on that device.
+- **Logs:** `{"event":"account_deleted","guest":…,"usersDeleted":…,"progressErased":…}`. No IDs or emails. Note that the existing `question_report` log line (Workers Logs) carries the user ID, the report and its note; deleting an account does not reach log entries, which last for the Workers Logs retention period (see Owner decisions).
+- **Weekly ranking hook.** Ranking is not on main yet (PR #6 keeps board entries, with display names, in a shared `WeeklyLeaderboard` Durable Object). `deleteAccount` has a marked place for `removeUser()` on the current and previous week boards. `test/user-data.test.ts` fails when a new D1 table, a new table of the progress object or a **new Durable Object class** is not covered by deletion and the export, so whichever PR merges second has to wire it up.
+
+### Download my data (ฉัน → บัญชีและข้อมูล → ดาวน์โหลดข้อมูลของฉัน)
+- `GET /api/account/export` returns `beeready-data-YYYY-MM-DD.json` (Bangkok date): format `beeready-data-export`, version 1, a Thai note on what the file holds, then:
+  - `account`: name, email (null for guests), guest or not, sign-in methods (provider, account ID, date), sessions (dates, IP address, user agent, which one is this device);
+  - `profile`, `stats` (XP, streak, totals, readiness, units, topics, days);
+  - `attempts`: each with the learner's own answers (`questionId`, `choice`, `correct`, `timeMs`);
+  - `reports`: question reports they sent.
+- It never contains the answer key, explanations, tokens or password hashes (tested). Per-question results (`correct`) are only in mock exams and placement, whose review the learner gets after the set. Lessons and drills carry the choices and the total but `correct: null` per question: they are checked one by one through the rate-limited `/api/check`, and an export must not answer that faster (see Owner decisions). There is no review queue on main yet; the guard test lists every progress table and where the export carries it.
+- Rate limit: 3 downloads a minute per user (`EXPORT_LIMIT`, namespaces 7121 dev / 7122 staging / 7123 tests); then 429 and a Thai message.
+- The request names the account on screen (`?userId=`); another account's session gets 409, and the app never makes a new guest to export instead.
+- The page can start a download but cannot tell whether a file was saved (some in-app browsers drop downloads), so it says "เริ่มดาวน์โหลดแล้ว" and also offers **คัดลอกข้อมูล**: the same JSON to the clipboard, in this browser and for this account. Inside LINE and the like, the card says so before the download.
+
+### In-app browsers (LINE, Facebook, Messenger, Instagram, TikTok)
+- Detected from the user agent (`packages/shared/src/in-app-browser.ts`, 30 tests with real UA strings, including Safari, Chrome, Samsung Internet, Firefox and desktop browsers that must not be flagged).
+- **Practice never warns.** Tapping "เข้าสู่ระบบด้วย Google" opens a sheet instead of a sign-in Google would refuse ("disallowed_useragent"). ฉัน shows a small notice once per device.
+- **Open in Safari/Chrome:** LINE gets `?openExternalBrowser=1` (iOS and Android); other apps on Android get an `intent:` URL for Chrome with a web fallback; Facebook, Messenger, Instagram and TikTok on iPhone cannot be opened from a link, so the sheet shows the menu steps. Every sheet has **คัดลอกลิงก์**.
+- The sheet says that guest progress made inside the app does not move to Safari/Chrome (each has its own cookies).
+
+### Add to home screen
+- `apps/app/public/manifest.webmanifest`: name "BeeReady · เตรียมสอบ ก.พ. ภาค ก", short name **บีเรดดี้**, `lang` th, `display` standalone, `start_url` and `scope` "/", theme and background `#FBF7EF`, icons 192 and 512 (any and maskable). `apple-touch-icon` (180) and the iOS meta tags are in `+html.tsx`. The icons and the favicon are drawn from the mascot by `node tools/make-icons.mjs` (system Chrome via Playwright).
+- **No service worker.** Chrome no longer needs one to offer installation, and a cached app shell would outlive deploys; `/api` and answers are never cached.
+- The **เพิ่มไว้หน้าจอหลัก** card in ฉัน uses Chrome's install prompt when the browser offers one (`beforeinstallprompt`, caught by a pre-paint script), the Share-menu steps on iPhone and iPad, and the menu steps on other Android browsers. It is hidden once opened from the home screen, inside in-app browsers, on desktops without the prompt, and after ×.
+
+### Maintenance mode
+- `MAINTENANCE=true` (a Worker secret, deliberately not declared in `cloudflare.config.ts`) makes app pages answer with a Thai 503 page and `Retry-After: 600`, and `/api/*` with JSON 503; `/api/health` keeps working and reports it. How to switch it with the cf CLI, without a redeploy: README, "Maintenance mode". While it is on, the daily guest clean-up is skipped (guests cannot renew their session then); the hourly purge of deleted accounts still runs. The first clean-up afterwards uses the usual 90-day cutoff, so a guest on their last days who could only come back during the outage can be deleted then. This was tested locally (`cf dev`, `.dev.vars`) and in the Worker tests, not on a deployed Worker.
+- To answer page requests, the Worker now runs first for pages (`runWorkerFirst`, with `/_expo`, `/assets`, `/packs`, `/icons`, the favicon and the manifest still served straight from static assets) and hands them to the assets binding when maintenance is off.
+
+### Tests added
+- Shared: `in-app-browser.test.ts` (30).
+- Worker: `account.test.ts` (22: guest and Google deletion including the Durable Object, the confirmed account (409), retries answered from the receipt (409 for another live account), the deletion status by request ID (expiring stale cookies, never a live session), a failing purge pass not stopping the daily clean-up, the tombstone refusing late writes, crash-safe with the hourly cron finishing, the purge queue draining past failing rows and moving them to the back, receipts expiring, stale devices refused, export contents, the shown account (409), out-of-range times, rate limit), `user-data.test.ts` (3 guards), `maintenance.test.ts` (5, including no guest clean-up during maintenance).
+- Playwright `e2e/account.spec.ts` (10 tests × 2 sizes): syncing waiting for a delete request with no outcome yet, then carrying on with the same account; a mock exam resumed only by the account that started it; download then delete as a guest and start fresh; a deletion whose answer was lost, finished on the next visit (device wiped, the new guest gets nothing); another open tab of the deleted guest uploading none of its unsent sets to the next guest (this test fails without the fix); the manifest and every icon; inside LINE (no warning in practice, the notice once); inside Facebook on iPhone (the Google button opens the sheet); the install card on iPhone Safari and with Chrome's prompt on Android.
+
+### Owner decisions
+1. **Short name "บีเรดดี้"** under the home-screen icon (the full name is too long). Say if you prefer "BeeReady".
+2. **Pages now go through the Worker first** (for maintenance mode): one Worker request per page view, where static pages were free before. The bundle, packs and icons are still free.
+3. **Export limit** 3 a minute per user.
+4. **Google is not told about the deletion.** The Google account link (`account` row, with its tokens) is deleted; access is not revoked at Google. The learner can remove BeeReady at myaccount.google.com. Signing in again starts a new, empty account.
+5. **Guest progress inside LINE or Facebook does not carry over** to Safari/Chrome. A hand-off link was not built (it would need a one-time token flow); the sheet says so.
+6. **Question reports in Workers Logs.** The `question_report` log line (from before this work) holds the user ID, the question, the reason and the note, for the Workers Logs retention period; account deletion and the export do not cover it. Either the privacy policy says so, or the user ID (and maybe the note) is dropped from that line once the reports inbox (PR #5) makes the log unnecessary.
+7. **Signing out now needs the server.** When sign-out fails (offline, maintenance), ฉัน says so and keeps everything, instead of clearing the device while the session stays valid.
+8. **Per-question results of lessons and drills are not in the export.** Their answers are checked one by one through the rate-limited `/api/check`; an export with `correct` for every stored answer would be a faster way to learn the answers. The learner's choices and each set's total are there. Say if you prefer the full results in the file.
+
+### Deploy note: rolling back
+Rolling the Worker back to a version before this work keeps deleted accounts deleted in D1 (users, sign-ins and sessions are gone, and the base daily run still drains `guest_purge`), but the base Worker does not know the tombstone and checks only the cookie cache on writes: a device whose cached session cookie is under 5 minutes old could write into the emptied object again (no account owns it, and nothing would clean it up). The hourly purge also stops. The base Worker has no maintenance mode, so maintenance cannot protect it once it serves traffic. Procedure:
+1. Turn maintenance mode on in this Worker. That stops deletions and every other request.
+2. Wait 5 minutes, so no browser holds a cached session cookie of a deleted account.
+3. Roll back. The base Worker serves at once.
+
+Keep the rollback short, since the hourly purge does not run on the base Worker and tabs with unresolved deletions wait for the receipt endpoint to return. Preserve migration `0003` and restore the receipt endpoint before its seven-day receipt retention window expires.
+
+### Known gaps
+- Tabs are not coordinated beyond the cases above. If another tab signs in to another account while a delete request is in flight, that request's answer (or the receipt replay) still expires the browser's session cookies, so the other account is signed out and must sign in again. Its data on the server and on the device is kept.
+- A Google sign-in that a guest starts (in another tab) while the same guest is being deleted can copy the guest's progress into the Google account before the guest object is erased. Both steps were asked for by the learner, but the app does not say which copy remains. The base already moved a guest's data by copy, then erase.
+- `/privacy` comes from the privacy PR; until then the link on the delete card 404s.
+- If an erase is left to the purge queue (it failed at deletion time), another device of that learner that is still within its 5-minute session cookie cache can read the progress summary until the erase or the cache expiry, whichever comes first. Writes and the export are refused at once. Checking D1 on every summary read was not worth it for this rare case.
+- In some in-app browsers a file download may do nothing; "คัดลอกข้อมูล" is the way out there (opening Safari/Chrome would be a different guest).
+- Someone opening the external-browser link for the first time lands on onboarding (a new guest there).
+- No iOS startup images: the home-screen app opens on the background colour.
+- Admin tests time out at Vitest's 5-second default on a busy machine (they pass with `--testTimeout 60000`); the CI branch raises it to 30 seconds.
+
 ## Tests
 
 | Suite | Where | Result |

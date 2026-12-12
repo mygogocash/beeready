@@ -1,5 +1,6 @@
 import {
 	type AttemptRequest,
+	type DataExport,
 	type DisplayNameResponse,
 	type Profile,
 	RANKING_DAILY_XP_CAP,
@@ -16,7 +17,7 @@ import {
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 
 import { moveProgress } from "../src/auth";
 import { rankingBody, scoreRequest } from "../src/index";
@@ -56,6 +57,16 @@ async function recordAt(userId: string, req: AttemptRequest, at: number) {
 	const scored = scoreRequest(req, at);
 	if ("error" in scored) throw new Error(scored.error);
 	expect(await userProgress(userId).recordAttempt(userId, scored.attempt, at)).not.toHaveProperty("error");
+}
+
+/** The error message a Durable Object call rejects with ("resolved" if it does not). */
+async function rejection(call: PromiseLike<unknown>): Promise<string> {
+	try {
+		await call;
+		return "resolved";
+	} catch (e) {
+		return e instanceof Error ? e.message : String(e);
+	}
 }
 
 /** The user's ranked XP per Bangkok day, as their own ledger has it. */
@@ -697,7 +708,7 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		expect((await myBoard(guest)).xp).toBe(LESSON_XP);
 		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
 		const [a, b] = [`account-a-${crypto.randomUUID()}`, `account-b-${crypto.randomUUID()}`];
-		const outcomes = await Promise.allSettled([moveProgress(ns, guestId, a), moveProgress(ns, guestId, b)]);
+		const outcomes = await Promise.allSettled([moveProgress(env.DB, ns, guestId, a), moveProgress(env.DB, ns, guestId, b)]);
 		expect(outcomes.some((o) => o.status === "fulfilled")).toBe(true);
 		const week = weekIdOf(Date.now());
 		await userProgress(a).flushRanking().catch(() => {});
@@ -928,7 +939,7 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		await recordAt(guestId, perfectLesson(), at + 60_000);
 		await userProgress(guestId).flushRanking();
 		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
-		await moveProgress(ns, guestId, b, at + 120_000);
+		await moveProgress(env.DB, ns, guestId, b, at + 120_000);
 		// B gets the progress and none of the weekly XP.
 		expect((await userProgress(b).getSummary(b)).totals.attempts).toBe(3);
 		expect(await rankDays(b)).toEqual([]);
@@ -954,7 +965,7 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		const toA = await guest.exportForMove(a);
 		if ("error" in toA) throw new Error(toA.error);
 		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
-		await expect(moveProgress(ns, guestId, b, at)).rejects.toThrow("already being moved");
+		await expect(moveProgress(env.DB, ns, guestId, b, at)).rejects.toThrow("already being moved");
 
 		const originalImport = { guestId, token: toA.token };
 		if (committed) {
@@ -966,7 +977,7 @@ describe("guest -> Google: board XP moves with the progress", () => {
 			state.storage.sql.exec(`UPDATE meta SET value = ? WHERE key = 'moving'`, JSON.stringify({ at: Date.now() - 3 * 60_000, token: toA.token }));
 		});
 		await recordAt(guestId, perfectLesson(), at + 60_000);
-		await moveProgress(ns, guestId, b, at + 60_000);
+		await moveProgress(env.DB, ns, guestId, b, at + 60_000);
 
 		if (!committed) {
 			expect(await userProgress(a).importData(toA.dump, at, a, originalImport)).toEqual({ attemptsAdded: 0, cancelled: true });
@@ -1072,9 +1083,10 @@ describe("guest -> Google: board XP moves with the progress", () => {
 							},
 							endMove: (token: string, imported?: boolean | null) => guest.endMove(token, imported),
 							finishMove: (token: string, to: string) => guest.finishMove(token, to),
+							eraseDeleted: () => guest.eraseDeleted(),
 						},
 		} as unknown as DurableObjectNamespace<UserProgress>;
-		await moveProgress(ns, guestId, accountId);
+		await moveProgress(env.DB, ns, guestId, accountId);
 		expect(await rankDays(accountId)).toEqual([{ day: bangkokDay(monday), xp: LESSON_XP }]);
 		await userProgress(accountId).flushRanking();
 		expect((await leaderboard(week).standings(week, accountId)).me?.xp).toBe(LESSON_XP);
@@ -1104,7 +1116,7 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		expect(await guest.setDisplayName(guestId, "ผึ้งเครื่องเดิม", at + 60_000)).not.toHaveProperty("error");
 		await recordAt(guestId, perfectLesson(), at + 60_000);
 		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
-		await moveProgress(ns, guestId, b, at + 120_000);
+		await moveProgress(env.DB, ns, guestId, b, at + 120_000);
 		// A gets the new XP but keeps the name it chose (none); B, signed in now, gets the guest's.
 		expect(await rankDays(a)).toEqual([{ day: bangkokDay(at), xp: 2 * LESSON_XP }]);
 		expect((await userProgress(a).getSummary(a)).displayName).toBeNull();
@@ -1138,13 +1150,35 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		expect(after.alarm).toBeGreaterThan(Date.now() + 23 * 3_600_000);
 	});
 
-	it("a moved guest refuses requests that arrive late, then deletes itself", async () => {
+	it("a moved guest refuses requests that arrive late: its object keeps only a tombstone", async () => {
 		const guestId = `guest-${crypto.randomUUID()}`;
 		const accountId = `account-${crypto.randomUUID()}`;
 		await recordAt(guestId, perfectLesson(), Date.now());
 		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
-		await moveProgress(ns, guestId, accountId);
+		await moveProgress(env.DB, ns, guestId, accountId);
 		const guest = userProgress(guestId);
+		// A request already signed in as the guest: refused (USER_DELETED, 401), not a new guest.
+		const scored = scoreRequest(perfectLesson(), Date.now());
+		if ("error" in scored) throw new Error(scored.error);
+		expect(await rejection(guest.recordAttempt(guestId, scored.attempt, Date.now()))).toBe("user_deleted");
+		expect(await rejection(guest.setDisplayName(guestId, "ผึ้งมาช้า"))).toBe("user_deleted");
+		expect(await rejection(guest.getSummary(guestId))).toBe("user_deleted");
+		expect((await userProgress(accountId).getSummary(accountId)).totals.attempts).toBe(1);
+		// No alarm is left to run on it.
+		expect(await runInDurableObject(guest, (_instance, state) => state.storage.getAlarm())).toBeNull();
+	});
+
+	it("a moved guest whose tombstone is not written yet refuses late requests, then deletes itself", async () => {
+		const guestId = `guest-${crypto.randomUUID()}`;
+		const accountId = `account-${crypto.randomUUID()}`;
+		await recordAt(guestId, perfectLesson(), Date.now());
+		const guest = userProgress(guestId);
+		// The move without its last step (retireLinkedGuest), as when its erase fails and is left to
+		// the purge queue.
+		const move = await guest.exportForMove(accountId);
+		if ("error" in move) throw new Error(move.error);
+		await userProgress(accountId).importData(move.dump, Date.now(), accountId, { guestId, token: move.token });
+		expect(await guest.finishMove(move.token, accountId)).toBe(true);
 		// A request already signed in as the guest: refused (401 session_moved), not a new guest.
 		const scored = scoreRequest(perfectLesson(), Date.now());
 		if ("error" in scored) throw new Error(scored.error);
@@ -1184,6 +1218,64 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		await userProgress(guestId).endMove(move.token);
 		await guest.record(perfectLesson());
 		expect(await myBoard(guest)).toMatchObject({ xp: LESSON_XP });
+	});
+});
+
+describe("delete my account, download my data", () => {
+	it("deleting an account takes it off this week's board; last week's settled board keeps the XP under the nickname", async () => {
+		const week = "2031-W38";
+		const previous = previousWeekId(week);
+		const at = quietWednesday(week);
+		const userId = `account-${crypto.randomUUID()}`;
+		const progress = userProgress(userId);
+		expect(await progress.setDisplayName(userId, "ผึ้งตัวจริง", quietWednesday(previous))).not.toHaveProperty("error");
+		await recordAt(userId, perfectLesson(), quietWednesday(previous));
+		await recordAt(userId, perfectLesson(), at);
+		await progress.flushRanking();
+		expect((await leaderboard(week).standings(week, userId)).me).toMatchObject({ xp: LESSON_XP, name: "ผึ้งตัวจริง" });
+		expect((await leaderboard(previous).standings(previous, userId)).me).toMatchObject({ xp: LESSON_XP, name: "ผึ้งตัวจริง" });
+
+		await progress.eraseDeleted(at);
+		expect((await leaderboard(week).standings(week, userId)).me).toBeNull();
+		expect((await leaderboard(previous).standings(previous, userId)).me).toMatchObject({ xp: LESSON_XP, name: nicknameFor(userId) });
+		// A delta or rename still on its way does not bring the row or the name back.
+		expect(await leaderboard(week).addXp(week, { id: "late", userId, name: "ผึ้งตัวจริง", xp: 10, at }, at)).toEqual({ applied: false });
+		await leaderboard(previous).rename(previous, userId, "ผึ้งตัวจริง", 99);
+		expect((await leaderboard(previous).standings(previous, userId)).me?.name).toBe(nicknameFor(userId));
+	});
+
+	it("a learner who never earned ranked XP or chose a name is deleted without calling a board", async () => {
+		const userId = `account-${crypto.randomUUID()}`;
+		const progress = userProgress(userId);
+		await progress.saveProfile(userId, validProfile as Profile);
+		const week = "2031-W39";
+		await breakBoard(week, true);
+		try {
+			await progress.eraseDeleted(quietWednesday(week));
+		} finally {
+			await breakBoard(week, false);
+		}
+		expect(await rejection(progress.getSummary(userId))).toBe("user_deleted");
+	});
+
+	it("the data export carries the learner's name, ranked XP and the sets that counted", async () => {
+		const guest = await signInGuest();
+		const id = (await guest.me()).id;
+		const lesson = perfectLesson();
+		await guest.record(lesson);
+		expect((await guest.put("/api/display-name", { name: "ผึ้งส่งออก" })).status).toBe(200);
+		await ranking(guest); // sends what is queued
+		const res = await guest.get<DataExport>(`/api/account/export?userId=${encodeURIComponent(id)}`);
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		const today = bangkokDay(Date.now());
+		expect(res.body.ranking).toEqual({
+			displayName: "ผึ้งส่งออก",
+			nickname: nicknameFor(id),
+			days: [{ day: today, xp: LESSON_XP }],
+			attempts: [{ id: lesson.id, day: today, kind: "lesson", setId: "ana-u1", xp: LESSON_XP }],
+			mocksTaken: [],
+			pending: [],
+		});
 	});
 });
 

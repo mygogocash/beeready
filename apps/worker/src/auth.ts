@@ -6,7 +6,8 @@ import { drizzle } from 'drizzle-orm/d1';
 import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import * as schema from './db/schema';
 import { type Env, googleEnabled, lineEnabled } from './env';
-import type { UserProgress } from './progress-do';
+import { isUserDeleted, type UserProgress } from './progress-do';
+import { retireLinkedGuest } from './user-deletion';
 
 export interface AuthDeps {
   /** D1 binding to use (e.g. a counting proxy); defaults to env.DB. */
@@ -34,11 +35,12 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
     plugins: [
       anonymous({
         ...anonymousBase,
-        // A guest signed in with Google (or later LINE): move everything they practised to the
-        // signed-in user before the plugin deletes the guest user from D1.
+        // Move the guest's progress, then retire their identity with a durable purge entry.
+        disableDeleteAnonymousUser: true,
         onLinkAccount: async ({ anonymousUser, newUser }) => {
+          if (newUser.user.isAnonymous || newUser.user.id === anonymousUser.user.id) return;
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
-          await moveProgress(deps.progress, anonymousUser.user.id, newUser.user.id);
+          await moveProgress(deps.db ?? env.DB, deps.progress, anonymousUser.user.id, newUser.user.id);
         },
       }),
     ],
@@ -57,6 +59,7 @@ export type Auth = ReturnType<typeof createAuth>;
  * then erased; it is erased only while that fence still stands (finishMove).
  */
 export async function moveProgress(
+  db: D1Database,
   ns: DurableObjectNamespace<UserProgress>,
   fromUserId: string,
   toUserId: string,
@@ -69,13 +72,20 @@ export async function moveProgress(
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
-  let move = await from.exportForMove(toUserId);
-  if ('error' in move && move.pending) {
+  // Deletion (or an earlier link) already retired this source: there is nothing left to move.
+  const exportForMove = () =>
+    from.exportForMove(toUserId).catch((error: unknown) => {
+      if (isUserDeleted(error)) return null;
+      throw error;
+    });
+  let move = await exportForMove();
+  if (move && 'error' in move && move.pending) {
     const { to, token } = move.pending;
     const imported = await ns.getByName(to).settleMove(fromUserId, token);
     await from.endMove(token, imported);
-    move = await from.exportForMove(toUserId);
+    move = await exportForMove();
   }
+  if (!move) return { attemptsAdded: 0 };
   if ('error' in move) throw new Error('this guest is already being moved to an account');
   const { token, dump } = move;
   // Not the time the sign-in started: a set the guest finished just after Monday 00:00, before the
@@ -107,6 +117,8 @@ export async function moveProgress(
   // XP stays with this first account: a sign-in with another one copies the progress there and
   // the newer weekly XP here.
   if (!(await from.finishMove(token, toUserId))) throw new Error('guest move took too long; the guest was kept');
+  // Then the guest's identity goes (D1), and its object keeps only a tombstone (retireLinkedGuest).
+  await retireLinkedGuest(db, ns, fromUserId);
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
 }
