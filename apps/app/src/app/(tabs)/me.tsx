@@ -8,7 +8,7 @@ import { CardsSkeleton } from '@/components/home/skeleton';
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Button, Card, Screen, Sheet, T } from '@/components/ui';
-import { setConsent, useConsent } from '@/lib/consent';
+import { isConsentSaved, setConsent, useConsent } from '@/lib/consent';
 import { getExam } from '@/lib/content';
 import { type StoreState, resetProgress, signInWithGoogle, signOut, useStore } from '@/lib/store';
 
@@ -288,6 +288,11 @@ function PrivacyCard() {
       {consent === null ? (
         <T className="text-xs text-ink-500" testID="privacy-no-choice">
           ยังไม่ได้เลือก ตอนนี้ใช้เฉพาะที่จำเป็น
+        </T>
+      ) : null}
+      {consent && !isConsentSaved() ? (
+        <T className="text-xs text-bad-700" testID="privacy-not-saved" role="alert">
+          บันทึกการเลือกในเครื่องนี้ไม่ได้ ใช้ได้เฉพาะหน้านี้ เมื่อเปิดแอปใหม่จะถามอีกครั้ง
         </T>
       ) : null}
       <View className="-mx-2">

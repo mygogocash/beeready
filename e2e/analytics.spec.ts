@@ -501,6 +501,65 @@ test.describe('consent', () => {
     expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
   });
 
+  test('a withdrawal that cannot be saved still leaves no stored grant behind', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+
+    // From now on this device cannot save the consent record (e.g. storage full).
+    await page.evaluate((key) => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k: string, v: string) {
+        if (k === key) throw new DOMException('full', 'QuotaExceededError');
+        return setItem.call(this, k, v);
+      };
+    }, 'bee.consent.v1');
+    await id(page, 'tab-me').click();
+    await id(page, 'privacy-choice-essential').click();
+    await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+    // The learner is told, and the older "all" is gone from the device.
+    await expect(id(page, 'privacy-not-saved')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('bee.consent.v1'))).toBeNull();
+
+    // So a reload asks again, and PostHog stays off.
+    const fresh = await record(page, { posthog: true });
+    await page.reload();
+    await expect(id(page, 'consent-banner')).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(fresh.posthogRequests).toEqual([]);
+    expect(await loadedPosthog(page, fresh)).toBe(false);
+  });
+
+  test('events from before a session change this tab only observed never go out under the next account', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    let failIds = true;
+    await page.route('**/api/analytics/id', async (route) => {
+      if (failIds) await route.fulfill({ status: 503, json: { error: 'unavailable' } });
+      else await route.continue();
+    });
+    // Learner A's events wait: their analytics ID cannot be fetched yet.
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await playLesson(page);
+    expect(rec.events).toEqual([]);
+
+    // A sign-out this tab never heard of (the session cookie is just gone); its next sync signs in a
+    // new guest, B.
+    await page.context().clearCookies();
+    failIds = false;
+    const idFetched = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/analytics/id' && r.status() === 200);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await idFetched;
+    await id(page, 'tab-ranking').click();
+    await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view'), { timeout: 20_000 }).toBe(true);
+    await page.waitForTimeout(1500);
+
+    // B's events only, under B's ID: nothing of A's onboarding or lesson.
+    const previous = ['onboarding_step', 'onboarding_done', 'lesson_start', 'lesson_done'];
+    expect(rec.events.filter((e) => previous.includes(e.event)).map((e) => e.event)).toEqual([]);
+    const analyticsId = await analyticsIdOf(page);
+    for (const e of rec.events) expect(e.properties.distinct_id, e.event).toBe(analyticsId);
+  });
+
   for (const change of ['turned off', 'moved to another host'] as const) {
     test(`an open page stops when PostHog is ${change}`, async ({ page }) => {
       const rec = await record(page, { posthog: true });

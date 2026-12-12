@@ -94,13 +94,27 @@ export function setConsent(choice: ConsentChoice): void {
   watchOtherTabs();
   try {
     const store = storage();
-    store?.setItem(CONSENT_KEY, JSON.stringify(current));
-    saved = !!store;
+    if (!store) throw new Error('no storage');
+    store.setItem(CONSENT_KEY, JSON.stringify(current));
+    saved = true;
   } catch {
-    // storage full or blocked: the choice holds for this visit only
+    // Storage full or blocked: the choice holds for this tab only. An older stored choice must not
+    // outlive it (a withdrawal that failed to save would otherwise turn PostHog on again in other
+    // tabs and after a reload), so it is removed: with no stored choice the app asks again and
+    // PostHog stays off.
     saved = false;
+    try {
+      storage()?.removeItem(CONSENT_KEY);
+    } catch {
+      // nothing more to do
+    }
   }
   notify();
+}
+
+/** False when the current choice could not be saved on this device (it holds for this tab only). */
+export function isConsentSaved(): boolean {
+  return saved;
 }
 
 export function subscribeConsent(listener: () => void): () => void {

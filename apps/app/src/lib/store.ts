@@ -381,7 +381,7 @@ async function ensureSession(): Promise<StoreUser> {
   };
   if (state.user?.id !== user.id) {
     // A guest came back from Google signed in: their progress (and analytics ID) moved with them.
-    if (state.user?.isAnonymous && !user.isAnonymous) track('google_link_done', {});
+    if (state.user?.isAnonymous && !user.isAnonymous) track('google_link_done', {}, { owner: user.id });
     // Another account (Google sign-in, or a new guest after the cookie was lost): drop the
     // previous account's cached summary. Pending sets stay and are saved to this account.
     setState({ user, server: null });

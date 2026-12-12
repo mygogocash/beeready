@@ -44,6 +44,8 @@ interface Queued {
   event: AnalyticsEventName;
   props: CleanProps;
   now: boolean;
+  /** The account it happened in (the user seen when it was tracked, or the next one seen). */
+  owner: string | null;
 }
 
 /** Events tracked (with consent) before PostHog is ready: at most this many wait. */
@@ -59,6 +61,8 @@ let clientHost: string | null = null;
 /** PostHog is capturing: consent, the project and the identity all match. */
 let active = false;
 let identity: { userId: string; id: string } | null = null;
+/** Analytics IDs fetched in this tab, by user: a guest who linked Google keeps the same one. */
+const knownIds = new Map<string, string>();
 let account: string | null = null;
 let queue: Queued[] = [];
 /** Bumped at every account boundary (sign-out, reset): work started before it is dropped. */
@@ -75,9 +79,14 @@ function allowed(): boolean {
 
 /**
  * Tracks a product event. Without consent it does nothing at all; with consent it is sent once
- * PostHog is ready. `now` sends it at once (before a redirect, e.g. to Google).
+ * PostHog is ready. `now` sends it at once (before a redirect, e.g. to Google). `owner` names the
+ * account it belongs to when the caller knows better than the last user seen (a session change).
  */
-export function track<E extends AnalyticsEventName>(event: E, props: AnalyticsProps<E>, opts: { now?: boolean } = {}): void {
+export function track<E extends AnalyticsEventName>(
+  event: E,
+  props: AnalyticsProps<E>,
+  opts: { now?: boolean; owner?: string } = {},
+): void {
   if (Platform.OS !== 'web') return;
   // The stored choice, not the context: a screen's first effect runs before the root layout's.
   if (!allowed() || ctx.posthog === null) return;
@@ -88,7 +97,7 @@ export function track<E extends AnalyticsEventName>(event: E, props: AnalyticsPr
   if (client && active) {
     capture({ event, props: clean.props, now: !!opts.now });
   } else if (queue.length < MAX_QUEUE) {
-    queue.push({ event, props: clean.props, now: !!opts.now });
+    queue.push({ event, props: clean.props, now: !!opts.now, owner: opts.owner ?? ctx.user?.id ?? null });
   }
 }
 
@@ -96,6 +105,9 @@ export function track<E extends AnalyticsEventName>(event: E, props: AnalyticsPr
 export function updateAnalytics(next: AnalyticsContext): void {
   ctx = next;
   if (Platform.OS !== 'web') return;
+  // Events tracked before any account was known (onboarding on a first visit) belong to the first
+  // one seen.
+  if (next.user) for (const q of queue) q.owner ??= next.user.id;
   watchConnectivity();
   if (running) {
     again = true;
@@ -171,6 +183,7 @@ export function forgetAnalyticsIdentity(): void {
 function dropIdentity() {
   epoch += 1;
   identity = null;
+  knownIds.clear();
   account = null;
   queue = [];
   if (client) pause(client);
@@ -209,6 +222,7 @@ async function reconcile(): Promise<void> {
     // user is out of date. Try again once the store has caught up.
     if (res.userId !== user.id) throw new Error('analytics ID for another account');
     identity = { userId: user.id, id: res.id };
+    knownIds.set(user.id, res.id);
   }
   const id = identity.id;
   if (!client) {
@@ -239,12 +253,15 @@ async function reconcile(): Promise<void> {
     client.setPersonProperties({ account: kind });
     account = kind;
   }
-  const pending = queue;
+  // Only this account's events. A session change this tab only observed (a sign-out elsewhere whose
+  // marker it missed) leaves the previous learner's events here: those are dropped, unless they map
+  // to the same ID (a guest who just linked Google).
+  const pending = queue.filter((q) => q.owner === null || q.owner === user.id || knownIds.get(q.owner) === id);
   queue = [];
   for (const q of pending) capture(q);
 }
 
-function capture(q: Queued) {
+function capture(q: Pick<Queued, 'event' | 'props' | 'now'>) {
   client?.capture(q.event, q.props, q.now ? { send_instantly: true } : undefined);
 }
 
