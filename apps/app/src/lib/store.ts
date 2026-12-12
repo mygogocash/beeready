@@ -110,6 +110,8 @@ function emptySummary(profile: Profile | null, nowMs: number): ProgressSummary {
     topics: [],
     readiness: null,
     recentMocks: [],
+    displayName: null,
+    nickname: '',
     updatedAt: 0,
   };
 }
@@ -520,6 +522,16 @@ export async function checkAnswer(questionId: string, choice: number): Promise<C
     await ensureSession();
     return api.check(questionId, choice);
   }
+}
+
+/**
+ * Sets the name on the weekly board (null: back to the generated nickname). Needs the network:
+ * the server validates the name (length, characters, profanity) and renames the board rows.
+ */
+export async function setDisplayName(name: string | null): Promise<void> {
+  const res = await api.setDisplayName(name);
+  if (state.server) setState({ server: { ...state.server, displayName: res.displayName, nickname: res.nickname } });
+  else void sync();
 }
 
 export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {

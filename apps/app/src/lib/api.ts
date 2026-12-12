@@ -1,10 +1,13 @@
 import type {
   AttemptRequest,
   CheckResponse,
+  DisplayNameResponse,
   FeaturesResponse,
   MeResponse,
   Profile,
   ProgressSummary,
+  RankingResponse,
+  RankingWeekParam,
   RecordAttemptResponse,
   ReportRequest,
 } from '@beeready/shared';
@@ -20,6 +23,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** A more precise reason, when the API gives one (e.g. invalid_name: "profanity"). */
+    readonly reason?: string,
   ) {
     super(`${status} ${code}`);
     this.name = 'ApiError';
@@ -42,7 +47,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (!res.ok) {
     const code = (data && typeof data === 'object' && ('error' in data ? (data as { error: unknown }).error : (data as { code?: unknown }).code)) || res.statusText;
-    throw new ApiError(res.status, String(code));
+    const reason = data && typeof data === 'object' && 'reason' in data ? String((data as { reason: unknown }).reason) : undefined;
+    throw new ApiError(res.status, String(code), reason);
   }
   return data as T;
 }
@@ -57,6 +63,13 @@ export const api = {
   check: (questionId: string, choice: number) =>
     request<CheckResponse>('GET', `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`),
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
+  /**
+   * The weekly board. `key` goes into the URL only to skip the browser's short private cache when
+   * something that changes the board for this user has happened (a new set, a new name, a new week).
+   */
+  ranking: (week: RankingWeekParam, key: string) =>
+    request<RankingResponse>('GET', `/api/ranking?week=${week}&v=${encodeURIComponent(key)}`),
+  setDisplayName: (name: string | null) => request<DisplayNameResponse>('PUT', '/api/display-name', { name }),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
 
   /** Better Auth anonymous plugin: creates a guest user and sets the session cookie. */
