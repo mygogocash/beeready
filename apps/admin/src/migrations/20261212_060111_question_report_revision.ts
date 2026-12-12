@@ -13,8 +13,18 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
   }
 }
 
+// Intake orders submissions by these revisions, so a dropped revision would let an older
+// replay replace newer details. Drop the column only when no report has one (ADMIN.md).
 export async function down({ db }: MigrateDownArgs): Promise<void> {
-  if (await db.get(revisionColumn)) {
-    await db.run(sql`ALTER TABLE question_reports DROP COLUMN submission_revision`)
+  if (!(await db.get(revisionColumn))) return
+  const stored = await db.get<{ n: number }>(
+    sql`SELECT COUNT(*) AS n FROM question_reports WHERE submission_revision IS NOT NULL`,
+  )
+  if (stored?.n) {
+    throw new Error(
+      `${stored.n} question reports have a submission revision. Roll back the admin without migrating down, ` +
+        'or discard the inbox first (ADMIN.md, "Discarding the inbox").',
+    )
   }
+  await db.run(sql`ALTER TABLE question_reports DROP COLUMN submission_revision`)
 }

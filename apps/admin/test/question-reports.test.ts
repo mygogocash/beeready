@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ROLES } from '../src/access'
 import { receiveQuestionReports } from '../src/lib/question-report-queue'
 import { type CmsQuestion, promptToStem, toKeyedQuestion } from '../src/lib/packs'
-import { up as migrateReports } from '../src/migrations/20261212_032110_question_reports'
+import { down as removeReports, up as migrateReports } from '../src/migrations/20261212_032110_question_reports'
 import { down as removeRevision, up as migrateRevision } from '../src/migrations/20261212_060111_question_report_revision'
 import type { Question, User } from '../src/payload-types'
 import { type LocalPayload, startLocalPayload } from './local-payload'
@@ -235,23 +235,93 @@ describe('question report intake', () => {
   })
 })
 
-it('resumes report migrations and rejects an existing index with a different definition', async () => {
-  const args = { db: (local.payload.db as unknown as { drizzle: MigrateUpArgs['db'] }).drizzle } as MigrateUpArgs
-  const name = 'question_reports_status_idx'
-  // Retry the original migration against the schema at that point in history.
-  await removeRevision(args)
-  try {
-    await local.d1.prepare(`DROP INDEX ${name}`).run()
-    await migrateReports(args)
-    await migrateReports(args)
+// These run after the intake cases on the same D1: Payload's config can be built once per file.
+describe('question report migrations', () => {
+  const args = () => ({ db: (local.payload.db as unknown as { drizzle: MigrateUpArgs['db'] }).drizzle }) as MigrateUpArgs
+  const rows = async (sql: string) => (await local.d1.prepare(sql).all()).results
+  const snapshot = async () => ({
+    reports: await rows('SELECT * FROM question_reports ORDER BY id'),
+    cutoffs: await rows('SELECT * FROM question_report_deletions ORDER BY question_id, pack_version, reporter_hash'),
+  })
+  const blocked = /The question report inbox holds \d+ reports and \d+ deletion cutoffs/
 
-    await local.d1.prepare(`DROP INDEX ${name}`).run()
-    await local.d1.prepare(`CREATE INDEX \`${name}\` ON \`question_reports\` (\`note\`)`).run()
-    await expect(migrateReports(args)).rejects.toThrow(`Unexpected schema for ${name}`)
-    await local.d1.prepare(`DROP INDEX ${name}`).run()
-    await migrateReports(args)
-  } finally {
-    await migrateRevision(args)
-    await migrateRevision(args)
-  }
+  it('refuses to roll back stored reports, triage, cutoffs or revisions', async () => {
+    const { payload } = local
+    const questionId = 'rollback'
+    const base = Date.parse(report.reportedAt) * QUESTION_REPORT_REVISIONS_PER_MS
+    const first = { ...report, questionId, note: 'first', submissionRevision: base + 1 }
+    const second = { ...first, note: 'second', submissionRevision: base + 2 }
+    await send(first).handling
+    await send(second).handling
+    const where = { questionId: { equals: questionId } }
+    const { docs: [record] } = await payload.find({ collection: 'question-reports', where })
+    await payload.update({ collection: 'question-reports', id: record.id, data: { status: 'fixed' } })
+    const deleted = { ...report, questionId: 'rollback-deleted' }
+    await send(deleted).handling
+    await payload.delete({ collection: 'question-reports', where: { questionId: { equals: deleted.questionId } } })
+
+    const before = await snapshot()
+    expect(before.reports).toContainEqual(expect.objectContaining({
+      question_id: questionId, note: 'second', status: 'fixed', submission_revision: base + 2,
+    }))
+    expect(before.cutoffs).toContainEqual(expect.objectContaining({ question_id: deleted.questionId }))
+    await expect(removeRevision(args())).rejects.toThrow(/^\d+ question reports have a submission revision/)
+    await expect(removeReports(args())).rejects.toThrow(blocked)
+    expect(await snapshot()).toEqual(before)
+
+    // Rolling forward adopts the retained column, so replays still lose to newer details and cutoffs.
+    await migrateRevision(args())
+    for (const delivery of [first, deleted]) {
+      const replay = send(delivery)
+      await replay.handling
+      expect(replay.ack).toHaveBeenCalledOnce()
+    }
+    expect(await snapshot()).toEqual(before)
+  })
+
+  it('removes the inbox schema only after the inbox is deliberately discarded', async () => {
+    const inboxObjects = () => rows("SELECT type, name, sql FROM sqlite_schema WHERE tbl_name LIKE 'question_report%' ORDER BY name")
+    const schema = await inboxObjects()
+    const reports = (await snapshot()).reports.length
+    expect(reports).toBeGreaterThan(0)
+
+    // Discard in the documented order: deleting the reports records cutoffs, which still block the down migration.
+    await local.d1.prepare('DELETE FROM question_reports').run()
+    await expect(removeReports(args())).rejects.toThrow(blocked)
+    expect((await snapshot()).cutoffs.length).toBeGreaterThanOrEqual(reports)
+    await local.d1.prepare('DELETE FROM question_report_deletions').run()
+    await removeRevision(args())
+    await removeReports(args())
+    expect(await inboxObjects()).toEqual([])
+
+    await migrateReports(args())
+    await migrateRevision(args())
+    expect(await inboxObjects()).toEqual(schema)
+    const stored = send({ ...report, questionId: 'after-discard' })
+    await stored.handling
+    expect(stored.ack).toHaveBeenCalledOnce()
+    expect((await snapshot()).reports).toEqual([expect.objectContaining({ question_id: 'after-discard', status: 'new' })])
+    await local.d1.prepare('DELETE FROM question_reports').run()
+    await local.d1.prepare('DELETE FROM question_report_deletions').run()
+  })
+
+  it('resumes report migrations and rejects an existing index with a different definition', async () => {
+    const name = 'question_reports_status_idx'
+    // Retry the original migration against the schema at that point in history (the inbox is empty).
+    await removeRevision(args())
+    try {
+      await local.d1.prepare(`DROP INDEX ${name}`).run()
+      await migrateReports(args())
+      await migrateReports(args())
+
+      await local.d1.prepare(`DROP INDEX ${name}`).run()
+      await local.d1.prepare(`CREATE INDEX \`${name}\` ON \`question_reports\` (\`note\`)`).run()
+      await expect(migrateReports(args())).rejects.toThrow(`Unexpected schema for ${name}`)
+      await local.d1.prepare(`DROP INDEX ${name}`).run()
+      await migrateReports(args())
+    } finally {
+      await migrateRevision(args())
+      await migrateRevision(args())
+    }
+  })
 })

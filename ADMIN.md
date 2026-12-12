@@ -69,9 +69,22 @@ bunx wrangler queues create beeready-question-reports-staging-dlq
 - Dev uses the existing `beeready-admin-dev` D1, R2 and Worker. Run `deploy:dev` on the authorized deployment path so the Payload migration runs before the consumer starts.
 - Before enabling staging, provision the `beeready-admin-staging` D1 database, R2 bucket and Worker with Cloudflare Access for staff, then put the D1 ID in the staging section of `wrangler.jsonc` and configure `PAYLOAD_SECRET` for that Worker as for dev. With the appropriate Access credentials available, apply the Payload migrations with `CLOUDFLARE_ENV=staging bun run migrate:dev`, build with `bunx opennextjs-cloudflare build --env staging`, and deploy with `bunx wrangler deploy --config wrangler.jsonc --env staging` through the authorized deployment path.
 
-### Rolling back the inbox schema
+### Rolling back the admin
 
-The down migration drops the inbox and its deletion cutoffs. Before running it, pause the affected environment's consumer and dead-letter replay, let in-flight consumer batches finish, and stop admin deletions. Export `question_report_deletions` to access-controlled storage after those writes stop. If the schema is rolled forward, restore and verify those cutoffs in the same environment after running the up migration and before resuming intake or replay. Preserve the original message timestamps. If the cutoff export is unavailable, discard all pre-rollback messages from the report queue, its dead-letter queue, and any saved replay copies before resuming.
+Roll back the admin by redeploying an earlier version through the authorized deployment path, without running the down migrations. Payload's `migrate` skips the migrations that the earlier version does not know, and that version ignores the inbox tables and the `submission_revision` column. Reports, triage statuses, deletion cutoffs and submission revisions therefore stay in D1, and intake continues from them once the current version is deployed again. Admin versions from before the inbox have no queue handler, so first pause delivery with `bunx wrangler queues pause-delivery beeready-question-reports-dev` (or `-staging`), and resume it with `resume-delivery` after the roll-forward. Messages sent in the meantime wait in the queue for its retention period. Messages in the dead-letter queue can be replayed with their original body: the stored cutoffs and revisions keep a replay from restoring a deleted report or replacing newer details.
+
+The down migrations stop with an error rather than discard stored data: `20261212_060111_question_report_revision` while any report has a submission revision, and `20261212_032110_question_reports` while the inbox holds reports or deletion cutoffs.
+
+### Discarding the inbox
+
+Delete individual reports in the admin, which keeps their cutoffs. Discarding the whole inbox, or removing its schema, is a separate decision for the inbox owner:
+
+1. Pause delivery on the report queue, stop dead-letter replay, let in-flight consumer batches finish, and stop admin changes to reports.
+2. If the reports must be kept, export `question_reports` and `question_report_deletions` to access-controlled storage.
+3. From `apps/admin`, empty both tables in this order with `bunx wrangler d1 execute <database> --remote --command "<statement>"` (add `--env staging` for staging): `DELETE FROM question_reports`, then `DELETE FROM question_report_deletions`. The first statement records a cutoff for each report; the second removes them.
+4. Without cutoffs and revisions, an earlier delivery would restore a discarded report or replace newer details. Purge the report queue and its dead-letter queue with `bunx wrangler queues purge <queue>`, and delete any saved replay copies.
+5. To remove the schema as well, run the down migrations now; they succeed only on an empty inbox.
+6. Resume delivery once the deployed admin has the inbox schema.
 
 ## Publish to the app
 

@@ -54,7 +54,23 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
   }
 }
 
+const storedRows = async (db: MigrateDownArgs['db'], table: 'question_reports' | 'question_report_deletions') => {
+  if (!(await db.get(sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ${table}`))) return 0
+  return (await db.get<{ n: number }>(sql.raw(`SELECT COUNT(*) AS n FROM ${table}`)))?.n ?? 0
+}
+
+// Rolling back the admin does not need this: earlier versions ignore these tables. Dropping them
+// would lose reports, triage decisions and the cutoffs that keep deleted reports from returning,
+// so drop them only once the inbox has been deliberately discarded (ADMIN.md).
 export async function down({ db }: MigrateDownArgs): Promise<void> {
+  const reports = await storedRows(db, 'question_reports')
+  const cutoffs = await storedRows(db, 'question_report_deletions')
+  if (reports || cutoffs) {
+    throw new Error(
+      `The question report inbox holds ${reports} reports and ${cutoffs} deletion cutoffs. Roll back the admin ` +
+        'without migrating down, or discard the inbox first (ADMIN.md, "Discarding the inbox").',
+    )
+  }
   await db.run(sql`DROP TABLE IF EXISTS question_reports;`)
   await db.run(sql`DROP TABLE IF EXISTS question_report_deletions;`)
 }
