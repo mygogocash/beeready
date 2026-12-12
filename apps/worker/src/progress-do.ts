@@ -426,7 +426,7 @@ export class UserProgress extends DurableObject<Env> {
 
   exportData(): ProgressDump {
     // A guest deleted meanwhile (say by the clean-up) has nothing left to move.
-    if (this.deleted) return { version: 1, profile: null, attempts: [], reports: [] };
+    if (this.deleted) return { version: 1, profile: null, attempts: [], reports: [], review: [] };
     return {
       version: 1,
       profile: this.getMeta<Profile>('profile'),
@@ -438,11 +438,12 @@ export class UserProgress extends DurableObject<Env> {
 
   /**
    * The learner's own data for GET /api/account/export: profile, stats, every attempt with the
-   * learner's answers, and their question reports. Answers are the learner's choice, plus whether it
-   * was right for mock exams and placement (shown in their review after the set), never the answer
-   * key. Reads only.
+   * learner's answers, their question reports and their review queue. Answers are the learner's
+   * choice, plus whether it was right for mock exams and placement (shown in their review after the
+   * set), never the answer key; a review row leaves out its print (mockPrint hashes the answer).
+   * Reads only.
    */
-  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports'> {
+  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports' | 'review'> {
     const summary = this.summary('', nowMs);
     return {
       profile: summary.profile,
@@ -465,6 +466,10 @@ export class UserProgress extends DurableObject<Env> {
         .exec<ReportRow>(`SELECT * FROM reports ORDER BY created_at, id`)
         .toArray()
         .map((r) => ({ id: r.id, questionId: r.question_id, reason: r.reason, note: r.note, createdAt: iso(r.created_at) })),
+      review: this.sql
+        .exec<ReviewRow>(`SELECT * FROM review ORDER BY due_day, question_id`)
+        .toArray()
+        .map((r) => ({ questionId: r.question_id, step: r.step, dueDay: r.due_day, learned: !!r.learned, lastAt: iso(r.last_at) })),
     };
   }
 

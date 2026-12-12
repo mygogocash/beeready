@@ -38,6 +38,7 @@ const PROGRESS_TABLES: Record<string, string> = {
 	units: "stats.units",
 	reports: "reports",
 	totals: "stats.xp, stats.totals, stats.streak.longest",
+	review: "review (without print, the server-only hash of a mock question's revealed version)",
 };
 
 describe("where user data lives", () => {

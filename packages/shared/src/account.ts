@@ -1,4 +1,4 @@
-import type { Profile } from './progress';
+import type { Profile, ReviewScheduleItem } from './progress';
 import type { Readiness, TopicStat } from './readiness';
 import type { SubjectScore, TopicScore } from './scoring';
 import type { StreakInfo } from './streak';
@@ -72,6 +72,8 @@ export interface DataExport {
   attempts: ExportedAttempt[];
   /** Question reports the learner sent (kept 180 days). */
   reports: ExportedReport[];
+  /** The mistake-review queue: each question the learner got wrong, with its schedule (learned ones too). */
+  review: ExportedReviewItem[];
 }
 
 export interface ExportedAccount {
@@ -125,8 +127,8 @@ export interface ExportedAttempt {
   byTopic: TopicScore[];
   /**
    * `correct` only for server-scored sets (SERVER_SCORED_KINDS: mock exams and placement), whose
-   * review the learner gets after the set; null for lessons and drills, whose answers are checked
-   * one by one through /api/check. The attempt's `correct` total is always there.
+   * review the learner gets after the set; null for lessons, drills and reviews, whose answers are
+   * checked one by one through /api/check. The attempt's `correct` total is always there.
    */
   answers: { questionId: string; choice: number | null; correct: boolean | null; timeMs: number }[];
 }
@@ -137,4 +139,10 @@ export interface ExportedReport {
   reason: string;
   note: string | null;
   createdAt: string;
+}
+
+/** One question of the learner's mistake-review queue: the schedule fields GET /api/review shows. */
+export interface ExportedReviewItem extends ReviewScheduleItem {
+  /** When the set that last changed this schedule finished. */
+  lastAt: string;
 }

@@ -314,7 +314,7 @@ describe("delete my account", () => {
 		expect(await rejection(stub.erase())).toBe("user_deleted");
 		expect(await rejection(stub.exportForLearner())).toBe("user_deleted");
 		// Moving a deleted guest's data somewhere finds nothing to move.
-		expect(await stub.exportData()).toEqual({ version: 1, profile: null, attempts: [], reports: [] });
+		expect(await stub.exportData()).toEqual({ version: 1, profile: null, attempts: [], reports: [], review: [] });
 		await expectProgressErased(id);
 		// Erasing again is harmless.
 		await stub.eraseDeleted();
@@ -560,6 +560,10 @@ describe("download my data", () => {
 		for (const a of data.attempts.flatMap((x) => x.answers)) expect(Object.keys(a).sort()).toEqual(["choice", "correct", "questionId", "timeMs"]);
 
 		expect(data.reports).toEqual([{ id: expect.any(String), questionId: "ana-003", reason: "unclear", note: "ตัวเลือกกำกวม", createdAt: expect.any(String) }]);
+		// The lesson's mistake is in the review queue: its schedule, not the server-only print.
+		expect(data.review).toEqual([
+			{ questionId: "ana-003", step: 0, dueDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), learned: false, lastAt: new Date(lesson.finishedAt).toISOString() },
+		]);
 	});
 
 	it("carries no answer key and no token or secret", async () => {
@@ -582,6 +586,7 @@ describe("download my data", () => {
 		expect(data.account.signInMethods).toEqual([{ provider: "google", accountId: "3000export", createdAt: expect.any(String) }]);
 		expect(data.attempts).toEqual([]);
 		expect(data.reports).toEqual([]);
+		expect(data.review).toEqual([]);
 	});
 
 	it("needs a session, and is rate-limited per user: 3 a minute, then 429 with Retry-After", async () => {
