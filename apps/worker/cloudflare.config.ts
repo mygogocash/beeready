@@ -24,7 +24,12 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * needs no binding.
  *
  * Cron: once a day, guests inactive for 90 days are deleted (src/guest-cleanup.ts).
- * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only.
+ * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only. Every
+ * hour, the purge queue finishes deletions whose erase failed (src/user-deletion.ts).
+ *
+ * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
+ * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it
+ * (see README.md, "Maintenance mode"). Locally, put MAINTENANCE=true in .dev.vars.
  *
  * Secrets are never set here. Remote: `cf workers secrets update` (or
  * `cf deploy --secrets-file`). Local: the gitignored .dev.vars file.
@@ -47,7 +52,8 @@ const MODES = {
 		googleClientId: "" as string,
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
-		reportLimitNamespace: "7121",
+		exportLimitNamespace: "7121",
+		reportLimitNamespace: "7131",
 		// "false" = the guest clean-up deletes; anything else only logs counts.
 		guestCleanupDryRun: "false" as string,
 	},
@@ -60,7 +66,8 @@ const MODES = {
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
-		reportLimitNamespace: "7122",
+		exportLimitNamespace: "7122",
+		reportLimitNamespace: "7132",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
@@ -81,9 +88,30 @@ const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
 // Bound queue work even when the same existing DO report is submitted repeatedly.
 const REPORT_SEND_LIMIT = { limit: 30, period: 60 } as const;
 
+// "Download my data" (GET /api/account/export) per user: each export reads the user's whole history.
+// A person needs one; a few a minute covers a retry. The Vitest mode uses the same limit.
+const EXPORT_LIMIT = { limit: 3, period: 60 } as const;
+
 // 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
-// many cron jobs that start at :00.
+// many cron jobs that start at :00. A short purge-queue pass, then the guest clean-up.
 const GUEST_CLEANUP_CRON = "17 20 * * *";
+// Every hour: the purge queue only. scheduled() in src/index.ts tells the two apart by the hour
+// field: "*" is this hourly run.
+const PURGE_QUEUE_CRON = "47 * * * *";
+
+// The app's pages go through the Worker first, only so that maintenance mode can answer them
+// (src/maintenance.ts); everything else passes straight to the static assets. Static files that
+// are not pages skip the Worker entirely: bundles, fonts, packs, icons, the manifest.
+const RUN_WORKER_FIRST = [
+	"/*",
+	"!/_expo/*",
+	"!/assets/*",
+	"!/packs/*",
+	"!/icons/*",
+	"!/favicon.ico",
+	"!/manifest.webmanifest",
+];
+
 
 const COMPAT = {
 	compatibilityDate: "2026-12-01",
@@ -138,8 +166,9 @@ export default defineConfig((ctx) => {
 					DB: bindings.d1({ name: "beeready-test" }),
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
+					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
 					QUESTION_REPORTS: bindings.queue({ name: "beeready-question-reports-test" }),
-					REPORT_SEND_LIMIT: bindings.rateLimit({ namespace: "7123", simple: REPORT_SEND_LIMIT }),
+					REPORT_SEND_LIMIT: bindings.rateLimit({ namespace: "7133", simple: REPORT_SEND_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
 				},
 				exports: WORKER_EXPORTS,
@@ -164,6 +193,9 @@ export default defineConfig((ctx) => {
 		googleClientId && (!local || devVars.GOOGLE_CLIENT_SECRET)
 			? { GOOGLE_CLIENT_SECRET: bindings.secret() }
 			: {};
+	// Local only, and only when .dev.vars has it: deployed Workers get MAINTENANCE as an undeclared
+	// secret (a declared one would have to be set before every deploy).
+	const maintenance = local && devVars.MAINTENANCE ? { MAINTENANCE: bindings.secret() } : {};
 	return {
 		accountId: ACCOUNT_ID,
 		worker: {
@@ -176,7 +208,7 @@ export default defineConfig((ctx) => {
 			assets: {
 				htmlHandling: "auto-trailing-slash",
 				notFoundHandling: "404-page",
-				runWorkerFirst: ["/api/*"],
+				runWorkerFirst: RUN_WORKER_FIRST,
 			},
 			env: {
 				BETTER_AUTH_URL: local ? bindings.secret() : bindings.text(mode.url),
@@ -191,13 +223,15 @@ export default defineConfig((ctx) => {
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
+				EXPORT_LIMIT: bindings.rateLimit({ namespace: mode.exportLimitNamespace, simple: EXPORT_LIMIT }),
 				QUESTION_REPORTS: bindings.queue({ name: mode.questionReportsQueue }),
 				REPORT_SEND_LIMIT: bindings.rateLimit({ namespace: mode.reportLimitNamespace, simple: REPORT_SEND_LIMIT }),
+				...maintenance,
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},
 			exports: WORKER_EXPORTS,
-			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON })],
+			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON }), triggers.scheduled({ schedule: PURGE_QUEUE_CRON })],
 		},
 	};
 });

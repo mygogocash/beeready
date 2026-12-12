@@ -181,6 +181,29 @@ export async function signInGuest(): Promise<Client> {
 	return client;
 }
 
+/**
+ * Runs a rate-limit test so that every request it counts falls in one window of the local limiter.
+ * Miniflare's simple rate limiter counts in fixed windows aligned to the wall clock
+ * (floor(now / period)), so a test that crosses a boundary (likely on a slow runner) starts counting
+ * from zero partway through, and the request that should be over the limit gets 200. When the window
+ * changed while the body ran, it runs once more; `body` must sign in new users, so it starts from
+ * zero. A failure within one window is a real failure.
+ */
+export async function inOneRateLimitWindow(periodSeconds: number, body: () => Promise<void>): Promise<void> {
+	// The isolate's clock moves on I/O: read before the first request and after the last response,
+	// these bracket the times at which the limiter counted.
+	const window = () => Math.floor(Date.now() / (periodSeconds * 1000));
+	for (let run = 1; ; run++) {
+		const start = window();
+		try {
+			await body();
+			return;
+		} catch (error) {
+			if (run > 1 || window() === start) throw error;
+		}
+	}
+}
+
 export const validProfile = {
 	examId: EXAM_ID,
 	examDate: "2027-03-01",

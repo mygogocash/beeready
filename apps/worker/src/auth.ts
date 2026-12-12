@@ -6,7 +6,8 @@ import { drizzle } from 'drizzle-orm/d1';
 import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import * as schema from './db/schema';
 import { type Env, googleEnabled, lineEnabled } from './env';
-import type { UserProgress } from './progress-do';
+import { isUserDeleted, type UserProgress } from './progress-do';
+import { retireLinkedGuest } from './user-deletion';
 
 export interface AuthDeps {
   /** D1 binding to use (e.g. a counting proxy); defaults to env.DB. */
@@ -34,11 +35,12 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
     plugins: [
       anonymous({
         ...anonymousBase,
-        // A guest signed in with Google (or later LINE): move everything they practised to the
-        // signed-in user before the plugin deletes the guest user from D1.
+        // Move the guest's progress, then retire their identity with a durable purge entry.
+        disableDeleteAnonymousUser: true,
         onLinkAccount: async ({ anonymousUser, newUser }) => {
+          if (newUser.user.isAnonymous || newUser.user.id === anonymousUser.user.id) return;
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
-          await moveProgress(deps.progress, anonymousUser.user.id, newUser.user.id);
+          await moveProgress(deps.db ?? env.DB, deps.progress, anonymousUser.user.id, newUser.user.id);
         },
       }),
     ],
@@ -53,6 +55,7 @@ export type Auth = ReturnType<typeof createAuth>;
  * by ID, so a retry after a partial failure does not double-count.
  */
 export async function moveProgress(
+  db: D1Database,
   ns: DurableObjectNamespace<UserProgress>,
   fromUserId: string,
   toUserId: string,
@@ -60,9 +63,14 @@ export async function moveProgress(
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
-  const dump = await from.exportData();
+  const dump = await from.exportData().catch((error: unknown) => {
+    // Deletion (or an earlier link) already retired this source.
+    if (isUserDeleted(error)) return null;
+    throw error;
+  });
+  if (!dump) return { attemptsAdded: 0 };
   const result = await to.importData(dump);
-  await from.erase();
+  await retireLinkedGuest(db, ns, fromUserId);
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
 }

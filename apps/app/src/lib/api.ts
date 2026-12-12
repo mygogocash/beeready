@@ -1,6 +1,8 @@
 import type {
   AttemptRequest,
   CheckResponse,
+  DeleteAccountRequest,
+  DeleteAccountResponse,
   FeaturesResponse,
   MeResponse,
   Profile,
@@ -26,6 +28,19 @@ export class ApiError extends Error {
   }
 }
 
+function parse(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null; // not JSON (e.g. an HTML error page from a proxy)
+  }
+}
+
+function errorOf(res: Response, data: unknown): ApiError {
+  const code = (data && typeof data === 'object' && ('error' in data ? (data as { error: unknown }).error : (data as { code?: unknown }).code)) || res.statusText;
+  return new ApiError(res.status, String(code));
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(getApiOrigin() + path, {
     method,
@@ -33,18 +48,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const text = await res.text();
-  let data: unknown = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    // not JSON (e.g. an HTML error page from a proxy)
-  }
-  if (!res.ok) {
-    const code = (data && typeof data === 'object' && ('error' in data ? (data as { error: unknown }).error : (data as { code?: unknown }).code)) || res.statusText;
-    throw new ApiError(res.status, String(code));
-  }
+  const data = parse(await res.text());
+  if (!res.ok) throw errorOf(res, data);
   return data as T;
+}
+
+/** GET /api/account/export: the learner's data as a file (the body is kept as it came). */
+async function download(path: string): Promise<{ blob: Blob; fileName: string }> {
+  const res = await fetch(getApiOrigin() + path, { credentials: 'include' });
+  if (!res.ok) throw errorOf(res, parse(await res.text()));
+  const fileName = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'beeready-data.json';
+  return { blob: await res.blob(), fileName };
 }
 
 export const api = {
@@ -58,6 +72,23 @@ export const api = {
     request<CheckResponse>('GET', `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`),
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
+  /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
+  deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body),
+  /** Whether a deletion whose answer was lost went through: its outcome, or null if it did not. */
+  deletionStatus: async (requestId: string) => {
+    try {
+      const result = await request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`);
+      if (result?.ok !== true || typeof result.progressErased !== 'boolean') throw new Error('invalid_deletion_receipt');
+      return result;
+    } catch (e) {
+      // Only this code means "no such deletion"; any other 404 (an older Worker without the route)
+      // says nothing, like a network error.
+      if (e instanceof ApiError && e.status === 404 && e.code === 'no_such_deletion') return null;
+      throw e;
+    }
+  },
+  /** For the account the learner is looking at (409 if the session is someone else's by now). */
+  exportData: (userId: string) => download(`/api/account/export?userId=${encodeURIComponent(userId)}`),
 
   /** Better Auth anonymous plugin: creates a guest user and sets the session cookie. */
   signInAnonymous: () => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/anonymous`, {}),

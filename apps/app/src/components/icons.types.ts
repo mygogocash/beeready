@@ -24,6 +24,10 @@ export type IconName =
   | 'bolt'
   | 'play'
   | 'info'
+  | 'download'
+  | 'trash'
+  | 'phone'
+  | 'external'
   | 'google';
 
 export interface IconProps {
