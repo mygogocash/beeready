@@ -374,7 +374,8 @@ describe("the request to Claude", () => {
 		const guest = await guestWhoChecked("ana-006");
 		await askTutor(guest, "ana-006", "explain", ip);
 		const [call] = calls;
-		expect(call!.url).toMatch(new RegExp(`^${GATEWAY.replace(/[.]/g, "\\.")}/v1/messages(\\?|$)`));
+		const url = new URL(call!.url);
+		expect(`${url.origin}${url.pathname}`).toBe(`${GATEWAY}/v1/messages`);
 		// AI Gateway takes the provider key from x-api-key only: the SDK's bearer header is removed.
 		expect(call!.headers.get("x-api-key")).toBe("test-anthropic-key");
 		expect(call!.headers.get("authorization")).toBeNull();
