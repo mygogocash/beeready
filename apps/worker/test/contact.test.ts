@@ -61,7 +61,7 @@ function contactEvents(log: ReturnType<typeof vi.spyOn>) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("POST /api/contact", () => {
-	it("stores a valid message, forwards it to Workers Logs, and needs no session", async () => {
+	it("stores a valid message in D1, logs only its ID and topic, and needs no session", async () => {
 		const log = vi.spyOn(console, "log");
 		const email = `a-${crypto.randomUUID()}@example.com`;
 		const ip = newIp();
@@ -76,10 +76,11 @@ describe("POST /api/contact", () => {
 		expect(row!.ip_hash).toBe(await ipHash(env.BETTER_AUTH_SECRET, ip));
 		expect(JSON.stringify(row)).not.toContain(ip);
 
+		// Workers Logs get a notification without personal data: no name, email, text or user ID.
 		const events = contactEvents(log);
-		expect(events).toEqual([
-			{ event: "contact_message", id: row!.id, createdAt: row!.created_at, userId: null, name: "สมหญิง", email, topic: "usage", message: valid.message },
-		]);
+		expect(events).toEqual([{ event: "contact_message", id: row!.id, topic: "usage" }]);
+		const logged = log.mock.calls.map((c) => String(c[0])).join("\n");
+		for (const personal of [email, "สมหญิง", valid.message, ip]) expect(logged).not.toContain(personal);
 	});
 
 	it("attaches the sender's user ID when they are signed in, without creating a session", async () => {

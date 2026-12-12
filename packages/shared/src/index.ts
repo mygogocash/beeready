@@ -1,4 +1,5 @@
 export * from './contact';
+export * from './seo';
 export * from './content';
 export * from './dates';
 export * from './path';

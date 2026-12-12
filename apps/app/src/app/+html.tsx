@@ -1,6 +1,8 @@
 import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import { type PropsWithChildren, isValidElement } from 'react';
 
+import { robotsMetaContent } from '@beeready/shared';
+
 import { APP_METADATA } from '@/lib/metadata';
 
 /**
@@ -19,7 +21,7 @@ import { APP_METADATA } from '@/lib/metadata';
  * involved, so hydration is unaffected. Public pages other than / (/faq, /contact, …) never redirect.
  * <title>, description and the social tags: a public page exports generateMetadata (src/lib/metadata.ts)
  * and Expo Router puts its tags in headNodes. Every other page (the app screens, 404) gets AppHead:
- * the same link-preview card, but noindex.
+ * the same link-preview card, but noindex (and nofollow too outside the production build).
  *
  * LINE: the LIFF code is kept in src/lib (liff*.ts) but not started; the LIFF ?liff.state handling
  * that used to live here returns when LINE sign-in is switched on.
@@ -42,7 +44,7 @@ function AppHead() {
     <>
       <title>{m.title}</title>
       <meta name="description" content={m.description} />
-      <meta name="robots" content="noindex, follow" />
+      <meta name="robots" content={robotsMetaContent(m.robots)} />
       <meta property="og:type" content={m.openGraph.type} />
       <meta property="og:site_name" content={m.openGraph.siteName} />
       <meta property="og:locale" content={m.openGraph.locale} />

@@ -203,7 +203,8 @@ app.post('/reports', async (c) => {
 });
 
 /**
- * The contact form (/contact). No session needed (the public pages never create a guest), but a
+ * The contact form (/contact). Stored in D1; Workers Logs get only the message ID and topic.
+ * No session needed (the public pages never create a guest), but a
  * signed-in sender's user ID is attached so support can find their progress. Rate-limited per IP
  * (CONTACT_LIMIT: a few a minute) and capped per IP per day. A post with the honeypot filled in
  * gets the same answer as a real one and is dropped, so a bot learns nothing.
@@ -231,8 +232,9 @@ app.post('/contact', async (c) => {
     // The daily cap per IP (CONTACT_DAILY_LIMIT in src/contact.ts).
     return c.json({ error: 'too_many_messages' }, 429, { ...noStore, 'Retry-After': '3600' });
   }
-  // Forwarded as one structured event in Workers Logs (observability), like question reports.
-  console.log(JSON.stringify({ event: 'contact_message', ...message }));
+  // A notification in Workers Logs (observability): the ID and topic only. The name, email, text and
+  // user ID stay in D1 (purged after CONTACT_RETENTION_DAYS); support reads them there.
+  console.log(JSON.stringify({ event: 'contact_message', id: message.id, topic: message.topic }));
   return c.json({ ok: true }, 201, noStore);
 });
 

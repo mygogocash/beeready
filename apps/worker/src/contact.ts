@@ -1,8 +1,9 @@
 import { CONTACT_RETENTION_DAYS, type ContactMessage } from '@beeready/shared';
 
 /**
- * Contact form storage (POST /api/contact in index.ts): one D1 row per message, plus a
- * `contact_message` event in Workers Logs, the same way question reports are forwarded today.
+ * Contact form storage (POST /api/contact in index.ts): one D1 row per message (the only copy of
+ * the name, email, text and user ID, purged after CONTACT_RETENTION_DAYS), plus a `contact_message`
+ * event in Workers Logs with the message ID and topic only.
  *
  * Limits, in order: a Workers rate-limit binding (CONTACT_LIMIT, per IP per minute), then a daily cap
  * per IP counted here from D1, in the same statement as the insert. The IP is never stored: rows keep an HMAC of it (keyed with the

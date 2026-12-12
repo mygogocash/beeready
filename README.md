@@ -20,6 +20,6 @@ Tests:
 - `cd apps/worker && bunx vitest run` runs the API tests on workerd.
 - `bunx playwright test` runs the smoke and website tests against localhost:8787. Set `BASE_URL=` to run them against a live URL.
 
-The canonical URLs, social cards, robots.txt and sitemap.xml use `EXPO_PUBLIC_SITE_URL` (set it for the build; default: the dev URL). `cd apps/app && bun run og-image` regenerates the 1200x630 share image.
+The canonical URLs, social cards, robots.txt and sitemap.xml use `EXPO_PUBLIC_SITE_URL` (set it for the build; default: the dev URL). Only the production build is open to search engines: build it with `EXPO_PUBLIC_SITE_URL=<production URL> EXPO_PUBLIC_ALLOW_INDEXING=true`. Every other build (local, CI, dev, staging) serves `Disallow: /` and noindex on every page. `cd apps/app && bun run og-image` regenerates the 1200x630 share image.
 
 Deploy with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`).

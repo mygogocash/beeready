@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+
 import { type Page, type Request, expect, test } from '@playwright/test';
 
 /**
@@ -9,15 +11,85 @@ import { type Page, type Request, expect, test } from '@playwright/test';
 const id = (page: Page, testId: string) => page.getByTestId(testId);
 const isLocal = !process.env.BASE_URL || /localhost|127\.0\.0\.1/.test(process.env.BASE_URL);
 
+/**
+ * A full-length screenshot of a public page. The page scrolls inside React Native Web's ScrollView,
+ * so Playwright's fullPage capture sees only the first screen; growing the viewport to the content
+ * height instead gave tiled, cropped images under the phone's mobile emulation at 2x. So this
+ * scrolls the ScrollView one screen at a time at the normal viewport size, then joins the captures
+ * on a canvas (in the page, not attached to it) and writes one PNG.
+ */
 async function shot(page: Page, name: string) {
   const dir = process.env.SHOTS_DIR;
   if (!dir) return;
-  // The page scrolls inside React Native Web's ScrollView: grow the viewport to the content first.
-  const size = page.viewportSize()!;
-  const height = await page.evaluate(() => Math.max(...[...document.querySelectorAll('div')].map((d) => d.scrollHeight)));
-  await page.setViewportSize({ width: size.width, height: Math.min(height, 8000) });
-  await page.screenshot({ path: `${dir}/${test.info().project.name}-${name}.png` });
-  await page.setViewportSize(size);
+  const scroller = await page.evaluateHandle(() => {
+    const scrolling = [...document.querySelectorAll('div')].filter(
+      (d) => d.scrollHeight > d.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(d).overflowY),
+    );
+    return scrolling.sort((a, b) => b.scrollHeight - a.scrollHeight)[0] ?? null;
+  });
+  const element = scroller.asElement();
+  const file = `${dir}/${test.info().project.name}-${name}.png`;
+  if (!element) {
+    await page.screenshot({ path: file });
+    return;
+  }
+  const box = (await element.boundingBox())!;
+  const { total, view, start } = await element.evaluate((el: HTMLElement) => ({ total: el.scrollHeight, view: el.clientHeight, start: el.scrollTop }));
+  const slices: { data: string; skip: number; height: number }[] = [];
+  for (let offset = 0; offset < total; offset += view) {
+    const actual = await element.evaluate(async (el: HTMLElement, y: number) => {
+      el.scrollTop = y;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return el.scrollTop;
+    }, offset);
+    const png = await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: view }, animations: 'disabled' });
+    // The last screen cannot scroll a full view further: keep only the part not captured yet.
+    slices.push({ data: png.toString('base64'), skip: offset - actual, height: Math.min(view, total - offset) });
+  }
+  await element.evaluate((el: HTMLElement, y: number) => (el.scrollTop = y), start);
+  const joined = await page.evaluate(
+    async ({ slices, width, total }) => {
+      const dpr = window.devicePixelRatio;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(total * dpr);
+      const ctx = canvas.getContext('2d')!;
+      let y = 0;
+      for (const s of slices) {
+        const img = new Image();
+        img.src = `data:image/png;base64,${s.data}`;
+        await img.decode();
+        ctx.drawImage(img, 0, s.skip * dpr, canvas.width, s.height * dpr, 0, y * dpr, canvas.width, s.height * dpr);
+        y += s.height;
+      }
+      return canvas.toDataURL('image/png').split(',')[1]!;
+    },
+    { slices, width: box.width, total },
+  );
+  writeFileSync(file, Buffer.from(joined, 'base64'));
+}
+
+/**
+ * Horizontal overflow at the current viewport: the document must not be wider than the window,
+ * and no visible element may reach past either edge (React Native Web's ScrollView would clip
+ * such an element instead of widening the page, so the document width alone would miss it).
+ * The honeypot is off screen on purpose and hidden from everyone, so aria-hidden is skipped.
+ */
+async function horizontalOverflow(page: Page) {
+  return page.evaluate(() => {
+    const width = window.innerWidth;
+    const wide: string[] = [];
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.closest('[aria-hidden="true"]')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.right > width + 0.5 || r.left < -0.5) {
+        const label = el.getAttribute('data-testid') ?? el.tagName.toLowerCase();
+        wide.push(`${label} [${Math.round(r.left)}, ${Math.round(r.right)}] "${(el.textContent ?? '').trim().slice(0, 30)}"`);
+      }
+    }
+    return { width, documentWidth: document.documentElement.scrollWidth, wide: wide.slice(0, 10) };
+  });
 }
 
 /** Collects page errors and guest sign-ups (the public pages must not create guests). */
@@ -286,6 +358,21 @@ test.describe('FAQ and contact pages', () => {
   });
 });
 
+test.describe('phone layout', () => {
+  test('/, /faq and /contact have no horizontal overflow at 360x800', async ({ page }) => {
+    test.skip(page.viewportSize()!.width !== 360, 'phone size only');
+    for (const path of ['/', '/faq', '/contact']) {
+      await page.goto(path);
+      await expect(id(page, 'site-footer')).toBeVisible();
+      // Open every accordion, so long answers are measured too.
+      await page.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
+      const result = await horizontalOverflow(page);
+      expect(result.documentWidth, path).toBeLessThanOrEqual(result.width);
+      expect(result.wide, path).toEqual([]);
+    }
+  });
+});
+
 test.describe('SEO', () => {
   const head = async (page: Page, path: string) => {
     const res = await page.request.get(path);
@@ -295,17 +382,28 @@ test.describe('SEO', () => {
   const meta = (html: string, attr: string, key: string) =>
     new RegExp(`<meta ${attr}="${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" content="([^"]*)"`).exec(html)?.[1] ?? null;
 
-  test('public pages: title, description, canonical, robots and social cards in the static HTML', async ({ page }) => {
+  // Only the production build is open to search engines (EXPO_PUBLIC_ALLOW_INDEXING=true). Local,
+  // CI, dev and staging builds must be closed; run with EXPECT_INDEXING=true against production.
+  const production = process.env.EXPECT_INDEXING === 'true';
+
+  test('public pages: title, description, robots, canonical and social cards in the static HTML', async ({ page }) => {
     for (const path of ['/', '/faq', '/contact']) {
       const html = await head(page, path);
       expect(html, path).toMatch(/<html lang="th"/);
       expect((html.match(/<title>/g) ?? []).length, path).toBe(1);
+      expect((html.match(/<meta name="robots"/g) ?? []).length, path).toBe(1);
       expect(meta(html, 'name', 'description'), path).toBeTruthy();
-      expect(meta(html, 'name', 'robots'), path).toMatch(/^index, follow/);
+      const url = new RegExp(`^https?://[^/]+${path === '/' ? '/$' : `${path}$`}`);
       const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1];
-      expect(canonical, path).toMatch(new RegExp(`^https://[^/]+${path === '/' ? '/$' : `${path}$`}`));
-      expect(meta(html, 'property', 'og:url'), path).toBe(canonical);
-      expect(meta(html, 'property', 'og:image'), path).toMatch(/^https:\/\/[^/]+\/og\.png$/);
+      if (production) {
+        expect(meta(html, 'name', 'robots'), path).toBe('index, follow, max-image-preview:large');
+        expect(canonical, path).toMatch(url);
+      } else {
+        expect(meta(html, 'name', 'robots'), path).toBe('noindex, nofollow');
+        expect(canonical, path).toBeUndefined();
+      }
+      expect(meta(html, 'property', 'og:url'), path).toMatch(url);
+      expect(meta(html, 'property', 'og:image'), path).toMatch(/^https?:\/\/[^/]+\/og\.png$/);
       expect(meta(html, 'property', 'og:image:width'), path).toBe('1200');
       expect(meta(html, 'property', 'og:image:height'), path).toBe('630');
       expect(meta(html, 'name', 'twitter:card'), path).toBe('summary_large_image');
@@ -315,18 +413,24 @@ test.describe('SEO', () => {
   test('app screens are noindex and have no canonical URL', async ({ page }) => {
     for (const path of ['/home', '/welcome', '/exam', '/results']) {
       const html = await head(page, path);
-      expect(meta(html, 'name', 'robots'), path).toBe('noindex, follow');
+      expect((html.match(/<meta name="robots"/g) ?? []).length, path).toBe(1);
+      expect(meta(html, 'name', 'robots'), path).toBe(production ? 'noindex, follow' : 'noindex, nofollow');
       expect(html, path).not.toContain('rel="canonical"');
     }
   });
 
   test('robots.txt, sitemap.xml and the OG image', async ({ page }) => {
     const robots = await (await page.request.get('/robots.txt')).text();
-    expect(robots).toMatch(/^Sitemap: https:\/\/[^/]+\/sitemap\.xml$/m);
-    expect(robots).toContain('Disallow: /api/\n');
-    // App screens stay crawlable so search engines can read their noindex tag (a blocked URL can
-    // still be listed from links); they are only kept out of the sitemap.
-    expect(robots.match(/^Disallow: .*$/gm)).toEqual(['Disallow: /api/']);
+    expect(robots).toMatch(/^User-agent: \*$/m);
+    if (production) {
+      // App screens stay crawlable so search engines can read their noindex tag (a blocked URL can
+      // still be listed from links); they are only kept out of the sitemap.
+      expect(robots.match(/^Disallow: .*$/gm)).toEqual(['Disallow: /api/']);
+      expect(robots).toMatch(/^Sitemap: https:\/\/[^/]+\/sitemap\.xml$/m);
+    } else {
+      expect(robots.match(/^Disallow: .*$/gm)).toEqual(['Disallow: /']);
+      expect(robots).not.toContain('Sitemap:');
+    }
 
     const sitemap = await (await page.request.get('/sitemap.xml')).text();
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname);

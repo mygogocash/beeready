@@ -1,4 +1,6 @@
-import { OG_IMAGE, PUBLIC_PAGES, type PublicPage, SITE_NAME, absoluteUrl } from './site';
+import { type RobotsDirectives, type SeoPageKind, robotsDirectives } from '@beeready/shared';
+
+import { INDEXING_ALLOWED, OG_IMAGE, PUBLIC_PAGES, type PublicPage, SITE_NAME, absoluteUrl } from './site';
 
 /**
  * <head> tags for the static HTML: title, description, robots, canonical URL, Open Graph and Twitter
@@ -8,6 +10,10 @@ import { OG_IMAGE, PUBLIC_PAGES, type PublicPage, SITE_NAME, absoluteUrl } from 
  * Routes without one (the app screens, 404) get APP_METADATA from +html.tsx: the same card, but
  * noindex and no canonical URL.
  *
+ * Robots: only the production build (EXPO_PUBLIC_ALLOW_INDEXING=true, see site.ts) indexes the public
+ * pages and gives them a canonical URL; every other build is noindex, nofollow everywhere
+ * (packages/shared/src/seo.ts).
+ *
  * Every URL is absolute, from SITE_URL: LINE, Facebook and search engines need absolute og:image
  * and canonical URLs.
  */
@@ -16,7 +22,7 @@ import { OG_IMAGE, PUBLIC_PAGES, type PublicPage, SITE_NAME, absoluteUrl } from 
 export interface PageMetadata {
   title: string;
   description: string;
-  robots: { index: boolean; follow: boolean; 'max-image-preview'?: 'large' };
+  robots: RobotsDirectives;
   alternates?: { canonical: string };
   openGraph: {
     type: 'website';
@@ -30,14 +36,15 @@ export interface PageMetadata {
   twitter: { card: 'summary_large_image'; title: string; description: string; images: { url: string; alt: string }[] };
 }
 
-function build(page: Omit<PublicPage, 'path'> & { path?: string }, indexable: boolean): PageMetadata {
+function build(page: Omit<PublicPage, 'path'> & { path?: string }, kind: SeoPageKind): PageMetadata {
   const url = absoluteUrl(page.path ?? '/');
   const image = absoluteUrl(OG_IMAGE.path);
   return {
     title: page.title,
     description: page.description,
-    robots: indexable ? { index: true, follow: true, 'max-image-preview': 'large' } : { index: false, follow: true },
-    ...(indexable ? { alternates: { canonical: url } } : {}),
+    robots: robotsDirectives(kind, INDEXING_ALLOWED),
+    // A canonical URL only where the page may be indexed (noindex with a canonical sends mixed signals).
+    ...(kind === 'public' && INDEXING_ALLOWED ? { alternates: { canonical: url } } : {}),
     openGraph: {
       type: 'website',
       siteName: SITE_NAME,
@@ -51,14 +58,14 @@ function build(page: Omit<PublicPage, 'path'> & { path?: string }, indexable: bo
   };
 }
 
-/** An indexable public page, with its canonical URL. */
+/** A public page: indexed, with its canonical URL, on the production build. */
 export function pageMetadata(page: PublicPage): PageMetadata {
-  return build(page, true);
+  return build(page, 'public');
 }
 
 /** App screens: the landing page's card for link previews, but noindex and no canonical URL. */
 export const APP_TITLE = 'BeeReady · เตรียมสอบ ก.พ. ภาค ก';
-export const APP_METADATA: PageMetadata = build({ title: APP_TITLE, description: PUBLIC_PAGES.home.description }, false);
+export const APP_METADATA: PageMetadata = build({ title: APP_TITLE, description: PUBLIC_PAGES.home.description }, 'app');
 
 /** document.title for a path after a client-side navigation (the static HTML already has it). */
 export function titleFor(pathname: string): string {

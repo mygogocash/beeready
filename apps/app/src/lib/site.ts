@@ -1,22 +1,34 @@
+import { isIndexingAllowed } from '@beeready/shared';
+
 /**
  * The public website around the app: its URL, its pages and the support contacts.
  *
  * SITE_URL is the one place canonical URLs, Open Graph URLs, robots.txt and sitemap.xml take their
  * origin from. The domain is not chosen yet, so it defaults to dev; set EXPO_PUBLIC_SITE_URL when
- * building (it is inlined at build time), e.g.
- *   EXPO_PUBLIC_SITE_URL=https://www.example.co.th bun run build
+ * building (it is inlined at build time).
+ *
+ * Search engines: only the production build may be indexed. Build it with both variables:
+ *   EXPO_PUBLIC_SITE_URL=https://www.example.co.th EXPO_PUBLIC_ALLOW_INDEXING=true bun run build
+ * Without EXPO_PUBLIC_ALLOW_INDEXING (dev, staging, local, CI) robots.txt disallows everything and
+ * every page is noindex, nofollow (rules in packages/shared/src/seo.ts).
  * scripts/build-seo.ts reads this file too (Bun runs TypeScript), so the HTML and the robots and
  * sitemap files always agree. This module must stay free of React Native imports for that reason.
  */
 
 const DEFAULT_SITE_URL = 'https://beeready-dev.myinternal.workers.dev';
 
-function normalise(url: string | undefined): string {
+/** The origin of a URL like "https://www.example.co.th/" (no path), or null when it is not one. */
+function origin(url: string | undefined): string | null {
   const value = (url ?? '').trim().replace(/\/+$/, '');
-  return /^https?:\/\/[^/\s]+$/.test(value) ? value : DEFAULT_SITE_URL;
+  return /^https?:\/\/[^/\s]+$/.test(value) ? value : null;
 }
 
-export const SITE_URL = normalise(process.env.EXPO_PUBLIC_SITE_URL);
+const configuredUrl = origin(process.env.EXPO_PUBLIC_SITE_URL);
+export const SITE_URL = configuredUrl ?? DEFAULT_SITE_URL;
+/** True when the build was given EXPO_PUBLIC_SITE_URL (build-seo.ts refuses indexing without it). */
+export const SITE_URL_CONFIGURED = configuredUrl !== null;
+/** The production build: public pages indexed (EXPO_PUBLIC_ALLOW_INDEXING=true). */
+export const INDEXING_ALLOWED = isIndexingAllowed(process.env.EXPO_PUBLIC_ALLOW_INDEXING);
 export const SITE_NAME = 'BeeReady';
 
 /** Absolute URL of a path on the site ("/" → "https://…/"). */
@@ -34,7 +46,8 @@ export interface PublicPage {
 }
 
 /**
- * Pages for people who do not use the app yet: indexed, in the sitemap, with the site footer.
+ * Pages for people who do not use the app yet: in the sitemap, with the site footer, and indexed on
+ * the production build.
  * /privacy and /terms come from another change; until their pages exist, build-seo.ts leaves them
  * out of the sitemap (it lists only pages the export produced).
  */
