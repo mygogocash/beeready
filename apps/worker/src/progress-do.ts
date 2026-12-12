@@ -91,10 +91,10 @@ type ReviewRow = {
   /** finishedAt of the attempt that last changed the row: older attempts (sent late) never undo a newer one. */
   last_at: number;
   /**
-   * For a mock question, the print (mockPrint) of the version that was revealed when the row last
-   * changed; null for a practice question, and for a mock row the v3 backfill made (the version is
-   * not known). A pack update that changes the question under the same ID leaves the row out (see
-   * inQueue) until a new mock reveals the new version and the user gets it wrong.
+   * For a mock question, the print (mockPrint) of the revealed version. The schedule can change
+   * independently during replay or import. Null for practice and for a mock row with only
+   * unversioned history. A pack update that changes a mock question under the same ID leaves the
+   * row out (see inQueue) until the new version is revealed and queued.
    */
   print: string | null;
 };
@@ -443,21 +443,27 @@ export class UserProgress extends DurableObject<Env> {
         this.sql.exec(`UPDATE totals SET longest_streak = max(longest_streak, ?) WHERE id = 1`, longest);
       }
       for (const r of dump.reports) this.insertReport(r.id, r.question_id, r.reason, r.note, r.created_at);
-      // Review queue: per question, the schedule changed last wins (imported attempts are not
-      // replayed into the queue; the dump carries its result).
+      // Import the latest schedule and keep proof of the current mock version from either account.
+      // The dump already includes the schedule changes from its attempts.
       for (const r of dump.review ?? []) {
         if (!isKnownQuestion(r.question_id)) continue;
+        const mine = this.reviewRow(r.question_id);
+        const schedule = mine && mine.last_at >= r.last_at ? mine : r;
+        const currentPrint = mockPrint(r.question_id);
+        const print = currentPrint && (mine?.print === currentPrint || r.print === currentPrint)
+          ? currentPrint
+          : (schedule.print ?? null);
+        if (schedule === mine && print === mine.print) continue;
         this.sql.exec(
           `INSERT INTO review (question_id, step, due_day, learned, last_at, print) VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT (question_id) DO UPDATE SET step = excluded.step, due_day = excluded.due_day,
-             learned = excluded.learned, last_at = excluded.last_at, print = excluded.print
-           WHERE excluded.last_at > review.last_at`,
+             learned = excluded.learned, last_at = excluded.last_at, print = excluded.print`,
           r.question_id,
-          r.step,
-          r.due_day,
-          r.learned ? 1 : 0,
-          r.last_at,
-          r.print ?? null,
+          schedule.step,
+          schedule.due_day,
+          schedule.learned ? 1 : 0,
+          schedule.last_at,
+          print,
         );
       }
     });
@@ -480,11 +486,10 @@ export class UserProgress extends DurableObject<Env> {
   /**
    * Applies one finished set's answers to the review queue (see nextReview in @beeready/shared):
    * mistakes (unanswered included) queue the question or reset it; in a review, a correct answer
-   * to a due question moves it on. An answer older than the question's last change is ignored.
-   * A changed row keeps the print of the mock question's current version: the set was scored, and
-   * its answers revealed, with the packs as they are now. A replayed set (the v3 backfill) leaves a
-   * mock row without a print, because stored attempts do not record the version they revealed; such
-   * a row stays out of the queue until a new mock queues the question again (inQueue).
+   * to a due question moves it on. Older answers and replays at the row's timestamp are skipped.
+   * A live set was scored and revealed with the current packs. A replay (the v3 backfill) keeps
+   * any existing print because stored attempts carry no version, including attempts saved during
+   * a rollback. A row created by replay has no print of its own.
    * Uses `this.ctx.storage.sql` directly: it also runs inside ensureSchema() (the v3 backfill).
    */
   private applyToReview(
@@ -497,7 +502,7 @@ export class UserProgress extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     for (const a of answers) {
       const row = sql.exec<ReviewRow>(`SELECT * FROM review WHERE question_id = ?`, a.questionId).toArray()[0];
-      if (row && finishedAt < row.last_at) continue;
+      if (row && (finishedAt < row.last_at || (replayed && finishedAt === row.last_at))) continue;
       const prev: ReviewSchedule | null = row ? { step: row.step, dueDay: row.due_day, learned: !!row.learned } : null;
       const next = nextReview(prev, a.correct, day, kind === 'review');
       if (!next || next === prev) continue;
@@ -510,7 +515,7 @@ export class UserProgress extends DurableObject<Env> {
         next.dueDay,
         next.learned ? 1 : 0,
         finishedAt,
-        replayed ? null : (mockPrint(a.questionId) ?? null),
+        replayed ? (row?.print ?? null) : (mockPrint(a.questionId) ?? null),
       );
     }
   }

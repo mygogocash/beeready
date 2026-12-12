@@ -454,6 +454,42 @@ describe("schema v3: backfill from earlier attempts", () => {
 		expect(q).toMatchObject({ due: 0, queued: 1, nextDueDay: addDays(bangkokDay(Date.now()), 1) });
 	});
 
+	it("replays attempts after a rollback without losing an existing mock grant", async () => {
+		const guest = await signInGuest();
+		const { id: userId } = await guest.me();
+		const stub = userProgress(userId);
+		const [alreadyApplied, newerMistake, unversioned] = MOCK_IDS.slice(0, 3) as [string, string, string];
+		const now = Date.now();
+		const earlier = now - DAY_MS;
+		await guest.record(attempt("mock", "mock-1", answersFor(MOCK_IDS, new Set([alreadyApplied, newerMistake])), {
+			startedAt: earlier - 60_000,
+			finishedAt: earlier,
+		}));
+
+		// The old Worker can save newer attempts but leaves the review rows untouched.
+		const oldWorkerGuest = await signInGuest();
+		await oldWorkerGuest.record(attempt("mock", "mock-1", answersFor(MOCK_IDS, new Set([newerMistake, unversioned])), {
+			startedAt: now - 60_000,
+			finishedAt: now,
+		}));
+		const { id: oldWorkerUserId } = await oldWorkerGuest.me();
+		const dump = await userProgress(oldWorkerUserId).exportData();
+		delete dump.review;
+		await stub.importData(dump, now);
+		await runInDurableObject(stub, (instance, state) => {
+			state.storage.sql.exec(`UPDATE meta SET value = '2' WHERE key = 'schema_version'`);
+			(instance as unknown as { schemaReady: boolean }).schemaReady = false;
+		});
+
+		const q = await stub.getReview(userId, now);
+		expect(q.items).toEqual([
+			{ questionId: alreadyApplied, step: 0, dueDay: bangkokDay(earlier), learned: false },
+			{ questionId: newerMistake, step: 0, dueDay: bangkokDay(now), learned: false },
+		]);
+		expect((await guest.get(`/api/check?q=${alreadyApplied}&c=0`)).status).toBe(200);
+		expect((await guest.get(`/api/check?q=${unversioned}&c=0`)).status).toBe(404);
+	});
+
 	it("migrates a version-1 object all the way: running totals and the review queue", async () => {
 		const guest = await signInGuest();
 		const { id: userId } = await guest.me();
@@ -511,6 +547,27 @@ describe("moving a guest's queue to an account", () => {
 		// Importing again changes nothing.
 		await userProgress(accountId).importData(dump, now);
 		expect(await userProgress(accountId).getReview(accountId, now)).toEqual(q);
+	});
+
+	it.each(["guest", "account", "neither"])("uses the newest schedule and preserves a current print from %s", async (grantFrom) => {
+		const guest = userProgress(`guest-${crypto.randomUUID()}`);
+		const accountId = `account-${crypto.randomUUID()}`;
+		const account = userProgress(accountId);
+		const id = MOCK_IDS[0]!;
+		const print = mockPrint(id)!;
+		const now = Date.now();
+		const today = bangkokDay(now);
+		const dump = await guest.exportData();
+		const newest = { question_id: id, step: 1, due_day: addDays(today, 1), learned: 0, last_at: now, print: null };
+		const older = { question_id: id, step: 0, due_day: today, learned: 0, last_at: now - DAY_MS, print: null };
+		const accountRow = grantFrom === "account" ? { ...older, print } : newest;
+		const guestRow = grantFrom === "account" ? newest : { ...older, print: grantFrom === "guest" ? print : "stale-print" };
+
+		await account.importData({ ...dump, review: [accountRow] }, now);
+		await account.importData({ ...dump, review: [guestRow] }, now);
+		await account.importData({ ...dump, review: [guestRow] }, now);
+		expect((await account.exportData()).review).toEqual([{ ...newest, print: grantFrom === "neither" ? null : print }]);
+		expect(await account.hasReviewed(id)).toBe(grantFrom !== "neither");
 	});
 });
 
