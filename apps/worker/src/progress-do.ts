@@ -2,9 +2,9 @@
  * UserProgress: one SQLite-backed Durable Object per Better Auth user ID.
  *
  * Holds the user's profile (onboarding answers), every finished set (lesson, drill, placement, mock
- * exam) with its answers, and derived tables for streaks, topic stats and unit progress. A finished
- * set is saved with one RPC and one transaction (answers are stored as JSON on the attempt row), so
- * a 30-question mock exam is one write, not thirty.
+ * exam, review) with its answers, and derived tables for streaks, topic stats, unit progress and
+ * the mistake-review queue. A finished set is saved with one RPC and one transaction (answers are
+ * stored as JSON on the attempt row), so a 30-question mock exam is one write, not thirty.
  *
  * D1 only holds Better Auth data. Moving a guest's progress to a Google account goes through
  * exportData() on the guest's object and importData() on the new user's object (see auth.ts).
@@ -14,7 +14,12 @@ import {
   type AttemptSummary,
   type Profile,
   type ProgressSummary,
+  REVIEW_SESSION_MAX,
   type RecordAttemptResponse,
+  type ReviewDueItem,
+  type ReviewQueueResponse,
+  type ReviewSchedule,
+  type ReviewSummary,
   type ScoredAnswer,
   type SubjectScore,
   type TopicScore,
@@ -23,13 +28,14 @@ import {
   addDays,
   computeReadiness,
   computeStreak,
+  nextReview,
   placementUnlocks,
   starsFor,
   unitState,
 } from '@beeready/shared';
 import { DurableObject } from 'cloudflare:workers';
 
-import { getExam } from './content';
+import { getExam, isKnownQuestion, isPracticeQuestion } from './content';
 import type { Env } from './env';
 
 /** A set scored by the Worker, ready to store. */
@@ -69,6 +75,22 @@ type AttemptRow = {
   answers: string;
 };
 
+/**
+ * One question of the mistake-review queue: its ID and schedule only, never the answer.
+ * Learned questions keep their row (learned = 1), so a later mistake brings them back and a mock
+ * question stays checkable for the user it was revealed to.
+ */
+type ReviewRow = {
+  question_id: string;
+  /** Correct reviews in a row since the last mistake. */
+  step: number;
+  /** Bangkok day key from which it is due. */
+  due_day: string;
+  learned: number;
+  /** finishedAt of the attempt that last changed the row: older attempts (sent late) never undo a newer one. */
+  last_at: number;
+};
+
 type ReportRow = {
   id: string;
   question_id: string;
@@ -83,13 +105,16 @@ export interface ProgressDump {
   profile: Profile | null;
   attempts: AttemptRow[];
   reports: ReportRow[];
+  /** The mistake-review queue (schema v3). Missing in dumps made before it existed. */
+  review?: ReviewRow[];
 }
 
 /**
- * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary).
+ * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary);
+ * 3 = the mistake-review queue, backfilled from the wrong answers of earlier attempts.
  * Migrations run in ensureSchema().
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Streaks are computed from the active days in this window (current streaks up to ~3 years are exact). */
 const STREAK_WINDOW_DAYS = 1000;
@@ -128,6 +153,11 @@ const SCHEMA = [
      id INTEGER PRIMARY KEY CHECK (id = 1), xp INTEGER NOT NULL, questions INTEGER NOT NULL,
      correct INTEGER NOT NULL, seconds INTEGER NOT NULL, attempts INTEGER NOT NULL, mocks INTEGER NOT NULL,
      longest_streak INTEGER NOT NULL)`,
+  // v3: the mistake-review queue (question IDs and schedules only, never answers).
+  `CREATE TABLE IF NOT EXISTS review (
+     question_id TEXT PRIMARY KEY, step INTEGER NOT NULL, due_day TEXT NOT NULL,
+     learned INTEGER NOT NULL, last_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS review_due ON review (learned, due_day)`,
 ];
 
 type TotalsRow = {
@@ -185,6 +215,17 @@ export class UserProgress extends DurableObject<Env> {
           longest,
         );
       }
+      if (version < 3) {
+        // v2 → v3: fill the review queue from the wrong answers of earlier attempts, in the order
+        // they were finished, with the same rules as new attempts. Attempts older than the latest
+        // 1,000 have no per-question detail left (ANSWER_DETAIL_KEEP), so they add nothing.
+        const rows = sql
+          .exec<Pick<AttemptRow, 'kind' | 'day' | 'finished_at' | 'answers'>>(
+            `SELECT kind, day, finished_at, answers FROM attempts WHERE answers != '[]' ORDER BY finished_at, id`,
+          )
+          .toArray();
+        for (const r of rows) this.applyToReview(r.kind as AttemptKind, r.day, r.finished_at, parseAnswers(r.answers));
+      }
       sql.exec(
         `INSERT INTO totals (id, xp, questions, correct, seconds, attempts, mocks, longest_streak)
          VALUES (1, 0, 0, 0, 0, 0, 0, 0) ON CONFLICT (id) DO NOTHING`,
@@ -222,7 +263,7 @@ export class UserProgress extends DurableObject<Env> {
     userId: string,
     attempt: ScoredAttempt,
     nowMs: number = Date.now(),
-  ): RecordAttemptResponse | { error: 'unit_locked' } {
+  ): RecordAttemptResponse | { error: 'unit_locked' | 'not_in_review' } {
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
     if (existing) return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
@@ -231,6 +272,12 @@ export class UserProgress extends DurableObject<Env> {
     if (attempt.kind === 'lesson') {
       const state = this.lessonState(attempt.examId, attempt.setId);
       if (state === undefined || state === 'locked') return { error: 'unit_locked' };
+    }
+    // A review may hold practice questions, and mock questions only once the user's queue has them
+    // (a submitted mock revealed them). Otherwise its score would tell whether a guess at a hidden
+    // mock answer was right.
+    if (attempt.kind === 'review' && attempt.answers.some((a) => !isPracticeQuestion(a.questionId) && !this.reviewRow(a.questionId))) {
+      return { error: 'not_in_review' };
     }
 
     const row: AttemptRow = {
@@ -254,8 +301,37 @@ export class UserProgress extends DurableObject<Env> {
       this.insertAttempt(row);
       this.applyToDerived(row);
       if (attempt.kind === 'placement') this.applyPlacement(attempt, nowMs);
+      // Mock exams and placement too: the response to this request reveals their answers, so their
+      // mistakes can be reviewed (and checked) from now on.
+      this.applyToReview(
+        attempt.kind,
+        attempt.day,
+        attempt.finishedAt,
+        attempt.answers.map((a) => ({ questionId: a.questionId, correct: a.correct })),
+      );
     });
     return { attempt: toSummary(row), summary: this.summary(userId, nowMs), duplicate: false };
+  }
+
+  /**
+   * The review queue: counts and today's due questions, oldest due first, at most
+   * REVIEW_SESSION_MAX (GET /api/review).
+   */
+  getReview(userId: string, nowMs: number = Date.now()): ReviewQueueResponse {
+    this.setUser(userId);
+    const today = bangkokDay(nowMs);
+    const { summary, due } = this.readReview(today);
+    const items: ReviewDueItem[] = due.slice(0, REVIEW_SESSION_MAX).map((r) => ({
+      questionId: r.question_id,
+      step: r.step,
+      dueDay: r.due_day,
+    }));
+    return { ...summary, today, questionIds: items.map((i) => i.questionId), items };
+  }
+
+  /** True when the question is in the user's review queue, learned or not (GET /api/check of a mock question). */
+  hasReviewed(questionId: string): boolean {
+    return !!this.reviewRow(questionId);
   }
 
   /**
@@ -300,6 +376,7 @@ export class UserProgress extends DurableObject<Env> {
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
+      review: this.sql.exec<ReviewRow>(`SELECT * FROM review`).toArray(),
     };
   }
 
@@ -336,6 +413,22 @@ export class UserProgress extends DurableObject<Env> {
         this.sql.exec(`UPDATE totals SET longest_streak = max(longest_streak, ?) WHERE id = 1`, longest);
       }
       for (const r of dump.reports) this.insertReport(r.id, r.question_id, r.reason, r.note, r.created_at);
+      // Review queue: per question, the schedule changed last wins (imported attempts are not
+      // replayed into the queue; the dump carries its result).
+      for (const r of dump.review ?? []) {
+        if (!isKnownQuestion(r.question_id)) continue;
+        this.sql.exec(
+          `INSERT INTO review (question_id, step, due_day, learned, last_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (question_id) DO UPDATE SET step = excluded.step, due_day = excluded.due_day,
+             learned = excluded.learned, last_at = excluded.last_at
+           WHERE excluded.last_at > review.last_at`,
+          r.question_id,
+          r.step,
+          r.due_day,
+          r.learned ? 1 : 0,
+          r.last_at,
+        );
+      }
     });
     return { attemptsAdded: added };
   }
@@ -348,6 +441,60 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   // ---- internals ---------------------------------------------------------------------------------
+
+  private reviewRow(questionId: string): ReviewRow | undefined {
+    return this.sql.exec<ReviewRow>(`SELECT * FROM review WHERE question_id = ?`, questionId).toArray()[0];
+  }
+
+  /**
+   * Applies one finished set's answers to the review queue (see nextReview in @beeready/shared):
+   * mistakes (unanswered included) queue the question or reset it; in a review, a correct answer
+   * to a due question moves it on. An answer older than the question's last change is ignored.
+   * Uses `this.ctx.storage.sql` directly: it also runs inside ensureSchema() (the v3 backfill).
+   */
+  private applyToReview(
+    kind: AttemptKind,
+    day: string,
+    finishedAt: number,
+    answers: readonly { questionId: string; correct: boolean }[],
+  ) {
+    const sql = this.ctx.storage.sql;
+    for (const a of answers) {
+      const row = sql.exec<ReviewRow>(`SELECT * FROM review WHERE question_id = ?`, a.questionId).toArray()[0];
+      if (row && finishedAt < row.last_at) continue;
+      const prev: ReviewSchedule | null = row ? { step: row.step, dueDay: row.due_day, learned: !!row.learned } : null;
+      const next = nextReview(prev, a.correct, day, kind === 'review');
+      if (!next || next === prev) continue;
+      sql.exec(
+        `INSERT INTO review (question_id, step, due_day, learned, last_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (question_id) DO UPDATE SET step = excluded.step, due_day = excluded.due_day,
+           learned = excluded.learned, last_at = excluded.last_at`,
+        a.questionId,
+        next.step,
+        next.dueDay,
+        next.learned ? 1 : 0,
+        finishedAt,
+      );
+    }
+  }
+
+  /**
+   * The queue's counts and its due rows (oldest due first). Reads one row per queued question, so it
+   * is bounded by the question bank, not by the history. Questions no longer in the packs (removed
+   * by a content update) are left out.
+   */
+  private readReview(today: string, stats?: { rowsRead: number }): { summary: ReviewSummary; due: ReviewRow[] } {
+    const cursor = this.sql.exec<ReviewRow>(`SELECT * FROM review ORDER BY due_day, last_at, question_id`);
+    const rows = cursor.toArray().filter((r) => isKnownQuestion(r.question_id));
+    if (stats) stats.rowsRead += cursor.rowsRead;
+    const queued = rows.filter((r) => !r.learned);
+    const due = queued.filter((r) => r.due_day <= today);
+    const later = queued.find((r) => r.due_day > today);
+    return {
+      summary: { due: due.length, nextDueDay: later?.due_day ?? null, queued: queued.length, learned: rows.length - queued.length },
+      due,
+    };
+  }
 
   /** Inserts a report unless one exists for the question, then trims to MAX_REPORTS. */
   private insertReport(id: string, questionId: string, reason: string, note: string | null, createdAt: number) {
@@ -569,6 +716,7 @@ export class UserProgress extends DurableObject<Env> {
       `SELECT * FROM attempts WHERE kind = 'mock' ORDER BY finished_at DESC LIMIT 5`,
     ).map(toSummary);
     const streak = computeStreak(days, today);
+    const review = this.readReview(today, stats).summary;
     return {
       userId,
       profile,
@@ -586,8 +734,22 @@ export class UserProgress extends DurableObject<Env> {
       topics,
       readiness: exam?.subjects ? computeReadiness(exam.subjects, topics) : null,
       recentMocks,
+      review,
       updatedAt: nowMs,
     };
+  }
+}
+
+/** The per-question detail of an attempt row: [questionId, choice, correct (0/1), timeMs]. */
+function parseAnswers(json: string): { questionId: string; correct: boolean }[] {
+  try {
+    const rows = JSON.parse(json) as unknown;
+    if (!Array.isArray(rows)) return [];
+    return rows.flatMap((r) =>
+      Array.isArray(r) && typeof r[0] === 'string' ? [{ questionId: r[0], correct: r[2] === 1 || r[2] === true }] : [],
+    );
+  } catch {
+    return [];
   }
 }
 

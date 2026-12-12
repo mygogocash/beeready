@@ -7,6 +7,7 @@ import {
   type MeResponse,
   type Profile,
   REPORT_REASONS,
+  REVIEW_SET_MAX,
   type RecordAttemptResponse,
   type ReportRequest,
   type ReviewItem,
@@ -21,7 +22,15 @@ import {
 import { type Context, Hono } from 'hono';
 
 import { createAuth } from './auth';
-import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
+import {
+  allowedQuestionIds,
+  answerKey,
+  checkableQuestion,
+  getExam,
+  mockQuestion,
+  mockTimeLimitSec,
+  revealOf,
+} from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
@@ -39,9 +48,11 @@ export { UserProgress } from './progress-do';
 type AppEnv = { Bindings: Env };
 const app = new Hono<AppEnv>().basePath('/api');
 
-const ATTEMPT_KINDS: readonly AttemptKind[] = ['lesson', 'drill', 'placement', 'mock'];
+const ATTEMPT_KINDS: readonly AttemptKind[] = ['lesson', 'drill', 'placement', 'mock', 'review'];
 /** A drill picks its questions from the whole practice pool: at most this many per set. */
 const MAX_DRILL_ANSWERS = 20;
+/** Sets that pick a few questions from a pool (the rest must answer their whole set), and their cap. */
+const SUBSET_MAX: Partial<Record<AttemptKind, number>> = { drill: MAX_DRILL_ANSWERS, review: REVIEW_SET_MAX };
 
 function progressNs(c: Context<AppEnv>): DurableObjectNamespace<UserProgress> {
   return progressOf(c.executionCtx as ExecutionContext);
@@ -135,15 +146,21 @@ app.put('/profile', async (c) => {
 
 /**
  * Practice-mode feedback for one answer: whether it is right, the right choice and the explanation.
- * The browser's packs have no answers, so this is the only way to learn one before a set is sent,
- * and it answers practice questions only (never a mock exam's). Rate-limited per user.
+ * The browser's packs have no answers, so this is the only way to learn one before a set is sent.
+ * It answers practice questions, and a mock exam's question only once it is in this user's review
+ * queue (their submitted mock has revealed it). Rate-limited per user.
  */
 app.get('/check', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: user.id });
   if (!success) return c.json({ error: 'too_many_checks' }, 429, { ...noStore, 'Retry-After': '60' });
-  const question = checkableQuestion(c.req.query('q') ?? '');
+  const id = c.req.query('q') ?? '';
+  let question = checkableQuestion(id);
+  if (!question) {
+    const mock = mockQuestion(id);
+    if (mock && (await progressNs(c).getByName(user.id).hasReviewed(id))) question = mock;
+  }
   if (!question) return c.json({ error: 'not_checkable' }, 404, noStore);
   const raw = c.req.query('c') ?? '';
   const choice = /^\d{1,2}$/.test(raw) ? Number(raw) : -1;
@@ -156,6 +173,17 @@ app.get('/check', async (c) => {
     explanation: question.explanation,
   };
   return c.json(body, 200, checkCache);
+});
+
+/**
+ * The mistake-review queue: counts, the next due day and today's due question IDs (at most 20,
+ * oldest first). IDs and schedules only; each answer is checked with GET /api/check.
+ */
+app.get('/review', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const queue = await progressNs(c).getByName(user.id).getReview(user.id, Date.now());
+  return c.json(queue, 200, noStore);
 });
 
 app.post('/attempts', async (c) => {
@@ -255,8 +283,9 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
     if (!a || typeof a !== 'object' || typeof a.questionId !== 'string') return { error: 'invalid_answers' };
   }
   // Lessons, placement and mocks must answer exactly their set (unanswered = choice null), so a
-  // partial set cannot score as a perfect one. Drills pick a few questions from the pool.
-  const problem = checkAnswerSet(body.answers, allowed, body.kind === 'drill' ? 'subset' : 'exact', MAX_DRILL_ANSWERS);
+  // partial set cannot score as a perfect one. Drills and reviews pick a few questions from a pool.
+  const subsetMax = SUBSET_MAX[body.kind];
+  const problem = checkAnswerSet(body.answers, allowed, subsetMax ? 'subset' : 'exact', subsetMax);
   if (problem === 'unexpected') return { error: 'question_not_in_set' };
   if (problem) return { error: `answers_${problem}` };
   let score;

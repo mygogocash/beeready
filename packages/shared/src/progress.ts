@@ -27,7 +27,7 @@ export interface AttemptRequest {
   id: string;
   kind: AttemptKind;
   examId: string;
-  /** Unit ID for lessons, mock ID for mock exams, "placement" or "drill". */
+  /** Unit ID for lessons, mock ID for mock exams, "placement", "drill" or "review". */
   setId: string;
   startedAt: number;
   finishedAt: number;
@@ -60,7 +60,41 @@ export interface ProgressSummary {
   topics: TopicStat[];
   readiness: Readiness | null;
   recentMocks: AttemptSummary[];
+  /** The mistake-review queue (see review.ts). */
+  review: ReviewSummary;
   updatedAt: number;
+}
+
+/** Counts of the user's mistake-review queue. */
+export interface ReviewSummary {
+  /** Questions due today or earlier (Bangkok days). */
+  due: number;
+  /** Earliest day after today on which a queued question becomes due; null when none. */
+  nextDueDay: string | null;
+  /** Questions in the queue (due or not), learned ones excluded. */
+  queued: number;
+  /** Questions learned: reviewed correctly 3 times in a row, out of the queue. */
+  learned: number;
+}
+
+/** One due question of GET /api/review. */
+export interface ReviewDueItem {
+  questionId: string;
+  /** Correct reviews in a row so far (0 to 2). */
+  step: number;
+  dueDay: string;
+}
+
+/**
+ * GET /api/review: the queue's counts and today's due questions, oldest first, at most
+ * REVIEW_SESSION_MAX. IDs and schedules only: answers come from GET /api/check, one at a time.
+ */
+export interface ReviewQueueResponse extends ReviewSummary {
+  /** The Bangkok day the queue was read for. */
+  today: string;
+  questionIds: string[];
+  /** The same questions with their schedules. */
+  items: ReviewDueItem[];
 }
 
 export interface RecordAttemptResponse {
@@ -83,8 +117,9 @@ export const SERVER_SCORED_KINDS: readonly AttemptKind[] = ['mock', 'placement']
 export interface ReviewItem extends ScoredAnswer, AnswerReveal {}
 
 /**
- * GET /api/check?q=<questionId>&c=<choice>: practice-mode feedback for one answer. Only practice
- * questions (the subject packs) can be checked; mock questions are revealed only after submit.
+ * GET /api/check?q=<questionId>&c=<choice>: practice-mode feedback for one answer. Practice
+ * questions (the subject packs) can always be checked. A mock-exam question can be checked only
+ * once it is in the user's review queue, which happens when a submitted mock has revealed it.
  */
 export interface CheckResponse extends AnswerReveal {
   questionId: string;

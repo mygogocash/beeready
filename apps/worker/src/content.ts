@@ -3,7 +3,8 @@
  * browser downloads the public copies from /packs, which have no answers or explanations (see
  * toPublicPack and scripts/build-packs.ts). So the server is the only place that can:
  * - score attempts (POST /api/attempts), and reveal a mock exam's answers after it is submitted;
- * - check one practice answer (GET /api/check).
+ * - check one practice answer (GET /api/check), or a mock question once it is in the user's
+ *   review queue (a submitted mock has revealed it).
  */
 import type { AnswerKey, AnswerReveal, Catalog, ExamInfo, KeyedPack, KeyedQuestion } from '@beeready/shared';
 
@@ -45,6 +46,31 @@ export function checkableQuestion(id: string): KeyedQuestion | undefined {
   return checkable.has(id) ? questions.get(id) : undefined;
 }
 
+/** True for practice questions: anyone may check them, so a review may hold them without condition. */
+export function isPracticeQuestion(id: string): boolean {
+  return checkable.has(id);
+}
+
+/**
+ * Mock-exam questions of available exams. One can be checked (GET /api/check) or reviewed only by a
+ * user whose review queue holds it, which needs a submitted mock that revealed it.
+ */
+const mockOnly: ReadonlySet<string> = new Set(
+  catalog.exams
+    .filter((e) => e.available)
+    .flatMap((e) => (e.mocks ?? []).flatMap((m) => PACKS[m.pack]?.questions.map((q) => q.id) ?? []))
+    .filter((id) => !checkable.has(id)),
+);
+
+export function mockQuestion(id: string): KeyedQuestion | undefined {
+  return mockOnly.has(id) ? questions.get(id) : undefined;
+}
+
+/** True for any question of an available exam (practice or mock): what a review queue may hold. */
+export function isKnownQuestion(id: string): boolean {
+  return checkable.has(id) || mockOnly.has(id);
+}
+
 /** The answer and explanation of a question, for the review of a set that was just scored. */
 export function revealOf(id: string): AnswerReveal | undefined {
   const q = questions.get(id);
@@ -55,7 +81,7 @@ export function getExam(examId: string): ExamInfo | undefined {
   return catalog.exams.find((e) => e.id === examId && e.available);
 }
 
-/** Question IDs a set may contain, or null when any practice question is allowed (drills). */
+/** Question IDs a set may contain (for drills and reviews: the pool they may pick from). */
 export function allowedQuestionIds(exam: ExamInfo, kind: string, setId: string): Set<string> | null | undefined {
   if (kind === 'lesson') {
     for (const s of exam.subjects ?? []) {
@@ -74,6 +100,13 @@ export function allowedQuestionIds(exam: ExamInfo, kind: string, setId: string):
     if (setId !== 'drill') return undefined;
     const ids = (exam.subjects ?? []).flatMap((s) => PACKS[s.pack]?.questions.map((q) => q.id) ?? []);
     return new Set(ids);
+  }
+  if (kind === 'review') {
+    // Any question of the exam, practice or mock. The user's Durable Object then accepts mock
+    // questions only when they are in the user's review queue (a submitted mock revealed them).
+    if (setId !== 'review') return undefined;
+    const packs = [...(exam.subjects ?? []).map((s) => s.pack), ...(exam.mocks ?? []).map((m) => m.pack)];
+    return new Set(packs.flatMap((p) => PACKS[p]?.questions.map((q) => q.id) ?? []));
   }
   return undefined;
 }

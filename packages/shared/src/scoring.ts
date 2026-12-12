@@ -137,11 +137,16 @@ export function scoreAnswers(key: ReadonlyMap<string, AnswerKey>, answers: reado
   };
 }
 
-export type AttemptKind = 'lesson' | 'drill' | 'placement' | 'mock';
+/**
+ * - lesson: one unit; drill: a few practice questions (weak topics, quick practice);
+ * - placement: the placement quiz; mock: a timed mock exam;
+ * - review: questions from the user's mistake-review queue (see review.ts).
+ */
+export type AttemptKind = 'lesson' | 'drill' | 'placement' | 'mock' | 'review';
 
 /**
- * XP for a finished set: practice earns 10 per correct answer plus 10 for a perfect set of 5 or
- * more; mock exams and placement earn 5 per correct answer.
+ * XP for a finished set: practice (lessons, drills, reviews) earns 10 per correct answer plus 10 for
+ * a perfect set of 5 or more; mock exams and placement earn 5 per correct answer.
  */
 export function xpFor(kind: AttemptKind, score: Pick<AttemptScore, 'correct' | 'total'>): number {
   if (kind === 'mock' || kind === 'placement') return score.correct * 5;

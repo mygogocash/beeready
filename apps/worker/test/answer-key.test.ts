@@ -162,6 +162,8 @@ describe("no API response leaks the answer key", () => {
 		record("POST lesson", (await guest.post("/api/attempts", attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds)))).body);
 		record("POST placement", (await guest.post("/api/attempts", attempt("placement", "placement", answersFor(exam.placement!)))).body, exam.placement);
 		record("POST mock", (await guest.post("/api/attempts", attempt("mock", "mock-1", answersFor(mockIds)))).body, mockIds);
+		record("POST review", (await guest.post("/api/attempts", attempt("review", "review", answersFor(["ana-003"])))).body);
+		record("GET /api/review", (await guest.get("/api/review")).body);
 		record("POST report", (await guest.post("/api/reports", { questionId: "ana-003", reason: "unclear" })).body);
 		record("GET /api/progress", (await guest.get("/api/progress")).body);
 		record("GET /api/auth/get-session", (await guest.get("/api/auth/get-session")).body);
