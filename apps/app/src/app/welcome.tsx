@@ -8,7 +8,7 @@ import {
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { Bee } from '@/components/mascot';
 import type { BeeMood } from '@/components/mascot.types';
@@ -23,6 +23,11 @@ import { saveProfile, useStore } from '@/lib/store';
  * Onboarding (/welcome): one question per screen, the bee asking it, one big bottom button.
  * intro → exam → exam date → start mode → daily goal, then home (or the placement quiz).
  * /welcome?edit=1 (from the Me tab) skips the intro, starts from the saved profile and returns to /me.
+ *
+ * Web: the browser's Back and Forward buttons move one step. Each step forward adds a history entry
+ * that keeps the router's entry id (so expo-router stays on this screen when it pops) and holds the
+ * step in `beeStep`. Before leaving, those entries are unwound, so the router's own history moves
+ * still line up with its entries.
  */
 
 type StepId = 'intro' | 'exam' | 'date' | 'start' | 'goal';
@@ -36,6 +41,32 @@ const ASK: Record<StepId, { text: string; mood: BeeMood }> = {
 };
 
 const LEVEL_TH: Record<PlacementLevel, string> = { beginner: 'พื้นฐาน', intermediate: 'กลาง', advanced: 'สูง' };
+
+const webHistory = Platform.OS === 'web' && typeof window !== 'undefined';
+
+/** The onboarding step of the current browser history entry (0 when it has none). */
+function stepInHistory(): number {
+  const step = (window.history.state as { beeStep?: unknown } | null)?.beeStep;
+  return typeof step === 'number' && Number.isInteger(step) && step > 0 ? step : 0;
+}
+
+/** Goes back over the step entries (if any), then runs `then`: leaving onboarding. */
+function unwindSteps(then: () => void) {
+  const back = webHistory ? stepInHistory() : 0;
+  if (back === 0) return then();
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('popstate', finish);
+    clearTimeout(timer);
+    then();
+  };
+  window.addEventListener('popstate', finish);
+  // No popstate if the browser could not go back (the entries are gone): carry on anyway.
+  const timer = setTimeout(finish, 300);
+  window.history.go(-back);
+}
 
 export default function Welcome() {
   const hydrated = useStore((s) => s.hydrated);
@@ -81,7 +112,10 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
   // A profile that arrives while onboarding (e.g. a returning Google user, from the server sync)
   // means there is nothing to set up: go home.
   useEffect(() => {
-    if (!edit && profile && !finishing.current) router.dismissTo('/');
+    if (!edit && profile && !finishing.current) {
+      finishing.current = true;
+      unwindSteps(() => router.dismissTo('/'));
+    }
   }, [edit, profile]);
 
   const today = bangkokDay(nowMs);
@@ -90,12 +124,41 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
   const dateError = examDate && isDayKey(examDate) && examDate < today ? 'วันนี้ผ่านไปแล้ว ลองเลือกวันที่ยังมาไม่ถึงนะ' : null;
   const toPlacement = startMode === 'placement' && (!edit || placementPicked);
 
-  const answered =
-    step === 'intro' ||
-    step === 'goal' ||
-    (step === 'exam' && isAvailableExam(examId)) ||
-    (step === 'date' && (dateUnknown || (isDayKey(examDate) && !dateError))) ||
-    (step === 'start' && startMode !== null);
+  const isAnswered = (id: StepId) =>
+    id === 'intro' ||
+    id === 'goal' ||
+    (id === 'exam' && isAvailableExam(examId)) ||
+    (id === 'date' && (dateUnknown || (isDayKey(examDate) && !dateError))) ||
+    (id === 'start' && startMode !== null);
+  const answered = isAnswered(step);
+
+  // Browser Back/Forward: show the entry's step, but never past a step that is not answered yet
+  // (Forward after changing an earlier answer); the browser is then moved to the matching entry.
+  const unanswered = steps.findIndex((id) => !isAnswered(id));
+  const lastReachable = useRef(0);
+  lastReachable.current = unanswered === -1 ? steps.length - 1 : unanswered;
+  useEffect(() => {
+    if (!webHistory) return;
+    const onPopState = () => {
+      if (finishing.current) return;
+      const wanted = Math.min(stepInHistory(), steps.length - 1);
+      const shown = Math.min(wanted, lastReachable.current);
+      setIndex(shown);
+      if (shown < wanted) window.history.go(shown - wanted);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [steps.length]);
+
+  const goForward = () => {
+    const to = index + 1;
+    if (webHistory) window.history.pushState({ ...(window.history.state as object | null), beeStep: to }, '');
+    setIndex(to);
+  };
+  const goBack = () => {
+    if (webHistory && stepInHistory() > 0) window.history.back();
+    else setIndex((i) => Math.max(0, i - 1));
+  };
 
   const finish = () => {
     if (!examId || !startMode) return;
@@ -103,14 +166,16 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
     // Only the onboarding answers: in edit mode the earlier placement result (unlocked units,
     // placementPct) stays unless the quiz is taken again, which overwrites it.
     saveProfile({ examId, examDate: dateUnknown ? null : examDate, startMode, dailyGoal: goal });
-    if (toPlacement) router.replace('/placement');
-    else router.dismissTo(edit ? '/me' : '/');
+    unwindSteps(() => {
+      if (toPlacement) router.replace('/placement');
+      else router.dismissTo(edit ? '/me' : '/');
+    });
   };
 
   const next = () => {
     if (!answered) return;
     if (isLast) finish();
-    else setIndex((i) => i + 1);
+    else goForward();
   };
 
   const label =
@@ -142,8 +207,8 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
       header={
         <StepHeader
           progress={(index + 1) / steps.length}
-          onBack={index > 0 ? () => setIndex((i) => i - 1) : undefined}
-          onClose={edit && index === 0 ? () => router.dismissTo('/me') : undefined}
+          onBack={index > 0 ? goBack : undefined}
+          onClose={edit && index === 0 ? () => unwindSteps(() => router.dismissTo('/me')) : undefined}
         />
       }
       footer={
