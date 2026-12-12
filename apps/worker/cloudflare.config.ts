@@ -21,7 +21,8 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *
  * Progress lives in one SQLite-backed Durable Object per user (UserProgress,
  * declared under `exports`). The Worker reaches it through ctx.exports, so it
- * needs no binding.
+ * needs no binding. The weekly XP league is one WeeklyLeaderboard object per
+ * Bangkok week, reached the same way (also from inside UserProgress).
  *
  * Cron: once a day, guests inactive for 90 days are deleted (src/guest-cleanup.ts).
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only.
@@ -63,6 +64,8 @@ const MODES = {
 
 const WORKER_EXPORTS = {
 	UserProgress: exports.durableObject({ storage: "sqlite" }),
+	// One object per league week ("2026-W50"): the weekly XP board (tab อันดับ).
+	WeeklyLeaderboard: exports.durableObject({ storage: "sqlite" }),
 };
 
 // Guest sign-up (POST /api/auth/sign-in/anonymous) per client IP: each call creates a D1 user, so

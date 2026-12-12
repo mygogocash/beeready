@@ -60,6 +60,10 @@ export interface ProgressSummary {
   topics: TopicStat[];
   readiness: Readiness | null;
   recentMocks: AttemptSummary[];
+  /** The name chosen for the weekly board (tab อันดับ), or null to use `nickname`. */
+  displayName: string | null;
+  /** The generated board name, such as "ผึ้งขยัน 1234" (nicknameFor). */
+  nickname: string;
   updatedAt: number;
 }
 

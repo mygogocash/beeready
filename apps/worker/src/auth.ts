@@ -50,7 +50,8 @@ export type Auth = ReturnType<typeof createAuth>;
 /**
  * Copies a guest's Durable Object into the target user's object (union of attempts, profile kept
  * if the target already has one), then erases the guest's object. Idempotent: attempts are keyed
- * by ID, so a retry after a partial failure does not double-count.
+ * by ID, so a retry after a partial failure does not double-count. The guest's weekly-league XP
+ * moves too: its board rows are removed and the XP is added to the target's (see importData).
  */
 export async function moveProgress(
   ns: DurableObjectNamespace<UserProgress>,
@@ -61,7 +62,7 @@ export async function moveProgress(
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
   const dump = await from.exportData();
-  const result = await to.importData(dump);
+  const result = await to.importData(dump, Date.now(), toUserId);
   await from.erase();
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;

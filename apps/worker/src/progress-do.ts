@@ -8,6 +8,11 @@
  *
  * D1 only holds Better Auth data. Moving a guest's progress to a Google account goes through
  * exportData() on the guest's object and importData() on the new user's object (see auth.ts).
+ *
+ * Weekly league (tab อันดับ): each accepted attempt's ranked XP (first mock attempt only, at most
+ * RANKING_DAILY_XP_CAP a Bangkok day) is queued in rank_outbox in the attempt's transaction, then
+ * sent to that week's WeeklyLeaderboard object, keyed by the attempt ID. A delta that cannot be
+ * sent now is retried by an alarm, and GET /api/ranking sends what is queued before it reads.
  */
 import {
   type AttemptKind,
@@ -19,18 +24,27 @@ import {
   type SubjectScore,
   type TopicScore,
   type UnitProgress,
+  type DisplayNameResponse,
   bangkokDay,
   addDays,
   computeReadiness,
   computeStreak,
+  nicknameFor,
   placementUnlocks,
+  previousWeekId,
+  rankedXp,
+  RANKING_DAILY_XP_CAP,
   starsFor,
   unitState,
+  validateDisplayName,
+  weekIdOf,
+  weekStart,
 } from '@beeready/shared';
 import { DurableObject } from 'cloudflare:workers';
 
 import { getExam } from './content';
 import type { Env } from './env';
+import { leaderboards } from './leaderboard-do';
 
 /** A set scored by the Worker, ready to store. */
 export interface ScoredAttempt {
@@ -83,13 +97,26 @@ export interface ProgressDump {
   profile: Profile | null;
   attempts: AttemptRow[];
   reports: ReportRow[];
+  /** The weekly-league ledger (absent in dumps from before schema v3). */
+  ranking?: RankingDump;
+}
+
+export interface RankingDump {
+  /** The guest's user ID: its board rows are removed when its XP moves to the new account. */
+  userId: string | null;
+  displayName: string | null;
+  /** Ranked XP per Bangkok day (recent days only). */
+  days: { day: string; xp: number }[];
+  /** Mock exams already taken (their retakes never count). */
+  mocks: string[];
 }
 
 /**
- * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary).
- * Migrations run in ensureSchema().
+ * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary);
+ * 3 = the weekly-league ledger (rank_days, rank_mocks, rank_outbox), seeded from the mock exams
+ * already taken. Migrations run in ensureSchema().
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Streaks are computed from the active days in this window (current streaks up to ~3 years are exact). */
 const STREAK_WINDOW_DAYS = 1000;
@@ -101,6 +128,14 @@ export const REPORTS_PER_DAY = 20;
 const REPORT_RETENTION_MS = 180 * 86_400_000;
 const MAX_REPORTS = 200;
 const DAY_MS = 86_400_000;
+/** Ranked XP per day is kept this long: only today's counts for the cap, older days for merges. */
+const RANK_DAYS_KEEP = 14;
+/** A queued board delta is retried this long after a failed send (then every RANK_RETRY_MAX_MS). */
+const RANK_RETRY_MS = 30_000;
+const RANK_RETRY_MAX_MS = 10 * 60_000;
+const RANK_FLUSH_BATCH = 25;
+/** Display-name changes per user in 24 hours. */
+export const DISPLAY_NAME_CHANGES_PER_DAY = 10;
 
 export type ReportOutcome = 'created' | 'updated' | 'limited';
 
@@ -128,7 +163,14 @@ const SCHEMA = [
      id INTEGER PRIMARY KEY CHECK (id = 1), xp INTEGER NOT NULL, questions INTEGER NOT NULL,
      correct INTEGER NOT NULL, seconds INTEGER NOT NULL, attempts INTEGER NOT NULL, mocks INTEGER NOT NULL,
      longest_streak INTEGER NOT NULL)`,
+  // v3: the weekly-league ledger. It survives "reset progress" (see erase), so a reset cannot be
+  // used to earn the day's capped XP again or to retake a mock exam for ranked XP.
+  `CREATE TABLE IF NOT EXISTS rank_days (day TEXT PRIMARY KEY, xp INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS rank_mocks (set_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS rank_outbox (id TEXT PRIMARY KEY, week TEXT NOT NULL, xp INTEGER NOT NULL, at INTEGER NOT NULL)`,
 ];
+
+type OutboxRow = { id: string; week: string; xp: number; at: number };
 
 type TotalsRow = {
   xp: number;
@@ -185,6 +227,15 @@ export class UserProgress extends DurableObject<Env> {
           longest,
         );
       }
+      if (version < 3) {
+        // v2 -> v3: mock exams taken before the league existed have had their answers revealed, so
+        // their retakes must not count either. Earlier XP is not put on any board.
+        sql.exec(
+          `INSERT INTO rank_mocks (set_id, attempt_id, at)
+           SELECT set_id, id, MIN(finished_at) FROM attempts WHERE kind = 'mock' GROUP BY set_id
+           ON CONFLICT (set_id) DO NOTHING`,
+        );
+      }
       sql.exec(
         `INSERT INTO totals (id, xp, questions, correct, seconds, attempts, mocks, longest_streak)
          VALUES (1, 0, 0, 0, 0, 0, 0, 0) ON CONFLICT (id) DO NOTHING`,
@@ -218,11 +269,11 @@ export class UserProgress extends DurableObject<Env> {
     return this.summary(userId, nowMs);
   }
 
-  recordAttempt(
+  async recordAttempt(
     userId: string,
     attempt: ScoredAttempt,
     nowMs: number = Date.now(),
-  ): RecordAttemptResponse | { error: 'unit_locked' } {
+  ): Promise<RecordAttemptResponse | { error: 'unit_locked' }> {
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
     if (existing) return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
@@ -250,12 +301,98 @@ export class UserProgress extends DurableObject<Env> {
       by_topic: JSON.stringify(attempt.byTopic),
       answers: JSON.stringify(attempt.answers.map((a) => [a.questionId, a.choice, a.correct ? 1 : 0, a.timeMs])),
     };
-    this.ctx.storage.transactionSync(() => {
+    const ranked = this.ctx.storage.transactionSync(() => {
       this.insertAttempt(row);
       this.applyToDerived(row);
       if (attempt.kind === 'placement') this.applyPlacement(attempt, nowMs);
+      return this.queueRanked(attempt, nowMs);
     });
+    if (ranked > 0) await this.sendRankedSoon(nowMs);
     return { attempt: toSummary(row), summary: this.summary(userId, nowMs), duplicate: false };
+  }
+
+  // ---- weekly league -------------------------------------------------------------------------------
+
+  /**
+   * Sends the queued board deltas (oldest first). Safe to call at any time and concurrently: the
+   * board ignores a delta it already has. Throws when the board cannot be reached; the alarm set
+   * when the delta was queued retries it.
+   */
+  async flushRanking(): Promise<{ sent: number; left: number }> {
+    const userId = this.userId();
+    let sent = 0;
+    if (userId) {
+      const name = this.boardName(userId);
+      const ns = leaderboards(this.ctx.exports);
+      for (;;) {
+        const rows = this.sql
+          .exec<OutboxRow>(`SELECT id, week, xp, at FROM rank_outbox ORDER BY at, id LIMIT ?`, RANK_FLUSH_BATCH)
+          .toArray();
+        if (rows.length === 0) break;
+        for (const r of rows) {
+          await ns.getByName(r.week).addXp(r.week, { id: r.id, userId, name, xp: r.xp, at: r.at });
+          this.sql.exec(`DELETE FROM rank_outbox WHERE id = ?`, r.id);
+          sent++;
+        }
+      }
+    }
+    const left = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM rank_outbox`).one().n;
+    if (left === 0) await this.ctx.storage.deleteAlarm();
+    return { sent, left };
+  }
+
+  /** The alarm retries queued board deltas, backing off while the board cannot be reached. */
+  async alarm(info?: AlarmInvocationInfo): Promise<void> {
+    try {
+      await this.flushRanking();
+    } catch (e) {
+      const tries = (info?.retryCount ?? 0) + 1;
+      console.warn(JSON.stringify({ event: 'ranking_send_failed', tries, error: String(e) }));
+      await this.ctx.storage.setAlarm(Date.now() + Math.min(RANK_RETRY_MS * 2 ** Math.min(tries, 5), RANK_RETRY_MAX_MS));
+    }
+  }
+
+  /**
+   * Before the board is read (GET /api/ranking): sends this user's queued deltas when `flush` (a
+   * board that cannot be reached only leaves it a little behind; the alarm retries), and returns
+   * the name the user has on the board.
+   */
+  async prepareRanking(userId: string, flush: boolean): Promise<{ name: string }> {
+    this.setUser(userId);
+    if (flush) {
+      await this.flushRanking().catch((e) => console.warn(JSON.stringify({ event: 'ranking_send_failed', tries: 0, error: String(e) })));
+    }
+    return { name: this.boardName(userId) };
+  }
+
+  /**
+   * Sets the display name (null: back to the generated nickname) and renames the user's rows on
+   * the current and previous week's boards. The Worker validates first; this checks again.
+   */
+  async setDisplayName(
+    userId: string,
+    name: string | null,
+    nowMs: number = Date.now(),
+  ): Promise<DisplayNameResponse | { error: 'too_many_renames' }> {
+    this.setUser(userId);
+    let clean: string | null = null;
+    if (name !== null) {
+      const check = validateDisplayName(name);
+      if (!check.ok) throw new Error(`invalid display name: ${check.error}`);
+      clean = check.name;
+    }
+    if (clean === this.getMeta<string>('display_name')) return { displayName: clean, nickname: nicknameFor(userId) };
+    // Each change renames rows on two boards: a few a day is plenty for a person.
+    const changes = (this.getMeta<number[]>('display_name_changes') ?? []).filter((t) => t > nowMs - DAY_MS);
+    if (changes.length >= DISPLAY_NAME_CHANGES_PER_DAY) return { error: 'too_many_renames' };
+    this.setMeta('display_name_changes', [...changes, nowMs]);
+    if (clean === null) this.sql.exec(`DELETE FROM meta WHERE key = 'display_name'`);
+    else this.setMeta('display_name', clean);
+    const shown = this.boardName(userId);
+    const ns = leaderboards(this.ctx.exports);
+    const current = weekIdOf(nowMs);
+    await Promise.all([current, previousWeekId(current)].map((w) => ns.getByName(w).rename(w, userId, shown)));
+    return { displayName: clean, nickname: nicknameFor(userId) };
   }
 
   /**
@@ -300,12 +437,30 @@ export class UserProgress extends DurableObject<Env> {
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
+      ranking: {
+        userId: this.userId(),
+        displayName: this.getMeta<string>('display_name'),
+        days: this.sql.exec<{ day: string; xp: number }>(`SELECT day, xp FROM rank_days ORDER BY day`).toArray(),
+        mocks: this.sql.exec<{ set_id: string }>(`SELECT set_id FROM rank_mocks`).toArray().map((r) => r.set_id),
+      },
     };
   }
 
-  /** Merges another user's data into this one (guest → signed-in account). Safe to repeat. */
-  importData(dump: ProgressDump, nowMs: number = Date.now()): { attemptsAdded: number } {
+  /**
+   * Merges another user's data into this one (guest → signed-in account). Safe to repeat.
+   *
+   * Weekly league: the guest's rows leave the current and previous week's boards, and their ranked
+   * XP of those weeks moves to this user, capped per day together with this user's own (so signing
+   * guests into one account cannot add more than the daily cap). The guest's mock exams count as
+   * taken here, and the guest's display name is kept if this user has none.
+   */
+  async importData(dump: ProgressDump, nowMs: number = Date.now(), userId?: string): Promise<{ attemptsAdded: number }> {
+    if (userId) this.setUser(userId);
     let added = 0;
+    const from = dump.ranking?.userId ?? null;
+    const currentWeek = weekIdOf(nowMs);
+    const boardWeeks = [currentWeek, previousWeekId(currentWeek)];
+    let queued = 0;
     this.ctx.storage.transactionSync(() => {
       const mine = this.getMeta<Profile>('profile');
       if (dump.profile) {
@@ -336,18 +491,169 @@ export class UserProgress extends DurableObject<Env> {
         this.sql.exec(`UPDATE totals SET longest_streak = max(longest_streak, ?) WHERE id = 1`, longest);
       }
       for (const r of dump.reports) this.insertReport(r.id, r.question_id, r.reason, r.note, r.created_at);
+      for (const row of dump.attempts) {
+        if (row.kind === 'mock') {
+          this.sql.exec(
+            `INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?) ON CONFLICT (set_id) DO NOTHING`,
+            row.set_id,
+            row.id,
+            row.finished_at,
+          );
+        }
+      }
+      if (dump.ranking) queued = this.mergeRanking(dump.ranking, boardWeeks, nowMs);
     });
+    if (from && from !== this.userId()) {
+      const ns = leaderboards(this.ctx.exports);
+      await Promise.all(boardWeeks.map((w) => ns.getByName(w).removeUser(w, from)));
+    }
+    if (queued > 0) await this.sendRankedSoon(nowMs);
     return { attemptsAdded: added };
   }
 
-  async erase(): Promise<void> {
+  /**
+   * Erases everything (guest clean-up, a guest moved to an account). With keepRanking ("reset
+   * progress"), the weekly-league ledger and the display name stay: the XP already on this week's
+   * board stays there, and a reset cannot be used to earn the day's capped XP again or to retake
+   * a mock exam for ranked XP.
+   */
+  async erase(opts: { keepRanking?: boolean } = {}): Promise<void> {
+    let kept: { userId: string | null; displayName: string | null; days: unknown[][]; mocks: unknown[][]; outbox: unknown[][] } | null = null;
+    if (opts.keepRanking) {
+      const all = (q: string) => this.sql.exec(q).toArray().map((r) => Object.values(r));
+      kept = {
+        userId: this.userId(),
+        displayName: this.getMeta<string>('display_name'),
+        days: all(`SELECT day, xp FROM rank_days`),
+        mocks: all(`SELECT set_id, attempt_id, at FROM rank_mocks`),
+        outbox: all(`SELECT id, week, xp, at FROM rank_outbox`),
+      };
+    }
     await this.ctx.storage.deleteAll();
+    if (!kept) await this.ctx.storage.deleteAlarm();
     // deleteAll() also drops the SQL tables, but this instance stays alive: recreate them on the
     // next call (not now, so an erased guest object holds no storage).
     this.schemaReady = false;
+    if (kept) {
+      const k = kept;
+      this.ctx.storage.transactionSync(() => {
+        if (k.userId) this.setUser(k.userId);
+        if (k.displayName) this.setMeta('display_name', k.displayName);
+        for (const r of k.days) this.sql.exec(`INSERT INTO rank_days (day, xp) VALUES (?, ?)`, ...(r as SqlStorageValue[]));
+        for (const r of k.mocks) this.sql.exec(`INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?)`, ...(r as SqlStorageValue[]));
+        for (const r of k.outbox) this.sql.exec(`INSERT INTO rank_outbox (id, week, xp, at) VALUES (?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
+      });
+      if (k.outbox.length > 0) await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
+    }
   }
 
   // ---- internals ---------------------------------------------------------------------------------
+
+  /** The user this object belongs to (stored on first use; the object's name as a fallback). */
+  private userId(): string | null {
+    return this.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'user_id'`).toArray()[0]?.value ?? this.ctx.id.name ?? null;
+  }
+
+  private boardName(userId: string): string {
+    return this.getMeta<string>('display_name') ?? nicknameFor(userId);
+  }
+
+  /**
+   * Inside the attempt's transaction: the attempt's ranked XP (rankedXp), counted on the server's
+   * day and week at acceptance, added to the day's total and queued for the week's board.
+   */
+  private queueRanked(a: ScoredAttempt, nowMs: number): number {
+    let mockTakenBefore = false;
+    if (a.kind === 'mock') {
+      const cursor = this.sql.exec(
+        `INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?) ON CONFLICT (set_id) DO NOTHING`,
+        a.setId,
+        a.id,
+        nowMs,
+      );
+      cursor.toArray();
+      mockTakenBefore = cursor.rowsWritten === 0;
+    }
+    const day = bangkokDay(nowMs);
+    this.sql.exec(`DELETE FROM rank_days WHERE day < ?`, addDays(day, -RANK_DAYS_KEEP));
+    const today = this.sql.exec<{ xp: number }>(`SELECT xp FROM rank_days WHERE day = ?`, day).toArray()[0]?.xp ?? 0;
+    const xp = rankedXp({ kind: a.kind, xp: a.xp, mockTakenBefore, rankedToday: today });
+    if (xp <= 0) return 0;
+    this.sql.exec(
+      `INSERT INTO rank_days (day, xp) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET xp = xp + excluded.xp`,
+      day,
+      xp,
+    );
+    this.sql.exec(
+      `INSERT INTO rank_outbox (id, week, xp, at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      a.id,
+      weekIdOf(nowMs),
+      xp,
+      nowMs,
+    );
+    return xp;
+  }
+
+  /**
+   * A guest's ranked XP joins this user's (importData). Per day, only what still fits under this
+   * user's cap is added; the added XP of the current and previous week is queued as one delta per
+   * week, keyed by the guest, so a repeated move adds nothing.
+   */
+  private mergeRanking(r: RankingDump, boardWeeks: string[], nowMs: number): number {
+    if (r.displayName && !this.getMeta<string>('display_name')) this.setMeta('display_name', r.displayName);
+    for (const setId of r.mocks) {
+      this.sql.exec(
+        `INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?) ON CONFLICT (set_id) DO NOTHING`,
+        setId,
+        `merged:${r.userId ?? 'guest'}`,
+        nowMs,
+      );
+    }
+    if (!r.userId || r.userId === this.userId()) return 0;
+    const mergedKey = `rank_merged:${r.userId}`;
+    if (this.getMeta<boolean>(mergedKey)) return 0;
+    this.setMeta(mergedKey, true);
+    const byWeek = new Map<string, number>();
+    const firstDay = bangkokDay(weekStart(boardWeeks[boardWeeks.length - 1]!)!);
+    for (const { day, xp } of r.days) {
+      if (day < firstDay || !(xp > 0)) continue;
+      const mine = this.sql.exec<{ xp: number }>(`SELECT xp FROM rank_days WHERE day = ?`, day).toArray()[0]?.xp ?? 0;
+      const add = Math.max(0, Math.min(Math.floor(xp), RANKING_DAILY_XP_CAP - mine));
+      if (add <= 0) continue;
+      this.sql.exec(
+        `INSERT INTO rank_days (day, xp) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET xp = xp + excluded.xp`,
+        day,
+        add,
+      );
+      // Noon Bangkok of that day: inside the same Bangkok week.
+      const week = weekIdOf(Date.parse(`${day}T12:00:00+07:00`));
+      byWeek.set(week, (byWeek.get(week) ?? 0) + add);
+    }
+    let queued = 0;
+    for (const [week, xp] of byWeek) {
+      if (!boardWeeks.includes(week)) continue;
+      this.sql.exec(
+        `INSERT INTO rank_outbox (id, week, xp, at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        `merge:${r.userId}:${week}`,
+        week,
+        xp,
+        nowMs,
+      );
+      queued += xp;
+    }
+    return queued;
+  }
+
+  /**
+   * After a delta is queued: a backup alarm first (it survives an eviction), then a send in the
+   * background, so the attempt's reply does not wait for the board.
+   */
+  private async sendRankedSoon(nowMs: number) {
+    await this.ctx.storage.setAlarm(Math.max(nowMs, Date.now()) + RANK_RETRY_MS);
+    this.ctx.waitUntil(
+      this.flushRanking().catch((e) => console.warn(JSON.stringify({ event: 'ranking_send_failed', tries: 0, error: String(e) }))),
+    );
+  }
 
   /** Inserts a report unless one exists for the question, then trims to MAX_REPORTS. */
   private insertReport(id: string, questionId: string, reason: string, note: string | null, createdAt: number) {
@@ -586,6 +892,8 @@ export class UserProgress extends DurableObject<Env> {
       topics,
       readiness: exam?.subjects ? computeReadiness(exam.subjects, topics) : null,
       recentMocks,
+      displayName: this.getMeta<string>('display_name'),
+      nickname: nicknameFor(userId),
       updatedAt: nowMs,
     };
   }

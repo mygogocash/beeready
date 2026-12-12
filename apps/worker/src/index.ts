@@ -3,10 +3,16 @@ import {
   type AttemptRequest,
   type CheckResponse,
   DAILY_GOALS,
+  type DisplayNameRequest,
   type FeaturesResponse,
   type MeResponse,
   type Profile,
+  RANKING_DAILY_XP_CAP,
+  RANKING_TOP,
+  RANKING_WEEKS,
   REPORT_REASONS,
+  type RankingResponse,
+  type RankingWeekParam,
   type RecordAttemptResponse,
   type ReportRequest,
   type ReviewItem,
@@ -15,7 +21,11 @@ import {
   bangkokDay,
   checkAnswerSet,
   isDayKey,
+  previousWeekId,
   scoreAnswers,
+  validateDisplayName,
+  weekIdOf,
+  weekRange,
   xpFor,
 } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
@@ -25,8 +35,10 @@ import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimi
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
+import { leaderboards } from './leaderboard-do';
 import type { ScoredAttempt, UserProgress } from './progress-do';
 
+export { WeeklyLeaderboard } from './leaderboard-do';
 export { UserProgress } from './progress-do';
 
 /**
@@ -67,6 +79,14 @@ const noStore = { 'Cache-Control': 'private, no-store' };
  * choices costs no request. One hour matches the browser cache of the packs themselves.
  */
 const checkCache = { 'Cache-Control': 'private, max-age=3600' };
+/**
+ * The board: short, browser-only caching (never a shared cache, and per signed-in user). The app
+ * adds its own attempt count to the URL, so a set it has just finished is never hidden by it.
+ */
+const rankingCache: Record<RankingWeekParam, Record<string, string>> = {
+  current: { 'Cache-Control': 'private, max-age=30', Vary: 'Cookie' },
+  previous: { 'Cache-Control': 'private, max-age=300', Vary: 'Cookie' },
+};
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
@@ -201,8 +221,55 @@ app.post('/reports', async (c) => {
 app.post('/progress/reset', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  await progressNs(c).getByName(user.id).erase();
+  // The weekly-league ledger stays (see UserProgress.erase): a reset cannot earn ranked XP again.
+  await progressNs(c).getByName(user.id).erase({ keepRanking: true });
   return c.json({ ok: true }, 200, noStore);
+});
+
+/**
+ * The weekly XP league: the top 50 of the current or previous Bangkok week, the caller's own place
+ * (even outside the top 50) and the time left. Names only: no user ID, email or Google name.
+ */
+app.get('/ranking', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const which = (c.req.query('week') ?? 'current') as RankingWeekParam;
+  if (!RANKING_WEEKS.includes(which)) return c.json({ error: 'invalid_week' }, 400, noStore);
+  const now = Date.now();
+  const current = weekIdOf(now);
+  const week = which === 'current' ? current : previousWeekId(current);
+  // Sends this user's queued XP first, so a set they just finished is on the board they see.
+  const { name } = await progressNs(c).getByName(user.id).prepareRanking(user.id, which === 'current');
+  const standings = await leaderboards(c.executionCtx.exports).getByName(week).standings(week, user.id, RANKING_TOP);
+  const range = weekRange(week);
+  const body: RankingResponse = {
+    week: { id: week, startsAt: range.start, endsAt: range.end, final: which === 'previous' },
+    msLeft: which === 'current' ? Math.max(0, range.end - now) : 0,
+    dailyCap: RANKING_DAILY_XP_CAP,
+    players: standings.players,
+    top: standings.top,
+    me: standings.me
+      ? { rank: standings.me.rank, xp: standings.me.xp, name, inTop: standings.top.some((r) => r.me) }
+      : { rank: null, xp: 0, name, inTop: false },
+  };
+  return c.json(body, 200, rankingCache[which]);
+});
+
+/** The name on the weekly board: validated here (length, characters, profanity) and in the object. */
+app.put('/display-name', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const body = (await c.req.json().catch(() => null)) as DisplayNameRequest | null;
+  if (!body || typeof body !== 'object' || !('name' in body)) return c.json({ error: 'invalid_name', reason: 'empty' }, 400, noStore);
+  let name: string | null = null;
+  if (body.name !== null) {
+    const check = validateDisplayName(body.name);
+    if (!check.ok) return c.json({ error: 'invalid_name', reason: check.error }, 400, noStore);
+    name = check.name;
+  }
+  const result = await progressNs(c).getByName(user.id).setDisplayName(user.id, name, Date.now());
+  if ('error' in result) return c.json({ error: result.error }, 429, { ...noStore, 'Retry-After': '3600' });
+  return c.json(result, 200, noStore);
 });
 
 app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL).hostname }));
