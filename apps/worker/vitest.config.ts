@@ -24,5 +24,11 @@ export default defineConfig({
 	test: {
 		include: ["test/**/*.test.ts"],
 		setupFiles: ["./test/setup.ts"],
+		// Every test drives the Worker, D1 and Durable Objects on local SQLite files. A test takes under
+		// a second on a laptop, but a slow GitHub-hosted runner (shared disk and CPU) ran the whole
+		// suite 4-8 times slower and pushed tests past Vitest's default 5 s. The timeouts only catch a
+		// hang; the job's own timeout bounds the run.
+		testTimeout: 30_000,
+		hookTimeout: 30_000,
 	},
 });

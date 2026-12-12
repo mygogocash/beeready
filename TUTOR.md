@@ -58,9 +58,10 @@ Nothing below was created or set by the PR's author. Do the steps in this order:
 5. **Answer-key gate.** The route answers only if this user has already been shown the question's answer; otherwise it gives 403 `answer_not_checked`. The prompt contains the answer key, so the tutor must never work before that. The user's Durable Object keeps a new `revealed` table (schema v3):
    - `/api/check` adds the question (the practice check);
    - a submitted mock or placement adds all of its questions, because its review shows every answer (a retry of the same submission adds them again). A submitted lesson or drill adds nothing: its questions were checked one by one;
-   - the migration from v2 backfills the table from stored mocks and placements, and a guest's revealed set moves to Google with the rest of their progress. Practice checks from before the upgrade were not recorded; on a 403 the app checks that question again with the learner's choice and retries once.
+   - the migration from v2 backfills the table from stored mocks and placements, and a guest's revealed set moves to Google with the rest of their progress. Practice checks from before the upgrade were not recorded; on a 403 the app checks that question again with the learner's choice and retries once;
+   - **"Download my data"** carries the list as `revealed` (question IDs and times, never the answer), and deleting the account erases it with the rest of the progress object. `tutor_answers` and the `TutorGenerator` objects hold nothing about a learner; `apps/worker/test/user-data.test.ts` lists them as such.
 6. **Shared cache.**
-   - **D1 table:** `tutor_answers` (migration `0003`), with the key `(question_id, pack_version, kind, prompt_version)`.
+   - **D1 table:** `tutor_answers` (migration `0004`), with the key `(question_id, pack_version, kind, prompt_version)`.
    - **Cache hit:** the text is returned and Claude is not called.
    - **Cache miss:** the request goes to the `TutorGenerator` Durable Object named after that key. Concurrent first requests share one in-flight generation, so there is one Claude call per key.
    - **What is stored:** the text, the model, the token counts and `agrees_with_key`.
@@ -89,7 +90,7 @@ Nothing below was created or set by the PR's author. Do the steps in this order:
 
 | Limit | Key | Value | Binding |
 |---|---|---|---|
-| Per user | user id | 20 requests a minute | `TUTOR_USER_LIMIT` (namespaces 7121 dev, 7122 staging) |
+| Per user | user id | 20 requests a minute | `TUTOR_USER_LIMIT` (namespaces 7141 dev, 7142 staging) |
 | Per IP, guests only | `cf-connecting-ip` | 120 requests a minute | `TUTOR_IP_LIMIT` (7131 dev, 7132 staging) |
 
 - **Why the IP limit is generous:** guests are free to create (30 a minute per IP), so it stops a script that rotates guests. It is high enough for a classroom behind one NAT, and signed-in Google users are not IP-limited.

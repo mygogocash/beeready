@@ -1,6 +1,6 @@
 /**
- * Smoke test of the deployed admin, through Cloudflare Access with the service token in
- * .env.access-smoke (never printed). It never submits a form or creates an account. Before the first
+ * Smoke test of a local preview or the deployed admin through Cloudflare Access.
+ * It never submits a form or creates an account. Before the first
  * admin exists it checks the first-user form; after, that the first-user page and the dashboard send
  * visitors to the login. On every page: no error boundary, no browser error, no broken image, and
  * no request to another host (the account avatar is Payload's built-in icon, not Gravatar).
@@ -19,27 +19,33 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const base = process.env.ADMIN_BASE_URL ?? 'https://beeready-admin-dev.myinternal.workers.dev'
-const accessFile = resolve(fileURLToPath(new URL('../.env.access-smoke', import.meta.url)))
-let accessEnv: string
-try {
-  accessEnv = await readFile(accessFile, 'utf8')
-} catch {
-  throw new Error(`Access smoke credentials file is missing or unreadable: ${resolve(accessFile)}`)
+const { hostname, origin } = new URL(base)
+const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+
+async function readAccessHeaders(): Promise<Record<string, string>> {
+  const accessFile = fileURLToPath(new URL('../.env.access-smoke', import.meta.url))
+  let accessEnv: string
+  try {
+    accessEnv = await readFile(accessFile, 'utf8')
+  } catch {
+    throw new Error(`Access smoke credentials file is missing or unreadable: ${accessFile}`)
+  }
+  const parsed = Object.fromEntries(accessEnv.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#')).map(line => {
+    const separator = line.indexOf('=')
+    if (separator < 0) return ['', '']
+    const key = line.slice(0, separator).trim()
+    const value = line.slice(separator + 1).trim().replace(/^(['"])(.*)\1$/, '$2')
+    return [key, value]
+  }))
+  const clientId = parsed.CF_ACCESS_CLIENT_ID
+  const clientSecret = parsed.CF_ACCESS_CLIENT_SECRET
+  assert.ok(clientId && clientSecret, `Access smoke credentials file must define CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET: ${accessFile}`)
+  return { 'CF-Access-Client-Id': clientId, 'CF-Access-Client-Secret': clientSecret }
 }
-const parsed = Object.fromEntries(accessEnv.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#')).map(line => {
-  const separator = line.indexOf('=')
-  if (separator < 0) return ['', '']
-  const key = line.slice(0, separator).trim()
-  const value = line.slice(separator + 1).trim().replace(/^(['"])(.*)\1$/, '$2')
-  return [key, value]
-}))
-const clientId = parsed.CF_ACCESS_CLIENT_ID
-const clientSecret = parsed.CF_ACCESS_CLIENT_SECRET
-assert.ok(clientId && clientSecret, `Access smoke credentials file must define CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET: ${resolve(accessFile)}`)
-const accessHeaders = { 'CF-Access-Client-Id': clientId, 'CF-Access-Client-Secret': clientSecret }
+
+const accessHeaders = isLocal ? {} : await readAccessHeaders()
 const screenshotDir = resolve('/tmp/beeready-admin-smoke')
 await mkdir(screenshotDir, { recursive: true })
-const origin = new URL(base).origin
 const offOrigin = (url: string) => !url.startsWith('data:') && !url.startsWith('blob:') && new URL(url).origin !== origin
 // Node-side request to the admin origin with the token; a redirect is returned, never followed.
 const accessGet = (path: string) => fetch(new URL(path, origin), { headers: accessHeaders, redirect: 'manual' })
@@ -49,7 +55,7 @@ const redirectTarget = (response: APIResponse, from: string) => {
 }
 
 const initProbe = await accessGet('/api/users/init')
-assert.equal(initProbe.status, 200, 'Access-authenticated init endpoint should return 200')
+assert.equal(initProbe.status, 200, '/api/users/init should return 200')
 const initProbeBody = await initProbe.json() as { initialized?: boolean }
 assert.equal(typeof initProbeBody.initialized, 'boolean', '/api/users/init should say whether the first admin exists')
 const initialized = initProbeBody.initialized as boolean
@@ -113,9 +119,9 @@ try {
       const bodyText = await page.locator('body').innerText()
       assert.doesNotMatch(bodyText, /Application error|ERROR\s+\d+|This page couldn't load|A server error occurred/i, `${route} must not show an error boundary`)
       const landed = new URL(page.url()).pathname
-      if (route === '/admin' || (route === '/admin/create-first-user' && initialized)) {
-        assert.equal(landed, '/admin/login', `${route} should send a visitor who is not signed in to the login`)
-      } else if (route === '/admin/create-first-user') {
+      const entryRoute = initialized ? '/admin/login' : '/admin/create-first-user'
+      assert.equal(landed, entryRoute, `${route} should land on ${entryRoute} when signed out`)
+      if (!initialized && route === '/admin/create-first-user') {
         await page.locator('input[type="email"]').waitFor({ state: 'visible' })
         const passwords = page.locator('input[type="password"]')
         assert.equal(await passwords.count(), 2, 'first-user page must show password and confirm-password fields')

@@ -3,6 +3,7 @@ import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { MeAccountSection, useInAppGate } from '@/components/account/me-account-section';
 import { CardsSkeleton } from '@/components/home/skeleton';
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
@@ -42,8 +43,11 @@ function MeContent() {
   const [error, setError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  // Inside LINE, Facebook, Instagram, ...: Google refuses sign-in there, so explain instead.
+  const inApp = useInAppGate();
 
   const google = async () => {
+    if (inApp.block()) return;
     setBusy('google');
     setError(null);
     try {
@@ -55,8 +59,15 @@ function MeContent() {
   };
   const logout = async () => {
     setBusy('signout');
-    await signOut();
-    router.replace('/welcome');
+    setError(null);
+    try {
+      await signOut();
+      router.replace('/welcome');
+    } catch {
+      // Still signed in (offline, or the server is down for maintenance): nothing was cleared.
+      setError('ออกจากระบบไม่สำเร็จ ลองอีกครั้งเมื่อออนไลน์');
+      setBusy(null);
+    }
   };
   const reset = async () => {
     setBusy('reset');
@@ -174,6 +185,9 @@ function MeContent() {
         <Row icon="target" label="เป้าหมายรายวัน" value={`วันละ ${profile?.dailyGoal ?? 20} ข้อ`} />
       </Card>
 
+      {/* Account and device: home-screen hint, in-app browser notice, บัญชีและข้อมูล */}
+      <MeAccountSection />
+
       {/* Reset */}
       <Card className="gap-3">
         <T className="font-bold text-navy-900">เริ่มใหม่ทั้งหมด</T>
@@ -200,6 +214,8 @@ function MeContent() {
         <T className="text-center text-xs text-ink-500">ข้อสอบทั้งหมดเป็นข้อสอบตัวอย่างที่เขียนขึ้นใหม่ ไม่ใช่ข้อสอบจริง</T>
         <T className="text-xs text-ink-300">BeeReady</T>
       </View>
+
+      {inApp.sheet}
 
       <Sheet
         kind="dialog"

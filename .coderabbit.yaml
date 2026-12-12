@@ -14,6 +14,10 @@ reviews:
   # not used; only one of the two may be set.)
   auto_approvals:
     enabled: true
+    # Only Major and Critical findings block the approval. Minor findings (such as the review
+    # body's "Architecture review" notes, which come back on every push) stay visible as advisory.
+    # Actionable findings with no severity still block.
+    min_blocking_severity: major
     # A PR author's own "@coderabbitai approve" / "@coderabbitai resolve" never approves their PR.
     allow_author_approval: false
 

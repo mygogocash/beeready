@@ -91,7 +91,7 @@ describe("guest -> Google sign-in", () => {
 		expect(account).toBe(newId);
 
 		// The guest's Durable Object is erased.
-		expect(await dump(guestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [], revealed: [] });
+		expect(await dump(guestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [] });
 	});
 
 	it("merges a second guest into the existing Google user instead of overwriting", async () => {
@@ -146,7 +146,7 @@ describe("guest -> Google sign-in", () => {
 
 		// The second guest is gone and its object erased; still one Google account for this person.
 		expect(await userRow(secondGuestId)).toBeNull();
-		expect(await dump(secondGuestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [], revealed: [] });
+		expect(await dump(secondGuestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [] });
 		const accounts = await env.DB.prepare("SELECT count(*) AS n FROM account WHERE provider_id = 'google' AND account_id = ?")
 			.bind(who.sub)
 			.first("n");

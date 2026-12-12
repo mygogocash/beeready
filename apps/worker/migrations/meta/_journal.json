@@ -26,8 +26,15 @@
     {
       "idx": 3,
       "version": "6",
-      "when": 1797045885816,
-      "tag": "0003_tutor_answers",
+      "when": 1797048741059,
+      "tag": "0003_account_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797065533785,
+      "tag": "0004_tutor_answers",
       "breakpoints": true
     }
   ]
