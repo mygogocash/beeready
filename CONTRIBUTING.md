@@ -8,7 +8,7 @@
 2. **Open a pull request** to `main`. CI runs on every push to it, and a newer push cancels the older run.
 3. **CI must pass.** The required checks are `typecheck`, `test`, `build` and `e2e smoke`.
 4. **CodeRabbit approves.** It reviews every pull request to `main` that is not a draft, and reviews again after each push ([`.coderabbit.yaml`](.coderabbit.yaml)):
-   - it requests changes for blocking findings, and approves once the latest commit is reviewed and its blocking threads are resolved;
+   - it requests changes for blocking findings, and approves once the latest commit is reviewed and its blocking threads are resolved; only Major and Critical findings (and actionable findings with no severity) block, while lower-severity findings stay visible as advisory;
    - its approval is the one approval the ruleset requires;
    - a push after an approval dismisses it, so CodeRabbit must approve the last push;
    - a PR author's own `@coderabbitai approve` does not count;

@@ -12,6 +12,8 @@
 import {
   type AttemptKind,
   type AttemptSummary,
+  type DataExport,
+  type ExportedAttempt,
   type Profile,
   type ProgressSummary,
   RECENT_ATTEMPT_IDS,
@@ -25,6 +27,7 @@ import {
   type SubjectScore,
   type TopicScore,
   type UnitProgress,
+  SERVER_SCORED_KINDS,
   bangkokDay,
   addDays,
   computeReadiness,
@@ -188,22 +191,40 @@ type TotalsRow = {
   longest_streak: number;
 };
 
+/** The error message of every call to a deleted user's object (see eraseDeleted). */
+export const USER_DELETED = 'user_deleted';
+
+/** True for the error a call to a deleted user's object rejects with (RPC keeps only the message). */
+export function isUserDeleted(e: unknown): boolean {
+  return e instanceof Error && e.message === USER_DELETED;
+}
+
+const TOMBSTONE_TABLE = 'tombstone';
+
 export class UserProgress extends DurableObject<Env> {
   /** False until the tables exist. erase() drops every table, so it resets this. */
   private schemaReady = false;
+  /** True once eraseDeleted() ran: the user is gone and this object only holds its tombstone. */
+  private deleted: boolean;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.ensureSchema();
+    this.deleted =
+      ctx.storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, TOMBSTONE_TABLE).toArray().length > 0;
+    if (!this.deleted) this.ensureSchema();
   }
 
-  /** SQL storage, with the tables recreated first if erase() dropped them in this instance. */
+  /**
+   * SQL storage, with the tables recreated first if erase() dropped them in this instance. Throws
+   * USER_DELETED for a deleted user's object, so no method can read or write learner data there.
+   */
   private get sql(): SqlStorage {
     this.ensureSchema();
     return this.ctx.storage.sql;
   }
 
   private ensureSchema() {
+    if (this.deleted) throw new Error(USER_DELETED);
     if (this.schemaReady) return;
     const sql = this.ctx.storage.sql;
     this.ctx.storage.transactionSync(() => {
@@ -260,8 +281,11 @@ export class UserProgress extends DurableObject<Env> {
 
   // ---- RPC methods -------------------------------------------------------------------------------
 
+  /**
+   * Reads only (no user ID is written). After an account is deleted, another device's 5-minute
+   * session cookie cache can still reach this object: it answers USER_DELETED (401).
+   */
   getSummary(userId: string, nowMs: number = Date.now()): ProgressSummary {
-    this.setUser(userId);
     return this.summary(userId, nowMs);
   }
 
@@ -401,12 +425,46 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   exportData(): ProgressDump {
+    // A guest deleted meanwhile (say by the clean-up) has nothing left to move.
+    if (this.deleted) return { version: 1, profile: null, attempts: [], reports: [] };
     return {
       version: 1,
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
       review: this.sql.exec<ReviewRow>(`SELECT * FROM review`).toArray(),
+    };
+  }
+
+  /**
+   * The learner's own data for GET /api/account/export: profile, stats, every attempt with the
+   * learner's answers, and their question reports. Answers are the learner's choice, plus whether it
+   * was right for mock exams and placement (shown in their review after the set), never the answer
+   * key. Reads only.
+   */
+  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports'> {
+    const summary = this.summary('', nowMs);
+    return {
+      profile: summary.profile,
+      stats: {
+        xp: summary.xp,
+        streak: summary.streak,
+        totals: summary.totals,
+        readiness: summary.readiness,
+        units: Object.values(summary.units),
+        topics: summary.topics,
+        days: this.sql
+          .exec<{ day: string; questions: number; correct: number; xp: number; seconds: number }>(
+            `SELECT day, questions, correct, xp, seconds FROM days ORDER BY day`,
+          )
+          .toArray()
+          .map((d) => ({ day: d.day, questions: d.questions, correct: d.correct, xp: d.xp, seconds: d.seconds })),
+      },
+      attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at, id`).toArray().map(toExportedAttempt),
+      reports: this.sql
+        .exec<ReportRow>(`SELECT * FROM reports ORDER BY created_at, id`)
+        .toArray()
+        .map((r) => ({ id: r.id, questionId: r.question_id, reason: r.reason, note: r.note, createdAt: iso(r.created_at) })),
     };
   }
 
@@ -470,11 +528,35 @@ export class UserProgress extends DurableObject<Env> {
     return { attemptsAdded: added };
   }
 
+  /** Erases everything but keeps the user ("reset progress"): the tables come back empty. */
   async erase(): Promise<void> {
+    if (this.deleted) throw new Error(USER_DELETED);
     await this.ctx.storage.deleteAll();
     // deleteAll() also drops the SQL tables, but this instance stays alive: recreate them on the
-    // next call (not now, so an erased guest object holds no storage).
+    // next call.
     this.schemaReady = false;
+  }
+
+  /**
+   * Erases everything of a user who no longer exists (account deletion, the guest clean-up, a
+   * guest moved to an account) and leaves a tombstone: one table with the deletion time. From then
+   * on every method throws USER_DELETED (the Worker answers 401), so a request admitted before the
+   * deletion, which reaches this object after it, cannot bring the data back. Safe to repeat. If
+   * it stops between the two steps, the purge queue calls it again (the queue row is removed only
+   * after this returns).
+   *
+   * The tombstone is not part of SCHEMA: live objects never have it, so no schema version bump.
+   */
+  async eraseDeleted(nowMs: number = Date.now()): Promise<void> {
+    if (this.deleted) return;
+    await this.ctx.storage.deleteAll();
+    this.schemaReady = false;
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec(`CREATE TABLE ${TOMBSTONE_TABLE} (deleted_at INTEGER NOT NULL)`);
+      sql.exec(`INSERT INTO ${TOMBSTONE_TABLE} (deleted_at) VALUES (?)`, nowMs);
+    });
+    this.deleted = true;
   }
 
   // ---- internals ---------------------------------------------------------------------------------
@@ -804,6 +886,43 @@ function parseAnswers(json: string): { questionId: string; correct: boolean }[] 
   } catch {
     return [];
   }
+}
+
+/** ISO 8601 for the export; a stored time outside the Date range (older data) stays as its number. */
+function iso(ms: number): string {
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? String(ms) : d.toISOString();
+}
+
+/** An attempt row for the learner's data export: the stored answers become readable objects. */
+function toExportedAttempt(r: AttemptRow): ExportedAttempt {
+  const answers = JSON.parse(r.answers) as [string, number | null, number, number][];
+  const reviewed = SERVER_SCORED_KINDS.includes(r.kind as AttemptKind);
+  return {
+    id: r.id,
+    kind: r.kind,
+    examId: r.exam_id,
+    setId: r.set_id,
+    startedAt: iso(r.started_at),
+    finishedAt: iso(r.finished_at),
+    day: r.day,
+    durationSec: r.duration_sec,
+    total: r.total,
+    correct: r.correct,
+    pct: r.pct,
+    xp: r.xp,
+    bySubject: JSON.parse(r.by_subject) as SubjectScore[],
+    byTopic: JSON.parse(r.by_topic) as TopicScore[],
+    // Per-question results only where the learner got them after the set (server reviews); a
+    // lesson's or drill's answers are checked one by one through /api/check, which the export
+    // must not stand in for (it has no rate limit per question).
+    answers: answers.map(([questionId, choice, correct, timeMs]) => ({
+      questionId,
+      choice,
+      correct: reviewed ? correct === 1 : null,
+      timeMs,
+    })),
+  };
 }
 
 function toSummary(r: AttemptRow): AttemptSummary {
