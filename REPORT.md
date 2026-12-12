@@ -41,6 +41,10 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
    - The answer review.
    - "แชร์ผลสอบ", which opens the share sheet on phones and copies a link elsewhere.
 6. **ฉัน.** The guest badge, stats, exam settings (แก้ไข), and "ล้างความคืบหน้า" under "เริ่มใหม่ทั้งหมด" (erases progress). The Google button shows "เร็ว ๆ นี้" until Google is switched on.
+7. **Mistake review (ทบทวนข้อที่ผิด).** Get a lesson question wrong and finish the lesson.
+   - Home shows "ทบทวนข้อที่ผิด" with the due count and minutes, and ฝึก gets a red badge.
+   - The review plays like a lesson and ends on a celebration with how many questions were learned. A right answer brings the question back in 1 day, then 3 days; the third right answer in a row counts as learned.
+   - Mock results and the lesson end screen have "ทบทวนข้อที่ผิด (n)" for just that attempt's mistakes.
 
 ## What was built
 
@@ -74,6 +78,34 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
   - The home path, streak and XP update without waiting, using the server summary plus the pending sets.
   - Sets the server rejects for good are dropped, so they don't block the queue.
   - Practice feedback needs the network: each check is one request. Offline, the lesson shows a retry message.
+
+### Mistake review: wrong answers come back until learned
+- **The queue lives in the user's Durable Object** (schema v3, table `review`): question ID, step, due day (Bangkok), learned, and the finish time of the attempt that last moved it. It holds no answers.
+- **What enters it:** every wrong practice, drill, lesson, placement or mock answer, and every blank mock or placement answer. A mock's questions enter when the server scores the mock, the same response that reveals its answers on the results page.
+- **Scheduling** (`packages/shared/src/review.ts`, `nextReview`):
+  - a new mistake is due the same day;
+  - a right answer in a review moves it 1 day ahead, then 3 days; the third right answer in a row counts as learned and leaves the queue;
+  - a wrong answer anywhere sends it back to step 0, due today;
+  - a right answer before the due day, or outside a review, changes nothing;
+  - an attempt older than the one that last moved the question is ignored (late uploads from an offline device).
+- **Migration.** Version-2 objects migrate on first use: the queue is backfilled from the stored attempts' answers, oldest first, with the same rules. Answers older than the latest 1,000 attempts were already trimmed and cannot be backfilled.
+- **API:**
+  - `GET /api/review`: `{ today, due, nextDueDay, queued, learned, questionIds, items }`. `questionIds` holds today's due questions, oldest due first, at most 20. The home summary (`GET /api/progress`) carries the same counts under `review`.
+  - `POST /api/attempts` with `kind: "review"`, `setId: "review"`: 1–30 distinct questions from the exam's practice and mock packs. It is scored, idempotent by attempt ID and counted like a drill (XP, streak, topic stats). A mock question must already be in the user's queue (409 `not_in_review` otherwise).
+  - `GET /api/check` answers a mock question only when it is in the user's queue, which means that mock's results already showed it.
+  - Guest-to-Google moves, export and import carry the queue (newer rows win). Reset erases it.
+- **App:**
+  - the home card (hidden when nothing is due), the ฝึก badge and the review card at the top of ฝึก;
+  - `/review` (today's queue) and `/review?ids=…` (one attempt's mistakes, from the results and lesson end screens);
+  - the end screen with the learned count, the 1/3/7 plan, "ทบทวนข้อที่ยังผิดอีกครั้ง" and "ทบทวนข้อที่ถึงรอบต่อ".
+  - Offline, the review behaves like a lesson: feedback needs the network and shows a retry message. The due count updates at once from the sets waiting to upload.
+
+### Small UI fixes
+- **The chosen card stays above the feedback panel.** After a check, the lesson scrolls the chosen card into view above the panel (smoothly, unless reduced motion is on).
+- **Browser Back in onboarding goes back one step.** Each step adds a history entry on the same URL. Back and Forward move between steps but never skip past an unanswered one, and the entries are unwound before onboarding leaves.
+- **Thai line breaks.** Chrome breaks Thai lines where ICU's dictionary puts word boundaries, and it sometimes splits a syllable ("ตามพ|ระราชบัญญัติ", "หลักการก|ระจาย", "เป็นก|ลาง"). CSS cannot change that. `thaiLineBreaks()` (`packages/shared/src/thai.ts`) checks each boundary from the browser's own `Intl.Segmenter` with spelling rules, with no dictionary shipped. Where a boundary is wrong, it either moves the break with a zero-width space ("ตาม|พระราชบัญญัติ") or blocks it with a word joiner ("ธร⁠รมาภิบาล"). `T`, `RichText`, `Txt` and `RichTxt` apply it to their text after hydration, so the static HTML still matches.
+  - In Chrome, over 480 pack texts at 4 widths, breaks inside a syllable went from 3 to 0. No text got taller or shorter. 18 of 522 pack strings get a hint.
+- **Reset offline.** The reset dialog says that it needs the internet, because the account's data is erased too, and disables the button until the network is back. A failed reset says whether the network or the server was at fault.
 
 ### Content: the OCSC structure and original sample questions
 - **Structure check.** Checked against the official OCSC announcement; see "Hardening → 2. Exam format" for the source, the date and what changed. The catalog (`apps/app/public/packs/catalog.v1.json`) models what it states:
@@ -115,7 +147,7 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 
 ### 1. The answer key stays on the server (`dc2f027`)
 - **Packs without answers.** The browser only ever gets public packs: question ID, subject, topic, passage, table, prompt, choices, hint and `sample`. They are built from `content/packs` by `scripts/build-packs.ts` with an allow-list (`toPublicPack` in `packages/shared/src/content.ts`), so a new field stays private unless it is added to the list on purpose. `bun run packs:check` fails if the public copies drift, and `export:web` rebuilds them first. The pack version went from v1 to v2, so a cached v1 pack (which had answers) is never used again; the v1 URLs now return 404.
-- **Practice feedback: `GET /api/check?q=<id>&c=<choice>`.** It returns `{ correct, answerIndex, explanation }` for one practice question. Only questions in the practice packs of available exams can be checked; mock questions return 404 (`not_checkable`). It needs a session, is rate-limited to 60 checks a minute per user (Workers rate-limit binding `ANSWER_CHECK_LIMIT`; 429 with `Retry-After: 60` after that), and is `Cache-Control: private, max-age=3600`, so retrying a lesson with the same choices costs no request and no shared cache holds it. On live dev it answers in 45–95 ms from Bangkok.
+- **Practice feedback: `GET /api/check?q=<id>&c=<choice>`.** It returns `{ correct, answerIndex, explanation }` for one practice question. Only questions in the practice packs of available exams can be checked; mock questions return 404 (`not_checkable`), unless the question is in the user's review queue (its mock's results already showed it; see "Mistake review"). It needs a session, is rate-limited to 60 checks a minute per user (Workers rate-limit binding `ANSWER_CHECK_LIMIT`; 429 with `Retry-After: 60` after that), and is `Cache-Control: private, max-age=3600`, so retrying a lesson with the same choices costs no request and no shared cache holds it. On live dev it answers in 45–95 ms from Bangkok.
 - **Mock exams and placement** still give no feedback until submit. The browser sends the answers unscored; the server scores them and returns the score with a `review` of that set's questions (answer and explanation). Results and the placement result wait for the server, with a retry when offline. Lessons and drills get no `review`.
 - **Tests that guard it.**
   - `packages/shared/test/answer-key.test.ts`: every public pack has no `answerIndex` or `explanation` and only allow-listed fields; public packs equal `toPublicPack(source)`; no stray pack files; when `apps/app/dist` exists, its packs are clean and no explanation text appears in any built JS or HTML (with a positive control so the check cannot pass by reading nothing).
@@ -156,9 +188,11 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 
 | Suite | Where | Result |
 |---|---|---|
-| Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers) | `packages/shared/test`, `bunx vitest run` | **67 passed** |
-| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **124 passed** |
-| Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev`, live dev and live staging |
+| Unit tests (scoring, timer, dates, streak, readiness, path, placement, review scheduling, Thai line breaks, pack validation, public packs and the built site carry no answers) | `packages/shared/test`, `bunx vitest run` | **95 passed** (the 2 built-site tests run once `apps/app/dist` exists) |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **151 passed** |
+| Admin tests | `apps/admin`, `bunx vitest run` | **47 passed** |
+| Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev` |
+| Playwright: mistake review. A wrong answer, then the home card and badge, then a review (offline retry first) clears it and the server has it due tomorrow. Also the empty state, Back/Forward in onboarding, auto-scroll at 360x640, reset offline, and a mock's mistakes reviewed from its results. | `e2e/review.spec.ts`, both sizes | **4 passed** on local `cf dev` |
 | Public packs match `content/packs` | `bun run packs:check` | clean |
 | Typecheck (all workspaces, including the Worker tests) | `bun run typecheck` | clean |
 
@@ -169,7 +203,8 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 - streak and today;
 - reports and their limits; reset; the origin check;
 - the 5,000-attempt benchmark and the v1→v2 migration;
-- the answer check API, server reviews and the guest clean-up (see "Hardening").
+- the answer check API, server reviews and the guest clean-up (see "Hardening");
+- the review queue (`test/review.test.ts`): `GET /api/review` and its ordering and limit; which attempts enter the queue (mocks and placement only once scored); scheduling across days; the reset after a wrong answer; early reviews; idempotency and late attempts; validation; the v2→v3 and v1→v3 backfills; the import merge; and that no review payload carries an answer.
 
 **The guest-to-Google move is tested end to end.** The test signs its own RS256 Google ID token against a mocked JWKS. It checks that:
 - the progress moved and the guest was deleted;
@@ -257,6 +292,14 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 4. **Question counts.** 50/25/25 stays, labelled unconfirmed. Confirm it with OCSC or accept the label.
 5. **Guest clean-up on a future production Worker.** It deletes for real on dev and staging (`GUEST_CLEANUP_DRY_RUN=false`). For production, you may want a few nights of dry runs first to check the counts in Workers Logs.
 
+## Owner decisions (mistake review)
+
+1. **Intervals.** The brief says "1, 3, 7 days" and "learned after 3 correct reviews in a row". I read that as: right once → 1 day, twice → 3 days, the third right answer → learned (the 7-day step is where it would go next). If you want a 7-day review before "learned", it is one constant, `REVIEW_LEARNED_AFTER = 4` (and its tests).
+2. **New mistakes are due the same day**, so a learner can review right after a lesson. Say if you want them due tomorrow.
+3. **Placement skips count as mistakes**, like blank mock answers. The brief only names mock skips.
+4. **Mock questions become checkable once queued.** A user who has seen a mock's results can check those questions in a review, including on a retake of the same mock. This reveals nothing new: the results page already shows all 30 answers (decision 1 above). Questions the user got right stay uncheckable.
+5. **Practice answers outside a review** move nothing forward (only a wrong answer resets), so the schedule stays honest.
+
 ## Known gaps
 
 - **Not built (outside the task list):**
@@ -273,10 +316,8 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
   - The Criminal Code sections (ม.147/149/157) were checked from memory, not online.
 - **Guest clean-up limits.** It deletes up to 500 guests a night; a flood of sign-ups (30 a minute per IP) would take several nights to clear. Finding candidates scans the `user` table, which is fine for tens of thousands of users; an index on `(is_anonymous, updated_at)` would help later (the table's schema is generated by Better Auth, so the index would go in a hand-written migration). A guest away for 90 days who signs in with Google in the same second the job deletes them loses their progress (the job wins the race); this is accepted.
 - **Small UI gaps:**
-  - On a phone, the chosen card can sit under the feedback panel (no auto-scroll).
-  - The browser's back button leaves onboarding instead of going back a step.
-  - Chrome sometimes breaks Thai words mid-word.
-  - Resetting progress ("ล้างความคืบหน้า") needs the network.
+  - Resetting progress ("ล้างความคืบหน้า") needs the network. The dialog says so when offline.
+  - Thai line breaks: the rules catch the syllable splits found in the packs, but not every possible dictionary mistake. A missed one still breaks between syllables, which is ordinary for Thai. Copying text keeps the invisible hints (zero-width space, word joiner).
   - Practice feedback needs the network (one request per check). Offline, the lesson shows a retry message.
   - The mock answer review needs the pack (question text) and the server's score; offline, results wait with a retry.
   - After a deploy that bumps the pack version, a tab left open from before cannot load the old packs until it reloads, and a mock in progress on the old version is dropped.
