@@ -253,7 +253,7 @@ describe("guest clean-up (90 days without activity)", () => {
 		const failing: DurableObjectNamespace<UserProgress> = {
 			...ns,
 			getByName: (name: string) =>
-				name === flaky.id ? ({ erase: () => Promise.reject(new Error("unavailable")) } as never) : ns.getByName(name),
+				name === flaky.id ? ({ eraseDeleted: () => Promise.reject(new Error("unavailable")) } as never) : ns.getByName(name),
 		} as never;
 
 		const result = await cleanupGuests(env.DB, failing, { dryRun: false });

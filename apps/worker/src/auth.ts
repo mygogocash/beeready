@@ -7,7 +7,8 @@ import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './au
 import * as schema from './db/schema';
 import { relinkContactMessages } from './contact';
 import { type Env, googleEnabled, lineEnabled } from './env';
-import type { UserProgress } from './progress-do';
+import { isUserDeleted, type UserProgress } from './progress-do';
+import { retireLinkedGuest } from './user-deletion';
 
 export interface AuthDeps {
   /** D1 binding to use (e.g. a counting proxy); defaults to env.DB. */
@@ -35,18 +36,19 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
     plugins: [
       anonymous({
         ...anonymousBase,
-        // A guest signed in with Google (or later LINE): move everything they practised to the
-        // signed-in user before the plugin deletes the guest user from D1.
+        // Move the guest's progress, then retire their identity with a durable purge entry.
+        disableDeleteAnonymousUser: true,
         onLinkAccount: async ({ anonymousUser, newUser }) => {
+          if (newUser.user.isAnonymous || newUser.user.id === anonymousUser.user.id) return;
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
+          const db = deps.db ?? env.DB;
           const fromUserId = anonymousUser.user.id;
           const toUserId = newUser.user.id;
-          if (fromUserId === toUserId) return;
           // Keep the guest's progress intact if the contact update needs to be retried.
-          if (!(await relinkContactMessages(deps.db ?? env.DB, fromUserId, toUserId))) {
+          if (!(await relinkContactMessages(db, fromUserId, toUserId))) {
             throw new Error('Could not reassign guest contact messages');
           }
-          await moveProgress(deps.progress, fromUserId, toUserId);
+          await moveProgress(db, deps.progress, fromUserId, toUserId);
         },
       }),
     ],
@@ -61,6 +63,7 @@ export type Auth = ReturnType<typeof createAuth>;
  * by ID, so a retry after a partial failure does not double-count.
  */
 export async function moveProgress(
+  db: D1Database,
   ns: DurableObjectNamespace<UserProgress>,
   fromUserId: string,
   toUserId: string,
@@ -68,9 +71,14 @@ export async function moveProgress(
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
-  const dump = await from.exportData();
+  const dump = await from.exportData().catch((error: unknown) => {
+    // Deletion (or an earlier link) already retired this source.
+    if (isUserDeleted(error)) return null;
+    throw error;
+  });
+  if (!dump) return { attemptsAdded: 0 };
   const result = await to.importData(dump);
-  await from.erase();
+  await retireLinkedGuest(db, ns, fromUserId);
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
 }
