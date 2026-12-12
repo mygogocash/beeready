@@ -39,7 +39,7 @@ export class ContentUnavailableError extends Error {
 }
 
 /** True for a ContentUnavailableError, also one rethrown by a Durable Object RPC (which keeps the name only). */
-export function isContentUnavailable(e: unknown): e is Error {
+export function isContentUnavailable(e: unknown): boolean {
   return e instanceof ContentUnavailableError || (e instanceof Error && e.name === 'ContentUnavailableError');
 }
 

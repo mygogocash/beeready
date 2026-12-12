@@ -14,14 +14,22 @@ import { LeaveDialog, SubmitDialog, TimeUpDialog } from '@/components/exam/exam-
 import { ExamIntro } from '@/components/exam/exam-intro';
 import { ExamTimer } from '@/components/exam/exam-timer';
 import { FlagGlyph, QuestionGrid, examCounts } from '@/components/exam/question-grid';
-import { type ExamSession, clearSession, newSession, readSession, savedCatalogVersion, writeSession } from '@/components/exam/session';
+import {
+  type ExamSession,
+  clearSession,
+  newSession,
+  readSession,
+  savedCatalogVersion,
+  sessionStillMine,
+  writeSession,
+} from '@/components/exam/session';
 import { Icon } from '@/components/icons';
 import { MascotSay } from '@/components/mascot-say';
 import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, Card, Chip, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
 import { LEGACY_CATALOG_VERSION, catalog, findMock, getExam, loadCatalogVersion, loadPack, subjectsOf, useAsync } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
-import { newId, recordResult, useStore } from '@/lib/store';
+import { getState, newId, recordResult, useStore } from '@/lib/store';
 
 /**
  * Mock exam (/exam?id=mock-1): timed, no feedback until submit, like the OCSC e-Exam. The pack has no
@@ -33,7 +41,8 @@ export default function ExamScreen() {
   const examId = useStore((s) => s.profile?.examId);
   const id = typeof params.id === 'string' && params.id ? params.id : getExam(examId).mocks?.[0]?.id;
   const content = useAsync(hydrated ? `${examId}:${id}` : null, async () => {
-    const version = (id && savedCatalogVersion(id, LEGACY_CATALOG_VERSION)) || catalog.version;
+    // The version a saved exam of this account started on; readSession() below resumes it.
+    const version = (id && savedCatalogVersion(id, LEGACY_CATALOG_VERSION, getState().user?.id ?? null)) || catalog.version;
     const source = await loadCatalogVersion(version);
     const exam = getExam(examId, source);
     const mock = id ? findMock(exam, id) : exam.mocks?.[0];
@@ -91,10 +100,13 @@ function MockExam({ exam, mock, pack, version }: { exam: ExamInfo; mock: MockInf
   const finishedRef = useRef(false);
   const enteredAtRef = useRef(Date.now());
   const resultHrefRef = useRef<string | null>(null);
+  const userId = useStore((s) => s.user?.id ?? null);
+  const hydrated = useStore((s) => s.hydrated);
 
   // Resume a saved exam (reload, or coming back after leaving), otherwise show the intro.
   useEffect(() => {
-    const saved = readSession(mock.id, pack);
+    if (!hydrated || sessionRef.current || finishedRef.current) return;
+    const saved = readSession(mock.id, pack, userId);
     if (saved && !(Date.now() >= saved.deadline && saved.answers.every((a) => a === null))) {
       sessionRef.current = saved;
       enteredAtRef.current = Date.now();
@@ -106,7 +118,7 @@ function MockExam({ exam, mock, pack, version }: { exam: ExamInfo; mock: MockInf
       if (saved) clearSession(mock.id);
       setPhase('intro');
     }
-  }, [mock.id, pack]);
+  }, [mock.id, pack, hydrated, userId]);
 
   // 1 s tick; the remaining time is always derived from the deadline.
   useEffect(() => {
@@ -121,22 +133,47 @@ function MockExam({ exam, mock, pack, version }: { exam: ExamInfo; mock: MockInf
     };
   }, [phase]);
 
+  // A running exam belongs to the account that started it. If that account is deleted (here or in
+  // another tab) or another account takes over this tab, the exam is dropped: nothing more of it is
+  // saved, resumed or submitted under the account that follows.
+  const abandon = useCallback(() => {
+    sessionRef.current = null;
+    finishedRef.current = false;
+    setSession(null);
+    setDialog(null);
+    setPhase('intro');
+  }, []);
+  useEffect(() => {
+    const verifyOwner = () => {
+      const cur = sessionRef.current;
+      if (cur && !finishedRef.current && !sessionStillMine(cur, getState().user?.id ?? null)) abandon();
+    };
+    verifyOwner();
+    if (Platform.OS !== 'web') return;
+    window.addEventListener('storage', verifyOwner);
+    return () => window.removeEventListener('storage', verifyOwner);
+  }, [userId, abandon]);
+
   const update = useCallback(
     (fn: (s: ExamSession) => ExamSession) => {
       const cur = sessionRef.current;
       if (!cur || finishedRef.current) return;
+      if (!sessionStillMine(cur, getState().user?.id ?? null)) {
+        abandon();
+        return;
+      }
       const next = fn(cur);
       if (next === cur) return;
       sessionRef.current = next;
       setSession(next);
       writeSession(mock.id, next);
     },
-    [mock.id],
+    [mock.id, abandon],
   );
 
   const start = () => {
     const startedAt = Date.now();
-    const s = newSession(pack, startedAt, deadlineFrom(startedAt, limitSec / 60), version);
+    const s = newSession(pack, startedAt, deadlineFrom(startedAt, limitSec / 60), version, getState().user?.id ?? null);
     finishedRef.current = false;
     sessionRef.current = s;
     enteredAtRef.current = startedAt;
@@ -185,6 +222,10 @@ function MockExam({ exam, mock, pack, version }: { exam: ExamInfo; mock: MockInf
     (reason: 'submit' | 'timeup') => {
       const s = sessionRef.current;
       if (!s || finishedRef.current) return;
+      if (!sessionStillMine(s, getState().user?.id ?? null)) {
+        abandon();
+        return;
+      }
       finishedRef.current = true;
       const t = Date.now();
       const end = Math.min(t, s.deadline);
@@ -221,7 +262,7 @@ function MockExam({ exam, mock, pack, version }: { exam: ExamInfo; mock: MockInf
         router.replace(href);
       }
     },
-    [exam.id, limitSec, mock.id, mock.title, questions],
+    [exam.id, limitSec, mock.id, mock.title, questions, abandon],
   );
 
   const remaining = session ? remainingSeconds(session.deadline, now) : limitSec;

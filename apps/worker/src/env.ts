@@ -25,6 +25,13 @@ export interface Env {
   ANSWER_CHECK_LIMIT: RateLimit;
   /** "false": the guest clean-up cron deletes. Anything else (or unset): it only logs counts. */
   GUEST_CLEANUP_DRY_RUN?: string;
+  /** Rate limiter for GET /api/account/export (download my data), keyed by user ID. */
+  EXPORT_LIMIT: RateLimit;
+  /**
+   * "true": maintenance mode (503 pages and API, /api/health still answers). A Worker secret set
+   * and removed with `cf workers secrets`, not declared in cloudflare.config.ts (see maintenance.ts).
+   */
+  MAINTENANCE?: string;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';
