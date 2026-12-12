@@ -6,6 +6,7 @@ export * from './readiness';
 export * from './review';
 export * from './scoring';
 export * from './streak';
+export * from './thai';
 export * from './timer';
 
 /** Response shape of GET /api/me */

@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { hintThai, useThaiHints, withThaiHints } from '@/lib/thai-text';
+
 /**
  * BeeReady UI kit. Rules: Thai-first text through <T>, sentence-case labels (never ALL CAPS),
  * phone first at 360 px, tablet via Tailwind `md:` classes (CSS media queries on web).
@@ -33,19 +35,28 @@ export function textClasses(className = ''): string {
   return `font-thai ${SIZE_TOKEN.test(className) ? '' : 'text-base '}${COLOR_TOKEN.test(className) ? '' : 'text-ink-900 '}${className}`;
 }
 
-/** Thai-first text: the Thai font, ink colour and a Thai-friendly line height (see tailwind fontSize). */
-export function T({ className = '', ...props }: TextProps & { className?: string }) {
-  return <Text className={textClasses(className)} {...props} />;
+/**
+ * Thai-first text: the Thai font, ink colour and a Thai-friendly line height (see tailwind fontSize).
+ * Text children get Thai line-break hints (lib/thai-text.ts).
+ */
+export function T({ className = '', children, ...props }: TextProps & { className?: string }) {
+  const hints = useThaiHints();
+  return (
+    <Text className={textClasses(className)} {...props}>
+      {withThaiHints(children, hints)}
+    </Text>
+  );
 }
 
 /** Text with **key term** markup: the term is shown bold on a honey highlight (same size as the text). */
 export function RichText({ text, className = '', testID }: { text: string; className?: string; testID?: string }) {
+  const hints = useThaiHints();
   return (
     <T className={className} testID={testID}>
       {splitHighlights(text).map((run, i) =>
         run.highlight ? (
           <Text key={i} className="rounded bg-honey-200 px-1 font-bold text-navy-900">
-            {run.text}
+            {hints ? hintThai(run.text) : run.text}
           </Text>
         ) : (
           run.text
