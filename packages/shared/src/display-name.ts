@@ -28,6 +28,8 @@ const THAI_COMBINING = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/;
 /** Allowed: Thai letters, vowels, marks and digits (not ฿ or the old punctuation), A-Z, 0-9, space, . _ - */
 const ALLOWED = /^[\u0E01-\u0E3A\u0E40-\u0E4E\u0E50-\u0E59A-Za-z0-9 ._-]+$/;
 const LETTER = /[\u0E01-\u0E2EA-Za-z]/;
+/** Thai consonants (ก to ฮ): the only base a mark may sit on. */
+const THAI_CONSONANT = /[\u0E01-\u0E2E]/;
 
 export const DISPLAY_NAME_MESSAGES: Record<DisplayNameError, string> = {
   empty: 'ใส่ชื่อก่อน',
@@ -57,12 +59,14 @@ export function validateDisplayName(raw: unknown): DisplayNameResult {
   if (!ALLOWED.test(name)) return { ok: false, error: 'invalid_chars' };
   const points = [...name];
   if (points.length > DISPLAY_NAME_MAX_CODE_POINTS) return { ok: false, error: 'too_long' };
-  // A mark needs a letter under it, and at most two marks stack on one letter (vowel + tone).
+  // A mark needs a Thai letter under it (not a space, digit or punctuation), and at most two marks
+  // stack on one letter (vowel + tone).
   let run = 0;
   for (let i = 0; i < points.length; i++) {
     if (THAI_COMBINING.test(points[i]!)) {
       run++;
-      if (i === 0 || points[i - 1] === ' ' || run > 2) return { ok: false, error: 'invalid_chars' };
+      if (run === 1 && (i === 0 || !THAI_CONSONANT.test(points[i - 1]!))) return { ok: false, error: 'invalid_chars' };
+      if (run > 2) return { ok: false, error: 'invalid_chars' };
     } else run = 0;
   }
   if (!LETTER.test(name)) return { ok: false, error: 'invalid_chars' };
@@ -108,15 +112,20 @@ function collapse(s: string): string {
   return s.replace(/(.)\1+/gu, '$1');
 }
 
+/** Letters only: spaces, punctuation, ๆ and ฯ removed ("f.u c-k", "ทีมๆงาน"). */
+function joinedLetters(folded: string): string {
+  return folded.replace(/[^a-z\u0E01-\u0E4E]/g, '').replace(/[\u0E2F\u0E46]/g, '');
+}
+
 export function isReservedName(name: string): boolean {
-  const joined = folded(name).replace(/[^a-z\u0E01-\u0E4E]/g, '');
+  const joined = joinedLetters(folded(name));
   return RESERVED.some((w) => joined.includes(w));
 }
 
 export function hasProfanity(name: string): boolean {
   const f = folded(name);
-  // Spaces, punctuation, ๆ and ฯ removed: "f u c k" and "f.u.c.k" are caught too.
-  const joined = f.replace(/[^a-z\u0E01-\u0E4E]/g, '').replace(/[\u0E2F\u0E46]/g, '');
+  // "f u c k" and "f.u.c.k" are caught too.
+  const joined = joinedLetters(f);
   const squeezed = collapse(joined);
   for (const w of PROFANE_ANYWHERE) {
     if (joined.includes(w)) return true;

@@ -136,6 +136,13 @@ const RANK_RETRY_MAX_MS = 10 * 60_000;
 const RANK_FLUSH_BATCH = 25;
 /** Display-name changes per user in 24 hours. */
 export const DISPLAY_NAME_CHANGES_PER_DAY = 10;
+/**
+ * A guest object being moved to an account (exportForMove) refuses writes this long, so nothing
+ * is accepted between the snapshot and the erase. Bounded, in case the move fails half way.
+ */
+const MOVE_FENCE_MS = 2 * 60_000;
+/** Ranking meta kept by "reset progress" with the ledger tables (see erase). */
+const RANK_META_KEYS = ['display_name', 'display_name_changes', 'name_ver', 'name_sync'] as const;
 
 export type ReportOutcome = 'created' | 'updated' | 'limited';
 
@@ -273,10 +280,17 @@ export class UserProgress extends DurableObject<Env> {
     userId: string,
     attempt: ScoredAttempt,
     nowMs: number = Date.now(),
-  ): Promise<RecordAttemptResponse | { error: 'unit_locked' }> {
+  ): Promise<RecordAttemptResponse | { error: 'unit_locked' | 'id_conflict' | 'moved' }> {
+    if (this.moving(nowMs)) return { error: 'moved' };
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
-    if (existing) return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
+    if (existing) {
+      // A retry sends the same set (the stored attempt wins, whatever its answers). Another set
+      // under a used ID is refused: the Worker would otherwise send that set's review (a mock's
+      // answers) without recording it, leaving its first ranked attempt unused.
+      if (!sameSet(existing, attempt)) return { error: 'id_conflict' };
+      return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
+    }
     // Progression: a lesson only counts for a unit that is open on the user's path (done, skipped
     // by placement, or the current one).
     if (attempt.kind === 'lesson') {
@@ -314,15 +328,15 @@ export class UserProgress extends DurableObject<Env> {
   // ---- weekly league -------------------------------------------------------------------------------
 
   /**
-   * Sends the queued board deltas (oldest first). Safe to call at any time and concurrently: the
-   * board ignores a delta it already has. Throws when the board cannot be reached; the alarm set
-   * when the delta was queued retries it.
+   * Sends a pending name change and the queued board deltas (oldest first). Safe to call at any
+   * time and concurrently: the board ignores a delta it already has, and names carry a version.
+   * Throws when the board cannot be reached; the alarm set when the work was queued retries it.
    */
   async flushRanking(): Promise<{ sent: number; left: number }> {
     const userId = this.userId();
     let sent = 0;
     if (userId) {
-      const name = this.boardName(userId);
+      await this.syncBoardName(userId);
       const ns = leaderboards(this.ctx.exports);
       for (;;) {
         const rows = this.sql
@@ -330,14 +344,17 @@ export class UserProgress extends DurableObject<Env> {
           .toArray();
         if (rows.length === 0) break;
         for (const r of rows) {
-          await ns.getByName(r.week).addXp(r.week, { id: r.id, userId, name, xp: r.xp, at: r.at });
+          // Read for each delta: a rename while this loop waits must not be undone by it.
+          const { name, nameVer } = this.boardIdentity(userId);
+          const res = await ns.getByName(r.week).addXp(r.week, { id: r.id, userId, name, nameVer, xp: r.xp, at: r.at });
+          if (res.closed) console.warn(JSON.stringify({ event: 'ranking_delta_after_settle', week: r.week, xp: r.xp }));
           this.sql.exec(`DELETE FROM rank_outbox WHERE id = ?`, r.id);
           sent++;
         }
       }
     }
     const left = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM rank_outbox`).one().n;
-    if (left === 0) await this.ctx.storage.deleteAlarm();
+    if (!this.hasRankingWork()) await this.ctx.storage.deleteAlarm();
     return { sent, left };
   }
 
@@ -353,16 +370,16 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   /**
-   * Before the board is read (GET /api/ranking): sends this user's queued deltas when `flush` (a
-   * board that cannot be reached only leaves it a little behind; the alarm retries), and returns
-   * the name the user has on the board.
+   * Before a board is read (GET /api/ranking, either week): sends this user's pending name and
+   * queued deltas (a board that cannot be reached only leaves it a little behind; the alarm
+   * retries), and returns the name the user has on the board.
    */
-  async prepareRanking(userId: string, flush: boolean): Promise<{ name: string }> {
+  async prepareRanking(userId: string): Promise<{ name: string }> {
     this.setUser(userId);
-    if (flush) {
+    if (this.hasRankingWork()) {
       await this.flushRanking().catch((e) => console.warn(JSON.stringify({ event: 'ranking_send_failed', tries: 0, error: String(e) })));
     }
-    return { name: this.boardName(userId) };
+    return { name: this.boardIdentity(userId).name };
   }
 
   /**
@@ -373,7 +390,8 @@ export class UserProgress extends DurableObject<Env> {
     userId: string,
     name: string | null,
     nowMs: number = Date.now(),
-  ): Promise<DisplayNameResponse | { error: 'too_many_renames' }> {
+  ): Promise<DisplayNameResponse | { error: 'too_many_renames' | 'moved' }> {
+    if (this.moving(nowMs)) return { error: 'moved' };
     this.setUser(userId);
     let clean: string | null = null;
     if (name !== null) {
@@ -381,17 +399,28 @@ export class UserProgress extends DurableObject<Env> {
       if (!check.ok) throw new Error(`invalid display name: ${check.error}`);
       clean = check.name;
     }
-    if (clean === this.getMeta<string>('display_name')) return { displayName: clean, nickname: nicknameFor(userId) };
-    // Each change renames rows on two boards: a few a day is plenty for a person.
-    const changes = (this.getMeta<number[]>('display_name_changes') ?? []).filter((t) => t > nowMs - DAY_MS);
-    if (changes.length >= DISPLAY_NAME_CHANGES_PER_DAY) return { error: 'too_many_renames' };
-    this.setMeta('display_name_changes', [...changes, nowMs]);
-    if (clean === null) this.sql.exec(`DELETE FROM meta WHERE key = 'display_name'`);
-    else this.setMeta('display_name', clean);
-    const shown = this.boardName(userId);
-    const ns = leaderboards(this.ctx.exports);
-    const current = weekIdOf(nowMs);
-    await Promise.all([current, previousWeekId(current)].map((w) => ns.getByName(w).rename(w, userId, shown)));
+    // The same name again is not a change; it only retries board renames that did not go through.
+    if (clean !== this.getMeta<string>('display_name')) {
+      // Each change renames rows on two boards: a few a day is plenty for a person.
+      const changes = (this.getMeta<number[]>('display_name_changes') ?? []).filter((t) => t > nowMs - DAY_MS);
+      if (changes.length >= DISPLAY_NAME_CHANGES_PER_DAY) return { error: 'too_many_renames' };
+      this.ctx.storage.transactionSync(() => {
+        this.setMeta('display_name_changes', [...changes, nowMs]);
+        if (clean === null) this.sql.exec(`DELETE FROM meta WHERE key = 'display_name'`);
+        else this.setMeta('display_name', clean);
+        this.nameChanged();
+      });
+    }
+    if (this.getMeta<boolean>('name_sync')) {
+      // The name is saved either way; boards that cannot be reached now are renamed by the alarm.
+      await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
+      try {
+        await this.syncBoardName(userId);
+        if (!this.hasRankingWork()) await this.ctx.storage.deleteAlarm();
+      } catch (e) {
+        console.warn(JSON.stringify({ event: 'ranking_rename_failed', error: String(e) }));
+      }
+    }
     return { displayName: clean, nickname: nicknameFor(userId) };
   }
 
@@ -431,6 +460,21 @@ export class UserProgress extends DurableObject<Env> {
     return stats;
   }
 
+  /**
+   * The snapshot a guest → account move copies (moveProgress), taken together with a fence: until
+   * the move erases this object (or endMove, if it fails), attempts and name changes are refused,
+   * so nothing is accepted here after the snapshot and then lost.
+   */
+  exportForMove(nowMs: number = Date.now()): ProgressDump {
+    this.setMeta('moving_since', nowMs);
+    return this.exportData();
+  }
+
+  /** Lifts the fence of exportForMove (the move failed and the guest stays a guest). */
+  endMove(): void {
+    this.sql.exec(`DELETE FROM meta WHERE key = 'moving_since'`);
+  }
+
   exportData(): ProgressDump {
     return {
       version: 1,
@@ -460,7 +504,6 @@ export class UserProgress extends DurableObject<Env> {
     const from = dump.ranking?.userId ?? null;
     const currentWeek = weekIdOf(nowMs);
     const boardWeeks = [currentWeek, previousWeekId(currentWeek)];
-    let queued = 0;
     this.ctx.storage.transactionSync(() => {
       const mine = this.getMeta<Profile>('profile');
       if (dump.profile) {
@@ -501,13 +544,17 @@ export class UserProgress extends DurableObject<Env> {
           );
         }
       }
-      if (dump.ranking) queued = this.mergeRanking(dump.ranking, boardWeeks, nowMs);
+      if (dump.ranking) this.mergeRanking(dump.ranking, boardWeeks, nowMs);
     });
+    // Outstanding work (this merge's, or an earlier try's that stopped half way) gets its backup
+    // alarm before the board calls below, which can fail.
+    const work = this.hasRankingWork();
+    if (work) await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
     if (from && from !== this.userId()) {
       const ns = leaderboards(this.ctx.exports);
       await Promise.all(boardWeeks.map((w) => ns.getByName(w).removeUser(w, from)));
     }
-    if (queued > 0) await this.sendRankedSoon(nowMs);
+    if (work) this.flushSoon();
     return { attemptsAdded: added };
   }
 
@@ -518,12 +565,13 @@ export class UserProgress extends DurableObject<Env> {
    * a mock exam for ranked XP.
    */
   async erase(opts: { keepRanking?: boolean } = {}): Promise<void> {
-    let kept: { userId: string | null; displayName: string | null; days: unknown[][]; mocks: unknown[][]; outbox: unknown[][] } | null = null;
+    let kept: { userId: string | null; meta: [string, unknown][]; days: unknown[][]; mocks: unknown[][]; outbox: unknown[][] } | null = null;
     if (opts.keepRanking) {
       const all = (q: string) => this.sql.exec(q).toArray().map((r) => Object.values(r));
       kept = {
         userId: this.userId(),
-        displayName: this.getMeta<string>('display_name'),
+        // The name, its change history (for the daily limit), its version and a pending rename.
+        meta: RANK_META_KEYS.map((k) => [k, this.getMeta(k)] as [string, unknown]).filter(([, v]) => v !== null),
         days: all(`SELECT day, xp FROM rank_days`),
         mocks: all(`SELECT set_id, attempt_id, at FROM rank_mocks`),
         outbox: all(`SELECT id, week, xp, at FROM rank_outbox`),
@@ -538,12 +586,12 @@ export class UserProgress extends DurableObject<Env> {
       const k = kept;
       this.ctx.storage.transactionSync(() => {
         if (k.userId) this.setUser(k.userId);
-        if (k.displayName) this.setMeta('display_name', k.displayName);
+        for (const [key, value] of k.meta) this.setMeta(key, value);
         for (const r of k.days) this.sql.exec(`INSERT INTO rank_days (day, xp) VALUES (?, ?)`, ...(r as SqlStorageValue[]));
         for (const r of k.mocks) this.sql.exec(`INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?)`, ...(r as SqlStorageValue[]));
         for (const r of k.outbox) this.sql.exec(`INSERT INTO rank_outbox (id, week, xp, at) VALUES (?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
       });
-      if (k.outbox.length > 0) await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
+      if (this.hasRankingWork()) await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
     }
   }
 
@@ -554,8 +602,40 @@ export class UserProgress extends DurableObject<Env> {
     return this.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'user_id'`).toArray()[0]?.value ?? this.ctx.id.name ?? null;
   }
 
-  private boardName(userId: string): string {
-    return this.getMeta<string>('display_name') ?? nicknameFor(userId);
+  /** The name on the board (display name or nickname) and its version (see nameChanged). */
+  private boardIdentity(userId: string): { name: string; nameVer: number } {
+    return { name: this.getMeta<string>('display_name') ?? nicknameFor(userId), nameVer: this.getMeta<number>('name_ver') ?? 0 };
+  }
+
+  /**
+   * After the display name changed (set, cleared, or adopted from a guest): a new version, and a
+   * rename of this user's rows on the current and previous week's boards still to send.
+   */
+  private nameChanged() {
+    this.setMeta('name_ver', (this.getMeta<number>('name_ver') ?? 0) + 1);
+    this.setMeta('name_sync', true);
+  }
+
+  /** Sends a pending rename to the current and previous week's boards. Throws on failure. */
+  private async syncBoardName(userId: string) {
+    if (!this.getMeta<boolean>('name_sync')) return;
+    const { name, nameVer } = this.boardIdentity(userId);
+    const ns = leaderboards(this.ctx.exports);
+    const current = weekIdOf(Date.now());
+    await Promise.all([current, previousWeekId(current)].map((w) => ns.getByName(w).rename(w, userId, name, nameVer)));
+    // Done, unless the name changed again while the renames were on their way.
+    if ((this.getMeta<number>('name_ver') ?? 0) === nameVer) this.sql.exec(`DELETE FROM meta WHERE key = 'name_sync'`);
+  }
+
+  /** Deltas still to send, or a rename. */
+  private hasRankingWork(): boolean {
+    return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM rank_outbox`).one().n > 0 || !!this.getMeta<boolean>('name_sync');
+  }
+
+  /** True while exportForMove's fence stands. */
+  private moving(nowMs: number): boolean {
+    const since = this.getMeta<number>('moving_since');
+    return since !== null && nowMs - since < MOVE_FENCE_MS && nowMs >= since;
   }
 
   /**
@@ -600,7 +680,11 @@ export class UserProgress extends DurableObject<Env> {
    * week, keyed by the guest, so a repeated move adds nothing.
    */
   private mergeRanking(r: RankingDump, boardWeeks: string[], nowMs: number): number {
-    if (r.displayName && !this.getMeta<string>('display_name')) this.setMeta('display_name', r.displayName);
+    if (r.displayName && !this.getMeta<string>('display_name')) {
+      // Renames this user's existing rows too, even when the merge adds no XP.
+      this.setMeta('display_name', r.displayName);
+      this.nameChanged();
+    }
     for (const setId of r.mocks) {
       this.sql.exec(
         `INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?) ON CONFLICT (set_id) DO NOTHING`,
@@ -650,6 +734,11 @@ export class UserProgress extends DurableObject<Env> {
    */
   private async sendRankedSoon(nowMs: number) {
     await this.ctx.storage.setAlarm(Math.max(nowMs, Date.now()) + RANK_RETRY_MS);
+    this.flushSoon();
+  }
+
+  /** Sends what is queued in the background (the alarm, already set, retries a failure). */
+  private flushSoon() {
     this.ctx.waitUntil(
       this.flushRanking().catch((e) => console.warn(JSON.stringify({ event: 'ranking_send_failed', tries: 0, error: String(e) }))),
     );
@@ -897,6 +986,11 @@ export class UserProgress extends DurableObject<Env> {
       updatedAt: nowMs,
     };
   }
+}
+
+/** The stored attempt is for the same set as this submission (same kind, exam and set). */
+function sameSet(stored: AttemptRow, a: ScoredAttempt): boolean {
+  return stored.kind === a.kind && stored.exam_id === a.examId && stored.set_id === a.setId;
 }
 
 function toSummary(r: AttemptRow): AttemptSummary {

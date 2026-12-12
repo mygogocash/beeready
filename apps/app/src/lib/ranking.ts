@@ -48,7 +48,7 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
   const [nonce, setNonce] = useState(0);
   const latest = useRef(0);
 
-  const load = useCallback(async (uid: string, k: string, w: string, n: string) => {
+  const load = useCallback(async (uid: string, k: string, previousKey: string) => {
     const call = ++latest.current;
     setState((s) =>
       s.data?.userId === uid ? { status: 'ok', data: s.data, refreshing: true } : { status: 'loading', data: null },
@@ -56,7 +56,7 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
     try {
       const [current, previous] = await Promise.all([
         api.ranking('current', k),
-        api.ranking('previous', `${w}.${n}`).catch(() => null),
+        api.ranking('previous', previousKey).catch(() => null),
       ]);
       if (call !== latest.current) return;
       const data: RankingData = { current, previous, endsAt: Date.now() + current.msLeft, userId: uid, key: k };
@@ -69,19 +69,27 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
   }, []);
 
   useEffect(() => {
-    if (userId) void load(userId, key, week, name);
+    if (userId) void load(userId, key, `${week}.${name}`);
     else if (sync === 'offline') setState((s) => ({ status: 'error', data: s.data }));
     // `key` covers week, attempts and name.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, key, sync === 'offline', nonce, load]);
 
-  // The countdown: every 30 seconds, and a new week when it reaches zero.
+  // The countdown: every 30 seconds, on the device clock.
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
 
+  // The week the server counts has ended (its deadline, not the device's week, which can be wrong):
+  // load both boards again, past the browser cache.
   const endsAt = state.data?.endsAt ?? 0;
+  const ended = endsAt > 0 && now >= endsAt;
+  useEffect(() => {
+    if (ended && userId) void load(userId, `${key}.end${endsAt}`, `${week}.${name}.end${endsAt}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ended]);
+
   return {
     ...state,
     msLeft: Math.max(0, endsAt - now),

@@ -91,6 +91,11 @@ export function Champions({ previous }: { previous: RankingResponse | null }) {
       <View className="flex-row items-center gap-2">
         <Icon name="trophy" size={20} color="#B37F00" />
         <T className="flex-1 font-bold text-navy-900">แชมป์สัปดาห์ที่แล้ว</T>
+        {previous && !previous.week.final ? (
+          <T testID="ranking-champions-settling" className="text-xs text-ink-500">
+            กำลังสรุปผล
+          </T>
+        ) : null}
       </View>
       {top.length === 0 ? (
         <T className="text-sm text-ink-500">สัปดาห์ที่แล้วยังไม่มีแชมป์ สัปดาห์นี้มาเป็นคนแรกกัน</T>

@@ -29,6 +29,13 @@ export const RANKING_DAILY_XP_CAP = 500;
 /** Rows in GET /api/ranking's `top`. */
 export const RANKING_TOP = 50;
 
+/**
+ * A week's board settles this long after the week ends: until then it still takes XP queued
+ * before the end (a set accepted at 23:59 whose delta is retried) and moves of a guest's XP to
+ * their account. After it, the board takes no more XP and its standings are final.
+ */
+export const RANKING_SETTLE_MS = 60 * 60 * 1000;
+
 const WEEK_ID = /^(\d{4})-W(\d{2})$/;
 
 /** Midnight UTC of the Monday of the Bangkok week that contains `ms`, on the Bangkok wall clock. */
@@ -92,6 +99,11 @@ export function weekOf(ms: number): WeekRange {
 /** The week before `id`. */
 export function previousWeekId(id: string): string {
   return weekIdOf(weekRange(id).start - 1);
+}
+
+/** True once the week's board has settled (RANKING_SETTLE_MS after the week ends). */
+export function weekFinal(id: string, nowMs: number): boolean {
+  return nowMs >= weekRange(id).end + RANKING_SETTLE_MS;
 }
 
 /** Milliseconds until the current week ends (0 at the boundary). */
@@ -181,7 +193,7 @@ export interface RankingResponse {
     startsAt: number;
     /** The next Monday 00:00 Bangkok (ms, exclusive). */
     endsAt: number;
-    /** True for a week that has ended (the previous week). */
+    /** True once the week has ended and its board has settled (weekFinal). */
     final: boolean;
   };
   /** Milliseconds left in the week when the server answered; 0 for a week that has ended. */

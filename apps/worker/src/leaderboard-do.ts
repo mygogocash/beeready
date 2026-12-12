@@ -4,26 +4,35 @@
  * week's ranked XP, sorted by an index, so the top 50 and one user's rank are index reads.
  *
  * XP arrives as deltas from each user's UserProgress object, one per accepted attempt, keyed by
- * the attempt ID: a delta that is sent again (a retry, or the alarm after a lost reply) is ignored.
- * The ranked XP itself (first mock attempt only, daily cap) is decided in UserProgress.
+ * the user and the attempt ID: a delta that is sent again (a retry, or the alarm after a lost
+ * reply) is ignored. The ranked XP itself (first mock attempt only, daily cap) is decided in
+ * UserProgress.
+ *
+ * Names carry a version (UserProgress counts each change): a delta or rename that was sent before
+ * a newer name never puts the older name back, whatever order they arrive in.
+ *
+ * Settlement: RANKING_SETTLE_MS after the week ends, the board takes no more XP and no more
+ * removals, so the standings the API calls final do not change afterwards.
  *
  * Privacy: user IDs stay inside this object. standings() returns names, XP, ranks and a `me` flag.
  *
  * Retention: a week's data is deleted 5 weeks after it ends (only the current and previous weeks
  * are ever read).
  */
-import { RANKING_TOP, type RankingRow, weekRange } from '@beeready/shared';
+import { RANKING_TOP, type RankingRow, weekFinal, weekRange } from '@beeready/shared';
 import { DurableObject } from 'cloudflare:workers';
 
 import type { Env } from './env';
 
 /** One accepted attempt's ranked XP, or a guest's XP moved to their new account. */
 export interface XpDelta {
-  /** Attempt ID (or "merge:<guest user ID>:<week>"): the idempotency key. */
+  /** Attempt ID (or "merge:<guest user ID>:<week>"): with userId, the idempotency key. */
   id: string;
   userId: string;
   /** The name shown on the board (display name or generated nickname). */
   name: string;
+  /** The name's version (see UserProgress): an older name never replaces a newer one. */
+  nameVer?: number;
   xp: number;
   /** When the server accepted the attempt (ms). Ties on XP go to whoever reached it first. */
   at: number;
@@ -49,10 +58,13 @@ const RETAIN_AFTER_END_MS = 35 * 86_400_000;
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS entries (
-     user_id TEXT PRIMARY KEY, name TEXT NOT NULL, xp INTEGER NOT NULL, reached_at INTEGER NOT NULL)`,
+     user_id TEXT PRIMARY KEY, name TEXT NOT NULL, name_ver INTEGER NOT NULL DEFAULT 0,
+     xp INTEGER NOT NULL, reached_at INTEGER NOT NULL)`,
   // The board order: XP, then who reached it first, then the user ID (a stable tiebreak).
   `CREATE INDEX IF NOT EXISTS entries_order ON entries (xp DESC, reached_at, user_id)`,
-  `CREATE TABLE IF NOT EXISTS applied (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, xp INTEGER NOT NULL)`,
+  // Attempt IDs are chosen by each user's app: two users may use the same one.
+  `CREATE TABLE IF NOT EXISTS applied (
+     user_id TEXT NOT NULL, id TEXT NOT NULL, xp INTEGER NOT NULL, PRIMARY KEY (user_id, id))`,
   // Guests whose XP moved to a Google account: later deltas for them are ignored.
   `CREATE TABLE IF NOT EXISTS removed (user_id TEXT PRIMARY KEY)`,
 ];
@@ -72,27 +84,35 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
     return this.ctx.storage.sql;
   }
 
-  /** Adds one delta. Returns false when the delta was already applied or the user was removed. */
-  addXp(week: string, delta: XpDelta): { applied: boolean } {
+  /**
+   * Adds one delta. `applied` is false when the delta was already applied, the user was removed,
+   * or the week has settled (`closed`: the XP stays off this board for good).
+   */
+  addXp(week: string, delta: XpDelta, nowMs: number = Date.now()): { applied: boolean; closed?: true } {
     this.bindWeek(week);
     if (!Number.isInteger(delta.xp) || delta.xp <= 0 || delta.xp > MAX_DELTA_XP) throw new Error('invalid xp delta');
+    if (weekFinal(week, nowMs)) return { applied: false, closed: true };
+    const nameVer = delta.nameVer ?? 0;
     const applied = this.ctx.storage.transactionSync(() => {
       if (this.sql.exec(`SELECT 1 FROM removed WHERE user_id = ?`, delta.userId).toArray().length) return false;
       const insert = this.sql.exec(
-        `INSERT INTO applied (id, user_id, xp) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-        delta.id,
+        `INSERT INTO applied (user_id, id, xp) VALUES (?, ?, ?) ON CONFLICT (user_id, id) DO NOTHING`,
         delta.userId,
+        delta.id,
         delta.xp,
       );
       insert.toArray();
       if (insert.rowsWritten === 0) return false;
       const isNew = this.sql.exec(`SELECT 1 FROM entries WHERE user_id = ?`, delta.userId).toArray().length === 0;
       this.sql.exec(
-        `INSERT INTO entries (user_id, name, xp, reached_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (user_id) DO UPDATE SET xp = xp + excluded.xp, name = excluded.name,
+        `INSERT INTO entries (user_id, name, name_ver, xp, reached_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET xp = xp + excluded.xp,
+           name = CASE WHEN excluded.name_ver >= name_ver THEN excluded.name ELSE name END,
+           name_ver = max(name_ver, excluded.name_ver),
            reached_at = max(reached_at, excluded.reached_at)`,
         delta.userId,
         delta.name,
+        nameVer,
         delta.xp,
         delta.at,
       );
@@ -102,15 +122,22 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
     return { applied };
   }
 
-  /** A new display name, shown at once (a no-op when the user has no XP this week). */
-  rename(week: string, userId: string, name: string): void {
+  /**
+   * A new display name, shown at once (a no-op when the user has no XP this week, or when the row
+   * already has a newer name). Settled weeks are renamed too: the name is the user's to change.
+   */
+  rename(week: string, userId: string, name: string, nameVer: number = 0): void {
     this.bindWeek(week);
-    this.sql.exec(`UPDATE entries SET name = ? WHERE user_id = ?`, name, userId);
+    this.sql.exec(`UPDATE entries SET name = ?, name_ver = ? WHERE user_id = ? AND name_ver <= ?`, name, nameVer, userId, nameVer);
   }
 
-  /** Takes a user off this week's board for good (a guest whose XP moved to their account). */
-  removeUser(week: string, userId: string): void {
+  /**
+   * Takes a user off this week's board for good (a guest whose XP moved to their account). A
+   * settled week is left as it is: its standings are final.
+   */
+  removeUser(week: string, userId: string, nowMs: number = Date.now()): void {
     this.bindWeek(week);
+    if (weekFinal(week, nowMs)) return;
     this.ctx.storage.transactionSync(() => {
       const cursor = this.sql.exec(`DELETE FROM entries WHERE user_id = ?`, userId);
       cursor.toArray();

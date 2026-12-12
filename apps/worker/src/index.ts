@@ -24,6 +24,7 @@ import {
   previousWeekId,
   scoreAnswers,
   validateDisplayName,
+  weekFinal,
   weekIdOf,
   weekRange,
   xpFor,
@@ -81,11 +82,12 @@ const noStore = { 'Cache-Control': 'private, no-store' };
 const checkCache = { 'Cache-Control': 'private, max-age=3600' };
 /**
  * The board: short, browser-only caching (never a shared cache, and per signed-in user). The app
- * adds its own attempt count to the URL, so a set it has just finished is never hidden by it.
+ * adds its own attempt count to the URL, so a set it has just finished is never hidden by it. A
+ * settled (final) week cannot change any more, so it is cached a little longer.
  */
-const rankingCache: Record<RankingWeekParam, Record<string, string>> = {
-  current: { 'Cache-Control': 'private, max-age=30', Vary: 'Cookie' },
-  previous: { 'Cache-Control': 'private, max-age=300', Vary: 'Cookie' },
+const rankingCache = {
+  open: { 'Cache-Control': 'private, max-age=30', Vary: 'Cookie' },
+  final: { 'Cache-Control': 'private, max-age=300', Vary: 'Cookie' },
 };
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
@@ -186,10 +188,13 @@ app.post('/attempts', async (c) => {
   const result = scoreRequest(body, now);
   if ('error' in result) return c.json({ error: result.error }, 400, noStore);
   const saved = await progressNs(c).getByName(user.id).recordAttempt(user.id, result.attempt, now);
+  // A guest being moved to their account: the app checks its session and sends the set again.
+  if ('error' in saved && saved.error === 'moved') return c.json({ error: 'session_moved' }, 401, noStore);
   if ('error' in saved) return c.json({ error: saved.error }, 409, noStore);
   // Mock exams and placement get no feedback until submit, and the browser cannot score them: send
   // the scored questions with their answers now that the set is in. A retry of the same attempt ID
-  // sends the same answers, so the review is rebuilt from this request's scoring.
+  // sends the same set and answers (UserProgress refuses anything else under a used ID), so the
+  // review is rebuilt from this request's scoring.
   const response: RecordAttemptResponse = SERVER_SCORED_KINDS.includes(result.attempt.kind)
     ? { ...saved, review: reviewOf(result.attempt) }
     : saved;
@@ -238,12 +243,14 @@ app.get('/ranking', async (c) => {
   const now = Date.now();
   const current = weekIdOf(now);
   const week = which === 'current' ? current : previousWeekId(current);
-  // Sends this user's queued XP first, so a set they just finished is on the board they see.
-  const { name } = await progressNs(c).getByName(user.id).prepareRanking(user.id, which === 'current');
+  // Sends this user's queued XP and name first, so a set they just finished (also one just before
+  // Monday 00:00, for the previous week) is on the board they see.
+  const { name } = await progressNs(c).getByName(user.id).prepareRanking(user.id);
   const standings = await leaderboards(c.executionCtx.exports).getByName(week).standings(week, user.id, RANKING_TOP);
   const range = weekRange(week);
+  const final = weekFinal(week, now);
   const body: RankingResponse = {
-    week: { id: week, startsAt: range.start, endsAt: range.end, final: which === 'previous' },
+    week: { id: week, startsAt: range.start, endsAt: range.end, final },
     msLeft: which === 'current' ? Math.max(0, range.end - now) : 0,
     dailyCap: RANKING_DAILY_XP_CAP,
     players: standings.players,
@@ -252,7 +259,7 @@ app.get('/ranking', async (c) => {
       ? { rank: standings.me.rank, xp: standings.me.xp, name, inTop: standings.top.some((r) => r.me) }
       : { rank: null, xp: 0, name, inTop: false },
   };
-  return c.json(body, 200, rankingCache[which]);
+  return c.json(body, 200, final ? rankingCache.final : rankingCache.open);
 });
 
 /** The name on the weekly board: validated here (length, characters, profanity) and in the object. */
@@ -268,6 +275,7 @@ app.put('/display-name', async (c) => {
     name = check.name;
   }
   const result = await progressNs(c).getByName(user.id).setDisplayName(user.id, name, Date.now());
+  if ('error' in result && result.error === 'moved') return c.json({ error: 'session_moved' }, 401, noStore);
   if ('error' in result) return c.json({ error: result.error }, 429, { ...noStore, 'Retry-After': '3600' });
   return c.json(result, 200, noStore);
 });

@@ -68,6 +68,7 @@ export default function Ranking() {
       ) : ranking.data ? (
         <View className="gap-4 pt-4">
           <Header msLeft={ranking.msLeft} />
+          {ranking.status === 'error' ? <RefreshError onRetry={ranking.retry} /> : null}
           <MyTiles board={ranking.data.current} msLeft={ranking.msLeft} />
           <View className="gap-4 md:flex-row md:items-start md:gap-6">
             <View className="gap-4 md:flex-1">
@@ -81,6 +82,17 @@ export default function Ranking() {
         </View>
       ) : null}
     </Screen>
+  );
+}
+
+/** A refresh failed: the board loaded before stays on screen, with this above it. */
+function RefreshError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <View testID="ranking-refresh-error" accessibilityRole="alert" className="flex-row items-center gap-2 rounded-2xl bg-bad-50 py-1 pl-3 pr-1">
+      <Icon name="info" size={18} color="#A12F2F" />
+      <T className="flex-1 text-sm text-bad-700">อัปเดตอันดับไม่สำเร็จ ที่เห็นอยู่อาจยังไม่ใช่ล่าสุด</T>
+      <Button testID="ranking-refresh-retry" variant="plain" label="ลองอีกครั้ง" onPress={onRetry} />
+    </View>
   );
 }
 

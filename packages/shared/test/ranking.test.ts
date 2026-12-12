@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DISPLAY_NAME_MESSAGES,
   RANKING_DAILY_XP_CAP,
+  RANKING_SETTLE_MS,
   WEEK_MS,
   displayNameLength,
   formatTimeLeft,
@@ -15,6 +16,7 @@ import {
   validateDisplayName,
   weekIdOf,
   weekOf,
+  weekFinal,
   weekRange,
   weekStart,
 } from '../src';
@@ -85,6 +87,14 @@ describe('Bangkok league weeks', () => {
     expect(formatTimeLeft(30_000)).toBe('ไม่ถึง 1 นาที');
     expect(formatTimeLeft(-5)).toBe('ไม่ถึง 1 นาที');
   });
+
+  it('settles a week one hour after it ends', () => {
+    expect(RANKING_SETTLE_MS).toBe(3_600_000);
+    // 2026-W50 ends Monday 14 December 00:00 Bangkok.
+    expect(weekFinal('2026-W50', bkk('2026-12-13T23:59:59'))).toBe(false);
+    expect(weekFinal('2026-W50', bkk('2026-12-14T00:59:59'))).toBe(false);
+    expect(weekFinal('2026-W50', bkk('2026-12-14T01:00:00'))).toBe(true);
+  });
 });
 
 describe('ranked XP', () => {
@@ -136,6 +146,8 @@ describe('display names', () => {
     ['Bee-Ready.Fan'.replace('Ready', 'Keen'), 'Bee-Keen.Fan'],
     ['ผึ้ง ๑๒๓', 'ผึ้ง ๑๒๓'],
     ['ไปๆมาๆ', 'ไปๆมาๆ'],
+    ['ก\u0E48ข', 'ก\u0E48ข'],
+    ['น\u0E49\u0E33ใส', 'น\u0E49\u0E33ใส'],
   ])('accepts %j', (raw, name) => {
     expect(validateDisplayName(raw)).toEqual({ ok: true, name });
   });
@@ -165,12 +177,18 @@ describe('display names', () => {
     ['\u0E48กข', 'invalid_chars'],
     ['กข \u0E48', 'invalid_chars'],
     ['ก\u0E48\u0E48\u0E48ข', 'invalid_chars'],
+    ['ก.\u0E48ข', 'invalid_chars'],
+    ['ab\u0E34cd', 'invalid_chars'],
+    ['ก1\u0E49ข', 'invalid_chars'],
+    ['กา\u0E48ข', 'invalid_chars'],
     ['1234', 'invalid_chars'],
     ['._-', 'invalid_chars'],
     ['฿฿฿', 'invalid_chars'],
     ['Admin', 'reserved'],
     ['BeeReady Fan', 'reserved'],
     ['ทีมงาน', 'reserved'],
+    ['ทีมๆงาน', 'reserved'],
+    ['แอด ฯ มิน', 'reserved'],
     ['แอดมินเอง', 'reserved'],
   ])('rejects %j (%s)', (raw, error) => {
     const result = validateDisplayName(raw);

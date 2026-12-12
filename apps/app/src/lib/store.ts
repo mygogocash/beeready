@@ -348,6 +348,17 @@ let syncing: Promise<void> | null = null;
 let syncAgain = false;
 
 /**
+ * Display-name writes started or finished. A summary requested before one of them can carry the
+ * old name: keepNewerName keeps the name already in the store instead.
+ */
+let nameWrites = 0;
+
+function keepNewerName(summary: ProgressSummary, since: number): ProgressSummary {
+  if (since === nameWrites || !state.server) return summary;
+  return { ...summary, displayName: state.server.displayName, nickname: state.server.nickname };
+}
+
+/**
  * Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the
  * summary. A call while a sync is running schedules one more run right after it, so a set recorded
  * mid-sync is sent at once instead of waiting for the next trigger.
@@ -396,13 +407,14 @@ async function doSync() {
     await ensureSession();
     if (!state.features) api.features().then((features) => setState({ features }), () => {});
     await flushPending();
+    const since = nameWrites;
     let server = await api.progress();
     const local = state.profile;
     if (local && (!server.profile || server.profile.updatedAt < local.updatedAt)) {
       server = await api.saveProfile(local);
     }
     const profile = server.profile && (!local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
-    setState({ server, profile, sync: 'ok' });
+    setState({ server: keepNewerName(server, since), profile, sync: 'ok' });
   } catch (e) {
     console.warn('[bee] sync failed', e);
     setState({ sync: 'offline' });
@@ -416,10 +428,11 @@ function flushPending(): Promise<void> {
     flushing = (async () => {
       for (const attempt of [...state.pending]) {
         try {
+          const since = nameWrites;
           const res = await api.recordAttempt(attempt);
           const local = state.results[attempt.id];
           setState({
-            server: res.summary,
+            server: keepNewerName(res.summary, since),
             pending: state.pending.filter((p) => p.id !== attempt.id),
             ...(local && !local.score ? { results: { ...state.results, [attempt.id]: withServerScore(local, res) } } : {}),
             ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
@@ -470,8 +483,9 @@ export const DEFAULT_PROFILE: Omit<Profile, 'updatedAt'> = {
 export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile {
   const profile: Profile = { ...DEFAULT_PROFILE, ...state.profile, ...patch, updatedAt: Date.now() };
   setState({ profile });
+  const since = nameWrites;
   api.saveProfile(profile).then(
-    (server) => setState({ server, profile: server.profile ? adopt(server.profile) : profile }),
+    (server) => setState({ server: keepNewerName(server, since), profile: server.profile ? adopt(server.profile) : profile }),
     () => {}, // reconciled on the next sync (profile.updatedAt decides)
   );
   return profile;
@@ -529,9 +543,14 @@ export async function checkAnswer(questionId: string, choice: number): Promise<C
  * the server validates the name (length, characters, profanity) and renames the board rows.
  */
 export async function setDisplayName(name: string | null): Promise<void> {
-  const res = await api.setDisplayName(name);
-  if (state.server) setState({ server: { ...state.server, displayName: res.displayName, nickname: res.nickname } });
-  else void sync();
+  nameWrites++;
+  try {
+    const res = await api.setDisplayName(name);
+    if (state.server) setState({ server: { ...state.server, displayName: res.displayName, nickname: res.nickname } });
+    else void sync();
+  } finally {
+    nameWrites++;
+  }
 }
 
 export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {

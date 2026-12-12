@@ -52,6 +52,8 @@ export type Auth = ReturnType<typeof createAuth>;
  * if the target already has one), then erases the guest's object. Idempotent: attempts are keyed
  * by ID, so a retry after a partial failure does not double-count. The guest's weekly-league XP
  * moves too: its board rows are removed and the XP is added to the target's (see importData).
+ * The guest's object refuses writes from the snapshot on (exportForMove), so an attempt sent by
+ * another tab meanwhile is refused and sent again by the app, not accepted and then erased.
  */
 export async function moveProgress(
   ns: DurableObjectNamespace<UserProgress>,
@@ -61,8 +63,14 @@ export async function moveProgress(
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
-  const dump = await from.exportData();
-  const result = await to.importData(dump, Date.now(), toUserId);
+  const dump = await from.exportForMove(Date.now());
+  let result: { attemptsAdded: number };
+  try {
+    result = await to.importData(dump, Date.now(), toUserId);
+  } catch (e) {
+    await from.endMove().catch(() => {}); // the guest stays a guest: lift the fence
+    throw e;
+  }
   await from.erase();
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;

@@ -5,7 +5,7 @@ import {
   type DisplayNameError,
   validateDisplayName,
 } from '@beeready/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/icons';
@@ -84,7 +84,12 @@ function NameSheet({
   const localError = touched && !check.ok ? DISPLAY_NAME_MESSAGES[check.error] : null;
   const message = serverError ?? localError;
 
+  // One save at a time, whatever submits it (a button or the keyboard's Enter): each new name
+  // counts as a change, and an older reply must not replace a newer name.
+  const saving = useRef(false);
   const save = async (name: string | null) => {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(name === null ? 'clear' : 'save');
     setServerError(null);
     try {
@@ -99,6 +104,7 @@ function NameSheet({
         setServerError('บันทึกไม่สำเร็จ ต้องเชื่อมต่ออินเทอร์เน็ตก่อน แล้วลองอีกครั้ง');
       }
     } finally {
+      saving.current = false;
       setBusy(null);
     }
   };
@@ -113,6 +119,7 @@ function NameSheet({
         <TextInput
           testID="display-name-input"
           value={value}
+          editable={!busy}
           onChangeText={(t) => {
             setValue(t);
             setServerError(null);
