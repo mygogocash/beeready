@@ -80,7 +80,8 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
   - Practice feedback needs the network: each check is one request. Offline, the lesson shows a retry message.
 
 ### Mistake review: wrong answers come back until learned
-- **The queue lives in the user's Durable Object** (schema v3, table `review`): question ID, step, due day (Bangkok), learned, and the finish time of the attempt that last moved it. It holds no answers.
+- **The queue lives in the user's Durable Object** (schema v3, table `review`): question ID, step, due day (Bangkok), learned, and the finish time of the attempt that last moved it. For a mock question it also keeps a print: a short hash of the version its mock revealed (passage, table, prompt, choices and answer). It holds no answers, and the print never leaves the server.
+- **A mock question changed by a pack update** keeps its ID (the CMS export keeps IDs), so the queue does not trust the ID alone. Once the packs hold another version, the row's print no longer matches. The question then leaves the counts and sessions, cannot be checked, and cannot be in a review set. A later mock that reveals the new version and gets it wrong queues it again. Questions removed from the packs are left out the same way.
 - **What enters it:** every wrong practice, drill, lesson, placement or mock answer, and every blank mock or placement answer. A mock's questions enter when the server scores the mock, the same response that reveals its answers on the results page.
 - **Scheduling** (`packages/shared/src/review.ts`, `nextReview`):
   - a new mistake is due the same day;
@@ -92,7 +93,7 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
 - **API:**
   - `GET /api/review`: `{ today, due, dueIds, nextDueDay, queued, learned, questionIds, items }`. `questionIds` holds today's due questions for a session, oldest due first, at most 20, and `items` their schedules. `?ids=a,b,c` (at most 30) returns those questions' schedules as `items` instead, for reviewing one attempt's mistakes. The home summary (`GET /api/progress`) carries the counts and `dueIds`, every due question, under `review`.
   - `POST /api/attempts` with `kind: "review"`, `setId: "review"`: 1–30 distinct questions from the exam's practice and mock packs. It is scored, idempotent by attempt ID and counted like a drill (XP, streak, topic stats). A mock question must already be in the user's queue (409 `not_in_review` otherwise).
-  - `GET /api/check` answers a mock question only when it is in the user's queue, which means that mock's results already showed it. That answer is sent `no-store`: the browser cache is per browser, not per account, so it must not outlive a sign-out or a reset. Practice answers keep the one-hour private cache.
+  - `GET /api/check` answers a mock question only when it is in the user's queue from the version the packs hold now, which means that mock's results already showed that version. That answer is sent `no-store`: the browser cache is per browser, not per account, so it must not outlive a sign-out or a reset. Practice answers keep the one-hour private cache.
   - Guest-to-Google moves, export and import carry the queue (newer rows win). Reset erases it.
 - **App:**
   - the home card (hidden when nothing is due), the ฝึก badge and the review card at the top of ฝึก;

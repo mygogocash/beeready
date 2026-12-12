@@ -66,6 +66,48 @@ export function mockQuestion(id: string): KeyedQuestion | undefined {
   return mockOnly.has(id) ? questions.get(id) : undefined;
 }
 
+/**
+ * A short hash of what a mock question asks and which choice is right (passage, table, prompt,
+ * choices and answer; not the explanation or the hint), as the packs hold it now. A review-queue
+ * row keeps the print of the version its mock revealed: once a pack update changes the question
+ * under the same ID, the row no longer lets that user check it. Server only, never sent out.
+ */
+export function mockPrint(id: string): string | undefined {
+  return mockPrints.get(id);
+}
+
+const mockPrints: ReadonlyMap<string, string> = new Map([...mockOnly].map((id) => [id, questionPrint(questions.get(id)!)] as const));
+
+/** The print of one question (exported for the tests). */
+export function questionPrint(q: KeyedQuestion): string {
+  return hash53(canonical([q.passage ?? null, q.table ?? null, q.prompt, q.choices, q.answerIndex]));
+}
+
+/** JSON with object keys sorted, so a pack rewritten with another key order prints the same. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).filter(([, v]) => v !== undefined);
+    entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** cyrb53: a fast 53-bit string hash, to notice a change (not a security boundary by itself). */
+function hash53(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
 /** True for any question of an available exam (practice or mock): what a review queue may hold. */
 export function isKnownQuestion(id: string): boolean {
   return checkable.has(id) || mockOnly.has(id);

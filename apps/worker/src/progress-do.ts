@@ -36,7 +36,7 @@ import {
 } from '@beeready/shared';
 import { DurableObject } from 'cloudflare:workers';
 
-import { getExam, isKnownQuestion, isPracticeQuestion } from './content';
+import { getExam, isKnownQuestion, isPracticeQuestion, mockPrint } from './content';
 import type { Env } from './env';
 
 /** A set scored by the Worker, ready to store. */
@@ -90,7 +90,23 @@ type ReviewRow = {
   learned: number;
   /** finishedAt of the attempt that last changed the row: older attempts (sent late) never undo a newer one. */
   last_at: number;
+  /**
+   * For a mock question, the print (mockPrint) of the version that was revealed when the row last
+   * changed; null for a practice question. A pack update that changes the question under the same
+   * ID leaves the row out (see inQueue) until a new mock reveals the new version.
+   */
+  print: string | null;
 };
+
+/**
+ * Whether a queued row counts: a practice question still in the packs, or a mock question whose
+ * revealed version is the one the packs hold now. Other rows stay stored but are left out of the
+ * counts and sessions, cannot be checked (GET /api/check) and cannot be in a review set.
+ */
+function inQueue(row: ReviewRow): boolean {
+  const print = mockPrint(row.question_id);
+  return print === undefined ? isPracticeQuestion(row.question_id) : row.print === print;
+}
 
 type ReportRow = {
   id: string;
@@ -157,7 +173,7 @@ const SCHEMA = [
   // v3: the mistake-review queue (question IDs and schedules only, never answers).
   `CREATE TABLE IF NOT EXISTS review (
      question_id TEXT PRIMARY KEY, step INTEGER NOT NULL, due_day TEXT NOT NULL,
-     learned INTEGER NOT NULL, last_at INTEGER NOT NULL)`,
+     learned INTEGER NOT NULL, last_at INTEGER NOT NULL, print TEXT)`,
   `CREATE INDEX IF NOT EXISTS review_due ON review (learned, due_day)`,
 ];
 
@@ -277,7 +293,7 @@ export class UserProgress extends DurableObject<Env> {
     // A review may hold practice questions, and mock questions only once the user's queue has them
     // (a submitted mock revealed them). Otherwise its score would tell whether a guess at a hidden
     // mock answer was right.
-    if (attempt.kind === 'review' && attempt.answers.some((a) => !isPracticeQuestion(a.questionId) && !this.reviewRow(a.questionId))) {
+    if (attempt.kind === 'review' && attempt.answers.some((a) => !isPracticeQuestion(a.questionId) && !this.hasReviewed(a.questionId))) {
       return { error: 'not_in_review' };
     }
 
@@ -326,8 +342,8 @@ export class UserProgress extends DurableObject<Env> {
     const session = due.slice(0, REVIEW_SESSION_MAX);
     const rows = ids
       ? ids.flatMap((id) => {
-          const row = isKnownQuestion(id) ? this.reviewRow(id) : undefined;
-          return row ? [row] : [];
+          const row = this.reviewRow(id);
+          return row && inQueue(row) ? [row] : [];
         })
       : session;
     const items: ReviewScheduleItem[] = rows.map((r) => ({
@@ -339,8 +355,10 @@ export class UserProgress extends DurableObject<Env> {
     return { ...summary, today, questionIds: session.map((r) => r.question_id), items };
   }
 
+  /** True when the queue holds this question as it is now: a mock question its user may check. */
   hasReviewed(questionId: string): boolean {
-    return !!this.reviewRow(questionId);
+    const row = this.reviewRow(questionId);
+    return !!row && inQueue(row);
   }
 
   /**
@@ -427,15 +445,16 @@ export class UserProgress extends DurableObject<Env> {
       for (const r of dump.review ?? []) {
         if (!isKnownQuestion(r.question_id)) continue;
         this.sql.exec(
-          `INSERT INTO review (question_id, step, due_day, learned, last_at) VALUES (?, ?, ?, ?, ?)
+          `INSERT INTO review (question_id, step, due_day, learned, last_at, print) VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT (question_id) DO UPDATE SET step = excluded.step, due_day = excluded.due_day,
-             learned = excluded.learned, last_at = excluded.last_at
+             learned = excluded.learned, last_at = excluded.last_at, print = excluded.print
            WHERE excluded.last_at > review.last_at`,
           r.question_id,
           r.step,
           r.due_day,
           r.learned ? 1 : 0,
           r.last_at,
+          r.print ?? null,
         );
       }
     });
@@ -459,6 +478,8 @@ export class UserProgress extends DurableObject<Env> {
    * Applies one finished set's answers to the review queue (see nextReview in @beeready/shared):
    * mistakes (unanswered included) queue the question or reset it; in a review, a correct answer
    * to a due question moves it on. An answer older than the question's last change is ignored.
+   * A changed row keeps the print of the mock question's current version (the v3 backfill gives
+   * earlier mocks the current one too: their attempts do not record a version).
    * Uses `this.ctx.storage.sql` directly: it also runs inside ensureSchema() (the v3 backfill).
    */
   private applyToReview(
@@ -475,14 +496,15 @@ export class UserProgress extends DurableObject<Env> {
       const next = nextReview(prev, a.correct, day, kind === 'review');
       if (!next || next === prev) continue;
       sql.exec(
-        `INSERT INTO review (question_id, step, due_day, learned, last_at) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO review (question_id, step, due_day, learned, last_at, print) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (question_id) DO UPDATE SET step = excluded.step, due_day = excluded.due_day,
-           learned = excluded.learned, last_at = excluded.last_at`,
+           learned = excluded.learned, last_at = excluded.last_at, print = excluded.print`,
         a.questionId,
         next.step,
         next.dueDay,
         next.learned ? 1 : 0,
         finishedAt,
+        mockPrint(a.questionId) ?? null,
       );
     }
   }
@@ -490,11 +512,11 @@ export class UserProgress extends DurableObject<Env> {
   /**
    * The queue's counts and its due rows (oldest due first). Reads one row per queued question, so it
    * is bounded by the question bank, not by the history. Questions no longer in the packs (removed
-   * by a content update) are left out.
+   * by a content update), and mock questions changed since they were revealed, are left out (inQueue).
    */
   private readReview(today: string, stats?: { rowsRead: number }): { summary: ReviewSummary; due: ReviewRow[] } {
     const cursor = this.sql.exec<ReviewRow>(`SELECT * FROM review ORDER BY due_day, last_at, question_id`);
-    const rows = cursor.toArray().filter((r) => isKnownQuestion(r.question_id));
+    const rows = cursor.toArray().filter(inQueue);
     if (stats) stats.rowsRead += cursor.rowsRead;
     const queued = rows.filter((r) => !r.learned);
     const due = queued.filter((r) => r.due_day <= today);

@@ -8,6 +8,7 @@ import { addDays, bangkokDay } from "@beeready/shared";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
+import { mockPrint, questionPrint } from "../src/content";
 import { scoreRequest } from "../src/index";
 import { Client, EXAM_ID, answersFor, attempt, exam, mock1Pack, question, signInGuest, unit, userProgress } from "./helpers";
 
@@ -159,6 +160,37 @@ describe("mock exams and placement enter the queue only once scored", () => {
 		const other = await signInGuest();
 		expect((await other.get(`/api/check?q=${wrong}&c=0`)).status).toBe(404);
 		expect((await other.post("/api/attempts", attempt("review", "review", [reviewAnswer(wrong, true)]))).status).toBe(409);
+	});
+
+	it("a mock question changed by a pack update under the same ID: out of the queue, not checkable, until a mock reveals the new version", async () => {
+		const guest = await signInGuest();
+		const { id: userId } = await guest.me();
+		const [revised, kept] = [MOCK_IDS[3]!, MOCK_IDS[4]!];
+		await guest.record(attempt("mock", "mock-1", answersFor(MOCK_IDS, new Set([revised, kept]))));
+		expect((await queue(guest)).dueIds.sort()).toEqual([revised, kept].sort());
+		expect((await guest.get(`/api/check?q=${revised}&c=0`)).status).toBe(200);
+
+		// The row keeps the print of the version the mock revealed; the packs now hold another one.
+		await runInDurableObject(userProgress(userId), (_i, state) => {
+			state.storage.sql.exec(`UPDATE review SET print = 'an-earlier-version' WHERE question_id = ?`, revised);
+		});
+		const q = await queue(guest);
+		expect(q).toMatchObject({ due: 1, dueIds: [kept], queued: 1, learned: 0, questionIds: [kept] });
+		expect((await guest.get<ReviewQueueResponse>(`/api/review?ids=${revised},${kept}`)).body.items.map((i) => i.questionId)).toEqual([kept]);
+		expect((await guest.get(`/api/check?q=${revised}&c=0`)).status).toBe(404);
+		expect((await guest.get(`/api/check?q=${kept}&c=0`)).status).toBe(200);
+		const early = await guest.post("/api/attempts", attempt("review", "review", [reviewAnswer(revised, true)]));
+		expect(early.status).toBe(409);
+		expect(early.body).toEqual({ error: "not_in_review" });
+
+		// Right in a new mock: still out (the earlier mistake was on another version).
+		await guest.record(attempt("mock", "mock-1", answersFor(MOCK_IDS, new Set([kept]))));
+		expect((await guest.get(`/api/check?q=${revised}&c=0`)).status).toBe(404);
+		// Wrong in a new mock: queued again from the version it revealed, and checkable.
+		await guest.record(attempt("mock", "mock-1", answersFor(MOCK_IDS, new Set([revised, kept]))));
+		expect((await queue(guest)).dueIds.sort()).toEqual([revised, kept].sort());
+		expect((await guest.get(`/api/check?q=${revised}&c=0`)).status).toBe(200);
+		expect((await guest.post("/api/attempts", attempt("review", "review", [reviewAnswer(revised, true)]))).status).toBe(201);
 	});
 
 	it("placement: wrong and skipped questions are queued", async () => {
@@ -457,7 +489,7 @@ describe("moving a guest's queue to an account", () => {
 		await record(guestId, attempt("drill", "drill", answersFor(["ana-001", "eng-001"], new Set(["ana-001", "eng-001"])), at(now - 60_000)));
 
 		const dump = await userProgress(guestId).exportData();
-		dump.review!.push({ question_id: "gone-001", step: 0, due_day: today, learned: 0, last_at: now });
+		dump.review!.push({ question_id: "gone-001", step: 0, due_day: today, learned: 0, last_at: now, print: null });
 		await userProgress(accountId).importData(dump, now);
 		const q = await userProgress(accountId).getReview(accountId, now);
 		expect(q.items).toEqual([
@@ -505,18 +537,38 @@ describe("the summary lists the latest saved attempts", () => {
 	});
 });
 
+describe("a mock question's print", () => {
+	it("changes with what is asked or the answer, not with the explanation, the hint or the key order", () => {
+		const q = question(MOCK_IDS[0]!);
+		const print = questionPrint(q);
+		expect(mockPrint(q.id)).toBe(print);
+		expect(mockPrint(U1[0]!)).toBeUndefined();
+		for (const changed of [
+			{ ...q, answerIndex: (q.answerIndex + 1) % q.choices.length },
+			{ ...q, choices: [...q.choices.slice(1), q.choices[0]!] },
+			{ ...q, prompt: `${q.prompt} ` },
+			{ ...q, passage: "อ่านข้อความต่อไปนี้" },
+		]) {
+			expect(questionPrint(changed)).not.toBe(print);
+		}
+		const reordered = Object.fromEntries(Object.entries(q).reverse()) as typeof q;
+		expect(questionPrint({ ...reordered, explanation: "อธิบายใหม่", hint: "คำใบ้ใหม่" })).toBe(print);
+	});
+});
+
 describe("the queue holds IDs and schedules only", () => {
-	it("GET /api/review and the summary never carry an answer or an explanation", async () => {
+	it("GET /api/review and the summary never carry an answer, an explanation or a mock question's print", async () => {
 		const guest = await signInGuest();
 		await guest.record(attempt("lesson", "ana-u1", answersFor(U1, new Set(U1))));
+		await guest.record(attempt("mock", "mock-1", answersFor(MOCK_IDS, new Set([MOCK_IDS[0]!]))));
 		const text = JSON.stringify([(await review(guest)).body, await guest.progress()]);
-		expect(text).not.toMatch(/answerIndex|explanation/);
+		expect(text).not.toMatch(/answerIndex|explanation|print/);
 		for (const id of U1) expect(text).not.toContain(question(id).explanation);
 		const { id: userId } = await guest.me();
 		const columns = await runInDurableObject(userProgress(userId), (_i, state) =>
 			state.storage.sql.exec<{ name: string }>(`SELECT name FROM pragma_table_info('review')`).toArray().map((c) => c.name),
 		);
-		expect(columns.sort()).toEqual(["due_day", "last_at", "learned", "question_id", "step"]);
+		expect(columns.sort()).toEqual(["due_day", "last_at", "learned", "print", "question_id", "step"]);
 		expect(EXAM_ID).toBe("ocsc-a-bachelor");
 	});
 });
