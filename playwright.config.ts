@@ -8,7 +8,11 @@ import { defineConfig } from '@playwright/test';
  *
  * For a local run, build the app (bun run build) and start the Worker (bun run worker:dev) first.
  * Uses the installed Google Chrome (channel "chrome"), so no browser download is needed.
+ * PLAYWRIGHT_BROWSER=chromium uses Playwright's own Chromium instead, pinned by the Playwright
+ * version (`bunx playwright install --only-shell chromium`); GitHub Actions uses it.
  */
+const bundledChromium = process.env.PLAYWRIGHT_BROWSER === 'chromium';
+
 export default defineConfig({
   testDir: 'e2e',
   timeout: 120_000,
@@ -17,7 +21,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: process.env.BASE_URL ?? 'http://localhost:8787',
-    channel: 'chrome',
+    channel: bundledChromium ? undefined : 'chrome',
     locale: 'th-TH',
     timezoneId: 'Asia/Bangkok',
     trace: 'retain-on-failure',
