@@ -52,11 +52,13 @@ An editor sends a question for review; a reviewer (or an admin) other than its a
 
    A pack whose questions did not change keeps its version. The export writes nothing if a published question fails validation (stem, at least two choices, exactly one correct, an explanation), uses a topic of another subject, if a question that the catalog's units or placement quiz use is not published, or if a mock exam would get a different number of questions than its `questionCount` in the catalog.
 2. Review the diff, then run `bun run packs:check`, `bun run typecheck` and the tests (`packages/shared`, `apps/worker`, `apps/admin`). If you edit `content/packs` by hand instead, run `bun run packs` yourself afterwards.
-3. Commit, and redeploy the app Worker (`cd apps/worker && ./scripts/provision.sh dev`, or `staging`). It bundles the new answer key and serves the rebuilt public packs. Users get the new questions after that deploy.
+3. Commit through a pull request. Once it is on `main`, CI deploys the app Worker to dev, and staging deploys on demand ([CONTRIBUTING.md](CONTRIBUTING.md), "CD"). It bundles the new answer key and serves the rebuilt public packs. Users get the new questions after that deploy.
 
 `apps/admin/test/export.test.ts` runs the export and the real `scripts/build-packs.ts` on a copy of the pack folders. It checks that the export writes nothing under `apps/app/public/packs` except the catalog, and that after `bun run packs` no public pack has an answer field or the explanation text. `bun run packs:check` and the answer-key tests in `packages/shared` and `apps/worker` guard the committed packs.
 
 ## Dev deployment
+
+GitHub Actions runs these steps on `main` whenever `apps/admin/`, `packages/shared/` or `content/` change, and again after a release that was not verified ([CONTRIBUTING.md](CONTRIBUTING.md), "CD"). Use the manual steps below only when Actions cannot deploy, and not while a CI deploy is running. Afterwards, run CI on `main` by hand (Actions > CI > Run workflow), so that the dev release record matches what is live.
 
 The admin is the exception to BeeReady's `cf` deployment flow. `cf` 1.1 reports that OpenNext builds are unsupported and directs users to migrate to vinext; this project keeps Payload's official OpenNext Cloudflare path, so deploy this Worker with OpenNext's Wrangler adapter. The rest of BeeReady continues to use `cf`.
 
