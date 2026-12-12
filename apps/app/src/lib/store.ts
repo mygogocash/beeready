@@ -195,6 +195,11 @@ function readJson<T>(ls: Storage, key: string): T | null {
 /** Reads localStorage once on the client. Called from the root layout's first effect. */
 export function hydrate() {
   if (state.hydrated) return;
+  loadFromStorage();
+}
+
+/** The state saved in localStorage (by this tab, or by another tab of this browser). */
+function loadFromStorage() {
   const ls = storage();
   const saved = ls ? readJson<Partial<StoreState>>(ls, STATE_KEY) : null;
   setState({
@@ -378,6 +383,8 @@ export function sync(): Promise<void> {
 }
 
 async function ensureSession(): Promise<StoreUser> {
+  // A deletion whose answer never arrived: settle it before making or adopting another account.
+  await reconcilePendingDeletion();
   const at = epoch;
   let me = await api.me();
   if (!me.user) {
@@ -599,7 +606,17 @@ export async function resetProgress(): Promise<void> {
  *   answered from the first request's receipt if that one went through.
  * Returns whether the server erased the progress store at once (otherwise its hourly job does).
  */
-export async function deleteAccount(confirm: string, userId: string): Promise<{ progressErased: boolean }> {
+export function deleteAccount(confirm: string, userId: string): Promise<{ progressErased: boolean }> {
+  // One deletion at a time: a second call while one is in flight gets the same answer.
+  deletionInFlight ??= runDeletion(confirm, userId).finally(() => {
+    deletionInFlight = null;
+  });
+  return deletionInFlight;
+}
+
+let deletionInFlight: Promise<{ progressErased: boolean }> | null = null;
+
+async function runDeletion(confirm: string, userId: string): Promise<{ progressErased: boolean }> {
   if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
   syncPaused = true;
   deleting = true;
@@ -607,6 +624,7 @@ export async function deleteAccount(confirm: string, userId: string): Promise<{ 
   try {
     await syncing?.catch(() => {});
     await flushing?.catch(() => {});
+    const at = epoch;
     const body = { confirm, userId, requestId: pendingDeletionId(userId) };
     const send = async () => {
       try {
@@ -624,9 +642,7 @@ export async function deleteAccount(confirm: string, userId: string): Promise<{ 
       if (e instanceof ApiError) throw e;
       res = await send(); // no answer at all: once more, with the same request ID
     }
-    epoch += 1;
-    clearLocal();
-    wipeDeviceData(); // also drops the pending request ID
+    finishDeletion(userId, at);
     done = true;
     return { progressErased: res.progressErased };
   } finally {
@@ -636,20 +652,69 @@ export async function deleteAccount(confirm: string, userId: string): Promise<{ 
   }
 }
 
+/**
+ * This device's side of a finished deletion of `userId`: everything of that account goes, and syncs
+ * started before drop their results (epoch). Once per deletion: nothing happens if the device was
+ * already wiped since `at`. If another tab of this browser has meanwhile saved another account's
+ * state in the shared storage, that state is kept and this tab adopts it instead.
+ */
+function finishDeletion(userId: string, at: number) {
+  if (at !== epoch) return;
+  epoch += 1;
+  const ls = storage();
+  const owner = ls ? readJson<{ user?: { id?: string } | null }>(ls, STATE_KEY)?.user?.id : undefined;
+  if (owner && owner !== userId) {
+    clearPendingDeletion();
+    loadFromStorage();
+    return;
+  }
+  clearLocal();
+  wipeDeviceData(); // also drops the pending request ID
+}
+
+/**
+ * A deletion whose answer never arrived (its request ID is still in bee.delete.pending): asks the
+ * server whether it went through before this device makes or adopts another account. If it did,
+ * this device is signed out and wiped as after a normal deletion; if not, the record is dropped.
+ * Throws when the server cannot be asked, so nothing is uploaded under another account meanwhile.
+ */
+async function reconcilePendingDeletion(): Promise<void> {
+  if (deleting) return;
+  const saved = readPendingDeletion();
+  if (!saved) return;
+  if (saved.userId !== state.user?.id) {
+    clearPendingDeletion(); // not this device's account any more
+    return;
+  }
+  const at = epoch;
+  const outcome = await api.deletionStatus(saved.requestId);
+  if (!outcome) {
+    clearPendingDeletion();
+    return;
+  }
+  // The lost answer would have expired the session cookies: sign out to do that now.
+  await api.signOut().catch(() => {});
+  finishDeletion(saved.userId, at);
+}
+
+function readPendingDeletion(): { userId: string; requestId: string } | null {
+  try {
+    const saved = JSON.parse(storage()?.getItem(PENDING_DELETION_KEY) ?? 'null') as { userId?: unknown; requestId?: unknown } | null;
+    return typeof saved?.userId === 'string' && typeof saved.requestId === 'string' ? { userId: saved.userId, requestId: saved.requestId } : null;
+  } catch {
+    return null;
+  }
+}
+
 const PENDING_DELETION_KEY = 'bee.delete.pending';
 
 /** The request ID of this account's unanswered deletion, or a new one (stored until answered). */
 function pendingDeletionId(userId: string): string {
-  const ls = storage();
-  try {
-    const saved = JSON.parse(ls?.getItem(PENDING_DELETION_KEY) ?? 'null') as { userId?: string; requestId?: string } | null;
-    if (saved?.userId === userId && typeof saved.requestId === 'string') return saved.requestId;
-  } catch {
-    // unreadable: make a new one
-  }
+  const saved = readPendingDeletion();
+  if (saved?.userId === userId) return saved.requestId;
   const requestId = randomHex(16);
   try {
-    ls?.setItem(PENDING_DELETION_KEY, JSON.stringify({ userId, requestId }));
+    storage()?.setItem(PENDING_DELETION_KEY, JSON.stringify({ userId, requestId }));
   } catch {
     // storage blocked: retries within this page still reuse it via the same call's body
   }

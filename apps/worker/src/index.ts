@@ -284,6 +284,21 @@ app.post('/account/delete', async (c) => {
 });
 
 /**
+ * Whether the deletion with this request ID went through: for an app whose delete request got no
+ * answer at all, before it makes or adopts another account on that device. The request ID is
+ * random and known only to the browser that sent it, so no session is needed (the session is gone
+ * if the deletion went through). 404 when there is no such deletion.
+ */
+app.get('/account/deletion', async (c) => {
+  const requestId = c.req.query('requestId') ?? '';
+  if (!DELETE_REQUEST_ID_PATTERN.test(requestId)) return c.json({ error: 'invalid_request' }, 400, noStore);
+  const receipt = await deletionReceipt(c.env.DB, requestId);
+  if (!receipt) return c.json({ error: 'not_found' }, 404, noStore);
+  const response: DeleteAccountResponse = { ok: true, progressErased: receipt.progressErased };
+  return c.json(response, 200, noStore);
+});
+
+/**
  * Expired Better Auth session cookies on the response (sign-out answers with them even when the
  * session rows are gone). Never throws: the caller has already done its work.
  */

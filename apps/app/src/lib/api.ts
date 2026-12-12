@@ -74,6 +74,12 @@ export const api = {
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
   /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
   deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body),
+  /** Whether a deletion whose answer was lost went through: its outcome, or null if it did not. */
+  deletionStatus: (requestId: string) =>
+    request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`).catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }),
   /** For the account the learner is looking at (409 if the session is someone else's by now). */
   exportData: (userId: string) => download(`/api/account/export?userId=${encodeURIComponent(userId)}`),
 

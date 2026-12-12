@@ -104,6 +104,46 @@ test('a guest downloads their data, then deletes the account and starts fresh', 
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('a deletion whose answer never arrived is finished on the next visit, before anything is uploaded', async ({ page, context }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  const before = await me(page.request);
+  expect(before).not.toBeNull();
+  const cookies = await context.cookies();
+
+  // The server deletes the account, but the answer is lost on the way back (both tries).
+  await page.route('**/api/account/delete', async (route) => {
+    await route.fetch();
+    await route.abort('failed');
+  });
+  await page.goto('/account');
+  await id(page, 'delete-account').click();
+  await id(page, 'delete-confirm-input').fill('ลบ');
+  await id(page, 'delete-confirm').click();
+  await expect(id(page, 'delete-error')).toContainText('ลบไม่สำเร็จ');
+  const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('bee.delete.pending') ?? 'null'));
+  expect(pending).toMatchObject({ userId: before!.id });
+  expect(await page.evaluate(() => localStorage.getItem('bee.profile.v1'))).not.toBeNull();
+
+  // The next visit, with the old cookies still in the browser: the app asks the server about that
+  // request, learns the account is gone, and wipes this device like a normal deletion.
+  await page.unroute('**/api/account/delete');
+  await context.addCookies(cookies);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.delete.pending'))).toBeNull();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.profile.v1'))).toBeNull();
+  await expect.poll(async () => (await me(page.request))?.id ?? null).not.toBeNull();
+  const after = (await me(page.request))!;
+  expect(after.id).not.toBe(before!.id);
+  // The new guest got nothing of the deleted account.
+  const progress = (await (await page.request.get('/api/progress')).json()) as { profile: unknown };
+  expect(progress.profile ?? null).toBeNull();
+
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('the home-screen manifest is served, with valid icons', async ({ page, request }) => {
   const res = await request.get('/manifest.webmanifest');
   expect(res.status()).toBe(200);

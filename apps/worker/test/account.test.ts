@@ -253,6 +253,20 @@ describe("delete my account", () => {
 		expect(await d1Rows(id)).toEqual({ user: 0, session: 0, account: 0, queued: 0 });
 	});
 
+	it("tells an app whose request got no answer whether its deletion went through, by request ID only", async () => {
+		const guest = await signInGuest();
+		const id = (await guest.me()).id;
+		const requestId = crypto.randomUUID();
+		const stranger = new Client();
+		expect((await stranger.get(`/api/account/deletion?requestId=${requestId}`)).status).toBe(404);
+		await deleteViaApi(guest, id, requestId);
+		const res = await stranger.get<DeleteAccountResponse>(`/api/account/deletion?requestId=${requestId}`);
+		expect(res.status).toBe(200);
+		expect(res.body).toEqual({ ok: true, progressErased: true });
+		expect(res.headers.get("cache-control")).toBe("private, no-store");
+		expect((await stranger.get("/api/account/deletion?requestId=short")).status).toBe(400);
+	});
+
 	it("a write admitted before the deletion cannot bring the data back (tombstone)", async () => {
 		const guest = await signInGuest();
 		const id = (await guest.me()).id;

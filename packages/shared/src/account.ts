@@ -35,6 +35,10 @@ export interface DeleteAccountRequest {
   requestId: string;
 }
 
+/**
+ * The answer of POST /api/account/delete, and of GET /api/account/deletion?requestId= (whether a
+ * deletion whose answer was lost went through; 404 if not).
+ */
 export interface DeleteAccountResponse {
   ok: true;
   /**
