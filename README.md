@@ -20,4 +20,8 @@ Tests:
 - `cd apps/worker && bunx vitest run` runs the API tests on workerd.
 - `bunx playwright test` runs the e2e tests (smoke, and the mistake review) against localhost:8787 at 360x800 and 820x1180. Set `BASE_URL=` to run them against a live URL, and `SHOTS_DIR=` to save screenshots.
 
-Deploy with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`).
+Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
+
+## Contributing and CI/CD
+
+Code lands through a pull request to `main`: CI must pass and CodeRabbit must approve, then the PR is squash-merged. After that, dev deploys itself through GitHub Actions; staging deploys only on demand. [CONTRIBUTING.md](CONTRIBUTING.md) describes the flow, the checks, the deploys, and the GitHub secrets and who manages them.
