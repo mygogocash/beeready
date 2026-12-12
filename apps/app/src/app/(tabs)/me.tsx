@@ -7,7 +7,9 @@ import { CardsSkeleton } from '@/components/home/skeleton';
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Button, Card, Screen, Sheet, T } from '@/components/ui';
+import { ApiError } from '@/lib/api';
 import { getExam } from '@/lib/content';
+import { useOnline } from '@/lib/online';
 import { type StoreState, resetProgress, signInWithGoogle, signOut, useStore } from '@/lib/store';
 
 /** Me (tab ฉัน): account, stats, exam settings, reset and the sync status. */
@@ -42,6 +44,7 @@ function MeContent() {
   const [error, setError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const online = useOnline();
 
   const google = async () => {
     setBusy('google');
@@ -65,8 +68,12 @@ function MeContent() {
       await resetProgress();
       setConfirmReset(false);
       router.replace('/welcome');
-    } catch {
-      setResetError('ล้างข้อมูลไม่สำเร็จ ต้องเชื่อมต่ออินเทอร์เน็ตก่อน แล้วลองอีกครั้ง');
+    } catch (e) {
+      setResetError(
+        e instanceof ApiError
+          ? 'ล้างข้อมูลไม่สำเร็จ ลองอีกครั้ง'
+          : 'ยังไม่ได้เชื่อมต่ออินเทอร์เน็ต ต่อเน็ตแล้วกดล้างข้อมูลอีกครั้ง',
+      );
       setBusy(null);
     }
   };
@@ -214,14 +221,37 @@ function MeContent() {
           <T className="text-center text-ink-700">
             XP สถิติต่อเนื่อง ผลสอบ และบทที่ผ่านแล้วจะหายทั้งหมด ทั้งในเครื่องนี้และในบัญชี ย้อนกลับไม่ได้
           </T>
-          {resetError ? (
-            <View className="w-full flex-row items-center gap-2 rounded-2xl bg-bad-50 px-3 py-2" accessibilityRole="alert">
+          {!online ? (
+            // Offline: say so before the tap. The account's data is erased on the server too.
+            <View
+              testID="reset-offline"
+              className="w-full flex-row items-center gap-2 rounded-2xl bg-honey-100 px-3 py-2"
+              accessibilityRole="alert"
+            >
+              <Icon name="info" size={18} color="#DB9D00" />
+              <T className="flex-1 text-sm text-honey-700">
+                ตอนนี้ออฟไลน์อยู่ การล้างความคืบหน้าต้องใช้อินเทอร์เน็ต เพราะต้องลบข้อมูลในบัญชีด้วย ต่อเน็ตแล้วลองอีกครั้ง
+              </T>
+            </View>
+          ) : resetError ? (
+            <View
+              testID="reset-error"
+              className="w-full flex-row items-center gap-2 rounded-2xl bg-bad-50 px-3 py-2"
+              accessibilityRole="alert"
+            >
               <Icon name="info" size={18} color="#A12F2F" />
               <T className="flex-1 text-sm text-bad-700">{resetError}</T>
             </View>
           ) : null}
           <View className="w-full gap-2 pt-1">
-            <Button testID="reset-confirm" variant="bad" label="ล้างข้อมูล" busy={busy === 'reset'} onPress={reset} />
+            <Button
+              testID="reset-confirm"
+              variant="bad"
+              label="ล้างข้อมูล"
+              busy={busy === 'reset'}
+              disabled={!online}
+              onPress={reset}
+            />
             <Button testID="reset-cancel" variant="ghost" label="ยกเลิก" disabled={busy === 'reset'} onPress={() => setConfirmReset(false)} />
           </View>
         </View>
