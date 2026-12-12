@@ -24,6 +24,7 @@ import {
   computeReadiness,
   computeStreak,
   placementUnlocks,
+  QUESTION_REPORT_REVISIONS_PER_MS,
   starsFor,
   unitState,
 } from '@beeready/shared';
@@ -102,7 +103,9 @@ const REPORT_RETENTION_MS = 180 * 86_400_000;
 const MAX_REPORTS = 200;
 const DAY_MS = 86_400_000;
 
-export type ReportOutcome = 'created' | 'updated' | 'limited';
+export type ReportOutcome =
+  | { status: 'limited' }
+  | { status: 'created' | 'updated'; submissionRevision: number };
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -276,14 +279,18 @@ export class UserProgress extends DurableObject<Env> {
           report.createdAt,
           existing.id,
         );
-        return 'updated';
+      } else {
+        const recent = this.sql
+          .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM reports WHERE created_at >= ?`, report.createdAt - DAY_MS)
+          .one().n;
+        if (recent >= REPORTS_PER_DAY) return { status: 'limited' };
+        this.insertReport(report.id, report.questionId, report.reason, report.note, report.createdAt);
       }
-      const recent = this.sql
-        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM reports WHERE created_at >= ?`, report.createdAt - DAY_MS)
-        .one().n;
-      if (recent >= REPORTS_PER_DAY) return 'limited';
-      this.insertReport(report.id, report.questionId, report.reason, report.note, report.createdAt);
-      return 'created';
+      // Reserve the wall-clock base value for legacy messages with no revision.
+      const base = Math.trunc(report.createdAt) * QUESTION_REPORT_REVISIONS_PER_MS;
+      const submissionRevision = Math.max(base, this.getMeta<number>('reportRevision') ?? 0) + 1;
+      this.setMeta('reportRevision', submissionRevision);
+      return { status: existing ? 'updated' : 'created', submissionRevision };
     });
   }
 

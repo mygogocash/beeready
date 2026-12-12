@@ -279,6 +279,7 @@ export interface QuestionReport {
   reason: 'wrong-answer' | 'unclear' | 'typo' | 'other';
   note?: string | null;
   reportedAt: string;
+  submissionRevision?: number | null;
   reporterHash: string;
   updatedAt: string;
   createdAt: string;
@@ -507,6 +508,7 @@ export interface QuestionReportsSelect<T extends boolean = true> {
   reason?: T;
   note?: T;
   reportedAt?: T;
+  submissionRevision?: T;
   reporterHash?: T;
   updatedAt?: T;
   createdAt?: T;

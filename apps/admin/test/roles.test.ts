@@ -5,6 +5,7 @@
  * PBKDF2 limit, as in production.
  */
 import { type Payload, canAccessAdmin as adminGate, createLocalReq, getAccessResults, registerFirstUserOperation } from 'payload'
+import type { QuestionReportMessage } from '@beeready/shared'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { promptToStem } from '../src/lib/packs'
@@ -155,6 +156,51 @@ describe('catalog collections', () => {
     expect((await payload.find({ collection: 'topics', ...as(people.reviewer) })).totalDocs).toBe(1)
     await expect(payload.update({ collection: 'subjects', id: subject.id, data: { title: 'x' }, ...as(people.editor) })).rejects.toThrow()
     await expect(payload.delete({ collection: 'topics', id: topic.id, ...as(people.reviewer) })).rejects.toThrow()
+  })
+})
+
+describe('question report roles', () => {
+  const report: QuestionReportMessage = {
+    questionId: 'role-test',
+    packVersion: 2,
+    reason: 'unclear',
+    note: 'โจทย์อ่านยาก',
+    reportedAt: '2026-12-12T02:00:00.000Z',
+    reporterHash: 'a'.repeat(64),
+  }
+
+  it.each(['owner', 'editor', 'reviewer'] as const)('%s can read and update only the status and cannot create', async (key) => {
+    const data = { ...report, id: crypto.randomUUID(), questionId: `role-${key}`, status: 'new' as const }
+    await payload.create({ collection: 'question-reports', data })
+    const context = as(people[key])
+    const row = await payload.findByID({ collection: 'question-reports', id: data.id, ...context })
+    expect(row).toMatchObject({ ...data, reportCount: 1 })
+    await expect(payload.create({
+      collection: 'question-reports', data: { ...data, id: crypto.randomUUID(), questionId: 'unauthorized' }, ...context,
+    })).rejects.toThrow()
+    const updated = await payload.update({
+      collection: 'question-reports', id: row.id,
+      data: {
+        status: 'fixed', questionId: 'tampered', packVersion: 1, reporterHash: 'tampered', note: 'tampered',
+        reason: 'typo', reportedAt: '2026-12-12T03:00:00.000Z', reportCount: 99,
+      },
+      ...context,
+    })
+    expect(updated).toMatchObject({ ...data, status: 'fixed', reportCount: 1 })
+    const deletion = payload.delete({ collection: 'question-reports', id: row.id, ...context })
+    if (key === 'owner') await expect(deletion).resolves.toMatchObject({ id: row.id })
+    else await expect(deletion).rejects.toThrow()
+  })
+
+  it.each([null, 'unrecognized'] as const)('denies read, update, and delete with role %s', async (role) => {
+    const id = crypto.randomUUID()
+    await payload.create({
+      collection: 'question-reports', data: { ...report, id, questionId: `private-${role}`, status: 'new' },
+    })
+    const context = role ? as({ ...people.editor, role: role as never }) : { overrideAccess: false as const }
+    await expect(payload.find({ collection: 'question-reports', ...context })).rejects.toThrow()
+    await expect(payload.update({ collection: 'question-reports', id, data: { status: 'rejected' }, ...context })).rejects.toThrow()
+    await expect(payload.delete({ collection: 'question-reports', id, ...context })).rejects.toThrow()
   })
 })
 

@@ -139,7 +139,7 @@ describe("review 3: question reports are bounded", () => {
 		// 260 reports over 13.7 days (19 a day, under the daily cap).
 		for (let i = 0; i < 260; i++) {
 			const outcome = await stub.addReport({ id: `r${i}`, questionId: `q-${i}`, reason: "typo", note: null, createdAt: start + i * (DAY_MS / 19) });
-			expect(outcome).toBe("created");
+			expect(outcome.status).toBe("created");
 		}
 		let dump = await stub.exportData();
 		expect(dump.reports).toHaveLength(200);

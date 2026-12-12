@@ -196,7 +196,7 @@ app.post('/reports', async (c) => {
   const note = typeof body.note === 'string' ? body.note.slice(0, 500) : null;
   const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
   const outcome = await progressNs(c).getByName(user.id).addReport(report);
-  if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
+  if (outcome.status === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
   try {
     const message: QuestionReportMessage = {
       questionId: report.questionId,
@@ -205,13 +205,14 @@ app.post('/reports', async (c) => {
       note: report.note,
       reportedAt: new Date(report.createdAt).toISOString(),
       reporterHash: await reporterHash(c.env.BETTER_AUTH_SECRET, user.id),
+      submissionRevision: outcome.submissionRevision,
     };
     await c.env.QUESTION_REPORTS.send(message);
   } catch {
     // Keep the DO record. The UI can retry; the inbox consolidates reports from the same reporter.
     return c.json({ error: 'report_unavailable' }, 503, noStore);
   }
-  return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
+  return c.json({ ok: true }, outcome.status === 'created' ? 201 : 200, noStore);
 });
 
 async function reporterHash(secret: string, userId: string): Promise<string> {

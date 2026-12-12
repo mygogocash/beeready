@@ -18,8 +18,8 @@ const countReports = (req: PayloadRequest, questionId: string) => req.payload.co
   collection: 'question-reports',
   where: { questionId: { equals: questionId } },
   req,
-  // The outer operation already checks access.
-  overrideAccess: true,
+  overrideAccess: false,
+  disableErrors: true,
 }).then(({ totalDocs }) => totalDocs)
 
 export const QuestionReports: CollectionConfig = {
@@ -120,6 +120,7 @@ export const QuestionReports: CollectionConfig = {
     },
     { name: 'note', label: 'รายละเอียด', type: 'textarea', maxLength: 500, ...readOnly },
     { name: 'reportedAt', label: 'รายงานเมื่อ', type: 'date', required: true, index: true, ...readOnly },
+    { name: 'submissionRevision', type: 'number', hidden: true, access: { update: () => false } },
     {
       name: 'reporterHash',
       type: 'text',

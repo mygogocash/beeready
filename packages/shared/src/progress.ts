@@ -94,6 +94,7 @@ export interface CheckResponse extends AnswerReveal {
 
 export const REPORT_REASONS = ['wrong-answer', 'unclear', 'typo', 'other'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
+export const QUESTION_REPORT_REVISIONS_PER_MS = 1000;
 
 export interface ReportRequest {
   questionId: string;
@@ -111,6 +112,8 @@ export interface QuestionReportMessage {
   note: string | null;
   reportedAt: string;
   reporterHash: string;
+  /** Monotonic per reporter. Absent on messages queued by older producers. */
+  submissionRevision?: number;
 }
 
 /** GET /api/features: which sign-in methods this deployment has configured. */

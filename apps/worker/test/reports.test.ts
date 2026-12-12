@@ -42,6 +42,7 @@ describe('report delivery', () => {
       note: 'รายละเอียด',
       reportedAt: expect.any(String),
       reporterHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      submissionRevision: expect.any(Number),
     })
     expect(Date.parse(message.reportedAt)).toBeGreaterThanOrEqual(start)
     expect(Date.parse(message.reportedAt)).toBeLessThanOrEqual(Date.now())
@@ -51,6 +52,20 @@ describe('report delivery', () => {
     expect((await report({ packVersion: 1, reason: 'typo' })).status).toBe(200)
     expect(send).toHaveBeenCalledTimes(2)
     expect(send.mock.calls[1]![0]).toMatchObject({ reporterHash: message.reporterHash, reason: 'typo', note: null })
+    expect(send.mock.calls[1]![0].submissionRevision).toBeGreaterThan(message.submissionRevision!)
+  })
+
+  it('allocates increasing revisions when accepted reports have the same timestamp', async () => {
+    const { user } = await setup()
+    const progress = userProgress(user.id)
+    const createdAt = Date.now()
+    const report = { id: crypto.randomUUID(), questionId: 'ana-001', reason: 'unclear', note: null, createdAt }
+    const first = await progress.addReport(report)
+    const second = await progress.addReport({ ...report, id: crypto.randomUUID(), reason: 'typo' })
+    expect(first.status).toBe('created')
+    expect(second.status).toBe('updated')
+    if (first.status === 'limited' || second.status === 'limited') throw new Error('Both reports should be accepted')
+    expect(second.submissionRevision).toBe(first.submissionRevision + 1)
   })
 
   it('rejects invalid versions and leaves the DO record available for retry when the queue is unavailable', async () => {

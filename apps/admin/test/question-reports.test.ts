@@ -1,4 +1,4 @@
-import type { QuestionReportMessage } from '@beeready/shared'
+import { QUESTION_REPORT_REVISIONS_PER_MS, type QuestionReportMessage } from '@beeready/shared'
 import { REST_GET, REST_POST } from '@payloadcms/next/routes'
 import type { MigrateUpArgs } from '@payloadcms/db-d1-sqlite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,7 @@ import { ROLES } from '../src/access'
 import { receiveQuestionReports } from '../src/lib/question-report-queue'
 import { type CmsQuestion, promptToStem, toKeyedQuestion } from '../src/lib/packs'
 import { up as migrateReports } from '../src/migrations/20261212_032110_question_reports'
+import { down as removeRevision, up as migrateRevision } from '../src/migrations/20261212_060111_question_report_revision'
 import type { Question, User } from '../src/payload-types'
 import { type LocalPayload, startLocalPayload } from './local-payload'
 
@@ -87,7 +88,7 @@ describe('question report intake', () => {
     await first.handling
     expect(first.ack).toHaveBeenCalledOnce()
     expect(first.retry).not.toHaveBeenCalled()
-    const { docs: [record] } = await payload.find({ collection: 'question-reports' })
+    const { docs: [record] } = await payload.find({ collection: 'question-reports', ...as(people.reviewer) })
     expect(record).toMatchObject({ ...report, status: 'new', reportCount: 1, questionRecord: { questionId: 'ana-001' } })
     await payload.update({ collection: 'question-reports', id: record.id, data: { status: 'in-progress' }, ...as(people.editor) })
     const latest = { ...report, note: 'เพิ่มเติม', reportedAt: '2026-12-12T03:00:00.000Z' }
@@ -102,8 +103,38 @@ describe('question report intake', () => {
     expect(inbox.totalDocs).toBe(2)
     expect(inbox.docs.map((row) => row.reportCount)).toEqual([2, 2])
     expect(inbox.docs[0]).toMatchObject({ id: record.id, note: latest.note, status: 'in-progress', createdAt: record.createdAt })
-    const other = await payload.find({ collection: 'question-reports', where: { questionId: { equals: 'later-import' } } })
+    const other = await payload.find({ collection: 'question-reports', where: { questionId: { equals: 'later-import' } }, ...as(people.reviewer) })
     expect(other.docs[0]).toMatchObject({ questionRecord: null, reportCount: 1 })
+  })
+
+  it('orders same-timestamp submissions and replays without resetting triage', async () => {
+    const { payload } = local
+    const questionId = 'same-timestamp'
+    const legacy = { ...report, questionId }
+    await send(legacy).handling
+    // Existing rows from before the migration have no stored revision.
+    await local.d1.prepare('UPDATE question_reports SET submission_revision = NULL WHERE question_id = ?').bind(questionId).run()
+    const { docs: [record] } = await payload.find({
+      collection: 'question-reports', where: { questionId: { equals: questionId } }, ...as(people.reviewer),
+    })
+    await payload.update({ collection: 'question-reports', id: record.id, data: { status: 'fixed' }, ...as(people.editor) })
+
+    const base = Date.parse(legacy.reportedAt) * QUESTION_REPORT_REVISIONS_PER_MS
+    const first = { ...legacy, note: 'first', submissionRevision: base + 1 }
+    const second = { ...first, note: 'second', submissionRevision: base + 2 }
+    const read = () => payload.findByID({ collection: 'question-reports', id: record.id, ...as(people.reviewer) })
+    await send(first).handling
+    expect(await read()).toMatchObject({ note: first.note, status: 'fixed' })
+    await send(second).handling
+    const latest = await read()
+    expect(latest).toMatchObject({ note: second.note, status: 'fixed', reportedAt: legacy.reportedAt, reportCount: 1 })
+
+    for (const delivery of [second, first, legacy]) {
+      const replay = send(delivery)
+      await replay.handling
+      expect(replay.ack).toHaveBeenCalledOnce()
+    }
+    expect(await read()).toEqual(latest)
   })
 
   it('drops malformed messages and retries storage failures', async () => {
@@ -204,48 +235,23 @@ describe('question report intake', () => {
   })
 })
 
-it('resumes report migration DDL and rejects an existing index with a different definition', async () => {
+it('resumes report migrations and rejects an existing index with a different definition', async () => {
   const args = { db: (local.payload.db as unknown as { drizzle: MigrateUpArgs['db'] }).drizzle } as MigrateUpArgs
   const name = 'question_reports_status_idx'
-  await local.d1.prepare(`DROP INDEX ${name}`).run()
-  await migrateReports(args)
-  await migrateReports(args)
-
-  await local.d1.prepare(`DROP INDEX ${name}`).run()
-  await local.d1.prepare(`CREATE INDEX \`${name}\` ON \`question_reports\` (\`note\`)`).run()
+  // Retry the original migration against the schema at that point in history.
+  await removeRevision(args)
   try {
-    await expect(migrateReports(args)).rejects.toThrow(`Unexpected schema for ${name}`)
-  } finally {
     await local.d1.prepare(`DROP INDEX ${name}`).run()
     await migrateReports(args)
+    await migrateReports(args)
+
+    await local.d1.prepare(`DROP INDEX ${name}`).run()
+    await local.d1.prepare(`CREATE INDEX \`${name}\` ON \`question_reports\` (\`note\`)`).run()
+    await expect(migrateReports(args)).rejects.toThrow(`Unexpected schema for ${name}`)
+    await local.d1.prepare(`DROP INDEX ${name}`).run()
+    await migrateReports(args)
+  } finally {
+    await migrateRevision(args)
+    await migrateRevision(args)
   }
-})
-
-describe('question report roles', () => {
-  it.each(['admin', 'editor', 'reviewer'] as const)('%s can read and update only the status and cannot create', async (role) => {
-    const { payload } = local
-    const data = { ...report, questionId: `role-${role}`, status: 'new' as const }
-    await send({ ...report, questionId: data.questionId }).handling
-    const { docs: [row] } = await payload.find({ collection: 'question-reports', where: { questionId: { equals: data.questionId } }, ...as(people[role]) })
-    await expect(payload.create({ collection: 'question-reports', data, ...as(people[role]) })).rejects.toThrow()
-    const updated = await payload.update({
-      collection: 'question-reports', id: row.id,
-      data: { status: 'fixed', questionId: 'tampered', packVersion: 1, reporterHash: 'tampered', note: 'tampered' },
-      ...as(people[role]),
-    })
-    expect(updated).toMatchObject({ ...data, status: 'fixed' })
-    const deletion = payload.delete({ collection: 'question-reports', id: row.id, ...as(people[role]) })
-    if (role === 'admin') await expect(deletion).resolves.toMatchObject({ id: row.id })
-    else await expect(deletion).rejects.toThrow()
-  })
-
-  it.each([null, 'unrecognized'] as const)('denies read, update, and delete with role %s', async (role) => {
-    const { payload } = local
-    await send({ ...report, questionId: 'private-report' }).handling
-    const { docs: [row] } = await payload.find({ collection: 'question-reports', where: { questionId: { equals: 'private-report' } } })
-    const context = role ? as({ ...people.editor, role } as unknown as User) : anonymous
-    await expect(payload.find({ collection: 'question-reports', ...context })).rejects.toThrow()
-    await expect(payload.update({ collection: 'question-reports', id: row.id, data: { status: 'rejected' }, ...context })).rejects.toThrow()
-    await expect(payload.delete({ collection: 'question-reports', id: row.id, ...context })).rejects.toThrow()
-  })
 })
