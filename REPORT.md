@@ -16,6 +16,45 @@ Date: 2026-12-11. Everything is committed locally in this repository; nothing ha
 
 Both are on the GoGoCash account and are deployed with `apps/worker/scripts/provision.sh dev|staging` (cf CLI).
 
+## v2: weekly ranking (tab อันดับ)
+
+A weekly XP league replaces the อันดับ placeholder, so learners have a reason to come back each week.
+
+### Rules
+- **Week.** A Bangkok week: Monday 00:00 to Sunday 23:59:59.999 (UTC+7), named by its ISO week (`2026-W50`; `2026-W53` runs to 2027-01-03). `weekIdOf` and friends are in `packages/shared/src/ranking.ts`.
+- **Ranked XP** is computed on the server only, from accepted attempts, with the XP the app already awards (`xpFor`: 10 per correct practice answer + 10 for a perfect set, 5 per correct mock or placement answer).
+  - **Mock exams: the first attempt only**, as "Owner decisions (from the hardening)" 1 advised. A retake still earns XP on the learner's own stats, never on the board. Mocks taken before this release count as taken (schema v3 seeds them).
+  - **Daily cap: 500 ranked XP per Bangkok day.** A full day of honest practice (the 30-question goal, about 300 XP, plus a mock, at most 150) fits; a script replaying known answers cannot run away with the board. The set that crosses the cap counts in part. The learner's own XP is never capped.
+  - **The server's clock decides the day and the week**, when it accepts the set, not the client's `finishedAt`. A client can backdate a set by up to 7 days (offline queue); counting by `finishedAt` would let it fill seven days' caps at once or change a week that has ended.
+- **Names.** Each learner shows as a generated nickname (`ผึ้งขยัน 1234`, from a hash of the user ID) until they set a display name in ฉัน. A name is 2–20 characters (Thai marks above or below a letter do not count), Thai or English letters, digits, spaces and `. _ -`; no emoji, invisible characters or stacked marks; not staff-like (admin, BeeReady, ทีมงาน…); and it passes a basic Thai and English profanity check (`packages/shared/src/display-name.ts`). Short words that are parts of everyday Thai words (หี in หีบ, กู in กูเกิล) only match as a whole word, and romanised Thai names such as Porn pass. 10 changes a day.
+- **Privacy.** The board never sends a user ID, email or Google name: rows are rank, name, XP and a `me` flag worked out on the server.
+
+### How it works
+- **`WeeklyLeaderboard`**: one SQLite Durable Object per week, named by the week ID (`ctx.exports`, like `UserProgress`; cf declares it under `exports`, so there is no migration tag). It keeps `entries(user_id, name, xp, reached_at)` with an index on `(xp DESC, reached_at, user_id)`, so the top 50 and one learner's rank are index reads; ties go to whoever reached the XP first. `applied(id)` makes every delta idempotent. Each week deletes itself 5 weeks after it ends (alarm).
+- **`UserProgress` schema v3** adds the league ledger: `rank_days` (ranked XP per day, for the cap), `rank_mocks` (mocks already taken) and `rank_outbox` (deltas not yet acknowledged). The attempt's transaction computes the ranked XP and queues a delta keyed by the attempt ID; the object then sends it to the week's board in the background, with an alarm as a retry (backing off to 10 minutes). Existing objects migrate on first use (v2 → v3 seeds `rank_mocks` from their mock attempts); their earlier XP is not put on any board.
+- **Reset progress** keeps the ledger and the display name: this week's board XP stays, and a reset cannot be used to earn the day's capped XP again or to retake a mock for ranked XP.
+- **Guest → Google.** The guest's rows leave the current and previous week's boards and its ranked XP of those weeks moves to the account, capped per day together with the account's own, so signing several guests into one account adds nothing beyond the cap. The guest's mocks count as taken, and its display name is kept if the account has none.
+- **API**
+  - `GET /api/ranking?week=current|previous`: `{ week: { id, startsAt, endsAt, final }, msLeft, dailyCap, players, top: [{ rank, name, xp, me }] (50), me: { rank | null, xp, name, inTop } }`. It sends the caller's queued deltas first, so a set just finished is on the board they see. `Cache-Control: private, max-age=30` (previous week: 300) and `Vary: Cookie`; the app adds its accepted-attempt count, name and week to the URL, so the cache never hides its own new XP.
+  - `PUT /api/display-name` `{ name }` or `{ name: null }` (back to the nickname): 400 `{ error: "invalid_name", reason }`, 429 after 10 changes a day. The progress summary carries `displayName` and `nickname`.
+
+### Screens
+- **อันดับ**: time left in the week, your rank, your XP this week and the number of learners; this week's top 50 with your row highlighted and marked คุณ, pinned above the tab bar while it is off screen or outside the top 50; last week's final top 3 (the winner in the middle); how XP is counted; an empty state with "ไปเรียนเลย" while the week has no XP. On tablet the list sits beside last week's champions and the rules.
+- **ฉัน**: a "ชื่อในตารางอันดับ" card with a sheet to set or clear the name, checked as you type and again on the server.
+
+### Tests
+- `packages/shared/test/ranking.test.ts` (75): week boundaries in Bangkok time (Sunday 23:59:59.999 vs Monday 00:00, the UTC-vs-Bangkok day, ISO week years and week 53), time left, the cap and first-mock rules, nicknames, display names (valid, invalid, profane, and everyday words that must pass).
+- `apps/worker/test/ranking.test.ts` (36): the API shape and caching, privacy (no IDs, emails or Google names, also for a Google user), idempotent deltas (a resent attempt, a delta applied twice, a lost reply, concurrent sends, the alarm retry), first-attempt-only mocks (also after a reset and for a migrated v2 object), the daily cap (the set that crosses it, the next Bangkok day, a backdated `finishedAt`, after a reset), display names (set, clear, last week's row, validation, origin check, the daily limit), guest → Google (the row moves; a second guest merges within the cap), board order and ties, a rank outside the top 50, and retention.
+- `e2e/ranking.spec.ts` at 360x800 and 820x1180: a new guest has no place, finishes a perfect lesson and is on the board with 60 XP; a rude name is refused in ฉัน and a good one shows on the board.
+
+### For the owner to decide
+1. **The cap: 500 ranked XP per Bangkok day.** Raise it if honest heavy users hit it; lower it to make the board about consistency rather than volume.
+2. **Guests on the board.** Any guest can play, so a script making many guests can fill the board (see "Known gaps"). Options: show only signed-in learners, or add a per-IP limit on guest creation and ranked XP.
+3. **Reset keeps the week.** Reset progress does not take a learner off this week's board and does not give back the day's cap or ranked mocks. The alternative (reset removes the row) would let a reset clear the cap.
+4. **Placement counts every time.** Only mocks are first-attempt-only; a placement retake (5 XP per correct answer, at most 50) counts within the cap.
+5. **Names.** The word list is basic and ships in the app; there is no report or moderation flow. Say if names should need sign-in, or if staff should be able to reset a name.
+6. **First deploy.** `WeeklyLeaderboard` is a new Durable Object class created by cf from `exports` on the first deploy from main (dev). It was built with `cf build --mode dev` but not deployed from this branch.
+
 ## What to try (phone and iPad)
 
 1. **First visit.** Open the URL in Safari or Chrome. You go straight to onboarding with no sign-up: the bee asks one question per screen.
@@ -95,7 +134,7 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
 - **Home and tabs.**
   - A path per subject with unit nodes: done with stars, skipped by placement, current with "เริ่ม", or locked.
   - The header shows days to the exam, streak and readiness.
-  - Tabs เรียน, ฝึก, อันดับ (placeholder) and ฉัน.
+  - Tabs เรียน, ฝึก, อันดับ (the weekly league, see "v2: weekly ranking") and ฉัน.
 - **Practice mode.** As described under "What to try".
 - **Mock exam.** It works like the e-Exam: no feedback until submit, a countdown that resumes after a reload, the grid with flag-for-review, confirm before submit, and auto-submit at 0.
 - **Results.** As described under "What to try".
@@ -156,9 +195,9 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 
 | Suite | Where | Result |
 |---|---|---|
-| Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers) | `packages/shared/test`, `bunx vitest run` | **67 passed** |
-| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **124 passed** |
-| Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev`, live dev and live staging |
+| Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers, league weeks, ranked XP, display names) | `packages/shared/test`, `bunx vitest run` | **142 passed** (v2, with a built `apps/app/dist`) |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **160 passed** (v2) |
+| Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), "answer key stays on the server", and "finishing a lesson puts you on the weekly board" | `e2e/*.spec.ts` at 360x800 and 820x1180, system Chrome | **6 passed** on local `cf dev` (v2; v1's 4 also on live dev and staging) |
 | Public packs match `content/packs` | `bun run packs:check` | clean |
 | Typecheck (all workspaces, including the Worker tests) | `bun run typecheck` | clean |
 
@@ -261,9 +300,14 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 
 - **Not built (outside the task list):**
   - the AI tutor buttons and the paywall from the UX brief;
-  - payments, LINE sign-in, real Ranking data and native builds. (The Payload question admin is on `beeready-admin-dev`; see ADMIN.md.)
-  - อันดับ is a placeholder showing your own XP, and there is no weekly XP yet.
-- **Answers a user has been shown can be collected.** The packs no longer carry answers, but instant feedback reveals one answer per check (60 a minute per user), and a submitted mock's review reveals that mock's 30 answers, even after a blank submit. So a retake of the same mock can score 100%. A leaderboard should count first attempts only, or use rotating mocks.
+  - payments, LINE sign-in and native builds. (The Payload question admin is on `beeready-admin-dev`; see ADMIN.md.)
+- **Answers a user has been shown can be collected.** The packs no longer carry answers, but instant feedback reveals one answer per check (60 a minute per user), and a submitted mock's review reveals that mock's 30 answers, even after a blank submit. So a retake of the same mock can score 100%. The weekly board counts a mock's first attempt only and caps ranked XP at 500 a day.
+- **Weekly board limits.**
+  - Every guest is a player: a script that creates guests (30 a minute per IP) can put many 500-a-day entries on the board. The daily cap stops one account, not many.
+  - Display names are public and only checked by a basic word list (in the app bundle too); there is no way to report a name yet.
+  - One object takes every write of a week. That is plenty for tens of thousands of active learners; past that, shard the writes (e.g. per-shard objects merged into the week's board).
+  - A learner's rank outside the top 50 is a count over the index (the rows ahead of them); fine for tens of thousands of players a week.
+  - A set finished offline on Sunday and sent after Monday 00:00 counts for the new week (server time decides).
 - **Question reports have no inbox.** They are stored in each user's Durable Object and logged once as `{"event":"question_report",…}` in Workers Logs (observability is on). There is no admin view yet.
 - **Exam structure:** the question counts per subject (50/25/25) are not in any official source; they are marked unconfirmed in the data and the app (see "Hardening → 2").
 - **Content volume:** 70 practice and 30 mock questions, enough to try the flows, not to study for weeks. The review left three questions it was unsure of:
