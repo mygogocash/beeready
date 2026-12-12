@@ -53,7 +53,14 @@ function watchOtherTabs() {
   watching = true;
   window.addEventListener('storage', (e) => {
     if (e.key !== null && e.key !== CONSENT_KEY) return;
-    refreshConsent();
+    // Another tab saved a choice: it is the latest one, even if this tab could not save its own.
+    const stored = readStored();
+    if (stored === undefined) return;
+    saved = true;
+    if (!same(stored, current)) {
+      current = stored;
+      notify();
+    }
   });
 }
 

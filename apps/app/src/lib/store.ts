@@ -391,15 +391,21 @@ async function ensureSession(): Promise<StoreUser> {
   return user;
 }
 
+/** /api/features requests: a response older than one already applied is dropped. */
+let featuresAsked = 0;
+let featuresAnswered = 0;
+
 async function doSync() {
   if (state.sync !== 'ok') setState({ sync: 'syncing' });
   try {
     await ensureSession();
     // Every sync (focus, online), so a page left open follows a change of settings, e.g. PostHog
-    // being turned off for this environment.
+    // being turned off for this environment. Only the latest request counts.
+    const asked = ++featuresAsked;
     api.features().then(
       (features) => {
-        if (JSON.stringify(features) !== JSON.stringify(state.features)) setState({ features });
+        if (asked > featuresAnswered && JSON.stringify(features) !== JSON.stringify(state.features)) setState({ features });
+        featuresAnswered = Math.max(featuresAnswered, asked);
       },
       () => {},
     );

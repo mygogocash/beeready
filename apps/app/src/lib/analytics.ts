@@ -54,6 +54,8 @@ const RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 let ctx: AnalyticsContext = { consent: undefined, posthog: undefined, user: null };
 let client: PostHog | null = null;
 let clientKey: string | null = null;
+/** The ingestion origin the client was initialized with (posthog-js sets it only at init). */
+let clientHost: string | null = null;
 /** PostHog is capturing: consent, the project and the identity all match. */
 let active = false;
 let identity: { userId: string; id: string } | null = null;
@@ -126,7 +128,14 @@ function scheduleRetry() {
   }, RETRY_MS[failures++]);
 }
 
-/** After the bounded retries: try again when the tab comes back or the network returns. */
+/** Written at every account boundary, so the other open tabs drop their cached ID too. */
+const FORGET_KEY = 'bee.analytics.forget';
+
+/**
+ * After the bounded retries: try again when the tab comes back or the network returns. And an
+ * account boundary in another tab (sign-out, or a reset that changes a linked account's ID) applies
+ * here as well.
+ */
 function watchConnectivity() {
   if (watching || typeof window === 'undefined') return;
   watching = true;
@@ -137,14 +146,29 @@ function watchConnectivity() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') retry();
   });
+  window.addEventListener('storage', (e) => {
+    if (e.key !== FORGET_KEY) return;
+    dropIdentity();
+    updateAnalytics(ctx);
+  });
 }
 
 /**
  * An account boundary ("ล้างความคืบหน้า", signing out): PostHog pauses until the next account's ID
  * is installed, and events not sent yet are dropped. A late ID response for the old account is
- * ignored.
+ * ignored. Other tabs do the same (FORGET_KEY).
  */
 export function forgetAnalyticsIdentity(): void {
+  dropIdentity();
+  if (Platform.OS !== 'web' || !allowed()) return; // without consent no tab has an identity
+  try {
+    window.localStorage.setItem(FORGET_KEY, String(Date.now()));
+  } catch {
+    // blocked storage: other tabs pick the change up when they next fetch an ID
+  }
+}
+
+function dropIdentity() {
   epoch += 1;
   identity = null;
   account = null;
@@ -160,9 +184,9 @@ async function reconcile(): Promise<void> {
     if (client) withdraw(client);
     return;
   }
-  if (cfg === null || (client && cfg && cfg.key !== clientKey)) {
-    // PostHog turned off for this environment, or moved to another project: stop the running client
-    // (a new project takes effect on the next page load).
+  if (cfg === null || (client && cfg && (cfg.key !== clientKey || cfg.host !== clientHost))) {
+    // PostHog turned off for this environment, or moved to another project or ingestion host: stop the
+    // running client (the new settings take effect on the next page load).
     queue = [];
     if (client) pause(client);
     return;
@@ -172,7 +196,8 @@ async function reconcile(): Promise<void> {
     if (client) pause(client);
     return;
   }
-  const stale = () => !allowed() || epoch !== started || ctx.user?.id !== user.id || ctx.posthog?.key !== cfg.key;
+  const stale = () =>
+    !allowed() || epoch !== started || ctx.user?.id !== user.id || ctx.posthog?.key !== cfg.key || ctx.posthog?.host !== cfg.host;
   if (identity?.userId !== user.id) {
     if (client) pause(client); // nothing under the previous identity meanwhile
     const res = await api.analyticsId();
@@ -197,6 +222,7 @@ async function reconcile(): Promise<void> {
     posthog.init(cfg.key, posthogOptions(cfg, id));
     client = posthog;
     clientKey = cfg.key;
+    clientHost = cfg.host;
   }
   if (client.get_distinct_id() !== id) {
     // Another person on this device (sign-out, a different Google account): their identity straight

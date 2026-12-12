@@ -441,12 +441,17 @@ test.describe('consent', () => {
   });
 
   test('withdrawing while posthog-js is still downloading never starts it (even opted in before)', async ({ page }) => {
-    // An earlier visit: accepted, then withdrew (which leaves PostHog's opt-out flag on the device).
-    await record(page, { posthog: true });
+    // An earlier visit: accepted (PostHog running), then withdrew, which leaves PostHog's opt-out
+    // flag on the device.
+    const first = await record(page, { posthog: true });
     await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => first.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
     await id(page, 'tab-me').click();
     await id(page, 'privacy-choice-essential').click();
     await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+    await expect
+      .poll(() => page.evaluate((m) => Object.keys(localStorage).filter((k) => k.startsWith(m)).length, POSTHOG_MARKER))
+      .toBeGreaterThan(0);
 
     // This visit: accept again, then withdraw while the SDK is on its way.
     const rec = await record(page, { posthog: true });
@@ -463,6 +468,91 @@ test.describe('consent', () => {
     await playLesson(page);
     await page.waitForTimeout(3000);
     expect(rec.posthogRequests).toEqual([]);
+  });
+
+  test('a tab that could not save its own choice still follows a withdrawal from another tab', async ({ page }) => {
+    // This tab's storage refuses the consent record (e.g. full): its "ยอมรับทั้งหมด" holds in memory.
+    await page.addInitScript((key) => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k: string, v: string) {
+        if (k === key) throw new DOMException('full', 'QuotaExceededError');
+        return setItem.call(this, k, v);
+      };
+    }, 'bee.consent.v1');
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await id(page, 'tab-ranking').click();
+    await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view'), { timeout: 20_000 }).toBe(true);
+
+    const other = await page.context().newPage();
+    await record(other, { posthog: true });
+    await other.goto('/me');
+    await id(other, 'privacy-choice-essential').click();
+    await expect(id(other, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+    await other.close();
+
+    await id(page, 'tab-me').click();
+    await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
+    await page.waitForTimeout(3500);
+    const sentBefore = rec.posthogRequests.length;
+    await id(page, 'tab-learn').click();
+    await playLesson(page);
+    await page.waitForTimeout(3000);
+    expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
+  });
+
+  for (const change of ['turned off', 'moved to another host'] as const) {
+    test(`an open page stops when PostHog is ${change}`, async ({ page }) => {
+      const rec = await record(page, { posthog: true });
+      await onboard(page, () => id(page, 'consent-accept').click());
+      await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+
+      // The Worker's settings change; the page sees them at its next sync (tab shown again).
+      await page.route('**/api/features', async (route) => {
+        const res = await route.fetch();
+        const body = (await res.json()) as Record<string, unknown>;
+        const posthog = change === 'turned off' ? null : { key: FAKE_KEY, host: 'https://eu.beeready.test' };
+        await route.fulfill({ response: res, json: { ...body, posthog } });
+      });
+      await page.route('https://eu.beeready.test/**', async (route) => {
+        rec.posthogRequests.push(`${route.request().method()} ${route.request().url()}`);
+        await route.fulfill({ status: 200, json: {} });
+      });
+      const features = page.waitForResponse('**/api/features');
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await features;
+      await page.waitForTimeout(3500);
+      const sentBefore = rec.posthogRequests.length;
+      await playLesson(page);
+      await page.waitForTimeout(3000);
+      expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
+    });
+  }
+
+  test('"ล้างความคืบหน้า" in another tab makes this one fetch its analytics ID again', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    let idRequests = 0;
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/api/analytics/id') idRequests += 1;
+    });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    const before = idRequests;
+
+    const other = await page.context().newPage();
+    await record(other, { posthog: true });
+    await other.goto('/me');
+    await id(other, 'reset-progress').click();
+    await id(other, 'reset-confirm').click();
+    await expect(other).toHaveURL(/\/welcome$/);
+    await other.close();
+
+    // (A linked Google account gets a new ID after a reset; a guest gets the same one back.)
+    await expect.poll(() => idRequests, { timeout: 10_000 }).toBeGreaterThan(before);
+    const analyticsId = await analyticsIdOf(page);
+    await id(page, 'tab-ranking').click();
+    await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view'), { timeout: 20_000 }).toBe(true);
+    for (const e of rec.events) expect(e.properties.distinct_id, e.event).toBe(analyticsId);
   });
 
   test('a failed analytics ID request is tried again', async ({ page }) => {
