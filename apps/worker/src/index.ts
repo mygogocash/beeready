@@ -225,8 +225,15 @@ app.post('/contact', async (c) => {
   const parsed = validateContact(body);
   if (!parsed.ok) return c.json({ error: 'invalid_contact', fields: parsed.errors }, 400, noStore);
 
+  let userId: string | null = null;
+  if (c.req.header('cookie')) {
+    try {
+      userId = (await requireUser(c))?.id ?? null;
+    } catch {
+      return c.json({ error: 'contact_session_unavailable' }, 503, noStore);
+    }
+  }
   const hash = await ipHash(c.env.BETTER_AUTH_SECRET, ip);
-  const userId = c.req.header('cookie') ? await requireUser(c).then((u) => u?.id ?? null, () => null) : null;
   const message = { id: crypto.randomUUID(), createdAt: Date.now(), userId, ...parsed.value };
   if (!(await storeContact(c.env.DB, message, hash))) {
     // The daily cap per IP (CONTACT_DAILY_LIMIT in src/contact.ts).

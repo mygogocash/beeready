@@ -94,6 +94,27 @@ describe("POST /api/contact", () => {
 		expect(res.headers.getSetCookie()).toEqual([]);
 	});
 
+	it("asks the sender to retry if their session cannot be looked up", async () => {
+		const guest = await signInGuest();
+		const cookie = [...guest.cookies]
+			.filter(([name]) => name.endsWith(".session_token"))
+			.map(([name, value]) => `${name}=${value}`)
+			.join("; ");
+		expect(cookie).not.toBe("");
+		const email = `session-${crypto.randomUUID()}@example.com`;
+		await env.DB.prepare('ALTER TABLE "session" RENAME TO unavailable_session').run();
+		try {
+			const res = await send({ ...valid, email }, { cookie });
+			expect(res.status).toBe(503);
+			expect(res.body).toEqual({ error: "contact_session_unavailable" });
+			expect(await rows(email)).toEqual([]);
+		} finally {
+			await env.DB.prepare('ALTER TABLE unavailable_session RENAME TO "session"').run();
+		}
+		expect((await send({ ...valid, email }, { cookie })).status).toBe(201);
+		expect((await rows(email))[0]!.user_id).toBe((await guest.me()).id);
+	});
+
 	it("rejects bad input with the fields that are wrong", async () => {
 		const email = `c-${crypto.randomUUID()}@example.com`;
 		const cases: [unknown, Record<string, string>][] = [
@@ -265,7 +286,7 @@ describe("POST /api/contact", () => {
 		expect(events).toContain("contact_cleanup");
 		expect(events).not.toContain("guest_cleanup");
 	});
-	it("re-points a guest's messages to their new account, and a failure never throws", async () => {
+	it("re-points a guest's messages to their new account and reports database failures", async () => {
 		const log = vi.spyOn(console, "log");
 		await env.DB.prepare(
 			"INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES ('relink-1', ?, 'account', NULL, 'relink@example.com', 'ขอย้ายบัญชีไป Google', 'guest-relink', 'h')",
@@ -275,7 +296,7 @@ describe("POST /api/contact", () => {
 		expect(await relinkContactMessages(env.DB, "guest-relink", "user-relink")).toBe(true);
 		expect((await rows("relink@example.com")).map((r) => r.user_id)).toEqual(["user-relink"]);
 
-		// A database error is logged (no IDs) and reported as false instead of failing the sign-in.
+		// The caller gets false, and the log contains no IDs.
 		const broken = { prepare: () => { throw new Error("D1_ERROR: database unavailable"); } } as unknown as D1Database;
 		expect(await relinkContactMessages(broken, "user-relink", "other-user")).toBe(false);
 		const failed = log.mock.calls.map((c) => JSON.parse(String(c[0]))).filter((e) => e.event === "contact_relink_failed");

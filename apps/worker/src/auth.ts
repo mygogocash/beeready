@@ -39,10 +39,14 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
         // signed-in user before the plugin deletes the guest user from D1.
         onLinkAccount: async ({ anonymousUser, newUser }) => {
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
-          await moveProgress(deps.progress, anonymousUser.user.id, newUser.user.id);
-          // Then the guest's contact messages follow the progress. Best effort: it never fails the
-          // sign-in (src/contact.ts).
-          await relinkContactMessages(deps.db ?? env.DB, anonymousUser.user.id, newUser.user.id);
+          const fromUserId = anonymousUser.user.id;
+          const toUserId = newUser.user.id;
+          if (fromUserId === toUserId) return;
+          // Keep the guest's progress intact if the contact update needs to be retried.
+          if (!(await relinkContactMessages(deps.db ?? env.DB, fromUserId, toUserId))) {
+            throw new Error('Could not reassign guest contact messages');
+          }
+          await moveProgress(deps.progress, fromUserId, toUserId);
         },
       }),
     ],

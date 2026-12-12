@@ -74,10 +74,9 @@ export async function storeContact(db: D1Database, msg: StoredContact, hash: str
 }
 
 /**
- * Points a guest's contact messages at the account they signed in to (auth.ts, onLinkAccount, after
- * the progress has moved), so support finds the account that holds the progress. Best effort: a
- * failure is logged without IDs and never fails the sign-in; the messages then keep the old guest
- * ID, and support still has the sender's email. Returns whether it worked.
+ * Points a guest's contact messages at the destination account before progress moves. A retry
+ * updates only rows still assigned to the guest. Logs failures without IDs and returns false so
+ * the caller can stop the link before moving progress.
  */
 export async function relinkContactMessages(db: D1Database, fromUserId: string, toUserId: string): Promise<boolean> {
   try {

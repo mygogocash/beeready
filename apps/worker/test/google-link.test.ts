@@ -95,6 +95,39 @@ describe("guest -> Google sign-in", () => {
 		expect(owners.results.map((r) => r.user_id)).toEqual([newId]);
 	});
 
+	it("keeps the guest's progress and contact message when reassignment fails, then moves both on retry", async () => {
+		const guest = await signInGuest();
+		const guestId = (await guest.me()).id;
+		await guest.record(attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds)));
+		const guestDump = await dump(guestId);
+		const email = "relink-retry@example.com";
+		const contact = await guest.post("/api/contact", { email, topic: "account", message: "ขอย้ายความคืบหน้าไปบัญชี Google" });
+		expect(contact.status).toBe(201);
+		const contactOwner = () => env.DB.prepare("SELECT user_id FROM contact_message WHERE email = ?").bind(email).first("user_id");
+		const who = googleUser("relink-retry");
+		const token = await signGoogleIdToken(google, who);
+		await env.DB.prepare(
+			"CREATE TRIGGER reject_contact_update BEFORE UPDATE ON contact_message BEGIN SELECT RAISE(ABORT, 'test contact update failure'); END",
+		).run();
+		try {
+			expect((await signInWithGoogle(guest, token)).status).toBe(500);
+			expect((await guest.me()).id).toBe(guestId);
+			expect(await userRow(guestId)).toMatchObject({ is_anonymous: 1 });
+			expect(await dump(guestId)).toEqual(guestDump);
+			expect(await contactOwner()).toBe(guestId);
+		} finally {
+			await env.DB.prepare("DROP TRIGGER reject_contact_update").run();
+		}
+
+		const retry = await signInWithGoogle(guest, await signGoogleIdToken(google, who));
+		expect(retry.status).toBe(200);
+		const newId: string = retry.body.user.id;
+		expect(await contactOwner()).toBe(newId);
+		expect((await dump(newId)).attempts).toEqual(guestDump.attempts);
+		expect((await dump(guestId)).attempts).toEqual([]);
+		expect(await userRow(guestId)).toBeNull();
+	});
+
 	it("merges a second guest into the existing Google user instead of overwriting", async () => {
 		const who = googleUser("merge");
 
