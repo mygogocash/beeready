@@ -18,7 +18,7 @@ import { Icon } from '@/components/icons';
 import { AnswerCard, type AnswerState, QuestionBody } from '@/components/question';
 import { ReportSheet } from '@/components/report-sheet';
 import { Button, IconButton, Screen, Sheet } from '@/components/ui';
-import { type LocalResult, checkAnswer, newId, recordResult } from '@/lib/store';
+import { type LocalResult, checkAnswer, getState, newId, recordResult } from '@/lib/store';
 
 import { FeedbackPanel } from './feedback-panel';
 import type { LessonSet } from './lesson-set';
@@ -72,6 +72,8 @@ export function LessonPlayer({
   const [reveals, setReveals] = useState<ReadonlyMap<string, AnswerReveal>>(new Map());
 
   const startedAt = useRef(Date.now());
+  /** The account the set is played in (analytics ownership of lesson_done). */
+  const owner = useRef(getState().user?.id);
   const shownAt = useRef(Date.now());
   const recorded = useRef(false);
 
@@ -134,6 +136,7 @@ export function LessonPlayer({
       xp: xpFor(set.kind, score),
       score,
       review: Object.fromEntries(reveals),
+      userId: owner.current,
     };
     recordResult(r, answers);
     setResult(r);

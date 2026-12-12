@@ -22,7 +22,7 @@ import { Button, Card, Chip, ErrorState, IconButton, Loading, ProgressBar, Scree
 import { findMock, getExam, loadPack, subjectsOf, useAsync } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
 import { track } from '@/lib/analytics';
-import { newId, recordResult, useStore } from '@/lib/store';
+import { getState, newId, recordResult, useStore } from '@/lib/store';
 
 /**
  * Mock exam (/exam?id=mock-1): timed, no feedback until submit, like the OCSC e-Exam. The pack has no
@@ -133,7 +133,8 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
 
   const start = () => {
     const startedAt = Date.now();
-    const s = newSession(pack, startedAt, deadlineFrom(startedAt, limitSec / 60));
+    // The account the exam is taken in, kept with the saved session so a resume keeps it.
+    const s = newSession(pack, startedAt, deadlineFrom(startedAt, limitSec / 60), getState().user?.id);
     finishedRef.current = false;
     sessionRef.current = s;
     enteredAtRef.current = startedAt;
@@ -205,6 +206,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
           xp: 0,
           score: null,
           timeLimitSec: limitSec,
+          userId: s.userId,
         },
         answers,
       );

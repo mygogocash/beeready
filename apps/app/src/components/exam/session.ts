@@ -19,6 +19,8 @@ export interface ExamSession {
   current: number;
   /** Milliseconds spent on each question (added when leaving it). */
   times: number[];
+  /** The account the exam was started in (analytics ownership of its score); absent if unknown. */
+  userId?: string;
 }
 
 export const sessionKey = (mockId: string) => `bee.exam.${mockId}`;
@@ -31,9 +33,10 @@ function storage(): Storage | null {
   }
 }
 
-export function newSession(pack: QuestionPack, startedAt: number, deadline: number): ExamSession {
+export function newSession(pack: QuestionPack, startedAt: number, deadline: number, userId?: string): ExamSession {
   const n = pack.questions.length;
   return {
+    ...(userId ? { userId } : {}),
     v: 1,
     packId: pack.id,
     packVersion: pack.version,
@@ -74,7 +77,8 @@ export function readSession(mockId: string, pack: QuestionPack): ExamSession | n
     }
     const times = Array.isArray(s.times) && s.times.length === n ? s.times.map((t) => (Number.isFinite(t) ? t : 0)) : Array(n).fill(0);
     const current = Number.isInteger(s.current) ? Math.min(n - 1, Math.max(0, s.current as number)) : 0;
-    return { ...(s as ExamSession), flags: s.flags!.map(Boolean), times, current };
+    const userId = typeof s.userId === 'string' && s.userId ? s.userId : undefined;
+    return { ...(s as ExamSession), flags: s.flags!.map(Boolean), times, current, userId };
   } catch {
     return null;
   }

@@ -10,7 +10,7 @@ import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
 import { findSubject, getExam, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
 import { MascotSay } from '@/components/mascot-say';
-import { newId, recordResult, retrySync, saveProfile, useStore } from '@/lib/store';
+import { getState, newId, recordResult, retrySync, saveProfile, useStore } from '@/lib/store';
 
 /**
  * Placement quiz (/placement): 10 questions across the subjects, no per-question feedback. The
@@ -58,6 +58,8 @@ type Finished = { id: string };
 
 function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
   const [startedAt] = useState(() => Date.now());
+  /** The account the quiz is taken in (analytics ownership of its score). */
+  const [owner] = useState(() => getState().user?.id);
   const [shownAt, setShownAt] = useState(startedAt);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<AnswerInput[]>([]);
@@ -84,6 +86,7 @@ function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
         durationSec: Math.max(1, Math.round((finishedAt - startedAt) / 1000)),
         xp: 0,
         score: null,
+        userId: owner,
       },
       all,
     );

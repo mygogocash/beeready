@@ -65,7 +65,11 @@ export interface LocalResult {
   score: AttemptScore | null;
   /** Mock exams: pass/fail per subject (judgeExam). */
   exam?: ExamResult;
-  /** The account it was made in: its server score is tracked for that account only (analytics). */
+  /**
+   * The account the set was started in: its completion is tracked for that account only
+   * (analytics), and not at all when it is unknown (before a session, or results saved by an older
+   * version).
+   */
   userId?: string;
   /** Answer and explanation per question ID, as revealed by the server (checks, or the review). */
   review?: Record<string, AnswerReveal>;
@@ -472,6 +476,7 @@ function flushPending(): Promise<void> {
  * was made in (a set saved after a session change still belongs to the learner who took it).
  */
 function trackServerScored(local: LocalResult, res: RecordAttemptResponse) {
+  if (!local.userId) return; // whose set it was is unknown: not counted for anyone
   const { attempt } = res;
   const opts = { owner: local.userId };
   if (local.kind === 'placement') {
@@ -534,7 +539,7 @@ export function recordResult(result: LocalResult, answers: AnswerInput[]): void 
     finishedAt: result.finishedAt,
     answers,
   };
-  const results = { ...state.results, [result.id]: { ...result, userId: result.userId ?? state.user?.id } };
+  const results = { ...state.results, [result.id]: result };
   const ids = Object.keys(results);
   if (ids.length > MAX_RESULTS) {
     const pendingIds = new Set([...state.pending.map((p) => p.id), result.id]);
@@ -545,15 +550,20 @@ export function recordResult(result: LocalResult, answers: AnswerInput[]): void 
   }
   setState({ results, pending: [...state.pending.filter((p) => p.id !== request.id), request] });
   // Practice sets are already scored (each answer was checked by the server).
-  if (result.score && (result.kind === 'lesson' || result.kind === 'drill')) {
-    track('lesson_done', {
-      kind: result.kind,
-      unit: result.setId,
-      score: result.score.pct,
-      correct: result.score.correct,
-      total: result.score.total,
-      duration_sec: result.durationSec,
-    });
+  // For the account the set was started in (not one that took over the session meanwhile).
+  if (result.score && result.userId && (result.kind === 'lesson' || result.kind === 'drill')) {
+    track(
+      'lesson_done',
+      {
+        kind: result.kind,
+        unit: result.setId,
+        score: result.score.pct,
+        correct: result.score.correct,
+        total: result.score.total,
+        duration_sec: result.durationSec,
+      },
+      { owner: result.userId },
+    );
   }
   void sync();
 }

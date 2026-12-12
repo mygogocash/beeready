@@ -172,6 +172,22 @@ async function holdPosthogChunk(page: Page) {
   return { release, requested: asked };
 }
 
+/** Waits until the session's analytics ID exists and differs from `previous` (a new account). */
+async function replacementId(page: Page, previous: string): Promise<string> {
+  let next = '';
+  await expect
+    .poll(async () => {
+      const res = await page.request.get('/api/analytics/id');
+      if (!res.ok()) return false;
+      const body = (await res.json()) as { id?: unknown };
+      if (typeof body.id !== 'string' || !body.id || body.id === previous) return false;
+      next = body.id;
+      return true;
+    })
+    .toBe(true);
+  return next;
+}
+
 /** The account's analytics ID, from the app's own API (with the page's session). */
 async function analyticsIdOf(page: Page): Promise<string> {
   return ((await (await page.request.get('/api/analytics/id')).json()) as { id: string }).id;
@@ -592,13 +608,7 @@ test.describe('consent', () => {
     await page.context().clearCookies();
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await id(page, 'tab-ranking').click();
-    const second = await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/analytics/id');
-        return res.ok() ? ((await res.json()) as { id: string }).id : '';
-      })
-      .not.toBe(first)
-      .then(() => analyticsIdOf(page));
+    const second = await replacementId(page, first);
     await expect.poll(() => rec.events.some((e) => e.distinct_id === second || e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
 
     // Now A's set is uploaded (and scored) in B's session: its score is not B's activity.
@@ -609,6 +619,35 @@ test.describe('consent', () => {
     await page.waitForTimeout(3000);
     expect(rec.events.filter((e) => e.event === 'mock_submit' && e.properties.distinct_id !== first).map((e) => e.properties.distinct_id)).toEqual([]);
     for (const e of rec.events) expect([first, second], e.event).toContain(e.properties.distinct_id);
+  });
+
+  test('a mock resumed after a session change is not counted for the next account', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    const first = await analyticsIdOf(page);
+
+    // Learner A starts the mock exam...
+    await id(page, 'tab-practice').click();
+    await id(page, 'mock-start-mock-1').click();
+    await id(page, 'exam-start').click();
+    await id(page, 'choice-1').click();
+    // Reload with no session cookie. The app resumes the saved exam and signs in as guest B.
+    await page.context().clearCookies();
+    await page.reload();
+    const second = await replacementId(page, first);
+    await expect.poll(() => rec.events.some((e) => e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
+
+    await id(page, 'exam-next').click();
+    await id(page, 'exam-submit').click();
+    await id(page, 'submit-confirm').click();
+    await expect(id(page, 'results-score')).toContainText(/\d+\s*\/\s*30/);
+
+    // Wait for a later event from B so any wrongly attributed mock_submit has reached the recorder.
+    await id(page, 'results-home').click();
+    await id(page, 'tab-ranking').click();
+    await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
+    expect(rec.events.filter((e) => e.event === 'mock_submit')).toEqual([]);
   });
 
   test('events from before a session change this tab only observed never go out under the next account', async ({ page }) => {
