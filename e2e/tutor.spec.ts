@@ -248,6 +248,26 @@ test('AI tutor: a lost session and a forgotten check recover by themselves; a la
   await page.waitForTimeout(500);
   await expect(id(page, 'report-send')).toBeVisible();
   await expect(id(page, 'report-close')).toHaveCount(0);
+  await id(page, 'report-sheet').getByText('ยกเลิก').click();
+  await expect(id(page, 'report-sheet')).toHaveCount(0);
+
+  // Next question: the tutor says "not checked" (403) and the session is gone when the app checks
+  // again (401). The app restores the session, checks again and shows the text, still with no tap.
+  await id(page, 'continue-button').click();
+  await answer(page, 1);
+  let checkFails = 1;
+  await page.route(
+    (url) => url.pathname === '/api/check',
+    (route) => (checkFails-- > 0 ? route.fulfill({ status: 401, json: { error: 'unauthorized' } }) : route.fallback()),
+  );
+  mock.errors.push({ status: 403, json: { error: 'answer_not_checked' } });
+  rechecks.length = 0;
+  const asked = mock.asked.length;
+  await id(page, 'tutor-explain').click();
+  await expect(id(page, 'tutor-text')).toContainText('เคล็ดลับ');
+  expect(mock.asked.length - asked).toBe(2);
+  expect(rechecks).toHaveLength(2);
+  expect(rechecks.every((u) => u.includes('c=1'))).toBe(true);
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
