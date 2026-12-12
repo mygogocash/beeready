@@ -72,6 +72,8 @@ type AttemptRow = {
   answers: string;
 };
 
+type RevealedRow = { question_id: string; revealed_at: number };
+
 type ReportRow = {
   id: string;
   question_id: string;
@@ -86,8 +88,8 @@ export interface ProgressDump {
   profile: Profile | null;
   attempts: AttemptRow[];
   reports: ReportRow[];
-  /** Questions whose answer the user has been shown (schema v3; absent in older dumps). */
-  revealed?: string[];
+  /** Questions whose answer the user has been shown, and when (schema v3; absent in older dumps). */
+  revealed?: RevealedRow[];
 }
 
 /**
@@ -380,10 +382,7 @@ export class UserProgress extends DurableObject<Env> {
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
-      revealed: this.sql
-        .exec<{ question_id: string }>(`SELECT question_id FROM revealed`)
-        .toArray()
-        .map((r) => r.question_id),
+      revealed: this.sql.exec<RevealedRow>(`SELECT question_id, revealed_at FROM revealed`).toArray(),
     };
   }
 
@@ -443,15 +442,24 @@ export class UserProgress extends DurableObject<Env> {
           });
         }
       }
+      // The reveals with the time each answer was first shown: the earlier of the two objects' times.
+      for (const r of dump.revealed ?? []) {
+        this.sql.exec(
+          `INSERT INTO revealed (question_id, revealed_at) VALUES (?, ?)
+           ON CONFLICT (question_id) DO UPDATE SET revealed_at = min(revealed_at, excluded.revealed_at)`,
+          r.question_id,
+          r.revealed_at,
+        );
+      }
       for (const row of dump.attempts) {
         if (this.insertAttempt(row)) {
           this.applyToDerived(row, { streak: false });
           added += 1;
         }
-        // Also for a dump from before schema v3, which has no `revealed` list.
+        // A dump from before schema v3 has no `revealed` list: rebuild the mock and placement reveals
+        // from its attempts (the set's finish time). Reveals already imported above keep their time.
         if (revealsOnSubmit(row.kind)) this.sql.exec(REVEAL_FROM_ANSWERS, row.finished_at, row.answers);
       }
-      this.insertRevealed(dump.revealed ?? [], nowMs);
       if (added > 0) {
         // The longest streak once for the whole import, not once per imported attempt.
         const days = this.sql.exec<{ day: string }>(`SELECT day FROM days ORDER BY day`).toArray().map((d) => d.day);

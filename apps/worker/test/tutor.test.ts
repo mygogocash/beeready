@@ -558,20 +558,41 @@ describe("questions a user has been shown (UserProgress schema v3)", () => {
 		expect((await userProgress(id).exportData()).revealed).toHaveLength(mock1Pack.questions.length);
 	});
 
-	it("imports `revealed` from a dump, and from the attempts of a dump made before version 3", async () => {
+	it("imports `revealed` from a dump with its times, and from the attempts of a dump made before version 3", async () => {
 		const stub = userProgress(`import-${crypto.randomUUID()}`);
-		await stub.importData({ version: 1, profile: null, attempts: [], reports: [], revealed: ["ana-013"] });
+		const revealedAt = async () =>
+			Object.fromEntries(((await stub.exportData()).revealed ?? []).map((r) => [r.question_id, r.revealed_at]));
+		await stub.importData({ version: 1, profile: null, attempts: [], reports: [], revealed: [{ question_id: "ana-013", revealed_at: 5_000 }] });
 		expect(await stub.hasRevealed("ana-013")).toBe(true);
 		expect(await stub.hasRevealed("ana-014")).toBe(false);
+		// The time the answer was shown, not the time of the import.
+		expect(await revealedAt()).toEqual({ "ana-013": 5_000 });
+		// Another import (a second guest of the same person) keeps the earlier time of a question
+		// both have seen.
+		await stub.importData({
+			version: 1,
+			profile: null,
+			attempts: [],
+			reports: [],
+			revealed: [
+				{ question_id: "ana-013", revealed_at: 3_000 },
+				{ question_id: "ana-012", revealed_at: 9_000 },
+			],
+		});
+		await stub.importData({ version: 1, profile: null, attempts: [], reports: [], revealed: [{ question_id: "ana-013", revealed_at: 7_000 }] });
+		expect(await revealedAt()).toEqual({ "ana-013": 3_000, "ana-012": 9_000 });
 
 		const source = await signInGuest();
 		await source.record(attempt("drill", "drill", answersFor(["ana-014"])));
 		await source.record(attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id))));
 		const old = await userProgress((await source.me()).id).exportData();
+		const mock = old.attempts.find((a) => a.kind === "mock")!;
 		delete old.revealed;
 		await stub.importData(old);
 		expect(await stub.hasRevealed("m1-07")).toBe(true);
 		expect(await stub.hasRevealed("ana-014")).toBe(false);
+		// Rebuilt from the mock itself: its finish time.
+		expect((await revealedAt())["m1-07"]).toBe(mock.finished_at);
 	});
 
 	it("is erased with the rest of the progress", async () => {

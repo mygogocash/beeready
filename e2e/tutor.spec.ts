@@ -252,15 +252,22 @@ test('AI tutor: a lost session and a forgotten check recover by themselves; a la
     await route.fulfill({ json: { ok: true } });
   });
   await id(page, 'tutor-report').click();
+  const firstReport = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/reports' && r.method() === 'POST');
   await id(page, 'report-send').click();
+  const stale = await firstReport;
   await id(page, 'report-sheet').getByText('ยกเลิก').click();
   await expect(id(page, 'report-sheet')).toHaveCount(0);
   await id(page, 'tutor-example').click();
   await expect(id(page, 'tutor-text')).toContainText('คำตอบ: ค. 48');
   await id(page, 'tutor-report').click();
   await expect(id(page, 'report-send')).toBeVisible();
+  // Let the first report finish, then wait until the page has handled its answer (the body is in,
+  // and two frames have rendered since) before checking that the open sheet ignored it.
   release();
-  await page.waitForTimeout(500);
+  const staleResponse = await stale.response();
+  expect(staleResponse?.status()).toBe(200);
+  await staleResponse!.finished();
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await expect(id(page, 'report-send')).toBeVisible();
   await expect(id(page, 'report-close')).toHaveCount(0);
   await id(page, 'report-sheet').getByText('ยกเลิก').click();

@@ -10,7 +10,7 @@ The buttons appear in three places:
 - in the lesson summary's review of wrong answers;
 - in the mock exam's answer review.
 
-They are free and unlimited for learners. Each text is written once per question and kind, then served from D1 to everyone, so the cost has a fixed ceiling (see "Cost").
+They are free and unlimited for learners. Each text is written once per question and kind, then served from D1 to everyone, so the cost grows with the number of questions, not with the number of learners (see "Cost").
 
 The tutor is **off until the owner sets it up**. With no `ANTHROPIC_API_KEY` secret, `/api/features` reports `tutor: false`, the buttons are hidden and `POST /api/tutor` answers 503. Deploys work with or without the key.
 
@@ -100,8 +100,10 @@ Nothing below was created or set by the PR's author. Do the steps in this order:
 
 - Claude Opus 5.5 is billed at USD 4 per million input tokens and USD 20 per million output tokens.
 - One generation is roughly 2,000 input tokens plus 1,500–4,000 output tokens (thinking and the Thai text), about **USD 0.04–0.09**. This is an estimate: no live call was made. The real counts are in each `tutor_answers` row and in the gateway's Logs.
-- **Ceiling:** 100 questions × 2 kinds is 200 generations, about **USD 10–20 to fill the cache once** for a pack and prompt version. After that, a tap costs a D1 read.
-- **New spend** happens only when:
+- **Filling the cache:** 100 questions × 2 kinds is 200 generations, an estimated **USD 10–20 to fill the cache once** for a pack and prompt version, if every generation succeeds and is saved. This is an estimate, not a limit. After that, a tap on a cached text costs a D1 read.
+- **More spend** for a text that is already paid for, or that is paid for again:
+  - a generation the Worker rejects (a refusal, a truncated reply, invalid JSON, a text too short or too long): the learner gets 502, nothing is cached, and the next tap generates again. The rejected call is still billed;
+  - a text that could not be saved to D1: the learner still gets it, but nothing is cached, so the next request generates it again (the log line says `"saved":false`);
   - a pack's version is bumped (its questions are generated again, on demand);
   - `PROMPT_VERSION` is bumped (every question is generated again, on demand);
   - a row is deleted;
