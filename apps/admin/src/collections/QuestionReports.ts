@@ -27,6 +27,7 @@ export const QuestionReports: CollectionConfig = {
   defaultSort: '-reportedAt',
   access: { read: anyRole, update: anyRole, create: () => false, delete: adminOnly },
   fields: [
+    { name: 'id', type: 'text', required: true, ...readOnly, admin: { hidden: true } },
     { name: 'questionId', label: 'รหัสข้อสอบ', type: 'text', required: true, index: true, ...readOnly },
     {
       name: 'status',
@@ -63,7 +64,10 @@ export const QuestionReports: CollectionConfig = {
       admin: { readOnly: true, disableListFilter: true, disableGroupBy: true },
       hooks: {
         afterRead: [async ({ siblingData, req }) => {
-          const questionId = siblingData?.questionId
+          // Payload keeps id in projections, even when questionId was not selected.
+          const questionId = siblingData?.questionId ?? (await req.payload.findByID({
+            collection: 'question-reports', id: siblingData.id, select: { questionId: true }, depth: 0, req,
+          })).questionId
           if (typeof questionId !== 'string') return
           let byQuestion = counts.get(req)
           if (!byQuestion) counts.set(req, (byQuestion = new Map()))

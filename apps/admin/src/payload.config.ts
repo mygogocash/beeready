@@ -11,6 +11,7 @@ import { r2Storage } from '@payloadcms/storage-r2'
 import { auth } from './auth'
 import { collections } from './collections'
 import { Users } from './collections/Users'
+import { questionReportDeletions } from './lib/question-report-schema'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -65,7 +66,13 @@ export default buildConfig({
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
-  db: sqliteD1Adapter({ binding: cloudflare.env.D1 }),
+  db: sqliteD1Adapter({
+    binding: cloudflare.env.D1,
+    afterSchemaInit: [({ schema }) => ({
+      ...schema,
+      tables: { ...schema.tables, question_report_deletions: questionReportDeletions },
+    })],
+  }),
   logger: isProduction ? cloudflareLogger : undefined,
   plugins: [
     r2Storage({

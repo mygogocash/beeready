@@ -2,8 +2,11 @@ import type { QuestionReportMessage } from '@beeready/shared'
 import { env, exports } from 'cloudflare:workers'
 import { createExecutionContext } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
+import { questionPackVersions } from '../src/content'
 import worker from '../src/index'
-import { ORIGIN, signInGuest, userProgress } from './helpers'
+import { ORIGIN, practicePacks, signInGuest, userProgress } from './helpers'
+
+const currentVersion = practicePacks.find((pack) => pack.questions.some((q) => q.id === 'ana-001'))!.version
 
 describe('report delivery', () => {
   async function setup() {
@@ -52,13 +55,35 @@ describe('report delivery', () => {
 
   it('rejects invalid versions and leaves the DO record available for retry when the queue is unavailable', async () => {
     const { user, send, report } = await setup()
-    expect((await report({ packVersion: 3 })).status).toBe(400)
+    expect((await report({ packVersion: currentVersion + 1 })).status).toBe(400)
     expect(send).not.toHaveBeenCalled()
 
     send.mockRejectedValueOnce(new Error('queue unavailable'))
     expect((await report({})).status).toBe(503)
     expect((await userProgress(user.id).exportData()).reports).toHaveLength(1)
     expect((await report({})).status).toBe(200)
-    expect(send.mock.lastCall?.[0]).toMatchObject({ packVersion: 2 })
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[1]![0]).toMatchObject({ packVersion: currentVersion })
+  })
+
+  it('bounds queue work for repeated submissions of the same question', async () => {
+    const { send, report } = await setup()
+    for (let i = 0; i < 30; i++) expect((await report({})).ok).toBe(true)
+    const limited = await report({})
+    expect(limited.status).toBe(429)
+    expect(limited.headers.get('Retry-After')).toBe('60')
+    expect(send).toHaveBeenCalledTimes(30)
+  })
+
+  it('preserves a bundled question ID with a period in the queue message', async () => {
+    const { send, report } = await setup()
+    const lookup = vi.spyOn(questionPackVersions, 'get').mockReturnValueOnce(currentVersion)
+    try {
+      expect((await report({ questionId: 'ana.extra' })).status).toBe(201)
+      expect(lookup).toHaveBeenCalledWith('ana.extra')
+      expect(send.mock.calls[0]![0].questionId).toBe('ana.extra')
+    } finally {
+      lookup.mockRestore()
+    }
   })
 })

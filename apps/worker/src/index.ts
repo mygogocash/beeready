@@ -191,6 +191,8 @@ app.post('/reports', async (c) => {
   ) {
     return c.json({ error: 'invalid_report' }, 400, noStore);
   }
+  const { success } = await c.env.REPORT_SEND_LIMIT.limit({ key: user.id });
+  if (!success) return c.json({ error: 'too_many_reports' }, 429, { ...noStore, 'Retry-After': '60' });
   const note = typeof body.note === 'string' ? body.note.slice(0, 500) : null;
   const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
   const outcome = await progressNs(c).getByName(user.id).addReport(report);

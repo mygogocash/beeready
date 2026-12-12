@@ -1,10 +1,12 @@
 import type { QuestionReportMessage } from '@beeready/shared'
-import { REST_POST } from '@payloadcms/next/routes'
+import { REST_GET, REST_POST } from '@payloadcms/next/routes'
+import type { MigrateUpArgs } from '@payloadcms/db-d1-sqlite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ROLES } from '../src/access'
 import { receiveQuestionReports } from '../src/lib/question-report-queue'
-import { importPacks } from '../src/lib/pack-import'
-import type { User } from '../src/payload-types'
+import { type CmsQuestion, promptToStem, toKeyedQuestion } from '../src/lib/packs'
+import { up as migrateReports } from '../src/migrations/20261212_032110_question_reports'
+import type { Question, User } from '../src/payload-types'
 import { type LocalPayload, startLocalPayload } from './local-payload'
 
 const queue = 'beeready-question-reports-dev'
@@ -18,8 +20,24 @@ const report: QuestionReportMessage = {
 }
 let local: LocalPayload
 let people: Record<string, User>
+let refs: Pick<Question, 'exam' | 'subject' | 'topic'>
 const anonymous = { overrideAccess: false as const }
 const as = (user: User) => ({ user: { ...user, collection: 'users' as const }, ...anonymous })
+
+async function makeQuestion(questionId: string) {
+  return local.payload.create({
+    collection: 'questions',
+    depth: 1,
+    data: {
+      ...refs, questionId,
+      stem: promptToStem(`โจทย์ทดสอบ ${questionId}`) as Question['stem'],
+      choices: [{ text: 'ก', correct: true }, { text: 'ข', correct: false }],
+      explanation: 'คำอธิบาย',
+      difficulty: 'medium',
+      status: 'draft',
+    },
+  })
+}
 
 function send(body: unknown, queueName = queue, D1 = local.d1) {
   const ack = vi.fn()
@@ -38,7 +56,16 @@ beforeAll(async () => {
   for (const role of ROLES) {
     people[role] = await local.payload.create({ collection: 'users', data: { email: `${role}@example.test`, password: 'local-test-password', role } })
   }
-  await importPacks(local.payload)
+  const exam = await local.payload.create({ collection: 'exams', data: { examId: 'test', title: 'ข้อสอบทดสอบ' } })
+  const subject = await local.payload.create({
+    collection: 'subjects',
+    data: { exam: exam.id, subjectId: 'test', title: 'วิชาทดสอบ', shortTitle: 'ทดสอบ', fullMarks: 100, questionCount: 2, passPct: 60 },
+  })
+  const topic = await local.payload.create({
+    collection: 'topics', data: { subject: subject.id, topicId: 'test', title: 'หัวข้อทดสอบ' },
+  })
+  refs = { exam: exam.id, subject: subject.id, topic: topic.id }
+  await makeQuestion(report.questionId)
 }, 120_000)
 
 afterAll(async () => local?.dispose())
@@ -91,6 +118,89 @@ describe('question report intake', () => {
     expect(failed.retry).toHaveBeenCalledOnce()
     expect(failed.ack).not.toHaveBeenCalled()
   })
+
+  it('returns the count through Local and REST projections without exposing the unselected question ID', async () => {
+    const { payload } = local
+    const questionId = 'count-projection'
+    await send({ ...report, questionId }).handling
+    await send({ ...report, questionId, reporterHash: 'b'.repeat(64) }).handling
+    const where = { questionId: { equals: questionId } }
+    const select = { reportCount: true } as const
+    const projected = await payload.find({ collection: 'question-reports', where, select, ...as(people.reviewer) })
+    expect(projected.docs).toHaveLength(2)
+    for (const row of projected.docs) {
+      expect(row.reportCount).toBe(2)
+      expect(row).not.toHaveProperty('questionId')
+    }
+
+    const login = await payload.login({ collection: 'users', data: { email: people.reviewer.email, password: 'local-test-password' } })
+    const get = REST_GET(local.config)
+    const response = await get(new Request(`http://localhost/api/question-reports?select[reportCount]=true&where[questionId][equals]=${questionId}`, {
+      headers: { Authorization: `JWT ${login.token}` },
+    }), { params: Promise.resolve({ slug: ['question-reports'] }) })
+    expect(response.status).toBe(200)
+    const body = await response.json() as { docs: { reportCount: number }[] }
+    expect(body.docs).toHaveLength(2)
+    for (const row of body.docs) {
+      expect(row.reportCount).toBe(2)
+      expect(row).not.toHaveProperty('questionId')
+    }
+  })
+
+  it('links a queued report for a CMS question with a dotted ID', async () => {
+    const { payload } = local
+    const question = await makeQuestion('ana.extra')
+    const exported = toKeyedQuestion(question as unknown as CmsQuestion)
+    const queued = send({ ...report, questionId: exported.id })
+    await queued.handling
+    expect(queued.ack).toHaveBeenCalledOnce()
+    const { docs: [record] } = await payload.find({
+      collection: 'question-reports', where: { questionId: { equals: question.questionId } }, depth: 0,
+    })
+    expect(record).toMatchObject({ questionId: 'ana.extra', questionRecord: question.id })
+  })
+
+  it('suppresses replay and other pre-delete deliveries while giving fresh reports new IDs', async () => {
+    const { payload } = local
+    const questionId = 'delete-then-replay'
+    const where = { questionId: { equals: questionId } }
+    const earliest = { ...report, questionId, reportedAt: new Date(Date.now() - 2_000).toISOString() }
+    const queued = { ...earliest, reportedAt: new Date(Date.now() - 1_000).toISOString() }
+    await send(earliest).handling
+    const { docs: [record] } = await payload.find({ collection: 'question-reports', where })
+    await payload.delete({ collection: 'question-reports', id: record.id, ...as(people.admin) })
+
+    for (const delivery of [earliest, queued]) {
+      const replay = send(delivery)
+      await replay.handling
+      expect(replay.ack).toHaveBeenCalledOnce()
+    }
+    expect((await payload.count({ collection: 'question-reports', where })).totalDocs).toBe(0)
+
+    const cutoff = await local.d1.prepare('SELECT deleted_at FROM question_report_deletions WHERE question_id = ?')
+      .bind(questionId).first<string>('deleted_at')
+    await send({ ...earliest, reportedAt: new Date(Date.parse(cutoff) + 1).toISOString() }).handling
+    const { docs: [fresh] } = await payload.find({ collection: 'question-reports', where })
+    expect(fresh.status).toBe('new')
+    expect(fresh.id).not.toBe(record.id)
+  })
+})
+
+it('resumes report migration DDL and rejects an existing index with a different definition', async () => {
+  const args = { db: (local.payload.db as unknown as { drizzle: MigrateUpArgs['db'] }).drizzle } as MigrateUpArgs
+  const name = 'question_reports_status_idx'
+  await local.d1.prepare(`DROP INDEX ${name}`).run()
+  await migrateReports(args)
+  await migrateReports(args)
+
+  await local.d1.prepare(`DROP INDEX ${name}`).run()
+  await local.d1.prepare(`CREATE INDEX \`${name}\` ON \`question_reports\` (\`note\`)`).run()
+  try {
+    await expect(migrateReports(args)).rejects.toThrow(`Unexpected schema for ${name}`)
+  } finally {
+    await local.d1.prepare(`DROP INDEX ${name}`).run()
+    await migrateReports(args)
+  }
 })
 
 describe('question report roles', () => {

@@ -7,7 +7,8 @@ function isReport(value: unknown): value is QuestionReportMessage {
   const report = value as Record<string, unknown>
   if (Object.keys(report).length !== 6) return false
   return (
-    typeof report.questionId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(report.questionId) &&
+    // The producer already checks exact membership in a bundled pack.
+    typeof report.questionId === 'string' && report.questionId.length > 0 &&
     typeof report.packVersion === 'number' && Number.isSafeInteger(report.packVersion) && report.packVersion >= 1 &&
     (REPORT_REASONS as readonly unknown[]).includes(report.reason) &&
     (report.note === null || (typeof report.note === 'string' && report.note.length <= 500)) &&
@@ -22,8 +23,12 @@ function isReport(value: unknown): value is QuestionReportMessage {
 // directly so intake stays outside the Next HTTP router and needs no admin session.
 const storeReport = `
   INSERT INTO question_reports
-    (question_id, question_record_id, pack_version, reason, note, reported_at, reporter_hash, status, created_at, updated_at)
-  VALUES (?, (SELECT id FROM questions WHERE question_id = ?), ?, ?, ?, ?, ?, 'new', ?, ?)
+    (id, question_id, question_record_id, pack_version, reason, note, reported_at, reporter_hash, status, created_at, updated_at)
+  SELECT ?1, ?2, (SELECT id FROM questions WHERE question_id = ?2), ?3, ?4, ?5, ?6, ?7, 'new', ?8, ?8
+  WHERE NOT EXISTS (
+    SELECT 1 FROM question_report_deletions
+    WHERE question_id = ?2 AND pack_version = ?3 AND reporter_hash = ?7 AND deleted_at >= ?6
+  )
   ON CONFLICT (question_id, pack_version, reporter_hash) DO UPDATE SET
     question_record_id = excluded.question_record_id,
     reason = excluded.reason, note = excluded.note,
@@ -47,8 +52,8 @@ export async function receiveQuestionReports(batch: MessageBatch<unknown>, env: 
     try {
       const receivedAt = new Date().toISOString()
       await insert.bind(
-        report.questionId, report.questionId, report.packVersion, report.reason,
-        report.note, report.reportedAt, report.reporterHash, receivedAt, receivedAt,
+        crypto.randomUUID(), report.questionId, report.packVersion, report.reason,
+        report.note, report.reportedAt, report.reporterHash, receivedAt,
       ).run()
       message.ack()
     } catch {

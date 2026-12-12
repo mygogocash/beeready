@@ -923,7 +923,7 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "integer",
+          "type": "text",
           "primaryKey": true,
           "notNull": true,
           "autoincrement": false
@@ -934,6 +934,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'new'"
         },
         "question_record_id": {
           "name": "question_record_id",
@@ -977,14 +985,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'new'"
-        },
         "updated_at": {
           "name": "updated_at",
           "type": "text",
@@ -1010,6 +1010,13 @@
           ],
           "isUnique": false
         },
+        "question_reports_status_idx": {
+          "name": "question_reports_status_idx",
+          "columns": [
+            "status"
+          ],
+          "isUnique": false
+        },
         "question_reports_question_record_idx": {
           "name": "question_reports_question_record_idx",
           "columns": [
@@ -1021,13 +1028,6 @@
           "name": "question_reports_reported_at_idx",
           "columns": [
             "reported_at"
-          ],
-          "isUnique": false
-        },
-        "question_reports_status_idx": {
-          "name": "question_reports_status_idx",
-          "columns": [
-            "status"
           ],
           "isUnique": false
         },
@@ -1760,6 +1760,53 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
+    },
+    "question_report_deletions": {
+      "name": "question_report_deletions",
+      "columns": {
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "pack_version": {
+          "name": "pack_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reporter_hash": {
+          "name": "reporter_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "question_report_deletions_question_id_pack_version_reporter_hash_pk": {
+          "columns": [
+            "question_id",
+            "pack_version",
+            "reporter_hash"
+          ],
+          "name": "question_report_deletions_question_id_pack_version_reporter_hash_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     }
   },
   "views": {},
@@ -1771,6 +1818,6 @@
   "internal": {
     "indexes": {}
   },
-  "id": "d3f40b07-675b-4a61-af57-522540fc2c4c",
+  "id": "980ff731-9b88-4899-bdf2-df47d0920422",
   "prevId": "00000000-0000-0000-0000-000000000000"
 }

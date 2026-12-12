@@ -47,6 +47,7 @@ const MODES = {
 		googleClientId: "" as string,
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
+		reportLimitNamespace: "7121",
 		// "false" = the guest clean-up deletes; anything else only logs counts.
 		guestCleanupDryRun: "false" as string,
 	},
@@ -59,6 +60,7 @@ const MODES = {
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
+		reportLimitNamespace: "7122",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
@@ -76,6 +78,8 @@ const GUEST_SIGNUP_LIMIT = { limit: 30, period: 60 } as const;
 // check reveals one; 60 a minute is far above a person answering (one every few seconds) and
 // slows a script that walks the question IDs. The Vitest mode uses the same limit.
 const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
+// Bound queue work even when the same existing DO report is submitted repeatedly.
+const REPORT_SEND_LIMIT = { limit: 30, period: 60 } as const;
 
 // 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
 // many cron jobs that start at :00.
@@ -135,6 +139,7 @@ export default defineConfig((ctx) => {
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					QUESTION_REPORTS: bindings.queue({ name: "beeready-question-reports-test" }),
+					REPORT_SEND_LIMIT: bindings.rateLimit({ namespace: "7123", simple: REPORT_SEND_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
 				},
 				exports: WORKER_EXPORTS,
@@ -187,6 +192,7 @@ export default defineConfig((ctx) => {
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				QUESTION_REPORTS: bindings.queue({ name: mode.questionReportsQueue }),
+				REPORT_SEND_LIMIT: bindings.rateLimit({ namespace: mode.reportLimitNamespace, simple: REPORT_SEND_LIMIT }),
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},

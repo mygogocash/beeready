@@ -1,6 +1,6 @@
 # BeeReady question admin
 
-The admin uses Payload's official Cloudflare template with pinned stable Payload 3, Next.js, D1, R2, and OpenNext packages. Its Worker is `beeready-admin-dev`; no staging or production mode is configured. Next.js is pinned to 15.4.11, a version allowed by Payload's peer range; Next.js 16 caused server errors on unauthenticated first-run routes.
+The admin uses Payload's official Cloudflare template with pinned stable Payload 3, Next.js, D1, R2, and OpenNext packages. The deployed Worker is `beeready-admin-dev`. Staging requires the setup below. Next.js is pinned to 15.4.11, a version allowed by Payload's peer range; Next.js 16 caused server errors on unauthenticated first-run routes.
 
 ## Local development
 
@@ -46,9 +46,13 @@ Open **รายงานข้อสอบ** (Question reports) in Payload. Sea
 
 Admins, editors and reviewers can read reports and change their status to **ใหม่** (new), **กำลังตรวจสอบ** (in progress), **แก้ไขแล้ว** (fixed), or **ปฏิเสธ** (rejected). Only admins can delete. The learner's details are read-only. Payload blocks creation through REST, GraphQL, and the admin panel.
 
-The app Worker sends the question ID, the displayed pack version, the reason, optional text, the report time and a keyed reporter hash. Older app builds fall back to the Worker’s bundled version. The hash uses a report-specific HMAC with the app's Better Auth secret. The queue receives no account ID or email. Rotating the app secret changes the hash for future submissions. The existing per-user Durable Object stores and limits reports as before. If sending to the queue fails, the app offers a retry and the Durable Object record is retained.
+The app Worker sends the question ID, the displayed pack version, the reason, optional text, the report time and a keyed reporter hash. Older app builds fall back to the Worker’s bundled version. The hash uses a report-specific HMAC with the app's Better Auth secret. The queue receives no account ID or email. Rotating the app secret changes the hash for future submissions. The per-user Durable Object stores reports and keeps the existing daily limit for new questions. A Worker rate limit also caps delivery attempts at 30 per user per minute at each Cloudflare location, including updates. If sending to the queue fails, the app offers a retry and the Durable Object record is retained.
 
 Cloudflare Queues decouple intake from the admin Worker and retry temporary D1 failures. Cloudflare restricts sending to principals with access to the environment's queue. The admin Worker checks the queue name and message shape, and has no HTTP intake route. The consumer writes the Payload collection's D1 table using a parameterized upsert. One inbox entry represents a reporter, question and pack version. Repeats update the newest reason and text and preserve the triage status, so queue redelivery leaves the entry count stable. Existing Durable Object reports predate the inbox and are not backfilled. [Cloudflare Queues configuration](https://developers.cloudflare.com/queues/configuration/configure-queues/)
+
+Deleting a report removes its text and stores a cutoff for that question, pack version and reporter hash. Queue deliveries dated at or before the cutoff are acknowledged without restoring the report. A later submission creates a new entry with a fresh ID. Use the Payload migration when testing queue intake locally so the D1 delete trigger is installed.
+
+The inbox has no automatic expiry. The content team owns inbox review, and an admin handles deletion. The owner still needs to select an inbox retention window. Queue operators should preserve the original report timestamp on replay so deleted reports stay deleted.
 
 ### One-time Cloudflare setup
 

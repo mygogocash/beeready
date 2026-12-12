@@ -270,7 +270,7 @@ export interface Question {
  * via the `definition` "question-reports".
  */
 export interface QuestionReport {
-  id: number;
+  id: string;
   questionId: string;
   status: 'new' | 'in-progress' | 'fixed' | 'rejected';
   questionRecord?: (number | null) | Question;
@@ -498,6 +498,7 @@ export interface QuestionsSelect<T extends boolean = true> {
  * via the `definition` "question-reports_select".
  */
 export interface QuestionReportsSelect<T extends boolean = true> {
+  id?: T;
   questionId?: T;
   status?: T;
   questionRecord?: T;

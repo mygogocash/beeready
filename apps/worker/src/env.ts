@@ -9,6 +9,7 @@ export interface Env {
   /** Secret (cf workers secrets / .dev.vars). */
   BETTER_AUTH_SECRET: string;
   QUESTION_REPORTS: Queue<QuestionReportMessage>;
+  REPORT_SEND_LIMIT: RateLimit;
   /** LINE Login channel ID, or the placeholder while LINE is not set up (LINE sign-in stays off). */
   LINE_CHANNEL_ID: string;
   /** Secret; only declared once LINE_CHANNEL_ID is real. */
