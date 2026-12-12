@@ -1,25 +1,18 @@
 /**
  * Roles and the question workflow, through Payload's local API with overrideAccess: false and one
- * user per role. The database is a temporary local D1 (a Wrangler config with only a local binding,
- * persisted in a temp dir), built by running the real migrations: nothing here can reach Cloudflare.
+ * user per role. The database is a temporary local D1 built by the real migrations (see
+ * local-payload.ts): nothing here can reach Cloudflare. Password hashing is held to the Workers
+ * PBKDF2 limit, as in production.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-
-import { sqliteD1Adapter } from '@payloadcms/db-d1-sqlite'
-import { lexicalEditor } from '@payloadcms/richtext-lexical'
-import { type Migration, type Payload, buildConfig, canAccessAdmin as adminGate, createLocalReq, getAccessResults, getPayload, registerFirstUserOperation } from 'payload'
+import { type Payload, canAccessAdmin as adminGate, createLocalReq, getAccessResults, registerFirstUserOperation } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type PlatformProxy, getPlatformProxy } from 'wrangler'
 
-import { collections } from '../src/collections'
 import { promptToStem } from '../src/lib/packs'
-import { migrations } from '../src/migrations'
 import type { Question, User } from '../src/payload-types'
+import { type LocalPayload, emulateWorkersPbkdf2Limit, startLocalPayload } from './local-payload'
 
-let dir: string
-let proxy: PlatformProxy<{ D1: D1Database }>
+let local: LocalPayload
+let restorePbkdf2: () => void
 let payload: Payload
 const PASSWORD = 'correct horse battery staple'
 
@@ -60,28 +53,14 @@ const reload = (q: Question) => payload.findByID({ collection: 'questions', id: 
 const authorId = (q: Question) => (typeof q.createdBy === 'object' && q.createdBy ? q.createdBy.id : q.createdBy)
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'beeready-admin-roles-'))
-  writeFileSync(
-    join(dir, 'wrangler.json'),
-    JSON.stringify({ name: 'beeready-admin-roles-test', compatibility_date: '2026-12-01', d1_databases: [{ binding: 'D1', database_name: 'roles-test', database_id: 'roles-test' }] }),
-  )
-  proxy = await getPlatformProxy<{ D1: D1Database }>({ configPath: join(dir, 'wrangler.json'), persist: { path: join(dir, 'state') }, remoteBindings: false })
-  const config = buildConfig({
-    admin: { user: 'users' },
-    collections,
-    editor: lexicalEditor(),
-    secret: 'roles-test-secret-not-used-anywhere-else',
-    db: sqliteD1Adapter({ binding: proxy.env.D1, push: false }),
-    telemetry: false,
-  })
-  payload = await getPayload({ config })
-  await payload.db.migrate({ migrations: migrations as unknown as Migration[] })
+  restorePbkdf2 = emulateWorkersPbkdf2Limit()
+  local = await startLocalPayload('roles')
+  payload = local.payload
 }, 120_000)
 
 afterAll(async () => {
-  await payload?.destroy()
-  await proxy?.dispose()
-  if (dir) rmSync(dir, { recursive: true, force: true })
+  await local?.dispose()
+  restorePbkdf2?.()
 })
 
 describe('first user', () => {
