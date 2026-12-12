@@ -8,7 +8,7 @@
  *
  * This module is pure (no file system), so GET /api/export and the export:packs script share it.
  */
-import type { Catalog, ExamInfo, KeyedPack, KeyedQuestion, QuestionTable, SubjectInfo } from '@beeready/shared'
+import type { Catalog, ExamInfo, KeyedPack, KeyedQuestion, MockInfo, QuestionTable, SubjectInfo } from '@beeready/shared'
 
 type Ref<K extends string> = { [P in K]: string } | string | number | null | undefined
 
@@ -24,6 +24,8 @@ export type CmsQuestion = {
   exam?: Ref<'examId'>
   subject: Ref<'subjectId'>
   topic: Ref<'topicId'>
+  /** The catalog id of the mock exam this question belongs to (e.g. mock-1); empty for the subject's practice pack. */
+  mock?: string | null
 }
 
 /** A problem with the CMS content that stops an export; nothing is written when it is thrown. */
@@ -160,7 +162,10 @@ export function nextPackPath(path: string, version: number): string {
 
 export interface PackChange {
   examId: string
-  subjectId: string
+  /** The subject of a subject pack. */
+  subjectId?: string
+  /** The mock exam of a mock pack. */
+  mockId?: string
   /** Catalog path of the pack this export replaces, e.g. /packs/ocsc-a/analytic.v2.json. */
   from: string
   /** Catalog path of the new version; the source file is content + this path. */
@@ -171,31 +176,42 @@ export interface PackChange {
 export interface ExportPlan {
   /** Subject packs whose questions changed: each gets a new version. */
   changes: PackChange[]
-  /** Catalog paths of subject packs whose published questions equal the current source. */
+  /** Catalog paths of packs whose published questions equal the current source. */
   unchanged: string[]
+  /** The unchanged packs as rebuilt from the CMS at their current version: each should equal its content/packs file. */
+  reproduced: { path: string; pack: KeyedPack }[]
   /** The catalog with the new pack paths, and its version bumped when any pack changed. */
   catalog: Catalog
 }
 
-function locate(catalog: Catalog, examId: string | undefined, subjectId: string, questionId: string) {
-  const matches: { exam: ExamInfo; subject: SubjectInfo }[] = []
+/** The pack a question is exported to: its mock exam's pack when it has one, otherwise its subject's pack. */
+type Target = { exam: ExamInfo; path: string; subject?: SubjectInfo; mock?: MockInfo }
+
+function locate(catalog: Catalog, examId: string | undefined, subjectId: string, mockId: string | null | undefined, questionId: string): Target {
+  const matches: Target[] = []
   for (const exam of catalog.exams) {
     if (examId && exam.id !== examId) continue
-    for (const subject of exam.subjects ?? []) if (subject.id === subjectId) matches.push({ exam, subject })
+    if (mockId) {
+      for (const mock of exam.mocks ?? []) if (mock.id === mockId) matches.push({ exam, path: mock.pack, mock })
+    } else {
+      for (const subject of exam.subjects ?? []) if (subject.id === subjectId) matches.push({ exam, path: subject.pack, subject })
+    }
   }
   if (matches.length !== 1) {
-    throw new ExportError(`${questionId}: ${matches.length ? 'ambiguous' : 'unknown'} subject ${examId ?? '?'}/${subjectId} in the catalog`)
+    const what = mockId ? `mock exam ${examId ?? '?'}/${mockId}` : `subject ${examId ?? '?'}/${subjectId}`
+    throw new ExportError(`${questionId}: ${matches.length ? 'ambiguous' : 'unknown'} ${what} in the catalog`)
   }
   return matches[0]!
 }
 
 /**
- * Plans the export of published CMS questions into new versions of the subject packs.
- * `current(path)` returns the source pack (content/packs) at a catalog path. Each subject with
- * published questions becomes a new pack version that keeps the current pack's id, exam and title,
- * and keeps the current question order (new questions go last, by ID). A subject whose questions
- * did not change keeps its version. Throws ExportError instead of dropping a question that the
- * catalog's units or placement quiz still use.
+ * Plans the export of published CMS questions into new versions of the source packs: each subject's
+ * practice pack, and each mock exam's pack for questions that name a mock. `current(path)` returns
+ * the source pack (content/packs) at a catalog path. Each pack with published questions becomes a
+ * new version that keeps the current pack's id, exam, title and time limit, and keeps the current
+ * question order (new questions go last, by ID). A pack whose questions did not change keeps its
+ * version. Throws ExportError instead of dropping a question that the catalog's units or placement
+ * quiz still use, or changing the number of questions a mock exam has in the catalog.
  */
 export function planExport(catalog: Catalog, current: (path: string) => KeyedPack | undefined, questions: CmsQuestion[]): ExportPlan {
   const errors = validateQuestions(questions)
@@ -204,24 +220,26 @@ export function planExport(catalog: Catalog, current: (path: string) => KeyedPac
   if (repeated.length) errors.push(`question IDs used more than once: ${repeated.join(', ')}`)
   if (errors.length) throw new ExportError(errors.join('\n'))
 
-  const groups = new Map<SubjectInfo, { exam: ExamInfo; docs: CmsQuestion[] }>()
+  const groups = new Map<string, Target & { docs: CmsQuestion[] }>()
   for (const q of questions) {
     const subjectId = refId(q.subject, 'subjectId', 'subject', q.questionId)
     if (!subjectId) throw new ExportError(`${q.questionId}: subject is required`)
-    const { exam, subject } = locate(catalog, refId(q.exam, 'examId', 'exam', q.questionId), subjectId, q.questionId)
-    const group = groups.get(subject) ?? { exam, docs: [] }
+    const target = locate(catalog, refId(q.exam, 'examId', 'exam', q.questionId), subjectId, q.mock, q.questionId)
+    const group = groups.get(target.path) ?? { ...target, docs: [] }
     group.docs.push(q)
-    groups.set(subject, group)
+    groups.set(target.path, group)
   }
 
   const next: Catalog = structuredClone(catalog)
   const changes: PackChange[] = []
   const unchanged: string[] = []
-  for (const [subject, { exam, docs }] of groups) {
-    const source = current(subject.pack)
-    if (!source) throw new ExportError(`no source pack content${subject.pack} for ${exam.id}/${subject.id}`)
-    if (!subject.pack.endsWith(`.v${source.version}.json`)) {
-      throw new ExportError(`content${subject.pack} has version ${source.version}, which does not match its file name`)
+  const reproduced: ExportPlan['reproduced'] = []
+  for (const { exam, path, subject, mock, docs } of groups.values()) {
+    const name = subject ? `${exam.id}/${subject.id}` : `${exam.id}/${mock!.id}`
+    const source = current(path)
+    if (!source) throw new ExportError(`no source pack content${path} for ${name}`)
+    if (!path.endsWith(`.v${source.version}.json`)) {
+      throw new ExportError(`content${path} has version ${source.version}, which does not match its file name`)
     }
     const order = new Map(source.questions.map((q, i) => [q.id, i]))
     const rank = (q: CmsQuestion) => order.get(q.questionId) ?? Number.MAX_SAFE_INTEGER
@@ -229,29 +247,36 @@ export function planExport(catalog: Catalog, current: (path: string) => KeyedPac
     const header: PackHeader = { id: source.id, version: source.version + 1, examId: source.examId, title: source.title, kind: source.kind, subjectId: source.subjectId, timeLimitSec: source.timeLimitSec }
     const pack = toKeyedPack(header, sorted)
 
-    const topics = new Set(subject.topics.map((t) => t.id))
-    const problems = pack.questions.flatMap((q) => [
-      ...(q.subjectId === subject.id ? [] : [`${q.id}: subject ${q.subjectId} is not ${subject.id}`]),
-      ...(topics.has(q.topicId) ? [] : [`${q.id}: topic ${q.topicId} is not a topic of ${subject.id}`]),
-    ])
+    const subjects = new Map((exam.subjects ?? []).map((s) => [s.id, s]))
+    const problems = pack.questions.flatMap((q) => {
+      const own = subject ?? subjects.get(q.subjectId)
+      if (!own || own.id !== q.subjectId) return [`${q.id}: subject ${q.subjectId} is not ${subject ? subject.id : `a subject of ${exam.id}`}`]
+      return own.topics.some((t) => t.id === q.topicId) ? [] : [`${q.id}: topic ${q.topicId} is not a topic of ${own.id}`]
+    })
     const exported = new Set(pack.questions.map((q) => q.id))
-    const used = [...subject.units.flatMap((u) => u.questionIds), ...(exam.placement ?? []).filter((id) => order.has(id))]
+    const used = [...(subject?.units.flatMap((u) => u.questionIds) ?? []), ...(exam.placement ?? []).filter((id) => order.has(id))]
     const dropped = [...new Set(used.filter((id) => !exported.has(id)))]
     if (dropped.length) {
-      problems.push(`${subject.id}: the catalog still uses ${dropped.join(', ')}; publish them, or remove them from the catalog's units and placement first`)
+      problems.push(`${subject?.id ?? mock!.id}: the catalog still uses ${dropped.join(', ')}; publish them, or remove them from the catalog's units and placement first`)
+    }
+    if (mock && pack.questions.length !== mock.questionCount) {
+      problems.push(`${mock.id}: ${pack.questions.length} published questions, but the catalog gives this mock exam ${mock.questionCount}`)
     }
     if (problems.length) throw new ExportError(problems.join('\n'))
 
     if (JSON.stringify(pack.questions) === JSON.stringify(source.questions)) {
-      unchanged.push(subject.pack)
+      unchanged.push(path)
+      reproduced.push({ path, pack: { ...pack, version: source.version } })
       continue
     }
-    const to = nextPackPath(subject.pack, pack.version)
-    next.exams.find((e) => e.id === exam.id)!.subjects!.find((s) => s.id === subject.id)!.pack = to
-    changes.push({ examId: exam.id, subjectId: subject.id, from: subject.pack, to, pack })
+    const to = nextPackPath(path, pack.version)
+    const nextExam = next.exams.find((e) => e.id === exam.id)!
+    if (subject) nextExam.subjects!.find((s) => s.id === subject.id)!.pack = to
+    else nextExam.mocks!.find((m) => m.id === mock!.id)!.pack = to
+    changes.push({ examId: exam.id, ...(subject ? { subjectId: subject.id } : { mockId: mock!.id }), from: path, to, pack })
   }
   if (changes.length) next.version = catalog.version + 1
-  return { changes, unchanged, catalog: next }
+  return { changes, unchanged, reproduced, catalog: next }
 }
 
 /** JSON like content/packs: two-space indent, arrays of plain values on one line when they fit. */

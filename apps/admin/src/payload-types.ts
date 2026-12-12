@@ -242,6 +242,10 @@ export interface Question {
   exam: number | Exam;
   subject: number | Subject;
   topic: number | Topic;
+  /**
+   * Empty for a practice question, exported to its subject's pack. Choose a mock exam to export the question to that mock exam's pack instead.
+   */
+  mock?: 'mock-1' | null;
   tags?:
     | {
         tag: string;
@@ -454,6 +458,7 @@ export interface QuestionsSelect<T extends boolean = true> {
   exam?: T;
   subject?: T;
   topic?: T;
+  mock?: T;
   tags?:
     | T
     | {

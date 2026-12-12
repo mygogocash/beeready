@@ -3,14 +3,14 @@
  * pack layout (content/packs, apps/app/public/packs, scripts/build-packs.ts and the files that
  * import packs by name) in a temporary directory, including the real `bun run packs` step.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ANSWER_FIELDS, type Catalog, type KeyedPack, PUBLIC_PACK_FIELDS, PUBLIC_QUESTION_FIELDS, toPublicPack } from '@beeready/shared'
 
-import { CATALOG_FILE, PACK_IMPORTERS, PUBLIC_PACKS_DIR, REPO_ROOT, buildPublicPacks, exportPacks, readSourcePack } from '../src/lib/pack-files'
+import { CATALOG_FILE, PACK_IMPORTERS, PUBLIC_PACKS_DIR, REPO_ROOT, buildPublicPacks, catalogPackPaths, exportPacks, previewPacks, publicAnswerFields, readSourcePack } from '../src/lib/pack-files'
 import { type CmsQuestion, ExportError, toCmsFields } from '../src/lib/packs'
 
 const COPY = ['content/packs', PUBLIC_PACKS_DIR, 'scripts/build-packs.ts', 'packages/shared/src/content.ts', ...PACK_IMPORTERS]
@@ -55,13 +55,15 @@ function publicProblems(file: string): string[] {
 
 const readCatalog = () => JSON.parse(readFileSync(join(root, CATALOG_FILE), 'utf8')) as Catalog
 
-/** The published CMS questions as they are after `import:packs` and review: every subject pack's questions. */
+/** The published CMS questions as they are after `import:packs`: every subject pack's questions, and each mock pack's with its mock. */
 function publishedQuestions(): CmsQuestion[] {
-  return readCatalog().exams.flatMap((exam) =>
-    (exam.subjects ?? []).flatMap((s) =>
-      readSourcePack(root, s.pack)!.questions.map((q) => ({ ...toCmsFields(q), exam: { examId: exam.id }, subject: { subjectId: q.subjectId }, topic: { topicId: q.topicId } })),
-    ),
-  )
+  const cms = (examId: string, mock: string | null) => (q: KeyedPack['questions'][number]): CmsQuestion => ({
+    ...toCmsFields(q), exam: { examId }, subject: { subjectId: q.subjectId }, topic: { topicId: q.topicId }, mock,
+  })
+  return readCatalog().exams.flatMap((exam) => [
+    ...(exam.subjects ?? []).flatMap((s) => readSourcePack(root, s.pack)!.questions.map(cms(exam.id, null))),
+    ...(exam.mocks ?? []).flatMap((m) => readSourcePack(root, m.pack)!.questions.map(cms(exam.id, m.id))),
+  ])
 }
 
 beforeEach(() => {
@@ -134,6 +136,37 @@ describe('export:packs', () => {
     const publicFiles = files(join(root, PUBLIC_PACKS_DIR))
     expect(publicFiles.flatMap(publicProblems)).toEqual([])
     for (const f of publicFiles) expect(readFileSync(f, 'utf8'), relative(root, f)).not.toContain('EXPORT-TEST-MARKER')
+  })
+
+  it('previews the round trip: the published questions rebuild every content/packs file byte for byte', () => {
+    const before = snapshot(root)
+    const preview = previewPacks({ root, questions: publishedQuestions() })
+    expect(preview.map((p) => p.file).sort()).toEqual(catalogPackPaths(readCatalog()).map((p) => `content${p}`).sort())
+    expect(preview.filter((p) => !p.identical)).toEqual([])
+    expect(preview.reduce((n, p) => n + p.questions, 0)).toBe(100)
+    expect(publicAnswerFields(root)).toEqual([])
+    expect(snapshot(root)).toEqual(before)
+  })
+
+  it('reports a pack whose published questions differ, or that has none, without writing anything', () => {
+    const before = snapshot(root)
+    const questions = publishedQuestions()
+    questions[0] = { ...questions[0]!, hint: 'คำใบ้ใหม่' }
+    const withoutCivil = questions.filter((q) => (q.subject as { subjectId: string }).subjectId !== 'civil' || q.mock)
+    const preview = previewPacks({ root, questions: withoutCivil })
+    expect(preview.filter((p) => !p.identical).map((p) => [p.file, p.reason?.split(':')[0]])).toEqual([
+      ['content/packs/ocsc-a/analytic.v2.json', 'the published questions differ'],
+      ['content/packs/ocsc-a/civil.v2.json', 'no published question belongs to this pack'],
+    ])
+    expect(snapshot(root)).toEqual(before)
+  })
+
+  it('finds answer fields in the public packs', () => {
+    const file = join(root, PUBLIC_PACKS_DIR, 'ocsc-a/analytic.v2.json')
+    const pack = JSON.parse(readFileSync(file, 'utf8')) as { questions: Record<string, unknown>[] }
+    pack.questions[0]!.answerIndex = 1
+    writeFileSync(file, JSON.stringify(pack))
+    expect(publicAnswerFields(root)).toEqual(['apps/app/public/packs/ocsc-a/analytic.v2.json.questions[0].answerIndex'])
   })
 
   it('writes nothing when a published question fails validation or a used question is missing', () => {

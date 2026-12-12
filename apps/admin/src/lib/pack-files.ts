@@ -6,11 +6,11 @@
  * `bun run packs` (scripts/build-packs.ts), which exportPacks runs at the end.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import type { Catalog, KeyedPack } from '@beeready/shared'
+import { ANSWER_FIELDS, type Catalog, type KeyedPack } from '@beeready/shared'
 
 import { type CmsQuestion, ExportError, formatPackJson, planExport } from './packs'
 
@@ -61,7 +61,7 @@ export function buildPublicPacks(root = REPO_ROOT, args: string[] = []) {
 }
 
 export interface ExportResult {
-  changes: { examId: string; subjectId: string; from: string; to: string }[]
+  changes: { examId: string; subjectId?: string; mockId?: string; from: string; to: string }[]
   unchanged: string[]
   /** Repository-relative files written or removed. */
   written: string[]
@@ -113,7 +113,7 @@ export function exportPacks(options: { questions: CmsQuestion[]; root?: string; 
     const updated = plan.changes.reduce((t, { from, to }) => t.replaceAll(from, to), text)
     if (updated !== text) write(file, updated)
   }
-  for (const c of result.changes) log(`${c.examId}/${c.subjectId}: content${c.from} -> content${c.to}`)
+  for (const c of result.changes) log(`${c.examId}/${c.subjectId ?? c.mockId}: content${c.from} -> content${c.to}`)
   for (const path of result.unchanged) log(`unchanged: content${path}`)
 
   if (options.buildPublic !== false) {
@@ -121,4 +121,64 @@ export function exportPacks(options: { questions: CmsQuestion[]; root?: string; 
     if (out) log(out)
   }
   return result
+}
+
+/** Every pack path of the catalog: subject packs, then mock packs. */
+export function catalogPackPaths(catalog: Catalog): string[] {
+  return catalog.exams.flatMap((e) => [...(e.subjects ?? []).map((s) => s.pack), ...(e.mocks ?? []).map((m) => m.pack)])
+}
+
+/** Answer fields (answerIndex, explanation) anywhere in the JSON files under apps/app/public/packs. */
+export function publicAnswerFields(root = REPO_ROOT): string[] {
+  const found: string[] = []
+  const walk = (value: unknown, where: string) => {
+    if (Array.isArray(value)) return value.forEach((v, i) => walk(v, `${where}[${i}]`))
+    if (!value || typeof value !== 'object') return
+    for (const [k, v] of Object.entries(value)) {
+      if ((ANSWER_FIELDS as readonly string[]).includes(k)) found.push(`${where}.${k}`)
+      walk(v, `${where}.${k}`)
+    }
+  }
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]))
+  for (const file of files(join(root, PUBLIC_PACKS_DIR)).filter((f) => f.endsWith('.json'))) {
+    walk(JSON.parse(readFileSync(file, 'utf8')), relative(root, file))
+  }
+  return found
+}
+
+export interface PackPreview {
+  /** content/packs file, repository-relative. */
+  file: string
+  questions: number
+  /** The published questions rebuild this file byte for byte. */
+  identical: boolean
+  /** Why not, when it is not identical. */
+  reason?: string
+}
+
+/**
+ * The round trip, without writing anything: whether the published CMS questions rebuild every
+ * catalog pack in content/packs byte for byte (same version, ids, order and fields). Throws
+ * ExportError when the questions fail validation, as an export would.
+ */
+export function previewPacks(options: { questions: CmsQuestion[]; root?: string }): PackPreview[] {
+  const root = options.root ?? REPO_ROOT
+  const catalog = readCatalog(root)
+  const plan = planExport(catalog, (path) => readSourcePack(root, path), options.questions)
+  const reproduced = new Map(plan.reproduced.map((r) => [r.path, r.pack]))
+  const changed = new Map(plan.changes.map((c) => [c.from, c]))
+  return catalogPackPaths(catalog).map((path) => {
+    const file = relative(root, sourceFile(root, path))
+    const pack = reproduced.get(path)
+    if (!pack) {
+      const change = changed.get(path)
+      return change
+        ? { file, questions: change.pack.questions.length, identical: false, reason: `the published questions differ: an export would write content${change.to}` }
+        : { file, questions: 0, identical: false, reason: 'no published question belongs to this pack' }
+    }
+    const text = `${formatPackJson(pack)}\n`
+    const identical = text === readFileSync(sourceFile(root, path), 'utf8')
+    return { file, questions: pack.questions.length, identical, ...(identical ? {} : { reason: 'same questions, but the file text differs' }) }
+  })
 }

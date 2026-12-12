@@ -46,6 +46,11 @@ const cloudflare =
 
 export default buildConfig({
   admin: {
+    // Payload's built-in account icon (an inline SVG). The default, 'gravatar', loads
+    // www.gravatar.com/avatar/<md5 of the email>: a third-party request that sends a hash of each
+    // user's email, and a broken image wherever Gravatar is unreachable (it is blocked by the DNS on
+    // the owner's network, so the dashboard showed Payload's alt text "yas").
+    avatar: 'default',
     user: Users.slug,
     importMap: {
       baseDir: path.resolve(dirname),

@@ -11,6 +11,7 @@ import catalogJson from '../../../../../app/public/packs/catalog.v1.json'
  * Preview of `export:packs` for a signed-in admin: the published questions as the next
  * versions of the source packs (KeyedPack, with the answer key, for content/packs). It writes
  * nothing; the browser's public packs are built from content/packs by `bun run packs`.
+ * `?subject=<id>` limits it to that subject's practice pack (mock exams span every subject).
  */
 export const GET = async (request: Request) => {
   const payload = await getPayload({ config: configPromise })
@@ -20,7 +21,7 @@ export const GET = async (request: Request) => {
   const subjectId = new URL(request.url).searchParams.get('subject')
   const rows = await payload.find({
     collection: 'questions',
-    where: { status: { equals: 'published' }, ...(subjectId ? { 'subject.subjectId': { equals: subjectId } } : {}) },
+    where: { status: { equals: 'published' }, ...(subjectId ? { 'subject.subjectId': { equals: subjectId }, mock: { exists: false } } : {}) },
     pagination: false,
     depth: 2,
   })

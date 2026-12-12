@@ -6,7 +6,9 @@
  *
  * Two fresh instances:
  * 1. POST /api/users/first-register, then GET /api/users/me with the returned token;
- * 2. the /admin/create-first-user form in headless Chromium, which must land signed in on /admin.
+ * 2. the /admin/create-first-user form in headless Chromium, which must land signed in on /admin,
+ *    where the account avatar is Payload's built-in icon, no image is broken, and the browser
+ *    requests nothing outside the local admin (no Gravatar).
  * Each must leave exactly one user, an admin, signed in, whose stored password hash uses the 100,000
  * PBKDF2 iterations the deployed Workers runtime accepts (local workerd accepts any count, so a
  * successful sign-up alone does not prove the deployed one works; see src/auth.ts).
@@ -181,6 +183,10 @@ async function formFlow() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
+    const elsewhere: string[] = []
+    page.on('request', (r) => {
+      if (new URL(r.url()).origin !== instance.url && !r.url().startsWith('data:')) elsewhere.push(r.url())
+    })
     await page.goto(`${instance.url}/admin/create-first-user`, { waitUntil: 'networkidle' })
     await page.locator('input[type="email"]').fill(EMAIL)
     const passwords = page.locator('input[type="password"]')
@@ -194,6 +200,12 @@ async function formFlow() {
     const text = await response.text()
     assert.equal(response.status(), 200, `form POST returned ${response.status()}: ${text.slice(0, 500)}\n${instance.logs.join('').slice(-4000)}`)
     await page.waitForURL((u) => u.pathname === '/admin' || u.pathname === '/admin/', { timeout: 30_000 })
+    await page.waitForLoadState('networkidle')
+    await page.locator('a.app-header__account svg.graphic-account').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('a.app-header__account img').count(), 0, 'the account avatar is the built-in icon, not an image')
+    const broken = await page.locator('img').evaluateAll((imgs) => (imgs as HTMLImageElement[]).filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.src || i.alt))
+    assert.deepEqual(broken, [], 'no broken image on the dashboard')
+    assert.deepEqual(elsewhere, [], 'the admin loads nothing from other hosts')
     mkdirSync(SCREENSHOTS, { recursive: true })
     await page.screenshot({ path: join(SCREENSHOTS, 'local-first-user-after-create.png'), fullPage: true })
     const me = (await (await page.request.get(`${instance.url}/api/users/me`)).json()) as { user?: { email?: string; role?: string } }
@@ -202,7 +214,7 @@ async function formFlow() {
     assert.deepEqual(errors, [], `browser errors: ${errors.join('; ')}`)
     await browser.close()
     await assertStoredAdmin(instance)
-    console.log('PASS local /admin/create-first-user form: admin created, signed in, landed on /admin, hashed with 100k iterations')
+    console.log('PASS local /admin/create-first-user form: admin created, signed in, landed on /admin, hashed with 100k iterations; built-in avatar, no broken image, no third-party request')
   } finally {
     await browser.close()
     await instance.cleanup()
