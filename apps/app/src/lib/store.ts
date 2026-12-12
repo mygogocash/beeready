@@ -344,6 +344,13 @@ function adopt(server: Profile): Profile {
 
 let syncing: Promise<void> | null = null;
 let syncAgain = false;
+/**
+ * Bumped when this device's data is wiped (account deleted): a sync or flush started before then
+ * drops its results and sends nothing more, so it cannot restore or re-upload deleted data.
+ */
+let epoch = 0;
+/** True from the start of an account deletion until the learner starts again: no sync runs. */
+let syncPaused = false;
 
 /**
  * Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the
@@ -351,6 +358,7 @@ let syncAgain = false;
  * mid-sync is sent at once instead of waiting for the next trigger.
  */
 export function sync(): Promise<void> {
+  if (syncPaused) return Promise.resolve();
   if (syncing) {
     syncAgain = true;
     return syncing;
@@ -366,6 +374,7 @@ export function sync(): Promise<void> {
 }
 
 async function ensureSession(): Promise<StoreUser> {
+  const at = epoch;
   let me = await api.me();
   if (!me.user) {
     await api.signInAnonymous();
@@ -378,10 +387,15 @@ async function ensureSession(): Promise<StoreUser> {
     image: me.user.image ?? null,
     isAnonymous: !!me.user.isAnonymous,
   };
+  if (at !== epoch) return user; // this device was wiped meanwhile: leave the state alone
   if (state.user?.id !== user.id) {
-    // Another account (Google sign-in, or a new guest after the cookie was lost): drop the
-    // previous account's cached summary. Pending sets stay and are saved to this account.
-    setState({ user, server: null });
+    // Another account: drop the previous account's cached summary.
+    // - A guest who signs in with Google, or a new guest after a guest's cookie was lost: pending
+    //   sets stay and are saved to this account (the server moves a linked guest's data too).
+    // - A Google account whose session is gone (deleted on another device, or expired) replaced
+    //   by a new guest: its history on this device is not handed to the guest. Settings stay.
+    const lostAccount = !!state.user && !state.user.isAnonymous && user.isAnonymous;
+    setState(lostAccount ? { user, server: null, pending: [], results: {} } : { user, server: null });
   } else if (JSON.stringify(state.user) !== JSON.stringify(user)) {
     setState({ user });
   }
@@ -389,19 +403,26 @@ async function ensureSession(): Promise<StoreUser> {
 }
 
 async function doSync() {
+  const at = epoch;
+  const current = () => at === epoch;
   if (state.sync !== 'ok') setState({ sync: 'syncing' });
   try {
     await ensureSession();
+    if (!current()) return;
     if (!state.features) api.features().then((features) => setState({ features }), () => {});
     await flushPending();
+    if (!current()) return;
     let server = await api.progress();
+    if (!current()) return;
     const local = state.profile;
     if (local && (!server.profile || server.profile.updatedAt < local.updatedAt)) {
       server = await api.saveProfile(local);
+      if (!current()) return;
     }
     const profile = server.profile && (!local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
     setState({ server, profile, sync: 'ok' });
   } catch (e) {
+    if (!current()) return;
     console.warn('[bee] sync failed', e);
     setState({ sync: 'offline' });
   }
@@ -411,10 +432,13 @@ let flushing: Promise<void> | null = null;
 
 function flushPending(): Promise<void> {
   if (!flushing) {
+    const at = epoch;
     flushing = (async () => {
       for (const attempt of [...state.pending]) {
+        if (at !== epoch) return; // this device was wiped: send nothing more
         try {
           const res = await api.recordAttempt(attempt);
+          if (at !== epoch) return;
           const local = state.results[attempt.id];
           setState({
             server: res.summary,
@@ -423,6 +447,7 @@ function flushPending(): Promise<void> {
             ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
           });
         } catch (e) {
+          if (at !== epoch) return;
           if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
             // The server rejected the set for good (a pack changed, a locked unit): drop it rather
             // than retry forever and block the sets queued after it.
@@ -537,8 +562,12 @@ function clearLocal() {
   setState({ user: null, server: null, pending: [], results: {}, profile: null, sync: 'idle' });
 }
 
+/**
+ * Signs out on the server, then clears this device. When the server refuses or cannot be reached
+ * (offline, maintenance), this throws and nothing is cleared: the session would still be valid.
+ */
 export async function signOut(): Promise<void> {
-  await api.signOut().catch(() => {});
+  await api.signOut();
   clearLocal();
 }
 
@@ -550,28 +579,48 @@ export async function resetProgress(): Promise<void> {
 
 /**
  * Deletes this account and all its data on the server (POST /api/account/delete), then this
- * device's copy: the browser ends up as on a first visit (no session, no local data). A running
- * sync finishes first, so nothing is written after the delete. When the request gets no answer (a
- * dropped connection), it is sent once more: a 401 then means the first one went through, because
- * the session is gone. Returns whether the server erased the progress store at once (otherwise its
- * daily job does).
+ * device's copy: the browser ends up as on a first visit (no session, no local data).
+ * - The request names the account the learner confirmed (the one this screen shows); the server
+ *   refuses (409) if the browser's session is someone else's by now.
+ * - Syncing stops first (a running sync finishes) and stays off until resumeSync(), and syncs
+ *   started before the wipe drop their results, so nothing restores or re-uploads deleted data.
+ * - When the request gets no answer (a dropped connection), it is sent once more with the same
+ *   request ID: if the first went through, the server answers from that deletion's receipt.
+ * Returns whether the server erased the progress store at once (otherwise its hourly job does).
  */
 export async function deleteAccount(confirm: string): Promise<{ progressErased: boolean }> {
-  await syncing?.catch(() => {});
-  let progressErased = true;
+  const userId = state.user?.id;
+  if (!userId) throw new ApiError(401, 'unauthorized');
+  syncPaused = true;
   try {
-    progressErased = (await api.deleteAccount(confirm)).progressErased;
-  } catch (e) {
-    if (e instanceof ApiError) throw e;
+    await syncing?.catch(() => {});
+    await flushing?.catch(() => {});
+    const body = { confirm, userId, requestId: randomHex(16) };
+    let res;
     try {
-      progressErased = (await api.deleteAccount(confirm)).progressErased;
-    } catch (again) {
-      if (!(again instanceof ApiError && again.status === 401)) throw again;
+      res = await api.deleteAccount(body);
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      res = await api.deleteAccount(body);
     }
+    epoch += 1;
+    clearLocal();
+    wipeDeviceData();
+    return { progressErased: res.progressErased };
+  } catch (e) {
+    syncPaused = false;
+    throw e;
   }
-  clearLocal();
-  wipeDeviceData();
-  return { progressErased };
+}
+
+/** `bytes` random bytes as hex (crypto.getRandomValues works outside secure contexts too). */
+function randomHex(bytes: number): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Syncing on again after an account deletion: the learner starts afresh (a new guest). */
+export function resumeSync() {
+  syncPaused = false;
 }
 
 /** Removes every BeeReady key (bee.*) from this browser's storage: the store, mock exams in progress, hints. */

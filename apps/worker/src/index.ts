@@ -5,7 +5,9 @@ import {
   DAILY_GOALS,
   DATA_EXPORT_FORMAT,
   DELETE_CONFIRM_WORD,
+  DELETE_REQUEST_ID_PATTERN,
   type DataExport,
+  type DeleteAccountRequest,
   type DeleteAccountResponse,
   type ExportedAccount,
   type FeaturesResponse,
@@ -24,6 +26,7 @@ import {
   xpFor,
 } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 
 import { createAuth } from './auth';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
@@ -31,8 +34,8 @@ import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
-import type { ScoredAttempt, UserProgress } from './progress-do';
-import { deleteAccount, finishPurges } from './user-deletion';
+import { type ScoredAttempt, type UserProgress, isUserDeleted } from './progress-do';
+import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
 export { UserProgress } from './progress-do';
 
@@ -47,6 +50,15 @@ export { UserProgress } from './progress-do';
  */
 type AppEnv = { Bindings: Env };
 const app = new Hono<AppEnv>().basePath('/api');
+
+// A call to a deleted user's progress object (a request admitted just before the account was
+// deleted, or a 5-minute session cookie cache on another device): the user is gone, so 401.
+app.onError((err, c) => {
+  if (isUserDeleted(err)) return c.json({ error: 'unauthorized' }, 401, { 'Cache-Control': 'private, no-store' });
+  if (err instanceof HTTPException) return err.getResponse();
+  console.error(err);
+  return c.text('Internal Server Error', 500);
+});
 
 const ATTEMPT_KINDS: readonly AttemptKind[] = ['lesson', 'drill', 'placement', 'mock'];
 /** A drill picks its questions from the whole practice pool: at most this many per set. */
@@ -228,31 +240,60 @@ app.post('/progress/reset', async (c) => {
 /**
  * Delete my account (PDPA right to erasure), for guests and Google users alike: the Better Auth
  * user, sessions and sign-in accounts in D1, any other per-user D1 rows, and the progress Durable
- * Object (user-deletion.ts, the same path as the 90-day guest clean-up). The body must carry the
- * word the learner typed: { "confirm": "ลบ" }. Then this browser's session cookies are cleared.
+ * Object (user-deletion.ts, the same path as the 90-day guest clean-up). Body: DeleteAccountRequest,
+ * with the word the learner typed, the account they confirmed and a request ID. Then this
+ * browser's session cookies are cleared.
  *
- * A repeat of the request (say the response was lost) finds no session and gets 401; nothing is
- * left to delete. Another device of the same user is signed out too: its sessions are gone, and its
- * writes check the session in D1 (requireSession `fresh`).
+ * A retry with the same request ID after the first request went through (its response was lost)
+ * gets that deletion's outcome from its receipt. Another device of the same user is signed out
+ * too: its sessions are gone, its writes check the session in D1 (requireSession `fresh`), and the
+ * erased object refuses any call (USER_DELETED → 401).
  */
 app.post('/account/delete', async (c) => {
-  const user = await requireUser(c, { fresh: true });
-  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  const body = (await c.req.json().catch(() => null)) as { confirm?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as Partial<Record<keyof DeleteAccountRequest, unknown>> | null;
   const confirm = typeof body?.confirm === 'string' ? body.confirm.normalize('NFC').trim() : '';
   if (confirm !== DELETE_CONFIRM_WORD) return c.json({ error: 'confirm_required' }, 400, noStore);
+  const requestId = typeof body?.requestId === 'string' && DELETE_REQUEST_ID_PATTERN.test(body.requestId) ? body.requestId : null;
+  const userId = typeof body?.userId === 'string' && body.userId ? body.userId : null;
+  if (!requestId || !userId) return c.json({ error: 'invalid_request' }, 400, noStore);
+
+  const user = await requireUser(c, { fresh: true });
+  const receipt = await deletionReceipt(c.env.DB, requestId);
+  if (receipt) {
+    // A retry of a deletion that went through. Clear the cookies unless they already belong to
+    // another account (a new guest made since): then that session stays.
+    if (!user) await appendClearedCookies(c);
+    const response: DeleteAccountResponse = { ok: true, progressErased: receipt.progressErased };
+    return c.json(response, 200, noStore);
+  }
+  if (!user) {
+    // No session (expired, or deleted elsewhere): drop the cookies, so this browser starts afresh.
+    await appendClearedCookies(c);
+    return c.json({ error: 'unauthorized' }, 401, noStore);
+  }
+  if (user.id !== userId) return c.json({ error: 'account_changed' }, 409, noStore);
 
   const guest = !!(user as { isAnonymous?: boolean | null }).isAnonymous;
-  const { usersDeleted, progressErased } = await deleteAccount(c.env.DB, progressNs(c), user.id);
+  const { usersDeleted, progressErased } = await deleteAccount(c.env.DB, progressNs(c), user.id, requestId);
   // Counts only: no user ID or email in the logs.
   console.log(JSON.stringify({ event: 'account_deleted', guest, usersDeleted, progressErased }));
-
-  // Better Auth's sign-out answers with the expired session cookies (the session rows are gone).
-  const signedOut = await authFor(c).api.signOut({ headers: c.req.raw.headers, returnHeaders: true });
-  for (const cookie of signedOut.headers.getSetCookie()) c.header('Set-Cookie', cookie, { append: true });
+  await appendClearedCookies(c);
   const response: DeleteAccountResponse = { ok: true, progressErased };
   return c.json(response, 200, noStore);
 });
+
+/**
+ * Expired Better Auth session cookies on the response (sign-out answers with them even when the
+ * session rows are gone). Never throws: the caller has already done its work.
+ */
+async function appendClearedCookies(c: Context<AppEnv>) {
+  try {
+    const signedOut = await authFor(c).api.signOut({ headers: c.req.raw.headers, returnHeaders: true });
+    for (const cookie of signedOut.headers.getSetCookie()) c.header('Set-Cookie', cookie, { append: true });
+  } catch (e) {
+    console.warn(JSON.stringify({ event: 'clear_cookies_failed', error: String(e) }));
+  }
+}
 
 /**
  * Download my data (PDPA right of access): everything BeeReady keeps about this learner as one
@@ -303,14 +344,20 @@ export default {
     return app.fetch(request, env, ctx);
   },
   /**
-   * Daily Cron Trigger (cloudflare.config.ts): finish deletions that stopped halfway (an account
-   * deletion whose erase failed), then delete guests inactive for 90 days.
+   * Cron Triggers (cloudflare.config.ts). Every hour ("47 * * * *"): finish deletions whose erase
+   * failed (the purge queue). Daily ("17 20 * * *"): a shorter purge-queue pass, which leaves room
+   * in the invocation's subrequest budget, then delete guests inactive for 90 days.
    */
-  async scheduled(_controller, env, ctx) {
-    const purged = await finishPurges(env.DB, progressOf(ctx));
+  async scheduled(controller, env, ctx) {
+    // The hourly trigger is the one whose hour field is "*".
+    const daily = controller.cron.trim().split(/\s+/)[1] !== '*';
+    // Objects whose erase failed are not retried again in this invocation.
+    const failed = new Set<string>();
+    const purged = await finishPurges(env.DB, progressOf(ctx), { failed, maxBatches: daily ? 1 : 3 });
     // Counts only: no user IDs or emails in the logs.
     if (purged.erased + purged.eraseFailed + purged.skipped > 0) console.log(JSON.stringify({ event: 'purge_queue', ...purged }));
-    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
+    if (!daily) return;
+    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
     console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
   },
 } satisfies ExportedHandler<Env>;

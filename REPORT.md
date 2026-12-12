@@ -158,15 +158,15 @@ From the checklist.design review. All of it sits behind ฉัน → **บั�
 
 ### Delete my account (ฉัน → บัญชีและข้อมูล → ลบบัญชีและข้อมูล)
 - **What the learner sees.** The card lists what is deleted (account and sign-in, progress and stats, practice and mock history, question reports, the copy on this device), says a Google account itself is not touched, suggests downloading the data first and links to `/privacy` (added by the privacy PR; until it merges, the link 404s). The dialog asks them to type **ลบ**; "ลบถาวร" stays disabled until they do. Afterwards: "ลบบัญชีและข้อมูลแล้ว" and **เริ่มต้นใหม่**, which opens onboarding as a new guest.
-- **Server** (`POST /api/account/delete`, body `{"confirm":"ลบ"}`; origin-checked like every write). It checks the session in D1, not the 5-minute cookie cache, then:
-  1. one D1 transaction queues the user ID in `guest_purge` and deletes the user's rows: `PER_USER_TABLES` (none yet), `session`, `account`, then `user`;
-  2. erases the user's UserProgress Durable Object (one retry);
-  3. returns `{ok: true, progressErased}` with expired session cookies, so the browser is signed out.
-  The app then clears every `bee.*` key in localStorage.
+- **Server** (`POST /api/account/delete`; origin-checked like every write). The body carries the typed word, the **account the learner confirmed** (`userId`) and a random **request ID**. The server checks the session in D1, not the 5-minute cookie cache, and answers 409 `account_changed` if the browser's session is someone else's by now (another tab signed in). Then:
+  1. one D1 transaction queues the user ID in `guest_purge`, writes a receipt for the request ID (`account_deletion`, migration `0003`: request ID, erased flag, time; no user ID; kept 7 days) and deletes the user's rows: `PER_USER_TABLES` (none yet), `session`, `account`, then `user`;
+  2. erases the user's UserProgress Durable Object (one retry) and leaves a **tombstone** in it: from then on the object refuses every call (`user_deleted` → 401), so a request that passed its session check just before the deletion cannot recreate data afterwards;
+  3. returns `{ok: true, progressErased}` with expired session cookies, so the browser is signed out. Nothing after the transaction can turn this into an error.
+- **The app** stops syncing before it sends the request (a running sync finishes first), drops the results of any sync started before the wipe, then clears every `bee.*` key in localStorage. Syncing stays off until the learner taps เริ่มต้นใหม่ (or leaves the screen).
 - **One deletion path.** The guest clean-up and account deletion share `src/user-deletion.ts` (`deleteUsersStatements`, `erasePending`); the clean-up's own behaviour and tests are unchanged.
-- **Crash-safe and idempotent.** If the erase fails or the Worker stops after the transaction, the daily Cron Trigger (`finishPurges`, which runs whatever the clean-up's dry-run flag) erases the object later; the app then says the rest is gone within 24 hours. Repeating a deletion finds nothing in D1 and erases an empty object.
-- **Other devices.** Writes now check the session in D1 (profile, attempts, reports, reset, delete, export), so a device still holding a cached session cookie gets 401 and cannot recreate the data; reading the summary no longer writes to the object. That device keeps its local copy and carries on as a new guest.
-- **Logs:** `{"event":"account_deleted","guest":…,"usersDeleted":…,"progressErased":…}`. No IDs or emails.
+- **Crash-safe and idempotent.** If the erase fails or the Worker stops after the transaction, a new **hourly** Cron Trigger (`47 * * * *`, purge queue only) erases the object later, and retries every hour; the daily run does a short pass too, whatever the clean-up's dry-run flag. It drains up to 300 rows an hour, and objects that keep failing do not hold up the rows behind them. The app then says the rest is erased, usually within the hour. If the response is lost, the app retries once with the same request ID and gets the outcome from the receipt; a retry never claims an erase that the receipt does not record.
+- **Other devices.** Writes now check the session in D1 (profile, attempts, reports, reset, delete, export), and the tombstone refuses reads too, so a device still holding a cached session cookie gets 401. Once its cookie cache expires (at most 5 minutes) it becomes a new guest; the Google account's history on that device (unsent sets, cached results) is not handed to the guest. Its exam settings stay, as with any new guest on that device.
+- **Logs:** `{"event":"account_deleted","guest":…,"usersDeleted":…,"progressErased":…}`. No IDs or emails. Note that the existing `question_report` log line (Workers Logs) carries the user ID, the report and its note; deleting an account does not reach log entries, which last for the Workers Logs retention period (see Owner decisions).
 - **Weekly ranking hook.** Ranking is not on main yet (PR #6 keeps board entries, with display names, in a shared `WeeklyLeaderboard` Durable Object). `deleteAccount` has a marked place for `removeUser()` on the current and previous week boards. `test/user-data.test.ts` fails when a new D1 table, a new table of the progress object or a **new Durable Object class** is not covered by deletion and the export, so whichever PR merges second has to wire it up.
 
 ### Download my data (ฉัน → บัญชีและข้อมูล → ดาวน์โหลดข้อมูลของฉัน)
@@ -177,6 +177,7 @@ From the checklist.design review. All of it sits behind ฉัน → **บั�
   - `reports`: question reports they sent.
 - It never contains the answer key, explanations, tokens or password hashes (tested). There is no review queue on main yet; the guard test lists every progress table and where the export carries it.
 - Rate limit: 3 downloads a minute per user (`EXPORT_LIMIT`, namespaces 7121 dev / 7122 staging / 7123 tests); then 429 and a Thai message.
+- The page can start a download but cannot tell whether a file was saved (some in-app browsers drop downloads), so it says "เริ่มดาวน์โหลดแล้ว" and also offers **คัดลอกข้อมูล**: the same JSON to the clipboard, in this browser and for this account. Inside LINE and the like, the card says so before the download.
 
 ### In-app browsers (LINE, Facebook, Messenger, Instagram, TikTok)
 - Detected from the user agent (`packages/shared/src/in-app-browser.ts`, 30 tests with real UA strings, including Safari, Chrome, Samsung Internet, Firefox and desktop browsers that must not be flagged).
@@ -195,7 +196,7 @@ From the checklist.design review. All of it sits behind ฉัน → **บั�
 
 ### Tests added
 - Shared: `in-app-browser.test.ts` (30).
-- Worker: `account.test.ts` (12: guest and Google deletion including the Durable Object, idempotent, crash-safe with the cron finishing, stale devices refused, export contents and rate limit), `user-data.test.ts` (3 guards), `maintenance.test.ts` (4).
+- Worker: `account.test.ts` (16: guest and Google deletion including the Durable Object, the confirmed account (409), retries answered from the receipt, the tombstone refusing late writes, crash-safe with the hourly cron finishing, the purge queue draining past failing rows, receipts expiring, stale devices refused, export contents and rate limit), `user-data.test.ts` (3 guards), `maintenance.test.ts` (4).
 - Playwright `e2e/account.spec.ts` (6 tests × 2 sizes): download then delete as a guest and start fresh; the manifest and every icon; inside LINE (no warning in practice, the notice once); inside Facebook on iPhone (the Google button opens the sheet); the install card on iPhone Safari and with Chrome's prompt on Android.
 
 ### Owner decisions
@@ -204,10 +205,12 @@ From the checklist.design review. All of it sits behind ฉัน → **บั�
 3. **Export limit** 3 a minute per user.
 4. **Google is not told about the deletion.** The Google account link (`account` row, with its tokens) is deleted; access is not revoked at Google. The learner can remove BeeReady at myaccount.google.com. Signing in again starts a new, empty account.
 5. **Guest progress inside LINE or Facebook does not carry over** to Safari/Chrome. A hand-off link was not built (it would need a one-time token flow); the sheet says so.
+6. **Question reports in Workers Logs.** The `question_report` log line (from before this work) holds the user ID, the question, the reason and the note, for the Workers Logs retention period; account deletion and the export do not cover it. Either the privacy policy says so, or the user ID (and maybe the note) is dropped from that line once the reports inbox (PR #5) makes the log unnecessary.
+7. **Signing out now needs the server.** When sign-out fails (offline, maintenance), ฉัน says so and keeps everything, instead of clearing the device while the session stays valid.
 
 ### Known gaps
 - `/privacy` comes from the privacy PR; until then the link on the delete card 404s.
-- In some in-app browsers a file download may do nothing; the copy link (open in Safari/Chrome) is the way out.
+- In some in-app browsers a file download may do nothing; "คัดลอกข้อมูล" is the way out there (opening Safari/Chrome would be a different guest).
 - Someone opening the external-browser link for the first time lands on onboarding (a new guest there).
 - No iOS startup images: the home-screen app opens on the background colour.
 - Admin tests time out at Vitest's 5-second default on a busy machine (they pass with `--testTimeout 60000`); the CI branch raises it to 30 seconds.

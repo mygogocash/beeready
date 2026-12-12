@@ -21,10 +21,16 @@ import type { UserProgress } from './progress-do';
  *
  * Crash safety: one D1 transaction queues the user IDs in `guest_purge` (the purge queue; both
  * callers use it despite the name) and deletes their D1 rows. The Durable Objects are erased
- * afterwards, and each queue row is removed once its object is erased. If anything stops after
- * the transaction, finishPurges() (the daily Cron Trigger, whatever the guest clean-up's dry-run
- * flag) erases the rest. Repeating any step is harmless.
+ * afterwards (eraseDeleted, which leaves a tombstone so that a late write cannot recreate data),
+ * and each queue row is removed once its object is erased. If anything stops after the
+ * transaction, finishPurges() erases the rest: it runs every hour from the purge-queue Cron
+ * Trigger, and before the daily guest clean-up whatever its dry-run flag. Repeating any step is
+ * harmless.
  */
+
+/** How long a deletion receipt (account_deletion) answers a retried request. */
+export const DELETION_RECEIPT_DAYS = 7;
+const DAY_MS = 86_400_000;
 
 /**
  * BeeReady's own D1 tables with one row (or more) per user. Add every new per-user table here,
@@ -96,7 +102,7 @@ async function eraseQueued(
   const failedIds: string[] = [];
   for (let i = 0; i < ids.length; i += concurrency) {
     const chunk = ids.slice(i, i + concurrency);
-    const outcomes = await Promise.allSettled(chunk.map((id) => progress.getByName(id).erase()));
+    const outcomes = await Promise.allSettled(chunk.map((id) => progress.getByName(id).eraseDeleted()));
     outcomes.forEach((o, j) => (o.status === 'fulfilled' ? done : failedIds).push(chunk[j]!));
   }
   if (done.length > 0) {
@@ -107,31 +113,66 @@ async function eraseQueued(
 
 /**
  * Finishes deletions that stopped after their D1 transaction (an account deletion whose erase
- * failed, a clean-up run that was cut short). Runs from the daily Cron Trigger before the guest
- * clean-up, and also when the clean-up is a dry run: these users are already gone from D1.
+ * failed, a clean-up run that was cut short): up to `maxBatches` batches of the oldest queue rows.
+ * IDs whose erase fails go into `failed` and are not selected again in this run (pass the same set
+ * to the guest clean-up), so a few failing objects never hold up the rows behind them. Also drops
+ * deletion receipts older than DELETION_RECEIPT_DAYS.
+ *
+ * Runs every hour (the purge-queue Cron Trigger) and before the daily guest clean-up, also when
+ * the clean-up is a dry run: these users are already gone from D1. 3 batches of 100 keep an hourly
+ * run well inside an invocation's subrequest budget.
  */
 export async function finishPurges(
   db: D1Database,
   progress: DurableObjectNamespace<UserProgress>,
-  opts: { limit?: number; concurrency?: number } = {},
+  opts: { batchSize?: number; maxBatches?: number; concurrency?: number; failed?: Set<string>; now?: number } = {},
 ): Promise<EraseResult> {
-  return erasePending(db, progress, { limit: opts.limit ?? 100, concurrency: opts.concurrency ?? 6, failed: new Set() });
+  const batchSize = opts.batchSize ?? 100;
+  const maxBatches = opts.maxBatches ?? 3;
+  const failed = opts.failed ?? new Set<string>();
+  const total: EraseResult = { erased: 0, eraseFailed: 0, skipped: 0 };
+  for (let batch = 0; batch < maxBatches; batch++) {
+    const r = await erasePending(db, progress, { limit: batchSize, concurrency: opts.concurrency ?? 6, failed });
+    total.erased += r.erased;
+    total.eraseFailed += r.eraseFailed;
+    total.skipped += r.skipped;
+    if (r.erased + r.eraseFailed < batchSize) break; // the queue is drained (failed IDs aside)
+  }
+  const now = opts.now ?? Date.now();
+  await db.prepare(`DELETE FROM account_deletion WHERE created_at < ?`).bind(now - DELETION_RECEIPT_DAYS * DAY_MS).run();
+  return total;
+}
+
+/** What a retried deletion request learns from its receipt, or null when there is none. */
+export async function deletionReceipt(db: D1Database, requestId: string): Promise<{ progressErased: boolean } | null> {
+  const row = await db
+    .prepare(`SELECT progress_erased FROM account_deletion WHERE request_id = ?`)
+    .bind(requestId)
+    .first<{ progress_erased: number }>();
+  return row ? { progressErased: row.progress_erased === 1 } : null;
 }
 
 /**
  * Deletes one user and all their data (account deletion). Idempotent: a repeat finds nothing left
- * in D1 and erases an already empty object. Crash-safe: the queue row is written in the same
- * transaction as the deletion, so if the erase fails or the Worker stops, finishPurges() erases the
- * object later. Returns whether the progress object was erased now.
+ * in D1 and the object already erased. Crash-safe: the queue row is written in the same transaction
+ * as the deletion, so if the erase fails or the Worker stops, finishPurges() erases the object
+ * later. `requestId` (made by the app, one per deletion) gets a receipt in the same transaction, so
+ * a retry whose first response was lost learns the outcome (deletionReceipt). Nothing after the
+ * transaction throws: the account is gone, and the caller must say so. Returns whether the progress
+ * object was erased now.
  */
 export async function deleteAccount(
   db: D1Database,
   progress: DurableObjectNamespace<UserProgress>,
   userId: string,
+  requestId: string,
   now: number = Date.now(),
 ): Promise<{ usersDeleted: number; progressErased: boolean }> {
   const steps = await db.batch([
     db.prepare(`INSERT INTO guest_purge (user_id, queued_at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING`).bind(userId, now),
+    db
+      .prepare(`INSERT INTO account_deletion (request_id, progress_erased, created_at) VALUES (?, 0, ?) ON CONFLICT (request_id) DO NOTHING`)
+      .bind(requestId, now),
     ...deleteUsersStatements(db, '?', [userId]),
   ]);
   const usersDeleted = steps[steps.length - 1]?.meta.changes ?? 0;
@@ -139,8 +180,18 @@ export async function deleteAccount(
   // rows here, before the progress object is erased, e.g. removeUser() on the current and previous
   // week boards. Guests deleted by the clean-up are inactive for 90 days, longer than any board is
   // kept, so only this path needs it.
-  // Erase now rather than waiting for the daily job; one quick retry for a transient failure.
-  let erased = (await eraseQueued(db, progress, [userId], 1)).erased;
-  if (erased === 0) erased = (await eraseQueued(db, progress, [userId], 1)).erased;
-  return { usersDeleted, progressErased: erased === 1 };
+  // Erase now rather than waiting for the purge queue; one quick retry for a transient failure.
+  let progressErased = false;
+  try {
+    let erased = (await eraseQueued(db, progress, [userId], 1)).erased;
+    if (erased === 0) erased = (await eraseQueued(db, progress, [userId], 1)).erased;
+    progressErased = erased === 1;
+    if (progressErased) {
+      await db.prepare(`UPDATE account_deletion SET progress_erased = 1 WHERE request_id = ?`).bind(requestId).run();
+    }
+  } catch (e) {
+    // D1 failed after the deletion (unqueueing or the receipt): the purge queue finishes the erase.
+    console.warn(JSON.stringify({ event: 'account_delete_followup_failed', error: String(e) }));
+  }
+  return { usersDeleted, progressErased };
 }

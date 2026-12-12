@@ -59,8 +59,15 @@ function MeContent() {
   };
   const logout = async () => {
     setBusy('signout');
-    await signOut();
-    router.replace('/welcome');
+    setError(null);
+    try {
+      await signOut();
+      router.replace('/welcome');
+    } catch {
+      // Still signed in (offline, or the server is down for maintenance): nothing was cleared.
+      setError('ออกจากระบบไม่สำเร็จ ลองอีกครั้งเมื่อออนไลน์');
+      setBusy(null);
+    }
   };
   const reset = async () => {
     setBusy('reset');

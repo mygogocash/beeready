@@ -142,22 +142,40 @@ type TotalsRow = {
   longest_streak: number;
 };
 
+/** The error message of every call to a deleted user's object (see eraseDeleted). */
+export const USER_DELETED = 'user_deleted';
+
+/** True for the error a call to a deleted user's object rejects with (RPC keeps only the message). */
+export function isUserDeleted(e: unknown): boolean {
+  return e instanceof Error && e.message === USER_DELETED;
+}
+
+const TOMBSTONE_TABLE = 'tombstone';
+
 export class UserProgress extends DurableObject<Env> {
   /** False until the tables exist. erase() drops every table, so it resets this. */
   private schemaReady = false;
+  /** True once eraseDeleted() ran: the user is gone and this object only holds its tombstone. */
+  private deleted: boolean;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.ensureSchema();
+    this.deleted =
+      ctx.storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, TOMBSTONE_TABLE).toArray().length > 0;
+    if (!this.deleted) this.ensureSchema();
   }
 
-  /** SQL storage, with the tables recreated first if erase() dropped them in this instance. */
+  /**
+   * SQL storage, with the tables recreated first if erase() dropped them in this instance. Throws
+   * USER_DELETED for a deleted user's object, so no method can read or write learner data there.
+   */
   private get sql(): SqlStorage {
     this.ensureSchema();
     return this.ctx.storage.sql;
   }
 
   private ensureSchema() {
+    if (this.deleted) throw new Error(USER_DELETED);
     if (this.schemaReady) return;
     const sql = this.ctx.storage.sql;
     this.ctx.storage.transactionSync(() => {
@@ -202,8 +220,8 @@ export class UserProgress extends DurableObject<Env> {
   // ---- RPC methods -------------------------------------------------------------------------------
 
   /**
-   * Reads only (no user ID is written): after an account is deleted, another device's 5-minute
-   * session cookie cache can still reach this object, and a read must not leave data behind.
+   * Reads only (no user ID is written). After an account is deleted, another device's 5-minute
+   * session cookie cache can still reach this object: it answers USER_DELETED (401).
    */
   getSummary(userId: string, nowMs: number = Date.now()): ProgressSummary {
     return this.summary(userId, nowMs);
@@ -300,6 +318,8 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   exportData(): ProgressDump {
+    // A guest deleted meanwhile (say by the clean-up) has nothing left to move.
+    if (this.deleted) return { version: 1, profile: null, attempts: [], reports: [] };
     return {
       version: 1,
       profile: this.getMeta<Profile>('profile'),
@@ -376,11 +396,35 @@ export class UserProgress extends DurableObject<Env> {
     return { attemptsAdded: added };
   }
 
+  /** Erases everything but keeps the user ("reset progress"): the tables come back empty. */
   async erase(): Promise<void> {
+    if (this.deleted) throw new Error(USER_DELETED);
     await this.ctx.storage.deleteAll();
     // deleteAll() also drops the SQL tables, but this instance stays alive: recreate them on the
-    // next call (not now, so an erased guest object holds no storage).
+    // next call.
     this.schemaReady = false;
+  }
+
+  /**
+   * Erases everything of a user who no longer exists (account deletion, the guest clean-up, a
+   * guest moved to an account) and leaves a tombstone: one table with the deletion time. From then
+   * on every method throws USER_DELETED (the Worker answers 401), so a request admitted before the
+   * deletion, which reaches this object after it, cannot bring the data back. Safe to repeat. If
+   * it stops between the two steps, the purge queue calls it again (the queue row is removed only
+   * after this returns).
+   *
+   * The tombstone is not part of SCHEMA: live objects never have it, so no schema version bump.
+   */
+  async eraseDeleted(nowMs: number = Date.now()): Promise<void> {
+    if (this.deleted) return;
+    await this.ctx.storage.deleteAll();
+    this.schemaReady = false;
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec(`CREATE TABLE ${TOMBSTONE_TABLE} (deleted_at INTEGER NOT NULL)`);
+      sql.exec(`INSERT INTO ${TOMBSTONE_TABLE} (deleted_at) VALUES (?)`, nowMs);
+    });
+    this.deleted = true;
   }
 
   // ---- internals ---------------------------------------------------------------------------------

@@ -62,7 +62,9 @@ export async function moveProgress(
   const to = ns.getByName(toUserId);
   const dump = await from.exportData();
   const result = await to.importData(dump);
-  await from.erase();
+  // The guest user is deleted right after (Better Auth): erase with a tombstone, so a late write
+  // from another tab of the guest cannot leave data behind in an object nobody owns.
+  await from.eraseDeleted();
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
 }

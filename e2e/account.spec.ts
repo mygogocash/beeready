@@ -69,6 +69,8 @@ test('a guest downloads their data, then deletes the account and starts fresh', 
   expect(data.profile).toMatchObject({ examId: 'ocsc-a-bachelor', dailyGoal: 20 });
   expect(text).not.toMatch(/answerIndex|explanation/);
   await expect(id(page, 'download-message')).toContainText('ดาวน์โหลดแล้ว');
+  // The page cannot tell whether the file was saved: the same data can be copied instead.
+  await expect(id(page, 'copy-data')).toBeVisible();
 
   // Delete: the confirm button waits for the typed word.
   await id(page, 'delete-account').click();

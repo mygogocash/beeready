@@ -1,6 +1,7 @@
 import type {
   AttemptRequest,
   CheckResponse,
+  DeleteAccountRequest,
   DeleteAccountResponse,
   FeaturesResponse,
   MeResponse,
@@ -72,7 +73,7 @@ export const api = {
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
   /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
-  deleteAccount: (confirm: string) => request<DeleteAccountResponse>('POST', '/api/account/delete', { confirm }),
+  deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body),
   exportData: () => download('/api/account/export'),
 
   /** Better Auth anonymous plugin: creates a guest user and sets the session cookie. */

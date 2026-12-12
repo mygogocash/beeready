@@ -15,15 +15,32 @@ import type { UnitProgress } from './path';
 /** The word the learner types to confirm, and the server checks. */
 export const DELETE_CONFIRM_WORD = 'ลบ';
 
+/** A deletion's request ID: made by the app once per deletion and sent again on a retry. */
+export const DELETE_REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * POST /api/account/delete. Errors: 400 `confirm_required` (no typed word) or `invalid_request`
+ * (no userId or a bad requestId), 401 (no session, and no deletion with this requestId), 409
+ * `account_changed` (the session's user is not `userId`, say another tab signed in meanwhile).
+ */
 export interface DeleteAccountRequest {
+  /** The word the learner typed (DELETE_CONFIRM_WORD). */
   confirm: string;
+  /** The account the learner confirmed: the server deletes only if the session is this user. */
+  userId: string;
+  /**
+   * Random, one per deletion (DELETE_REQUEST_ID_PATTERN). A retry with the same ID after the first
+   * request went through (its response was lost) gets that deletion's outcome, not a 401.
+   */
+  requestId: string;
 }
 
 export interface DeleteAccountResponse {
   ok: true;
   /**
-   * False when the progress store could not be erased right away. The account is gone either way:
-   * the store's ID stays queued and the daily job erases it (within 24 hours).
+   * False when the progress store could not be erased right away (or a retry cannot tell). The
+   * account is gone either way: the store's ID stays queued and the hourly purge-queue job erases
+   * it, usually within the hour.
    */
   progressErased: boolean;
 }

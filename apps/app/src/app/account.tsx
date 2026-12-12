@@ -1,14 +1,16 @@
 import { DELETE_CONFIRM_WORD } from '@beeready/shared';
 import { Link, router } from 'expo-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Button, Card, IconButton, Screen, Sheet, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
+import { useDevice } from '@/lib/device';
 import { saveFile } from '@/lib/save-file';
-import { deleteAccount, exportMyData, sync, useStore } from '@/lib/store';
+import { copyText } from '@/lib/share';
+import { deleteAccount, exportMyData, resumeSync, sync, useStore } from '@/lib/store';
 
 /**
  * บัญชีและข้อมูล (/account, from ฉัน): the learner's PDPA rights.
@@ -105,18 +107,26 @@ function Bullet({ icon, children }: { icon: IconName; children: ReactNode }) {
   );
 }
 
+/**
+ * The page can only start a download; it cannot tell whether a file was saved (some in-app
+ * browsers drop downloads). So after a download it also offers the same data to copy, which works
+ * in every browser and keeps this account (another browser would be a different guest).
+ */
 function DownloadCard() {
+  const device = useDevice();
   const [busy, setBusy] = useState(false);
+  const [data, setData] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const download = async () => {
     setBusy(true);
     setMessage(null);
     try {
       const { blob, fileName } = await exportMyData();
+      setData(await blob.text());
       setMessage(
         saveFile(blob, fileName)
-          ? { ok: true, text: `ดาวน์โหลดแล้ว: ${fileName}` }
-          : { ok: false, text: 'เบราว์เซอร์นี้ดาวน์โหลดไฟล์ไม่ได้ ลองเปิดใน Safari หรือ Chrome' },
+          ? { ok: true, text: `เริ่มดาวน์โหลดแล้ว: ${fileName}` }
+          : { ok: false, text: 'เบราว์เซอร์นี้ดาวน์โหลดไฟล์ไม่ได้ ใช้ "คัดลอกข้อมูล" ด้านล่างแทน' },
       );
     } catch (e) {
       setMessage({
@@ -130,6 +140,14 @@ function DownloadCard() {
       setBusy(false);
     }
   };
+  const copy = async () => {
+    if (!data) return;
+    setMessage(
+      (await copyText(data))
+        ? { ok: true, text: 'คัดลอกข้อมูลแล้ว วางเก็บไว้ในโน้ตหรือแชตกับตัวเองได้' }
+        : { ok: false, text: 'คัดลอกไม่สำเร็จ ลองเปิดหน้านี้ใน Safari หรือ Chrome' },
+    );
+  };
   return (
     <Card className="gap-3" testID="download-card">
       <View className="flex-row items-center gap-2">
@@ -139,6 +157,11 @@ function DownloadCard() {
       <T className="text-sm text-ink-700">
         ไฟล์ JSON ที่มีข้อมูลทั้งหมดที่ BeeReady เก็บเกี่ยวกับคุณ: บัญชี การตั้งค่าการสอบ สถิติ ประวัติการฝึกและการสอบ และรายงานปัญหาข้อสอบที่คุณส่ง
       </T>
+      {device?.inApp ? (
+        <T className="text-sm text-ink-500" testID="download-inapp-note">
+          ในแอปนี้ไฟล์อาจไม่ถูกบันทึก หลังกดดาวน์โหลด ใช้ "คัดลอกข้อมูล" เก็บไว้แทนได้
+        </T>
+      ) : null}
       <Button testID="download-data" variant="ghost" label="ดาวน์โหลดข้อมูลของฉัน" busy={busy} onPress={download} />
       {message ? (
         <View
@@ -148,6 +171,20 @@ function DownloadCard() {
         >
           <Icon name={message.ok ? 'check' : 'info'} size={18} color={message.ok ? '#0B5E43' : '#A12F2F'} />
           <T className={`flex-1 text-sm ${message.ok ? 'text-ok-700' : 'text-bad-700'}`}>{message.text}</T>
+        </View>
+      ) : null}
+      {data ? (
+        <View className="gap-1">
+          <T className="text-sm text-ink-500">ไม่เห็นไฟล์? คัดลอกข้อมูลชุดเดียวกันไปเก็บไว้แทนได้</T>
+          <Button
+            testID="copy-data"
+            variant="plain"
+            size="md"
+            className="self-start px-0"
+            label="คัดลอกข้อมูล"
+            icon={<Icon name="copy" size={18} color="#1B2852" />}
+            onPress={copy}
+          />
         </View>
       ) : null}
     </Card>
@@ -185,9 +222,11 @@ function DeleteDialog({
       setError(
         e instanceof ApiError && e.status === 401
           ? 'ไม่พบการเข้าสู่ระบบในเบราว์เซอร์นี้ โหลดหน้าใหม่แล้วลองอีกครั้ง'
-          : e instanceof ApiError && e.status === 503
-            ? 'ระบบปิดปรับปรุงอยู่ ลองอีกครั้งภายหลัง'
-            : 'ลบไม่สำเร็จ ต้องเชื่อมต่ออินเทอร์เน็ตก่อน แล้วลองอีกครั้ง',
+          : e instanceof ApiError && e.status === 409
+            ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว (อาจเข้าสู่ระบบจากแท็บอื่น) ยังไม่ได้ลบอะไร โหลดหน้าใหม่แล้วตรวจสอบอีกครั้ง'
+            : e instanceof ApiError && e.status === 503
+              ? 'ระบบปิดปรับปรุงอยู่ ลองอีกครั้งภายหลัง'
+              : 'ลบไม่สำเร็จ ต้องเชื่อมต่ออินเทอร์เน็ตก่อน แล้วลองอีกครั้ง',
       );
       setBusy(false);
     }
@@ -231,6 +270,8 @@ function DeleteDialog({
 }
 
 function Deleted({ progressErased }: { progressErased: boolean }) {
+  // Syncing stays off after the deletion until the learner starts again, or leaves this screen.
+  useEffect(() => resumeSync, []);
   return (
     <View className="flex-1 items-center justify-center gap-3 py-16" testID="account-deleted" accessibilityRole="alert">
       <Bee mood="happy" size={96} />
@@ -238,7 +279,7 @@ function Deleted({ progressErased }: { progressErased: boolean }) {
       <T className="text-center text-ink-700">
         {progressErased
           ? 'ข้อมูลของคุณถูกลบออกจาก BeeReady และจากเครื่องนี้เรียบร้อย ขอบคุณที่ฝึกกับเรา'
-          : 'บัญชีของคุณถูกลบแล้ว ข้อมูลความคืบหน้าที่เหลือจะถูกลบให้ครบภายใน 24 ชั่วโมง ขอบคุณที่ฝึกกับเรา'}
+          : 'บัญชีของคุณถูกลบแล้ว ข้อมูลความคืบหน้าที่เหลือระบบจะลบให้อัตโนมัติ ปกติภายใน 1 ชั่วโมง ขอบคุณที่ฝึกกับเรา'}
       </T>
       <Button
         testID="account-start-over"
@@ -246,6 +287,7 @@ function Deleted({ progressErased }: { progressErased: boolean }) {
         label="เริ่มต้นใหม่"
         onPress={() => {
           // As on a first visit: a new guest session, then onboarding.
+          resumeSync();
           void sync();
           router.replace('/welcome');
         }}

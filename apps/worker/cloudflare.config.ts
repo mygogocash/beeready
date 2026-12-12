@@ -24,7 +24,8 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * needs no binding.
  *
  * Cron: once a day, guests inactive for 90 days are deleted (src/guest-cleanup.ts).
- * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only.
+ * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only. Every
+ * hour, the purge queue finishes deletions whose erase failed (src/user-deletion.ts).
  *
  * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
  * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it
@@ -85,6 +86,13 @@ const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
 // A person needs one; a few a minute covers a retry. The Vitest mode uses the same limit.
 const EXPORT_LIMIT = { limit: 3, period: 60 } as const;
 
+// 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
+// many cron jobs that start at :00. A short purge-queue pass, then the guest clean-up.
+const GUEST_CLEANUP_CRON = "17 20 * * *";
+// Every hour: the purge queue only. scheduled() in src/index.ts tells the two apart by the hour
+// field: "*" is this hourly run.
+const PURGE_QUEUE_CRON = "47 * * * *";
+
 // The app's pages go through the Worker first, only so that maintenance mode can answer them
 // (src/maintenance.ts); everything else passes straight to the static assets. Static files that
 // are not pages skip the Worker entirely: bundles, fonts, packs, icons, the manifest.
@@ -98,9 +106,6 @@ const RUN_WORKER_FIRST = [
 	"!/manifest.webmanifest",
 ];
 
-// 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
-// many cron jobs that start at :00.
-const GUEST_CLEANUP_CRON = "17 20 * * *";
 
 const COMPAT = {
 	compatibilityDate: "2026-12-01",
@@ -216,7 +221,7 @@ export default defineConfig((ctx) => {
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},
 			exports: WORKER_EXPORTS,
-			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON })],
+			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON }), triggers.scheduled({ schedule: PURGE_QUEUE_CRON })],
 		},
 	};
 });

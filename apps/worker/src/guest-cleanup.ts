@@ -47,6 +47,8 @@ export interface GuestCleanupOptions {
   eraseConcurrency?: number;
   /** Test hook: runs after each batch is deleted from D1, before its objects are erased. */
   afterBatch?: (batch: number) => Promise<void>;
+  /** Objects whose erase already failed in this invocation (finishPurges): not retried until the next. */
+  failed?: Set<string>;
 }
 
 export interface GuestCleanupResult {
@@ -101,7 +103,7 @@ export async function cleanupGuests(
   if (opts.dryRun) return result;
 
   // Objects whose erase failed in this run are not retried until the next run.
-  const failed = new Set<string>();
+  const failed = opts.failed ?? new Set<string>();
   const erase = async () => {
     const r = await erasePending(db, progress, { limit: batchSize, concurrency, failed });
     result.erased += r.erased;
