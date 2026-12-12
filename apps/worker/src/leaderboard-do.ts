@@ -19,7 +19,7 @@
  * Retention: a week's data is deleted 5 weeks after it ends (only the current and previous weeks
  * are ever read).
  */
-import { RANKING_TOP, type RankingRow, weekFinal, weekRange } from '@beeready/shared';
+import { RANKING_TOP, type RankingRow, nicknameFor, weekFinal, weekRange } from '@beeready/shared';
 import { DurableObject } from 'cloudflare:workers';
 
 import type { Env } from './env';
@@ -115,12 +115,16 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
   /**
    * A guest's week moves to their account (XpTransfer): the guest's row leaves (for good: later
    * deltas for the guest are ignored) and the account gets the XP, in one transaction and once per
-   * ID. A settled week is left as it is: its standings are final.
+   * ID. A settled week keeps its standings: the guest's row stays, but under the guest's generated
+   * nickname, so a name the person chose is not left behind under an identity they no longer use.
    */
   transfer(week: string, t: XpTransfer, nowMs: number = Date.now()): { applied: boolean; closed?: true } {
     this.bindWeek(week);
     if (!Number.isInteger(t.xp) || t.xp < 0 || t.xp > MAX_DELTA_XP) throw new Error('invalid xp transfer');
-    if (weekFinal(week, nowMs)) return { applied: false, closed: true };
+    if (weekFinal(week, nowMs)) {
+      this.sql.exec(`UPDATE entries SET name = ? WHERE user_id = ?`, nicknameFor(t.fromUserId), t.fromUserId);
+      return { applied: false, closed: true };
+    }
     const applied = this.ctx.storage.transactionSync(() => {
       if (!this.markApplied(t)) return false;
       this.remove(t.fromUserId);

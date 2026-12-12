@@ -56,11 +56,18 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
       s.data?.userId === uid ? { status: 'ok', data: s.data, refreshing: true } : { status: 'loading', data: null },
     );
     try {
-      const [current, previous] = await Promise.all([
+      let previousFailed = false;
+      const [current, fetched] = await Promise.all([
         api.ranking('current', k),
-        api.ranking('previous', previousKey).catch(() => null),
+        api.ranking('previous', previousKey).catch(() => {
+          previousFailed = true;
+          return null;
+        }),
       ]);
       if (call !== latest.current) return;
+      // Last week's board could not be loaded: keep the one already shown, if it is still last week.
+      const shown = cache?.userId === uid ? cache.previous : null;
+      const previous = fetched ?? (shown && shown.week.endsAt === current.week.startsAt ? shown : null);
       const received = Date.now();
       // The server's clock when it answered: the current week's end minus the time left.
       const serverNow = current.week.endsAt - current.msLeft;
@@ -68,7 +75,8 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
         previous && !previous.week.final ? received + Math.max(0, previous.week.endsAt + RANKING_SETTLE_MS - serverNow) : null;
       const data: RankingData = { current, previous, endsAt: received + current.msLeft, settlesAt, userId: uid, key: k };
       cache = data;
-      setState({ status: 'ok', data, refreshing: false });
+      // A failed part shows the refresh banner (with its retry) over what could be shown.
+      setState(previousFailed ? { status: 'error', data } : { status: 'ok', data, refreshing: false });
     } catch {
       if (call !== latest.current) return;
       setState((s) => ({ status: 'error', data: s.data }));

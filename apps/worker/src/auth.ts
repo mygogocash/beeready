@@ -52,8 +52,9 @@ export type Auth = ReturnType<typeof createAuth>;
  * if the target already has one), then erases the guest's object. Idempotent: attempts are keyed
  * by ID, so a retry after a partial failure does not double-count. The guest's weekly-league XP
  * moves too: its board rows are removed and the XP is added to the target's (see importData).
- * The guest's object refuses writes from the snapshot on (exportForMove), so an attempt sent by
- * another tab meanwhile is refused and sent again by the app, not accepted and then erased.
+ * The guest's object refuses writes (and a second move) from the snapshot on (exportForMove), so
+ * an attempt sent by another tab meanwhile is refused and sent again by the app, not accepted and
+ * then erased; it is erased only while that fence still stands (finishMove).
  */
 export async function moveProgress(
   ns: DurableObjectNamespace<UserProgress>,
@@ -64,6 +65,7 @@ export async function moveProgress(
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
   const dump = await from.exportForMove();
+  if ('error' in dump) throw new Error('this guest is already being moved to an account');
   let result: { attemptsAdded: number };
   try {
     result = await to.importData(dump, Date.now(), toUserId);
@@ -71,7 +73,10 @@ export async function moveProgress(
     await from.endMove().catch(() => {}); // the guest stays a guest: lift the fence
     throw e;
   }
-  await from.erase();
+  // The import took longer than the fence: the guest may have saved more since the snapshot, so it
+  // is not erased and the sign-in fails. Signing in again copies what was saved since (attempts
+  // are keyed by ID, so nothing is counted twice).
+  if (!(await from.finishMove())) throw new Error('guest move took too long; the guest was kept');
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
 }

@@ -423,10 +423,13 @@ async function doSync() {
 
 let flushing: Promise<void> | null = null;
 
-/** Syncs again a few times while a guest's move to their account finishes (401 session_moved). */
+/**
+ * Syncs again a few times while a guest's move to their account finishes (401 session_moved). The
+ * delays add up to more than the server's 2-minute fence, so the last try comes after it.
+ */
 let moveRetries = 0;
 let moveRetry: ReturnType<typeof setTimeout> | null = null;
-const MOVE_RETRY_MS = [2_000, 5_000, 10_000, 30_000, 60_000];
+const MOVE_RETRY_MS = [2_000, 5_000, 10_000, 30_000, 60_000, 60_000];
 
 function retryAfterMove() {
   if (moveRetry || moveRetries >= MOVE_RETRY_MS.length) return;
@@ -436,6 +439,13 @@ function retryAfterMove() {
   }, MOVE_RETRY_MS[moveRetries++]);
 }
 
+/** A new session or an empty queue: the next move gets its own retries. */
+function resetMoveRetries() {
+  if (moveRetry) clearTimeout(moveRetry);
+  moveRetry = null;
+  moveRetries = 0;
+}
+
 function flushPending(): Promise<void> {
   if (!flushing) {
     flushing = (async () => {
@@ -443,7 +453,7 @@ function flushPending(): Promise<void> {
         try {
           const since = nameWrites;
           const res = await api.recordAttempt(attempt);
-          moveRetries = 0;
+          resetMoveRetries();
           const local = state.results[attempt.id];
           setState({
             server: keepNewerName(res.summary, since),
@@ -586,6 +596,7 @@ export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
 }
 
 function clearLocal() {
+  resetMoveRetries();
   setState({ user: null, server: null, pending: [], results: {}, profile: null, sync: 'idle' });
 }
 

@@ -15,7 +15,11 @@ import {
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { exports } from "cloudflare:workers";
+
+import { moveProgress } from "../src/auth";
 import { rankingBody, scoreRequest } from "../src/index";
+import type { UserProgress } from "../src/progress-do";
 import { DISPLAY_NAME_CHANGES_PER_DAY } from "../src/progress-do";
 import { type FakeGoogle, createFakeGoogle, mockGoogleCerts, signGoogleIdToken } from "./google";
 import { Client, ORIGIN, answersFor, attempt, leaderboard, mock1Pack, signInGuest, unit, userProgress } from "./helpers";
@@ -100,16 +104,18 @@ describe("GET /api/ranking", () => {
 	});
 
 	it("shows the previous week", async () => {
-		const guest = await signInGuest();
-		await guest.record(perfectLesson());
+		const guest = await signInGuest(); // a new learner: no XP in any week
 		const before = Date.now();
 		const res = await ranking(guest, "previous");
-		const week = previousWeekId(weekIdOf(Date.now()));
-		expect(res.body.week).toMatchObject({ id: week, startsAt: weekRange(week).start, endsAt: weekRange(week).end });
+		const after = Date.now();
+		// The route reads the clock between `before` and `after` (they differ only across Monday 00:00).
+		const week = res.body.week.id;
+		expect([previousWeekId(weekIdOf(before)), previousWeekId(weekIdOf(after))]).toContain(week);
+		expect(res.body.week).toMatchObject({ startsAt: weekRange(week).start, endsAt: weekRange(week).end });
 		expect(res.body.msLeft).toBe(0);
 		expect(res.body.me).toMatchObject({ rank: null, xp: 0, inTop: false });
 		// Final from Monday 01:00 Bangkok; the fixed-clock test below checks both sides.
-		if (weekFinal(week, before) === weekFinal(week, Date.now())) expect(res.body.week.final).toBe(weekFinal(week, before));
+		if (weekFinal(week, before) === weekFinal(week, after)) expect(res.body.week.final).toBe(weekFinal(week, before));
 	});
 
 	it("marks a week final, and caches it longer, only once it has settled", () => {
@@ -395,6 +401,37 @@ describe(`daily cap: ${RANKING_DAILY_XP_CAP} ranked XP a Bangkok day`, () => {
 		expect(await myBoard(guest)).toMatchObject({ xp: LESSON_XP });
 	});
 
+	it("keeps an attempt ID to its set after a reset", async () => {
+		const guest = await signInGuest();
+		const lesson = perfectLesson();
+		await guest.record(lesson);
+		expect((await guest.post("/api/progress/reset")).status).toBe(200);
+		// A mock under the lesson's ID gets no review and does not use up the mock.
+		const reused = await guest.post("/api/attempts", { ...perfectMock(), id: lesson.id });
+		expect(reused.status).toBe(409);
+		expect(reused.body).toEqual({ error: "id_conflict" });
+		await guest.record(perfectMock());
+		expect(await myBoard(guest)).toMatchObject({ xp: LESSON_XP + MOCK_XP });
+	});
+
+	it("moves charged attempts with a guest, so a resend to the account is not charged again", async () => {
+		const guest = await signInGuest();
+		const { id: guestId } = await guest.me();
+		const lesson = perfectLesson();
+		await guest.record(lesson); // its reply lost; another tab resets
+		expect((await guest.post("/api/progress/reset")).status).toBe(200);
+		const accountId = `account-${crypto.randomUUID()}`;
+		const account = userProgress(accountId);
+		await account.importData(await userProgress(guestId).exportData(), Date.now(), accountId);
+		const scored = scoreRequest(lesson, Date.now());
+		if ("error" in scored) throw new Error(scored.error);
+		await account.recordAttempt(accountId, scored.attempt, Date.now());
+		const days = await runInDurableObject(account, (_instance, state) =>
+			state.storage.sql.exec<{ xp: number }>(`SELECT xp FROM rank_days`).toArray().map((d) => d.xp),
+		);
+		expect(days).toEqual([LESSON_XP]);
+	});
+
 	it("survives resetting progress", async () => {
 		const guest = await signInGuest();
 		for (let i = 0; i < 8; i++) await guest.record(perfectLesson());
@@ -577,6 +614,62 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		return res.body.user.id as string;
 	}
 
+	it("a move whose fence lapsed keeps the guest instead of erasing it", async () => {
+		const guest = await signInGuest();
+		const { id: guestId } = await guest.me();
+		await guest.record(perfectLesson());
+		const stub = userProgress(guestId);
+		await stub.exportForMove();
+		await runInDurableObject(stub, (_instance, state) => {
+			state.storage.sql.exec(`UPDATE meta SET value = ? WHERE key = 'moving_since'`, String(Date.now() - 3 * 60_000));
+		});
+		expect(await stub.finishMove()).toBe(false);
+		expect((await guest.progress()).totals.attempts).toBe(1);
+	});
+
+	it("moves one guest to at most one account, even when two sign-ins overlap", async () => {
+		const guest = await signInGuest();
+		const { id: guestId } = await guest.me();
+		await guest.record(perfectLesson());
+		expect((await myBoard(guest)).xp).toBe(LESSON_XP);
+		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
+		const [a, b] = [`account-a-${crypto.randomUUID()}`, `account-b-${crypto.randomUUID()}`];
+		const outcomes = await Promise.allSettled([moveProgress(ns, guestId, a), moveProgress(ns, guestId, b)]);
+		expect(outcomes.some((o) => o.status === "fulfilled")).toBe(true);
+		const week = weekIdOf(Date.now());
+		await userProgress(a).flushRanking().catch(() => {});
+		await userProgress(b).flushRanking().catch(() => {});
+		const xpA = (await leaderboard(week).standings(week, a)).me?.xp ?? 0;
+		const xpB = (await leaderboard(week).standings(week, b)).me?.xp ?? 0;
+		expect(xpA + xpB).toBe(LESSON_XP);
+		expect((await leaderboard(week).standings(week, guestId)).me).toBeNull();
+	});
+
+	it("a board that fails for one week does not hold back another week's move", async () => {
+		const guest = await signInGuest();
+		const { id: guestId } = await guest.me();
+		await guest.record(perfectLesson());
+		const previous = previousWeekId(weekIdOf(Date.now()));
+		// Last week's board fails every call (workerd logs each refusal as an "uncaught exception").
+		await runInDurableObject(leaderboard(previous), (_instance, state) => {
+			state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+			state.storage.sql.exec(`INSERT INTO meta (key, value) VALUES ('week', '2031-W02') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+		});
+		const accountId = `account-${crypto.randomUUID()}`;
+		const account = userProgress(accountId);
+		await account.importData(await userProgress(guestId).exportData(), Date.now(), accountId);
+		const week = weekIdOf(Date.now());
+		expect((await leaderboard(week).standings(week, accountId)).me).toMatchObject({ xp: LESSON_XP });
+		const queued = await runInDurableObject(account, (_instance, state) =>
+			state.storage.sql.exec<{ week: string }>(`SELECT week FROM rank_outbox`).toArray().map((r) => r.week),
+		);
+		expect(queued).toEqual([previous]);
+		await runInDurableObject(leaderboard(previous), (_instance, state) => {
+			state.storage.sql.exec(`UPDATE meta SET value = ? WHERE key = 'week'`, previous);
+		});
+		expect(await account.flushRanking()).toMatchObject({ left: 0 });
+	});
+
 	it("removes the guest's row and adds its XP to the account", async () => {
 		const guest = await signInGuest();
 		const guestId = (await guest.me()).id;
@@ -671,6 +764,9 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		expect(refused.status).toBe(401);
 		expect(refused.body).toEqual({ error: "session_moved" });
 		expect((await guest.put("/api/display-name", { name: "Bee Keen" })).status).toBe(401);
+		const reset = await guest.post("/api/progress/reset");
+		expect(reset.status).toBe(401);
+		expect(reset.body).toEqual({ error: "session_moved" });
 		await userProgress(guestId).endMove();
 		await guest.record(perfectLesson());
 		expect(await myBoard(guest)).toMatchObject({ xp: LESSON_XP });
@@ -736,7 +832,8 @@ describe("the board", () => {
 		const transfer = { id: "merge:guest-t:" + week, userId: "account-t", name: "บัญชี", xp: 60, at: 2, fromUserId: "guest-t" };
 		// After settlement: refused, and the guest keeps the XP (it is not lost between the two).
 		expect(await board.transfer(week, transfer, end + RANKING_SETTLE_MS)).toEqual({ applied: false, closed: true });
-		expect((await board.standings(week, "guest-t")).me).toMatchObject({ xp: 60 });
+		// ... under the guest's generated nickname, not a name the person chose.
+		expect((await board.standings(week, "guest-t")).me).toMatchObject({ xp: 60, name: nicknameFor("guest-t") });
 		expect((await board.standings(week, "account-t")).me).toBeNull();
 		// Before it: the guest's row leaves and the account gets the XP, once.
 		expect(await board.transfer(week, transfer, end - 1)).toEqual({ applied: true });

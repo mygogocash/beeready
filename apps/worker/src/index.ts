@@ -227,7 +227,8 @@ app.post('/progress/reset', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   // The weekly-league ledger stays (see UserProgress.erase): a reset cannot earn ranked XP again.
-  await progressNs(c).getByName(user.id).erase({ keepRanking: true });
+  const result = await progressNs(c).getByName(user.id).erase({ keepRanking: true });
+  if ('error' in result) return c.json({ error: 'session_moved' }, 401, noStore);
   return c.json({ ok: true }, 200, noStore);
 });
 

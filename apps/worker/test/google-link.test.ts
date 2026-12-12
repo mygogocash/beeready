@@ -43,7 +43,7 @@ const ERASED = {
 	profile: null,
 	attempts: [],
 	reports: [],
-	ranking: { userId: expect.any(String), displayName: null, days: [], mocks: [] },
+	ranking: { userId: expect.any(String), displayName: null, days: [], mocks: [], receipts: [] },
 };
 
 /** Comparable part of a summary (drops the IDs and timestamps that differ between users). */
