@@ -5,6 +5,10 @@
 # secrets a Worker already has and refuses to deploy while a declared secret is missing, so no
 # secrets file is uploaded from here. The only Cloudflare credential is CLOUDFLARE_API_TOKEN, an
 # environment secret, given only to the steps that call Cloudflare.
+#
+# Dev: the dev release gate decides, inside this job's concurrency group, whether this commit
+# deploys (.github/actions/dev-gate); every later step runs only if it does. Staging deploys the
+# commit it was started on.
 name: Deploy app
 
 on:
@@ -27,6 +31,10 @@ jobs:
     name: deploy ${{ inputs.mode }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # actions: read lets the dev release gate list the app's release records. A caller must grant it.
+    permissions:
+      contents: read
+      actions: read
     environment:
       name: ${{ inputs.mode }}
       url: https://beeready-${{ inputs.mode }}.myinternal.workers.dev/
@@ -37,36 +45,63 @@ jobs:
       MODE: ${{ inputs.mode }}
       CF_SEND_TELEMETRY: "false"
     steps:
-      - name: Check the mode and the token
+      - name: Check the mode
+        run: |
+          case "$MODE" in dev | staging) ;; *) echo "::error::mode must be dev or staging, got '$MODE'"; exit 1 ;; esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The dev release gate compares this commit with the app's last release.
+          fetch-depth: ${{ inputs.mode == 'dev' && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Dev release gate
+        if: inputs.mode == 'dev'
+        uses: ./.github/actions/dev-gate
+        with:
+          target: app
+          paths: 'apps/app/|apps/worker/|\.github/workflows/deploy-app\.yml$'
+
+      - name: Staging deploys the commit it was started on
+        if: inputs.mode != 'dev'
+        run: echo "DEPLOY=true" >> "$GITHUB_ENV"
+
+      - name: Check the token
+        if: env.DEPLOY == 'true'
         env:
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
         run: |
-          case "$MODE" in dev | staging) ;; *) echo "::error::mode must be dev or staging, got '$MODE'"; exit 1 ;; esac
           if [[ "$HAS_TOKEN" != true ]]; then
             echo "::error::CLOUDFLARE_API_TOKEN is not set in the '$MODE' environment (Settings > Environments)."
             exit 1
           fi
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup
+      - if: env.DEPLOY == 'true'
+        uses: ./.github/actions/setup
 
       - name: Web export from CI
-        if: inputs.web-artifact != ''
+        if: env.DEPLOY == 'true' && inputs.web-artifact != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.web-artifact }}
           path: apps/app/dist
 
       - name: Web export (Expo)
-        if: inputs.web-artifact == ''
+        if: env.DEPLOY == 'true' && inputs.web-artifact == ''
         run: bun run app:export
+
+      # Recorded before the migrations: from here on, a failure leaves the dev app pending.
+      - name: Record the release as deploying
+        if: env.DEPLOY == 'true' && inputs.mode == 'dev'
+        uses: ./.github/actions/dev-record
+        with:
+          target: app
+          state: deploying
 
       # Before the deploy, so the new code never runs against an old schema. Migrations must stay
       # backward compatible with the Worker that is live until the deploy finishes.
       - name: Apply remote D1 migrations
+        if: env.DEPLOY == 'true'
         working-directory: apps/worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -74,6 +109,7 @@ jobs:
         run: bun run "db:migrate:$MODE"
 
       - name: cf deploy --mode ${{ inputs.mode }}
+        if: env.DEPLOY == 'true'
         working-directory: apps/worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -81,17 +117,27 @@ jobs:
         run: bunx cf deploy --mode "$MODE"
 
       - name: Smoke check (HTTP)
+        if: env.DEPLOY == 'true'
         run: apps/worker/scripts/smoke.sh "https://beeready-$MODE.myinternal.workers.dev"
 
-      - uses: ./.github/actions/playwright
+      - if: env.DEPLOY == 'true'
+        uses: ./.github/actions/playwright
 
       # The same flow as CI's e2e smoke, on the deployed Worker. It signs in as a new guest, as
       # any visitor would; guests are deleted after 90 days without activity.
       - name: Smoke check (Playwright, 360x800 and 820x1180)
+        if: env.DEPLOY == 'true'
         env:
           BASE_URL: https://beeready-${{ inputs.mode }}.myinternal.workers.dev
           PLAYWRIGHT_BROWSER: chromium
         run: bunx playwright test
+
+      - name: Record the release as verified
+        if: env.DEPLOY == 'true' && inputs.mode == 'dev'
+        uses: ./.github/actions/dev-record
+        with:
+          target: app
+          state: verified
 
       - name: Keep the Playwright traces
         if: failure()

@@ -46,17 +46,24 @@ bunx playwright test
 
 ## CD
 
-**Dev:** after a push to `main`, and once every CI job has passed, the same workflow deploys to dev. It compares the commit with the last successful run on `main`, so a failed deploy is retried by the next push. It deploys only the parts that changed:
+**Dev:** after a push to `main`, and once every CI job has passed, the same workflow delivers to dev. The app and the admin are separate targets. Each one's deploy job takes the target's lock (its concurrency group, `deploy-app-dev` or `deploy-admin-dev`), then its first step, the dev release gate (`.github/actions/dev-gate`), decides whether this commit deploys. It reads the target's release record: the artifacts `dev-<target>-deploying`, written just before the deploy changes anything, and `dev-<target>-verified`, written once the target's smoke has passed. In order:
+
+1. **A stale commit never deploys.** If the target already runs a newer commit, the job leaves it live and logs a "Stale commit not deployed" notice. CI runs on `main` can finish out of order; this keeps an older run from replacing a newer release.
+2. **A manual run deploys.** To redeploy both to dev without a change, open Actions > CI > Run workflow on `main`.
+3. **A pending target deploys.** If the target's last release was not verified (its deploy or its smoke failed, or was cancelled), the next push deploys it, even a push that changes nothing for it.
+4. **Otherwise, only what changed deploys,** compared with the commit of the target's last verified release:
 
 | Changed | Deployed |
 |---|---|
 | `apps/app/`, `apps/worker/`, `packages/shared/`, `content/`, `scripts/build-packs.ts`, `package.json`, `bun.lock`, `bunfig.toml`, `.nvmrc` | **App Worker** `beeready-dev` (`deploy-app.yml`): remote D1 migrations, then `cf deploy --mode dev` with the web export CI built, then an HTTP smoke check and the Playwright smoke on the live URL. |
 | `apps/admin/`, `packages/shared/`, `content/`, and the same root files | **Admin** `beeready-admin-dev`, the way ADMIN.md describes: `bun run deploy:dev` (Payload migrations, OpenNext build, `wrangler deploy`), then `bun run smoke:admin`. |
-| Markdown files (`*.md`) only, or nothing in the table | Nothing. |
+| Markdown files (`*.md`) only, or nothing in the table | Nothing. The commit is recorded as verified for that target, so an older commit cannot replace it. |
 
-To redeploy both to dev without a change, open Actions > CI > Run workflow on `main`.
+With no record (the first run, or after the records expired), the target deploys. A redeploy restores the code, not an earlier D1 schema: migrations only move forward.
 
-**Staging:** open Actions > **Deploy staging** > Run workflow on `main`, or run `gh workflow run deploy-staging.yml --ref main`. It deploys only a commit whose CI passed. The `staging` environment accepts `main` only. There is no automatic staging deploy and no staging admin.
+`smoke:admin` sends the Access service token only to the admin's own origin, from the script and never to a redirect; the browser never holds it. It blocks any request to another origin.
+
+**Staging:** open Actions > **Deploy staging** > Run workflow on `main`, or run `gh workflow run deploy-staging.yml --ref main`. It deploys only a commit on which the four required checks (`typecheck`, `test`, `build`, `e2e smoke`) passed. Dev delivery is not a prerequisite: a failed dev deploy of the same commit does not block staging. The `staging` environment accepts `main` only. There is no automatic staging deploy and no staging admin.
 
 **Runtime secrets stay on Cloudflare.** These are `BETTER_AUTH_SECRET`, `LINE_CHANNEL_SECRET` and `GOOGLE_CLIENT_SECRET` (app), and `PAYLOAD_SECRET` (admin). `cf deploy` and `wrangler deploy` keep a Worker's existing secrets. `cf deploy` also refuses to deploy while a secret declared in `cloudflare.config.ts` is unset, so CI never uploads them. To change one, run `cf workers secrets update` (see the README) or `wrangler secret put PAYLOAD_SECRET`, from a machine signed in to Cloudflare.
 

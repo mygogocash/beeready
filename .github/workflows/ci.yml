@@ -3,8 +3,11 @@
 # The CI job names (typecheck, test, build, e2e smoke) are required by the ruleset on main.
 # Rename a job only together with the ruleset. CI uses no Cloudflare credential.
 #
-# Dev deploys run only for a push to main (or a manual run on main), and only for what changed
-# since the last successful run of this workflow on main: docs-only changes deploy nothing.
+# Dev deploys run only for a push to main (or a manual run on main). Each dev target (the app,
+# the admin) decides inside its own concurrency group, with .github/actions/dev-gate, whether this
+# commit deploys: never if a newer commit is already released there; always if the target's last
+# release was not verified; otherwise only if the target's paths changed since its last verified
+# release (Markdown-only changes deploy nothing). See CONTRIBUTING.md, "CD".
 name: CI
 
 on:
@@ -16,7 +19,8 @@ on:
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older run. Runs on main are never
-# cancelled: each commit gets its own group, and the deploy jobs queue on their own groups.
+# cancelled: each commit gets its own group. The deploy jobs queue on one group per target, where
+# the dev release gate keeps an older commit from replacing a newer release.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -134,60 +138,19 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # ---- CD to dev: main only, after every CI job above has passed ----
-
-  changes:
-    name: changes
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      app: ${{ steps.diff.outputs.app }}
-      admin: ${{ steps.diff.outputs.admin }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      # Compared with the last successful run of this workflow on main, not only with the previous
-      # commit, so a deploy that failed or was cancelled is retried by the next push.
-      # Markdown files never deploy. Dependency and toolchain files deploy both.
-      - name: What changed since the last successful run on main
-        id: diff
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [[ "$EVENT" == workflow_dispatch ]]; then
-            echo "Manual run: deploy the app and the admin."
-            { echo "app=true"; echo "admin=true"; } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          base="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --status success \
-            --limit 50 --json databaseId,headSha \
-            --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID) | .headSha][0] // \"\"")"
-          if [[ -z "$base" ]] || ! git merge-base --is-ancestor "$base" "$GITHUB_SHA"; then
-            echo "No earlier successful run on main to compare with: deploy the app and the admin."
-            { echo "app=true"; echo "admin=true"; } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "Changes in $base..$GITHUB_SHA (Markdown left out):"
-          files="$(git diff --name-only "$base" "$GITHUB_SHA" | grep -vE '\.md$' || true)"
-          printf '%s\n' "${files:-(none)}"
-          shared='packages/shared/|content/|scripts/build-packs\.ts$|package\.json$|bun\.lock$|bunfig\.toml$|\.nvmrc$'
-          app=false; admin=false
-          grep -qE "^(apps/app/|apps/worker/|\.github/workflows/deploy-app\.yml$|$shared)" <<<"$files" && app=true
-          grep -qE "^(apps/admin/|$shared)" <<<"$files" && admin=true
-          echo "app=$app admin=$admin"
-          { echo "app=$app"; echo "admin=$admin"; } >> "$GITHUB_OUTPUT"
+  # ---- CD to dev: a push to main (or a manual run on main), after every CI job above has passed ----
+  # Each target's job starts on every such run; its first step, the dev release gate, decides
+  # inside the target's concurrency group whether this commit deploys, and every later step runs
+  # only if it does.
 
   deploy-dev:
     name: deploy app to dev
-    needs: [typecheck, test, build, e2e, changes]
-    if: needs.changes.outputs.app == 'true'
+    needs: [typecheck, test, build, e2e]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # The called job's dev release gate lists the app's release records.
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/deploy-app.yml
     with:
       mode: dev
@@ -199,10 +162,13 @@ jobs:
   # The admin is deployed with Wrangler and OpenNext, not cf (see ADMIN.md, "Dev deployment").
   deploy-admin-dev:
     name: deploy admin to dev
-    needs: [typecheck, test, build, e2e, changes]
-    if: needs.changes.outputs.admin == 'true'
+    needs: [typecheck, test, build, e2e]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     environment:
       name: dev
       url: https://beeready-admin-dev.myinternal.workers.dev/admin
@@ -213,26 +179,45 @@ jobs:
       WRANGLER_SEND_METRICS: "false"
       CF_SEND_TELEMETRY: "false"
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The dev release gate compares this commit with the admin's last release.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Dev release gate
+        uses: ./.github/actions/dev-gate
+        with:
+          target: admin
+          paths: 'apps/admin/'
       - name: Check the credentials
+        if: env.DEPLOY == 'true'
         env:
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           HAS_ACCESS: ${{ secrets.CF_ACCESS_CLIENT_ID != '' && secrets.CF_ACCESS_CLIENT_SECRET != '' }}
         run: |
           [[ "$HAS_TOKEN" == true ]] || { echo "::error::CLOUDFLARE_API_TOKEN is not set in the dev environment."; exit 1; }
           [[ "$HAS_ACCESS" == true ]] || { echo "::error::CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET are not set in the dev environment."; exit 1; }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - uses: ./.github/actions/playwright
+      - if: env.DEPLOY == 'true'
+        uses: ./.github/actions/setup
+      - if: env.DEPLOY == 'true'
+        uses: ./.github/actions/playwright
       # next build type-checks against .cloudflare/types (gitignored; the typecheck script writes it).
       - name: Worker types for the Next.js build
+        if: env.DEPLOY == 'true'
         working-directory: apps/admin
         run: bunx cf workers types
+      # Recorded before the migrations: from here on, a failure leaves the dev admin pending.
+      - name: Record the release as deploying
+        if: env.DEPLOY == 'true'
+        uses: ./.github/actions/dev-record
+        with:
+          target: admin
+          state: deploying
       # deploy:dev = Payload migrations on the remote D1, OpenNext build, wrangler deploy. The
       # migrations and the build reach the remote D1 through Wrangler's proxy, which is behind
       # Cloudflare Access, hence the service token. wrangler deploy keeps PAYLOAD_SECRET.
       - name: Migrate, build and deploy beeready-admin-dev
+        if: env.DEPLOY == 'true'
         working-directory: apps/admin
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -240,8 +225,10 @@ jobs:
           CLOUDFLARE_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: bun run deploy:dev
-      # smoke:admin reads the service token from apps/admin/.env.access-smoke (mode 600).
+      # smoke:admin reads the service token from apps/admin/.env.access-smoke (mode 600). It sends
+      # the token to the admin origin only and never to a redirect; the browser never holds it.
       - name: smoke:admin
+        if: env.DEPLOY == 'true'
         working-directory: apps/admin
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -250,6 +237,12 @@ jobs:
           umask 077
           printf 'CF_ACCESS_CLIENT_ID=%s\nCF_ACCESS_CLIENT_SECRET=%s\n' "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET" > .env.access-smoke
           bun run smoke:admin
+      - name: Record the release as verified
+        if: env.DEPLOY == 'true'
+        uses: ./.github/actions/dev-record
+        with:
+          target: admin
+          state: verified
       - name: Remove the service token file
         if: always()
         run: rm -f apps/admin/.env.access-smoke

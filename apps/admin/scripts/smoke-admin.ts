@@ -4,8 +4,14 @@
  * admin exists it checks the first-user form; after, that the first-user page and the dashboard send
  * visitors to the login. On every page: no error boundary, no browser error, no broken image, and
  * no request to another host (the account avatar is Payload's built-in icon, not Gravatar).
+ *
+ * The service token goes to the admin origin only, and never to a redirect: the browser never holds
+ * it. Each browser request to the admin origin is sent from here with the token, without following
+ * redirects, and its response is handed back to the browser. Access answers with its host-only
+ * CF_Authorization cookie, which authenticates the redirects the browser follows itself and which the
+ * browser sends to no other host. A request to any other origin is blocked before it is sent.
  */
-import { chromium } from '@playwright/test'
+import { chromium, type Route } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -32,25 +38,42 @@ assert.ok(clientId && clientSecret, `Access smoke credentials file must define C
 const accessHeaders = { 'CF-Access-Client-Id': clientId, 'CF-Access-Client-Secret': clientSecret }
 const screenshotDir = resolve('/tmp/beeready-admin-smoke')
 await mkdir(screenshotDir, { recursive: true })
+const origin = new URL(base).origin
+const offOrigin = (url: string) => !url.startsWith('data:') && !url.startsWith('blob:') && new URL(url).origin !== origin
+// Node-side request to the admin origin with the token; a redirect is returned, never followed.
+const accessGet = (path: string) => fetch(new URL(path, origin), { headers: accessHeaders, redirect: 'manual' })
 
-const initProbe = await fetch(`${base}/api/users/init`, { headers: accessHeaders, redirect: 'manual' })
+const initProbe = await accessGet('/api/users/init')
 assert.equal(initProbe.status, 200, 'Access-authenticated init endpoint should return 200')
 const initProbeBody = await initProbe.json() as { initialized?: boolean }
 assert.equal(typeof initProbeBody.initialized, 'boolean', '/api/users/init should say whether the first admin exists')
 const initialized = initProbeBody.initialized as boolean
 console.log(`state: ${initialized ? 'the first admin exists' : 'no user yet'}`)
-const origin = new URL(base).origin
 
 const browser = await chromium.launch({ headless: true })
 try {
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     for (const route of ['/admin/login', '/admin/create-first-user', '/admin']) {
-      const page = await browser.newPage({ viewport, extraHTTPHeaders: accessHeaders })
+      // No extraHTTPHeaders: they would go to every host and every redirect. A service worker could
+      // bypass the guard below, so none is allowed.
+      const page = await browser.newPage({ viewport, serviceWorkers: 'block' })
       const clientErrors: string[] = []
       const elsewhere: string[] = []
       page.on('pageerror', error => clientErrors.push(error.message))
       page.on('console', message => { if (message.type() === 'error') clientErrors.push(message.text()) })
-      page.on('request', request => { if (!request.url().startsWith('data:') && new URL(request.url()).origin !== origin) elsewhere.push(request.url()) })
+      // Also catches what the guard cannot see: a redirect the browser follows. That request carries
+      // neither the token nor the admin's cookie.
+      page.on('request', request => { if (offOrigin(request.url())) elsewhere.push(request.url()) })
+      await page.route('**/*', async (intercepted: Route) => {
+        const request = intercepted.request()
+        if (offOrigin(request.url())) return intercepted.abort('blockedbyclient')
+        try {
+          const response = await intercepted.fetch({ headers: { ...request.headers(), ...accessHeaders }, maxRedirects: 0 })
+          await intercepted.fulfill({ response })
+        } catch {
+          await intercepted.abort('failed').catch(() => {})
+        }
+      })
       const response = await page.goto(`${base}${route}`, { waitUntil: 'networkidle' })
       assert.equal(response?.status(), 200, `${route} should load at ${viewport.width}x${viewport.height}`)
       await page.locator('body').waitFor({ state: 'visible' })
@@ -73,24 +96,23 @@ try {
       await page.screenshot({ path: shot, fullPage: true })
       assert.deepEqual(clientErrors, [], `${route} at ${viewport.width}x${viewport.height} browser errors: ${clientErrors.join('; ')}`)
       console.log(`PASS ${route} at ${viewport.width}x${viewport.height} (${landed}): no broken image, nothing from other hosts; screenshot ${shot}`)
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
       await page.close()
     }
   }
 
-  const api = await browser.newPage({ extraHTTPHeaders: accessHeaders })
-  const init = await api.request.get(`${base}/api/users/init`)
-  assert.equal(init.status(), 200, '/api/users/init should return 200')
+  const init = await accessGet('/api/users/init')
+  assert.equal(init.status, 200, '/api/users/init should return 200')
   const initBody = await init.json() as { initialized?: boolean }
   assert.equal(initBody.initialized, initialized, 'the smoke must not change whether a user exists')
-  const exportResponse = await api.request.get(`${base}/api/export`)
-  assert.equal(exportResponse.status(), 401, '/api/export must require a Payload login')
+  const exportResponse = await accessGet('/api/export')
+  assert.equal(exportResponse.status, 401, '/api/export must require a Payload login')
   console.log(`PASS /api/users/init: initialized=${initialized}`)
   console.log('PASS /api/export: unauthenticated Payload request returned 401')
-  const initAfterExport = await api.request.get(`${base}/api/users/init`)
-  assert.equal(initAfterExport.status(), 200, '/api/users/init should still work after /api/export')
+  const initAfterExport = await accessGet('/api/users/init')
+  assert.equal(initAfterExport.status, 200, '/api/users/init should still work after /api/export')
   assert.deepEqual(await initAfterExport.json(), { initialized }, 'export must not disrupt the shared Payload adapter')
   console.log(`PASS /api/users/init after /api/export: initialized=${initialized}`)
-  await api.close()
 } finally {
   await browser.close()
 }
