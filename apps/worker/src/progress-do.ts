@@ -92,8 +92,9 @@ type ReviewRow = {
   last_at: number;
   /**
    * For a mock question, the print (mockPrint) of the version that was revealed when the row last
-   * changed; null for a practice question. A pack update that changes the question under the same
-   * ID leaves the row out (see inQueue) until a new mock reveals the new version.
+   * changed; null for a practice question, and for a mock row the v3 backfill made (the version is
+   * not known). A pack update that changes the question under the same ID leaves the row out (see
+   * inQueue) until a new mock reveals the new version and the user gets it wrong.
    */
   print: string | null;
 };
@@ -235,13 +236,15 @@ export class UserProgress extends DurableObject<Env> {
       if (version < 3) {
         // v2 → v3: fill the review queue from the wrong answers of earlier attempts, in the order
         // they were finished, with the same rules as new attempts. Attempts older than the latest
-        // 1,000 have no per-question detail left (ANSWER_DETAIL_KEEP), so they add nothing.
+        // 1,000 have no per-question detail left (ANSWER_DETAIL_KEEP), so they add nothing. Mock
+        // mistakes are stored without a print (which version they revealed is not known), so they
+        // are not reviewed or checkable until a new mock queues them.
         const rows = sql
           .exec<Pick<AttemptRow, 'kind' | 'day' | 'finished_at' | 'answers'>>(
             `SELECT kind, day, finished_at, answers FROM attempts WHERE answers != '[]' ORDER BY finished_at, id`,
           )
           .toArray();
-        for (const r of rows) this.applyToReview(r.kind as AttemptKind, r.day, r.finished_at, parseAnswers(r.answers));
+        for (const r of rows) this.applyToReview(r.kind as AttemptKind, r.day, r.finished_at, parseAnswers(r.answers), true);
       }
       sql.exec(
         `INSERT INTO totals (id, xp, questions, correct, seconds, attempts, mocks, longest_streak)
@@ -478,8 +481,10 @@ export class UserProgress extends DurableObject<Env> {
    * Applies one finished set's answers to the review queue (see nextReview in @beeready/shared):
    * mistakes (unanswered included) queue the question or reset it; in a review, a correct answer
    * to a due question moves it on. An answer older than the question's last change is ignored.
-   * A changed row keeps the print of the mock question's current version (the v3 backfill gives
-   * earlier mocks the current one too: their attempts do not record a version).
+   * A changed row keeps the print of the mock question's current version: the set was scored, and
+   * its answers revealed, with the packs as they are now. A replayed set (the v3 backfill) leaves a
+   * mock row without a print, because stored attempts do not record the version they revealed; such
+   * a row stays out of the queue until a new mock queues the question again (inQueue).
    * Uses `this.ctx.storage.sql` directly: it also runs inside ensureSchema() (the v3 backfill).
    */
   private applyToReview(
@@ -487,6 +492,7 @@ export class UserProgress extends DurableObject<Env> {
     day: string,
     finishedAt: number,
     answers: readonly { questionId: string; correct: boolean }[],
+    replayed = false,
   ) {
     const sql = this.ctx.storage.sql;
     for (const a of answers) {
@@ -504,7 +510,7 @@ export class UserProgress extends DurableObject<Env> {
         next.dueDay,
         next.learned ? 1 : 0,
         finishedAt,
-        mockPrint(a.questionId) ?? null,
+        replayed ? null : (mockPrint(a.questionId) ?? null),
       );
     }
   }

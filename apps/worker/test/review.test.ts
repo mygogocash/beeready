@@ -404,7 +404,7 @@ describe("schema v3: backfill from earlier attempts", () => {
 		});
 	}
 
-	it("queues the wrong answers of existing lessons, drills, placement and mocks, due now", async () => {
+	it("queues the wrong answers of existing lessons, drills, placement and mocks, due now (mocks without a grant)", async () => {
 		const guest = await signInGuest();
 		const { id: userId } = await guest.me();
 		await guest.record(attempt("lesson", "ana-u1", answersFor(U1, new Set([U1[0]!]))));
@@ -422,14 +422,25 @@ describe("schema v3: backfill from earlier attempts", () => {
 		expect(version).toBe("2");
 
 		const after = await queue(guest);
-		expect(after.questionIds.sort()).toEqual([U1[0]!, "civ-002", MOCK_IDS[1]!, MOCK_IDS[7]!].sort());
-		expect(after).toMatchObject({ due: 4, queued: 4, learned: 0, nextDueDay: null });
-		expect(after).toEqual(before);
-		const migrated = await runInDurableObject(userProgress(userId), (_i, state) =>
-			state.storage.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).one().value,
-		);
-		expect(migrated).toBe("3");
-		// The backfilled mock mistakes are checkable like any queued question.
+		// Practice, lesson, drill and placement mistakes come back as they were. Mock mistakes are
+		// stored without a print: the version their mock revealed is not known, so they are neither
+		// reviewed nor checkable until a new mock queues them.
+		expect(before.questionIds.sort()).toEqual([U1[0]!, "civ-002", MOCK_IDS[1]!, MOCK_IDS[7]!].sort());
+		expect(after.questionIds.sort()).toEqual([U1[0]!, "civ-002"].sort());
+		expect(after).toMatchObject({ due: 2, queued: 2, learned: 0, nextDueDay: null });
+		const migrated = await runInDurableObject(userProgress(userId), (_i, state) => ({
+			version: state.storage.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).one().value,
+			mockRows: state.storage.sql
+				.exec<{ question_id: string; print: string | null }>(`SELECT question_id, print FROM review WHERE question_id LIKE 'm1-%' ORDER BY question_id`)
+				.toArray(),
+		}));
+		expect(migrated.version).toBe("3");
+		expect(migrated.mockRows).toEqual([MOCK_IDS[1]!, MOCK_IDS[7]!].sort().map((id) => ({ question_id: id, print: null })));
+		expect((await guest.get(`/api/check?q=${MOCK_IDS[1]}&c=0`)).status).toBe(404);
+		expect((await guest.post("/api/attempts", attempt("review", "review", [reviewAnswer(MOCK_IDS[1]!, true)]))).status).toBe(409);
+		// A new mock with it wrong queues it again, from the version that mock revealed.
+		await guest.record(attempt("mock", "mock-1", answersFor(MOCK_IDS, new Set([MOCK_IDS[1]!]))));
+		expect((await queue(guest)).questionIds).toContain(MOCK_IDS[1]);
 		expect((await guest.get(`/api/check?q=${MOCK_IDS[1]}&c=0`)).status).toBe(200);
 	});
 

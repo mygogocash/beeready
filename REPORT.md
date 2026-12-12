@@ -89,7 +89,7 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
   - a wrong answer anywhere sends it back to step 0, due today;
   - a right answer before the due day, or outside a review, changes nothing;
   - an attempt older than the one that last moved the question is ignored (late uploads from an offline device).
-- **Migration.** Version-2 objects migrate on first use: the queue is backfilled from the stored attempts' answers, oldest first, with the same rules. Answers older than the latest 1,000 attempts were already trimmed and cannot be backfilled.
+- **Migration.** Version-2 objects migrate on first use: the queue is backfilled from the stored attempts' answers, oldest first, with the same rules. Answers older than the latest 1,000 attempts were already trimmed and cannot be backfilled. Mock mistakes are backfilled without a print, because a stored attempt does not record which version its mock revealed. They are not reviewed or checkable until a new mock queues them again.
 - **API:**
   - `GET /api/review`: `{ today, due, dueIds, nextDueDay, queued, learned, questionIds, items }`. `questionIds` holds today's due questions for a session, oldest due first, at most 20, and `items` their schedules. `?ids=a,b,c` (at most 30) returns those questions' schedules as `items` instead, for reviewing one attempt's mistakes. The home summary (`GET /api/progress`) carries the counts and `dueIds`, every due question, under `review`.
   - `POST /api/attempts` with `kind: "review"`, `setId: "review"`: 1–30 distinct questions from the exam's practice and mock packs. It is scored, idempotent by attempt ID and counted like a drill (XP, streak, topic stats). A mock question must already be in the user's queue (409 `not_in_review` otherwise).
