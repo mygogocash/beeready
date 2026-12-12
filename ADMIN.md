@@ -69,6 +69,10 @@ bunx wrangler queues create beeready-question-reports-staging-dlq
 - Dev uses the existing `beeready-admin-dev` D1, R2 and Worker. Run `deploy:dev` on the authorized deployment path so the Payload migration runs before the consumer starts.
 - Before enabling staging, provision the `beeready-admin-staging` D1 database, R2 bucket and Worker with Cloudflare Access for staff, then put the D1 ID in the staging section of `wrangler.jsonc` and configure `PAYLOAD_SECRET` for that Worker as for dev. With the appropriate Access credentials available, apply the Payload migrations with `CLOUDFLARE_ENV=staging bun run migrate:dev`, build with `bunx opennextjs-cloudflare build --env staging`, and deploy with `bunx wrangler deploy --config wrangler.jsonc --env staging` through the authorized deployment path.
 
+### Rolling back the inbox schema
+
+The down migration drops the inbox and its deletion cutoffs. Before running it, pause the affected environment's consumer and dead-letter replay, let in-flight consumer batches finish, and stop admin deletions. Export `question_report_deletions` to access-controlled storage after those writes stop. If the schema is rolled forward, restore and verify those cutoffs in the same environment after running the up migration and before resuming intake or replay. Preserve the original message timestamps. If the cutoff export is unavailable, discard all pre-rollback messages from the report queue, its dead-letter queue, and any saved replay copies before resuming.
+
 ## Publish to the app
 
 An editor sends a question for review; a reviewer (or an admin) other than its author publishes it (see "Roles"). The answer key never goes to `apps/app/public/packs`: the browser downloads those files, and since main's hardening (REPORT.md, "Hardening") they carry no answers. The admin writes the source packs in `content/packs`, and `bun run packs` builds the public copies from them.

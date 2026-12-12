@@ -147,6 +147,24 @@ describe('question report intake', () => {
     }
   })
 
+  it.each(['id', 'filter'] as const)('returns the remaining count from a projected delete by %s without exposing the question ID', async (mode) => {
+    const { payload } = local
+    const questionId = `count-delete-${mode}`
+    await send({ ...report, questionId }).handling
+    await send({ ...report, questionId, reporterHash: 'b'.repeat(64) }).handling
+    const where = { questionId: { equals: questionId } }
+    const { docs: [record] } = await payload.find({ collection: 'question-reports', where, limit: 1 })
+    const options = { collection: 'question-reports', select: { reportCount: true }, ...as(people.admin) } as const
+    const expected = { id: record.id, reportCount: 1 }
+    if (mode === 'id') {
+      expect(await payload.delete({ ...options, id: record.id })).toEqual(expected)
+    } else {
+      const deleted = await payload.delete({ ...options, where: { id: { equals: record.id } } })
+      expect(deleted).toEqual({ docs: [expected], errors: [] })
+    }
+    expect((await payload.count({ collection: 'question-reports', where })).totalDocs).toBe(1)
+  })
+
   it('links a queued report for a CMS question with a dotted ID', async () => {
     const { payload } = local
     const question = await makeQuestion('ana.extra')

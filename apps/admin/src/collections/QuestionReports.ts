@@ -11,7 +11,16 @@ const reasonLabels: Record<ReportReason, string> = {
 
 // Rows for the same question share one count query in a list request.
 const counts = new WeakMap<PayloadRequest, Map<string, Promise<number>>>()
+const deleting = new WeakMap<PayloadRequest, Map<string | number, string>>()
 const readOnly = { admin: { readOnly: true }, access: { update: () => false } }
+
+const countReports = (req: PayloadRequest, questionId: string) => req.payload.count({
+  collection: 'question-reports',
+  where: { questionId: { equals: questionId } },
+  req,
+  // The outer operation already checks access.
+  overrideAccess: true,
+}).then(({ totalDocs }) => totalDocs)
 
 export const QuestionReports: CollectionConfig = {
   slug: 'question-reports',
@@ -26,6 +35,24 @@ export const QuestionReports: CollectionConfig = {
   },
   defaultSort: '-reportedAt',
   access: { read: anyRole, update: anyRole, create: () => false, delete: adminOnly },
+  hooks: {
+    beforeDelete: [async ({ id, req }) => {
+      // Payload runs the field read hook after deleting the row, even for projected responses.
+      const { questionId } = await req.payload.findByID({
+        collection: 'question-reports', id, select: { questionId: true }, depth: 0, req,
+      })
+      let byId = deleting.get(req)
+      if (!byId) deleting.set(req, (byId = new Map()))
+      byId.set(id, questionId)
+    }],
+    afterDelete: [({ doc, id, req }) => {
+      const byId = deleting.get(req)
+      const questionId = byId?.get(id)
+      if (questionId !== undefined) counts.get(req)?.delete(questionId)
+      byId?.delete(id)
+      return doc
+    }],
+  },
   fields: [
     { name: 'id', type: 'text', required: true, ...readOnly, admin: { hidden: true } },
     { name: 'questionId', label: 'รหัสข้อสอบ', type: 'text', required: true, index: true, ...readOnly },
@@ -64,6 +91,8 @@ export const QuestionReports: CollectionConfig = {
       admin: { readOnly: true, disableListFilter: true, disableGroupBy: true },
       hooks: {
         afterRead: [async ({ siblingData, req }) => {
+          const deletedQuestionId = deleting.get(req)?.get(siblingData.id)
+          if (deletedQuestionId !== undefined) return countReports(req, deletedQuestionId)
           // Payload keeps id in projections, even when questionId was not selected.
           const questionId = siblingData?.questionId ?? (await req.payload.findByID({
             collection: 'question-reports', id: siblingData.id, select: { questionId: true }, depth: 0, req,
@@ -73,13 +102,7 @@ export const QuestionReports: CollectionConfig = {
           if (!byQuestion) counts.set(req, (byQuestion = new Map()))
           let count = byQuestion.get(questionId)
           if (!count) {
-            count = req.payload.count({
-              collection: 'question-reports',
-              where: { questionId: { equals: questionId } },
-              req,
-              // The outer report read already checks collection access.
-              overrideAccess: true,
-            }).then(({ totalDocs }) => totalDocs)
+            count = countReports(req, questionId)
             byQuestion.set(questionId, count)
           }
           return count
