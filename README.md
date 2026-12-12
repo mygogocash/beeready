@@ -21,3 +21,7 @@ Tests:
 - `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
 
 Deploy with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`).
+
+## Contributing and CI/CD
+
+Code lands through a pull request to `main`. CI must pass and ladykirsah must approve, and then the PR is squash-merged. After that, dev deploys itself through GitHub Actions; staging deploys only on demand. [CONTRIBUTING.md](CONTRIBUTING.md) describes the flow, the checks, the deploys, and the GitHub secrets and who manages them.

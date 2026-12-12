@@ -1,0 +1,103 @@
+# Deploys the app Worker (Expo web export + Hono API) to one mode with the cf CLI.
+# Called by ci.yml (dev, after CI on main) and by deploy-staging.yml (staging, on demand).
+#
+# Runtime secrets (BETTER_AUTH_SECRET and the others) stay on Cloudflare: `cf deploy` keeps the
+# secrets a Worker already has and refuses to deploy while a declared secret is missing, so no
+# secrets file is uploaded from here. The only Cloudflare credential is CLOUDFLARE_API_TOKEN, an
+# environment secret, given only to the steps that call Cloudflare.
+name: Deploy app
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: dev or staging
+        type: string
+        required: true
+      web-artifact:
+        description: Name of an artifact of this run holding apps/app/dist. Empty = build it here.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: deploy ${{ inputs.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.mode }}
+      url: https://beeready-${{ inputs.mode }}.myinternal.workers.dev/
+    concurrency:
+      group: deploy-app-${{ inputs.mode }}
+      cancel-in-progress: false
+    env:
+      MODE: ${{ inputs.mode }}
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - name: Check the mode and the token
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          case "$MODE" in dev | staging) ;; *) echo "::error::mode must be dev or staging, got '$MODE'"; exit 1 ;; esac
+          if [[ "$HAS_TOKEN" != true ]]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is not set in the '$MODE' environment (Settings > Environments)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Web export from CI
+        if: inputs.web-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.web-artifact }}
+          path: apps/app/dist
+
+      - name: Web export (Expo)
+        if: inputs.web-artifact == ''
+        run: bun run app:export
+
+      # Before the deploy, so the new code never runs against an old schema. Migrations must stay
+      # backward compatible with the Worker that is live until the deploy finishes.
+      - name: Apply remote D1 migrations
+        working-directory: apps/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun run "db:migrate:$MODE"
+
+      - name: cf deploy --mode ${{ inputs.mode }}
+        working-directory: apps/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bunx cf deploy --mode "$MODE"
+
+      - name: Smoke check (HTTP)
+        run: apps/worker/scripts/smoke.sh "https://beeready-$MODE.myinternal.workers.dev"
+
+      - uses: ./.github/actions/playwright
+
+      # The same flow as CI's e2e smoke, on the deployed Worker. It signs in as a new guest, as
+      # any visitor would; guests are deleted after 90 days without activity.
+      - name: Smoke check (Playwright, 360x800 and 820x1180)
+        env:
+          BASE_URL: https://beeready-${{ inputs.mode }}.myinternal.workers.dev
+          PLAYWRIGHT_BROWSER: chromium
+        run: bunx playwright test
+
+      - name: Keep the Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-${{ inputs.mode }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

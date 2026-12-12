@@ -56,6 +56,8 @@ An editor sends a question for review; a reviewer (or an admin) other than its a
 
 ## Dev deployment
 
+GitHub Actions runs these steps on `main` whenever `apps/admin/`, `packages/shared/` or `content/` change ([CONTRIBUTING.md](CONTRIBUTING.md), "CD"). The manual steps below are still valid.
+
 The admin is the exception to BeeReady's `cf` deployment flow. `cf` 1.1 reports that OpenNext builds are unsupported and directs users to migrate to vinext; this project keeps Payload's official OpenNext Cloudflare path, so deploy this Worker with OpenNext's Wrangler adapter. The rest of BeeReady continues to use `cf`.
 
 The dedicated D1 database and R2 bucket are `beeready-admin-dev`; the Wrangler config includes the GoGoCash account ID and D1 ID. To migrate and deploy:

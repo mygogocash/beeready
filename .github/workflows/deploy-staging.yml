@@ -1,0 +1,43 @@
+# Staging deploys only on demand: Actions > "Deploy staging" > Run workflow (branch: main),
+# or `gh workflow run deploy-staging.yml --ref main`. The "staging" environment accepts main only.
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  ci-passed:
+    name: CI passed on this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: main only, and CI green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Deploy staging runs from main only (got $GITHUB_REF)."
+            exit 1
+          fi
+          passed="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)"
+          if [[ "$passed" -lt 1 ]]; then
+            echo "::error::CI has not passed on $GITHUB_SHA yet. Wait for it, or deploy a commit where it passed."
+            exit 1
+          fi
+          echo "CI passed on $GITHUB_SHA."
+
+  deploy:
+    name: deploy app to staging
+    needs: ci-passed
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      mode: staging
