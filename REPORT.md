@@ -18,7 +18,7 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
 
 ## What to try (phone and iPad)
 
-1. **First visit.** Open the URL in Safari or Chrome. You go straight to onboarding with no sign-up: the bee asks one question per screen.
+1. **First visit.** Open the URL in Safari or Chrome. You land on the public landing page (see "Public website"); "เริ่มฝึกฟรี" opens onboarding with no sign-up: the bee asks one question per screen.
    - The exam: ก.พ. ภาค ก ปริญญาตรี; the others say "เร็ว ๆ นี้".
    - The exam date (or "ยังไม่ทราบวันสอบ").
    - Start from scratch or take the 10-question placement quiz.
@@ -152,13 +152,93 @@ Three commits on top of v1, each with tests, all live on dev and staging.
   - the real `scheduled()` handler runs, and its log has counts only.
 - **Live state.** Migration `0002` is applied on dev and staging. The oldest guest on either is from 2026-12-11, so the first runs delete nothing.
 
+## Public website: landing page, FAQ, contact, SEO (2026-12-12)
+
+The site now has a public front door. Everything is in Thai, phone first, in the app's colours, type and mascot.
+
+### Pages and routing
+
+| URL | What | For whom |
+|---|---|---|
+| `/` | Landing page: hero ("เริ่มฝึกฟรี" → `/welcome`, "ทำข้อสอบจำลอง" → `/exam?id=mock-1`), features, about the exam, four FAQ questions, a final call to action | first-time visitors and crawlers |
+| `/faq` | 14 questions in an accordion (`<details>`, works without JavaScript and with the keyboard), with FAQPage structured data | everyone |
+| `/contact` | How to get help, the support channels and a contact form | everyone |
+| `/home` | The learning home (was `/`) | learners |
+
+- **Why the landing page is at `/`.** Search engines and link previews get a real 200 page with no redirect, so `/` is the page that ranks. The inline script in `+html.tsx` sends a returning learner (a profile on this device) from `/` to `/home` before first paint, keeping the query string (`/?signin=error` → `/home?signin=error`). The landing page itself is never shown to them, and the header button says "ไปหน้าเรียน" on the other public pages.
+- **Onboarding is unchanged.** The CTA opens `/welcome`; the app screens that need a profile (`/home`, the tabs, `/lesson`) still send a first-time visitor there.
+- **Shared results links still work.** The share text links to the site root: a new visitor sees the landing page, a learner goes home. `/exam` and `/results` no longer redirect a visitor without a profile, so "ทำข้อสอบจำลอง" opens the mock straight away and survives a reload.
+- **Public pages create no guest.** The root layout starts the session and sync only on app screens, so crawlers, link previews and ad clicks add no users to D1 (an e2e test checks `/api/me` stays empty).
+- **Layout.** The three pages are an Expo Router group, `src/app/(site)/`, whose layout holds the header, the `<main>` landmark and the footer. `/privacy` and `/terms` (another PR) get the same frame by being added to that folder.
+- **Footer** on all three pages: FAQ, ช่วยเหลือและติดต่อเรา, `/privacy`, `/terms`, and "BeeReady ไม่ใช่เว็บไซต์ของสำนักงาน ก.พ.". `/privacy` and `/terms` are not on `main` yet, so those two links are 404 until that PR lands.
+
+### Content: only what exists
+
+- **Features** list only what is on `main`: the learning path with placement, practice with instant feedback and hints, the timed mock (flag, jump, auto-submit), results with per-subject and per-topic scores and weak topics, and the answer review with the "ตอบผิด" filter. Weekly ranking and the AI tutor are labelled "เร็ว ๆ นี้".
+- **About the exam** reads every number from the catalog (`catalog.v1.json`), which "Hardening → 2" checked against the OCSC announcement: 3 subjects, 100/50/50 marks, pass at 60%/50%/60%, every subject must pass, 3 hours. The page cites "ประกาศสำนักงาน ก.พ. เรื่อง รับสมัครสอบเพื่อวัดความรู้ความสามารถทั่วไปด้วยระบบอิเล็กทรอนิกส์ ประจำปี 2570 (27 พ.ย. 2569) ข้อ 6, ข้อ 7 และเอกสารแนบท้าย 3" with a link to the PDF. The unconfirmed question counts (50/25/25) are not shown. If the catalog changes, the page and the FAQ change with it.
+- **FAQ** (`src/lib/faq.ts`): free?, account?, where progress is kept (guest vs Google, the 90-day guest clean-up), official OCSC?, mock vs e-Exam, marks, where exam dates come from, reporting a wrong question, deleting data, how many questions, other levels, devices, offline, contact. The numbers come from the catalog too.
+
+### Contact form and `POST /api/contact`
+
+- **Fields:** name (optional), email, topic (ปัญหาการใช้งาน, ข้อสอบหรือเฉลยผิด, บัญชีและข้อมูลส่วนตัว, ข้อเสนอแนะ, อื่น ๆ), message (10–2,000 characters). The browser and the Worker use the same check, `validateContact` in `packages/shared/src/contact.ts` (trims, removes control and bidi-override characters, counts characters not bytes).
+- **Stored and forwarded like question reports.** Each message is a row in D1 table `contact_message` (migration `0003_contact_messages`) and one `{"event":"contact_message",…}` line in Workers Logs. A signed-in sender's user ID is attached, so support can find their progress; no session is created for the sender.
+- **Spam:**
+  - a Workers rate limit of 5 messages a minute per IP (`CONTACT_LIMIT`, namespaces 7121 dev, 7122 staging);
+  - at most 10 messages per IP per 24 hours, counted in D1. The IP is stored only as an HMAC (keyed with `BETTER_AUTH_SECRET`), never in clear;
+  - a honeypot field (`website`, off screen, `aria-hidden`, not tabbable). A filled honeypot gets the same `201 {"ok":true}` as a real message and is dropped, so a bot learns nothing;
+  - bodies over 16 KB are refused (413), and the usual same-site origin check applies.
+- **Retention:** the nightly cron deletes messages older than 180 days and logs `{"event":"contact_cleanup",…}`. The form says so and links `/privacy`.
+- **Support email and LINE OA** are placeholders (`SUPPORT` in `apps/app/src/lib/site.ts`); while they are `null` the page shows "เร็ว ๆ นี้".
+
+### SEO
+
+- **Per-page title and description**, canonical URL, Open Graph and Twitter card tags (`summary_large_image`) on `/`, `/faq` and `/contact`, in the static HTML. Expo Router 58's static export does not write `expo-router/head` tags into the HTML, so each public page exports `generateMetadata` (`src/lib/metadata.ts`), which the export does write. The app screens get a noindex fallback with the same link-preview card (`AppHead` in `+html.tsx`).
+- **One site URL:** canonical, `og:url`, `og:image`, robots.txt and the sitemap all come from `SITE_URL` in `src/lib/site.ts`, set at build time with `EXPO_PUBLIC_SITE_URL` (default: the dev URL).
+- **OG image:** `apps/app/public/og.png`, 1200x630, 62 KB, the mascot and the headline. Regenerate with `cd apps/app && bun run og-image` (`tools/og-image.tsx`, rendered with system Chrome).
+- **robots.txt and sitemap.xml** are written into `dist` by `scripts/build-seo.ts` at the end of `export:web`. robots.txt disallows `/api/` and the app screens; the sitemap lists the public pages that exist in the build (`/`, `/faq`, `/contact`; `/privacy` and `/terms` join automatically once built).
+- `<html lang="th">`; FAQPage JSON-LD on `/faq`; real landmarks and headings (`header`, `nav`, `main`, `footer`, `h1`–`h3`).
+
+### Measurements (local `cf dev`, 2026-12-12)
+
+**First-load JS** (all scripts a page loads, gzip, KB = 1,000 bytes, `node tools/js-size.mjs apps/app/dist`), `main` before vs this branch:
+
+| Page | Before | After |
+|---|---|---|
+| `/` | 349 KB (was the learning home) | 349 KB (landing page) |
+| `/faq` | – | 348 KB |
+| `/contact` | – | 350 KB |
+| `/home` | – (was `/`, 349 KB) | 354 KB |
+| `/exam` | 350 KB | 354 KB |
+| `/lesson` | 348 KB | 353 KB |
+| `/welcome` | 346 KB | 351 KB |
+| `/practice` | 342 KB | 347 KB |
+| `/ranking` | 340 KB | 345 KB |
+
+The landing page costs no more than the old home page. The public pages' header, footer and content are in their own chunks, which app screens do not load. App screens grew about 5 KB: the shared chunk carries the accordion, the link button and the landing page's four FAQ answers (used by two public pages, so Metro puts them in `__common`), the route table for the three new pages, and the contact validation in `@beeready/shared`. The fonts and the runtime (about 300 KB of each page) are unchanged.
+
+**Lighthouse 13.8.0, mobile, local:**
+
+| Page | Performance | Accessibility | Best practices | SEO |
+|---|---|---|---|---|
+| `/` | 98 (LCP 0.9 s, TBT 20 ms, CLS 0) | 100 | 100 | 100 |
+| `/faq` | 99 | 100 | 100 | 100 |
+| `/contact` | 100 | 100 | 100 | 100 |
+
+### Tests
+
+- `packages/shared/test/contact.test.ts` (8): validation, lengths in characters, control characters, emails, topics, the honeypot.
+- `apps/worker/test/contact.test.ts` (9): stored and logged; IP only as a hash; a signed-in sender's ID attached; bad input 400 with the field errors; too large 413; honeypot accepted and dropped; cross-site origin 403; 5 a minute then 429; 10 a day then 429; the cron deletes messages older than 180 days.
+- `e2e/website.spec.ts` (13, at 360x800 and 820x1180): first visit shows the landing page and the CTA reaches onboarding; no guest is created on the landing page; the mock CTA; a returning learner skips the landing page (also with a query string); app screens still send first-timers to onboarding; the FAQ accordion (click and keyboard) and its JSON-LD; the contact page; form validation; the honeypot; a real message; the SEO tags; app screens noindex; robots.txt, sitemap.xml and the OG image.
+- `e2e/smoke.spec.ts` now starts from the landing page and expects home at `/home`.
+
 ## Tests
 
 | Suite | Where | Result |
 |---|---|---|
-| Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers) | `packages/shared/test`, `bunx vitest run` | **67 passed** |
-| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **124 passed** |
+| Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers, contact form) | `packages/shared/test`, `bunx vitest run` | **75 passed** |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **133 passed** |
 | Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev`, live dev and live staging |
+| Playwright: the public website (landing, routing, FAQ, contact, SEO) | `e2e/website.spec.ts`, same two sizes | **26 passed** on local `cf dev` (with the smoke test: 30 of 30) |
 | Public packs match `content/packs` | `bun run packs:check` | clean |
 | Typecheck (all workspaces, including the Worker tests) | `bun run typecheck` | clean |
 
@@ -257,6 +337,16 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 4. **Question counts.** 50/25/25 stays, labelled unconfirmed. Confirm it with OCSC or accept the label.
 5. **Guest clean-up on a future production Worker.** It deletes for real on dev and staging (`GUEST_CLEANUP_DRY_RUN=false`). For production, you may want a few nights of dry runs first to check the counts in Workers Logs.
 
+## Owner decisions (from the public website)
+
+1. **Support channels.** Fill in `SUPPORT.email` and `SUPPORT.lineOaId` in `apps/app/src/lib/site.ts` (the LINE OA basic ID, with the `@`). Until then `/contact` shows "เร็ว ๆ นี้" for both and the form is the only channel.
+2. **Site URL.** Set `EXPO_PUBLIC_SITE_URL` in the environment of the build that deploys the real domain (`provision.sh`, or the deploy workflow from the CI PR); canonical URLs, `og:url`, the OG image URL, robots.txt and the sitemap follow it. Unset, everything points at the dev URL, including on staging.
+3. **Dev and staging can be indexed.** robots.txt allows the public pages everywhere. If a search engine should only ever see production, make dev and staging builds noindex (`Disallow: /` in `scripts/build-seo.ts` and the `robots` tag in `src/lib/metadata.ts`) once a production URL exists.
+4. **Personal data in Workers Logs.** A contact message's email and text go into Workers Logs (that is how support reads them until there is an inbox), as well as D1 for 180 days. The privacy policy PR should say this. If you would rather keep email addresses out of the logs, log only the ID and topic and read the rest from D1.
+5. **Contact limits.** 5 a minute and 10 a day per IP. People behind one shared IP (an office, a mobile carrier's NAT) share the daily 10; raise `CONTACT_DAILY_LIMIT` in `apps/worker/src/contact.ts` if that bites.
+6. **`/privacy` and `/terms`** are linked from the footer and the form but are not on `main` yet. Put them in `apps/app/src/app/(site)/` so they get the header and footer; the sitemap picks them up on the next build.
+7. **FAQ wording.** The answers about deleting an account ("ส่งข้อความถึงเรา…") and offline use describe what the app does today; check they match how you want to handle requests.
+
 ## Known gaps
 
 - **Not built (outside the task list):**
@@ -264,7 +354,7 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
   - payments, LINE sign-in, real Ranking data and native builds. (The Payload question admin is on `beeready-admin-dev`; see ADMIN.md.)
   - อันดับ is a placeholder showing your own XP, and there is no weekly XP yet.
 - **Answers a user has been shown can be collected.** The packs no longer carry answers, but instant feedback reveals one answer per check (60 a minute per user), and a submitted mock's review reveals that mock's 30 answers, even after a blank submit. So a retake of the same mock can score 100%. A leaderboard should count first attempts only, or use rotating mocks.
-- **Question reports have no inbox.** They are stored in each user's Durable Object and logged once as `{"event":"question_report",…}` in Workers Logs (observability is on). There is no admin view yet.
+- **Question reports and contact messages have no inbox.** Reports are stored in each user's Durable Object and logged once as `{"event":"question_report",…}` in Workers Logs (observability is on); contact messages are in D1 (`contact_message`) and logged as `{"event":"contact_message",…}`. There is no admin view and no email forwarding yet.
 - **Exam structure:** the question counts per subject (50/25/25) are not in any official source; they are marked unconfirmed in the data and the app (see "Hardening → 2").
 - **Content volume:** 70 practice and 30 mock questions, enough to try the flows, not to study for weeks. The review left three questions it was unsure of:
   - m1-14: the analogy ชาวประมง : ทะเล is defensible but debatable;
@@ -294,7 +384,9 @@ bun run db:migrate:local && bun run dev         # cf dev on http://localhost:878
 bun run typecheck                               # all workspaces (repo root)
 (cd packages/shared && bunx vitest run)         # unit tests
 (cd apps/worker && bunx vitest run)             # API tests (workerd)
-bunx playwright test                            # smoke test against localhost:8787; BASE_URL=… for a live URL
+bunx playwright test                            # smoke + website tests against localhost:8787; BASE_URL=… for a live URL
+(cd apps/app && bun run og-image)               # regenerate public/og.png (1200x630) after a design change
+node tools/js-size.mjs apps/app/dist            # first-load JS per page (gzip/brotli)
 cd apps/worker && ./scripts/provision.sh dev    # or staging: build, migrate, upload secrets, deploy, smoke check
 ```
 

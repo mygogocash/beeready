@@ -62,7 +62,7 @@ function Frame({ children }: { children: ReactNode }) {
     <Screen
       header={
         <View className="flex-row items-center pt-2">
-          <IconButton testID="lesson-close" accessibilityLabel="กลับหน้าหลัก" onPress={() => router.dismissTo('/')} className="-ml-2">
+          <IconButton testID="lesson-close" accessibilityLabel="กลับหน้าหลัก" onPress={() => router.dismissTo('/home')} className="-ml-2">
             <Icon name="close" size={24} color="#3C4460" />
           </IconButton>
         </View>
@@ -79,7 +79,7 @@ function Problem({ message, onRetry }: { message: string; onRetry?: () => void }
       <View className="items-center pt-8" testID="lesson-error">
         <Bee mood="think" size={112} />
         <ErrorState message={message} onRetry={onRetry} />
-        <Button testID="lesson-home" variant={onRetry ? 'plain' : 'primary'} label="กลับหน้าหลัก" onPress={() => router.dismissTo('/')} />
+        <Button testID="lesson-home" variant={onRetry ? 'plain' : 'primary'} label="กลับหน้าหลัก" onPress={() => router.dismissTo('/home')} />
       </View>
     </Frame>
   );

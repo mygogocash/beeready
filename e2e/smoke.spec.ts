@@ -25,8 +25,10 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
 
-  // A new visitor is sent to onboarding before anything renders.
+  // A new visitor lands on the landing page; its main button opens onboarding.
   await page.goto('/');
+  await expect(id(page, 'landing-hero')).toBeVisible();
+  await id(page, 'cta-start').click();
   await expect(page).toHaveURL(/\/welcome$/);
 
   // Onboarding: intro → exam → date → start mode → daily goal.
@@ -42,7 +44,7 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
   await id(page, 'onboarding-next').click();
 
   // Home: countdown, streak, readiness, and the first unit to start.
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/home$/);
   await expect(id(page, 'stat-days')).toContainText(/\d/);
   await expect(id(page, 'stat-streak')).toBeVisible();
   await expect(id(page, 'stat-readiness')).toBeVisible();
@@ -66,7 +68,7 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
   await expect(id(page, 'lesson-summary')).toBeVisible();
   await shot(page, '04-lesson-summary');
   await id(page, 'summary-done').click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/home$/);
   await expect(id(page, 'stat-streak')).toContainText('1');
 
   // Mock exam from the practice tab.

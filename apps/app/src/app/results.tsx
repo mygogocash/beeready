@@ -13,8 +13,8 @@ import { findMock, getExam, loadPack, loadQuestions, subjectsOf, useAsync } from
 import { shareText } from '@/lib/share';
 import { retrySync, useStore } from '@/lib/store';
 
-/** Pops back to home (or replaces when home is not in the stack); replace('/') would stack a second tabs screen. */
-const goHome = () => router.dismissTo('/');
+/** Pops back to home (or replaces when home is not in the stack); replace('/home') would stack a second tabs screen. */
+const goHome = () => router.dismissTo('/home');
 
 /**
  * Results of a finished mock exam (/results?id=<attemptId>), read from the local store. The exam is

@@ -164,9 +164,19 @@ export function ProgressBar({
   );
 }
 
-export function Chip({ label, className = '', textClassName = '' }: { label: string; className?: string; textClassName?: string }) {
+export function Chip({
+  label,
+  className = '',
+  textClassName = '',
+  testID,
+}: {
+  label: string;
+  className?: string;
+  textClassName?: string;
+  testID?: string;
+}) {
   return (
-    <View className={`self-start rounded-full ${unless(className, /(^|\s)bg-/, 'bg-navy-50')} px-3 py-0.5 ${className}`}>
+    <View testID={testID} className={`self-start rounded-full ${unless(className, /(^|\s)bg-/, 'bg-navy-50')} px-3 py-0.5 ${className}`}>
       <T className={`text-xs font-bold ${unless(textClassName, COLOR_TOKEN, 'text-navy-700')} ${textClassName}`}>{label}</T>
     </View>
   );

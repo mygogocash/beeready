@@ -2,7 +2,7 @@
 
 Exam practice for the Thai civil-service exam (ก.พ. ภาค ก): a phone-first web app on Cloudflare, built with Expo Router (web), NativeWind, a Hono Worker, Better Auth on D1 and one Durable Object per user. It is planned to run as a LINE MINI App later.
 
-This is the **first free version (v1)**: guest-first, with onboarding, a learning path, practice lessons, a timed mock exam and results, using original sample questions. What was built, the tests, the measurements and the known gaps are in [REPORT.md](REPORT.md). The earlier spike report is kept there as an appendix.
+This is the **first free version (v1)**: guest-first, with onboarding, a learning path, practice lessons, a timed mock exam and results, using original sample questions. `/` is the public landing page (with `/faq` and `/contact`); the learning home is `/home`, and returning learners go straight there. What was built, the tests, the measurements and the known gaps are in [REPORT.md](REPORT.md). The earlier spike report is kept there as an appendix.
 
 - dev: https://beeready-dev.myinternal.workers.dev/
 - staging: https://beeready-staging.myinternal.workers.dev/
@@ -18,6 +18,8 @@ Tests:
 - `bun run typecheck` checks every workspace.
 - `cd packages/shared && bunx vitest run` runs the unit tests.
 - `cd apps/worker && bunx vitest run` runs the API tests on workerd.
-- `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
+- `bunx playwright test` runs the smoke and website tests against localhost:8787. Set `BASE_URL=` to run them against a live URL.
+
+The canonical URLs, social cards, robots.txt and sitemap.xml use `EXPO_PUBLIC_SITE_URL` (set it for the build; default: the dev URL). `cd apps/app && bun run og-image` regenerates the 1200x630 share image.
 
 Deploy with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`).

@@ -81,7 +81,7 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
   // A profile that arrives while onboarding (e.g. a returning Google user, from the server sync)
   // means there is nothing to set up: go home.
   useEffect(() => {
-    if (!edit && profile && !finishing.current) router.dismissTo('/');
+    if (!edit && profile && !finishing.current) router.dismissTo('/home');
   }, [edit, profile]);
 
   const today = bangkokDay(nowMs);
@@ -104,7 +104,7 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
     // placementPct) stays unless the quiz is taken again, which overwrites it.
     saveProfile({ examId, examDate: dateUnknown ? null : examDate, startMode, dailyGoal: goal });
     if (toPlacement) router.replace('/placement');
-    else router.dismissTo(edit ? '/me' : '/');
+    else router.dismissTo(edit ? '/me' : '/home');
   };
 
   const next = () => {

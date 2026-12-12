@@ -22,7 +22,7 @@ export async function signInWithLiff(): Promise<{ ok: true } | { ok: false; erro
 }
 
 /** Outside LINE (Safari, Chrome, iPad): classic OAuth redirect through access.line.me. */
-export async function signInWithRedirect(returnTo = '/'): Promise<void> {
+export async function signInWithRedirect(returnTo = '/home'): Promise<void> {
   await authClient.signIn.social({
     provider: 'line',
     callbackURL: returnTo,

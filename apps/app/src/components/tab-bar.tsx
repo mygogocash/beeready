@@ -4,8 +4,8 @@ import { Pressable, View } from 'react-native';
 import { Icon, type IconName } from './icons';
 import { T } from './ui';
 
-const TABS: { href: '/' | '/practice' | '/ranking' | '/me'; label: string; icon: IconName; testID: string }[] = [
-  { href: '/', label: 'เรียน', icon: 'path', testID: 'tab-learn' },
+const TABS: { href: '/home' | '/practice' | '/ranking' | '/me'; label: string; icon: IconName; testID: string }[] = [
+  { href: '/home', label: 'เรียน', icon: 'path', testID: 'tab-learn' },
   { href: '/practice', label: 'ฝึก', icon: 'dumbbell', testID: 'tab-practice' },
   { href: '/ranking', label: 'อันดับ', icon: 'trophy', testID: 'tab-ranking' },
   { href: '/me', label: 'ฉัน', icon: 'user', testID: 'tab-me' },
@@ -18,7 +18,7 @@ export function TabBar() {
     <View className="border-t border-ink-100 bg-white" accessibilityRole="tablist">
       <View className="mx-auto w-full max-w-[600px] flex-row">
         {TABS.map((t) => {
-          const active = t.href === '/' ? pathname === '/' : pathname.startsWith(t.href);
+          const active = pathname.startsWith(t.href);
           const color = active ? '#14224A' : '#687089';
           return (
             <Link key={t.href} href={t.href} asChild replace>

@@ -54,7 +54,7 @@ export function LessonSummary({
   return (
     <Screen
       testID="lesson-summary"
-      footer={<Button testID="summary-done" size="lg" label="เสร็จสิ้น" onPress={() => router.dismissTo('/')} />}
+      footer={<Button testID="summary-done" size="lg" label="เสร็จสิ้น" onPress={() => router.dismissTo('/home')} />}
     >
       <View className="items-center gap-2 pt-6 md:pt-10">
         <View className="max-w-full rounded-full bg-navy-50 px-3 py-0.5">

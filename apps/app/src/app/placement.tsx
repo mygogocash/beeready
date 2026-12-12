@@ -44,7 +44,7 @@ export default function Placement() {
   return <Quiz exam={exam} questions={questions.data} />;
 }
 
-function CloseRow({ onClose = () => router.dismissTo('/') }: { onClose?: () => void }) {
+function CloseRow({ onClose = () => router.dismissTo('/home') }: { onClose?: () => void }) {
   return (
     <View className="min-h-14 flex-row items-center">
       <IconButton accessibilityLabel="ปิด" testID="placement-close" onPress={onClose} className="-ml-2">
@@ -107,7 +107,7 @@ function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
   if (done) return <PlacementDone exam={exam} id={done.id} />;
 
   const subject = findSubject(exam, q.subjectId);
-  const close = () => (answers.length > 0 || choice !== null ? setConfirmClose(true) : router.dismissTo('/'));
+  const close = () => (answers.length > 0 || choice !== null ? setConfirmClose(true) : router.dismissTo('/home'));
 
   return (
     <>
@@ -173,7 +173,7 @@ function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
           <T className="text-ink-700">คำตอบที่ทำไว้จะไม่ถูกบันทึก กลับมาวัดระดับใหม่ได้จากแท็บ ฉัน</T>
           <View className="gap-2">
             <Button label="ทำต่อ" onPress={() => setConfirmClose(false)} testID="placement-stay" />
-            <Button variant="ghost" label="ออก" onPress={() => router.dismissTo('/')} testID="placement-leave-confirm" />
+            <Button variant="ghost" label="ออก" onPress={() => router.dismissTo('/home')} testID="placement-leave-confirm" />
           </View>
         </View>
       </Sheet>
@@ -199,7 +199,7 @@ function PlacementDone({ exam, id }: { exam: ExamInfo; id: string }) {
     <Screen
       testID="placement-done-screen"
       footer={
-        <Button testID="placement-done" size="lg" label="ไปที่บทเรียน" onPress={() => router.dismissTo('/')} className="md:min-h-16" />
+        <Button testID="placement-done" size="lg" label="ไปที่บทเรียน" onPress={() => router.dismissTo('/home')} className="md:min-h-16" />
       }
       className="pt-4 md:pt-10"
     >

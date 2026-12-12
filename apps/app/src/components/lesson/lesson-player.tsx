@@ -146,7 +146,7 @@ export function LessonPlayer({
 
   const requestClose = () => {
     // Nothing answered yet: nothing to lose, leave at once.
-    if (answers.length === 0 && choice === null) router.dismissTo('/');
+    if (answers.length === 0 && choice === null) router.dismissTo('/home');
     else setLeaveOpen(true);
   };
 
@@ -266,7 +266,7 @@ export function LessonPlayer({
               label="ออกจากบทเรียน"
               onPress={() => {
                 setLeaveOpen(false);
-                router.dismissTo('/');
+                router.dismissTo('/home');
               }}
             />
           </View>

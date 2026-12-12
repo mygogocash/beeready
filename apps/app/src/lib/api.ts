@@ -1,6 +1,7 @@
 import type {
   AttemptRequest,
   CheckResponse,
+  ContactRequest,
   FeaturesResponse,
   MeResponse,
   Profile,
@@ -20,6 +21,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** The parsed error body, when there was one (e.g. a contact form's field errors). */
+    readonly data: unknown = null,
   ) {
     super(`${status} ${code}`);
     this.name = 'ApiError';
@@ -42,7 +45,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (!res.ok) {
     const code = (data && typeof data === 'object' && ('error' in data ? (data as { error: unknown }).error : (data as { code?: unknown }).code)) || res.statusText;
-    throw new ApiError(res.status, String(code));
+    throw new ApiError(res.status, String(code), data);
   }
   return data as T;
 }
@@ -58,6 +61,8 @@ export const api = {
     request<CheckResponse>('GET', `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`),
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
+  /** The contact form. Needs no session; a signed-in user's ID is attached by the server. */
+  contact: (message: ContactRequest) => request<{ ok: true }>('POST', '/api/contact', message),
 
   /** Better Auth anonymous plugin: creates a guest user and sets the session cookie. */
   signInAnonymous: () => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/anonymous`, {}),

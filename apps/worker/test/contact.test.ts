@@ -1,0 +1,193 @@
+import { CONTACT_LIMITS } from "@beeready/shared";
+import { env, exports } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CONTACT_DAILY_LIMIT, CONTACT_RETENTION_DAYS, ipHash } from "../src/contact";
+import { ORIGIN, signInGuest } from "./helpers";
+
+/**
+ * POST /api/contact: the contact form. Stored in D1 and forwarded as a `contact_message` event in
+ * Workers Logs; rate-limited per IP (5 a minute, then a daily cap); honeypot posts are dropped.
+ * Each test uses its own client IP, so the rate limiter's counters do not leak between tests.
+ */
+
+const valid = { name: "สมหญิง", email: "somying@example.com", topic: "usage", message: "หน้าข้อสอบจำลองโหลดไม่ขึ้นค่ะ" };
+const DAY_MS = 86_400_000;
+
+let ipCounter = 0;
+const newIp = () => `203.0.113.${++ipCounter}`;
+
+interface Sent {
+	status: number;
+	body: any;
+	headers: Headers;
+}
+
+async function send(body: unknown, opts: { ip?: string; origin?: string | null; cookie?: string; raw?: string } = {}): Promise<Sent> {
+	const headers = new Headers({ "content-type": "application/json", "cf-connecting-ip": opts.ip ?? newIp() });
+	const origin = opts.origin === undefined ? ORIGIN : opts.origin;
+	if (origin) headers.set("origin", origin);
+	if (opts.cookie) headers.set("cookie", opts.cookie);
+	const res = await exports.default!.fetch(
+		new Request(`${ORIGIN}/api/contact`, { method: "POST", headers, body: opts.raw ?? JSON.stringify(body) }),
+	);
+	const text = await res.text();
+	return { status: res.status, body: text ? JSON.parse(text) : null, headers: res.headers };
+}
+
+interface Row {
+	id: string;
+	created_at: number;
+	topic: string;
+	name: string | null;
+	email: string;
+	message: string;
+	user_id: string | null;
+	ip_hash: string;
+}
+
+const rows = async (email: string) =>
+	(await env.DB.prepare("SELECT * FROM contact_message WHERE email = ? ORDER BY created_at").bind(email).all<Row>()).results;
+
+function contactEvents(log: ReturnType<typeof vi.spyOn>) {
+	return log.mock.calls
+		.map((c: unknown[]) => String(c[0]))
+		.filter((l: string) => l.startsWith("{"))
+		.map((l: string) => JSON.parse(l))
+		.filter((e: { event?: string }) => e.event === "contact_message");
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("POST /api/contact", () => {
+	it("stores a valid message, forwards it to Workers Logs, and needs no session", async () => {
+		const log = vi.spyOn(console, "log");
+		const email = `a-${crypto.randomUUID()}@example.com`;
+		const ip = newIp();
+		const res = await send({ ...valid, email, message: `  ${valid.message}  ` }, { ip });
+		expect(res.status).toBe(201);
+		expect(res.body).toEqual({ ok: true });
+		expect(res.headers.get("cache-control")).toBe("private, no-store");
+
+		const [row] = await rows(email);
+		expect(row).toMatchObject({ topic: "usage", name: "สมหญิง", email, message: valid.message, user_id: null });
+		// The IP is kept only as an HMAC.
+		expect(row!.ip_hash).toBe(await ipHash(env.BETTER_AUTH_SECRET, ip));
+		expect(JSON.stringify(row)).not.toContain(ip);
+
+		const events = contactEvents(log);
+		expect(events).toEqual([
+			{ event: "contact_message", id: row!.id, createdAt: row!.created_at, userId: null, name: "สมหญิง", email, topic: "usage", message: valid.message },
+		]);
+	});
+
+	it("attaches the sender's user ID when they are signed in, without creating a session", async () => {
+		const guest = await signInGuest();
+		const me = await guest.me();
+		const cookie = [...guest.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+		const email = `b-${crypto.randomUUID()}@example.com`;
+		const res = await send({ ...valid, email }, { cookie });
+		expect(res.status).toBe(201);
+		expect((await rows(email))[0]!.user_id).toBe(me.id);
+		expect(res.headers.getSetCookie()).toEqual([]);
+	});
+
+	it("rejects bad input with the fields that are wrong", async () => {
+		const email = `c-${crypto.randomUUID()}@example.com`;
+		const cases: [unknown, Record<string, string>][] = [
+			[{}, { email: "required", topic: "required", message: "required" }],
+			[{ ...valid, email: "not-an-email" }, { email: "invalid" }],
+			[{ ...valid, email, topic: "refund" }, { topic: "invalid" }],
+			[{ ...valid, email, message: "สั้น" }, { message: "too_short" }],
+			[{ ...valid, email, message: "ก".repeat(CONTACT_LIMITS.messageMax + 1) }, { message: "too_long" }],
+			[{ ...valid, email, name: "ก".repeat(CONTACT_LIMITS.name + 1) }, { name: "too_long" }],
+			[[valid], { email: "required", topic: "required", message: "required" }],
+		];
+		for (const [body, fields] of cases) {
+			const res = await send(body);
+			expect(res.status, JSON.stringify(body).slice(0, 80)).toBe(400);
+			expect(res.body).toEqual({ error: "invalid_contact", fields });
+		}
+		const notJson = await send(null, { raw: "name=x&email=y" });
+		expect(notJson.status).toBe(400);
+		expect(notJson.body.error).toBe("invalid_contact");
+		expect(await rows(email)).toEqual([]);
+	});
+
+	it("rejects a body over 16 KB", async () => {
+		const res = await send(null, { raw: JSON.stringify({ ...valid, message: "x".repeat(CONTACT_LIMITS.body) }) });
+		expect(res.status).toBe(413);
+		expect(res.body).toEqual({ error: "too_large" });
+	});
+
+	it("answers a honeypot post like a real one, but stores and forwards nothing", async () => {
+		const log = vi.spyOn(console, "log");
+		const email = `d-${crypto.randomUUID()}@example.com`;
+		const res = await send({ ...valid, email, website: "https://spam.example" });
+		expect(res.status).toBe(201);
+		expect(res.body).toEqual({ ok: true });
+		expect(await rows(email)).toEqual([]);
+		expect(contactEvents(log)).toEqual([]);
+		// Even an otherwise invalid honeypot post gets the same answer.
+		expect((await send({ website: "x" })).status).toBe(201);
+	});
+
+	it("rejects cross-site posts", async () => {
+		const res = await send(valid, { origin: "https://evil.example" });
+		expect(res.status).toBe(403);
+		expect(res.body).toEqual({ error: "invalid_origin" });
+	});
+
+	it("is rate-limited per IP: 5 a minute, then 429 with Retry-After", async () => {
+		const ip = newIp();
+		for (let i = 0; i < 5; i++) {
+			// Invalid posts count too: the limit runs before anything is read.
+			const res = await send(i % 2 ? valid : {}, { ip });
+			expect(res.status, `post ${i + 1}`).not.toBe(429);
+		}
+		const limited = await send(valid, { ip });
+		expect(limited.status).toBe(429);
+		expect(limited.body).toEqual({ error: "too_many_messages" });
+		expect(limited.headers.get("retry-after")).toBe("60");
+		// Another IP is not affected.
+		expect((await send(valid)).status).toBe(201);
+	});
+
+	it(`caps each IP at ${CONTACT_DAILY_LIMIT} messages in 24 hours`, async () => {
+		const ip = newIp();
+		const hash = await ipHash(env.BETTER_AUTH_SECRET, ip);
+		const now = Date.now();
+		const insert = (id: string, createdAt: number) =>
+			env.DB.prepare(
+				"INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES (?, ?, 'other', NULL, 'x@example.com', 'ข้อความเก่า ๆ ทดสอบ', NULL, ?)",
+			)
+				.bind(id, createdAt, hash)
+				.run();
+		// Older than a day: does not count.
+		for (let i = 0; i < 5; i++) await insert(`old-${ip}-${i}`, now - DAY_MS - 60_000);
+		for (let i = 0; i < CONTACT_DAILY_LIMIT - 1; i++) await insert(`new-${ip}-${i}`, now - 3600_000);
+		expect((await send(valid, { ip })).status).toBe(201);
+		const capped = await send(valid, { ip });
+		expect(capped.status).toBe(429);
+		expect(capped.body).toEqual({ error: "too_many_messages" });
+		expect(capped.headers.get("retry-after")).toBe("3600");
+	});
+
+	it(`the daily Cron Trigger deletes messages older than ${CONTACT_RETENTION_DAYS} days`, async () => {
+		const log = vi.spyOn(console, "log");
+		const now = Date.now();
+		const insert = (id: string, createdAt: number) =>
+			env.DB.prepare(
+				"INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES (?, ?, 'other', NULL, 'retention@example.com', 'ข้อความทดสอบการลบ', NULL, 'h')",
+			)
+				.bind(id, createdAt)
+				.run();
+		await insert("expired", now - (CONTACT_RETENTION_DAYS + 1) * DAY_MS);
+		await insert("kept", now - (CONTACT_RETENTION_DAYS - 1) * DAY_MS);
+		const worker = exports.default as unknown as { scheduled(o: { cron: string; scheduledTime: number }): Promise<unknown> };
+		await worker.scheduled({ cron: "17 20 * * *", scheduledTime: now });
+		expect((await rows("retention@example.com")).map((r) => r.id)).toEqual(["kept"]);
+		const entry = log.mock.calls.map((c) => JSON.parse(String(c[0]))).find((e) => e.event === "contact_cleanup");
+		expect(entry).toEqual({ event: "contact_cleanup", retentionDays: CONTACT_RETENTION_DAYS, deleted: 1 });
+	});
+});

@@ -1,4 +1,5 @@
 import {
+  CONTACT_LIMITS,
   type AttemptKind,
   type AttemptRequest,
   type CheckResponse,
@@ -15,12 +16,15 @@ import {
   bangkokDay,
   checkAnswerSet,
   isDayKey,
+  isHoneypotFilled,
   scoreAnswers,
+  validateContact,
   xpFor,
 } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
 
 import { createAuth } from './auth';
+import { CONTACT_DAILY_LIMIT, CONTACT_RETENTION_DAYS, ipHash, purgeContactMessages, recentFromIp, storeContact } from './contact';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
@@ -198,6 +202,43 @@ app.post('/reports', async (c) => {
   return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
 });
 
+/**
+ * The contact form (/contact). No session needed (the public pages never create a guest), but a
+ * signed-in sender's user ID is attached so support can find their progress. Rate-limited per IP
+ * (CONTACT_LIMIT: a few a minute) and capped per IP per day. A post with the honeypot filled in
+ * gets the same answer as a real one and is dropped, so a bot learns nothing.
+ */
+app.post('/contact', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') ?? 'local';
+  const { success } = await c.env.CONTACT_LIMIT.limit({ key: ip });
+  if (!success) return c.json({ error: 'too_many_messages' }, 429, { ...noStore, 'Retry-After': '60' });
+  const length = Number(c.req.header('content-length') ?? 0);
+  if (length > CONTACT_LIMITS.body) return c.json({ error: 'too_large' }, 413, noStore);
+  const text = await c.req.text();
+  if (text.length > CONTACT_LIMITS.body) return c.json({ error: 'too_large' }, 413, noStore);
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // reported as invalid below
+  }
+  if (isHoneypotFilled(body)) return c.json({ ok: true }, 201, noStore);
+  const parsed = validateContact(body);
+  if (!parsed.ok) return c.json({ error: 'invalid_contact', fields: parsed.errors }, 400, noStore);
+
+  const now = Date.now();
+  const hash = await ipHash(c.env.BETTER_AUTH_SECRET, ip);
+  if ((await recentFromIp(c.env.DB, hash, now)) >= CONTACT_DAILY_LIMIT) {
+    return c.json({ error: 'too_many_messages' }, 429, { ...noStore, 'Retry-After': '3600' });
+  }
+  const userId = c.req.header('cookie') ? await requireUser(c).then((u) => u?.id ?? null, () => null) : null;
+  const message = { id: crypto.randomUUID(), createdAt: now, userId, ...parsed.value };
+  await storeContact(c.env.DB, message, hash);
+  // Forwarded as one structured event in Workers Logs (observability), like question reports.
+  console.log(JSON.stringify({ event: 'contact_message', ...message }));
+  return c.json({ ok: true }, 201, noStore);
+});
+
 app.post('/progress/reset', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
@@ -216,6 +257,9 @@ export default {
     const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
     // Counts only: no user IDs or emails in the logs.
     console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+    // Contact messages older than the retention period (not affected by the dry-run flag).
+    const deleted = await purgeContactMessages(env.DB, Date.now());
+    console.log(JSON.stringify({ event: 'contact_cleanup', retentionDays: CONTACT_RETENTION_DAYS, deleted }));
   },
 } satisfies ExportedHandler<Env>;
 

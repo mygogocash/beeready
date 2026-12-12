@@ -548,8 +548,15 @@ export async function resetProgress(): Promise<void> {
   clearLocal();
 }
 
-/** Starts syncing in the background and again when the tab comes back or the network returns. */
+let syncStarted = false;
+
+/**
+ * Starts syncing in the background and again when the tab comes back or the network returns. Called
+ * when the first app screen opens (never on the public pages); later calls do nothing.
+ */
 export function startSync() {
+  if (syncStarted) return;
+  syncStarted = true;
   hydrate();
   void sync();
   if (typeof window === 'undefined') return;
