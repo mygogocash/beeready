@@ -22,4 +22,8 @@ Tests:
 
 The canonical URLs, social cards, robots.txt and sitemap.xml use `EXPO_PUBLIC_SITE_URL` (set it for the build; default: the dev URL). Only the production build is open to search engines: build it with `EXPO_PUBLIC_SITE_URL=<production URL> EXPO_PUBLIC_ALLOW_INDEXING=true`. Every other build (local, CI, dev, staging) serves `Disallow: /` and noindex on every page. `cd apps/app && bun run og-image` regenerates the 1200x630 share image.
 
-Deploy with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`).
+Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
+
+## Contributing and CI/CD
+
+Code lands through a pull request to `main`: CI must pass and CodeRabbit must approve, then the PR is squash-merged. After that, dev deploys itself through GitHub Actions; staging deploys only on demand. [CONTRIBUTING.md](CONTRIBUTING.md) describes the flow, the checks, the deploys, and the GitHub secrets and who manages them.
