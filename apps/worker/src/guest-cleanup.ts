@@ -1,5 +1,6 @@
 import { anonymousBase } from './auth-options';
 import type { UserProgress } from './progress-do';
+import { deleteUsersStatements, erasePending } from './user-deletion';
 
 /**
  * Deletes guests (Better Auth anonymous users) who have not used BeeReady for 90 days: their D1
@@ -21,7 +22,8 @@ import type { UserProgress } from './progress-do';
  * Crash safety and idempotence: each batch is one D1 transaction that copies the selected IDs into
  * `guest_purge` and deletes those users (sessions go with them). The Durable Objects are erased
  * afterwards and each `guest_purge` row is removed once its object is erased, so if a run stops
- * halfway, the next run erases the rest first. Running it twice deletes nothing twice.
+ * halfway, the next run erases the rest first. Running it twice deletes nothing twice. The deleting
+ * and erasing is user-deletion.ts, which account deletion (POST /api/account/delete) uses too.
  *
  * Logs are counts only, never IDs or emails.
  */
@@ -45,6 +47,8 @@ export interface GuestCleanupOptions {
   eraseConcurrency?: number;
   /** Test hook: runs after each batch is deleted from D1, before its objects are erased. */
   afterBatch?: (batch: number) => Promise<void>;
+  /** Objects whose erase already failed in this invocation (finishPurges): not retried until the next. */
+  failed?: Set<string>;
 }
 
 export interface GuestCleanupResult {
@@ -99,8 +103,13 @@ export async function cleanupGuests(
   if (opts.dryRun) return result;
 
   // Objects whose erase failed in this run are not retried until the next run.
-  const failed = new Set<string>();
-  const erase = () => erasePending(db, progress, { limit: batchSize, concurrency, failed }, result);
+  const failed = opts.failed ?? new Set<string>();
+  const erase = async () => {
+    const r = await erasePending(db, progress, { limit: batchSize, concurrency, failed });
+    result.erased += r.erased;
+    result.eraseFailed += r.eraseFailed;
+    result.skipped += r.skipped;
+  };
   // An earlier run that stopped halfway: erase its leftovers first.
   await erase();
 
@@ -115,15 +124,13 @@ export async function cleanupGuests(
         )
         .bind(now, cutoff, cutoff, batchSize),
       // Same transaction, so these are exactly the users just queued (older queue rows have no
-      // user left). Sessions also go by ON DELETE CASCADE; deleting them here does not rely on it.
-      db
-        .prepare(`DELETE FROM session WHERE user_id IN (SELECT u.id FROM guest_purge p JOIN user u ON u.id = p.user_id WHERE ${INACTIVE_GUEST})`)
-        .bind(cutoff, cutoff),
-      db
-        .prepare(`DELETE FROM user WHERE id IN (SELECT u.id FROM guest_purge p JOIN user u ON u.id = p.user_id WHERE ${INACTIVE_GUEST})`)
-        .bind(cutoff, cutoff),
+      // user left): their sessions, any other per-user rows, then the users.
+      ...deleteUsersStatements(db, `SELECT u.id FROM guest_purge p JOIN user u ON u.id = p.user_id WHERE ${INACTIVE_GUEST}`, [
+        cutoff,
+        cutoff,
+      ]),
     ]);
-    const count = steps[2]?.meta.changes ?? 0;
+    const count = steps[steps.length - 1]?.meta.changes ?? 0;
     if (count === 0) break;
     result.batches += 1;
     result.deleted += count;
@@ -138,42 +145,6 @@ export async function cleanupGuests(
 async function countInactiveGuests(db: D1Database, cutoff: number): Promise<number> {
   const row = await db.prepare(`SELECT count(*) AS n FROM user u WHERE ${INACTIVE_GUEST}`).bind(cutoff, cutoff).first<{ n: number }>();
   return row?.n ?? 0;
-}
-
-/** Erases the Durable Objects of queued users that are gone from D1, oldest first, then unqueues them. */
-async function erasePending(
-  db: D1Database,
-  progress: DurableObjectNamespace<UserProgress>,
-  opts: { limit: number; concurrency: number; failed: Set<string> },
-  result: GuestCleanupResult,
-): Promise<void> {
-  // A queued user who still exists was never deleted (cannot happen, as queueing and deleting share
-  // a transaction): unqueue without erasing, so a live user's progress is never touched.
-  const dropped = await db.prepare(`DELETE FROM guest_purge WHERE user_id IN (SELECT id FROM user)`).run();
-  result.skipped += dropped.meta.changes ?? 0;
-
-  const { results } = await db
-    .prepare(`SELECT user_id FROM guest_purge WHERE user_id NOT IN (SELECT value FROM json_each(?)) ORDER BY queued_at LIMIT ?`)
-    .bind(JSON.stringify([...opts.failed]), opts.limit)
-    .all<{ user_id: string }>();
-  const ids = results.map((r) => r.user_id);
-  const done: string[] = [];
-  for (let i = 0; i < ids.length; i += opts.concurrency) {
-    const chunk = ids.slice(i, i + opts.concurrency);
-    const outcomes = await Promise.allSettled(chunk.map((id) => progress.getByName(id).erase()));
-    outcomes.forEach((o, j) => {
-      const id = chunk[j]!;
-      if (o.status === 'fulfilled') done.push(id);
-      else {
-        opts.failed.add(id);
-        result.eraseFailed += 1;
-      }
-    });
-  }
-  if (done.length > 0) {
-    await db.prepare(`DELETE FROM guest_purge WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)).run();
-    result.erased += done.length;
-  }
 }
 
 /** Deletes only when the flag is "false" (any case, spaces ignored): a missing or mistyped value is a dry run. */

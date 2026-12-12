@@ -650,36 +650,7 @@ test.describe('consent', () => {
     for (const e of rec.events) expect([first, second], e.event).toContain(e.properties.distinct_id);
   });
 
-  test('a mock resumed after a session change is not counted for the next account', async ({ page }) => {
-    const rec = await record(page, { posthog: true });
-    await onboard(page, () => id(page, 'consent-accept').click());
-    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
-    const first = await analyticsIdOf(page);
-
-    // Learner A starts the mock exam...
-    await id(page, 'tab-practice').click();
-    await id(page, 'mock-start-mock-1').click();
-    await id(page, 'exam-start').click();
-    await id(page, 'choice-1').click();
-    // Reload with no session cookie. The app resumes the saved exam and signs in as guest B.
-    await page.context().clearCookies();
-    await page.reload();
-    const second = await replacementId(page, first);
-    await expect.poll(() => rec.events.some((e) => e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
-
-    await id(page, 'exam-next').click();
-    await id(page, 'exam-submit').click();
-    await id(page, 'submit-confirm').click();
-    await expect(id(page, 'results-score')).toContainText(/\d+\s*\/\s*30/);
-
-    // Wait for a later event from B so any wrongly attributed mock_submit has reached the recorder.
-    await id(page, 'results-home').click();
-    await id(page, 'tab-ranking').click();
-    await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
-    expect(rec.events.filter((e) => e.event === 'mock_submit')).toEqual([]);
-  });
-
-  test('a mock another account answered in is not counted for the learner who started it', async ({ page }) => {
+  test('a mock exam is resumed and counted only for the account that started it', async ({ page }) => {
     const rec = await record(page, { posthog: true });
     await onboard(page, () => id(page, 'consent-accept').click());
     await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
@@ -691,19 +662,20 @@ test.describe('consent', () => {
     await id(page, 'mock-start-mock-1').click();
     await id(page, 'exam-start').click();
     await id(page, 'choice-1').click();
-    // ...learner B, on the same device without A's session, carries on with it...
+    // ...learner B, on the same device without A's session, does not get it...
     await page.context().clearCookies();
     await page.reload();
     const second = await replacementId(page, first);
     await expect.poll(() => rec.events.some((e) => e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
-    await id(page, 'exam-next').click();
-    await id(page, 'choice-2').click();
-    // ...and A, signed in again, submits it: the score is not A's own.
+    await expect(id(page, 'exam-intro')).toBeVisible();
+    await expect(id(page, 'exam-timer')).toHaveCount(0);
+    // ...and A, signed in again, carries on and submits it: counted for A, under A's ID only.
     await page.context().clearCookies();
     await page.context().addCookies(sessionA);
     const seen = rec.events.length;
     await page.reload();
     await expect.poll(() => rec.events.slice(seen).some((e) => e.properties.distinct_id === first), { timeout: 20_000 }).toBe(true);
+    await id(page, 'exam-next').click();
     await id(page, 'exam-submit').click();
     await id(page, 'submit-confirm').click();
     await expect(id(page, 'results-score')).toContainText(/\d+\s*\/\s*30/);
@@ -713,7 +685,7 @@ test.describe('consent', () => {
     await expect
       .poll(() => rec.events.slice(seen).some((e) => e.event === 'ranking_view' && e.properties.distinct_id === first), { timeout: 20_000 })
       .toBe(true);
-    expect(rec.events.filter((e) => e.event === 'mock_submit')).toEqual([]);
+    expect(rec.events.filter((e) => e.event === 'mock_submit').map((e) => e.properties.distinct_id)).toEqual([first]);
   });
 
   test('a report answered after a session change is not counted for the next account', async ({ page }) => {

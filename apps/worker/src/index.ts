@@ -4,6 +4,13 @@ import {
   type AttemptRequest,
   type CheckResponse,
   DAILY_GOALS,
+  DATA_EXPORT_FORMAT,
+  DELETE_CONFIRM_WORD,
+  DELETE_REQUEST_ID_PATTERN,
+  type DataExport,
+  type DeleteAccountRequest,
+  type DeleteAccountResponse,
+  type ExportedAccount,
   type FeaturesResponse,
   type MeResponse,
   type Profile,
@@ -20,6 +27,7 @@ import {
   xpFor,
 } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 
 import { analyticsId, posthogConfig } from './analytics';
 import { createAuth } from './auth';
@@ -27,19 +35,32 @@ import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimi
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
-import type { ScoredAttempt, UserProgress } from './progress-do';
+import { maintenanceOn, maintenanceResponse } from './maintenance';
+import { type ScoredAttempt, type UserProgress, isUserDeleted } from './progress-do';
+import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
 export { UserProgress } from './progress-do';
 
 /**
  * One Worker:
- * - static assets (the Expo web export in ../app/dist) are served by Workers static assets
- *   *before* this code runs, except for /api/* (runWorkerFirst in cloudflare.config.ts);
+ * - static files (the Expo web export in ../app/dist: scripts, fonts, packs, icons) are served by
+ *   Workers static assets *before* this code runs; the app's pages come through this code first
+ *   (runWorkerFirst in cloudflare.config.ts) only so that maintenance mode can answer them, and
+ *   are otherwise passed straight to the static assets;
  * - /api/auth/* is Better Auth (D1); the rest of /api/* is BeeReady's API (Hono), with each
  *   user's progress in their own UserProgress Durable Object.
  */
 type AppEnv = { Bindings: Env };
 const app = new Hono<AppEnv>().basePath('/api');
+
+// A call to a deleted user's progress object (a request admitted just before the account was
+// deleted, or a 5-minute session cookie cache on another device): the user is gone, so 401.
+app.onError((err, c) => {
+  if (isUserDeleted(err)) return c.json({ error: 'unauthorized' }, 401, { 'Cache-Control': 'private, no-store' });
+  if (err instanceof HTTPException) return err.getResponse();
+  console.error(err);
+  return c.text('Internal Server Error', 500);
+});
 
 const ATTEMPT_KINDS: readonly AttemptKind[] = ['lesson', 'drill', 'placement', 'mock'];
 /** A drill picks its questions from the whole practice pool: at most this many per set. */
@@ -57,9 +78,20 @@ function authFor(c: Context<AppEnv>, db?: D1Database) {
   return createAuth(c.env, { db, progress: progressNs(c) });
 }
 
-async function requireUser(c: Context<AppEnv>) {
-  const session = await authFor(c).api.getSession({ headers: c.req.raw.headers });
-  return session?.user ?? null;
+/**
+ * The signed-in user, or null. `fresh` skips the 5-minute session cookie cache and checks the
+ * session in D1: every write uses it, so a device whose cookie cache outlives a deleted account (or
+ * a signed-out session) cannot write data for that user. Reads may use the cache.
+ */
+async function requireSession(c: Context<AppEnv>, opts: { fresh?: boolean } = {}) {
+  return authFor(c).api.getSession({
+    headers: c.req.raw.headers,
+    ...(opts.fresh ? { query: { disableCookieCache: true } } : {}),
+  });
+}
+
+async function requireUser(c: Context<AppEnv>, opts: { fresh?: boolean } = {}) {
+  return (await requireSession(c, opts))?.user ?? null;
 }
 
 const noStore = { 'Cache-Control': 'private, no-store' };
@@ -141,7 +173,7 @@ app.get('/progress', async (c) => {
 });
 
 app.put('/profile', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = await c.req.json().catch(() => null);
   const profile = parseProfile(body);
@@ -176,7 +208,7 @@ app.get('/check', async (c) => {
 });
 
 app.post('/attempts', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = (await c.req.json().catch(() => null)) as AttemptRequest | null;
   const now = Date.now();
@@ -194,7 +226,7 @@ app.post('/attempts', async (c) => {
 });
 
 app.post('/reports', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = (await c.req.json().catch(() => null)) as ReportRequest | null;
   if (
@@ -216,25 +248,228 @@ app.post('/reports', async (c) => {
 });
 
 app.post('/progress/reset', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   await progressNs(c).getByName(user.id).erase();
   return c.json({ ok: true }, 200, noStore);
 });
 
-app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL).hostname }));
+/**
+ * Delete my account (PDPA right to erasure), for guests and Google users alike: the Better Auth
+ * user, sessions and sign-in accounts in D1, any other per-user D1 rows, and the progress Durable
+ * Object (user-deletion.ts, the same path as the 90-day guest clean-up). Body: DeleteAccountRequest,
+ * with the word the learner typed, the account they confirmed and a request ID. Then this
+ * browser's session cookies are cleared.
+ *
+ * A retry with the same request ID after the first request went through (its response was lost)
+ * gets that deletion's outcome from its receipt. Another device of the same user is signed out
+ * too: its sessions are gone, its writes check the session in D1 (requireSession `fresh`), and the
+ * erased object refuses any call (USER_DELETED → 401).
+ */
+app.post('/account/delete', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Partial<Record<keyof DeleteAccountRequest, unknown>> | null;
+  const confirm = typeof body?.confirm === 'string' ? body.confirm.normalize('NFC').trim() : '';
+  if (confirm !== DELETE_CONFIRM_WORD) return c.json({ error: 'confirm_required' }, 400, noStore);
+  const requestId = typeof body?.requestId === 'string' && DELETE_REQUEST_ID_PATTERN.test(body.requestId) ? body.requestId : null;
+  const userId = typeof body?.userId === 'string' && body.userId ? body.userId : null;
+  if (!requestId || !userId) return c.json({ error: 'invalid_request' }, 400, noStore);
+
+  const user = await requireUser(c, { fresh: true });
+  const receipt = await deletionReceipt(c.env.DB, requestId);
+  if (receipt) {
+    // A retry of a deletion that went through. If the browser is signed in as someone else by now,
+    // say so: the app must not wipe that account's data on this device.
+    if (user && user.id !== userId) return c.json({ error: 'account_changed' }, 409, noStore);
+    if (!user) await appendClearedCookies(c);
+    const response: DeleteAccountResponse = { ok: true, progressErased: receipt.progressErased };
+    return c.json(response, 200, noStore);
+  }
+  if (!user) {
+    // No session (expired, or deleted elsewhere): drop the cookies, so this browser starts afresh.
+    await appendClearedCookies(c);
+    return c.json({ error: 'unauthorized' }, 401, noStore);
+  }
+  if (user.id !== userId) return c.json({ error: 'account_changed' }, 409, noStore);
+
+  const guest = !!(user as { isAnonymous?: boolean | null }).isAnonymous;
+  const { usersDeleted, progressErased } = await deleteAccount(c.env.DB, progressNs(c), user.id, requestId);
+  // Counts only: no user ID or email in the logs.
+  console.log(JSON.stringify({ event: 'account_deleted', guest, usersDeleted, progressErased }));
+  await appendClearedCookies(c);
+  const response: DeleteAccountResponse = { ok: true, progressErased };
+  return c.json(response, 200, noStore);
+});
+
+/**
+ * Whether the deletion with this request ID went through: for an app whose delete request got no
+ * answer at all, before it makes or adopts another account on that device. The request ID is
+ * random and known only to the browser that sent it, so no session is needed (the session is gone
+ * if the deletion went through). 404 when there is no such deletion.
+ *
+ * When it did go through, this answer also expires the browser's session cookies, as the lost
+ * answer would have, but only if they hold no live session (checked in D1, in this request): a
+ * browser signed in to another account since then keeps that sign-in.
+ */
+app.get('/account/deletion', async (c) => {
+  const requestId = c.req.query('requestId') ?? '';
+  if (!DELETE_REQUEST_ID_PATTERN.test(requestId)) return c.json({ error: 'invalid_request' }, 400, noStore);
+  const receipt = await deletionReceipt(c.env.DB, requestId);
+  if (!receipt) return c.json({ error: 'no_such_deletion' }, 404, noStore);
+  if (!(await requireUser(c, { fresh: true }))) await appendClearedCookies(c);
+  const response: DeleteAccountResponse = { ok: true, progressErased: receipt.progressErased };
+  return c.json(response, 200, noStore);
+});
+
+/**
+ * Expired Better Auth session cookies on the response (sign-out answers with them even when the
+ * session rows are gone). Never throws: the caller has already done its work.
+ */
+async function appendClearedCookies(c: Context<AppEnv>) {
+  try {
+    const signedOut = await authFor(c).api.signOut({ headers: c.req.raw.headers, returnHeaders: true });
+    for (const cookie of signedOut.headers.getSetCookie()) c.header('Set-Cookie', cookie, { append: true });
+  } catch (e) {
+    console.warn(JSON.stringify({ event: 'clear_cookies_failed', error: String(e) }));
+  }
+}
+
+/**
+ * Download my data (PDPA right of access): everything BeeReady keeps about this learner as one
+ * JSON file (DataExport in packages/shared). No tokens, no answer key. Rate-limited per user.
+ */
+app.get('/account/export', async (c) => {
+  // The account the learner is looking at: a file for another account (another tab signed in
+  // meanwhile) would be the wrong one to keep before deleting.
+  const expected = c.req.query('userId');
+  if (!expected) return c.json({ error: 'invalid_request' }, 400, noStore);
+  const session = await requireSession(c, { fresh: true });
+  if (!session) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const { user } = session;
+  if (user.id !== expected) return c.json({ error: 'account_changed' }, 409, noStore);
+  const { success } = await c.env.EXPORT_LIMIT.limit({ key: user.id });
+  if (!success) return c.json({ error: 'too_many_exports' }, 429, { ...noStore, 'Retry-After': '60' });
+
+  const now = Date.now();
+  const [account, progress] = await Promise.all([
+    exportAccount(c.env.DB, user.id, session.session.id),
+    progressNs(c).getByName(user.id).exportForLearner(now),
+  ]);
+  if (!account) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const body: DataExport = {
+    format: DATA_EXPORT_FORMAT,
+    version: 1,
+    exportedAt: new Date(now).toISOString(),
+    about: EXPORT_ABOUT,
+    account,
+    ...progress,
+  };
+  return c.body(JSON.stringify(body, null, 2), 200, {
+    ...noStore,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': `attachment; filename="beeready-data-${bangkokDay(now)}.json"`,
+    'X-Content-Type-Options': 'nosniff',
+  });
+});
+
+app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL).hostname, maintenance: maintenanceOn(c.env.MAINTENANCE) }));
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 export default {
-  fetch: app.fetch,
-  /** Daily Cron Trigger (cloudflare.config.ts): delete guests inactive for 90 days. */
-  async scheduled(_controller, env, ctx) {
-    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
-    // Counts only: no user IDs or emails in the logs.
-    console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+  async fetch(request, env, ctx) {
+    if (maintenanceOn(env.MAINTENANCE)) {
+      const closed = maintenanceResponse(request);
+      if (closed) return closed;
+    }
+    const { pathname } = new URL(request.url);
+    // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
+    if (env.ASSETS && pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    return app.fetch(request, env, ctx);
+  },
+  /**
+   * Cron Triggers (cloudflare.config.ts). Every hour ("47 * * * *"): finish deletions whose erase
+   * failed (the purge queue). Daily ("17 20 * * *"): a shorter purge-queue pass, which leaves room
+   * in the invocation's subrequest budget, then delete guests inactive for 90 days.
+   */
+  async scheduled(controller, env, ctx) {
+    // The hourly trigger is the one whose hour field is "*".
+    const daily = controller.cron.trim().split(/\s+/)[1] !== '*';
+    // Objects whose erase failed are not retried again in this invocation.
+    const failed = new Set<string>();
+    // The purge queue and the daily clean-up are attempted independently; a failure of either still
+    // fails the invocation (after the other has run), so it shows in the Cron Trigger's history.
+    let purgeError: unknown = null;
+    try {
+      const purged = await finishPurges(env.DB, progressOf(ctx), { failed, maxBatches: daily ? 1 : 3 });
+      // Counts only: no user IDs or emails in the logs.
+      if (purged.erased + purged.eraseFailed + purged.skipped > 0) console.log(JSON.stringify({ event: 'purge_queue', ...purged }));
+    } catch (e) {
+      purgeError = e;
+      console.error(JSON.stringify({ event: 'purge_queue_failed', error: String(e) }));
+    }
+    if (daily) {
+      if (maintenanceOn(env.MAINTENANCE)) {
+        // Learners cannot sign in during maintenance, so a guest near the 90-day mark could not
+        // renew: the clean-up waits until maintenance is over.
+        console.log(JSON.stringify({ event: 'guest_cleanup', skipped: 'maintenance' }));
+      } else {
+        const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
+        console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+      }
+    }
+    if (purgeError) throw purgeError;
   },
 } satisfies ExportedHandler<Env>;
+
+// ---- account data export ----------------------------------------------------------------------------
+
+const EXPORT_ABOUT =
+  'ไฟล์นี้คือข้อมูลทั้งหมดที่ BeeReady เก็บเกี่ยวกับคุณ ณ เวลาที่ดาวน์โหลด ได้แก่ บัญชีและอุปกรณ์ที่เข้าสู่ระบบ การตั้งค่าการสอบ สถิติ ' +
+  'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
+  'และคะแนนรวมของบทเรียนและแบบฝึก) และรายงานปัญหาข้อสอบที่คุณส่ง ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
+  'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
+
+/** Placeholder addresses Better Auth needs (guests, LINE without the email permission): not real. */
+const PLACEHOLDER_EMAIL = /@[a-z0-9.-]+\.beeready\.invalid$/i;
+
+/** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
+async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
+  const [users, accounts, sessions] = await db.batch([
+    db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
+    db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
+    db
+      .prepare(`SELECT id, created_at, updated_at, expires_at, ip_address, user_agent FROM session WHERE user_id = ? ORDER BY created_at`)
+      .bind(userId),
+  ]);
+  type UserRow = { id: string; name: string; email: string; image: string | null; created_at: number; updated_at: number; is_anonymous: number | null };
+  const u = (users!.results as UserRow[])[0];
+  if (!u) return null;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  return {
+    id: u.id,
+    name: u.name,
+    email: PLACEHOLDER_EMAIL.test(u.email) ? null : u.email,
+    isGuest: !!u.is_anonymous,
+    image: u.image,
+    createdAt: iso(u.created_at),
+    updatedAt: iso(u.updated_at),
+    signInMethods: (accounts!.results as { provider_id: string; account_id: string; created_at: number }[]).map((a) => ({
+      provider: a.provider_id,
+      accountId: a.account_id,
+      createdAt: iso(a.created_at),
+    })),
+    sessions: (
+      sessions!.results as { id: string; created_at: number; updated_at: number; expires_at: number; ip_address: string | null; user_agent: string | null }[]
+    ).map((s) => ({
+      createdAt: iso(s.created_at),
+      updatedAt: iso(s.updated_at),
+      expiresAt: iso(s.expires_at),
+      ipAddress: s.ip_address,
+      userAgent: s.user_agent,
+      current: s.id === currentSessionId,
+    })),
+  };
+}
 
 // ---- validation and scoring -----------------------------------------------------------------------
 
@@ -290,7 +525,8 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
   // Clamp client clocks: a set finished up to 7 days ago (sent late from an offline queue) still
   // counts for the day it was finished; anything in the future counts as now.
   const finishedAt = Number.isFinite(body.finishedAt) ? Math.min(Math.max(body.finishedAt, now - 7 * 86_400_000), now) : now;
-  const startedAt = Number.isFinite(body.startedAt) ? Math.min(body.startedAt, finishedAt) : finishedAt;
+  // A set takes minutes; a day covers any real one and keeps the stored time a valid date.
+  const startedAt = Number.isFinite(body.startedAt) ? Math.min(Math.max(body.startedAt, finishedAt - 86_400_000), finishedAt) : finishedAt;
   const limit = body.kind === 'mock' ? (mockTimeLimitSec(exam, body.setId) ?? 3600) + 60 : 2 * 3600;
   const durationSec = Math.max(0, Math.min(limit, Math.round((finishedAt - startedAt) / 1000)));
   return {

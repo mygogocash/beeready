@@ -13,3 +13,6 @@ GOOGLE_CLIENT_SECRET=
 # PostHog (optional): a project API key (phc_…, public) and its host. Empty = PostHog off locally.
 POSTHOG_KEY=
 POSTHOG_HOST=https://us.i.posthog.com
+# Maintenance mode, local only (optional): uncomment, then restart cf dev. Deployed Workers: see
+# README.md, "Maintenance mode".
+# MAINTENANCE=true

@@ -20,10 +20,18 @@ import { WEB_ANALYTICS_TOKEN_BY_HOST } from '@/lib/config';
  *   banner that every static page contains, so it never flashes for returning visitors;
  * - on a host with a Web Analytics token (src/lib/config.ts) it adds Cloudflare's cookieless beacon.
  * PostHog is never in the HTML: it loads only after consent (src/lib/analytics.ts).
+ *
+ * Home-screen app: public/manifest.webmanifest and public/icons (tools/make-icons.mjs), plus the iOS
+ * meta tags below. INSTALL_SCRIPT keeps Chrome's beforeinstallprompt event, which can fire before
+ * the app's scripts load, for the "เพิ่มไว้หน้าจอหลัก" hint in ฉัน (src/lib/install.web.ts). There is
+ * no service worker: the app already copes with being offline, and a cached app shell would outlive
+ * deploys (see REPORT.md on pack versions).
  */
 const ANALYTICS_SCRIPT = headAnalyticsScript(WEB_ANALYTICS_TOKEN_BY_HOST);
 
 const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
+
+const INSTALL_SCRIPT = `(function(){try{window.__beeInstall=null;var n=function(){dispatchEvent(new Event('bee:install'))};addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__beeInstall=e;n()});addEventListener('appinstalled',function(){window.__beeInstall=null;n()})}catch(e){}})();`;
 
 const BASE_CSS = `
 html,body{background:#FBF7EF;-webkit-text-size-adjust:100%}
@@ -45,8 +53,16 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="theme-color" content="#FBF7EF" />
         <title>BeeReady · เตรียมสอบ ก.พ. ภาค ก</title>
         <meta name="description" content="ฝึกข้อสอบ ก.พ. ภาค ก วันละนิด พร้อมข้อสอบเสมือนจริงแบบจับเวลา (ข้อสอบตัวอย่างที่เขียนขึ้นใหม่)" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+        <meta name="application-name" content="BeeReady" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta name="apple-mobile-web-app-title" content="บีเรดดี้" />
         <script dangerouslySetInnerHTML={{ __html: ROUTE_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: ANALYTICS_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }} />
         <style dangerouslySetInnerHTML={{ __html: BASE_CSS }} />
         <ScrollViewStyleReset />
         {headNodes}

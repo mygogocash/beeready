@@ -7,6 +7,7 @@ import {
 	answersFor,
 	attempt,
 	exam,
+	inOneRateLimitWindow,
 	mock1Pack,
 	practicePacks,
 	question,
@@ -87,14 +88,16 @@ describe("GET /api/check (practice feedback, one answer)", () => {
 	});
 
 	it("is rate-limited per user: 60 a minute, then 429 with Retry-After", async () => {
-		const guest = await signInGuest();
-		for (let i = 0; i < 60; i++) expect((await check(guest, "ana-002", i % 4)).status, `check ${i + 1}`).toBe(200);
-		const limited = await check(guest, "ana-002", 0);
-		expect(limited.status).toBe(429);
-		expect(limited.body).toEqual({ error: "too_many_checks" });
-		expect(limited.headers.get("retry-after")).toBe("60");
-		// Another user is not affected.
-		expect((await check(await signInGuest(), "ana-002", 0)).status).toBe(200);
+		await inOneRateLimitWindow(60, async () => {
+			const guest = await signInGuest();
+			for (let i = 0; i < 60; i++) expect((await check(guest, "ana-002", i % 4)).status, `check ${i + 1}`).toBe(200);
+			const limited = await check(guest, "ana-002", 0);
+			expect(limited.status).toBe(429);
+			expect(limited.body).toEqual({ error: "too_many_checks" });
+			expect(limited.headers.get("retry-after")).toBe("60");
+			// Another user is not affected.
+			expect((await check(await signInGuest(), "ana-002", 0)).status).toBe(200);
+		});
 	});
 });
 

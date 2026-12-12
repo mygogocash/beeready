@@ -24,6 +24,13 @@ export interface Env {
   POSTHOG_KEY?: string;
   /** PostHog ingestion host, e.g. https://us.i.posthog.com or https://eu.i.posthog.com. */
   POSTHOG_HOST?: string;
+  /** Rate limiter for GET /api/account/export (download my data), keyed by user ID. */
+  EXPORT_LIMIT: RateLimit;
+  /**
+   * "true": maintenance mode (503 pages and API, /api/health still answers). A Worker secret set
+   * and removed with `cf workers secrets`, not declared in cloudflare.config.ts (see maintenance.ts).
+   */
+  MAINTENANCE?: string;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';

@@ -9,3 +9,16 @@ export const guestPurge = sqliteTable('guest_purge', {
   userId: text('user_id').primaryKey(),
   queuedAt: integer('queued_at').notNull(),
 });
+
+/**
+ * Receipts of account deletions (POST /api/account/delete), so that a retried request whose first
+ * response was lost gets the real outcome instead of a bare 401. The request ID is random, made by
+ * the app for one deletion and known only to that browser. No user ID or other personal data.
+ * Rows older than DELETION_RECEIPT_DAYS are removed by the purge-queue cron (user-deletion.ts).
+ */
+export const accountDeletion = sqliteTable('account_deletion', {
+  requestId: text('request_id').primaryKey(),
+  /** 1 once the user's progress object was erased by this request, 0 if left to the purge queue. */
+  progressErased: integer('progress_erased').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
