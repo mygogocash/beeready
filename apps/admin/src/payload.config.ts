@@ -8,6 +8,7 @@ import { CloudflareContext, getCloudflareContext } from '@opennextjs/cloudflare'
 import { GetPlatformProxyOptions } from 'wrangler'
 import { r2Storage } from '@payloadcms/storage-r2'
 
+import { auth } from './auth'
 import { collections } from './collections'
 import { Users } from './collections/Users'
 
@@ -50,6 +51,7 @@ export default buildConfig({
       baseDir: path.resolve(dirname),
     },
   },
+  auth,
   collections,
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',
