@@ -94,7 +94,9 @@ export function track<E extends AnalyticsEventName>(
   if (clean.dropped.length && typeof __DEV__ !== 'undefined' && __DEV__) {
     console.warn(`[bee] analytics: dropped ${clean.dropped.join(', ')} from ${event}`);
   }
-  if (client && active) {
+  // At once only under its own account's identity. An event that names another account (the Google
+  // account a guest just signed in to) waits until that account's ID is installed.
+  if (client && active && (!opts.owner || opts.owner === identity?.userId)) {
     capture({ event, props: clean.props, now: !!opts.now });
   } else if (queue.length < MAX_QUEUE) {
     queue.push({ event, props: clean.props, now: !!opts.now, owner: opts.owner ?? ctx.user?.id ?? null });
