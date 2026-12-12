@@ -57,7 +57,8 @@ print(f"   {name} = {db_id}")
 PY
 
 echo "==> Migrations"
-"${CF[@]}" d1 migrations apply "$DB_ID" --dir migrations --mode "$MODE"
+# Reads the ID back from cloudflare.config.ts, the config cf deploy uses below: one identity.
+bun scripts/d1-migrate.ts "$MODE"
 
 echo "==> Secrets"
 SECRETS_FILE="$(mktemp)"

@@ -1,0 +1,60 @@
+name: Record a dev release
+description: >
+  Records the state of this commit's release to one dev target, for the dev release gate
+  (.github/actions/dev-gate): `deploying` right before the deploy changes anything (D1 migrations
+  included), `verified` once the target's smoke has passed. The record is a tiny artifact of this
+  run, dev-<target>-<state>, kept for the repository's artifact retention.
+
+  A re-run of the job replaces the run's earlier record of that state, and replacing an artifact
+  deletes it before uploading the new one. So the newest record, which the gate reads
+  (DEV_LAST_RUN and DEV_LAST_STATE), is never replaced: when it is already this run's record of
+  this state, it is kept as it is. An interrupted replacement can then lose only an older record,
+  never the one that says whether the target is pending.
+
+inputs:
+  target:
+    description: app or admin
+    required: true
+  state:
+    description: deploying or verified
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Write the ${{ inputs.target }} ${{ inputs.state }} record
+      id: write
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        STATE: ${{ inputs.state }}
+      run: |
+        case "$TARGET/$STATE" in
+          app/deploying | app/verified | admin/deploying | admin/verified) ;;
+          *) echo "::error::target must be app or admin and state deploying or verified, got '$TARGET' and '$STATE'"; exit 1 ;;
+        esac
+        if [[ "${DEV_LAST_RUN:-}" == "$GITHUB_RUN_ID" && "${DEV_LAST_STATE:-}" == "$STATE" ]]; then
+          echo "The newest $TARGET record is already this run's $STATE record: kept, not replaced."
+          echo "upload=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        mkdir -p "$RUNNER_TEMP/dev-release"
+        echo "$GITHUB_SHA" > "$RUNNER_TEMP/dev-release/$TARGET-$STATE"
+        echo "upload=true" >> "$GITHUB_OUTPUT"
+
+    - name: Upload the ${{ inputs.target }} ${{ inputs.state }} record
+      if: steps.write.outputs.upload == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: dev-${{ inputs.target }}-${{ inputs.state }}
+        path: ${{ runner.temp }}/dev-release/${{ inputs.target }}-${{ inputs.state }}
+        if-no-files-found: error
+        overwrite: true
+
+    - name: It is now the newest ${{ inputs.target }} record
+      if: steps.write.outputs.upload == 'true'
+      shell: bash
+      env:
+        STATE: ${{ inputs.state }}
+      run: |
+        { echo "DEV_LAST_RUN=$GITHUB_RUN_ID"; echo "DEV_LAST_STATE=$STATE"; } >> "$GITHUB_ENV"
