@@ -62,8 +62,15 @@ export interface ProgressSummary {
   recentMocks: AttemptSummary[];
   /** The mistake-review queue (see review.ts). */
   review: ReviewSummary;
+  /**
+   * The latest attempts the server has, newest first (at most RECENT_ATTEMPT_IDS). The app skips a
+   * set still waiting to upload whose ID is here: it was saved, only its response was lost.
+   */
+  recentAttemptIds: string[];
   updatedAt: number;
 }
+
+export const RECENT_ATTEMPT_IDS = 50;
 
 /** Counts of the user's mistake-review queue. */
 export interface ReviewSummary {

@@ -101,6 +101,8 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
   - A review round starts only once the sets done before it are on the server, so the queue and schedules it reads are current. Otherwise it shows a retry.
   - Offline, the review behaves like a lesson: feedback needs the network and shows a retry message.
   - The due count updates at once from the sets waiting to upload. They are applied to the server's set of due IDs (`dueAfterPending`), so a set the server already has never counts twice. A review set keeps its round's schedules, so one left unsent since an earlier day becomes due again on the right day.
+  - The summary lists the latest 50 saved attempt IDs (`recentAttemptIds`). A set still waiting whose ID is there was saved and only its response was lost, so its XP, totals and review changes are not applied a second time.
+  - A queue read that a sync overtook is read again (`readUnchanged`), so a round never starts from an older queue than the one the app shows.
   - The app syncs again when the Bangkok day changes, so a tab left open past midnight shows the questions that became due.
 
 ### Small UI fixes
@@ -191,8 +193,8 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 
 | Suite | Where | Result |
 |---|---|---|
-| Unit tests (scoring, timer, dates, streak, readiness, path, placement, review scheduling and the offline due count, Thai line breaks, pack validation, public packs and the built site carry no answers) | `packages/shared/test`, `bunx vitest run` | **103 passed** (the 2 built-site tests run once `apps/app/dist` exists) |
-| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **153 passed** |
+| Unit tests (scoring, timer, dates, streak, readiness, path, placement, review scheduling and the offline due count, Thai line breaks, pack validation, public packs and the built site carry no answers) | `packages/shared/test`, `bunx vitest run` | **107 passed** (the 2 built-site tests run once `apps/app/dist` exists) |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **154 passed** |
 | Admin tests | `apps/admin`, `bunx vitest run` | **47 passed** |
 | Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev` |
 | Playwright: mistake review. A wrong answer, then the home card and badge, then a review (offline retry first) clears it and the server has it due tomorrow. Also the empty state, Back/Forward in onboarding, auto-scroll at 360x640, reset offline, and a mock's mistakes reviewed from its results. | `e2e/review.spec.ts`, both sizes | **4 passed** on local `cf dev` |
@@ -207,7 +209,7 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 - reports and their limits; reset; the origin check;
 - the 5,000-attempt benchmark and the v1→v2 migration;
 - the answer check API, server reviews and the guest clean-up (see "Hardening");
-- the review queue (`test/review.test.ts`): `GET /api/review` and its ordering and limit, `dueIds`, and `?ids=` with its validation; mock answers sent `no-store`; which attempts enter the queue (mocks and placement only once scored); scheduling across days; the reset after a wrong answer; early reviews; idempotency and late attempts; validation; the v2→v3 and v1→v3 backfills; the import merge; and that no review payload carries an answer.
+- the review queue (`test/review.test.ts`): `GET /api/review` and its ordering and limit, `dueIds`, and `?ids=` with its validation; mock answers sent `no-store`; `recentAttemptIds`; which attempts enter the queue (mocks and placement only once scored); scheduling across days; the reset after a wrong answer; early reviews; idempotency and late attempts; validation; the v2→v3 and v1→v3 backfills; the import merge; and that no review payload carries an answer.
 
 **The guest-to-Google move is tested end to end.** The test signs its own RS256 Google ID token against a mocked JWKS. It checks that:
 - the progress moved and the guest was deleted;

@@ -9,6 +9,7 @@ import {
   dueAfterPending,
   isReviewDue,
   nextReview,
+  readUnchanged,
   reviewMinutes,
 } from '../src';
 
@@ -132,36 +133,36 @@ describe('the due count with sets not uploaded yet (dueAfterPending)', () => {
   const at0 = (dueDay = D): ReviewSchedule => ({ step: 0, dueDay, learned: false });
 
   it('a mistake becomes due once, even if it was due already', () => {
-    expect(dueAfterPending(['a'], [{ kind: 'lesson', day: D, answers: [wrong('a'), wrong('b'), right('c')] }], D)).toEqual(['a', 'b']);
+    expect(dueAfterPending(['a'], [{ id: 's1', kind: 'lesson', day: D, answers: [wrong('a'), wrong('b'), right('c')] }], D)).toEqual(['a', 'b']);
   });
 
   it('a right review answer clears a due question; outside a review it does not', () => {
     const schedules = { a: at0(), b: at0() };
-    expect(dueAfterPending(['a', 'b'], [{ kind: 'review', day: D, answers: [right('a'), wrong('b')], schedules }], D)).toEqual(['b']);
-    expect(dueAfterPending(['a'], [{ kind: 'drill', day: D, answers: [right('a')] }], D)).toEqual(['a']);
+    expect(dueAfterPending(['a', 'b'], [{ id: 's2', kind: 'review', day: D, answers: [right('a'), wrong('b')], schedules }], D)).toEqual(['b']);
+    expect(dueAfterPending(['a'], [{ id: 's3', kind: 'drill', day: D, answers: [right('a')] }], D)).toEqual(['a']);
   });
 
   it('a second right review of the same questions the same day clears nothing more', () => {
-    const first = { kind: 'review' as const, day: D, answers: [right('a'), right('b')], schedules: { a: at0(), b: at0() } };
+    const first = { id: 's4', kind: 'review' as const, day: D, answers: [right('a'), right('b')], schedules: { a: at0(), b: at0() } };
     expect(dueAfterPending(['a', 'b', 'c'], [first, first], D)).toEqual(['c']);
   });
 
   it('a set the server already counted (its response was lost) changes nothing again', () => {
     // The review cleared a and got b wrong; the server's fresh list already says so.
-    const review = { kind: 'review' as const, day: D, answers: [right('a'), wrong('b')], schedules: { a: at0(), b: at0() } };
+    const review = { id: 's5', kind: 'review' as const, day: D, answers: [right('a'), wrong('b')], schedules: { a: at0(), b: at0() } };
     expect(dueAfterPending(['b'], [review], D)).toEqual(['b']);
   });
 
   it('a mistake then a right review of it, in order, leaves it cleared', () => {
     const sets = [
-      { kind: 'lesson' as const, day: D, answers: [wrong('a')] },
-      { kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0() } },
+      { id: 's6', kind: 'lesson' as const, day: D, answers: [wrong('a')] },
+      { id: 's7', kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0() } },
     ];
     expect(dueAfterPending([], sets, D)).toEqual([]);
   });
 
   it('a review left unsent since an earlier day counts from that day: due again once its interval is over', () => {
-    const fromStep0 = { kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0() } };
+    const fromStep0 = { id: 's8', kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0() } };
     expect(dueAfterPending(['a'], [fromStep0], D)).toEqual([]);
     expect(dueAfterPending(['a'], [fromStep0], addDays(D, 1))).toEqual(['a']); // step 1: 1 day
     const fromStep1 = { ...fromStep0, schedules: { a: { step: 1, dueDay: D, learned: false } } };
@@ -172,8 +173,42 @@ describe('the due count with sets not uploaded yet (dueAfterPending)', () => {
     expect(dueAfterPending(['a'], [fromStep2], addDays(D, 30))).toEqual([]);
   });
 
+  it('skips a set the server already counted, even when the question is due again since', () => {
+    // A right review of a was saved (only its response was lost); then a mistake on another device
+    // made a due again. The server's list says a is due; replaying the review must not clear it.
+    const saved = { id: 'saved', kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0() } };
+    expect(dueAfterPending(['a'], [saved], D, ['saved'])).toEqual(['a']);
+    expect(dueAfterPending(['a'], [saved], D, ['other'])).toEqual([]);
+  });
+
   it('a right answer before the due day moves nothing', () => {
-    const early = { kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0(addDays(D, 2)) } };
+    const early = { id: 's9', kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0(addDays(D, 2)) } };
     expect(dueAfterPending(['a'], [early], addDays(D, 2))).toEqual(['a']);
+  });
+});
+
+describe('reading the queue while a sync writes (readUnchanged)', () => {
+  it('returns the first read when nothing was written meanwhile', async () => {
+    let reads = 0;
+    const out = await readUnchanged(async () => ++reads, () => 0);
+    expect(out).toEqual({ value: 1, current: true });
+  });
+
+  it('reads again when a write landed during the read, and returns the newer read', async () => {
+    let version = 0;
+    let reads = 0;
+    // The first read races a sync (the version moves while it is out); the second does not.
+    const read = async () => {
+      reads += 1;
+      if (reads === 1) version += 1;
+      return `read ${reads}`;
+    };
+    expect(await readUnchanged(read, () => version)).toEqual({ value: 'read 2', current: true });
+  });
+
+  it('gives up after the tries and says the value may be out of date', async () => {
+    let version = 0;
+    const read = async () => ++version;
+    expect(await readUnchanged(read, () => version, 3)).toEqual({ value: 3, current: false });
   });
 });

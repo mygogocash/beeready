@@ -73,6 +73,8 @@ export function reviewMinutes(count: number): number {
 
 /** A set not on the server yet, as dueAfterPending() needs it. */
 export interface PendingReviewInput {
+  /** The attempt ID (a set the server already counted is skipped). */
+  id: string;
   kind: AttemptKind;
   /** The Bangkok day the set was finished. */
   day: string;
@@ -86,12 +88,20 @@ export interface PendingReviewInput {
  * mistake is due (again) on the day of the set, and a right answer in a review moves the question
  * by nextReview() from the day of the set, which may already be today again (a review left
  * unsent since yesterday). It works on the set of due IDs, so a set the server already counted
- * (sent, but its response was lost) changes nothing a second time, and a question answered right
- * twice in one day moves once.
+ * twice in one day moves once. Sets in `counted` (the server's recentAttemptIds) are already in
+ * `dueIds` and are skipped: replaying one could undo what happened after it (a mistake on another
+ * device making the question due again).
  */
-export function dueAfterPending(dueIds: readonly string[], sets: readonly PendingReviewInput[], today: string): string[] {
+export function dueAfterPending(
+  dueIds: readonly string[],
+  sets: readonly PendingReviewInput[],
+  today: string,
+  counted: readonly string[] = [],
+): string[] {
   const due = new Set(dueIds);
+  const skip = new Set(counted);
   for (const set of sets) {
+    if (skip.has(set.id)) continue;
     for (const a of set.answers) {
       if (!a.correct) {
         due.add(a.questionId);
@@ -107,4 +117,21 @@ export function dueAfterPending(dueIds: readonly string[], sets: readonly Pendin
     }
   }
   return [...due];
+}
+
+/**
+ * Reads until no write landed while the read was out: `version` is bumped by every write that
+ * replaces what the read returns. Gives up after `tries` reads and says so (`current: false`).
+ */
+export async function readUnchanged<T>(
+  read: () => Promise<T>,
+  version: () => number,
+  tries = 3,
+): Promise<{ value: T; current: boolean }> {
+  for (let i = 1; ; i++) {
+    const before = version();
+    const value = await read();
+    if (version() === before) return { value, current: true };
+    if (i >= tries) return { value, current: false };
+  }
 }

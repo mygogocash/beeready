@@ -23,6 +23,7 @@ import {
   dueAfterPending,
   judgeExam,
   mergeUnitProgress,
+  readUnchanged,
 } from '@beeready/shared';
 import { useSyncExternalStore } from 'react';
 
@@ -118,6 +119,7 @@ function emptySummary(profile: Profile | null, nowMs: number): ProgressSummary {
     topics: [],
     readiness: null,
     recentMocks: [],
+    recentAttemptIds: [],
     review: EMPTY_REVIEW,
     updatedAt: 0,
   };
@@ -244,19 +246,27 @@ function deriveSummary(s: StoreState, nowMs: number): ProgressSummary {
       streak: { ...out.streak, current: alive ? out.streak.current : 0, practisedToday: false, atRisk: alive },
     };
   }
-  for (const p of s.pending) {
+  // Sets the server already saved (only the response was lost) are in its summary already.
+  const counted = new Set(base.recentAttemptIds ?? []);
+  const uncounted = s.pending.filter((p) => !counted.has(p.id));
+  for (const p of uncounted) {
     const r = s.results[p.id];
     if (r?.score) out = applyResult(out, r, r.score, today);
   }
-  return { ...out, review: pendingReview(out.review, s, today) };
+  return { ...out, review: pendingReview(out.review, uncounted, s.results, today) };
 }
 
 /** The due questions with the pending sets on top (dueAfterPending); the server's summary replaces it. */
-function pendingReview(review: ReviewSummary, s: StoreState, today: string): ReviewSummary {
-  const sets = s.pending.flatMap((p) => {
-    const r = s.results[p.id];
+function pendingReview(
+  review: ReviewSummary,
+  pending: readonly AttemptRequest[],
+  results: StoreState['results'],
+  today: string,
+): ReviewSummary {
+  const sets = pending.flatMap((p) => {
+    const r = results[p.id];
     if (!r?.score) return [];
-    return [{ kind: r.kind, day: bangkokDay(r.finishedAt), answers: r.score.answers, schedules: r.reviewSchedules }];
+    return [{ id: r.id, kind: r.kind, day: bangkokDay(r.finishedAt), answers: r.score.answers, schedules: r.reviewSchedules }];
   });
   if (sets.length === 0) return review;
   const dueIds = dueAfterPending(review.dueIds, sets, today);
@@ -549,16 +559,19 @@ export function retrySync(): Promise<void> {
  * went in meanwhile): then they may be older than it.
  */
 export async function fetchReviewQueue(ids?: readonly string[]): Promise<ReviewQueueResponse> {
-  const generation = serverGeneration;
-  let queue: ReviewQueueResponse;
-  try {
-    queue = await api.review(ids);
-  } catch (e) {
-    if (!(e instanceof ApiError) || e.status !== 401) throw e;
-    await ensureSession();
-    queue = await api.review(ids);
-  }
-  if (generation === serverGeneration && state.server) {
+  const read = async () => {
+    try {
+      return await api.review(ids);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 401) throw e;
+      await ensureSession();
+      return api.review(ids);
+    }
+  };
+  // A sync that replaced the summary while the queue was being read may have changed the queue:
+  // read again, so the round and its schedules are not older than what the app shows.
+  const { value: queue, current } = await readUnchanged(read, () => serverGeneration);
+  if (current && state.server) {
     const { due, dueIds, nextDueDay, queued, learned } = queue;
     setState({ server: { ...state.server, review: { due, dueIds, nextDueDay, queued, learned } } });
   }

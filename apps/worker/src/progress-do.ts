@@ -14,6 +14,7 @@ import {
   type AttemptSummary,
   type Profile,
   type ProgressSummary,
+  RECENT_ATTEMPT_IDS,
   REVIEW_SESSION_MAX,
   type RecordAttemptResponse,
   type ReviewScheduleItem,
@@ -731,6 +732,10 @@ export class UserProgress extends DurableObject<Env> {
     ).map(toSummary);
     const streak = computeStreak(days, today);
     const review = this.readReview(today, stats).summary;
+    // Newest saved first (rowid follows inserts; finish times may arrive out of order).
+    const recentAttemptIds = read<{ id: string }>(`SELECT id FROM attempts ORDER BY rowid DESC LIMIT ?`, RECENT_ATTEMPT_IDS).map(
+      (r) => r.id,
+    );
     return {
       userId,
       profile,
@@ -749,6 +754,7 @@ export class UserProgress extends DurableObject<Env> {
       readiness: exam?.subjects ? computeReadiness(exam.subjects, topics) : null,
       recentMocks,
       review,
+      recentAttemptIds,
       updatedAt: nowMs,
     };
   }

@@ -471,6 +471,40 @@ describe("moving a guest's queue to an account", () => {
 	});
 });
 
+describe("the summary lists the latest saved attempts", () => {
+	it("newest saved first (whatever their finish times), once each, at most 50", async () => {
+		const userId = `recent-${crypto.randomUUID()}`;
+		const stub = userProgress(userId);
+		const now = Date.now();
+		const send = async (req: AttemptRequest) => {
+			const scored = scoreRequest(req, now);
+			if ("error" in scored) throw new Error(scored.error);
+			return stub.recordAttempt(userId, scored.attempt, now);
+		};
+		const saved: string[] = [];
+		for (let i = 0; i < 51; i++) {
+			// The last one finished earliest (an upload from a device that was offline).
+			const finishedAt = i === 50 ? now - 3 * DAY_MS : now - (50 - i) * 60_000;
+			const req = attempt("drill", "drill", answersFor([U1[0]!], new Set()), { startedAt: finishedAt - 60_000, finishedAt });
+			await send(req);
+			saved.push(req.id);
+		}
+		const lastReq = attempt("drill", "drill", answersFor([U1[0]!], new Set()));
+		const first = await send(lastReq);
+		if ("error" in first) throw new Error(first.error);
+		const ids = first.summary.recentAttemptIds;
+		expect(ids).toHaveLength(50);
+		expect(ids[0]).toBe(first.attempt.id);
+		expect(ids[1]).toBe(saved[50]);
+		expect(ids.slice(2)).toEqual(saved.slice(2, 50).reverse());
+		// A resend (the response was lost) is a duplicate: listed once, still newest.
+		const again = await send(lastReq);
+		if ("error" in again) throw new Error(again.error);
+		expect(again.duplicate).toBe(true);
+		expect(again.summary.recentAttemptIds).toEqual(ids);
+	});
+});
+
 describe("the queue holds IDs and schedules only", () => {
 	it("GET /api/review and the summary never carry an answer or an explanation", async () => {
 		const guest = await signInGuest();
