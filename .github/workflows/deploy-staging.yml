@@ -41,3 +41,6 @@ jobs:
     uses: ./.github/workflows/deploy-app.yml
     with:
       mode: staging
+    # The called job reads CLOUDFLARE_API_TOKEN from its environment's secrets; a reusable workflow
+    # sees environment secrets only when the caller inherits secrets.
+    secrets: inherit

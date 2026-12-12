@@ -192,6 +192,9 @@ jobs:
     with:
       mode: dev
       web-artifact: web-dist
+    # The called job reads CLOUDFLARE_API_TOKEN from its environment's secrets; a reusable workflow
+    # sees environment secrets only when the caller inherits secrets.
+    secrets: inherit
 
   # The admin is deployed with Wrangler and OpenNext, not cf (see ADMIN.md, "Dev deployment").
   deploy-admin-dev:
@@ -222,6 +225,10 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/playwright
+      # next build type-checks against .cloudflare/types (gitignored; the typecheck script writes it).
+      - name: Worker types for the Next.js build
+        working-directory: apps/admin
+        run: bunx cf workers types
       # deploy:dev = Payload migrations on the remote D1, OpenNext build, wrangler deploy. The
       # migrations and the build reach the remote D1 through Wrangler's proxy, which is behind
       # Cloudflare Access, hence the service token. wrangler deploy keeps PAYLOAD_SECRET.
