@@ -308,7 +308,15 @@ export class UserProgress extends DurableObject<Env> {
     return stats;
   }
 
-  exportData(): ProgressDump {
+  /**
+   * Everything this user has, for a move to another account. `seedAs` first fixes the analytics seed
+   * (as analyticsSeed() would), in the same call: nothing (a reset, an ID request) can come between
+   * the seed and the snapshot.
+   */
+  exportData(seedAs?: string): ProgressDump {
+    if (seedAs) {
+      this.sql.exec(`INSERT INTO meta (key, value) VALUES ('analytics_seed', ?) ON CONFLICT (key) DO NOTHING`, JSON.stringify(seedAs));
+    }
     const analyticsSeed = this.getMeta<string>('analytics_seed');
     return {
       version: 1,

@@ -22,7 +22,7 @@ import {
 } from '@beeready/shared';
 import { useSyncExternalStore } from 'react';
 
-import { forgetAnalyticsIdentity, track } from './analytics';
+import { forgetAnalyticsIdentity, refreshAnalytics, track } from './analytics';
 import { ApiError, api } from './api';
 import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
 
@@ -593,7 +593,15 @@ export async function signOut(): Promise<void> {
 
 /** Erases this account's progress on the server and this device. */
 export async function resetProgress(): Promise<void> {
-  await api.resetProgress();
+  try {
+    await api.resetProgress();
+  } catch (e) {
+    // The response may be lost after the server erased everything, analytics seed included: ask for
+    // the ID again (it is the same one if nothing changed).
+    forgetAnalyticsIdentity();
+    refreshAnalytics();
+    throw e;
+  }
   forgetAnalyticsIdentity();
   clearLocal();
   // The session is still valid: pick the (now empty) account up again at once, so the analytics ID

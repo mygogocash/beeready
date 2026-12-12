@@ -530,6 +530,45 @@ test.describe('consent', () => {
     expect(await loadedPosthog(page, fresh)).toBe(false);
   });
 
+  test('when the older choice cannot be removed either, ฉัน says it will come back', async ({ page }) => {
+    await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await page.evaluate((key) => {
+      const { setItem, removeItem } = Storage.prototype;
+      Storage.prototype.setItem = function (k: string, v: string) {
+        if (k === key) throw new DOMException('denied', 'SecurityError');
+        return setItem.call(this, k, v);
+      };
+      Storage.prototype.removeItem = function (k: string) {
+        if (k === key) throw new DOMException('denied', 'SecurityError');
+        return removeItem.call(this, k);
+      };
+    }, 'bee.consent.v1');
+    await id(page, 'tab-me').click();
+    await id(page, 'privacy-choice-essential').click();
+    await expect(id(page, 'privacy-not-saved')).toContainText('การเลือกเดิมจะกลับมา');
+  });
+
+  test('a reset whose response is lost still makes the tab fetch its analytics ID again', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    let idRequests = 0;
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/api/analytics/id') idRequests += 1;
+    });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    const before = idRequests;
+    // The server erases the account, but its answer never arrives.
+    await page.route('**/api/progress/reset', async (route) => {
+      await route.fetch();
+      await route.abort('failed');
+    });
+    await id(page, 'tab-me').click();
+    await id(page, 'reset-progress').click();
+    await id(page, 'reset-confirm').click();
+    await expect.poll(() => idRequests, { timeout: 10_000 }).toBeGreaterThan(before);
+  });
+
   test('events from before a session change this tab only observed never go out under the next account', async ({ page }) => {
     const rec = await record(page, { posthog: true });
     let failIds = true;

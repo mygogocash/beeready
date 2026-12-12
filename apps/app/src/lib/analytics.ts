@@ -182,6 +182,11 @@ export function forgetAnalyticsIdentity(): void {
   }
 }
 
+/** Checks again with the current context (after an account boundary that changed no user). */
+export function refreshAnalytics(): void {
+  updateAnalytics(ctx);
+}
+
 function dropIdentity() {
   epoch += 1;
   identity = null;

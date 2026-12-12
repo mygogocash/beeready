@@ -18,6 +18,8 @@ import { useSyncExternalStore } from 'react';
 let current: ConsentRecord | null | undefined;
 /** False when the last choice could not be saved (blocked storage): it then holds for this tab only. */
 let saved = true;
+/** The last choice could not be saved, and an older stored one could not be removed either. */
+let olderStays = false;
 let watching = false;
 const listeners = new Set<() => void>();
 
@@ -57,6 +59,7 @@ function watchOtherTabs() {
     const stored = readStored();
     if (stored === undefined) return;
     saved = true;
+    olderStays = false;
     if (!same(stored, current)) {
       current = stored;
       notify();
@@ -103,10 +106,13 @@ export function setConsent(choice: ConsentChoice): void {
     // tabs and after a reload), so it is removed: with no stored choice the app asks again and
     // PostHog stays off.
     saved = false;
+    olderStays = false;
     try {
-      storage()?.removeItem(CONSENT_KEY);
+      const store = storage();
+      store?.removeItem(CONSENT_KEY);
+      olderStays = !!store && store.getItem(CONSENT_KEY) !== null;
     } catch {
-      // nothing more to do
+      olderStays = true;
     }
   }
   notify();
@@ -115,6 +121,11 @@ export function setConsent(choice: ConsentChoice): void {
 /** False when the current choice could not be saved on this device (it holds for this tab only). */
 export function isConsentSaved(): boolean {
   return saved;
+}
+
+/** The current choice was not saved and an older stored one remains (it applies again on reopening). */
+export function olderConsentStays(): boolean {
+  return !saved && olderStays;
 }
 
 export function subscribeConsent(listener: () => void): () => void {

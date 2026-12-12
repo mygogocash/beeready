@@ -104,6 +104,14 @@ describe("GET /api/analytics/id", () => {
 		expect(await idOf(client)).toBe(await analyticsId(env.BETTER_AUTH_SECRET, userId));
 	});
 
+	it("a move fixes the seed and takes the snapshot in one call, keeping a seed already there", async () => {
+		const guest = await signInGuest();
+		const guestId = (await guest.me()).id;
+		expect((await userProgress(guestId).exportData(guestId)).analyticsSeed).toBe(guestId);
+		expect((await userProgress(guestId).exportData("someone-else")).analyticsSeed).toBe(guestId);
+		expect(await idOf(guest)).toBe(await analyticsId(env.BETTER_AUTH_SECRET, guestId));
+	});
+
 	it("is not in the progress dump until it was asked for (older dumps import unchanged)", async () => {
 		const guest = await signInGuest();
 		const guestId = (await guest.me()).id;
