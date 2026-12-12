@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "fixture": true,
   "exams": [
     {
       "id": "ocsc-a-bachelor",

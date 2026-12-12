@@ -14,12 +14,12 @@ import { LeaveDialog, SubmitDialog, TimeUpDialog } from '@/components/exam/exam-
 import { ExamIntro } from '@/components/exam/exam-intro';
 import { ExamTimer } from '@/components/exam/exam-timer';
 import { FlagGlyph, QuestionGrid, examCounts } from '@/components/exam/question-grid';
-import { type ExamSession, clearSession, newSession, readSession, writeSession } from '@/components/exam/session';
+import { type ExamSession, clearSession, newSession, readSession, savedCatalogVersion, writeSession } from '@/components/exam/session';
 import { Icon } from '@/components/icons';
 import { MascotSay } from '@/components/mascot-say';
 import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, Card, Chip, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
-import { findMock, getExam, loadPack, subjectsOf, useAsync } from '@/lib/content';
+import { LEGACY_CATALOG_VERSION, catalog, findMock, getExam, loadCatalogVersion, loadPack, subjectsOf, useAsync } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
 import { newId, recordResult, useStore } from '@/lib/store';
 
@@ -31,12 +31,16 @@ export default function ExamScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const hydrated = useStore((s) => s.hydrated);
   const examId = useStore((s) => s.profile?.examId);
-  const exam = getExam(examId ?? undefined);
-  const id = typeof params.id === 'string' && params.id ? params.id : undefined;
-  const mock = id ? findMock(exam, id) : exam.mocks?.[0];
-  const pack = useAsync(mock ? mock.pack : null, () => loadPack(mock!.pack));
+  const id = typeof params.id === 'string' && params.id ? params.id : getExam(examId).mocks?.[0]?.id;
+  const content = useAsync(hydrated ? `${examId}:${id}` : null, async () => {
+    const version = (id && savedCatalogVersion(id, LEGACY_CATALOG_VERSION)) || catalog.version;
+    const source = await loadCatalogVersion(version);
+    const exam = getExam(examId, source);
+    const mock = id ? findMock(exam, id) : exam.mocks?.[0];
+    return mock ? { exam, mock, pack: await loadPack(mock.pack), version } : null;
+  });
 
-  if (!mock) {
+  if (content.status === 'ready' && !content.data) {
     return (
       <Screen>
         <View className="flex-1 justify-center gap-5 py-10">
@@ -46,21 +50,21 @@ export default function ExamScreen() {
       </Screen>
     );
   }
-  if (!hydrated || pack.status === 'loading') {
+  if (!hydrated || content.status === 'loading') {
     return (
       <Screen>
         <Loading label="กำลังเตรียมข้อสอบ…" />
       </Screen>
     );
   }
-  if (pack.status === 'error') {
+  if (content.status === 'error') {
     return (
       <Screen>
-        <ErrorState message={pack.message} onRetry={pack.retry} />
+        <ErrorState message={content.message} onRetry={content.retry} />
       </Screen>
     );
   }
-  return <MockExam exam={exam} mock={mock} pack={pack.data} />;
+  return content.data ? <MockExam {...content.data} /> : null;
 }
 
 type Phase = 'checking' | 'intro' | 'running' | 'timeup';
@@ -71,7 +75,7 @@ function leave() {
   router.dismissTo('/practice');
 }
 
-function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: QuestionPack }) {
+function MockExam({ exam, mock, pack, version }: { exam: ExamInfo; mock: MockInfo; pack: QuestionPack; version: number }) {
   const questions = pack.questions;
   const subjects = subjectsOf(exam);
   const limitSec = pack.timeLimitSec ?? mock.minutes * 60;
@@ -132,7 +136,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
 
   const start = () => {
     const startedAt = Date.now();
-    const s = newSession(pack, startedAt, deadlineFrom(startedAt, limitSec / 60));
+    const s = newSession(pack, startedAt, deadlineFrom(startedAt, limitSec / 60), version);
     finishedRef.current = false;
     sessionRef.current = s;
     enteredAtRef.current = startedAt;
@@ -195,6 +199,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
           id: attemptId,
           kind: 'mock',
           examId: exam.id,
+          catalogVersion: version,
           setId: mock.id,
           title: mock.title,
           startedAt: s.startedAt,

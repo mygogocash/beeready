@@ -1,4 +1,4 @@
-import type { QuestionPack } from '@beeready/shared';
+import { type QuestionPack, isCatalogVersion } from '@beeready/shared';
 
 /**
  * The in-progress mock exam, saved in localStorage under `bee.exam.<mockId>` after every change,
@@ -9,6 +9,7 @@ export interface ExamSession {
   v: 1;
   packId: string;
   packVersion: number;
+  catalogVersion?: number;
   startedAt: number;
   deadline: number;
   /** Choice index per question, in pack order; null = unanswered. */
@@ -31,12 +32,13 @@ function storage(): Storage | null {
   }
 }
 
-export function newSession(pack: QuestionPack, startedAt: number, deadline: number): ExamSession {
+export function newSession(pack: QuestionPack, startedAt: number, deadline: number, catalogVersion: number): ExamSession {
   const n = pack.questions.length;
   return {
     v: 1,
     packId: pack.id,
     packVersion: pack.version,
+    catalogVersion,
     startedAt,
     deadline,
     answers: Array.from({ length: n }, () => null),
@@ -44,6 +46,23 @@ export function newSession(pack: QuestionPack, startedAt: number, deadline: numb
     current: 0,
     times: Array.from({ length: n }, () => 0),
   };
+}
+
+/** Catalog used by a resumable mock, including sessions written before R2. */
+export function savedCatalogVersion(mockId: string, legacyVersion: number): number | undefined {
+  try {
+    const raw = storage()?.getItem(sessionKey(mockId));
+    if (!raw) return undefined;
+    const session = JSON.parse(raw) as Partial<ExamSession>;
+    if (session.v !== 1 || !Array.isArray(session.answers)) return undefined;
+    if (typeof session.deadline === 'number' && Date.now() >= session.deadline && session.answers.every((answer) => answer === null)) {
+      clearSession(mockId);
+      return undefined;
+    }
+    return isCatalogVersion(session.catalogVersion) ? session.catalogVersion : legacyVersion;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The saved session for this pack, or null when there is none or it no longer fits the pack. */

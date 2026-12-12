@@ -19,6 +19,7 @@
   "scripts": {
     "app:web": "bun run --filter @beeready/app web",
     "app:export": "bun run --filter @beeready/app export:web",
+    "content:seed": "bun run --filter @beeready/worker content:seed",
     "worker:dev": "bun run --filter @beeready/worker dev",
     "build": "bun run app:export",
     "typecheck": "bun run --filter '*' typecheck",

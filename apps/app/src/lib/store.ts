@@ -52,6 +52,7 @@ export interface LocalResult {
   id: string;
   kind: AttemptKind;
   examId: string;
+  catalogVersion?: number;
   /** Unit ID, mock ID, "placement" or "drill". */
   setId: string;
   title: string;
@@ -485,6 +486,7 @@ export function recordResult(result: LocalResult, answers: AnswerInput[]): void 
     id: result.id,
     kind: result.kind,
     examId: result.examId,
+    catalogVersion: result.catalogVersion,
     setId: result.setId,
     startedAt: result.startedAt,
     finishedAt: result.finishedAt,
@@ -512,18 +514,18 @@ export function retrySync(): Promise<void> {
  * Practice feedback for one answer, from the server. Creates the guest session first if this
  * device has none yet (the check is rate-limited per user).
  */
-export async function checkAnswer(questionId: string, choice: number): Promise<CheckResponse> {
+export async function checkAnswer(questionId: string, choice: number, catalogVersion: number): Promise<CheckResponse> {
   try {
-    return await api.check(questionId, choice);
+    return await api.check(questionId, choice, catalogVersion);
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
     await ensureSession();
-    return api.check(questionId, choice);
+    return api.check(questionId, choice, catalogVersion);
   }
 }
 
-export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
-  await api.report({ questionId, reason, note: note?.trim() || undefined });
+export async function reportQuestion(questionId: string, catalogVersion: number, reason: ReportReason, note?: string): Promise<void> {
+  await api.report({ questionId, catalogVersion, reason, note: note?.trim() || undefined });
 }
 
 /** Sends pending sets first (so they are in the guest's account), then goes to Google. */

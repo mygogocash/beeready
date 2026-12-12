@@ -70,7 +70,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Public packs match content/packs
+      - name: Validate synthetic and public pack formats
         run: bun run packs:check
       # The app's D1 migrations target the database its Worker binds in each mode, read from
       # cloudflare.config.ts (scripts/d1-migrate.ts). A dry run proves both resolve; nothing is applied.
@@ -110,7 +110,7 @@ jobs:
           path: apps/app/dist
       - uses: ./.github/actions/playwright
       # Throwaway local values: a fresh random auth secret and the LINE placeholders.
-      - name: Local .dev.vars and D1
+      - name: Local .dev.vars, D1 and fixture R2
         working-directory: apps/worker
         run: |
           umask 077
@@ -121,6 +121,7 @@ jobs:
             echo "LINE_CHANNEL_SECRET=local-placeholder"
           } > .dev.vars
           bun run db:migrate:local
+          bun run content:seed
       - name: Start the Worker (cf dev on localhost:8787)
         working-directory: apps/worker
         run: |

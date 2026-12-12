@@ -1,7 +1,7 @@
-import { type AnswerInput, type CheckResponse, type ReviewItem, toPublicPack } from "@beeready/shared";
+import { type AnswerInput, type CheckResponse, type ReviewItem, answerFieldPaths, toPublicPack } from "@beeready/shared";
 import { describe, expect, it } from "vitest";
 
-import { PACKS } from "../src/content";
+import { fixturePacks } from "./content-fixture";
 import {
 	Client,
 	answersFor,
@@ -175,12 +175,18 @@ describe("no API response leaks the answer key", () => {
 		expect(union.size).toBe(1 + exam.placement!.length + mockIds.length);
 	});
 
-	it("the Worker scores against the same packs the browser gets, minus the answers", () => {
+	it("the Worker scores against the same packs the browser gets, minus the answers", async () => {
+		const client = new Client();
+		const catalog = await client.get("/packs/catalog.json");
+		expect(catalog.status).toBe(200);
+		expect(answerFieldPaths(catalog.body)).toEqual([]);
 		const paths = [...exam.subjects!.map((s) => s.pack), ...exam.mocks!.map((m) => m.pack)];
-		expect(Object.keys(PACKS).sort()).toEqual(paths.sort());
+		expect(Object.keys(fixturePacks).sort()).toEqual([...paths].sort());
 		for (const path of paths) {
-			const pub = toPublicPack(PACKS[path]!);
-			expect(pub.questions.every((q) => !("answerIndex" in q) && !("explanation" in q)), path).toBe(true);
+			const served = await client.get(path);
+			expect(served.status, path).toBe(200);
+			expect(answerFieldPaths(served.body), path).toEqual([]);
+			expect(served.body, path).toEqual(toPublicPack(fixturePacks[path]!));
 		}
 	});
 });

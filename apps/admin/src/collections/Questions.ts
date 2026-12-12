@@ -1,7 +1,7 @@
 import type { Catalog } from '@beeready/shared'
 import { APIError, type Access, type CollectionConfig, type Field, type FieldAccess } from 'payload'
 
-import catalogJson from '../../../app/public/packs/catalog.v1.json'
+import catalogJson from '../../../../content/fixture/catalog.json'
 import { adminField, anyRole, hasRole, roleOf } from '../access'
 import { lexicalText } from '../lib/packs'
 
@@ -35,7 +35,7 @@ const MOVES: Record<string, readonly ('admin' | 'editor' | 'reviewer')[]> = {
 
 /**
  * Set only by `import:packs` through Payload's local API (`context` cannot come from a request):
- * questions copied from content/packs, which the app already serves, are created as published,
+ * fixture questions imported for local testing are created as published,
  * with no author.
  */
 export const IMPORT_PACKS_CONTEXT = 'importPublishedPacks'

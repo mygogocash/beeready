@@ -1,20 +1,65 @@
 import type { Catalog, ExamInfo, MockInfo, Question, QuestionPack, SubjectInfo, UnitInfo } from '@beeready/shared';
 import { useEffect, useState } from 'react';
 
-import catalogJson from '../../public/packs/catalog.v1.json';
+import { isCatalogVersion } from '@beeready/shared';
+export { LEGACY_CATALOG_VERSION } from '@beeready/shared';
+import catalogStructure from '../../../../content/fixture/catalog.json';
 
-/**
- * Content access. The catalog (exam structure, units, mocks) is bundled; question packs are
- * fetched from /packs/... (cached by the browser and the edge, see public/_headers) and kept in
- * memory for the session.
- */
-export const catalog = catalogJson as unknown as Catalog;
+export let catalog = catalogStructure as Catalog;
+let catalogLoaded = false;
+const catalogs = new Map<number, Catalog>();
+const CURRENT_CATALOG_STORAGE = 'bee.catalog.current';
+
+function storedCatalog(key: string): Catalog | undefined {
+  try {
+    const data = JSON.parse(localStorage.getItem(key) ?? 'null') as Catalog | null;
+    if (data && isCatalogVersion(data.version) && Array.isArray(data.exams)) return data;
+  } catch {
+    // Storage is optional.
+  }
+}
+
+function rememberCatalog(data: Catalog, current = false): Catalog {
+  catalogs.set(data.version, data);
+  try {
+    localStorage.setItem(`bee.catalog.${data.version}`, JSON.stringify(data));
+    if (current) localStorage.setItem(CURRENT_CATALOG_STORAGE, JSON.stringify(data));
+  } catch {
+    // The catalog works in memory when storage is unavailable.
+  }
+  return data;
+}
+
+async function fetchCatalog(path: string): Promise<Catalog> {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error('โหลดรายการข้อสอบไม่สำเร็จ');
+  return res.json() as Promise<Catalog>;
+}
+
+export async function loadCatalog(): Promise<Catalog> {
+  if (catalogLoaded) return catalog;
+  try {
+    catalog = rememberCatalog(await fetchCatalog('/packs/catalog.json'), true);
+  } catch (error) {
+    const saved = storedCatalog(CURRENT_CATALOG_STORAGE);
+    if (!saved) throw error;
+    catalog = rememberCatalog(saved);
+  }
+  catalogLoaded = true;
+  return catalog;
+}
+
+export async function loadCatalogVersion(version: number): Promise<Catalog> {
+  return catalogs.get(version) ?? rememberCatalog(
+    storedCatalog(`bee.catalog.${version}`) ?? await fetchCatalog(`/packs/catalog.json?v=${version}`),
+  );
+}
 
 /** The only exam available in v1: ก.พ. ภาค ก, ปริญญาตรี. */
 export const DEFAULT_EXAM_ID = 'ocsc-a-bachelor';
 
-export function getExam(examId: string = DEFAULT_EXAM_ID): ExamInfo {
-  const exam = catalog.exams.find((e) => e.id === examId && e.available) ?? catalog.exams.find((e) => e.id === DEFAULT_EXAM_ID);
+export function getExam(examId: string = DEFAULT_EXAM_ID, source: Catalog = catalog): ExamInfo {
+  const exam = source.exams.find((e) => e.id === examId && e.available) ?? source.exams.find((e) => e.id === DEFAULT_EXAM_ID);
   if (!exam) throw new Error('catalog has no default exam');
   return exam;
 }
@@ -83,15 +128,16 @@ export type AsyncState<T> = { status: 'loading' } | { status: 'error'; message: 
  * The loader is read through a ref-free closure keyed by `key`, so pass a stable key.
  */
 export function useAsync<T>(key: string | null, loader: () => Promise<T>): AsyncState<T> & { retry: () => void } {
-  const [state, setState] = useState<AsyncState<T>>({ status: 'loading' });
+  const [loaded, setLoaded] = useState<{ key: string | null; state: AsyncState<T> }>({ key: null, state: { status: 'loading' } });
+  const state: AsyncState<T> = key === loaded.key ? loaded.state : { status: 'loading' };
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (key === null) return;
     let cancelled = false;
-    setState({ status: 'loading' });
+    setLoaded({ key, state: { status: 'loading' } });
     loader().then(
-      (data) => !cancelled && setState({ status: 'ready', data }),
-      (e: unknown) => !cancelled && setState({ status: 'error', message: e instanceof Error ? e.message : String(e) }),
+      (data) => !cancelled && setLoaded({ key, state: { status: 'ready', data } }),
+      (e: unknown) => !cancelled && setLoaded({ key, state: { status: 'error', message: e instanceof Error ? e.message : String(e) } }),
     );
     return () => {
       cancelled = true;

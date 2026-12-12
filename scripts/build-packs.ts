@@ -1,61 +1,34 @@
-/**
- * Writes the packs the browser downloads (apps/app/public/packs) from the source packs with their
- * answer key (content/packs), through toPublicPack(): no answers, no explanations.
- *
- *   bun run packs          # write; also removes public pack files the catalog no longer lists
- *   bun run packs --check  # exit 1 if a public pack is missing, stale or carries answer fields
- *
- * The app's export:web runs it first, so a deploy always serves packs that match content/packs.
- */
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+/** Verify the synthetic question bank and the exact public representation used by the publisher. */
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { type Catalog, type KeyedPack, toPublicPack } from '../packages/shared/src/content';
+import { type Catalog, type KeyedPack, catalogPackPaths, contentProblems, isPackPath, notFixtureQuestions, publicPackJson } from '../packages/shared/src';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CONTENT = join(ROOT, 'content');
-const PUBLIC = join(ROOT, 'apps/app/public');
+const root = new URL('../', import.meta.url).pathname;
+const fixture = join(root, 'content/fixture');
 const check = process.argv.includes('--check');
+const generated = Bun.spawnSync([process.execPath, join(root, 'scripts/make-fixture.ts'), ...(check ? ['--check'] : [])], { stdio: ['ignore', 'inherit', 'inherit'] });
+if (generated.exitCode !== 0) process.exit(generated.exitCode);
 
-const catalog = JSON.parse(readFileSync(join(PUBLIC, 'packs/catalog.v1.json'), 'utf8')) as Catalog;
-const paths = catalog.exams.flatMap((e) => [...(e.subjects ?? []).map((s) => s.pack), ...(e.mocks ?? []).map((m) => m.pack)]);
-
-const problems: string[] = [];
-const wanted = new Set<string>();
+const catalog = await Bun.file(join(fixture, 'catalog.json')).json() as Catalog;
+const paths = catalogPackPaths(catalog);
+const packs = new Map<string, KeyedPack>();
 for (const path of paths) {
-  const source = join(CONTENT, path);
-  const target = join(PUBLIC, path);
-  wanted.add(target);
-  if (!existsSync(source)) {
-    problems.push(`missing source ${relative(ROOT, source)} for catalog pack ${path}`);
-    continue;
-  }
-  const text = `${JSON.stringify(toPublicPack(JSON.parse(readFileSync(source, 'utf8')) as KeyedPack), null, 2)}\n`;
-  const current = existsSync(target) ? readFileSync(target, 'utf8') : null;
-  if (current === text) continue;
-  if (check) problems.push(`${relative(ROOT, target)} is ${current === null ? 'missing' : 'out of date'}: run \`bun run packs\``);
-  else {
-    writeFileSync(target, text);
-    console.log(`wrote ${relative(ROOT, target)}`);
-  }
+  if (!isPackPath(path)) throw new Error(`Invalid fixture path: ${path}`);
+  packs.set(path, await Bun.file(join(fixture, path)).json() as KeyedPack);
 }
+const problems = [
+  ...contentProblems(catalog, (path) => packs.get(path), 'keyed'),
+  ...contentProblems(catalog, (path) => packs.has(path) ? JSON.parse(publicPackJson(packs.get(path)!)) : undefined, 'public'),
+  ...[...packs.values()].flatMap(notFixtureQuestions).map((id) => `Question ${id} is not synthetic`),
+];
 
-// Question packs the catalog no longer lists (an older version, a removed mock) must not stay public.
-for (const dir of new Set(paths.map((p) => dirname(join(PUBLIC, p))))) {
-  for (const file of readdirSync(dir)) {
-    const full = join(dir, file);
-    if (!file.endsWith('.json') || wanted.has(full)) continue;
-    if (check) problems.push(`${relative(ROOT, full)} is not in the catalog: run \`bun run packs\` to remove it`);
-    else {
-      rmSync(full);
-      console.log(`removed ${relative(ROOT, full)}`);
-    }
-  }
+const listed = new Set(['fixture/catalog.json', ...paths.map((p) => `fixture${p}`)]);
+for (const entry of readdirSync(join(root, 'content'), { recursive: true, withFileTypes: true })) {
+  if (entry.isDirectory()) continue;
+  const path = join(entry.parentPath, entry.name).slice(join(root, 'content').length + 1);
+  if (!listed.has(path)) problems.push(`Unexpected file in content/: ${path}`);
 }
-
-if (problems.length) {
-  console.error(problems.join('\n'));
-  process.exit(1);
-}
-if (check) console.log(`public packs match content/packs (${paths.length} packs)`);
+if (existsSync(join(root, 'apps/app/public/packs'))) problems.push('Remove static app packs from apps/app/public/packs');
+if (problems.length) throw new Error(problems.join('\n'));
+console.log(`Checked ${packs.size} synthetic packs and their public representations`);

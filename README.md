@@ -11,7 +11,7 @@ This is the **first free version (v1)**: guest-first, with onboarding, a learnin
 bun install
 bun run build                                        # Expo static web export (apps/app/dist)
 cd apps/worker && cp .dev.vars.example .dev.vars     # fill in (the Google pair is optional)
-bun run db:migrate:local && bun run dev              # http://localhost:8787 (Worker + app + API)
+bun run db:migrate:local && bun run content:seed && bun run dev              # http://localhost:8787 (Worker + app + API)
 ```
 
 Tests:
@@ -21,6 +21,12 @@ Tests:
 - `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
 
 Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
+
+## Question bank
+
+The app Worker loads each environment's catalog and keyed packs from a private R2 bucket. It serves only the public catalog and redacted packs under `/packs/`. The repository holds a synthetic fixture for local development and CI. `bun run packs:check` checks its generated content and the public pack format.
+
+The owner creates and seeds `beeready-content-dev` and `beeready-content-staging` using the admin's published questions. See [ADMIN.md](ADMIN.md#content-bucket) for the bindings, release command, and migration order. App deployment checks that the chosen bucket contains a complete release before updating the Worker.
 
 ## Contributing and CI/CD
 

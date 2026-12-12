@@ -1,10 +1,3 @@
-/**
- * The answer key stays on the server. Fails if anything the browser can download carries answers:
- * - the packs in apps/app/public (what Expo copies into the site), field by field;
- * - the built site in apps/app/dist when it exists (run after `bun run build`): its packs, and every
- *   JS/HTML file searched for the explanation text of every question.
- * Also checks that the public packs are exactly toPublicPack() of the source packs in content/packs.
- */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -22,7 +15,7 @@ import {
 const ROOT = join(__dirname, '../../..');
 const PUBLIC = join(ROOT, 'apps/app/public');
 const DIST = join(ROOT, 'apps/app/dist');
-const CONTENT = join(ROOT, 'content');
+const CONTENT = join(ROOT, 'content/fixture');
 
 function files(dir: string, ext: RegExp): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -60,7 +53,7 @@ function packProblems(file: string): string[] {
   return problems;
 }
 
-const catalog = JSON.parse(readFileSync(join(PUBLIC, 'packs/catalog.v1.json'), 'utf8')) as Catalog;
+const catalog = JSON.parse(readFileSync(join(CONTENT, 'catalog.json'), 'utf8')) as Catalog;
 const packPaths = catalog.exams.flatMap((e) => [...(e.subjects ?? []).map((s) => s.pack), ...(e.mocks ?? []).map((m) => m.pack)]);
 const sources = packPaths.map((p) => JSON.parse(readFileSync(join(CONTENT, p), 'utf8')) as KeyedPack);
 const explanations = sources.flatMap((p) => p.questions.map((q) => ({ id: q.id, text: q.explanation })));
@@ -75,23 +68,13 @@ function spellings(s: string): string[] {
 describe('packs served to the browser', () => {
   it('carry no answers or explanations (apps/app/public)', () => {
     const served = files(PUBLIC, /\.json$/);
-    expect(served.length).toBeGreaterThan(packPaths.length);
+    expect(existsSync(join(PUBLIC, 'packs'))).toBe(false);
     expect(served.flatMap(packProblems)).toEqual([]);
   });
 
   it('detects an answer field (the check itself works)', () => {
     expect(answerFieldPaths({ questions: [{ id: 'x', choices: [], answerIndex: 1 }] })).toEqual(['.questions[0].answerIndex']);
     expect(answerFieldPaths({ a: { b: [{ explanation: 'why' }] } })).toEqual(['.a.b[0].explanation']);
-  });
-
-  it('are exactly the public copy of content/packs (run `bun run packs` after editing content)', () => {
-    packPaths.forEach((path, i) => {
-      const served = JSON.parse(readFileSync(join(PUBLIC, path), 'utf8'));
-      expect(served, path).toEqual(toPublicPack(sources[i]!));
-    });
-    const listed = new Set(packPaths.map((p) => join(PUBLIC, p)));
-    const extra = files(join(PUBLIC, 'packs'), /\.json$/).filter((f) => !listed.has(f) && !f.endsWith('catalog.v1.json'));
-    expect(extra.map((f) => relative(ROOT, f))).toEqual([]);
   });
 
   it('keep every question and choice of the source', () => {
@@ -105,6 +88,7 @@ describe('packs served to the browser', () => {
 
 describe.skipIf(!existsSync(DIST))('built site (apps/app/dist)', () => {
   it('serves no pack with answers', () => {
+    expect(existsSync(join(DIST, 'packs'))).toBe(false);
     expect(files(DIST, /\.json$/).flatMap(packProblems)).toEqual([]);
   });
 

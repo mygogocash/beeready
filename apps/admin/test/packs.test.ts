@@ -26,7 +26,7 @@ describe('question pack conversion', () => {
     expect(validateQuestions([{ ...question, explanation: '', choices: [] }])).toHaveLength(3)
   })
 
-  it('exports a KeyedPack with the field order of content/packs', () => {
+  it('exports a KeyedPack with the field order of content/fixture/packs', () => {
     const pack = toKeyedPack({ id: 'test', version: 1, examId: 'exam', title: 'test', kind: 'subject', subjectId: 'math' }, [question])
     const current = source(exam.subjects![0]!.pack)
     expect(Object.keys(pack)).toEqual(Object.keys(current))
@@ -34,8 +34,8 @@ describe('question pack conversion', () => {
   })
 })
 
-describe('source pack import/export round trip (content/packs)', () => {
-  it('reads every catalog pack from content/packs with its answer key', () => {
+describe('source pack import/export round trip (content/fixture/packs)', () => {
+  it('reads every catalog pack from content/fixture/packs with its answer key', () => {
     for (const path of packPaths) {
       const pack = source(path)
       expect(pack, path).toBeDefined()
@@ -54,7 +54,7 @@ describe('source pack import/export round trip (content/packs)', () => {
     }
   })
 
-  it('plans no new version when the published questions equal content/packs', () => {
+  it('plans no new version when the published questions equal content/fixture/packs', () => {
     const docs = exam.subjects!.flatMap((s) => source(s.pack).questions.map((q) => asCms(q)))
     const plan = planExport(catalog, source, docs)
     expect(plan.changes).toEqual([])
@@ -121,7 +121,7 @@ describe('source pack import/export round trip (content/packs)', () => {
 })
 
 describe('GET /api/export source packs', () => {
-  it('are the current content/packs files of every catalog subject and mock exam', () => {
+  it('are the current content/fixture/packs files of every catalog subject and mock exam', () => {
     expect(Object.keys(SOURCE_PACKS).sort()).toEqual([...packPaths].sort())
     for (const path of packPaths) expect(SOURCE_PACKS[path], path).toEqual(source(path))
   })

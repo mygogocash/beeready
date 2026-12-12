@@ -14,11 +14,7 @@ import { exports } from "cloudflare:workers";
 import { expect } from "vitest";
 
 import type { UserProgress } from "../src/progress-do";
-import catalogJson from "../../app/public/packs/catalog.v1.json";
-import analyticJson from "../../../content/packs/ocsc-a/analytic.v2.json";
-import civilJson from "../../../content/packs/ocsc-a/civil.v2.json";
-import englishJson from "../../../content/packs/ocsc-a/english.v2.json";
-import mock1Json from "../../../content/packs/ocsc-a/mock-1.v2.json";
+import { fixtureCatalog, fixturePacks } from "./content-fixture";
 
 /** BETTER_AUTH_URL in the "test" mode of cloudflare.config.ts. */
 export const ORIGIN = "http://localhost";
@@ -33,12 +29,12 @@ export function userProgress(userId: string): DurableObjectStub<UserProgress> {
 	return (exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>).getByName(userId);
 }
 
-// ---- content: answers come from the source pack JSON (content/packs), not from the Worker's key ----
+// ---- content: answers come from the fixture JSON (content/fixture), not from the Worker's key ----
 
-export const catalog = catalogJson as unknown as Catalog;
+export const catalog: Catalog = fixtureCatalog;
 export const exam: ExamInfo = catalog.exams.find((e) => e.id === EXAM_ID)!;
-export const mock1Pack = mock1Json as unknown as KeyedPack;
-export const practicePacks = [analyticJson, englishJson, civilJson] as unknown as KeyedPack[];
+export const mock1Pack: KeyedPack = fixturePacks[exam.mocks!.find((m) => m.id === "mock-1")!.pack]!;
+export const practicePacks: KeyedPack[] = exam.subjects!.map((s) => fixturePacks[s.pack]!);
 
 const questions = new Map<string, KeyedQuestion>(
 	[...practicePacks, mock1Pack].flatMap((p) => p.questions.map((q) => [q.id, q] as const)),

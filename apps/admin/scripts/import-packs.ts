@@ -1,16 +1,10 @@
-/**
- * Imports the catalog's exams, subjects and topics, and every question of the catalog's subject and
- * mock packs in content/packs (KeyedPack, with the answer key), as published questions with no
- * author. Idempotent: records already in the CMS are left unchanged. See src/lib/pack-import.ts.
- *
- *   bun run import:packs       local D1 (wrangler dev state)
- *   bun run import:packs:dev   the remote beeready-admin-dev D1, through `payload run` like migrate:dev
- *                              (needs the Access service token env)
- */
+/** Imports only the synthetic fixture into local D1 for development. */
 import { getPayload } from 'payload'
 
 import { IMPORTED_COLLECTIONS, importPacks } from '../src/lib/pack-import'
 import config from '../src/payload.config'
+
+if (process.env.NODE_ENV === 'production') throw new Error('Fixture import requires local D1')
 
 const payload = await getPayload({ config })
 try {

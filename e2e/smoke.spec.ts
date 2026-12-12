@@ -76,6 +76,21 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
   await expect(page).toHaveURL(/\/exam\?id=mock-1/);
   await id(page, 'exam-start').click();
   await expect(id(page, 'exam-timer')).toContainText(/\d+:\d\d/);
+
+  // Simulate a newer catalog between loading a mock and reopening the page. Its changed mock
+  // path is deliberately unavailable so an accidental upgrade would fail to resume.
+  await page.route('**/packs/catalog.json', async (route) => {
+    const response = await route.fetch();
+    const next = await response.json() as Catalog;
+    next.version = 999_999_999;
+    for (const exam of next.exams) {
+      for (const mock of exam.mocks ?? []) mock.pack = mock.pack.replace(/\.v\d+\.json$/, '.v999999999.json');
+    }
+    await route.fulfill({ response, json: next });
+  });
+  await page.reload();
+  await expect(id(page, 'exam-timer')).toContainText(/\d+:\d\d/);
+  await page.unroute('**/packs/catalog.json');
   for (let q = 0; q < 5; q++) {
     await id(page, `choice-${q % 4}`).click();
     if (q === 2) await id(page, 'exam-flag').click();
@@ -116,16 +131,19 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
 
 /**
  * What the browser can download carries no answer key: the packs (field by field), the app's
- * scripts (searched for every explanation in content/packs), the retired v1 packs, and the check
+ * scripts (searched for every fixture explanation), the retired v1 packs, and the check
  * API, which answers practice questions only.
  */
 test('answer key stays on the server', async ({ page }) => {
   const root = path.join(__dirname, '..');
-  const catalog = JSON.parse(readFileSync(path.join(root, 'apps/app/public/packs/catalog.v1.json'), 'utf8')) as Catalog;
+  const catalogResponse = await page.request.get('/packs/catalog.json');
+  expect(catalogResponse.status()).toBe(200);
+  const catalog = await catalogResponse.json() as Catalog;
   const exam = catalog.exams.find((e) => e.available)!;
   const packPaths = [...exam.subjects!.map((s) => s.pack), ...exam.mocks!.map((m) => m.pack)];
-  const explanations = packPaths.flatMap((p) =>
-    (JSON.parse(readFileSync(path.join(root, 'content', p), 'utf8')) as KeyedPack).questions.map((q) => q.explanation),
+  const fixture = JSON.parse(readFileSync(path.join(root, 'content/fixture/catalog.json'), 'utf8')) as Catalog;
+  const explanations = fixture.exams.flatMap((e) => [...(e.subjects ?? []), ...(e.mocks ?? [])]).flatMap(({ pack: p }) =>
+    (JSON.parse(readFileSync(path.join(root, 'content/fixture', p), 'utf8')) as KeyedPack).questions.map((q) => q.explanation),
   );
 
   for (const p of packPaths) {
@@ -155,4 +173,24 @@ test('answer key stays on the server', async ({ page }) => {
   expect(Object.keys(await practice.json()).sort()).toEqual(['answerIndex', 'choice', 'correct', 'explanation', 'questionId']);
   const mockCheck = await page.request.get('/api/check?q=m1-01&c=0');
   expect(mockCheck.status()).toBe(404);
+});
+
+test('catalog loading can retry after an unavailable release', async ({ page }) => {
+  let restore!: () => void;
+  const wait = new Promise<void>((resolve) => { restore = resolve; });
+  await page.route('**/packs/catalog.json', async (route) => {
+    await wait;
+    await route.fulfill({ status: 503, json: { error: 'content_unavailable' } });
+  });
+  await page.goto('/welcome');
+  await expect(page.getByText('กำลังโหลดรายการข้อสอบ…')).toBeVisible();
+  await shot(page, 'content-loading');
+  restore();
+  await expect(page.getByText('โหลดรายการข้อสอบไม่สำเร็จ')).toBeVisible();
+  await shot(page, 'content-retry');
+  await page.unroute('**/packs/catalog.json');
+  await page.getByText('ลองอีกครั้ง', { exact: true }).click();
+  await expect(page.getByText('โหลดรายการข้อสอบไม่สำเร็จ')).toHaveCount(0);
+  await id(page, 'onboarding-next').click();
+  await expect(id(page, 'exam-option-ocsc-a-bachelor')).toBeVisible();
 });

@@ -22,7 +22,7 @@ done
 [[ "$health" == *"\"env\":\"$HOST\""* ]] || fail "/api/health names another host: $health"
 echo "PASS /api/health $health"
 
-for path in / /welcome /practice /packs/catalog.v1.json; do
+for path in / /welcome /practice /packs/catalog.json; do
   code="$(status "$path")"
   [[ "$code" == 200 ]] || fail "$path returned $code"
   echo "PASS $path 200"

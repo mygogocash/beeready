@@ -17,6 +17,7 @@ import { Icon } from '@/components/icons';
 import { AnswerCard, type AnswerState, QuestionBody } from '@/components/question';
 import { ReportSheet } from '@/components/report-sheet';
 import { Button, IconButton, Screen, Sheet } from '@/components/ui';
+import { catalog } from '@/lib/content';
 import { type LocalResult, checkAnswer, newId, recordResult } from '@/lib/store';
 
 import { FeedbackPanel } from './feedback-panel';
@@ -92,7 +93,7 @@ export function LessonPlayer({
     setChecking(true);
     setCheckError(null);
     try {
-      const res = await checkAnswer(q.id, choice);
+      const res = await checkAnswer(q.id, choice, catalog.version);
       setReveals((m) => new Map(m).set(q.id, { answerIndex: res.answerIndex, explanation: res.explanation }));
       setAnswers((a) => [...a, { questionId: q.id, choice, timeMs }]);
       setCombo((c) => nextCombo(c, res.correct));
@@ -120,6 +121,7 @@ export function LessonPlayer({
       id: newId(),
       kind: set.kind,
       examId: exam.id,
+      catalogVersion: catalog.version,
       setId: set.setId,
       title: set.title,
       startedAt: startedAt.current,
@@ -252,7 +254,7 @@ export function LessonPlayer({
         </View>
       </View>
 
-      <ReportSheet questionId={q.id} visible={reportOpen} onClose={() => setReportOpen(false)} />
+      <ReportSheet questionId={q.id} catalogVersion={catalog.version} visible={reportOpen} onClose={() => setReportOpen(false)} />
 
       <Sheet kind="dialog" visible={leaveOpen} onClose={() => setLeaveOpen(false)} testID="leave-dialog" label="ออกจากบทเรียน">
         <View className="gap-4">

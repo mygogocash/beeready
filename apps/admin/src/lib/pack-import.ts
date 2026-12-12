@@ -1,11 +1,11 @@
 /**
  * `import:packs`: copies the catalog's exams, subjects and topics, and every question of the catalog's
- * packs in content/packs (KeyedPack, with the answer key), into the CMS. Node.js/Bun only.
+ * packs in content/fixture/packs (KeyedPack, with the answer key), into the CMS. Node.js/Bun only.
  *
  * - Subject packs give the practice questions; mock packs give the mock-exam questions, which keep
  *   their mock in the question's `mock` field so an export writes them back to the mock's pack.
  * - Questions keep their ids and pack order (created in that order), and are created as published
- *   with no author: the app already serves them (see IMPORT_PACKS_CONTEXT).
+ *   with no author: the local app uses the same fixture (see IMPORT_PACKS_CONTEXT).
  * - Idempotent: a record whose id is already in the CMS is never changed. A second run creates
  *   nothing, and a record that differs from the packs (an edit made in the CMS) is reported and
  *   left as it is.
@@ -85,14 +85,14 @@ export async function importPacks(payload: Payload, options: { root?: string; lo
     ]
     for (const { path, mock } of packs) {
       const pack = readSourcePack(root, path)
-      if (!pack) throw new Error(`missing source pack content${path}`)
+      if (!pack) throw new Error(`missing source pack content/fixture${path}`)
       let created = 0
       for (const q of pack.questions) {
         const existing = questions.get(q.id)
         if (existing) {
           report.existing.questions += 1
           const problems = questionDiffers(existing, q, mock)
-          if (problems.length) report.differs.push(`questions ${q.id}: ${problems.join(', ')} differ from content${path}`)
+          if (problems.length) report.differs.push(`questions ${q.id}: ${problems.join(', ')} differ from content/fixture${path}`)
           continue
         }
         const subject = subjectIds.get(q.subjectId)
@@ -120,7 +120,7 @@ export async function importPacks(payload: Payload, options: { root?: string; lo
         created += 1
       }
       report.created.questions += created
-      log(`content${path}: ${pack.questions.length} questions, ${created} created, ${pack.questions.length - created} already in the CMS`)
+      log(`content/fixture${path}: ${pack.questions.length} questions, ${created} created, ${pack.questions.length - created} already in the CMS`)
     }
   }
   return report

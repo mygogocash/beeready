@@ -1,18 +1,24 @@
 /**
  * Content model: exams, subjects, topics, units, question packs.
  *
- * Question packs are versioned JSON (e.g. analytic.v2.json). The source, with the answer key, is in
- * content/packs and is bundled into the Worker only. The browser downloads the public copy from
- * /packs (apps/app/public/packs, written by `bun run packs`), which has no answers or explanations;
- * practice checks one answer at a time with GET /api/check, and mock exams are scored on the server.
- * The catalog describes the exam structure; it is bundled into the app and the Worker, so the home
- * screen needs no request.
+ * Question packs are versioned JSON (e.g. analytic.v3.json). They live in a private R2 bucket per
+ * environment, not in the repository (see content-bucket.ts): the keyed copy, with the answer key,
+ * is read by the Worker only; the browser downloads the public copy from /packs, which the Worker
+ * serves from the bucket and which has no answers or explanations. Practice checks one answer at a
+ * time with GET /api/check, and mock exams are scored on the server. The catalog describes the exam
+ * structure; the app downloads it from /packs/catalog.json and keeps a copy on the device.
  */
 
 export interface Catalog {
   /** Bumped whenever the structure changes (units, topics, pack versions). */
   version: number;
   exams: ExamInfo[];
+  /**
+   * Set only on the synthetic fixture in the repository (content/fixture): fake questions for
+   * tests, CI and local development. Publishing refuses to write it to a deployed environment's
+   * bucket, and the deploy check fails on it.
+   */
+  fixture?: true;
 }
 
 /** Facts about the real exam's format that may be confirmed or not. */
@@ -93,10 +99,11 @@ export interface MockInfo {
 
 /**
  * A question pack. Two forms exist:
- * - KeyedPack (content/packs, server only): questions carry the answer and the explanation. The
- *   Worker bundles these to score attempts and to answer GET /api/check.
- * - QuestionPack (apps/app/public/packs, what the browser downloads): the same pack through
- *   toPublicPack(), which keeps only PUBLIC_QUESTION_FIELDS, so no answer ever reaches the browser.
+ * - KeyedPack (keyed/ in the content bucket, server only): questions carry the answer and the
+ *   explanation. The Worker reads these to score attempts and to answer GET /api/check.
+ * - QuestionPack (public/ in the content bucket, what the browser downloads from /packs): the same
+ *   pack through toPublicPack(), which keeps only PUBLIC_QUESTION_FIELDS, so no answer ever reaches
+ *   the browser.
  */
 export interface QuestionPack<Q extends Question = Question> {
   id: string;
@@ -113,7 +120,7 @@ export interface QuestionPack<Q extends Question = Question> {
   questions: Q[];
 }
 
-/** A pack with its answer key (content/packs). Never served to the browser. */
+/** A pack with its answer key (keyed/ in the content bucket). Never served to the browser. */
 export type KeyedPack = QuestionPack<KeyedQuestion>;
 
 /** A question as the browser gets it: no answer and no explanation. */

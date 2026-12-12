@@ -1,5 +1,10 @@
 export interface Env {
   DB: D1Database;
+  /**
+   * The private content bucket (beeready-content-<mode>): the catalog, the keyed packs with the
+   * answer key and their public copies. Layout: packages/shared/src/content-bucket.ts.
+   */
+  CONTENT: R2Bucket;
   /** Absent in the Vitest runtime, which does not serve static assets. */
   ASSETS?: Fetcher;
   /** Public origin of this environment, e.g. https://beeready-dev.<subdomain>.workers.dev */

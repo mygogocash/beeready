@@ -32,6 +32,12 @@ export interface AttemptRequest {
   startedAt: number;
   finishedAt: number;
   answers: AnswerInput[];
+  /**
+   * The catalog version the set was played on (Catalog.version). The server scores it against that
+   * version's packs, so a set started before a publish is scored as it was asked. Absent: the
+   * current version (clients from before the content bucket).
+   */
+  catalogVersion?: number;
 }
 
 export interface AttemptSummary {
@@ -99,6 +105,8 @@ export interface ReportRequest {
   questionId: string;
   reason: ReportReason;
   note?: string;
+  /** The catalog version the question was shown from (see AttemptRequest.catalogVersion). */
+  catalogVersion?: number;
 }
 
 /** GET /api/features: which sign-in methods this deployment has configured. */

@@ -93,6 +93,14 @@ jobs:
         if: env.DEPLOY == 'true' && inputs.web-artifact == ''
         run: bun run app:export
 
+      - name: Verify the private question bank before deploying
+        if: env.DEPLOY == 'true'
+        working-directory: apps/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun scripts/content-preflight.ts "$MODE"
+
       # Recorded before the migrations: from here on, a failure leaves the dev app pending.
       - name: Record the release as deploying
         if: env.DEPLOY == 'true' && inputs.mode == 'dev'

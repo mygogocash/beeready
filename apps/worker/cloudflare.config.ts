@@ -23,6 +23,12 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * declared under `exports`). The Worker reaches it through ctx.exports, so it
  * needs no binding.
  *
+ * Content: the question bank with its answer key is not in the repository or the bundle. Each mode
+ * binds its own private R2 bucket as CONTENT (beeready-content-dev, beeready-content-staging); the
+ * Worker reads the keyed packs from it and serves the catalog and the public packs at /packs/*
+ * (runWorkerFirst). Local runs bind the dev bucket's local simulation, which `bun run content:seed`
+ * fills with the synthetic fixture (content/fixture).
+ *
  * Cron: once a day, guests inactive for 90 days are deleted (src/guest-cleanup.ts).
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only.
  *
@@ -39,6 +45,8 @@ const MODES = {
 		name: "beeready-dev",
 		url: "https://beeready-dev.myinternal.workers.dev",
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
+		// The question bank with its answer key (created by the owner; see README, "Content bucket").
+		contentBucket: "beeready-content-dev",
 		// The LINE Login channel ID is public (it is the ID-token audience).
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
@@ -53,6 +61,7 @@ const MODES = {
 		name: "beeready-staging",
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
+		contentBucket: "beeready-content-staging",
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
@@ -130,6 +139,8 @@ export default defineConfig((ctx) => {
 					GOOGLE_CLIENT_ID: bindings.text("beeready-test.apps.googleusercontent.com"),
 					GOOGLE_CLIENT_SECRET: bindings.text("test-google-client-secret"),
 					DB: bindings.d1({ name: "beeready-test" }),
+					// Filled with the fixture by test/setup.ts before each test file.
+					CONTENT: bindings.r2({ name: "beeready-content-test" }),
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
@@ -168,7 +179,8 @@ export default defineConfig((ctx) => {
 			assets: {
 				htmlHandling: "auto-trailing-slash",
 				notFoundHandling: "404-page",
-				runWorkerFirst: ["/api/*"],
+				// /packs/* is the catalog and the public packs, served from the content bucket.
+				runWorkerFirst: ["/api/*", "/packs/*"],
 			},
 			env: {
 				BETTER_AUTH_URL: local ? bindings.secret() : bindings.text(mode.url),
@@ -180,6 +192,7 @@ export default defineConfig((ctx) => {
 				...lineSecret,
 				...googleSecret,
 				DB: bindings.d1(mode.d1),
+				CONTENT: bindings.r2({ name: mode.contentBucket }),
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),

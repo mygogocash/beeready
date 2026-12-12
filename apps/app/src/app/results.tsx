@@ -9,7 +9,7 @@ import { Toast } from '@/components/exam/toast';
 import { Icon } from '@/components/icons';
 import { MascotSay } from '@/components/mascot-say';
 import { Button, IconButton, Loading, Screen, T } from '@/components/ui';
-import { findMock, getExam, loadPack, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
+import { LEGACY_CATALOG_VERSION, findMock, getExam, loadCatalogVersion, loadPack, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
 import { shareText } from '@/lib/share';
 import { retrySync, useStore } from '@/lib/store';
 
@@ -35,10 +35,11 @@ export default function ResultsScreen() {
 
   const exam = getExam(result?.examId);
   const subjects = subjectsOf(exam);
-  const mock = result ? findMock(exam, result.setId) : undefined;
   const questionIds = result?.score ? result.score.answers.map((a) => a.questionId) : [];
-  const review = useAsync<ReadonlyMap<string, Question>>(result ? `${result.id}` : null, async () => {
-    const list = mock ? (await loadPack(mock.pack)).questions : await loadQuestions(exam, questionIds);
+  const review = useAsync<ReadonlyMap<string, Question>>(result?.score ? result.id : null, async () => {
+    const playedExam = getExam(result!.examId, await loadCatalogVersion(result!.catalogVersion ?? LEGACY_CATALOG_VERSION));
+    const mock = findMock(playedExam, result!.setId);
+    const list = mock ? (await loadPack(mock.pack)).questions : await loadQuestions(playedExam, questionIds);
     return new Map(list.map((q) => [q.id, q]));
   });
 

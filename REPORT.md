@@ -1,5 +1,7 @@
 # BeeReady: first free version (v1)
 
+This report records the v1 implementation. See [ADMIN.md](ADMIN.md#content-bucket) for the current R2 question bank and publishing flow.
+
 Date: 2026-12-11. Everything is committed locally in this repository; nothing has been pushed and no remote exists. The spike report that came before this version is kept below as an appendix.
 
 **Status:** live on dev and staging, used as a guest. The Playwright smoke tests (onboarding → lesson → mock exam → results, and "answer key stays on the server") pass on both at 360x800 and 820x1180. Google sign-in is built and tested against a mocked Google; it is switched off until the owner creates the Google OAuth client (see "Google sign-in status").

@@ -29,7 +29,7 @@ import {
 } from '@beeready/shared';
 import { DurableObject } from 'cloudflare:workers';
 
-import { getExam } from './content';
+import { type Content, contentAt, currentContent } from './content';
 import type { Env } from './env';
 
 /** A set scored by the Worker, ready to store. */
@@ -49,6 +49,8 @@ export interface ScoredAttempt {
   bySubject: SubjectScore[];
   byTopic: TopicScore[];
   answers: ScoredAnswer[];
+  /** The catalog version it was scored against: unit locks and placement unlocks use the same one. */
+  catalogVersion: number;
 }
 
 type AttemptRow = {
@@ -199,12 +201,17 @@ export class UserProgress extends DurableObject<Env> {
 
   // ---- RPC methods -------------------------------------------------------------------------------
 
-  getSummary(userId: string, nowMs: number = Date.now()): ProgressSummary {
+  // Summaries need the live catalog (readiness weights each subject by its marks); it comes from the
+  // content bucket, so these methods are async. Everything after the await runs without yielding.
+
+  async getSummary(userId: string, nowMs: number = Date.now()): Promise<ProgressSummary> {
+    const content = await currentContent(this.env);
     this.setUser(userId);
-    return this.summary(userId, nowMs);
+    return this.summary(userId, nowMs, content);
   }
 
-  saveProfile(userId: string, profile: Profile, nowMs: number = Date.now()): ProgressSummary {
+  async saveProfile(userId: string, profile: Profile, nowMs: number = Date.now()): Promise<ProgressSummary> {
+    const content = await currentContent(this.env);
     this.setUser(userId);
     const prev = this.getMeta<Profile>('profile');
     // Unlocks and the placement score belong to the server: they come only from placement attempts
@@ -215,21 +222,24 @@ export class UserProgress extends DurableObject<Env> {
       placementPct: prev?.placementPct ?? null,
       updatedAt: nowMs,
     });
-    return this.summary(userId, nowMs);
+    return this.summary(userId, nowMs, content);
   }
 
-  recordAttempt(
+  async recordAttempt(
     userId: string,
     attempt: ScoredAttempt,
     nowMs: number = Date.now(),
-  ): RecordAttemptResponse | { error: 'unit_locked' } {
+  ): Promise<RecordAttemptResponse | { error: 'unit_locked' }> {
+    // The version the set was played on (the Worker checked that it exists), and the live one.
+    const [played, content] = await Promise.all([contentAt(this.env, attempt.catalogVersion), currentContent(this.env)]);
+    if (!played) throw new Error(`catalog version ${attempt.catalogVersion} is not in the content bucket`);
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
-    if (existing) return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
+    if (existing) return { attempt: toSummary(existing), summary: this.summary(userId, nowMs, content), duplicate: true };
     // Progression: a lesson only counts for a unit that is open on the user's path (done, skipped
     // by placement, or the current one).
     if (attempt.kind === 'lesson') {
-      const state = this.lessonState(attempt.examId, attempt.setId);
+      const state = this.lessonState(played, attempt.examId, attempt.setId);
       if (state === undefined || state === 'locked') return { error: 'unit_locked' };
     }
 
@@ -253,9 +263,9 @@ export class UserProgress extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.insertAttempt(row);
       this.applyToDerived(row);
-      if (attempt.kind === 'placement') this.applyPlacement(attempt, nowMs);
+      if (attempt.kind === 'placement') this.applyPlacement(played, attempt, nowMs);
     });
-    return { attempt: toSummary(row), summary: this.summary(userId, nowMs), duplicate: false };
+    return { attempt: toSummary(row), summary: this.summary(userId, nowMs, content), duplicate: false };
   }
 
   /**
@@ -288,9 +298,10 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   /** For the scale benchmark in the tests: the rows one summary reads. */
-  summaryCost(userId: string, nowMs: number = Date.now()): { rowsRead: number } {
+  async summaryCost(userId: string, nowMs: number = Date.now()): Promise<{ rowsRead: number }> {
+    const content = await currentContent(this.env);
     const stats = { rowsRead: 0 };
-    this.summary(userId, nowMs, stats);
+    this.summary(userId, nowMs, content, stats);
     return stats;
   }
 
@@ -368,8 +379,8 @@ export class UserProgress extends DurableObject<Env> {
     );
   }
 
-  private lessonState(examId: string, unitId: string) {
-    const exam = getExam(examId);
+  private lessonState(content: Content, examId: string, unitId: string) {
+    const exam = content.getExam(examId);
     const subject = exam?.subjects?.find((s) => s.units.some((u) => u.id === unitId));
     if (!subject) return undefined;
     const progress: Record<string, UnitProgress> = {};
@@ -506,8 +517,8 @@ export class UserProgress extends DurableObject<Env> {
     return run;
   }
 
-  private applyPlacement(a: ScoredAttempt, nowMs: number) {
-    const exam = getExam(a.examId);
+  private applyPlacement(content: Content, a: ScoredAttempt, nowMs: number) {
+    const exam = content.getExam(a.examId);
     if (!exam?.subjects) return;
     const unlocks = placementUnlocks(exam.subjects, a.bySubject);
     const prev = this.getMeta<Profile>('profile');
@@ -532,7 +543,7 @@ export class UserProgress extends DurableObject<Env> {
    * (1 row), active days in the streak window, units and topics (bounded by the catalog) and the last
    * 5 mocks (index on kind, finished_at).
    */
-  private summary(userId: string, nowMs: number, stats?: { rowsRead: number }): ProgressSummary {
+  private summary(userId: string, nowMs: number, content: Content, stats?: { rowsRead: number }): ProgressSummary {
     const read = <T extends Record<string, SqlStorageValue>>(query: string, ...args: SqlStorageValue[]): T[] => {
       const cursor = this.sql.exec<T>(query, ...args);
       const rows = cursor.toArray();
@@ -564,7 +575,7 @@ export class UserProgress extends DurableObject<Env> {
     const topics = read<{ topic_id: string; subject_id: string; attempts: number; correct: number }>(
       `SELECT topic_id, subject_id, attempts, correct FROM topic_stats`,
     ).map((t) => ({ topicId: t.topic_id, subjectId: t.subject_id, attempts: t.attempts, correct: t.correct }));
-    const exam = profile ? getExam(profile.examId) : undefined;
+    const exam = profile ? content.getExam(profile.examId) : undefined;
     const recentMocks = read<AttemptRow>(
       `SELECT * FROM attempts WHERE kind = 'mock' ORDER BY finished_at DESC LIMIT 5`,
     ).map(toSummary);

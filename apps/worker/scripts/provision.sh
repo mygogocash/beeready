@@ -26,6 +26,9 @@ export CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID"
   exit 1
 }
 
+echo "==> Verifying private content"
+bun scripts/content-preflight.ts "$MODE"
+
 echo "==> Building the Expo web export"
 (cd ../app && bun run export:web >/dev/null)
 

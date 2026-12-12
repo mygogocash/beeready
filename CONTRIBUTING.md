@@ -29,7 +29,7 @@ CI uses no Cloudflare credential.
 | `typecheck` | `bun run typecheck`, which covers every workspace |
 | `test` | the shared unit tests, the Worker API tests (Vitest pool on workerd) and the admin tests |
 | `build` | `bun run packs:check`, then the Expo web build (`bun run build`), and checks that the build changed no tracked file |
-| `e2e smoke` | runs `cf dev` on localhost:8787 with the build and a local D1, then the Playwright smoke at 360x800 and 820x1180 |
+| `e2e smoke` | runs `cf dev` on localhost:8787 with the build, local D1 and synthetic content in local R2, then the Playwright smoke at 360x800 and 820x1180 |
 
 `e2e smoke` uses Playwright's own Chromium, pinned by the Playwright version (`PLAYWRIGHT_BROWSER=chromium`). Local runs keep using the installed Google Chrome. Bun's install cache and the Playwright browsers are cached.
 
@@ -40,6 +40,7 @@ bun install --frozen-lockfile
 bun run typecheck
 (cd packages/shared && bun run test); (cd apps/worker && bun run test); (cd apps/admin && bun run test)
 bun run packs:check && bun run build
+bun run content:seed
 bun run worker:dev &            # needs apps/worker/.dev.vars, see the README
 bunx playwright test
 ```
@@ -55,7 +56,7 @@ bunx playwright test
 
 | Changed | Deployed |
 |---|---|
-| `apps/app/`, `apps/worker/`, `packages/shared/`, `content/`, `scripts/build-packs.ts`, `package.json`, `bun.lock`, `bunfig.toml`, `.nvmrc` | **App Worker** `beeready-dev` (`deploy-app.yml`): remote D1 migrations, then `cf deploy --mode dev` with the web export CI built, then an HTTP smoke check and the Playwright smoke on the live URL. |
+| `apps/app/`, `apps/worker/`, `packages/shared/`, `content/`, `scripts/build-packs.ts`, `package.json`, `bun.lock`, `bunfig.toml`, `.nvmrc` | **App Worker** `beeready-dev` (`deploy-app.yml`): private R2 content preflight, remote D1 migrations, then `cf deploy --mode dev` with the web export CI built, then an HTTP smoke check and the Playwright smoke on the live URL. |
 | `apps/admin/`, `packages/shared/`, `content/`, and the same root files | **Admin** `beeready-admin-dev`, the way ADMIN.md describes: `bun run deploy:dev` (Payload migrations, OpenNext build, `wrangler deploy`), then `bun run smoke:admin`. |
 | Markdown files (`*.md`) only, or nothing in the table | Nothing. The commit is recorded as verified for that target, so an older commit cannot replace it. |
 
@@ -73,7 +74,7 @@ With no record (the first run, or after the records expired), the target deploys
 
 | Name | Kind | Where | Used for | Managed by |
 |---|---|---|---|---|
-| `CLOUDFLARE_API_TOKEN` | secret | environments `dev` and `staging` | cf deploy, D1 migrations, the admin deploy | the project owner: an account-owned token for GoGoCash only, with Workers Scripts: Edit, D1: Edit and, optionally, Workers R2 Storage: Read |
+| `CLOUDFLARE_API_TOKEN` | secret | environments `dev` and `staging` | cf deploy, D1 migrations, the admin deploy | the project owner: an account-owned token for GoGoCash only, with Workers Scripts: Edit, D1: Edit and Workers R2 Storage: Read |
 | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | secret | environment `dev` | the Cloudflare Access service token: Wrangler's remote D1 proxy for the admin and `smoke:admin` | the project owner (Cloudflare Zero Trust > Service credentials) |
 | `CLOUDFLARE_ACCOUNT_ID` | variable | repository | the GoGoCash account ID; cf and Wrangler refuse to deploy to any other account | repository admins |
 

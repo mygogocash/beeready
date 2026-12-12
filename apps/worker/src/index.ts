@@ -21,20 +21,23 @@ import {
 import { type Context, Hono } from 'hono';
 
 import { createAuth } from './auth';
-import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
+import { type Content, currentContent, isContentUnavailable, requestedContent } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import type { ScoredAttempt, UserProgress } from './progress-do';
+import { servePacks } from './public-packs';
 
 export { UserProgress } from './progress-do';
 
 /**
  * One Worker:
  * - static assets (the Expo web export in ../app/dist) are served by Workers static assets
- *   *before* this code runs, except for /api/* (runWorkerFirst in cloudflare.config.ts);
+ *   *before* this code runs, except for /api/* and /packs/* (runWorkerFirst in cloudflare.config.ts);
+ * - /packs/* is the catalog and the public packs, from the content bucket (public-packs.ts);
  * - /api/auth/* is Better Auth (D1); the rest of /api/* is BeeReady's API (Hono), with each
- *   user's progress in their own UserProgress Durable Object.
+ *   user's progress in their own UserProgress Durable Object, and the question bank with its
+ *   answer key read from the content bucket (content.ts).
  */
 type AppEnv = { Bindings: Env };
 const app = new Hono<AppEnv>().basePath('/api');
@@ -119,6 +122,9 @@ app.get('/me', async (c) => {
 app.get('/progress', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  // The summary needs the live catalog: load it here, so an empty bucket is a clean 503 before
+  // the Durable Object is called (it then finds the same version in its isolate's cache).
+  await currentContent(c.env);
   const summary = await progressNs(c).getByName(user.id).getSummary(user.id, Date.now());
   return c.json(summary, 200, noStore);
 });
@@ -127,7 +133,7 @@ app.put('/profile', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = await c.req.json().catch(() => null);
-  const profile = parseProfile(body);
+  const profile = parseProfile(await currentContent(c.env), body);
   if (!profile) return c.json({ error: 'invalid_profile' }, 400, noStore);
   const summary = await progressNs(c).getByName(user.id).saveProfile(user.id, profile, Date.now());
   return c.json(summary, 200, noStore);
@@ -143,7 +149,10 @@ app.get('/check', async (c) => {
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: user.id });
   if (!success) return c.json({ error: 'too_many_checks' }, 429, { ...noStore, 'Retry-After': '60' });
-  const question = checkableQuestion(c.req.query('q') ?? '');
+  // v = the catalog version the lesson was loaded from (absent: the pre-R2 version).
+  const content = await requestedContent(c.env, c.req.query('v'));
+  if (!content) return c.json({ error: 'invalid_version' }, 400, noStore);
+  const question = content.checkableQuestion(c.req.query('q') ?? '');
   if (!question) return c.json({ error: 'not_checkable' }, 404, noStore);
   const raw = c.req.query('c') ?? '';
   const choice = /^\d{1,2}$/.test(raw) ? Number(raw) : -1;
@@ -163,7 +172,12 @@ app.post('/attempts', async (c) => {
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = (await c.req.json().catch(() => null)) as AttemptRequest | null;
   const now = Date.now();
-  const result = scoreRequest(body, now);
+  const version = body?.catalogVersion;
+  if (version !== undefined && typeof version !== 'number') return c.json({ error: 'invalid_version' }, 400, noStore);
+  const content = await requestedContent(c.env, version);
+  if (!content) return c.json({ error: 'invalid_version' }, 400, noStore);
+  await currentContent(c.env);
+  const result = scoreRequest(content, body, now);
   if ('error' in result) return c.json({ error: result.error }, 400, noStore);
   const saved = await progressNs(c).getByName(user.id).recordAttempt(user.id, result.attempt, now);
   if ('error' in saved) return c.json({ error: saved.error }, 409, noStore);
@@ -171,7 +185,7 @@ app.post('/attempts', async (c) => {
   // the scored questions with their answers now that the set is in. A retry of the same attempt ID
   // sends the same answers, so the review is rebuilt from this request's scoring.
   const response: RecordAttemptResponse = SERVER_SCORED_KINDS.includes(result.attempt.kind)
-    ? { ...saved, review: reviewOf(result.attempt) }
+    ? { ...saved, review: reviewOf(content, result.attempt) }
     : saved;
   return c.json(response, saved.duplicate ? 200 : 201, noStore);
 });
@@ -180,10 +194,14 @@ app.post('/reports', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = (await c.req.json().catch(() => null)) as ReportRequest | null;
+  const content = body && typeof body === 'object' && (body.catalogVersion === undefined || typeof body.catalogVersion === 'number')
+    ? await requestedContent(c.env, body.catalogVersion)
+    : null;
   if (
     !body ||
+    !content ||
     typeof body.questionId !== 'string' ||
-    !answerKey.has(body.questionId) ||
+    !content.hasQuestion(body.questionId) ||
     !(REPORT_REASONS as readonly string[]).includes(body.reason)
   ) {
     return c.json({ error: 'invalid_report' }, 400, noStore);
@@ -209,8 +227,18 @@ app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL)
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
+// The content bucket is empty or unreachable: say so, and log why (no user data in the line).
+app.onError((err, c) => {
+  if (!isContentUnavailable(err)) throw err;
+  console.error(JSON.stringify({ event: 'content_unavailable', path: c.req.path, message: err.message }));
+  return c.json({ error: 'content_unavailable' }, 503, { ...noStore, 'Retry-After': '30' });
+});
+
 export default {
-  fetch: app.fetch,
+  fetch(request, env, ctx) {
+    if (new URL(request.url).pathname.startsWith('/packs/')) return servePacks(request, env);
+    return app.fetch(request, env, ctx);
+  },
   /** Daily Cron Trigger (cloudflare.config.ts): delete guests inactive for 90 days. */
   async scheduled(_controller, env, ctx) {
     const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
@@ -221,10 +249,10 @@ export default {
 
 // ---- validation and scoring -----------------------------------------------------------------------
 
-function parseProfile(body: unknown): Profile | null {
+function parseProfile(content: Content, body: unknown): Profile | null {
   if (!body || typeof body !== 'object') return null;
   const b = body as Record<string, unknown>;
-  if (typeof b.examId !== 'string' || !getExam(b.examId)) return null;
+  if (typeof b.examId !== 'string' || !content.getExam(b.examId)) return null;
   if (b.examDate !== null && !isDayKey(b.examDate)) return null;
   if (b.startMode !== 'scratch' && b.startMode !== 'placement') return null;
   if (!(DAILY_GOALS as readonly unknown[]).includes(b.dailyGoal)) return null;
@@ -241,14 +269,15 @@ function parseProfile(body: unknown): Profile | null {
   };
 }
 
-export function scoreRequest(body: AttemptRequest | null, now: number): { attempt: ScoredAttempt } | { error: string } {
+/** Validates and scores a set against `content`, the catalog version it was played on. */
+export function scoreRequest(content: Content, body: AttemptRequest | null, now: number): { attempt: ScoredAttempt } | { error: string } {
   if (!body || typeof body !== 'object') return { error: 'invalid_body' };
   if (typeof body.id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(body.id)) return { error: 'invalid_id' };
   if (!ATTEMPT_KINDS.includes(body.kind)) return { error: 'invalid_kind' };
-  const exam = typeof body.examId === 'string' ? getExam(body.examId) : undefined;
+  const exam = typeof body.examId === 'string' ? content.getExam(body.examId) : undefined;
   if (!exam) return { error: 'invalid_exam' };
   if (typeof body.setId !== 'string') return { error: 'invalid_set' };
-  const allowed = allowedQuestionIds(exam, body.kind, body.setId);
+  const allowed = content.allowedQuestionIds(exam, body.kind, body.setId);
   if (!allowed) return { error: 'invalid_set' };
   if (!Array.isArray(body.answers)) return { error: 'invalid_answers' };
   for (const a of body.answers) {
@@ -262,8 +291,8 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
   let score;
   try {
     score = scoreAnswers(
-      // allowedQuestionIds() only returns IDs from the bundled packs, so the key has them all.
-      new Map([...allowed].map((id) => [id, answerKeyFor(id)!])),
+      // allowedQuestionIds() only returns IDs from this version's packs, so the key has them all.
+      new Map([...allowed].map((id) => [id, content.answerKey(id)!])),
       body.answers,
     );
   } catch (e) {
@@ -274,7 +303,7 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
   // counts for the day it was finished; anything in the future counts as now.
   const finishedAt = Number.isFinite(body.finishedAt) ? Math.min(Math.max(body.finishedAt, now - 7 * 86_400_000), now) : now;
   const startedAt = Number.isFinite(body.startedAt) ? Math.min(body.startedAt, finishedAt) : finishedAt;
-  const limit = body.kind === 'mock' ? (mockTimeLimitSec(exam, body.setId) ?? 3600) + 60 : 2 * 3600;
+  const limit = body.kind === 'mock' ? (content.mockTimeLimitSec(exam, body.setId) ?? 3600) + 60 : 2 * 3600;
   const durationSec = Math.max(0, Math.min(limit, Math.round((finishedAt - startedAt) / 1000)));
   return {
     attempt: {
@@ -293,15 +322,12 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
       bySubject: score.bySubject,
       byTopic: score.byTopic,
       answers: score.answers,
+      catalogVersion: content.version,
     },
   };
 }
 
-function answerKeyFor(id: string) {
-  return answerKey.get(id);
-}
-
-function reviewOf(attempt: ScoredAttempt): ReviewItem[] {
-  // Every ID was scored from the bundled packs, so each has a reveal.
-  return attempt.answers.map((a) => ({ ...a, ...revealOf(a.questionId)! }));
+function reviewOf(content: Content, attempt: ScoredAttempt): ReviewItem[] {
+  // Every ID was scored from this version's packs, so each has a reveal.
+  return attempt.answers.map((a) => ({ ...a, ...content.revealOf(a.questionId)! }));
 }

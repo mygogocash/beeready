@@ -1,7 +1,7 @@
 /**
- * Validates the source question packs (content/packs, with the answer key) against the catalog:
+ * Validates the source question packs (content/fixture/packs, with the answer key) against the catalog:
  * structure, answer keys, topics, units, the placement list and the mock exam's proportions and
- * timer. What the browser gets (apps/app/public/packs) is checked in answer-key.test.ts.
+ * timer. What the browser gets (content/fixture) is checked in answer-key.test.ts.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,11 +10,11 @@ import { describe, expect, it } from 'vitest';
 
 import { type Catalog, type KeyedPack, isConfirmed, proportionalMinutes, splitHighlights } from '../src';
 
-const PUBLIC_DIR = join(__dirname, '../../../apps/app/public/packs');
-const PACKS_DIR = join(__dirname, '../../../content/packs');
+const PUBLIC_DIR = join(__dirname, '../../../content/fixture');
+const PACKS_DIR = join(__dirname, '../../../content/fixture/packs');
 const readJson = <T>(rel: string): T => JSON.parse(readFileSync(join(PACKS_DIR, rel), 'utf8')) as T;
 
-const catalog = JSON.parse(readFileSync(join(PUBLIC_DIR, 'catalog.v1.json'), 'utf8')) as Catalog;
+const catalog = JSON.parse(readFileSync(join(PUBLIC_DIR, 'catalog.json'), 'utf8')) as Catalog;
 const exam = catalog.exams.find((e) => e.id === 'ocsc-a-bachelor')!;
 const subjects = exam.subjects!;
 const packFiles = readdirSync(join(PACKS_DIR, 'ocsc-a')).filter((f) => f.endsWith('.json'));

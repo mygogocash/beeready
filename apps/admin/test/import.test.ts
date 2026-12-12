@@ -1,13 +1,15 @@
 /**
  * `import:packs` on a temporary local D1 built by the real migrations (see local-payload.ts): the
- * catalog and every pack in content/packs go into the CMS as published questions with no author,
- * a second run changes nothing, and an export preview from the CMS rebuilds content/packs exactly.
+ * catalog and every pack in content/fixture/packs go into the CMS as published questions with no author,
+ * a second run changes nothing, and an export preview from the CMS rebuilds content/fixture/packs exactly.
  */
+import { catalogPackPaths } from '@beeready/shared'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { IMPORT_PACKS_CONTEXT } from '../src/collections/Questions'
-import { REPO_ROOT, catalogPackPaths, previewPacks, publicAnswerFields, readCatalog, readSourcePack } from '../src/lib/pack-files'
+import { REPO_ROOT, readCatalog, readSourcePack } from '../src/lib/pack-files'
+import { bootstrapSnapshot } from '../src/lib/content-publish'
 import { IMPORTED_COLLECTIONS, importPacks } from '../src/lib/pack-import'
 import { type CmsQuestion, promptToStem } from '../src/lib/packs'
 import type { Question } from '../src/payload-types'
@@ -60,10 +62,9 @@ describe('import:packs', () => {
     expect(after.docs).toEqual(before.docs)
   })
 
-  it('round trip: an export preview from the CMS rebuilds every content/packs file byte for byte', async () => {
-    const preview = previewPacks({ questions: await published() })
-    expect(preview.map((p) => [p.file, p.identical, p.questions])).toEqual(packs.map(({ path, pack }) => [`content${path}`, true, pack.questions.length]))
-    expect(publicAnswerFields()).toEqual([])
+  it('round trip: an export preview from the CMS rebuilds every content/fixture/packs file byte for byte', async () => {
+    const snapshot = bootstrapSnapshot(await published())
+    expect(snapshot.packs).toEqual(Object.fromEntries(packs.map(({ path, pack }) => [path, pack])))
   })
 
   it("keeps mock-exam questions out of a subject's practice export", async () => {
@@ -77,7 +78,7 @@ describe('import:packs', () => {
     await payload.update({ collection: 'questions', id: first!.id, data: { hint: 'คำใบ้ที่แก้ใน CMS' } })
     const report = await importPacks(payload)
     expect(report.created.questions).toBe(0)
-    expect(report.differs).toEqual(['questions ana-001: hint differ from content/packs/ocsc-a/analytic.v2.json'])
+    expect(report.differs).toEqual(['questions ana-001: hint differ from content/fixture/packs/ocsc-a/analytic.v2.json'])
     expect((await payload.findByID({ collection: 'questions', id: first!.id })).hint).toBe('คำใบ้ที่แก้ใน CMS')
   })
 

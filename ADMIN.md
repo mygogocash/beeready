@@ -9,17 +9,15 @@ The admin uses Payload's official Cloudflare template with pinned stable Payload
 3. Keep `apps/admin/wrangler.jsonc` pointed at the dedicated admin D1 and R2 bindings, then run `bun run --filter @beeready/admin dev` (port 3001).
 4. Create the first account through Payload's first-run screen. It asks only for an email and a password: the first account is always an admin. Then add the other users in the Users collection and give each one a role (see "Roles").
 
-Import the questions the app ships with `bun run --filter @beeready/admin import:packs` (local D1), or `import:packs:dev` for the deployed admin's D1 (with the Access service token env, as for `deploy:dev`). It reads the catalog (`apps/app/public/packs/catalog.v1.json`) and every pack it names in `content/packs/<exam>/`: each subject's practice pack and each mock exam's pack, a `KeyedPack` (`packages/shared`) with the answer key (`answerIndex`, `explanation`). It creates the exams, subjects and topics, and every question with its id, in pack order, as **published** with no author: the app already serves them. A mock-exam question keeps its mock in the question's **Mock exam** field (empty for practice questions), so an export writes it back to the mock's pack. The import is idempotent: a record whose id is already in the CMS is never changed, so a second run creates nothing; a record that differs from the packs (an edit made in the CMS) is listed and left as it is. It never reads or writes users.
+Run `bun run --filter @beeready/admin import:packs` to import the synthetic fixture into local D1. It creates the exam structure and 100 clearly fake questions with the same IDs as the initial release. The import leaves existing records intact.
 
-`export:packs --preview` (or `export:packs:preview:dev` for the deployed D1) writes nothing: it checks that the published questions rebuild every catalog pack in `content/packs` byte for byte, that `apps/app/public/packs` has no answer field, and that `bun run packs --check` passes, and exits 1 otherwise.
-
-`GET /api/export` needs a signed-in admin (401 when not signed in, 403 for other roles). It writes nothing: it returns, as JSON, the next version of each subject pack whose published questions changed (a `KeyedPack` with its target path under `content/packs`), and the packs that did not change. `?subject=<id>` limits it to one subject.
+`GET /api/export` returns a private JSON snapshot of currently published CMS questions in the initial catalog structure, including the unchanged packs. Sign in as a Payload admin before opening it. Adding `?subject=<id>` filters the returned packs for inspection. For a private local seed, save the **complete** response outside the checkout with permissions restricted to your account and pass its absolute path to `bun run content:seed /absolute/path/to/private-export.json`.
 
 ## Roles
 
 Every user has one role. `admin`, `editor` and `reviewer` can sign in to the panel; a user with any other or no role cannot, and gets no access to any collection.
 
-- **admin:** manages users and their roles, and the catalog collections (exams, subjects, topics). Writes and edits drafts, sends them for review, publishes or sends back questions in review, unpublishes (published → draft), deletes questions and media, and is the only role allowed to use `GET /api/export`.
+- **admin:** manages users and their roles, and the catalog collections (exams, subjects, topics). Writes and edits drafts, sends them for review, publishes or sends back questions in review, unpublishes (published → draft), deletes questions and media, and is the only role allowed to preview or release packs through `/api/export`.
 - **editor:** writes questions, edits them only while they are drafts, and sends drafts for review. Uploads media. Reads the catalog. Sees only their own user account.
 - **reviewer:** publishes (approves) a question in review or sends it back to draft. Cannot write or change question content, and cannot touch drafts or published questions. Reads the catalog. Sees only their own user account.
 
@@ -42,19 +40,32 @@ Users: only an admin creates, edits or deletes other users, and only an admin se
 
 ## Publish to the app
 
-An editor sends a question for review; a reviewer (or an admin) other than its author publishes it (see "Roles"). The answer key never goes to `apps/app/public/packs`: the browser downloads those files, and since main's hardening (REPORT.md, "Hardening") they carry no answers. The admin writes the source packs in `content/packs`, and `bun run packs` builds the public copies from them.
+A reviewer or admin approves each question in Payload. A Payload admin then releases the published questions to a chosen environment. From the signed-in admin page, run this in the browser console:
 
-1. Run `bun run --filter @beeready/admin export:packs`. It reads the published questions from the D1 that `payload.config.ts` connects to (the local Wrangler D1 unless `NODE_ENV=production`). A question goes to its mock exam's pack when its **Mock exam** field is set, otherwise to its subject's practice pack. For every pack whose published questions differ from its current source pack, it:
-   - writes the next version, `content/packs/<exam>/<name>.v<N+1>.json`, as a `KeyedPack` with the same pack `id`, `examId`, `title`, time limit and question order (new questions last), and removes `.v<N>.json`;
-   - points the subject's or mock's `pack` in `catalog.v1.json` at the new file and bumps the catalog `version`;
-   - replaces the old file name in the files that import source packs by name: `apps/worker/src/content.ts`, `apps/worker/test/helpers.ts` and `apps/admin/src/lib/source-packs.ts`;
-   - runs `bun run packs`, which rewrites `apps/app/public/packs` from `content/packs` without answers and removes the old public version.
+```js
+const response = await fetch('/api/export?mode=dev', { method: 'POST' });
+console.log(response.status, await response.json());
+```
 
-   A pack whose questions did not change keeps its version. The export writes nothing if a published question fails validation (stem, at least two choices, exactly one correct, an explanation), uses a topic of another subject, if a question that the catalog's units or placement quiz use is not published, or if a mock exam would get a different number of questions than its `questionCount` in the catalog.
-2. Review the diff, then run `bun run packs:check`, `bun run typecheck` and the tests (`packages/shared`, `apps/worker`, `apps/admin`). If you edit `content/packs` by hand instead, run `bun run packs` yourself afterwards.
-3. Commit through a pull request. Once it is on `main`, CI deploys the app Worker to dev, and staging deploys on demand ([CONTRIBUTING.md](CONTRIBUTING.md), "CD"). It bundles the new answer key and serves the rebuilt public packs. Users get the new questions after that deploy.
+Use `mode=staging` for staging. The response includes the active catalog version, changed pack paths, and question count. A repeated release with identical published questions keeps the current version. The publisher checks catalog references, answer fields, and mock counts, then writes immutable keyed and public copies. It advances the live pointer after all writes succeed. Browser sessions that started before a release keep using their version. New page loads pick up the current catalog within about a minute.
 
-`apps/admin/test/export.test.ts` runs the export and the real `scripts/build-packs.ts` on a copy of the pack folders. It checks that the export writes nothing under `apps/app/public/packs` except the catalog, and that after `bun run packs` no public pack has an answer field or the explanation text. `bun run packs:check` and the answer-key tests in `packages/shared` and `apps/worker` guard the committed packs.
+## Content bucket
+
+Momo creates two private buckets in the GoGoCash account:
+
+| Bucket | App Worker binding | Admin Worker binding |
+| --- | --- | --- |
+| `beeready-content-dev` | `beeready-dev` → `CONTENT` | `beeready-admin-dev` → `CONTENT_DEV` |
+| `beeready-content-staging` | `beeready-staging` → `CONTENT` | `beeready-admin-dev` → `CONTENT_STAGING` |
+
+Keep R2 public access and public custom domains disabled. The bindings are already in the Worker configs and bind on deploy. Keep **Workers R2 Storage Read** on the GitHub deploy token for both environments. The preflight uses it to read and validate the active version. The publisher writes through the admin Worker's R2 bindings, so the deploy token needs no new write permission. Preserve `catalog/v*.json` and the versioned packs in `keyed/` and `public/` so saved attempts can finish and old results still display.
+
+### One-time migration
+
+1. Create both buckets before GitHub deploys the merged admin. Once the PR lands, confirm the admin deploy has finished. An app deploy trying to use an empty bucket fails preflight before changing the Worker, which keeps the existing app live.
+2. Sign in to the deployed admin and run the publish command above with `mode=dev`. Confirm the response reports catalog version 2 and 100 questions. This seeds the original pack paths and question order for legacy attempts.
+3. In GitHub Actions, run **CI** on `main` to deploy the app with the seeded bucket. Confirm the app smoke checks pass. Before the first staging deploy, publish with `mode=staging` and then run **Deploy staging**.
+4. Git history still contains the earlier question bank. Decide separately whether to rewrite history.
 
 ## Dev deployment
 
@@ -86,9 +97,7 @@ bun run smoke:admin
 
 Payload requires the Workers Paid plan for this bundle. Do not upgrade the account; stop if Cloudflare rejects the bundle size or reports any paid account change. The deployed dev admin is <https://beeready-admin-dev.myinternal.workers.dev/admin>. The owner creates the first admin account on the first-run screen; no account was created during deployment. Version `5f6b7ee4` (2026-12-11) is the first with the `content/packs` export; `smoke:admin` passed on it.
 
-On 2026-12-12 the owner created the first admin. Version `4d0b1b84` (branch `fix/admin-import-and-avatar`) added the **Mock exam** field (migration `20261212_024414_question_mock`) and the built-in avatar. `import:packs:dev` then filled the deployed D1: 4 exams, 3 subjects, 15 topics and 100 questions (70 practice and mock-1's 30, all published), with media still 0 and users still 1. A second run created nothing, and `export:packs:preview:dev` reported every pack identical to `content/packs` and no answer field in the public packs. The import warns about three repeated question stems (ana-029 after ana-028, m1-09 after ana-016, m1-15 after ana-027): generic prompts such as "ข้อใดสะกดถูกต้องทุกคำ" with different choices, as the app ships them.
-
-`import:packs:dev` and `export:packs:preview:dev` run their script with `payload run`, as `migrate:dev` runs Payload's CLI. `payload.config.ts` connects to the remote D1 through Wrangler's proxy only under that CLI; a plain `bun run` in production mode expects to run inside the Worker.
+The initial 100 published questions were imported into the deployed D1 on 2026-12-12. The one-time migration above reads that D1 through the authenticated admin Worker.
 
 ## Runtime D1 migration fix
 

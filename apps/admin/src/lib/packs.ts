@@ -1,13 +1,4 @@
-/**
- * Conversion between the CMS questions and BeeReady's source question packs.
- *
- * The source packs are KeyedPack JSON in content/packs/<exam>/<name>.v<N>.json: they carry the
- * answer key (answerIndex, explanation) and are bundled into the app Worker only. The browser gets
- * the public copies in apps/app/public/packs, which `bun run packs` (scripts/build-packs.ts) writes
- * from content/packs through toPublicPack(), without answers. The admin never writes public packs.
- *
- * This module is pure (no file system), so GET /api/export and the export:packs script share it.
- */
+/** Converts published Payload questions to versioned KeyedPack objects. */
 import type { Catalog, ExamInfo, KeyedPack, KeyedQuestion, MockInfo, QuestionTable, SubjectInfo } from '@beeready/shared'
 
 type Ref<K extends string> = { [P in K]: string } | string | number | null | undefined
@@ -111,7 +102,7 @@ function refId<K extends string>(ref: Ref<K>, key: K, what: string, questionId: 
   throw new ExportError(`${questionId}: ${what} is not populated (query with depth >= 1)`)
 }
 
-/** One CMS question as a source-pack question, with the same field order as content/packs. */
+/** One CMS question as a source-pack question, with the same field order as the current keyed pack. */
 export function toKeyedQuestion(q: CmsQuestion): KeyedQuestion {
   const subjectId = refId(q.subject, 'subjectId', 'subject', q.questionId)
   const topicId = refId(q.topic, 'topicId', 'topic', q.questionId)
@@ -135,7 +126,7 @@ export function toKeyedQuestion(q: CmsQuestion): KeyedQuestion {
 export type PackHeader = Pick<KeyedPack, 'id' | 'version' | 'examId' | 'title' | 'kind'> &
   Partial<Pick<KeyedPack, 'subjectId' | 'timeLimitSec'>>
 
-/** A source pack (KeyedPack) from CMS questions, with the same field order as content/packs. */
+/** A source pack (KeyedPack) from CMS questions, with the same field order as the current keyed pack. */
 export function toKeyedPack(header: PackHeader, questions: CmsQuestion[]): KeyedPack {
   const errors = validateQuestions(questions)
   if (errors.length) throw new ExportError(errors.join('\n'))
@@ -168,7 +159,7 @@ export interface PackChange {
   mockId?: string
   /** Catalog path of the pack this export replaces, e.g. /packs/ocsc-a/analytic.v2.json. */
   from: string
-  /** Catalog path of the new version; the source file is content + this path. */
+  /** Catalog path of the new version; the keyed R2 object uses this path. */
   to: string
   pack: KeyedPack
 }
@@ -178,7 +169,7 @@ export interface ExportPlan {
   changes: PackChange[]
   /** Catalog paths of packs whose published questions equal the current source. */
   unchanged: string[]
-  /** The unchanged packs as rebuilt from the CMS at their current version: each should equal its content/packs file. */
+  /** The unchanged packs as rebuilt from the CMS at their current version: each should equal its the current keyed pack file. */
   reproduced: { path: string; pack: KeyedPack }[]
   /** The catalog with the new pack paths, and its version bumped when any pack changed. */
   catalog: Catalog
@@ -207,7 +198,7 @@ function locate(catalog: Catalog, examId: string | undefined, subjectId: string,
 /**
  * Plans the export of published CMS questions into new versions of the source packs: each subject's
  * practice pack, and each mock exam's pack for questions that name a mock. `current(path)` returns
- * the source pack (content/packs) at a catalog path. Each pack with published questions becomes a
+ * the source pack (the current keyed pack) at a catalog path. Each pack with published questions becomes a
  * new version that keeps the current pack's id, exam, title and time limit, and keeps the current
  * question order (new questions go last, by ID). A pack whose questions did not change keeps its
  * version. Throws ExportError instead of dropping a question that the catalog's units or placement
@@ -237,9 +228,9 @@ export function planExport(catalog: Catalog, current: (path: string) => KeyedPac
   for (const { exam, path, subject, mock, docs } of groups.values()) {
     const name = subject ? `${exam.id}/${subject.id}` : `${exam.id}/${mock!.id}`
     const source = current(path)
-    if (!source) throw new ExportError(`no source pack content${path} for ${name}`)
+    if (!source) throw new ExportError(`no source pack ${path} for ${name}`)
     if (!path.endsWith(`.v${source.version}.json`)) {
-      throw new ExportError(`content${path} has version ${source.version}, which does not match its file name`)
+      throw new ExportError(`${path} has version ${source.version}, which does not match its file name`)
     }
     const order = new Map(source.questions.map((q, i) => [q.id, i]))
     const rank = (q: CmsQuestion) => order.get(q.questionId) ?? Number.MAX_SAFE_INTEGER
@@ -279,7 +270,7 @@ export function planExport(catalog: Catalog, current: (path: string) => KeyedPac
   return { changes, unchanged, reproduced, catalog: next }
 }
 
-/** JSON like content/packs: two-space indent, arrays of plain values on one line when they fit. */
+/** JSON like the current keyed pack: two-space indent, arrays of plain values on one line when they fit. */
 export function formatPackJson(value: unknown, indent = ''): string {
   if (Array.isArray(value)) {
     const inline = `[${value.map((v) => JSON.stringify(v)).join(', ')}]`

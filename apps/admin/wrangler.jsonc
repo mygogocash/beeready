@@ -7,6 +7,10 @@
   "compatibility_flags": ["nodejs_compat", "disable_nodejs_console_module"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "d1_databases": [{ "binding": "D1", "database_name": "beeready-admin-dev", "database_id": "3e8063c7-33d0-4ed8-aec4-8dd67fc16252", "remote": true }],
-  "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-dev" }],
+  "r2_buckets": [
+    { "binding": "R2", "bucket_name": "beeready-admin-dev" },
+    { "binding": "CONTENT_DEV", "bucket_name": "beeready-content-dev" },
+    { "binding": "CONTENT_STAGING", "bucket_name": "beeready-content-staging" }
+  ],
   "observability": { "enabled": true }
 }

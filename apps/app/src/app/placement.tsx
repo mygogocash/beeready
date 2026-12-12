@@ -8,7 +8,7 @@ import { Pill } from '@/components/onboarding/pill';
 import { PlacementResult } from '@/components/onboarding/placement-result';
 import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
-import { findSubject, getExam, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
+import { catalog, findSubject, getExam, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
 import { MascotSay } from '@/components/mascot-say';
 import { newId, recordResult, retrySync, saveProfile, useStore } from '@/lib/store';
 
@@ -76,6 +76,7 @@ function Quiz({ exam, questions }: { exam: ExamInfo; questions: Question[] }) {
       {
         id,
         kind: 'placement',
+        catalogVersion: catalog.version,
         examId: exam.id,
         setId: 'placement',
         title: 'วัดระดับ',
