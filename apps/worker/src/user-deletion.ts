@@ -65,9 +65,18 @@ function enqueuePurge(db: D1Database, userId: string, now: number): D1PreparedSt
   return db.prepare('INSERT INTO guest_purge (user_id, queued_at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING').bind(userId, now);
 }
 
-/** After a successful guest transfer, retire the identity before erasing its progress object. */
-export async function retireLinkedGuest(db: D1Database, progress: DurableObjectNamespace<UserProgress>, userId: string): Promise<void> {
-  await db.batch([enqueuePurge(db, userId, Date.now()), ...deleteUsersStatements(db, '?', [userId])]);
+/**
+ * After a successful guest transfer, retire the identity before erasing its progress object.
+ * `moves` re-point rows to keep (such as the guest's contact messages) at the destination account,
+ * in the same transaction that deletes the guest's rows: nothing that arrives in between is lost.
+ */
+export async function retireLinkedGuest(
+  db: D1Database,
+  progress: DurableObjectNamespace<UserProgress>,
+  userId: string,
+  moves: D1PreparedStatement[] = [],
+): Promise<void> {
+  await db.batch([enqueuePurge(db, userId, Date.now()), ...moves, ...deleteUsersStatements(db, '?', [userId])]);
   try {
     await eraseQueued(db, progress, [userId], 1);
   } catch (e) {

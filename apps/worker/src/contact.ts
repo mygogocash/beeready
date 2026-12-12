@@ -57,35 +57,38 @@ export interface StoredContact extends ContactMessage {
 }
 
 /**
- * Stores the message unless this IP hash already sent CONTACT_DAILY_LIMIT in the last 24 hours.
- * The count and the insert are one statement, so two requests at once cannot both take the last
- * place. Returns false when the cap was reached (nothing stored).
+ * Stores the message unless this IP hash already sent CONTACT_DAILY_LIMIT in the last 24 hours, or
+ * the sender's account (`userId`) no longer exists. Both checks and the insert are one statement:
+ * two requests at once cannot both take the last place, and a message is never attached to an
+ * account that a deletion or a Google link (guest retirement) removed after the session check.
+ * Either the row exists before that removal, which then deletes or moves it with the account's
+ * other rows (PER_USER_TABLES, retireLinkedGuest), or it is not stored at all.
+ * - 'daily_limit': the IP's cap was reached, nothing stored;
+ * - 'account_gone': the account was removed meanwhile, nothing stored; a retry with the browser's
+ *   current session (none, or the account it was linked to) stores it.
  */
-export async function storeContact(db: D1Database, msg: StoredContact, hash: string): Promise<boolean> {
+export async function storeContact(db: D1Database, msg: StoredContact, hash: string): Promise<'stored' | 'daily_limit' | 'account_gone'> {
   const res = await db
     .prepare(
       `INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?
-       WHERE (SELECT COUNT(*) FROM contact_message WHERE ip_hash = ? AND created_at > ?) < ?`,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+       WHERE (SELECT COUNT(*) FROM contact_message WHERE ip_hash = ?8 AND created_at > ?9) < ?10
+         AND (?7 IS NULL OR EXISTS (SELECT 1 FROM user WHERE id = ?7))`,
     )
-    .bind(msg.id, msg.createdAt, msg.topic, msg.name, msg.email, msg.message, msg.userId, hash, hash, msg.createdAt - DAY_MS, CONTACT_DAILY_LIMIT)
+    .bind(msg.id, msg.createdAt, msg.topic, msg.name, msg.email, msg.message, msg.userId, hash, msg.createdAt - DAY_MS, CONTACT_DAILY_LIMIT)
     .run();
-  return (res.meta.changes ?? 0) > 0;
+  if ((res.meta.changes ?? 0) > 0) return 'stored';
+  if (msg.userId !== null && !(await db.prepare('SELECT 1 FROM user WHERE id = ?').bind(msg.userId).first())) return 'account_gone';
+  return 'daily_limit';
 }
 
 /**
- * Points a guest's contact messages at the destination account before progress moves. A retry
- * updates only rows still assigned to the guest. Logs failures without IDs and returns false so
- * the caller can stop the link before moving progress.
+ * Points a guest's contact messages at the account they linked. Run in the same D1 transaction that
+ * retires the guest (retireLinkedGuest), so messages sent while the link was under way move too,
+ * and they end up with the same account as the progress that transaction completes the move of.
  */
-export async function relinkContactMessages(db: D1Database, fromUserId: string, toUserId: string): Promise<boolean> {
-  try {
-    await db.prepare('UPDATE contact_message SET user_id = ? WHERE user_id = ?').bind(toUserId, fromUserId).run();
-    return true;
-  } catch (e) {
-    console.log(JSON.stringify({ event: 'contact_relink_failed', error: e instanceof Error ? e.name : 'unknown' }));
-    return false;
-  }
+export function relinkContactStatement(db: D1Database, fromUserId: string, toUserId: string): D1PreparedStatement {
+  return db.prepare('UPDATE contact_message SET user_id = ? WHERE user_id = ?').bind(toUserId, fromUserId);
 }
 
 /** Deletes messages older than the retention period; returns how many. */

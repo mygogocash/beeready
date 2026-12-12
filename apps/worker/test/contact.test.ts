@@ -2,9 +2,9 @@ import { CONTACT_LIMITS } from "@beeready/shared";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CONTACT_DAILY_LIMIT, CONTACT_RETENTION_DAYS, ipHash, relinkContactMessages } from "../src/contact";
+import { CONTACT_DAILY_LIMIT, CONTACT_RETENTION_DAYS, type StoredContact, ipHash, relinkContactStatement, storeContact } from "../src/contact";
 import worker from "../src/index";
-import { ORIGIN, signInGuest } from "./helpers";
+import { Client, ORIGIN, signInGuest } from "./helpers";
 
 /**
  * POST /api/contact: the contact form. Stored in D1 and forwarded as a `contact_message` event in
@@ -286,21 +286,41 @@ describe("POST /api/contact", () => {
 		expect(events).toContain("contact_cleanup");
 		expect(events).not.toContain("guest_cleanup");
 	});
-	it("re-points a guest's messages to their new account and reports database failures", async () => {
-		const log = vi.spyOn(console, "log");
-		await env.DB.prepare(
-			"INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES ('relink-1', ?, 'account', NULL, 'relink@example.com', 'ขอย้ายบัญชีไป Google', 'guest-relink', 'h')",
-		)
-			.bind(Date.now())
-			.run();
-		expect(await relinkContactMessages(env.DB, "guest-relink", "user-relink")).toBe(true);
-		expect((await rows("relink@example.com")).map((r) => r.user_id)).toEqual(["user-relink"]);
+	it("re-points only the guest's messages to their new account", async () => {
+		const insert = (id: string, userId: string) =>
+			env.DB.prepare(
+				"INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES (?, ?, 'account', NULL, 'relink@example.com', 'ขอย้ายบัญชีไป Google', ?, 'h')",
+			)
+				.bind(id, Date.now(), userId)
+				.run();
+		await insert("relink-1", "guest-relink");
+		await insert("relink-2", "someone-else");
+		await relinkContactStatement(env.DB, "guest-relink", "user-relink").run();
+		expect((await rows("relink@example.com")).map((r) => [r.id, r.user_id])).toEqual([
+			["relink-1", "user-relink"],
+			["relink-2", "someone-else"],
+		]);
+	});
 
-		// The caller gets false, and the log contains no IDs.
-		const broken = { prepare: () => { throw new Error("D1_ERROR: database unavailable"); } } as unknown as D1Database;
-		expect(await relinkContactMessages(broken, "user-relink", "other-user")).toBe(false);
-		const failed = log.mock.calls.map((c) => JSON.parse(String(c[0]))).filter((e) => e.event === "contact_relink_failed");
-		expect(failed).toEqual([{ event: "contact_relink_failed", error: "Error" }]);
-		expect((await rows("relink@example.com")).map((r) => r.user_id)).toEqual(["user-relink"]);
+	it("never attaches a message to an account that is gone: a stale cookie sends it without one", async () => {
+		// The account was deleted (or the guest retired by a Google link) after the session check:
+		// nothing is stored, and the API asks the sender to retry.
+		const email = `gone-${crypto.randomUUID()}@example.com`;
+		const message: StoredContact = { id: crypto.randomUUID(), createdAt: Date.now(), userId: "deleted-user", name: valid.name, email, topic: "usage", message: valid.message };
+		expect(await storeContact(env.DB, message, "h-gone")).toBe("account_gone");
+		expect(await rows(email)).toEqual([]);
+
+		// Another device deletes the account; this browser still has its session cookie (and the
+		// 5-minute cookie cache). The session is checked in D1, so the message is sent without a user.
+		const guest = await signInGuest();
+		const id = (await guest.me()).id;
+		const cookie = [...guest.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+		const other = new Client();
+		for (const [k, v] of guest.cookies) other.cookies.set(k, v);
+		const deleted = await other.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() });
+		expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+		const res = await send({ ...valid, email }, { cookie });
+		expect(res.status).toBe(201);
+		expect((await rows(email)).map((r) => r.user_id)).toEqual([null]);
 	});
 });

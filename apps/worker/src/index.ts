@@ -261,17 +261,23 @@ app.post('/contact', async (c) => {
   let userId: string | null = null;
   if (c.req.header('cookie')) {
     try {
-      userId = (await requireUser(c))?.id ?? null;
+      // Checked in D1, not the 5-minute cookie cache: a deleted or retired account's stale cookie
+      // attaches nothing.
+      userId = (await requireUser(c, { fresh: true }))?.id ?? null;
     } catch {
       return c.json({ error: 'contact_session_unavailable' }, 503, noStore);
     }
   }
   const hash = await ipHash(c.env.BETTER_AUTH_SECRET, ip);
   const message = { id: crypto.randomUUID(), createdAt: Date.now(), userId, ...parsed.value };
-  if (!(await storeContact(c.env.DB, message, hash))) {
+  const stored = await storeContact(c.env.DB, message, hash);
+  if (stored === 'daily_limit') {
     // The daily cap per IP (CONTACT_DAILY_LIMIT in src/contact.ts).
     return c.json({ error: 'too_many_messages' }, 429, { ...noStore, 'Retry-After': '3600' });
   }
+  // The account was deleted or linked to another one since the session check: nothing stored, and
+  // a retry carries the browser's current session.
+  if (stored === 'account_gone') return c.json({ error: 'contact_session_unavailable' }, 503, noStore);
   // A notification in Workers Logs (observability): the ID and topic only. The name, email, text and
   // user ID stay in D1 (purged after CONTACT_RETENTION_DAYS); support reads them there.
   console.log(JSON.stringify({ event: 'contact_message', id: message.id, topic: message.topic }));

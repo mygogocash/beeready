@@ -78,6 +78,9 @@ const WORKER_EXPORTS = {
 // cap it. 30 a minute leaves room for many devices behind one carrier-grade NAT or school network.
 // Namespace IDs are account-wide integers chosen by us; one per mode keeps the counters apart.
 const GUEST_SIGNUP_LIMIT = { limit: 30, period: 60 } as const;
+// Local runs (`cf dev`) and the Vitest mode: every request comes from one IP, and the e2e smoke
+// alone signs up more than 30 guests a minute, so the deployed limit would fail it.
+const ONE_IP_GUEST_SIGNUP_LIMIT = { limit: 1000, period: 60 } as const;
 
 // Practice answer checks (GET /api/check) per user. The browser's packs carry no answers, so each
 // check reveals one; 60 a minute is far above a person answering (one every few seconds) and
@@ -164,7 +167,7 @@ export default defineConfig((ctx) => {
 					GOOGLE_CLIENT_ID: bindings.text("beeready-test.apps.googleusercontent.com"),
 					GOOGLE_CLIENT_SECRET: bindings.text("test-google-client-secret"),
 					DB: bindings.d1({ name: "beeready-test" }),
-					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
+					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: ONE_IP_GUEST_SIGNUP_LIMIT }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
 					CONTACT_LIMIT: bindings.rateLimit({ namespace: "7133", simple: CONTACT_LIMIT }),
@@ -220,7 +223,10 @@ export default defineConfig((ctx) => {
 				...googleSecret,
 				DB: bindings.d1(mode.d1),
 				ASSETS: bindings.assets(),
-				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
+				GUEST_SIGNUP_LIMIT: bindings.rateLimit({
+					namespace: mode.rateLimitNamespace,
+					simple: local ? ONE_IP_GUEST_SIGNUP_LIMIT : GUEST_SIGNUP_LIMIT,
+				}),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				EXPORT_LIMIT: bindings.rateLimit({ namespace: mode.exportLimitNamespace, simple: EXPORT_LIMIT }),
 				CONTACT_LIMIT: bindings.rateLimit({ namespace: mode.contactLimitNamespace, simple: CONTACT_LIMIT }),

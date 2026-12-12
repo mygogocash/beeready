@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/d1';
 
 import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import * as schema from './db/schema';
-import { relinkContactMessages } from './contact';
+import { relinkContactStatement } from './contact';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { isUserDeleted, type UserProgress } from './progress-do';
 import { retireLinkedGuest } from './user-deletion';
@@ -41,14 +41,7 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
         onLinkAccount: async ({ anonymousUser, newUser }) => {
           if (newUser.user.isAnonymous || newUser.user.id === anonymousUser.user.id) return;
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
-          const db = deps.db ?? env.DB;
-          const fromUserId = anonymousUser.user.id;
-          const toUserId = newUser.user.id;
-          // Keep the guest's progress intact if the contact update needs to be retried.
-          if (!(await relinkContactMessages(db, fromUserId, toUserId))) {
-            throw new Error('Could not reassign guest contact messages');
-          }
-          await moveProgress(db, deps.progress, fromUserId, toUserId);
+          await moveProgress(deps.db ?? env.DB, deps.progress, anonymousUser.user.id, newUser.user.id);
         },
       }),
     ],
@@ -78,7 +71,9 @@ export async function moveProgress(
   });
   if (!dump) return { attemptsAdded: 0 };
   const result = await to.importData(dump);
-  await retireLinkedGuest(db, ns, fromUserId);
+  // The guest's contact messages move to the same account in the transaction that retires the
+  // guest; if it fails, the guest keeps their progress and messages and the sign-in can be retried.
+  await retireLinkedGuest(db, ns, fromUserId, [relinkContactStatement(db, fromUserId, toUserId)]);
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
 }
