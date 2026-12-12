@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url'
 import { CloudflareContext, getCloudflareContext } from '@opennextjs/cloudflare'
 import { GetPlatformProxyOptions } from 'wrangler'
 import { r2Storage } from '@payloadcms/storage-r2'
+import { PHASE_PRODUCTION_BUILD } from 'next/constants.js'
 
 import { auth } from './auth'
 import { collections } from './collections'
@@ -19,7 +20,7 @@ const realpath = (value: string) => (fs.existsSync(value) ? fs.realpathSync(valu
 
 const isCLI = process.argv.some((value) => realpath(value)?.endsWith(path.join('payload', 'bin.js')))
 const isProduction = process.env.NODE_ENV === 'production'
-const isBuild = process.env.NEXT_PHASE === 'phase-production-build'
+const isBuild = process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD
 
 const createLog =
   (level: string, fn: typeof console.log) => (objOrMsg: object | string, msg?: string) => {
@@ -88,6 +89,7 @@ function getCloudflareContextFromWrangler(): Promise<CloudflareContext> {
     ({ getPlatformProxy }) =>
       getPlatformProxy({
         environment: process.env.CLOUDFLARE_ENV,
+        // Next evaluates route modules at build time. Only the production Payload CLI uses remote bindings.
         remoteBindings: isCLI && isProduction,
       } satisfies GetPlatformProxyOptions),
   )

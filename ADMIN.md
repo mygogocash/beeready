@@ -1,6 +1,6 @@
 # BeeReady question admin
 
-The admin uses Payload's official Cloudflare template with pinned stable Payload 3, Next.js, D1, R2, and OpenNext packages. The deployed Worker is `beeready-admin-dev`. Staging requires the setup below. Next.js is pinned to 15.4.11, a version allowed by Payload's peer range; Next.js 16 caused server errors on unauthenticated first-run routes.
+The admin uses Payload's official Cloudflare template with pinned stable Payload 3, Next.js, D1, R2, and OpenNext packages. The deployed Worker is `beeready-admin-dev`. Staging requires the setup below. Next.js is pinned to 16.5.1, which is supported by Payload 3.96.0 and OpenNext 1.20.20. The dev and build scripts select Webpack to keep the admin's existing module resolution configuration.
 
 ## Local development
 
@@ -129,7 +129,7 @@ The first deployed Worker returned a Payload error during `/api/users/init` beca
 
 The D1 binding now has `"remote": true`, `migrate:dev` explicitly runs Payload migrations in production mode, and `deploy:dev` runs migrations before building and deploying. The migration was applied remotely and verified in `payload_migrations`; `PAYLOAD_SECRET` is configured on the Worker.
 
-The first live tail showed `TypeError: Cannot read properties of undefined (reading 'id')` on unauthenticated Payload admin pages. The initial Next.js 16.5.1 build also hit a Payload server component error on first-run routes; Next.js is now pinned to the Payload-supported stable 15.4.11 release.
+The first live tail showed `TypeError: Cannot read properties of undefined (reading 'id')` on unauthenticated Payload admin pages. The project temporarily pinned Next.js 15.4.11 after a server component error on the first-run routes. The build now uses local bindings when Next.js evaluates the route configuration. The deployed Worker gets its bindings from OpenNext at runtime, and the production Payload CLI still connects to remote bindings for migrations.
 
 The current Worker deployment is behind Cloudflare Access. Do not alter the account-wide Access policy as part of admin deployment.
 
@@ -138,6 +138,8 @@ The current Worker deployment is behind Cloudflare Access. Do not alter the acco
 The live tail on version `1fd65955` showed Payload's D1 `findOne` failing inside the admin root's first-user check with `Cannot read properties of undefined (reading 'id')`. The `/api/export` handler called `payload.destroy()` in `finally`; `getPayload()` returns the process-wide cached instance, and `destroy()` cleared that instance's `db.tables` schema. The next request then failed resolving the users table. The handler now leaves the shared Payload instance alive. The smoke checks `/api/users/init` both before and after `/api/export` so this regression is covered.
 
 For Access-protected dev smoke runs, the ignored, mode-600 `apps/admin/.env.access-smoke` file may define `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. `smoke:admin` reads those values without printing them and sends them as Cloudflare Access request headers; it stops with a clear error if the file or variables are missing. It opens `/admin/login`, `/admin/create-first-user` and `/admin` in headless Chromium at 1280×800 and 390×844. Before the first admin exists it checks the first-user email/password/confirm-password fields and that the form offers no role field; after, that the first-user page and the dashboard send a visitor who is not signed in to the login. On every page it checks error text, the browser console, that no image is broken, and that nothing is requested from another host. It then confirms that `initialized` did not change and the unauthenticated export 401. It never submits a form or creates an account.
+
+For a local preview with a migrated local D1, run `ADMIN_BASE_URL=http://127.0.0.1:8788 bun run --filter @beeready/admin smoke:admin`, using the port of your preview. Loopback URLs use no Cloudflare Access credentials.
 
 ## First-user form fix: password hashing on Workers
 
