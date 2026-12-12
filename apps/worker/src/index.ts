@@ -260,8 +260,9 @@ app.post('/account/delete', async (c) => {
   const user = await requireUser(c, { fresh: true });
   const receipt = await deletionReceipt(c.env.DB, requestId);
   if (receipt) {
-    // A retry of a deletion that went through. Clear the cookies unless they already belong to
-    // another account (a new guest made since): then that session stays.
+    // A retry of a deletion that went through. If the browser is signed in as someone else by now,
+    // say so: the app must not wipe that account's data on this device.
+    if (user && user.id !== userId) return c.json({ error: 'account_changed' }, 409, noStore);
     if (!user) await appendClearedCookies(c);
     const response: DeleteAccountResponse = { ok: true, progressErased: receipt.progressErased };
     return c.json(response, 200, noStore);
@@ -300,9 +301,14 @@ async function appendClearedCookies(c: Context<AppEnv>) {
  * JSON file (DataExport in packages/shared). No tokens, no answer key. Rate-limited per user.
  */
 app.get('/account/export', async (c) => {
+  // The account the learner is looking at: a file for another account (another tab signed in
+  // meanwhile) would be the wrong one to keep before deleting.
+  const expected = c.req.query('userId');
+  if (!expected) return c.json({ error: 'invalid_request' }, 400, noStore);
   const session = await requireSession(c, { fresh: true });
   if (!session) return c.json({ error: 'unauthorized' }, 401, noStore);
   const { user } = session;
+  if (user.id !== expected) return c.json({ error: 'account_changed' }, 409, noStore);
   const { success } = await c.env.EXPORT_LIMIT.limit({ key: user.id });
   if (!success) return c.json({ error: 'too_many_exports' }, 429, { ...noStore, 'Retry-After': '60' });
 
@@ -465,7 +471,8 @@ export function scoreRequest(body: AttemptRequest | null, now: number): { attemp
   // Clamp client clocks: a set finished up to 7 days ago (sent late from an offline queue) still
   // counts for the day it was finished; anything in the future counts as now.
   const finishedAt = Number.isFinite(body.finishedAt) ? Math.min(Math.max(body.finishedAt, now - 7 * 86_400_000), now) : now;
-  const startedAt = Number.isFinite(body.startedAt) ? Math.min(body.startedAt, finishedAt) : finishedAt;
+  // A set takes minutes; a day covers any real one and keeps the stored time a valid date.
+  const startedAt = Number.isFinite(body.startedAt) ? Math.min(Math.max(body.startedAt, finishedAt - 86_400_000), finishedAt) : finishedAt;
   const limit = body.kind === 'mock' ? (mockTimeLimitSec(exam, body.setId) ?? 3600) + 60 : 2 * 3600;
   const durationSec = Math.max(0, Math.min(limit, Math.round((finishedAt - startedAt) / 1000)));
   return {

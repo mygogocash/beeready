@@ -72,7 +72,8 @@ export interface EraseResult {
 /**
  * Erases the Durable Objects of queued users that are gone from D1 (oldest first, at most `limit`),
  * then unqueues them. IDs in `failed` are skipped, and IDs whose erase fails are added to it, so a
- * run does not retry the same object over and over.
+ * run does not retry the same object over and over; they also move to the back of the queue
+ * (queued_at = now), so later runs reach the rows behind them first.
  */
 export async function erasePending(
   db: D1Database,
@@ -107,6 +108,13 @@ async function eraseQueued(
   }
   if (done.length > 0) {
     await db.prepare(`DELETE FROM guest_purge WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)).run();
+  }
+  if (failedIds.length > 0) {
+    // To the back of the queue: rows that keep failing never take every slot of the next runs.
+    await db
+      .prepare(`UPDATE guest_purge SET queued_at = ? WHERE user_id IN (SELECT value FROM json_each(?))`)
+      .bind(Date.now(), JSON.stringify(failedIds))
+      .run();
   }
   return { erased: done.length, failedIds };
 }

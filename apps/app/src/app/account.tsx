@@ -1,6 +1,6 @@
 import { DELETE_CONFIRM_WORD } from '@beeready/shared';
 import { Link, router } from 'expo-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { TextInput, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icons';
@@ -20,6 +20,8 @@ import { deleteAccount, exportMyData, resumeSync, sync, useStore } from '@/lib/s
  */
 export default function AccountScreen() {
   const [deleted, setDeleted] = useState<{ progressErased: boolean } | null>(null);
+  // Leaving this screen ends the sync pause of a deletion (at once, or when its request ends).
+  useEffect(() => resumeSync, []);
   return (
     <Screen testID="account-screen" header={deleted ? undefined : <Header />}>
       {deleted ? <Deleted progressErased={deleted.progressErased} /> : <AccountContent onDeleted={setDeleted} />}
@@ -43,7 +45,12 @@ function Header() {
 function AccountContent({ onDeleted }: { onDeleted: (r: { progressErased: boolean }) => void }) {
   const user = useStore((s) => s.user);
   const signedIn = !!user && !user.isAnonymous;
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  // The account the learner is confirming: fixed when the dialog opens.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  // Another account took over this browser (another tab): close the dialog, ask again.
+  useEffect(() => {
+    if (confirming && user?.id !== confirming) setConfirming(null);
+  }, [confirming, user?.id]);
 
   return (
     <View className="gap-4 pt-2">
@@ -51,7 +58,7 @@ function AccountContent({ onDeleted }: { onDeleted: (r: { progressErased: boolea
         {signedIn ? `บัญชี Google: ${user.name || 'ผู้ใช้ Google'}` : 'บัญชีผู้เยี่ยมชม (เก็บไว้ในเบราว์เซอร์นี้)'}
       </T>
 
-      <DownloadCard />
+      <DownloadCard userId={user?.id ?? null} />
 
       <Card className="gap-3" testID="delete-card">
         <View className="flex-row items-center gap-2">
@@ -87,11 +94,12 @@ function AccountContent({ onDeleted }: { onDeleted: (r: { progressErased: boolea
           textClassName="text-bad-700"
           label="ลบบัญชีและข้อมูล"
           icon={<Icon name="trash" size={18} color="#A12F2F" />}
-          onPress={() => setConfirmOpen(true)}
+          disabled={!user}
+          onPress={() => user && setConfirming(user.id)}
         />
       </Card>
 
-      <DeleteDialog visible={confirmOpen} onClose={() => setConfirmOpen(false)} onDeleted={onDeleted} />
+      <DeleteDialog userId={confirming} onClose={() => setConfirming(null)} onDeleted={onDeleted} />
     </View>
   );
 }
@@ -112,38 +120,51 @@ function Bullet({ icon, children }: { icon: IconName; children: ReactNode }) {
  * browsers drop downloads). So after a download it also offers the same data to copy, which works
  * in every browser and keeps this account (another browser would be a different guest).
  */
-function DownloadCard() {
+function DownloadCard({ userId }: { userId: string | null }) {
   const device = useDevice();
   const [busy, setBusy] = useState(false);
-  const [data, setData] = useState<string | null>(null);
+  // The downloaded data stays tied to its account: another account in this tab never sees it.
+  const [data, setData] = useState<{ userId: string; text: string } | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const current = useRef(userId);
+  current.current = userId;
+  useEffect(() => {
+    setData(null);
+    setMessage(null);
+  }, [userId]);
   const download = async () => {
+    if (!userId) return;
     setBusy(true);
     setMessage(null);
     try {
-      const { blob, fileName } = await exportMyData();
-      setData(await blob.text());
+      const { blob, fileName } = await exportMyData(userId);
+      const text = await blob.text();
+      if (current.current !== userId) return; // the account changed meanwhile: drop it
+      setData({ userId, text });
       setMessage(
         saveFile(blob, fileName)
           ? { ok: true, text: `เริ่มดาวน์โหลดแล้ว: ${fileName}` }
           : { ok: false, text: 'เบราว์เซอร์นี้ดาวน์โหลดไฟล์ไม่ได้ ใช้ "คัดลอกข้อมูล" ด้านล่างแทน' },
       );
     } catch (e) {
+      if (current.current !== userId) return;
       setMessage({
         ok: false,
         text:
           e instanceof ApiError && e.status === 429
             ? 'ดาวน์โหลดบ่อยเกินไป รอสักครู่แล้วลองอีกครั้ง'
-            : 'ดาวน์โหลดไม่สำเร็จ ต้องเชื่อมต่ออินเทอร์เน็ตก่อน แล้วลองอีกครั้ง',
+            : e instanceof ApiError && (e.status === 401 || e.status === 409)
+              ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว โหลดหน้าใหม่แล้วตรวจสอบอีกครั้ง'
+              : 'ดาวน์โหลดไม่สำเร็จ ต้องเชื่อมต่ออินเทอร์เน็ตก่อน แล้วลองอีกครั้ง',
       });
     } finally {
       setBusy(false);
     }
   };
   const copy = async () => {
-    if (!data) return;
+    if (!data || data.userId !== userId) return;
     setMessage(
-      (await copyText(data))
+      (await copyText(data.text))
         ? { ok: true, text: 'คัดลอกข้อมูลแล้ว วางเก็บไว้ในโน้ตหรือแชตกับตัวเองได้' }
         : { ok: false, text: 'คัดลอกไม่สำเร็จ ลองเปิดหน้านี้ใน Safari หรือ Chrome' },
     );
@@ -162,7 +183,7 @@ function DownloadCard() {
           ในแอปนี้ไฟล์อาจไม่ถูกบันทึก หลังกดดาวน์โหลด ใช้ "คัดลอกข้อมูล" เก็บไว้แทนได้
         </T>
       ) : null}
-      <Button testID="download-data" variant="ghost" label="ดาวน์โหลดข้อมูลของฉัน" busy={busy} onPress={download} />
+      <Button testID="download-data" variant="ghost" label="ดาวน์โหลดข้อมูลของฉัน" busy={busy} disabled={!userId} onPress={download} />
       {message ? (
         <View
           testID="download-message"
@@ -173,7 +194,7 @@ function DownloadCard() {
           <T className={`flex-1 text-sm ${message.ok ? 'text-ok-700' : 'text-bad-700'}`}>{message.text}</T>
         </View>
       ) : null}
-      {data ? (
+      {data && data.userId === userId ? (
         <View className="gap-1">
           <T className="text-sm text-ink-500">ไม่เห็นไฟล์? คัดลอกข้อมูลชุดเดียวกันไปเก็บไว้แทนได้</T>
           <Button
@@ -191,19 +212,27 @@ function DownloadCard() {
   );
 }
 
+/** Open while `userId` is set: the account the learner opened it for, and the only one it deletes. */
 function DeleteDialog({
-  visible,
+  userId,
   onClose,
   onDeleted,
 }: {
-  visible: boolean;
+  userId: string | null;
   onClose: () => void;
   onDeleted: (r: { progressErased: boolean }) => void;
 }) {
+  const visible = !!userId;
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ready = typed.normalize('NFC').trim() === DELETE_CONFIRM_WORD;
+
+  // A new opening (or another account) starts from an empty box: the word is typed every time.
+  useEffect(() => {
+    setTyped('');
+    setError(null);
+  }, [userId]);
 
   const close = () => {
     if (busy) return;
@@ -216,7 +245,8 @@ function DeleteDialog({
     setBusy(true);
     setError(null);
     try {
-      const result = await deleteAccount(typed.trim());
+      if (!userId) return;
+      const result = await deleteAccount(typed.trim(), userId);
       onDeleted(result);
     } catch (e) {
       setError(

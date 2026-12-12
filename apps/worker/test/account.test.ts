@@ -46,6 +46,9 @@ async function rejection(call: PromiseLike<unknown>): Promise<string> {
 	}
 }
 
+/** The export URL as the app calls it: for the account the learner is looking at. */
+const exportPath = (userId: string) => `/api/account/export?userId=${encodeURIComponent(userId)}`;
+
 /** Deletes through the API as the app does, expecting success. */
 async function deleteViaApi(client: Client, userId: string, requestId?: string) {
 	const res = await client.post<DeleteAccountResponse>("/api/account/delete", deleteBody(userId, requestId));
@@ -160,7 +163,7 @@ describe("delete my account", () => {
 		expect((await laptop.post("/api/attempts", lesson)).status).toBe(401);
 		expect((await laptop.post("/api/reports", { questionId: "ana-003", reason: "typo" })).status).toBe(401);
 		expect((await laptop.post("/api/progress/reset", {})).status).toBe(401);
-		expect((await laptop.get("/api/account/export")).status).toBe(401);
+		expect((await laptop.get(exportPath(id))).status).toBe(401);
 		await expectProgressErased(id);
 		// Its own delete attempt (a new request) finds no session: 401, and its cookies are cleared.
 		expect((await laptop.post("/api/account/delete", deleteBody(id))).status).toBe(401);
@@ -237,10 +240,12 @@ describe("delete my account", () => {
 		// A request this server never saw (another request ID) and no session: 401.
 		expect((await stale.post("/api/account/delete", deleteBody(id))).status).toBe(401);
 
-		// A receipt never answers for a browser now signed in as someone else: their session stays.
+		// A receipt never answers for a browser now signed in as someone else: 409, so the app does
+		// not wipe that account's data on the device, and its session stays.
 		const next = await signInGuest();
-		const replay = await next.post<DeleteAccountResponse>("/api/account/delete", deleteBody(id, requestId));
-		expect(replay.status).toBe(200);
+		const replay = await next.post("/api/account/delete", deleteBody(id, requestId));
+		expect(replay.status).toBe(409);
+		expect(replay.body).toEqual({ error: "account_changed" });
 		expect((await next.get("/api/me")).body.user).not.toBeNull();
 
 		// The deletion itself can run again: nothing left in D1, the object already erased.
@@ -378,6 +383,25 @@ describe("the purge queue", () => {
 		expect((await env.DB.prepare("SELECT count(*) AS n FROM guest_purge").first<{ n: number }>())!.n).toBe(0);
 	});
 
+	it("moves failing rows to the back, so the next runs reach the rows behind them", async () => {
+		const ids = Array.from({ length: 3 }, (_, i) => `purge-back-${crypto.randomUUID()}-${i}`);
+		await queue(ids, 1_000 + Math.floor(Math.random() * 1000)); // older than any other test's rows
+		const failingIds = new Set(ids.slice(0, 2));
+		const failing: DurableObjectNamespace<UserProgress> = {
+			...ns,
+			getByName: (name: string) =>
+				failingIds.has(name) ? ({ eraseDeleted: () => Promise.reject(new Error("unavailable")) } as never) : ns.getByName(name),
+		} as never;
+		// Each run has room for two rows only; the two oldest keep failing.
+		expect(await finishPurges(env.DB, failing, { batchSize: 2, maxBatches: 1 })).toMatchObject({ erased: 0, eraseFailed: 2 });
+		// The next run starts with the third row, now the oldest.
+		expect((await finishPurges(env.DB, failing, { batchSize: 2, maxBatches: 1 })).erased).toBeGreaterThanOrEqual(1);
+		await expectProgressErased(ids[2]!);
+		const left = (await env.DB.prepare("SELECT user_id FROM guest_purge").all<{ user_id: string }>()).results.map((r) => r.user_id);
+		expect(left.filter((id) => failingIds.has(id)).sort()).toEqual([...failingIds].sort());
+		await finishPurges(env.DB, ns);
+	});
+
 	it("drops deletion receipts after 7 days", async () => {
 		const now = Date.now();
 		await env.DB.batch([
@@ -398,7 +422,7 @@ describe("download my data", () => {
 		const id = (await guest.me()).id;
 		await addProgress(guest);
 
-		const res = await guest.get<DataExport>("/api/account/export");
+		const res = await guest.get<DataExport>(exportPath(id));
 		expect(res.status, JSON.stringify(res.body)).toBe(200);
 		expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
 		expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="beeready-data-\d{4}-\d{2}-\d{2}\.json"$/);
@@ -434,7 +458,7 @@ describe("download my data", () => {
 	it("carries no answer key and no token or secret", async () => {
 		const guest = await signInGuest();
 		await addProgress(guest);
-		const res = await guest.get("/api/account/export");
+		const res = await guest.get(exportPath((await guest.me()).id));
 		const text = JSON.stringify(res.body);
 		expect(text).not.toMatch(/answerIndex|explanation|"token"|accessToken|refreshToken|idToken|password|secret/i);
 		expect(explanations.length).toBeGreaterThan(50);
@@ -446,7 +470,7 @@ describe("download my data", () => {
 		const client = new Client();
 		const id = await signInGoogle(client, "export");
 		await client.put("/api/profile", validProfile);
-		const data = (await client.get<DataExport>("/api/account/export")).body;
+		const data = (await client.get<DataExport>(exportPath(id))).body;
 		expect(data.account).toMatchObject({ id, isGuest: false, email: "account-export@example.com", name: "Account export" });
 		expect(data.account.signInMethods).toEqual([{ provider: "google", accountId: "3000export", createdAt: expect.any(String) }]);
 		expect(data.attempts).toEqual([]);
@@ -454,21 +478,50 @@ describe("download my data", () => {
 	});
 
 	it("needs a session, and is rate-limited per user: 3 a minute, then 429 with Retry-After", async () => {
-		expect((await new Client().get("/api/account/export")).status).toBe(401);
+		expect((await new Client().get(exportPath("someone"))).status).toBe(401);
 		const guest = await signInGuest();
-		for (let i = 0; i < 3; i++) expect((await guest.get("/api/account/export")).status).toBe(200);
-		const limited = await guest.get("/api/account/export");
+		const id = (await guest.me()).id;
+		for (let i = 0; i < 3; i++) expect((await guest.get(exportPath(id))).status).toBe(200);
+		const limited = await guest.get(exportPath(id));
 		expect(limited.status).toBe(429);
 		expect(limited.body).toEqual({ error: "too_many_exports" });
 		expect(limited.headers.get("retry-after")).toBe("60");
 		// Another user is not affected.
-		expect((await (await signInGuest()).get("/api/account/export")).status).toBe(200);
+		const other = await signInGuest();
+		expect((await other.get(exportPath((await other.me()).id))).status).toBe(200);
+	});
+
+	it("exports only the account the learner is looking at: no userId is 400, another account is 409", async () => {
+		const shown = await signInGuest();
+		const shownId = (await shown.me()).id;
+		const now = await signInGuest();
+		expect((await now.get("/api/account/export")).status).toBe(400);
+		const res = await now.get(exportPath(shownId));
+		expect(res.status).toBe(409);
+		expect(res.body).toEqual({ error: "account_changed" });
+	});
+
+	it("still exports when a stored time is outside the Date range (new ones are clamped)", async () => {
+		const guest = await signInGuest();
+		const id = (await guest.me()).id;
+		await guest.put("/api/profile", validProfile);
+		const lesson = attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds), { startedAt: -1e20 });
+		expect((await guest.post("/api/attempts", lesson)).status).toBe(201);
+		// An older row stored before the clamp, straight into the object.
+		await runInDurableObject(userProgress(id), (_i, state) => {
+			state.storage.sql.exec("UPDATE attempts SET finished_at = ? WHERE id = ?", -1e20, lesson.id);
+		});
+		const res = await guest.get<DataExport>(exportPath(id));
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		const exported = res.body.attempts.find((a) => a.id === lesson.id)!;
+		expect(new Date(exported.startedAt).getTime()).toBeGreaterThan(Date.now() - 2 * 86_400_000);
+		expect(exported.finishedAt).toBe(String(-1e20));
 	});
 
 	it("reads only: exporting writes nothing to the progress object", async () => {
 		const guest = await signInGuest();
 		const id = (await guest.me()).id;
-		await guest.get("/api/account/export");
+		await guest.get(exportPath(id));
 		const s = await progressStorage(id);
 		expect(s.metaKeys).toEqual(["schema_version"]);
 		expect(s.rows.attempts).toBe(0);

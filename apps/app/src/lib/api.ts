@@ -74,7 +74,8 @@ export const api = {
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
   /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
   deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body),
-  exportData: () => download('/api/account/export'),
+  /** For the account the learner is looking at (409 if the session is someone else's by now). */
+  exportData: (userId: string) => download(`/api/account/export?userId=${encodeURIComponent(userId)}`),
 
   /** Better Auth anonymous plugin: creates a guest user and sets the session cookie. */
   signInAnonymous: () => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/anonymous`, {}),

@@ -671,8 +671,10 @@ export class UserProgress extends DurableObject<Env> {
   }
 }
 
+/** ISO 8601 for the export; a stored time outside the Date range (older data) stays as its number. */
 function iso(ms: number): string {
-  return new Date(ms).toISOString();
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? String(ms) : d.toISOString();
 }
 
 /** An attempt row for the learner's data export: the stored answers become readable objects. */
