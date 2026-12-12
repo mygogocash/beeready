@@ -65,6 +65,8 @@ export interface LocalResult {
   score: AttemptScore | null;
   /** Mock exams: pass/fail per subject (judgeExam). */
   exam?: ExamResult;
+  /** The account it was made in: its server score is tracked for that account only (analytics). */
+  userId?: string;
   /** Answer and explanation per question ID, as revealed by the server (checks, or the review). */
   review?: Record<string, AnswerReveal>;
   /** The server rejected the set for good (its error code); it will not be scored. */
@@ -465,20 +467,28 @@ function flushPending(): Promise<void> {
   return flushing;
 }
 
-/** Mock exams and placement: tracked once, when the server's score arrives. */
+/**
+ * Mock exams and placement: tracked once, when the server's score arrives, for the account the set
+ * was made in (a set saved after a session change still belongs to the learner who took it).
+ */
 function trackServerScored(local: LocalResult, res: RecordAttemptResponse) {
   const { attempt } = res;
+  const opts = { owner: local.userId };
   if (local.kind === 'placement') {
-    track('placement_done', { score: attempt.pct, correct: attempt.correct, total: attempt.total });
+    track('placement_done', { score: attempt.pct, correct: attempt.correct, total: attempt.total }, opts);
   } else if (local.kind === 'mock') {
     const scored = withServerScore(local, res);
-    track('mock_submit', {
-      mock: local.setId,
-      score: attempt.pct,
-      passed: !!scored.exam?.passed,
-      answered: scored.score?.answered ?? 0,
-      total: attempt.total,
-    });
+    track(
+      'mock_submit',
+      {
+        mock: local.setId,
+        score: attempt.pct,
+        passed: !!scored.exam?.passed,
+        answered: scored.score?.answered ?? 0,
+        total: attempt.total,
+      },
+      opts,
+    );
   }
 }
 
@@ -524,7 +534,7 @@ export function recordResult(result: LocalResult, answers: AnswerInput[]): void 
     finishedAt: result.finishedAt,
     answers,
   };
-  const results = { ...state.results, [result.id]: result };
+  const results = { ...state.results, [result.id]: { ...result, userId: result.userId ?? state.user?.id } };
   const ids = Object.keys(results);
   if (ids.length > MAX_RESULTS) {
     const pendingIds = new Set([...state.pending.map((p) => p.id), result.id]);

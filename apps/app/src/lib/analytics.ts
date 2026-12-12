@@ -96,7 +96,9 @@ export function track<E extends AnalyticsEventName>(
   }
   // At once only under its own account's identity. An event that names another account (the Google
   // account a guest just signed in to) waits until that account's ID is installed.
-  if (client && active && (!opts.owner || opts.owner === identity?.userId)) {
+  const mine =
+    !opts.owner || opts.owner === identity?.userId || (identity !== null && knownIds.get(opts.owner) === identity.id);
+  if (client && active && mine) {
     capture({ event, props: clean.props, now: !!opts.now });
   } else if (queue.length < MAX_QUEUE) {
     queue.push({ event, props: clean.props, now: !!opts.now, owner: opts.owner ?? ctx.user?.id ?? null });
@@ -155,6 +157,7 @@ function watchConnectivity() {
   watching = true;
   const retry = () => {
     if (failures > 0 && !retryTimer) updateAnalytics(ctx);
+    else void revalidate();
   };
   window.addEventListener('online', retry);
   document.addEventListener('visibilitychange', () => {
@@ -179,6 +182,34 @@ export function forgetAnalyticsIdentity(): void {
     window.localStorage.setItem(FORGET_KEY, String(Date.now()));
   } catch {
     // blocked storage: other tabs pick the change up when they next fetch an ID
+  }
+}
+
+/** At most one check of a running identity per this many ms (focus, online). */
+const REVALIDATE_MS = 60_000;
+let revalidatedAt = 0;
+
+/**
+ * A running identity is checked again when the tab comes back or the network returns: a reset on
+ * another device can change a linked account's ID for the same user. Capture goes on meanwhile; a
+ * changed ID is installed like any other account boundary.
+ */
+async function revalidate(): Promise<void> {
+  if (!identity || !client || !active || running || !allowed()) return;
+  const now = Date.now();
+  if (now - revalidatedAt < REVALIDATE_MS) return;
+  revalidatedAt = now;
+  const { userId, id } = identity;
+  const started = epoch;
+  try {
+    const res = await api.analyticsId();
+    if (epoch !== started || identity?.userId !== userId || res.userId !== userId) return;
+    if (res.id !== id) {
+      dropIdentity();
+      updateAnalytics(ctx);
+    }
+  } catch {
+    // offline again: the next focus or reconnect checks
   }
 }
 
@@ -230,6 +261,7 @@ async function reconcile(): Promise<void> {
     if (res.userId !== user.id) throw new Error('analytics ID for another account');
     identity = { userId: user.id, id: res.id };
     knownIds.set(user.id, res.id);
+    revalidatedAt = Date.now();
   }
   const id = identity.id;
   if (!client) {

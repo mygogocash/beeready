@@ -518,7 +518,7 @@ test.describe('consent', () => {
     await id(page, 'privacy-choice-essential').click();
     await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
     // The learner is told, and the older "all" is gone from the device.
-    await expect(id(page, 'privacy-not-saved')).toBeVisible();
+    await expect(id(page, 'privacy-not-saved')).toContainText('จะถามอีกครั้ง');
     expect(await page.evaluate(() => localStorage.getItem('bee.consent.v1'))).toBeNull();
 
     // So a reload asks again, and PostHog stays off.
@@ -530,7 +530,7 @@ test.describe('consent', () => {
     expect(await loadedPosthog(page, fresh)).toBe(false);
   });
 
-  test('when the older choice cannot be removed either, ฉัน says it will come back', async ({ page }) => {
+  test('when the older choice cannot be removed either, ฉัน says it may come back', async ({ page }) => {
     await record(page, { posthog: true });
     await onboard(page, () => id(page, 'consent-accept').click());
     await page.evaluate((key) => {
@@ -546,7 +546,7 @@ test.describe('consent', () => {
     }, 'bee.consent.v1');
     await id(page, 'tab-me').click();
     await id(page, 'privacy-choice-essential').click();
-    await expect(id(page, 'privacy-not-saved')).toContainText('การเลือกเดิมจะกลับมา');
+    await expect(id(page, 'privacy-not-saved')).toContainText('การเลือกเดิมอาจกลับมา');
   });
 
   test('a reset whose response is lost still makes the tab fetch its analytics ID again', async ({ page }) => {
@@ -567,6 +567,48 @@ test.describe('consent', () => {
     await id(page, 'reset-progress').click();
     await id(page, 'reset-confirm').click();
     await expect.poll(() => idRequests, { timeout: 10_000 }).toBeGreaterThan(before);
+  });
+
+  test('a set scored after a session change is never counted for the next account', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    const first = await analyticsIdOf(page);
+
+    // Learner A's mock exam cannot be uploaded yet: it waits on the device, unscored.
+    await page.route('**/api/attempts', (route) => route.abort());
+    await id(page, 'tab-practice').click();
+    await id(page, 'mock-start-mock-1').click();
+    await id(page, 'exam-start').click();
+    await id(page, 'choice-1').click();
+    await id(page, 'exam-next').click();
+    await id(page, 'choice-2').click();
+    await id(page, 'exam-submit').click();
+    await id(page, 'submit-confirm').click();
+    await expect(id(page, 'results-offline').or(id(page, 'results-scoring'))).toBeVisible();
+    await id(page, 'results-home').click();
+
+    // The session is lost; the next sync signs in a new guest, B, whose ID is installed.
+    await page.context().clearCookies();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await id(page, 'tab-ranking').click();
+    const second = await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/analytics/id');
+        return res.ok() ? ((await res.json()) as { id: string }).id : '';
+      })
+      .not.toBe(first)
+      .then(() => analyticsIdOf(page));
+    await expect.poll(() => rec.events.some((e) => e.distinct_id === second || e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
+
+    // Now A's set is uploaded (and scored) in B's session: its score is not B's activity.
+    await page.unroute('**/api/attempts');
+    const saved = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/attempts' && r.ok());
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await saved;
+    await page.waitForTimeout(3000);
+    expect(rec.events.filter((e) => e.event === 'mock_submit' && e.properties.distinct_id !== first).map((e) => e.properties.distinct_id)).toEqual([]);
+    for (const e of rec.events) expect([first, second], e.event).toContain(e.properties.distinct_id);
   });
 
   test('events from before a session change this tab only observed never go out under the next account', async ({ page }) => {
