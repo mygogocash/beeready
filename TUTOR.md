@@ -82,7 +82,7 @@ Nothing below was created or set by the PR's author. Do the steps in this order:
 - `TutorButtons` renders nothing unless `/api/features` says `tutor: true`.
 - **The sheet:** while loading, it shows the bee and a spinner. The text then appears as paragraphs, numbered steps and bullets, with the label "คำอธิบายโดย AI อาจมีข้อผิดพลาด" and a "รายงาน" link.
 - **Reporting:** "รายงาน" opens the existing report sheet with the reason `ai-tutor`. The report is stored with the note `tutor:explain|example` and the learner's text.
-- **Errors:** offline shows "ยังไม่ได้เชื่อมต่ออินเทอร์เน็ต ต่อเน็ตแล้วลองอีกครั้ง" with a retry button; 429, 403 and 502 have their own messages.
+- **Errors:** offline shows "ยังไม่ได้เชื่อมต่ออินเทอร์เน็ต ต่อเน็ตแล้วลองอีกครั้ง" with a retry button; 429, 403 and 502 have their own messages. A 403 (after the app's own re-check) and a 503 show no retry button, because a retry cannot fix them; the 403 message says what unlocks the text.
 - **Reopening** a text in the same session costs no request.
 
 ## Abuse protection

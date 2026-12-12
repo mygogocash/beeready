@@ -15,14 +15,18 @@ const LABEL: Record<TutorKind, string> = { explain: 'อธิบายเพิ
 /** The first learner to ask about a question waits for the text to be written; say so after a while. */
 const SLOW_MS = 6_000;
 
-function tutorErrorText(e: unknown): string {
+/** The message for a failed request, and whether trying again can help (no retry button if not). */
+function tutorError(e: unknown): { message: string; retry: boolean } {
   if (e instanceof ApiError) {
-    if (e.status === 429) return 'ขอคำอธิบายถี่เกินไป รอสักครู่แล้วลองอีกครั้ง';
-    if (e.status === 403) return 'ดูคำอธิบายจาก AI ได้หลังจากตรวจคำตอบข้อนี้แล้ว';
-    if (e.status === 503) return 'ตอนนี้ยังใช้ผู้ช่วย AI ไม่ได้';
-    return 'ผู้ช่วย AI ยังตอบไม่ได้ในตอนนี้ ลองอีกครั้ง';
+    if (e.status === 429) return { message: 'ขอคำอธิบายถี่เกินไป รอสักครู่แล้วลองอีกครั้ง', retry: true };
+    // askTutor already checked a practice answer again; what is left needs a check or a submitted set.
+    if (e.status === 403) {
+      return { message: 'ดูคำอธิบายจาก AI ได้หลังจากตรวจคำตอบข้อนี้ หรือส่งข้อสอบชุดที่มีข้อนี้แล้ว', retry: false };
+    }
+    if (e.status === 503) return { message: 'ตอนนี้ยังใช้ผู้ช่วย AI ไม่ได้', retry: false };
+    return { message: 'ผู้ช่วย AI ยังตอบไม่ได้ในตอนนี้ ลองอีกครั้ง', retry: true };
   }
-  return 'ยังไม่ได้เชื่อมต่ออินเทอร์เน็ต ต่อเน็ตแล้วลองอีกครั้ง';
+  return { message: 'ยังไม่ได้เชื่อมต่ออินเทอร์เน็ต ต่อเน็ตแล้วลองอีกครั้ง', retry: true };
 }
 
 /**
@@ -86,7 +90,7 @@ export function TutorButtons({
   );
 }
 
-type TutorState = { status: 'loading'; slow: boolean } | { status: 'ready'; text: string } | { status: 'error'; message: string };
+type TutorState = { status: 'loading'; slow: boolean } | { status: 'ready'; text: string } | { status: 'error'; message: string; retry: boolean };
 
 function TutorSheet({
   questionId,
@@ -115,7 +119,7 @@ function TutorSheet({
     const slow = setTimeout(() => live && setState((s) => (s.status === 'loading' ? { status: 'loading', slow: true } : s)), SLOW_MS);
     askTutor(questionId, kind, choice).then(
       (text) => live && setState({ status: 'ready', text }),
-      (e: unknown) => live && setState({ status: 'error', message: tutorErrorText(e) }),
+      (e: unknown) => live && setState({ status: 'error', ...tutorError(e) }),
     );
     return () => {
       live = false;
@@ -155,7 +159,9 @@ function TutorSheet({
             <View testID="tutor-error" className="items-center gap-3 py-6">
               <Bee mood="think" size={64} />
               <Txt className="text-center text-base text-ink-700">{state.message}</Txt>
-              <Button testID="tutor-retry" variant="ghost" label="ลองอีกครั้ง" onPress={() => setAttempt((n) => n + 1)} />
+              {state.retry ? (
+                <Button testID="tutor-retry" variant="ghost" label="ลองอีกครั้ง" onPress={() => setAttempt((n) => n + 1)} />
+              ) : null}
             </View>
           ) : (
             <TutorText text={state.text} testID="tutor-text" />

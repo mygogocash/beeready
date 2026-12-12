@@ -203,6 +203,15 @@ test('AI tutor in the mock exam answer review', async ({ page }) => {
   await expect(id(page, 'tutor-text')).toContainText('เคล็ดลับ');
   await shot(page, '18-results-review-tutor-text');
   expect(mock.asked).toEqual([{ questionId: 'm1-01', kind: 'explain' }]);
+  await id(page, 'tutor-close').click();
+
+  // If the server has no record of this set (403), there is no re-check for a mock question and a
+  // retry cannot help: the sheet says what unlocks the text and offers no retry button.
+  mock.errors.push({ status: 403, json: { error: 'answer_not_checked' } });
+  await id(page, 'review-2').getByRole('button').first().click();
+  await id(page, 'review-2-tutor-explain').click();
+  await expect(id(page, 'tutor-error')).toContainText('ส่งข้อสอบชุดที่มีข้อนี้');
+  await expect(id(page, 'tutor-retry')).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
