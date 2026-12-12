@@ -170,7 +170,8 @@ export function ContactForm() {
               testID={`contact-topic-${t}`}
               role="radio"
               aria-checked={topic === t}
-              accessibilityState={{ checked: topic === t }}
+              accessibilityState={{ checked: topic === t, disabled: status === 'sending' }}
+              disabled={status === 'sending'}
               onPress={() => {
                 setTopic(t);
                 clear('topic');

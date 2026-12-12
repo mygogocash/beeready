@@ -214,6 +214,30 @@ test.describe('FAQ and contact pages', () => {
     expect(posts).toEqual([]);
   });
 
+  test('while sending, the form is locked and the confirmation names the address that was sent', async ({ page }) => {
+    // The request is held and answered here, so nothing is stored.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/api/contact', async (route) => {
+      await held;
+      await route.fulfill({ status: 201, contentType: 'application/json', body: '{"ok":true}' });
+    });
+    await page.goto('/contact');
+    await id(page, 'contact-email').fill('first@example.com');
+    await id(page, 'contact-topic-usage').click();
+    await id(page, 'contact-message').fill('ข้อความทดสอบระหว่างส่ง');
+    await id(page, 'contact-submit').click();
+
+    await expect(id(page, 'contact-email')).toHaveAttribute('readonly', '');
+    await expect(id(page, 'contact-message')).toHaveAttribute('readonly', '');
+    await expect(id(page, 'contact-topic-other')).toHaveAttribute('aria-disabled', 'true');
+    await id(page, 'contact-topic-other').click({ force: true });
+    await expect(id(page, 'contact-topic-usage')).toHaveAttribute('aria-checked', 'true');
+
+    release();
+    await expect(id(page, 'contact-sent')).toContainText('first@example.com');
+  });
+
   test('the honeypot: a bot that fills the hidden field is told it worked, and its post is flagged', async ({ page }) => {
     await freshIp(page);
     await page.goto('/contact');

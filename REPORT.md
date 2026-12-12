@@ -229,7 +229,7 @@ The landing page costs no more than the old home page. The public pages' header,
 
 - `packages/shared/test/contact.test.ts` (8): validation, lengths in characters, control characters, emails, topics, the honeypot.
 - `apps/worker/test/contact.test.ts` (12): stored and logged; IP only as a hash; a signed-in sender's ID attached; bad input 400 with the field errors; too large 413, also for a streamed body without Content-Length (reading stops early); the limit counts bytes (a full-length Thai message is accepted); honeypot accepted and dropped; cross-site origin 403; 5 a minute then 429; 10 a day then 429; two messages at once cannot exceed the daily cap; the cron deletes messages older than 180 days.
-- `e2e/website.spec.ts` (13, at 360x800 and 820x1180): first visit shows the landing page and the CTA reaches onboarding; no guest is created on the landing page; the mock CTA; a returning learner skips the landing page (also with a query string); app screens still send first-timers to onboarding; the FAQ accordion (click and keyboard) and its JSON-LD; the contact page; form validation (errors tied to their fields with `aria-describedby`); the honeypot; a real message; the SEO tags; app screens noindex; robots.txt, sitemap.xml and the OG image.
+- `e2e/website.spec.ts` (14, at 360x800 and 820x1180): first visit shows the landing page and the CTA reaches onboarding; no guest is created on the landing page; the mock CTA; a returning learner skips the landing page (also with a query string); app screens still send first-timers to onboarding; the FAQ accordion (click and keyboard) and its JSON-LD; the contact page; form validation (errors tied to their fields with `aria-describedby`); the form locked while sending, and the confirmation naming the address that was sent; the honeypot; a real message; the SEO tags; app screens noindex; robots.txt, sitemap.xml and the OG image.
 - `e2e/smoke.spec.ts` now starts from the landing page and expects home at `/home`.
 
 ## Tests
@@ -239,7 +239,7 @@ The landing page costs no more than the old home page. The public pages' header,
 | Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers, contact form) | `packages/shared/test`, `bunx vitest run` | **75 passed** |
 | API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **136 passed** |
 | Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev`, live dev and live staging |
-| Playwright: the public website (landing, routing, FAQ, contact, SEO) | `e2e/website.spec.ts`, same two sizes | **26 passed** on local `cf dev` (with the smoke test: 30 of 30) |
+| Playwright: the public website (landing, routing, FAQ, contact, SEO) | `e2e/website.spec.ts`, same two sizes | **28 passed** on local `cf dev` (with the smoke test: 32 of 32) |
 | Public packs match `content/packs` | `bun run packs:check` | clean |
 | Typecheck (all workspaces, including the Worker tests) | `bun run typecheck` | clean |
 
