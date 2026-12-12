@@ -77,16 +77,23 @@ The down migrations stop with an error rather than discard stored data: `2026121
 
 ### Discarding reports
 
-Discarding reports is a decision for the inbox owner. If the reports must be kept, export `question_reports` to access-controlled storage first. Then delete them in the admin, or all at once by running `DELETE FROM question_reports` with `bunx wrangler d1 execute <database> --remote --command "<statement>"` from `apps/admin` (add `--env staging` for staging). Intake keeps running: each deleted report leaves a cutoff, so a queued, in-flight or replayed delivery dated at or before the deletion is acknowledged without restoring it, and a later submission creates a new entry. A report still queued for a reporter, question and version with no entry was not yet in the inbox, and arrives as a new entry.
+Discarding reports is a decision for the inbox owner. Delete them in the admin, or all at once by running `DELETE FROM question_reports` with `bunx wrangler d1 execute <database> --remote --command "<statement>"` from `apps/admin` (add `--env staging` for staging). Intake keeps running: each deleted report leaves a cutoff, so a queued, in-flight or replayed delivery dated at or before the deletion is acknowledged without restoring it, and a later submission creates a new entry. A report still queued for a reporter, question and version with no entry was not yet in the inbox, and arrives as a new entry.
+
+To keep a copy of the discarded reports, the copy and the deletion must cover the same rows, so freeze the inbox first:
+
+1. Pause delivery with `bunx wrangler queues pause-delivery <queue>`, stop dead-letter replay, wait for in-flight consumer batches to finish, and stop staff changes to reports.
+2. Export `question_reports` to access-controlled storage, then delete the reports.
+3. Resume delivery with `bunx wrangler queues resume-delivery <queue>`. A queued report for a discarded entry that is dated before the deletion is then acknowledged without being stored, as for any delivery behind a cutoff.
 
 ### Retiring the inbox schema
 
-The down migrations are only for retiring report intake. They succeed only when the inbox holds no reports and no deletion cutoffs. Without cutoffs, an earlier delivery would restore a discarded report, so the queue must stop receiving reports before the cutoffs go:
+The down migrations are only for retiring report intake. They succeed only when the inbox holds no reports and no deletion cutoffs. Without cutoffs, an earlier delivery would restore a discarded report, so nothing may reach the inbox once the cutoffs go:
 
 1. Deploy an app Worker version that no longer sends reports to the queue, and wait until requests to the earlier version have finished. From then on no learner is told that a report was sent into a queue that is about to be dropped.
-2. Let the consumer drain the report queue, or purge it with `bunx wrangler queues purge <queue>`. Purge its dead-letter queue and delete any saved replay copies.
-3. If the reports must be kept, export `question_reports` and `question_report_deletions`. Then run `DELETE FROM question_reports`, followed by `DELETE FROM question_report_deletions`. The first statement records a cutoff for each report, and the second removes them.
-4. Run the down migrations.
+2. Pause delivery, stop dead-letter replay, wait for in-flight consumer batches to finish, and stop staff changes to reports. A purge does not stop a consumer batch that is already running, so wait before going on.
+3. Purge the report queue and its dead-letter queue with `bunx wrangler queues purge <queue>`, and delete any saved replay copies.
+4. If the reports must be kept, export `question_reports` and `question_report_deletions`. Then run `DELETE FROM question_reports`, followed by `DELETE FROM question_report_deletions`. The first statement records a cutoff for each report, and the second removes them.
+5. Run the down migrations. Keep delivery paused until report intake is enabled again.
 
 ## Publish to the app
 
