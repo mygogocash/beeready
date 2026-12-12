@@ -459,17 +459,20 @@ function flushPending(): Promise<void> {
   if (!flushing) {
     flushing = (async () => {
       for (const attempt of [...state.pending]) {
-        // Dropped meanwhile (a reset or a sign-out): never send it.
-        if (!state.pending.some((p) => p.id === attempt.id)) continue;
+        // Dropped meanwhile (a reset or a sign-out): never send it, and ignore a reply to it.
+        const waiting = () => state.pending.some((p) => p.id === attempt.id);
+        if (!waiting()) continue;
         try {
-          // A lost session gets a new one and the same set is sent again at once. If that fails
-          // too, the round stops: no later set may be saved while an earlier one still waits
-          // (deriveSummary relies on this order).
+          // A lost session gets a new one and the same set is sent again at once, unless it was
+          // dropped meanwhile. If the second send fails too, the round stops: no later set may be
+          // saved while an earlier one still waits (deriveSummary relies on this order).
           const res = await api.recordAttempt(attempt).catch(async (e: unknown) => {
             if (!(e instanceof ApiError) || e.status !== 401) throw e;
+            if (!waiting()) return null;
             await ensureSession();
-            return api.recordAttempt(attempt);
+            return waiting() ? api.recordAttempt(attempt) : null;
           });
+          if (!res || !waiting()) continue;
           const local = state.results[attempt.id];
           setState({
             server: res.summary,
