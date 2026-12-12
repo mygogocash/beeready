@@ -4,7 +4,8 @@
  * author. Idempotent: records already in the CMS are left unchanged. See src/lib/pack-import.ts.
  *
  *   bun run import:packs       local D1 (wrangler dev state)
- *   bun run import:packs:dev   the remote beeready-admin-dev D1 (needs the Access service token env)
+ *   bun run import:packs:dev   the remote beeready-admin-dev D1, through `payload run` like migrate:dev
+ *                              (needs the Access service token env)
  */
 import { getPayload } from 'payload'
 

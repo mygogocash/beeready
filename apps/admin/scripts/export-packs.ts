@@ -8,7 +8,8 @@
  * packs match content/packs (`bun run packs --check`). It exits 1 when any of that fails.
  *
  *   bun run export:packs [--preview]       local D1
- *   bun run export:packs:preview:dev       the remote beeready-admin-dev D1 (needs the Access service token env)
+ *   bun run export:packs:preview:dev       the remote beeready-admin-dev D1, through `payload run` like
+ *                                          migrate:dev (needs the Access service token env)
  */
 import { getPayload } from 'payload'
 
@@ -16,7 +17,8 @@ import { buildPublicPacks, exportPacks, previewPacks, publicAnswerFields } from 
 import { type CmsQuestion, ExportError } from '../src/lib/packs'
 import config from '../src/payload.config'
 
-const preview = process.argv.includes('--preview')
+// `payload run` (used for the deployed D1) passes positional arguments only.
+const preview = process.argv.slice(2).some((arg) => arg === '--preview' || arg === 'preview')
 const payload = await getPayload({ config })
 try {
   const found = await payload.find({ collection: 'questions', where: { status: { equals: 'published' } }, pagination: false, depth: 2, sort: 'id' })

@@ -84,6 +84,10 @@ bun run smoke:admin
 
 Payload requires the Workers Paid plan for this bundle. Do not upgrade the account; stop if Cloudflare rejects the bundle size or reports any paid account change. The deployed dev admin is <https://beeready-admin-dev.myinternal.workers.dev/admin>. The owner creates the first admin account on the first-run screen; no account was created during deployment. Version `5f6b7ee4` (2026-12-11) is the first with the `content/packs` export; `smoke:admin` passed on it.
 
+On 2026-12-12 the owner created the first admin. Version `4d0b1b84` (branch `fix/admin-import-and-avatar`) added the **Mock exam** field (migration `20261212_024414_question_mock`) and the built-in avatar. `import:packs:dev` then filled the deployed D1: 4 exams, 3 subjects, 15 topics and 100 questions (70 practice and mock-1's 30, all published), with media still 0 and users still 1. A second run created nothing, and `export:packs:preview:dev` reported every pack identical to `content/packs` and no answer field in the public packs. The import warns about three repeated question stems (ana-029 after ana-028, m1-09 after ana-016, m1-15 after ana-027): generic prompts such as "ข้อใดสะกดถูกต้องทุกคำ" with different choices, as the app ships them.
+
+`import:packs:dev` and `export:packs:preview:dev` run their script with `payload run`, as `migrate:dev` runs Payload's CLI. `payload.config.ts` connects to the remote D1 through Wrangler's proxy only under that CLI; a plain `bun run` in production mode expects to run inside the Worker.
+
 ## Runtime D1 migration fix
 
 The first deployed Worker returned a Payload error during `/api/users/init` because the Payload migration command had run against Wrangler's local D1 simulator. The Wrangler D1 binding had the correct `D1` name and database ID, but lacked `"remote": true`; `getPlatformProxy` therefore did not connect the migration CLI to Cloudflare's remote database. The live tail showed the failed user query, while remote `sqlite_master` and `payload_migrations` confirmed the schema was absent. `PAYLOAD_SECRET` was present and the Worker binding pointed to the expected admin D1.
