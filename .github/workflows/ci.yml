@@ -11,7 +11,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, ci-cd] # TEMPORARY: ci-cd proves CD before merge; remove before review
+    branches: [main]
   # Manual run on main: CI, then deploy both the app and the admin to dev.
   workflow_dispatch:
 
@@ -138,7 +138,7 @@ jobs:
 
   changes:
     name: changes
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-cd') && github.event_name != 'pull_request' # TEMPORARY ci-cd
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
