@@ -225,18 +225,24 @@ test('AI tutor: a lost session and a forgotten check recover by themselves; a la
   await id(page, 'unit-start').first().click();
   await answer(page, 0);
 
-  // The session came back as a new guest with no record of the check: 401, then 403, then the text,
-  // with no tap on retry. The app checks the answer again (once) between the two.
-  mock.errors.push({ status: 401, json: { error: 'unauthorized' } }, { status: 403, json: { error: 'answer_not_checked' } });
-  const rechecks: string[] = [];
-  page.on('request', (r) => {
-    if (r.url().includes('/api/check')) rechecks.push(r.url());
+  // The session is really gone (cookies cleared): the tutor says 401, then 403 (the new guest has no
+  // record of the check). The app signs in again, checks the answer again as the new guest (a real
+  // request that must succeed) and shows the text, with no tap on retry.
+  const checks: { url: string; status: number }[] = [];
+  const signIns: number[] = [];
+  page.on('response', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path === '/api/check') checks.push({ url: r.url(), status: r.status() });
+    if (path.endsWith('/sign-in/anonymous')) signIns.push(r.status());
   });
+  await page.context().clearCookies();
+  mock.errors.push({ status: 401, json: { error: 'unauthorized' } }, { status: 403, json: { error: 'answer_not_checked' } });
   await id(page, 'tutor-explain').click();
   await expect(id(page, 'tutor-text')).toContainText('เคล็ดลับ');
   expect(mock.asked).toHaveLength(3);
-  expect(rechecks).toHaveLength(1);
-  expect(rechecks[0]).toContain('c=0');
+  expect(signIns.length).toBeGreaterThanOrEqual(1);
+  expect(signIns.every((s) => s === 200)).toBe(true);
+  expect(checks).toEqual([{ url: expect.stringContaining('c=0'), status: 200 }]);
 
   // A report still sending when its sheet is cancelled does not show "sent" in the next report.
   let release!: () => void;
@@ -260,23 +266,21 @@ test('AI tutor: a lost session and a forgotten check recover by themselves; a la
   await id(page, 'report-sheet').getByText('ยกเลิก').click();
   await expect(id(page, 'report-sheet')).toHaveCount(0);
 
-  // Next question: the tutor says "not checked" (403) and the session is gone when the app checks
-  // again (401). The app restores the session, checks again and shows the text, still with no tap.
+  // Next question: the tutor says "not checked" (403) and the session is gone again, so the re-check
+  // gets a real 401. The app signs in again, checks again (200) and shows the text, still with no tap.
   await id(page, 'continue-button').click();
   await answer(page, 1);
-  let checkFails = 1;
-  await page.route(
-    (url) => url.pathname === '/api/check',
-    (route) => (checkFails-- > 0 ? route.fulfill({ status: 401, json: { error: 'unauthorized' } }) : route.fallback()),
-  );
+  await page.context().clearCookies();
   mock.errors.push({ status: 403, json: { error: 'answer_not_checked' } });
-  rechecks.length = 0;
+  checks.length = 0;
+  signIns.length = 0;
   const asked = mock.asked.length;
   await id(page, 'tutor-explain').click();
   await expect(id(page, 'tutor-text')).toContainText('เคล็ดลับ');
   expect(mock.asked.length - asked).toBe(2);
-  expect(rechecks).toHaveLength(2);
-  expect(rechecks.every((u) => u.includes('c=1'))).toBe(true);
+  expect(checks.map((c) => c.status)).toEqual([401, 200]);
+  expect(checks.every((c) => c.url.includes('c=1'))).toBe(true);
+  expect(signIns.length).toBeGreaterThanOrEqual(1);
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
