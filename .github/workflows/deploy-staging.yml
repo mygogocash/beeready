@@ -1,0 +1,60 @@
+# Staging deploys only on demand: Actions > "Deploy staging" > Run workflow (branch: main),
+# or `gh workflow run deploy-staging.yml --ref main`. The "staging" environment accepts main only.
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  # Staging needs the commit to be qualified, not delivered to dev: the four required CI checks
+  # must have passed on it. A failed dev deploy of the same commit does not block staging.
+  ci-passed:
+    name: CI checks passed on this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: main only, and typecheck, test, build and e2e smoke green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Deploy staging runs from main only (got $GITHUB_REF)."
+            exit 1
+          fi
+          # Jobs that succeeded in any CI run of this commit (the latest attempt of each run).
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+          passed="$(for id in $runs; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
+          done | sort -u)"
+          missing=()
+          for check in typecheck test build "e2e smoke"; do
+            grep -qxF "$check" <<<"$passed" || missing+=("$check")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Not passed on $GITHUB_SHA yet: ${missing[*]}. Wait for CI, or deploy a commit where the four checks passed."
+            exit 1
+          fi
+          echo "typecheck, test, build and e2e smoke passed on $GITHUB_SHA."
+
+  deploy:
+    name: deploy app to staging
+    needs: ci-passed
+    # The called job's permissions; only its dev release gate uses actions: read.
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      mode: staging
+    # The called job reads CLOUDFLARE_API_TOKEN from its environment's secrets; a reusable workflow
+    # sees environment secrets only when the caller inherits secrets.
+    secrets: inherit
