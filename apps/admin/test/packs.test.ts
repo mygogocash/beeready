@@ -13,7 +13,13 @@ const packPaths = catalog.exams.flatMap((e) => [...(e.subjects ?? []).map((s) =>
 const source = (path: string) => readSourcePack(REPO_ROOT, path)!
 
 /** A source question as the import stores it in the CMS, with populated relationships. */
-const asCms = (q: KeyedQuestion, examId = exam.id): CmsQuestion => ({ ...toCmsFields(q), exam: { examId }, subject: { subjectId: q.subjectId }, topic: { topicId: q.topicId } })
+const asCms = (q: KeyedQuestion, examId = exam.id, mock: string | null = null): CmsQuestion => ({ ...toCmsFields(q), exam: { examId }, subject: { subjectId: q.subjectId }, topic: { topicId: q.topicId }, mock })
+const mock = exam.mocks![0]!
+/** Every question of the exam as the import stores it: the subject packs, then the mock packs with their mock. */
+const allDocs = () => [
+  ...exam.subjects!.flatMap((s) => source(s.pack).questions.map((q) => asCms(q))),
+  ...exam.mocks!.flatMap((m) => source(m.pack).questions.map((q) => asCms(q, exam.id, m.id))),
+]
 
 describe('question pack conversion', () => {
   it('rejects missing explanation and incorrect answer counts', () => {
@@ -56,6 +62,32 @@ describe('source pack import/export round trip (content/packs)', () => {
     expect(plan.catalog).toEqual(catalog)
   })
 
+  it('plans no new version for any pack, mock exams included, and rebuilds each one at its current version', () => {
+    const plan = planExport(catalog, source, allDocs())
+    expect(plan.changes).toEqual([])
+    expect(plan.unchanged.sort()).toEqual(packPaths.sort())
+    for (const { path, pack } of plan.reproduced) expect(pack, path).toEqual(source(path))
+  })
+
+  it('exports mock-exam questions to the mock pack, not to their subject packs', () => {
+    const docs = allDocs()
+    const i = docs.findIndex((d) => d.mock === mock.id)
+    docs[i] = { ...docs[i]!, explanation: 'คำอธิบายใหม่' }
+    const plan = planExport(catalog, source, docs)
+    expect(plan.changes.map(({ pack: _p, ...c }) => c)).toEqual([{ examId: exam.id, mockId: mock.id, from: mock.pack, to: mock.pack.replace(/\.v\d+\.json$/, `.v${source(mock.pack).version + 1}.json`) }])
+    const [change] = plan.changes
+    expect(change!.pack).toMatchObject({ id: 'mock-1', kind: 'mock', timeLimitSec: source(mock.pack).timeLimitSec })
+    expect(change!.pack.questions.map((q) => q.id)).toEqual(source(mock.pack).questions.map((q) => q.id))
+    expect(plan.catalog.exams.find((e) => e.id === exam.id)!.mocks![0]!.pack).toBe(change!.to)
+    expect(plan.unchanged.sort()).toEqual(exam.subjects!.map((s) => s.pack).sort())
+  })
+
+  it('refuses to change the number of questions a mock exam has in the catalog, and an unknown mock', () => {
+    const docs = allDocs().filter((d, i, all) => d.mock !== mock.id || i !== all.findIndex((x) => x.mock === mock.id))
+    expect(() => planExport(catalog, source, docs)).toThrow(/catalog gives this mock exam 30/)
+    expect(() => planExport(catalog, source, [{ ...allDocs()[0]!, mock: 'mock-9' }])).toThrow(/unknown mock exam/)
+  })
+
   it('numbers the next version from the catalog and keeps the pack id, exam and title', () => {
     const subject = exam.subjects![0]!
     const current = source(subject.pack)
@@ -89,9 +121,8 @@ describe('source pack import/export round trip (content/packs)', () => {
 })
 
 describe('GET /api/export source packs', () => {
-  it('are the current content/packs files of every catalog subject', () => {
-    const subjectPacks = catalog.exams.flatMap((e) => (e.subjects ?? []).map((s) => s.pack))
-    expect(Object.keys(SOURCE_PACKS).sort()).toEqual(subjectPacks.sort())
-    for (const path of subjectPacks) expect(SOURCE_PACKS[path], path).toEqual(source(path))
+  it('are the current content/packs files of every catalog subject and mock exam', () => {
+    expect(Object.keys(SOURCE_PACKS).sort()).toEqual([...packPaths].sort())
+    for (const path of packPaths) expect(SOURCE_PACKS[path], path).toEqual(source(path))
   })
 })

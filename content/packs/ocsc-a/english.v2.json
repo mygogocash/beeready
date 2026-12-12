@@ -181,7 +181,12 @@
       "topicId": "english.reading",
       "passage": "NOTICE\nThe District Office will be closed on Friday, 12 June, for staff training. Online services will remain available. For urgent requests, please email help@district.example. Normal opening hours (8:30 a.m. – 4:30 p.m.) will resume on Monday, 15 June.",
       "prompt": "**Why** will the office be closed?",
-      "choices": ["For a public holiday", "Because of bad weather", "For staff training", "For building repairs"],
+      "choices": [
+        "For a public holiday",
+        "Because of bad weather",
+        "For staff training",
+        "For building repairs"
+      ],
       "answerIndex": 2,
       "explanation": "ประกาศบอกว่า \"closed on Friday, 12 June, for staff training\" คือปิดเพื่ออบรมเจ้าหน้าที่",
       "sample": true

@@ -2,10 +2,18 @@
 
 ## How code lands
 
+**Branch → PR → CI → CodeRabbit approval → merge.**
+
 1. **Branch** from `main`. Nobody pushes to `main` directly; the ruleset blocks it.
 2. **Open a pull request** to `main`. CI runs on every push to it, and a newer push cancels the older run.
 3. **CI must pass.** The required checks are `typecheck`, `test`, `build` and `e2e smoke`.
-4. **ladykirsah approves.** One approval is needed. A push after the approval dismisses it, and the last push must be approved by someone other than the person who pushed it.
+4. **CodeRabbit approves.** It reviews every pull request to `main` that is not a draft, and reviews again after each push ([`.coderabbit.yaml`](.coderabbit.yaml)):
+   - it requests changes for blocking findings, and approves once the latest commit is reviewed and its blocking threads are resolved;
+   - its approval is the one approval the ruleset requires;
+   - a push after an approval dismisses it, so CodeRabbit must approve the last push;
+   - a PR author's own `@coderabbitai approve` does not count;
+   - a draft is not reviewed until it is marked ready;
+   - its path instructions cover the risky areas: answers in browser code or public packs, secrets, Payload access rules, and D1 and Payload migrations.
 5. **Squash merge.** It is the only merge method, and the branch is deleted after the merge.
 6. **Dev deploys itself.** On `main`, CI runs again, then deploys to dev what changed (see "CD").
 7. **Staging deploys on demand only.** See "Staging".

@@ -10,12 +10,15 @@
     "payload:types": "payload generate:types",
     "payload:importmap": "payload generate:importmap",
     "import:packs": "bun run scripts/import-packs.ts",
+    "import:packs:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/import-packs.ts",
     "export:packs": "bun run scripts/export-packs.ts",
+    "export:packs:preview:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/export-packs.ts preview",
     "test": "vitest run",
     "typecheck": "bunx cf workers types && tsc --noEmit",
     "build:worker": "bunx opennextjs-cloudflare build",
     "migrate:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload migrate",
-    "smoke:admin": "bun run scripts/smoke-admin.ts"
+    "smoke:admin": "bun run scripts/smoke-admin.ts",
+    "smoke:first-user:local": "bun run scripts/smoke-first-user-local.ts"
   },
   "dependencies": {
     "@beeready/shared": "workspace:*",

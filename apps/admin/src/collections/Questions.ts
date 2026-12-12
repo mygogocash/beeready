@@ -1,5 +1,7 @@
+import type { Catalog } from '@beeready/shared'
 import { APIError, type Access, type CollectionConfig, type Field, type FieldAccess } from 'payload'
 
+import catalogJson from '../../../app/public/packs/catalog.v1.json'
 import { adminField, anyRole, hasRole, roleOf } from '../access'
 import { lexicalText } from '../lib/packs'
 
@@ -31,12 +33,24 @@ const MOVES: Record<string, readonly ('admin' | 'editor' | 'reviewer')[]> = {
   'published>draft': ['admin'], // unpublish, to revise it
 }
 
+/**
+ * Set only by `import:packs` through Payload's local API (`context` cannot come from a request):
+ * questions copied from content/packs, which the app already serves, are created as published,
+ * with no author.
+ */
+export const IMPORT_PACKS_CONTEXT = 'importPublishedPacks'
+
+/** The catalog's mock exams: a question that names one is exported to that mock's pack. */
+const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((exam) =>
+  (exam.mocks ?? []).map((mock) => ({ label: `${mock.title} (${mock.id})`, value: mock.id })),
+)
+
 const idOf = (value: unknown) => (value && typeof value === 'object' ? (value as { id?: unknown }).id : value)
 const stemKey = (stem: unknown) => lexicalText(stem).trim().replace(/\s+/g, ' ').toLocaleLowerCase('th')
 
 export const Questions: CollectionConfig = {
   slug: 'questions',
-  admin: { useAsTitle: 'questionId', defaultColumns: ['questionId', 'status', 'topic', 'difficulty', 'updatedAt'] },
+  admin: { useAsTitle: 'questionId', defaultColumns: ['questionId', 'status', 'subject', 'topic', 'mock', 'updatedAt'] },
   access: {
     read: anyRole,
     create: ({ req: { user } }) => hasRole(user, 'admin', 'editor'),
@@ -45,14 +59,15 @@ export const Questions: CollectionConfig = {
   },
   hooks: {
     beforeChange: [
-      async ({ data, operation, originalDoc, req }) => {
+      async ({ context, data, operation, originalDoc, req }) => {
         const role = roleOf(req.user)
         const prev: Status = operation === 'create' ? 'draft' : (originalDoc?.status ?? 'draft')
         const next: Status = data.status ?? prev
         if (operation === 'create') data.createdBy = req.user?.id ?? null
-        if (operation === 'create' && next === 'published') throw new APIError('A new question starts as a draft.', 400, null, true)
+        const imported = operation === 'create' && next === 'published' && !req.user && context[IMPORT_PACKS_CONTEXT] === true
+        if (operation === 'create' && next === 'published' && !imported) throw new APIError('A new question starts as a draft.', 400, null, true)
 
-        if (next !== prev) {
+        if (next !== prev && !imported) {
           const allowed = MOVES[`${prev}>${next}`]
           if (!allowed) throw new APIError(`A question cannot move from ${prev} to ${next}.`, 400, null, true)
           if (!role || !allowed.includes(role)) {
@@ -101,6 +116,14 @@ export const Questions: CollectionConfig = {
     content({ name: 'exam', type: 'relationship', relationTo: 'exams', required: true }),
     content({ name: 'subject', type: 'relationship', relationTo: 'subjects', required: true }),
     content({ name: 'topic', type: 'relationship', relationTo: 'topics', required: true }),
+    content({
+      name: 'mock',
+      type: 'select',
+      options: MOCK_OPTIONS,
+      admin: {
+        description: "Empty for a practice question, exported to its subject's pack. Choose a mock exam to export the question to that mock exam's pack instead.",
+      },
+    }),
     content({ name: 'tags', type: 'array', fields: [{ name: 'tag', type: 'text', required: true }] }),
     { name: 'source', type: 'text', defaultValue: 'original', admin: { readOnly: true } },
     {

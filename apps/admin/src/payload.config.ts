@@ -8,6 +8,7 @@ import { CloudflareContext, getCloudflareContext } from '@opennextjs/cloudflare'
 import { GetPlatformProxyOptions } from 'wrangler'
 import { r2Storage } from '@payloadcms/storage-r2'
 
+import { auth } from './auth'
 import { collections } from './collections'
 import { Users } from './collections/Users'
 
@@ -45,11 +46,17 @@ const cloudflare =
 
 export default buildConfig({
   admin: {
+    // Payload's built-in account icon (an inline SVG). The default, 'gravatar', loads
+    // www.gravatar.com/avatar/<md5 of the email>: a third-party request that sends a hash of each
+    // user's email, and a broken image wherever Gravatar is unreachable (it is blocked by the DNS on
+    // the owner's network, so the dashboard showed Payload's alt text "yas").
+    avatar: 'default',
     user: Users.slug,
     importMap: {
       baseDir: path.resolve(dirname),
     },
   },
+  auth,
   collections,
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',
