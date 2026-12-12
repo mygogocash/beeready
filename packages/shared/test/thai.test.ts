@@ -19,16 +19,19 @@ import {
 } from '../src';
 
 /**
- * A segmenter that splits each run (between ZERO WIDTH SPACEs, which are segments of their own) as
- * `script` says, written "a|b|c", and one segment otherwise. Like ICU, it never splits next to a
- * WORD JOINER.
+ * A segmenter that splits each run (between spaces and ZERO WIDTH SPACEs, which are segments of
+ * their own) as `script` says, written "a|b|c", and one segment otherwise. Like ICU, it never
+ * splits next to a WORD JOINER.
  */
 function scripted(script: Record<string, string>): WordSegmenter {
   return {
     *segment(input: string) {
       let index = 0;
-      for (const [n, run] of input.split(ZWSP).entries()) {
-        if (n > 0) yield { segment: ZWSP, index: index++ };
+      for (const run of input.split(/([ \u200B])/)) {
+        if (run === ' ' || run === ZWSP) {
+          yield { segment: run, index: index++ };
+          continue;
+        }
         const plain = run.replaceAll(WJ, '');
         const parts = (script[plain] ?? plain).split('|');
         // Boundaries in `plain`, mapped onto `run` (which may hold WJs).
@@ -145,6 +148,14 @@ describe('thaiLineBreaks', () => {
     const seg = scripted({ ข้อ: 'ข|้อ', กะ: 'ก|ะ' });
     expect(thaiLineBreaks('ข้อ', seg)).toBe('ข้อ');
     expect(thaiLineBreaks('กะ', seg)).toBe('กะ');
+  });
+
+  it('fixes every bad boundary, however many there are', () => {
+    const seg = scripted({ ตามพระราชบัญญัติ: 'ตามพ|ระ|ราช|บัญญัติ', พระราชบัญญัติ: 'พระ|ราช|บัญญัติ' });
+    const text = 'ตามพระราชบัญญัติ '.repeat(100);
+    const out = thaiLineBreaks(text, seg);
+    expect(out).toBe('ตาม\u200Bพระราชบัญญัติ '.repeat(100));
+    expect(thaiLineBreaks(out, seg)).toBe(out);
   });
 
   it('is idempotent and strips back to the original', () => {

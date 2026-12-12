@@ -137,9 +137,10 @@ function fixFirst(text: string, segmenter: WordSegmenter): string | null {
 export function thaiLineBreaks(text: string, segmenter: WordSegmenter | null = thaiSegmenter()): string {
   if (!segmenter || !/[ก-๎]/.test(text)) return text;
   let out = text;
-  // Each fix can change how the rest of its run is segmented, so look again after each one.
-  // A string gets at most one fix per Thai letter; the cap only guards against a bad segmenter.
-  for (let i = 0; i < 64; i++) {
+  // Each fix can change how the rest of its run is segmented, so look again after each one. Each
+  // fix adds a hint at a new boundary, so there are fewer fixes than letters; the bound only
+  // guards against a segmenter that misbehaves.
+  for (let i = 0; i <= text.length; i++) {
     const next = fixFirst(out, segmenter);
     if (next === null) break;
     out = next;
