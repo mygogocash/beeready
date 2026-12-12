@@ -116,8 +116,8 @@ export interface RankingDump {
   receipts?: { id: string; day: string; kind: string; set_id: string; xp: number }[];
   /**
    * Set by exportForMove: the account this guest's weekly XP goes to (the first move's). A later
-   * move to another account (after a move that took too long) copies the progress, but none of
-   * the weekly XP, so both weeks go to one account.
+   * move to another account (after a move that took too long) copies the progress there, and the
+   * weekly XP (also what the guest earned since) to this account, so both weeks go to one account.
    */
   movedTo?: string;
 }
@@ -156,6 +156,10 @@ const MOVE_FENCE_MS = 2 * 60_000;
 const RANK_META_KEYS = ['display_name', 'display_name_changes', 'name_ver', 'name_sync', 'rank_moved_to'] as const;
 /** How long a moved guest's object refuses writes before it deletes itself. */
 const RETIRED_MS = DAY_MS;
+/** Which account a guest's weekly XP goes to; committed once that account's import is confirmed. */
+type RankClaim = { to: string; token: string; committed: boolean };
+type MoveExport = { token: string; dump: ProgressDump } | { error: 'moving'; pending?: RankClaim };
+const receiptKey = (id: string, kind: string, setId: string) => JSON.stringify([id, kind, setId]);
 
 export type ReportOutcome = 'created' | 'updated' | 'limited';
 
@@ -186,7 +190,8 @@ const SCHEMA = [
   // v3: the weekly-league ledger. It survives "reset progress" (see erase), so a reset cannot be
   // used to earn the day's capped XP again or to retake a mock exam for ranked XP.
   `CREATE TABLE IF NOT EXISTS rank_days (day TEXT PRIMARY KEY, xp INTEGER NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS rank_mocks (set_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL, at INTEGER NOT NULL)`,
+  // source: null for this user's own mock, or the guest it came from (importData).
+  `CREATE TABLE IF NOT EXISTS rank_mocks (set_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL, at INTEGER NOT NULL, source TEXT)`,
   // Deltas for the boards, sent and then deleted. from_user: a guest whose week moves here (sent
   // as one transfer, see WeeklyLeaderboard.transfer), xp may then be 0, and days holds the XP per
   // day it added to rank_days (given back if the board refuses the transfer).
@@ -194,8 +199,9 @@ const SCHEMA = [
      id TEXT PRIMARY KEY, week TEXT NOT NULL, xp INTEGER NOT NULL, at INTEGER NOT NULL, from_user TEXT, days TEXT)`,
   // Attempts already charged to rank_days (kept like rank_days), with their set: an attempt resent
   // after a reset is not charged again, and its ID cannot be reused for another set.
+  // source as in rank_mocks.
   `CREATE TABLE IF NOT EXISTS rank_attempts (
-     id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, set_id TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0)`,
+     id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, set_id TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0, source TEXT)`,
 ];
 
 type OutboxRow = { id: string; week: string; xp: number; at: number; from_user: string | null; days: string | null };
@@ -419,14 +425,14 @@ export class UserProgress extends DurableObject<Env> {
       }
     }
     const left = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM rank_outbox`).one().n;
-    if (!this.hasRankingWork()) await this.ctx.storage.deleteAlarm();
+    if (!this.hasRankingWork() && !this.retired()) await this.ctx.storage.deleteAlarm();
     if (sendFailed ?? renameFailed) throw sendFailed ?? renameFailed;
     return { sent, left };
   }
 
   /** The alarm retries queued board deltas, backing off while the board cannot be reached. */
   async alarm(info?: AlarmInvocationInfo): Promise<void> {
-    if (this.getMeta<number>('retired') !== null) {
+    if (this.retired()) {
       // A guest moved to an account a day ago: nothing can be sent to it any more.
       await this.ctx.storage.deleteAll();
       this.schemaReady = false;
@@ -488,7 +494,7 @@ export class UserProgress extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
       try {
         await this.syncBoardName(userId);
-        if (!this.hasRankingWork()) await this.ctx.storage.deleteAlarm();
+        if (!this.hasRankingWork() && !this.retired()) await this.ctx.storage.deleteAlarm();
       } catch (e) {
         console.warn(JSON.stringify({ event: 'ranking_rename_failed', error: String(e) }));
       }
@@ -537,27 +543,33 @@ export class UserProgress extends DurableObject<Env> {
    * the move erases this object (or endMove, if it fails), attempts and name changes are refused,
    * so nothing is accepted here after the snapshot and then lost.
    */
-  exportForMove(toUserId: string): { token: string; dump: ProgressDump } | { error: 'moving' } {
+  exportForMove(toUserId: string): MoveExport {
     // One move at a time: a second sign-in of the same guest must not copy it to another account.
-    if (this.moving()) return { error: 'moving' };
+    if (this.closed()) return { error: 'moving' };
+    const claim = this.getMeta<RankClaim>('rank_moved_to');
+    // After the write fence lapses, check the destination before granting a new claim.
+    if (claim && !claim.committed) return { error: 'moving', pending: claim };
     // The token ties finishMove and endMove to this move: a slow move whose fence lapsed must not
     // finish or lift the fence of a later one.
     const token = crypto.randomUUID();
     this.setMeta('moving', { at: Date.now(), token });
-    // The weekly XP goes to the first account a move starts for (both weeks, also when that move
-    // takes too long and the guest signs in again with another account). endMove gives it back
-    // if that move's import fails.
-    const claim = this.getMeta<{ to: string; token: string }>('rank_moved_to') ?? { to: toUserId, token };
-    if (claim.token === token) this.setMeta('rank_moved_to', claim);
+    if (!claim) this.setMeta('rank_moved_to', { to: toUserId, token, committed: false } satisfies RankClaim);
     const dump = this.exportData();
-    if (dump.ranking) dump.ranking.movedTo = claim.to;
+    if (dump.ranking) dump.ranking.movedTo = claim?.to ?? toUserId;
     return { token, dump };
   }
 
-  /** The move's import failed: lifts its fence and its claim on the weekly XP (the guest stays). */
-  endMove(token: string): void {
+  /**
+   * The move's import failed: lifts its fence (the guest stays). Its claim on the weekly XP is
+   * given back when the account took nothing of it (`imported` false), confirmed when it did, and
+   * left pending for the next sign-in to reconcile when the destination is unreachable.
+   */
+  endMove(token: string, imported: boolean | null = false): void {
     if (this.getMeta<{ token: string }>('moving')?.token === token) this.sql.exec(`DELETE FROM meta WHERE key = 'moving'`);
-    if (this.getMeta<{ token: string }>('rank_moved_to')?.token === token) this.sql.exec(`DELETE FROM meta WHERE key = 'rank_moved_to'`);
+    const claim = this.getMeta<RankClaim>('rank_moved_to');
+    if (!claim || claim.token !== token || claim.committed) return;
+    if (imported === false) this.sql.exec(`DELETE FROM meta WHERE key = 'rank_moved_to'`);
+    else if (imported === true) this.setMeta('rank_moved_to', { ...claim, committed: true });
   }
 
   /**
@@ -565,7 +577,13 @@ export class UserProgress extends DurableObject<Env> {
    * stands, so nothing was accepted after the snapshot. False when the fence has lapsed (the move
    * took too long): nothing is erased, and the move fails rather than lose those writes.
    */
-  async finishMove(token: string): Promise<boolean> {
+  async finishMove(token: string, toUserId: string): Promise<boolean> {
+    // The import went through: the claim of the account it went to is confirmed, even if the
+    // fence has lapsed (the guest is then kept, and the weekly XP stays with that account).
+    const claim = this.getMeta<RankClaim>('rank_moved_to');
+    if (claim && !claim.committed && claim.token === token && claim.to === toUserId) {
+      this.setMeta('rank_moved_to', { ...claim, committed: true });
+    }
     if (!this.moving() || this.getMeta<{ token: string }>('moving')?.token !== token) return false;
     await this.erase();
     // A request already signed in as the guest may still arrive: it is refused (401
@@ -574,6 +592,16 @@ export class UserProgress extends DurableObject<Env> {
     this.setMeta('retired', Date.now());
     await this.ctx.storage.setAlarm(Date.now() + RETIRED_MS);
     return true;
+  }
+
+  /** Resolves a lost import reply and fences any import for this token still in flight. */
+  settleMove(guestId: string, token: string): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      const key = `rank_move:${guestId}:${token}`;
+      if (this.getMeta<boolean>(key) === true) return true;
+      this.setMeta(key, false);
+      return false;
+    });
   }
 
   exportData(): ProgressDump {
@@ -603,27 +631,39 @@ export class UserProgress extends DurableObject<Env> {
    * week that has settled keeps the guest's row. The guest's mock exams count as taken here, and
    * the guest's display name is kept if this user has none.
    */
-  async importData(dump: ProgressDump, nowMs: number = Date.now(), userId?: string): Promise<{ attemptsAdded: number }> {
+  async importData(
+    dump: ProgressDump,
+    nowMs: number = Date.now(),
+    userId?: string,
+    move?: { guestId: string; token: string },
+  ): Promise<{ attemptsAdded: number; cancelled?: true }> {
+    const moveKey = move ? `rank_move:${move.guestId}:${move.token}` : null;
+    if (moveKey && this.getMeta<boolean>(moveKey) === false) return { attemptsAdded: 0, cancelled: true };
     if (userId) this.setUser(userId);
     let added = 0;
     const currentWeek = weekIdOf(nowMs);
     const boardWeeks = [currentWeek, previousWeekId(currentWeek)];
     this.ctx.storage.transactionSync(() => {
-      // Mocks this user took itself, read before the guest's are added below (also on a repeated
-      // move, whose earlier rows carry the guest's attempt IDs).
-      const guestIds = new Set([...dump.attempts.map((a) => a.id), ...(dump.ranking?.receipts ?? []).map((r) => r.id)]);
-      const guestMark = `merged:${dump.ranking?.userId ?? 'guest'}`;
-      const ownMocks = new Set(
-        this.sql
-          .exec<{ set_id: string; attempt_id: string }>(`SELECT set_id, attempt_id FROM rank_mocks`)
-          .toArray()
-          .filter((m) => m.attempt_id !== guestMark && !guestIds.has(m.attempt_id))
-          .map((m) => m.set_id),
-      );
+      if (moveKey) this.setMeta(moveKey, true);
+      // Mocks and charged attempts this user has apart from this guest (its own, or another
+      // guest's that already counted here), by where they came from, not by attempt ID.
+      const source = dump.ranking?.userId ?? 'import';
+      const mocks = this.sql
+        .exec<{ set_id: string }>(`SELECT set_id FROM rank_mocks WHERE source IS NULL OR source != ?`, source)
+        .toArray();
+      const receipts = this.sql
+        .exec<{ id: string; kind: string; set_id: string }>(`SELECT id, kind, set_id FROM rank_attempts WHERE source IS NULL OR source != ?`, source)
+        .toArray();
+      const own = {
+        mocks: new Set(mocks.map((m) => m.set_id)),
+        receipts: new Set(receipts.map((r) => receiptKey(r.id, r.kind, r.set_id))),
+      };
       const mine = this.getMeta<Profile>('profile');
       if (dump.profile) {
         if (!mine) {
-          this.setMeta('profile', { ...dump.profile, updatedAt: nowMs });
+          // The guest's own time: an edit the learner made after the snapshot (refused by the move,
+          // still on the device) is newer, and the next sync sends it.
+          this.setMeta('profile', { ...dump.profile, updatedAt: dump.profile.updatedAt ?? nowMs });
         } else {
           const unlocked = { ...mine.unlocked };
           for (const [k, v] of Object.entries(dump.profile.unlocked ?? {})) unlocked[k] = Math.max(unlocked[k] ?? 0, v);
@@ -632,7 +672,7 @@ export class UserProgress extends DurableObject<Env> {
             examDate: mine.examDate ?? dump.profile.examDate,
             placementPct: mine.placementPct ?? dump.profile.placementPct,
             unlocked,
-            updatedAt: nowMs,
+            updatedAt: Math.max(mine.updatedAt ?? 0, dump.profile.updatedAt ?? 0),
           });
         }
       }
@@ -652,21 +692,28 @@ export class UserProgress extends DurableObject<Env> {
       for (const row of dump.attempts) {
         if (row.kind === 'mock') {
           this.sql.exec(
-            `INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?) ON CONFLICT (set_id) DO NOTHING`,
+            `INSERT INTO rank_mocks (set_id, attempt_id, at, source) VALUES (?, ?, ?, ?) ON CONFLICT (set_id) DO NOTHING`,
             row.set_id,
             row.id,
             row.finished_at,
+            source,
           );
         }
       }
-      if (dump.ranking) this.mergeRanking(dump.ranking, boardWeeks, ownMocks, nowMs);
+      if (dump.ranking) this.mergeRanking(dump.ranking, boardWeeks, own, nowMs);
     });
     // The guest's weeks move as transfers in the outbox (one board step each: the guest's row
     // leaves and this user gets the XP), with everything else still queued, including what an
     // earlier try of this move left: a backup alarm first, then a send now.
     if (this.hasRankingWork()) {
+      // If the alarm cannot be registered, keep the guest so a later sign-in can retry delivery.
+      // settleMove can still see that this destination committed its claim.
       await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
-      await this.flushRanking().catch((e) => console.warn(JSON.stringify({ event: 'ranking_send_failed', tries: 0, error: String(e) })));
+      try {
+        await this.flushRanking();
+      } catch (e) {
+        console.warn(JSON.stringify({ event: 'ranking_send_failed', tries: 0, error: String(e) }));
+      }
     }
     return { attemptsAdded: added };
   }
@@ -696,16 +743,18 @@ export class UserProgress extends DurableObject<Env> {
         // The name, its change history (for the daily limit), its version and a pending rename.
         meta: [
           ...RANK_META_KEYS.map((k) => [k, this.getMeta(k)] as [string, unknown]).filter(([, v]) => v !== null),
-          // What each guest moved here already gave (see mergeRanking): a retried move adds only the rest.
+          // Keep transfer totals and import decisions across a progress reset.
           ...this.sql
-            .exec<{ key: string; value: string }>(`SELECT key, value FROM meta WHERE key LIKE 'rank_merged:%'`)
+            .exec<{ key: string; value: string }>(
+              `SELECT key, value FROM meta WHERE key GLOB 'rank_merged:*' OR key GLOB 'rank_move:*'`,
+            )
             .toArray()
             .map((r) => [r.key, JSON.parse(r.value)] as [string, unknown]),
         ],
         days: all(`SELECT day, xp FROM rank_days`),
-        mocks: all(`SELECT set_id, attempt_id, at FROM rank_mocks`),
+        mocks: all(`SELECT set_id, attempt_id, at, source FROM rank_mocks`),
         outbox: all(`SELECT id, week, xp, at, from_user, days FROM rank_outbox`),
-        receipts: all(`SELECT id, day, kind, set_id, xp FROM rank_attempts`),
+        receipts: all(`SELECT id, day, kind, set_id, xp, source FROM rank_attempts`),
       };
     }
     await this.ctx.storage.deleteAll();
@@ -719,12 +768,14 @@ export class UserProgress extends DurableObject<Env> {
         if (k.userId) this.setUser(k.userId);
         for (const [key, value] of k.meta) this.setMeta(key, value);
         for (const r of k.days) this.sql.exec(`INSERT INTO rank_days (day, xp) VALUES (?, ?)`, ...(r as SqlStorageValue[]));
-        for (const r of k.mocks) this.sql.exec(`INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?)`, ...(r as SqlStorageValue[]));
+        for (const r of k.mocks) {
+          this.sql.exec(`INSERT INTO rank_mocks (set_id, attempt_id, at, source) VALUES (?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
+        }
         for (const r of k.outbox) {
           this.sql.exec(`INSERT INTO rank_outbox (id, week, xp, at, from_user, days) VALUES (?, ?, ?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
         }
         for (const r of k.receipts) {
-          this.sql.exec(`INSERT INTO rank_attempts (id, day, kind, set_id, xp) VALUES (?, ?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
+          this.sql.exec(`INSERT INTO rank_attempts (id, day, kind, set_id, xp, source) VALUES (?, ?, ?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
         }
       });
       if (this.hasRankingWork()) await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
@@ -780,7 +831,12 @@ export class UserProgress extends DurableObject<Env> {
 
   /** Writes are refused while a move holds the fence, and for good once the guest has moved. */
   private closed(): boolean {
-    return this.moving() || this.getMeta<number>('retired') !== null;
+    return this.moving() || this.retired();
+  }
+
+  /** A guest erased by its move: it only waits for its alarm to delete it. */
+  private retired(): boolean {
+    return this.getMeta<number>('retired') !== null;
   }
 
   /**
@@ -840,7 +896,13 @@ export class UserProgress extends DurableObject<Env> {
    * leaves, this user gets the added XP), so a repeated move adds only what the guest earned since.
    * A guest whose weekly XP went to another account (movedTo) adds its mocks and receipts only.
    */
-  private mergeRanking(r: RankingDump, boardWeeks: string[], ownMocks: Set<string>, nowMs: number): void {
+  private mergeRanking(
+    r: RankingDump,
+    boardWeeks: string[],
+    own: { mocks: Set<string>; receipts: Set<string> },
+    nowMs: number,
+  ): void {
+    const source = r.userId ?? 'import';
     if (r.displayName && !this.getMeta<string>('display_name')) {
       // Renames this user's existing rows too, even when the merge adds no XP.
       this.setMeta('display_name', r.displayName);
@@ -848,29 +910,34 @@ export class UserProgress extends DurableObject<Env> {
     }
     for (const setId of r.mocks) {
       this.sql.exec(
-        `INSERT INTO rank_mocks (set_id, attempt_id, at) VALUES (?, ?, ?) ON CONFLICT (set_id) DO NOTHING`,
+        `INSERT INTO rank_mocks (set_id, attempt_id, at, source) VALUES (?, ?, ?, ?) ON CONFLICT (set_id) DO NOTHING`,
         setId,
-        `merged:${r.userId ?? 'guest'}`,
+        `merged:${source}`,
         nowMs,
+        source,
       );
     }
     for (const rc of r.receipts ?? []) {
       this.sql.exec(
-        `INSERT INTO rank_attempts (id, day, kind, set_id, xp) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO rank_attempts (id, day, kind, set_id, xp, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
         rc.id,
         rc.day,
         rc.kind,
         rc.set_id,
         rc.xp ?? 0,
+        source,
       );
     }
     if (!r.userId || r.userId === this.userId()) return;
     // The guest's weekly XP already went to another account (an earlier move that took too long).
     if (r.movedTo && r.movedTo !== this.userId()) return;
-    // A mock this user had taken itself counts once: the guest's ranked XP for it stays behind.
+    // What already counted here stays behind: an attempt this user was charged for too (the same
+    // set sent to both), and a mock this user had taken.
     const overlap = new Map<string, number>();
     for (const rc of r.receipts ?? []) {
-      if (rc.kind === 'mock' && ownMocks.has(rc.set_id)) overlap.set(rc.day, (overlap.get(rc.day) ?? 0) + (rc.xp ?? 0));
+      if (own.receipts.has(receiptKey(rc.id, rc.kind, rc.set_id)) || (rc.kind === 'mock' && own.mocks.has(rc.set_id))) {
+        overlap.set(rc.day, (overlap.get(rc.day) ?? 0) + (rc.xp ?? 0));
+      }
     }
     // What this guest already gave per day (a move can be retried after the guest earned more):
     // only the rest is added, and each move gets new transfer IDs.

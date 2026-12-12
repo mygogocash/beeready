@@ -23,7 +23,7 @@ import { rankingBody, scoreRequest } from "../src/index";
 import type { UserProgress } from "../src/progress-do";
 import { DISPLAY_NAME_CHANGES_PER_DAY } from "../src/progress-do";
 import { type FakeGoogle, createFakeGoogle, mockGoogleCerts, signGoogleIdToken } from "./google";
-import { Client, ORIGIN, answersFor, attempt, leaderboard, mock1Pack, signInGuest, unit, userProgress } from "./helpers";
+import { Client, ORIGIN, answersFor, attempt, leaderboard, mock1Pack, signInGuest, unit, userProgress, validProfile } from "./helpers";
 
 const DAY_MS = 86_400_000;
 const U1 = unit("ana-u1").questionIds;
@@ -657,7 +657,7 @@ describe("guest -> Google: board XP moves with the progress", () => {
 				JSON.stringify({ at: Date.now() - 3 * 60_000, token: move.token }),
 			);
 		});
-		expect(await stub.finishMove(move.token)).toBe(false);
+		expect(await stub.finishMove(move.token, "account-slow")).toBe(false);
 		expect((await guest.progress()).totals.attempts).toBe(1);
 	});
 
@@ -675,13 +675,14 @@ describe("guest -> Google: board XP moves with the progress", () => {
 				JSON.stringify({ at: Date.now() - 3 * 60_000, token: first.token }),
 			);
 		});
+		await stub.endMove(first.token);
 		const second = await stub.exportForMove("account-x");
 		if ("error" in second) throw new Error(second.error);
 		expect(second.token).not.toBe(first.token);
 		// The slow first move can neither lift the second fence nor erase the guest.
 		await stub.endMove(first.token);
 		expect(await stub.exportForMove("account-x")).toEqual({ error: "moving" });
-		expect(await stub.finishMove(first.token)).toBe(false);
+		expect(await stub.finishMove(first.token, "account-x")).toBe(false);
 		expect((await guest.progress()).totals.attempts).toBe(1);
 		// The second move still owns it.
 		await stub.endMove(second.token);
@@ -922,24 +923,92 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		await runInDurableObject(guest, (_instance, state) => {
 			state.storage.sql.exec(`UPDATE meta SET value = ? WHERE key = 'moving'`, JSON.stringify({ at: Date.now() - 3 * 60_000, token: toA.token }));
 		});
-		expect(await guest.finishMove(toA.token)).toBe(false);
-		// The learner signs in with B instead: B gets the progress, none of the weekly XP.
-		const toB = await guest.exportForMove(b);
-		if ("error" in toB) throw new Error(toB.error);
-		expect(toB.dump.ranking?.movedTo).toBe(a);
-		await userProgress(b).importData(toB.dump, at, b);
-		expect(await guest.finishMove(toB.token)).toBe(true);
-		expect((await userProgress(b).getSummary(b)).totals.attempts).toBe(2);
+		expect(await guest.finishMove(toA.token, a)).toBe(false);
+		// The guest keeps learning (the board now ignores the guest), then signs in with B instead.
+		await recordAt(guestId, perfectLesson(), at + 60_000);
+		await userProgress(guestId).flushRanking();
+		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
+		await moveProgress(ns, guestId, b, at + 120_000);
+		// B gets the progress and none of the weekly XP.
+		expect((await userProgress(b).getSummary(b)).totals.attempts).toBe(3);
 		expect(await rankDays(b)).toEqual([]);
 		expect(await userProgress(b).flushRanking()).toEqual({ sent: 0, left: 0 });
-		// A gets both weeks once last week's board is back.
+		// A gets both weeks, with the lesson finished after its own move, once last week's board is back.
 		await breakBoard(previous, false);
 		expect(await userProgress(a).flushRanking()).toMatchObject({ left: 0 });
+		expect((await leaderboard(week).standings(week, a)).me?.xp).toBe(2 * LESSON_XP);
+		expect((await leaderboard(previous).standings(previous, a)).me?.xp).toBe(LESSON_XP);
 		for (const w of [week, previous]) {
-			expect((await leaderboard(w).standings(w, a)).me?.xp).toBe(LESSON_XP);
 			expect((await leaderboard(w).standings(w, b)).me).toBeNull();
 			expect((await leaderboard(w).standings(w, guestId)).me).toBeNull();
 		}
+	});
+
+	it.each([false, true])("reconciles an unanswered import (committed: %s) before another move", async (committed) => {
+		const week = "2031-W51";
+		const at = quietWednesday(week);
+		const guestId = `guest-${crypto.randomUUID()}`;
+		const [a, b] = [`account-a-${crypto.randomUUID()}`, `account-b-${crypto.randomUUID()}`];
+		await recordAt(guestId, perfectLesson(), at);
+		const guest = userProgress(guestId);
+		const toA = await guest.exportForMove(a);
+		if ("error" in toA) throw new Error(toA.error);
+		const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
+		await expect(moveProgress(ns, guestId, b, at)).rejects.toThrow("already being moved");
+
+		const originalImport = { guestId, token: toA.token };
+		if (committed) {
+			await userProgress(a).importData(toA.dump, at, a, originalImport);
+			await userProgress(a).erase({ keepRanking: true });
+		}
+		// The write fence expires without the source receiving the result of A's import.
+		await runInDurableObject(guest, (_instance, state) => {
+			state.storage.sql.exec(`UPDATE meta SET value = ? WHERE key = 'moving'`, JSON.stringify({ at: Date.now() - 3 * 60_000, token: toA.token }));
+		});
+		await recordAt(guestId, perfectLesson(), at + 60_000);
+		await moveProgress(ns, guestId, b, at + 60_000);
+
+		if (!committed) {
+			expect(await userProgress(a).importData(toA.dump, at, a, originalImport)).toEqual({ attemptsAdded: 0, cancelled: true });
+		}
+		const [owner, other] = committed ? [a, b] : [b, a];
+		expect((await leaderboard(week).standings(week, owner)).me?.xp).toBe(2 * LESSON_XP);
+		expect((await leaderboard(week).standings(week, other)).me).toBeNull();
+		expect((await userProgress(b).getSummary(b)).totals.attempts).toBe(2);
+	});
+
+	it("a set accepted by both under one ID counts once when the guest joins", async () => {
+		const week = "2031-W50";
+		const at = quietWednesday(week);
+		const guestId = `guest-${crypto.randomUUID()}`;
+		const accountId = `account-${crypto.randomUUID()}`;
+		// The app sent the same sets to both (say, a reply lost while the session changed).
+		const mock = perfectMock();
+		const lesson = perfectLesson();
+		for (const userId of [accountId, guestId]) {
+			await recordAt(userId, mock, at);
+			await recordAt(userId, lesson, at);
+			await userProgress(userId).flushRanking();
+		}
+		const account = userProgress(accountId);
+		await account.importData(await userProgress(guestId).exportData(), at, accountId);
+		await account.flushRanking();
+		expect((await leaderboard(week).standings(week, accountId)).me?.xp).toBe(MOCK_XP + LESSON_XP);
+		expect((await rankDays(accountId)).map((d) => d.xp)).toEqual([MOCK_XP + LESSON_XP]);
+	});
+
+	it("a move keeps the guest profile's time, so an edit the move refused is still sent after it", async () => {
+		const guestId = `guest-${crypto.randomUUID()}`;
+		const accountId = `account-${crypto.randomUUID()}`;
+		const saved = 1_800_000_000_000;
+		await userProgress(guestId).saveProfile(guestId, validProfile as Profile, saved);
+		await userProgress(accountId).importData(await userProgress(guestId).exportData(), saved + 60_000, accountId);
+		expect((await userProgress(accountId).getSummary(accountId)).profile?.updatedAt).toBe(saved);
+		// An account with an older profile of its own: the newer of the two times.
+		const other = `account-${crypto.randomUUID()}`;
+		await userProgress(other).saveProfile(other, validProfile as Profile, saved - 60_000);
+		await userProgress(other).importData(await userProgress(guestId).exportData(), saved + 60_000, other);
+		expect((await userProgress(other).getSummary(other)).profile?.updatedAt).toBe(saved);
 	});
 
 	it("a move whose import failed leaves the weekly XP to the next account", async () => {
@@ -997,6 +1066,9 @@ describe("guest -> Google: board XP moves with the progress", () => {
 		expect(await guest.erase({ keepRanking: true })).toEqual({ error: "moved" });
 		expect((await guest.getSummary(guestId)).totals.attempts).toBe(0);
 		expect((await userProgress(accountId).getSummary(accountId)).totals.attempts).toBe(1);
+		// A late send with nothing to do keeps the clean-up alarm.
+		await guest.flushRanking();
+		expect(await runInDurableObject(guest, (_instance, state) => state.storage.getAlarm())).not.toBeNull();
 		// A day later the object deletes itself.
 		expect(await runDurableObjectAlarm(guest)).toBe(true);
 		const tables = await runInDurableObject(guest, (_instance, state) =>

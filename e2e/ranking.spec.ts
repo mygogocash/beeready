@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Catalog, KeyedPack } from '@beeready/shared';
+import type { Catalog, KeyedPack, Profile } from '@beeready/shared';
 import { type Page, expect, test } from '@playwright/test';
 
 /**
@@ -121,28 +121,52 @@ test('finishing a lesson puts you on the weekly board', async ({ page }) => {
 test("last week's top 3 comes only from the week just before this one", async ({ page }) => {
   await onboard(page);
   // Around Monday 00:00 the two board requests can fall on either side of the change of week:
-  // here "previous" answers with the week before last.
-  const previous = '**/api/ranking?week=previous*';
-  const asked: string[] = [];
-  page.on('request', (r) => {
-    if (r.url().includes('/api/ranking?week=previous')) asked.push(new URL(r.url()).searchParams.get('v') ?? '');
-  });
-  await page.route(previous, async (route) => {
+  // here "previous" first answers with the week before last; the retry gets last week.
+  const keys: (string | null)[] = [];
+  await page.route('**/api/ranking?week=previous*', async (route) => {
+    const requestNumber = keys.push(new URL(route.request().url()).searchParams.get('v'));
     const res = await route.fetch();
     const body = await res.json();
-    body.week.startsAt -= 7 * 86_400_000;
-    body.week.endsAt -= 7 * 86_400_000;
-    body.top = [{ rank: 1, name: 'ผึ้งสองสัปดาห์ก่อน', xp: 999, me: false }];
+    if (requestNumber === 1) {
+      body.week.startsAt -= 7 * 86_400_000;
+      body.week.endsAt -= 7 * 86_400_000;
+      body.top = [{ rank: 1, name: 'ผึ้งสองสัปดาห์ก่อน', xp: 999, me: false }];
+    } else {
+      body.top = [{ rank: 1, name: 'ผึ้งแชมป์', xp: 480, me: false }];
+    }
     await route.fulfill({ response: res, json: body });
   });
   await id(page, 'tab-ranking').click();
   await expect(id(page, 'ranking-refresh-error')).toBeVisible();
   await expect(id(page, 'ranking-champions')).not.toContainText('ผึ้งสองสัปดาห์ก่อน');
-  await page.unroute(previous);
   await id(page, 'ranking-refresh-retry').click();
+  // The retry reached the server and its board is last week's: shown, and the banner is gone.
+  await expect(id(page, 'ranking-champions')).toContainText('ผึ้งแชมป์');
   await expect(id(page, 'ranking-refresh-error')).toBeHidden();
-  // The retry asked past the browser cache (a new URL), which could still hold the wrong answer.
-  expect(new Set(asked).size).toBe(asked.length);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+});
+
+test('a profile edit refused during a guest move is replayed after sync', async ({ page }) => {
+  let refused: Profile | undefined;
+  await page.route('**/api/profile', (route) => {
+    if (route.request().method() !== 'PUT' || refused) return route.continue();
+    refused = route.request().postDataJSON() as Profile;
+    return route.fulfill({ status: 401, json: { error: 'session_moved' } });
+  });
+  await page.route('**/api/progress', async (route) => {
+    if (!refused) return route.continue();
+    const response = await route.fetch();
+    const summary = await response.json();
+    summary.profile = { ...refused, dailyGoal: 10, updatedAt: refused.updatedAt + 60_000 };
+    await route.fulfill({ response, json: summary });
+  });
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok());
+  await onboard(page);
+  const response = await saved;
+  expect((await response.json()).profile.dailyGoal).toBe(20);
+  expect(refused?.dailyGoal).toBe(20);
 });
 
 test('a set refused while the guest is being moved to an account is sent again on its own', async ({ page }) => {

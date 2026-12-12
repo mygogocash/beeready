@@ -38,7 +38,7 @@ export class ApiError extends Error {
  */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, init: { cache?: RequestCache } = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let res: Response;
@@ -50,6 +50,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
+      ...(init.cache ? { cache: init.cache } : {}),
     });
     text = await res.text();
   } catch (e) {
@@ -85,9 +86,10 @@ export const api = {
   /**
    * The weekly board. `key` goes into the URL only to skip the browser's short private cache when
    * something that changes the board for this user has happened (a new set, a new name, a new week).
+   * `reload` (a retry) asks the server past the cache, and stores the new answer.
    */
-  ranking: (week: RankingWeekParam, key: string) =>
-    request<RankingResponse>('GET', `/api/ranking?week=${week}&v=${encodeURIComponent(key)}`),
+  ranking: (week: RankingWeekParam, key: string, reload = false) =>
+    request<RankingResponse>('GET', `/api/ranking?week=${week}&v=${encodeURIComponent(key)}`, undefined, reload ? { cache: 'reload' } : {}),
   setDisplayName: (name: string | null) => request<DisplayNameResponse>('PUT', '/api/display-name', { name }),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
 

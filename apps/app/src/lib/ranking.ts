@@ -48,9 +48,10 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
       : { status: 'loading', data: null },
   );
   const [nonce, setNonce] = useState(0);
+  const retrying = useRef(false);
   const latest = useRef(0);
 
-  const load = useCallback(async (uid: string, k: string, previousKey: string) => {
+  const load = useCallback(async (uid: string, k: string, previousKey: string, reload = false) => {
     const call = ++latest.current;
     setState((s) =>
       s.data?.userId === uid ? { status: 'ok', data: s.data, refreshing: true } : { status: 'loading', data: null },
@@ -58,8 +59,8 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
     try {
       let previousFailed = false;
       const [current, fetched] = await Promise.all([
-        api.ranking('current', k),
-        api.ranking('previous', previousKey).catch(() => {
+        api.ranking('current', k, reload),
+        api.ranking('previous', previousKey, reload).catch(() => {
           previousFailed = true;
           return null;
         }),
@@ -88,10 +89,11 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
   }, []);
 
   useEffect(() => {
-    // A retry asks past the browser cache, which can still hold the answer that failed (a final
-    // week is cached for 5 minutes). Opening the tab again uses the cache as usual.
-    const again = nonce ? `.r${nonce}` : '';
-    if (userId) void load(userId, key + again, `${week}.${name}${again}`);
+    // A retry asks the server past the browser cache, which can still hold the answer that failed
+    // (a final week is cached for 5 minutes). Opening the tab uses the cache as usual.
+    const reload = retrying.current;
+    retrying.current = false;
+    if (userId) void load(userId, key, `${week}.${name}`, reload);
     else if (sync === 'offline') setState((s) => ({ status: 'error', data: s.data }));
     // `key` covers week, attempts and name.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,6 +125,9 @@ export function useRanking(): RankingState & { retry: () => void; msLeft: number
   return {
     ...state,
     msLeft: Math.max(0, endsAt - now),
-    retry: () => setNonce((n) => n + 1),
+    retry: () => {
+      retrying.current = true;
+      setNonce((n) => n + 1);
+    },
   };
 }

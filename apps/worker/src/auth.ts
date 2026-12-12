@@ -60,26 +60,44 @@ export async function moveProgress(
   ns: DurableObjectNamespace<UserProgress>,
   fromUserId: string,
   toUserId: string,
+  /** The server time the import counts with (its weeks); the sign-in's own time by default. */
+  nowMs: number = Date.now(),
 ): Promise<{ attemptsAdded: number }> {
   if (fromUserId === toUserId) return { attemptsAdded: 0 };
   const from = ns.getByName(fromUserId);
   const to = ns.getByName(toUserId);
-  const move = await from.exportForMove(toUserId);
+  let move = await from.exportForMove(toUserId);
+  if ('error' in move && move.pending) {
+    const { to, token } = move.pending;
+    const imported = await ns.getByName(to).settleMove(fromUserId, token);
+    await from.endMove(token, imported);
+    move = await from.exportForMove(toUserId);
+  }
   if ('error' in move) throw new Error('this guest is already being moved to an account');
   const { token, dump } = move;
+  const owner = dump.ranking?.movedTo;
   let result: { attemptsAdded: number };
   try {
-    result = await to.importData(dump, Date.now(), toUserId);
+    const imported = await to.importData(dump, nowMs, toUserId, { guestId: fromUserId, token });
+    if (imported.cancelled) throw new Error('guest move was cancelled');
+    result = imported;
+    if (dump.ranking && owner && owner !== toUserId) {
+      // The guest's weekly XP belongs to the account an earlier move went to: what the guest
+      // earned since goes there too (only what it has not had), before the guest is erased.
+      await ns.getByName(owner).importData({ version: 1, profile: null, attempts: [], reports: [], ranking: dump.ranking }, nowMs, owner);
+    }
   } catch (e) {
-    // The guest stays a guest: lift this move's fence and its claim on the weekly XP.
-    await from.endMove(token).catch(() => {});
+    // Resolve the claim at the destination because the reply can be lost after it commits.
+    const imported = await to.settleMove(fromUserId, token).catch(() => null);
+    await from.endMove(token, imported).catch(() => {});
     throw e;
   }
   // The import took longer than the fence: the guest may have saved more since the snapshot, so it
   // is not erased and the sign-in fails. Signing in again copies what was saved since: attempts are
   // keyed by ID, and the weekly XP the guest earned since is added (see mergeRanking). The weekly
-  // XP stays with this first account: a sign-in with another one copies the progress only.
-  if (!(await from.finishMove(token))) throw new Error('guest move took too long; the guest was kept');
+  // XP stays with this first account: a sign-in with another one copies the progress there and
+  // the newer weekly XP here.
+  if (!(await from.finishMove(token, toUserId))) throw new Error('guest move took too long; the guest was kept');
   console.log(JSON.stringify({ event: 'guest_progress_moved', attempts: dump.attempts.length, added: result.attemptsAdded }));
   return result;
 }
