@@ -248,7 +248,7 @@ test.describe('SEO', () => {
     return (await res.text()).split('</head>')[0]!;
   };
   const meta = (html: string, attr: string, key: string) =>
-    new RegExp(`<meta ${attr}="${key.replace(/[.:]/g, '\\$&')}" content="([^"]*)"`).exec(html)?.[1] ?? null;
+    new RegExp(`<meta ${attr}="${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" content="([^"]*)"`).exec(html)?.[1] ?? null;
 
   test('public pages: title, description, canonical, robots and social cards in the static HTML', async ({ page }) => {
     for (const path of ['/', '/faq', '/contact']) {
