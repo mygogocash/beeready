@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { importPacks } from '../src/lib/pack-import'
-import { importReviewBatch, parseReviewBatch } from '../src/lib/review-batch'
+import { countBySubject, importReviewBatch, parseReviewBatch } from '../src/lib/review-batch'
 import { startLocalPayload, type LocalPayload } from './local-payload'
 
 let local: LocalPayload
@@ -35,9 +35,15 @@ describe('review batch import', () => {
       { ...question, explanation: ' ' },
       { ...question, table: { header: ['A', 'B'], rows: [['C']] } },
       { ...question, difficulty: 'expert' },
+      { ...question, hint: ' ' },
+      { ...question, prompt: 'Stray ** marker' },
+      { ...question, prompt: ' Fixture prompt' },
     ]) {
       expect(() => parseReviewBatch([row])).toThrow('Invalid or duplicate question at row 1.')
     }
+    const [parsed] = parseReviewBatch([{ ...question, hint: 'Fixture hint' }])
+    expect(parsed).toMatchObject({ hint: 'Fixture hint', sample: true })
+    expect(parsed).not.toHaveProperty('status')
     await expect(importReviewBatch(payload, [question, question])).rejects.toThrow(/duplicate/)
     await expect(importReviewBatch(payload, [{ ...question, topicId: 'english.grammar' }])).rejects.toThrow(/incompatible topic/)
     await expect(importReviewBatch(payload, [question])).rejects.toThrow(/Initialize the CMS/)
@@ -76,9 +82,33 @@ describe('review batch import', () => {
       collection: 'questions', id: doc!.id, data: { status: 'published' },
       user: { ...admin, collection: 'users' }, overrideAccess: false,
     })).resolves.toMatchObject({ status: 'published' })
-    expect(await importReviewBatch(payload, [{ ...question, id: 'review-fixture-2', prompt: 'Second fixture prompt' }])).toMatchObject({
+    const second = { ...question, id: 'review-fixture-2', prompt: 'Second **fixture** prompt', hint: 'Fixture hint' }
+    expect(await importReviewBatch(payload, [second])).toMatchObject({
       inReviewBySubject: { analytic: 1 }, preexistingQuestionsUnchanged: 101,
     })
+    const [stored] = (await payload.find({ collection: 'questions', depth: 0, where: { questionId: { equals: second.id } } })).docs
+    expect(stored).toMatchObject({ status: 'in-review', hint: 'Fixture hint' })
     expect((await payload.count({ collection: 'users' })).totalDocs).toBe(2)
+  })
+
+  it('fails when a row changes between create and submit', async () => {
+    const { payload } = local
+    const hooks = payload.collections.questions.config.hooks.beforeChange
+    const tamper = ({ data, originalDoc }: { data: Record<string, unknown>; originalDoc?: { questionId?: string } }) =>
+      originalDoc?.questionId === 'review-fixture-3' && data.status === 'in-review' ? { ...data, explanation: 'Edited' } : data
+    hooks.push(tamper as (typeof hooks)[number])
+    try {
+      await expect(importReviewBatch(payload, [{ ...question, id: 'review-fixture-3', prompt: 'Third fixture prompt' }]))
+        .rejects.toThrow(/Could not verify the review status, author, catalog or content at row 1/)
+      const [edited] = (await payload.find({ collection: 'questions', depth: 0, where: { questionId: { equals: 'review-fixture-3' } } })).docs
+      expect(edited).toMatchObject({ status: 'in-review', explanation: 'Edited' })
+    } finally {
+      hooks.splice(hooks.indexOf(tamper as (typeof hooks)[number]), 1)
+    }
+  })
+
+  it('counts subjects without reading inherited properties', () => {
+    expect(countBySubject([{ subjectId: 'constructor' }, { subjectId: 'analytic' }, { subjectId: 'constructor' }]))
+      .toEqual({ constructor: 2, analytic: 1 })
   })
 })

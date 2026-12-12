@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { KeyedQuestion, QuestionTable } from '@beeready/shared'
 import type { Payload } from 'payload'
 
-import { toCmsFields } from './packs'
+import { lexicalText, promptToStem, toCmsFields, toKeyedQuestion } from './packs'
 import type { Question } from '../payload-types'
 
 const editorEmail = 'content-editor@beeready.invalid'
@@ -30,13 +30,16 @@ export function parseReviewBatch(input: unknown): BatchQuestion[] {
   const ids = new Set<string>()
   return input.map((row: unknown, index) => {
     if (!record(row)) throw new ReviewBatchError(`Invalid question at row ${index + 1}.`)
-    const { id, subjectId, topicId, prompt, choices, answerIndex, explanation, difficulty, passage, table } = row
+    const { id, subjectId, topicId, prompt, choices, answerIndex, explanation, difficulty, passage, table, hint } = row
     if (!nonBlank(id) || !/^[a-z0-9][a-z0-9.-]*$/.test(id) || ids.has(id) ||
         !nonBlank(subjectId) || !nonBlank(topicId) || !nonBlank(prompt) || !nonBlank(explanation) ||
+        // The prompt must survive the rich-text stem unchanged (no stray ** or edge spaces).
+        lexicalText(promptToStem(prompt)).trim() !== prompt ||
         !strings(choices) || choices.length !== 4 || new Set(choices.map((c) => c.trim())).size !== 4 ||
         typeof answerIndex !== 'number' || !Number.isInteger(answerIndex) || answerIndex < 0 || answerIndex > 3 ||
         (difficulty !== 'easy' && difficulty !== 'medium' && difficulty !== 'hard') ||
-        (passage !== undefined && !nonBlank(passage)) || (table !== undefined && !questionTable(table))) {
+        (passage !== undefined && !nonBlank(passage)) || (table !== undefined && !questionTable(table)) ||
+        (hint !== undefined && !nonBlank(hint))) {
       throw new ReviewBatchError(`Invalid or duplicate question at row ${index + 1}.`)
     }
     ids.add(id)
@@ -44,6 +47,7 @@ export function parseReviewBatch(input: unknown): BatchQuestion[] {
       id, subjectId, topicId, prompt, choices, answerIndex, explanation, difficulty, sample: true,
       ...(typeof passage === 'string' ? { passage } : {}),
       ...(questionTable(table) ? { table } : {}),
+      ...(typeof hint === 'string' ? { hint } : {}),
     }
   })
 }
@@ -106,14 +110,26 @@ export async function importReviewBatch(payload: Payload, input: unknown) {
   if (!isDeepStrictEqual(after.filter((q) => existingIds.has(q.questionId)), before)) {
     throw new ReviewBatchError('The pre-import questions differ from the post-import snapshot.')
   }
+  // Re-read the catalog so a topic moved to another subject during the run is caught.
+  const { docs: topicsAfter } = await payload.find({ collection: 'topics', depth: 0, pagination: false })
+  const topicSubject = new Map(topicsAfter.map((doc) => [doc.id, relationshipId(doc.subject)]))
   const byQuestionId = new Map(after.map((q) => [q.questionId, q]))
-  const counts: Record<string, number> = {}
-  for (const [index, question] of batch.entries()) {
-    const imported = byQuestionId.get(question.id)
-    if (imported?.status !== 'in-review' || imported.createdBy !== editor.id || imported.subject !== references[index]!.subject) {
-      throw new ReviewBatchError(`Could not verify the review status, author or subject at row ${index + 1}.`)
+  for (const [index, { difficulty, ...expected }] of batch.entries()) {
+    const imported = byQuestionId.get(expected.id)
+    const { subject, topic } = references[index]!
+    // The stored row must still be exactly what the file holds, so an edit between create and submit fails the run.
+    if (imported?.status !== 'in-review' || imported.createdBy !== editor.id || imported.difficulty !== difficulty ||
+        imported.subject !== subject || imported.topic !== topic || topicSubject.get(topic) !== subject ||
+        !isDeepStrictEqual(toKeyedQuestion({ ...imported, subject: expected.subjectId, topic: expected.topicId }), expected)) {
+      throw new ReviewBatchError(`Could not verify the review status, author, catalog or content at row ${index + 1}.`)
     }
-    counts[question.subjectId] = (counts[question.subjectId] ?? 0) + 1
   }
-  return { inReviewBySubject: counts, preexistingQuestionsUnchanged: before.length }
+  return { inReviewBySubject: countBySubject(batch), preexistingQuestionsUnchanged: before.length }
+}
+
+/** Questions per subject id; a Map keeps ids such as "constructor" from reading inherited properties. */
+export function countBySubject(rows: { subjectId: string }[]) {
+  const counts = new Map<string, number>()
+  for (const { subjectId } of rows) counts.set(subjectId, (counts.get(subjectId) ?? 0) + 1)
+  return Object.fromEntries(counts)
 }
