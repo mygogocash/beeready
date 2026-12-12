@@ -101,8 +101,9 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
   - A review round starts only once the sets done before it are on the server, so the queue and schedules it reads are current. Otherwise it shows a retry.
   - Offline, the review behaves like a lesson: feedback needs the network and shows a retry message.
   - The due count updates at once from the sets waiting to upload. They are applied to the server's set of due IDs (`dueAfterPending`), so a set the server already has never counts twice. A review set keeps its round's schedules, so one left unsent since an earlier day becomes due again on the right day.
-  - The summary lists the latest 50 saved attempt IDs (`recentAttemptIds`). A set still waiting whose ID is there was saved and only its response was lost, so its XP, totals and review changes are not applied a second time.
-  - A queue read that a sync overtook is read again (`readUnchanged`); after three overtaken reads the screen offers a retry. A round never starts from an older queue than the one the app shows.
+  - Sets upload strictly in order. When the session was lost, a new one is made and the same set is sent again at once; if a send still fails, the round stops. So a newer summary is taken only after every earlier set was sent again (the server answers a set it already has as a duplicate) or refused, and a set the server already saved is not applied twice.
+  - As a second guard, the summary lists the latest 50 saved attempt IDs (`recentAttemptIds`); a waiting set whose ID is there is not applied again. The limit: a saved set still waiting here, with 50 newer attempts saved since (only possible from another device), would count twice if a summary arrived before it was sent again. Every sync sends the waiting sets before it reads a summary, and the resend clears the set.
+  - Reading the queue and loading the round's questions are one step: if a sync replaces the summary during either, both are done again (`readUnchanged`), and after three overtaken tries the screen offers a retry. A round never starts from an older queue than the one the app shows.
   - The app syncs again when the Bangkok day changes, so a tab left open past midnight shows the questions that became due.
 
 ### Small UI fixes

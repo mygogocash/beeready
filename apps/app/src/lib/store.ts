@@ -247,9 +247,10 @@ function deriveSummary(s: StoreState, nowMs: number): ProgressSummary {
     };
   }
   // Sets the server already saved (only the response was lost) are in its summary already. The
-  // upload order keeps such a set out of a newer summary anyway: pending sets are sent first in
-  // first out and a failed send stops the round, so a summary is only taken after every set before
-  // it was sent again (a duplicate) or refused; recentAttemptIds covers what remains.
+  // upload order keeps such a set out of a newer summary: pending sets are sent first in first out,
+  // a lost session is renewed and the same set sent again, and a send that still fails stops the
+  // round, so a summary is only taken after every set before it was sent again (a duplicate) or
+  // refused. recentAttemptIds is a second guard, for a summary that arrives some other way.
   const counted = new Set(base.recentAttemptIds ?? []);
   const uncounted = s.pending.filter((p) => !counted.has(p.id));
   for (const p of uncounted) {
@@ -461,7 +462,14 @@ function flushPending(): Promise<void> {
         // Dropped meanwhile (a reset or a sign-out): never send it.
         if (!state.pending.some((p) => p.id === attempt.id)) continue;
         try {
-          const res = await api.recordAttempt(attempt);
+          // A lost session gets a new one and the same set is sent again at once. If that fails
+          // too, the round stops: no later set may be saved while an earlier one still waits
+          // (deriveSummary relies on this order).
+          const res = await api.recordAttempt(attempt).catch(async (e: unknown) => {
+            if (!(e instanceof ApiError) || e.status !== 401) throw e;
+            await ensureSession();
+            return api.recordAttempt(attempt);
+          });
           const local = state.results[attempt.id];
           setState({
             server: res.summary,
@@ -480,10 +488,6 @@ function flushPending(): Promise<void> {
               ...(local && !local.score ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
             });
             continue;
-          }
-          if (e instanceof ApiError && e.status === 401) {
-            await ensureSession();
-            continue; // retried on the next sync
           }
           throw e;
         }
@@ -557,29 +561,34 @@ export function retrySync(): Promise<void> {
 
 /**
  * The review queue from the server (needs the network): counts, today's due question IDs, and the
- * schedules of `ids` when given. Creates the guest session first if this device has none yet.
- * The counts replace the summary's, unless the summary was replaced while this read was out (a set
- * went in meanwhile): then they may be older than it.
+ * schedules of `ids` when given, plus what `prepare` builds from it (a round's questions). Creates
+ * the guest session first if this device has none yet. The counts replace the summary's.
  */
-export async function fetchReviewQueue(ids?: readonly string[]): Promise<ReviewQueueResponse> {
+export async function fetchReviewQueue<T>(
+  ids: readonly string[] | undefined,
+  prepare: (queue: ReviewQueueResponse) => Promise<T>,
+): Promise<{ queue: ReviewQueueResponse; prepared: T }> {
   const read = async () => {
+    let queue: ReviewQueueResponse;
     try {
-      return await api.review(ids);
+      queue = await api.review(ids);
     } catch (e) {
       if (!(e instanceof ApiError) || e.status !== 401) throw e;
       await ensureSession();
-      return api.review(ids);
+      queue = await api.review(ids);
     }
+    return { queue, prepared: await prepare(queue) };
   };
-  // A sync that replaced the summary while the queue was being read may have changed the queue:
-  // read again, so the round and its schedules are not older than what the app shows (after three
-  // overtaken reads this throws, and the review screen offers a retry).
-  const queue = await readUnchanged(read, () => serverGeneration);
+  // A sync that replaced the summary while the queue was read or the round prepared may have
+  // changed the queue: both are done again, so a round never starts from an older queue than the
+  // one the app shows (after three overtaken reads this throws, and the review screen offers a
+  // retry). Nothing awaits between the last check and the update below.
+  const out = await readUnchanged(read, () => serverGeneration);
   if (state.server) {
-    const { due, dueIds, nextDueDay, queued, learned } = queue;
+    const { due, dueIds, nextDueDay, queued, learned } = out.queue;
     setState({ server: { ...state.server, review: { due, dueIds, nextDueDay, queued, learned } } });
   }
-  return queue;
+  return out;
 }
 
 /**

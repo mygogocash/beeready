@@ -37,9 +37,11 @@ export default function ReviewScreen() {
   const key = hydrated ? `review:${round.n}:${wanted ? wanted.join(',') : 'due'}` : null;
   const load = useAsync(key, async () => {
     if (!(await sendPending())) throw new Error(NOT_SENT);
-    // The due questions (or the ones asked for) with their schedules, for the end screen.
-    const queue = await fetchReviewQueue(wanted ?? undefined);
-    const questions = await loadAnyQuestions(exam, wanted ?? queue.questionIds);
+    // The due questions (or the ones asked for) with their schedules, for the end screen. The
+    // questions are loaded inside the queue read, so a sync meanwhile makes both be read again.
+    const { queue, prepared: questions } = await fetchReviewQueue(wanted ?? undefined, (q) =>
+      loadAnyQuestions(exam, wanted ?? q.questionIds),
+    );
     return { queue, questions };
   });
 
