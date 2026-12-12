@@ -28,7 +28,7 @@ Code lands through a pull request to `main`: CI must pass and CodeRabbit must ap
 
 ## Maintenance mode
 
-With the Worker secret `MAINTENANCE` set to `true`, app pages answer with a Thai "ปิดปรับปรุงชั่วคราว" page (HTTP 503, `Retry-After: 600`) and `/api/*` answers `{"error":"maintenance","retryAfter":600}` (503). `/api/health` keeps working and reports `"maintenance": true`. Static files (the app bundle, packs, icons) are still served, and learners' progress is untouched.
+With the Worker secret `MAINTENANCE` set to `true`, app pages answer with a Thai "ปิดปรับปรุงชั่วคราว" page (HTTP 503, `Retry-After: 600`) and `/api/*` answers `{"error":"maintenance","retryAfter":600}` (503). `/api/health` keeps working and reports `"maintenance": true`. Static files (the app bundle, packs, icons) are still served. Learners' progress is kept, and the daily guest clean-up is skipped while maintenance is on, because guests cannot renew their session then. The hourly purge of already-deleted accounts still runs.
 
 Switch it without a redeploy (each command makes a new version of the running Worker with only that secret changed; `cf deploy` keeps it):
 

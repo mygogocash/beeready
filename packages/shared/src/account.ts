@@ -123,7 +123,12 @@ export interface ExportedAttempt {
   xp: number;
   bySubject: SubjectScore[];
   byTopic: TopicScore[];
-  answers: { questionId: string; choice: number | null; correct: boolean; timeMs: number }[];
+  /**
+   * `correct` only for server-scored sets (SERVER_SCORED_KINDS: mock exams and placement), whose
+   * review the learner gets after the set; null for lessons and drills, whose answers are checked
+   * one by one through /api/check. The attempt's `correct` total is always there.
+   */
+  answers: { questionId: string; choice: number | null; correct: boolean | null; timeMs: number }[];
 }
 
 export interface ExportedReport {

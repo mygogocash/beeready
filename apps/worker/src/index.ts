@@ -288,12 +288,17 @@ app.post('/account/delete', async (c) => {
  * answer at all, before it makes or adopts another account on that device. The request ID is
  * random and known only to the browser that sent it, so no session is needed (the session is gone
  * if the deletion went through). 404 when there is no such deletion.
+ *
+ * When it did go through, this answer also expires the browser's session cookies, as the lost
+ * answer would have, but only if they hold no live session (checked in D1, in this request): a
+ * browser signed in to another account since then keeps that sign-in.
  */
 app.get('/account/deletion', async (c) => {
   const requestId = c.req.query('requestId') ?? '';
   if (!DELETE_REQUEST_ID_PATTERN.test(requestId)) return c.json({ error: 'invalid_request' }, 400, noStore);
   const receipt = await deletionReceipt(c.env.DB, requestId);
   if (!receipt) return c.json({ error: 'not_found' }, 404, noStore);
+  if (!(await requireUser(c, { fresh: true }))) await appendClearedCookies(c);
   const response: DeleteAccountResponse = { ok: true, progressErased: receipt.progressErased };
   return c.json(response, 200, noStore);
 });
@@ -374,12 +379,28 @@ export default {
     const daily = controller.cron.trim().split(/\s+/)[1] !== '*';
     // Objects whose erase failed are not retried again in this invocation.
     const failed = new Set<string>();
-    const purged = await finishPurges(env.DB, progressOf(ctx), { failed, maxBatches: daily ? 1 : 3 });
-    // Counts only: no user IDs or emails in the logs.
-    if (purged.erased + purged.eraseFailed + purged.skipped > 0) console.log(JSON.stringify({ event: 'purge_queue', ...purged }));
-    if (!daily) return;
-    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
-    console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+    // The purge queue and the daily clean-up are attempted independently; a failure of either still
+    // fails the invocation (after the other has run), so it shows in the Cron Trigger's history.
+    let purgeError: unknown = null;
+    try {
+      const purged = await finishPurges(env.DB, progressOf(ctx), { failed, maxBatches: daily ? 1 : 3 });
+      // Counts only: no user IDs or emails in the logs.
+      if (purged.erased + purged.eraseFailed + purged.skipped > 0) console.log(JSON.stringify({ event: 'purge_queue', ...purged }));
+    } catch (e) {
+      purgeError = e;
+      console.error(JSON.stringify({ event: 'purge_queue_failed', error: String(e) }));
+    }
+    if (daily) {
+      if (maintenanceOn(env.MAINTENANCE)) {
+        // Learners cannot sign in during maintenance, so a guest near the 90-day mark could not
+        // renew: the clean-up waits until maintenance is over.
+        console.log(JSON.stringify({ event: 'guest_cleanup', skipped: 'maintenance' }));
+      } else {
+        const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
+        console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+      }
+    }
+    if (purgeError) throw purgeError;
   },
 } satisfies ExportedHandler<Env>;
 
@@ -387,7 +408,8 @@ export default {
 
 const EXPORT_ABOUT =
   'ไฟล์นี้คือข้อมูลทั้งหมดที่ BeeReady เก็บเกี่ยวกับคุณ ณ เวลาที่ดาวน์โหลด ได้แก่ บัญชีและอุปกรณ์ที่เข้าสู่ระบบ การตั้งค่าการสอบ สถิติ ' +
-  'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือกและผลว่าถูกหรือผิด) และรายงานปัญหาข้อสอบที่คุณส่ง ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
+  'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
+  'และคะแนนรวมของบทเรียนและแบบฝึก) และรายงานปัญหาข้อสอบที่คุณส่ง ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
   'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
 
 /** Placeholder addresses Better Auth needs (guests, LINE without the email permission): not real. */

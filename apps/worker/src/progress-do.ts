@@ -21,6 +21,7 @@ import {
   type SubjectScore,
   type TopicScore,
   type UnitProgress,
+  SERVER_SCORED_KINDS,
   bangkokDay,
   addDays,
   computeReadiness,
@@ -330,8 +331,9 @@ export class UserProgress extends DurableObject<Env> {
 
   /**
    * The learner's own data for GET /api/account/export: profile, stats, every attempt with the
-   * learner's answers, and their question reports. Answers are the learner's choice and whether it
-   * was right (what they were shown), never the answer key. Reads only.
+   * learner's answers, and their question reports. Answers are the learner's choice, plus whether it
+   * was right for mock exams and placement (shown in their review after the set), never the answer
+   * key. Reads only.
    */
   exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports'> {
     const summary = this.summary('', nowMs);
@@ -680,6 +682,7 @@ function iso(ms: number): string {
 /** An attempt row for the learner's data export: the stored answers become readable objects. */
 function toExportedAttempt(r: AttemptRow): ExportedAttempt {
   const answers = JSON.parse(r.answers) as [string, number | null, number, number][];
+  const reviewed = SERVER_SCORED_KINDS.includes(r.kind as AttemptKind);
   return {
     id: r.id,
     kind: r.kind,
@@ -695,7 +698,15 @@ function toExportedAttempt(r: AttemptRow): ExportedAttempt {
     xp: r.xp,
     bySubject: JSON.parse(r.by_subject) as SubjectScore[],
     byTopic: JSON.parse(r.by_topic) as TopicScore[],
-    answers: answers.map(([questionId, choice, correct, timeMs]) => ({ questionId, choice, correct: correct === 1, timeMs })),
+    // Per-question results only where the learner got them after the set (server reviews); a
+    // lesson's or drill's answers are checked one by one through /api/check, which the export
+    // must not stand in for (it has no rate limit per question).
+    answers: answers.map(([questionId, choice, correct, timeMs]) => ({
+      questionId,
+      choice,
+      correct: reviewed ? correct === 1 : null,
+      timeMs,
+    })),
   };
 }
 

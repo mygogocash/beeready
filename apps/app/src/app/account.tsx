@@ -275,7 +275,10 @@ function DeleteDialog({
       <View className="items-center gap-3">
         <Bee mood="sad" size={80} />
         <T className="text-center text-xl font-bold text-navy-900">ลบบัญชีและข้อมูลถาวร?</T>
-        <T className="text-center text-ink-700">ข้อมูลทั้งหมดจะถูกลบทันที ทั้งในบัญชีและในเครื่องนี้ กู้คืนไม่ได้</T>
+        <T className="text-center text-ink-700">
+          บัญชีและข้อมูลในเครื่องนี้จะถูกลบทันที ความคืบหน้าที่เก็บไว้ในระบบจะลบพร้อมกัน ถ้าระบบขัดข้องจะลบตามให้อัตโนมัติ
+          ปกติภายใน 1 ชั่วโมง กู้คืนไม่ได้
+        </T>
         <View className="w-full gap-1.5">
           <T className="text-sm text-ink-700">{`พิมพ์คำว่า "${DELETE_CONFIRM_WORD}" เพื่อยืนยัน`}</T>
           <TextInput

@@ -1,6 +1,6 @@
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { createExecutionContext, createScheduledController, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import worker from "../src/index";
 import { MAINTENANCE_RETRY_AFTER, maintenanceOn } from "../src/maintenance";
@@ -79,5 +79,16 @@ describe("maintenance mode", () => {
 		expect(maintenanceOn(" TRUE ")).toBe(true);
 		expect(maintenanceOn("false")).toBe(false);
 		expect(maintenanceOn(undefined)).toBe(false);
+	});
+
+	it("the daily guest clean-up waits while maintenance is on (guests cannot renew then); the purge queue still runs", async () => {
+		const log = vi.spyOn(console, "log");
+		const ctx = createExecutionContext();
+		Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+		await worker.scheduled!(createScheduledController({ cron: "17 20 * * *", scheduledTime: Date.now() }), { ...(env as unknown as Env), MAINTENANCE: "true" }, ctx);
+		await waitOnExecutionContext(ctx);
+		const events = log.mock.calls.map((c) => JSON.parse(String(c[0])) as { event: string });
+		expect(events.filter((e) => e.event === "guest_cleanup")).toEqual([{ event: "guest_cleanup", skipped: "maintenance" }]);
+		log.mockRestore();
 	});
 });

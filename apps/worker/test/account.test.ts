@@ -1,8 +1,9 @@
 import type { DataExport, DeleteAccountRequest, DeleteAccountResponse } from "@beeready/shared";
-import { runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, createScheduledController, runInDurableObject, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import worker from "../src/index";
 import type { UserProgress } from "../src/progress-do";
 import { PER_USER_TABLES, deleteAccount, finishPurges } from "../src/user-deletion";
 import { type FakeGoogle, createFakeGoogle, mockGoogleCerts, signGoogleIdToken } from "./google";
@@ -12,6 +13,7 @@ import {
 	attempt,
 	mock1Pack,
 	practicePacks,
+	question,
 	signInGuest,
 	unit,
 	userProgress,
@@ -76,8 +78,14 @@ async function signInGoogle(client: Client, tag: string): Promise<string> {
 /** Profile, a lesson, a mock exam and a report: data in every table of the progress object. */
 async function addProgress(client: Client) {
 	await client.put("/api/profile", validProfile);
-	await client.record(attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds, new Set(["ana-003"]))));
-	await client.record(attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id))));
+	// Two distinct finish times on one Bangkok day, the lesson first.
+	const now = Date.now();
+	const bangkokMidnight = Math.floor((now + 7 * 3_600_000) / 86_400_000) * 86_400_000 - 7 * 3_600_000;
+	const lessonAt = Math.max(bangkokMidnight, now - 2_000);
+	const mockAt = Math.min(now, lessonAt + 1_000);
+	const at = (finishedAt: number) => ({ startedAt: finishedAt - 60_000, finishedAt });
+	await client.record(attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds, new Set(["ana-003"])), at(lessonAt)));
+	await client.record(attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id)), at(mockAt)));
 	const report = await client.post("/api/reports", { questionId: "ana-003", reason: "unclear", note: "ตัวเลือกกำกวม" });
 	expect(report.status).toBe(201);
 }
@@ -267,6 +275,26 @@ describe("delete my account", () => {
 		expect((await stranger.get("/api/account/deletion?requestId=short")).status).toBe(400);
 	});
 
+	it("the deletion status expires the deleted account's stale cookies, never another account's live session", async () => {
+		const guest = await signInGuest();
+		const id = (await guest.me()).id;
+		const requestId = crypto.randomUUID();
+		// The browser that never saw the answer still holds the deleted account's cookies.
+		const stale = new Client();
+		for (const [k, v] of guest.cookies) stale.cookies.set(k, v);
+		await deleteViaApi(guest, id, requestId);
+		expect((await stale.get(`/api/account/deletion?requestId=${requestId}`)).status).toBe(200);
+		expect(stale.cookies.size).toBe(0);
+
+		// A browser signed in to another account since then (another tab) keeps that sign-in.
+		const successor = await signInGuest();
+		const successorId = (await successor.me()).id;
+		const cookies = new Map(successor.cookies);
+		expect((await successor.get(`/api/account/deletion?requestId=${requestId}`)).status).toBe(200);
+		expect(successor.cookies).toEqual(cookies);
+		expect((await successor.me()).id).toBe(successorId);
+	});
+
 	it("a write admitted before the deletion cannot bring the data back (tombstone)", async () => {
 		const guest = await signInGuest();
 		const id = (await guest.me()).id;
@@ -416,6 +444,34 @@ describe("the purge queue", () => {
 		await finishPurges(env.DB, ns);
 	});
 
+	it("a daily run still cleans up guests when the purge pass fails, and the run is reported as failed", async () => {
+		// Only the receipt pruning fails (as if that table were unavailable).
+		const db = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === "prepare") {
+					return (sql: string) => {
+						if (/^DELETE FROM account_deletion/i.test(sql.trim())) throw new Error("receipts unavailable");
+						return target.prepare(sql);
+					};
+				}
+				const value = Reflect.get(target, prop);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		const log = vi.spyOn(console, "log");
+		const ctx = createExecutionContext();
+		Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+		const run = worker.scheduled!(
+			createScheduledController({ cron: "17 20 * * *", scheduledTime: Date.now() }),
+			{ ...(env as unknown as Parameters<NonNullable<typeof worker.scheduled>>[1]), DB: db },
+			ctx,
+		);
+		await expect(run).rejects.toThrow("receipts unavailable");
+		await waitOnExecutionContext(ctx);
+		const events = log.mock.calls.map((c) => JSON.parse(String(c[0])) as { event: string });
+		expect(events.find((e) => e.event === "guest_cleanup")).toMatchObject({ event: "guest_cleanup", inactiveDays: 90 });
+	});
+
 	it("drops deletion receipts after 7 days", async () => {
 		const now = Date.now();
 		await env.DB.batch([
@@ -462,8 +518,20 @@ describe("download my data", () => {
 		const lesson = data.attempts[0]!;
 		expect(lesson.setId).toBe("ana-u1");
 		expect(lesson.answers).toHaveLength(unit("ana-u1").questionIds.length);
-		expect(lesson.answers.find((a) => a.questionId === "ana-003")).toMatchObject({ correct: false, timeMs: 5000 });
-		expect(lesson.answers.filter((a) => a.correct)).toHaveLength(lesson.answers.length - 1);
+		// A lesson's answers carry the learner's choices and its total, not per-question results
+		// (those come one by one from /api/check); a mock's carry the results its review showed.
+		const wrong = question("ana-003");
+		expect(lesson.answers.find((a) => a.questionId === "ana-003")).toEqual({
+			questionId: "ana-003",
+			choice: (wrong.answerIndex + 1) % wrong.choices.length,
+			correct: null,
+			timeMs: 5000,
+		});
+		expect(lesson.answers.every((a) => a.correct === null)).toBe(true);
+		expect(lesson.correct).toBe(lesson.answers.length - 1);
+		const mock = data.attempts[1]!;
+		expect(mock.answers.length).toBeGreaterThan(0);
+		expect(mock.answers.every((a) => a.correct === true)).toBe(true);
 		for (const a of data.attempts.flatMap((x) => x.answers)) expect(Object.keys(a).sort()).toEqual(["choice", "correct", "questionId", "timeMs"]);
 
 		expect(data.reports).toEqual([{ id: expect.any(String), questionId: "ana-003", reason: "unclear", note: "ตัวเลือกกำกวม", createdAt: expect.any(String) }]);

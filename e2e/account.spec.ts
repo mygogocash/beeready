@@ -89,8 +89,11 @@ test('a guest downloads their data, then deletes the account and starts fresh', 
   await expect(id(page, 'account-deleted')).toContainText('ลบบัญชีและข้อมูลแล้ว');
   await shot(page, 'account-03-deleted');
   expect(await me(page.request)).toBeNull();
+  // Only a fingerprint of the deleted account stays, for other open tabs: not its ID.
   const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('bee.') && k !== 'bee.store.v1'));
-  expect(keys).toEqual([]);
+  expect(keys).toEqual(['bee.deleted.v1']);
+  const marks = await page.evaluate(() => localStorage.getItem('bee.deleted.v1') ?? '');
+  expect(marks).not.toContain(before!.id);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}'));
   expect(stored.user ?? null).toBeNull();
   expect(stored.pending ?? []).toEqual([]);
@@ -138,10 +141,56 @@ test('a deletion whose answer never arrived is finished on the next visit, befor
   const after = (await me(page.request))!;
   expect(after.id).not.toBe(before!.id);
   // The new guest got nothing of the deleted account.
-  const progress = (await (await page.request.get('/api/progress')).json()) as { profile: unknown };
-  expect(progress.profile ?? null).toBeNull();
+  const progress = await page.request.get('/api/progress');
+  expect(progress.status()).toBe(200);
+  expect(((await progress.json()) as { profile: unknown }).profile).toBeNull();
 
   expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('another open tab of a deleted guest uploads none of its unsent sets to the next account', async ({ page, context }) => {
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  const before = (await me(page.request))!;
+
+  // A second tab of the same guest finishes a lesson while its set cannot be sent.
+  const other = await context.newPage();
+  await other.route('**/api/attempts', (route) => route.abort('failed'));
+  await other.goto('/');
+  await id(other, 'unit-start').first().click();
+  await expect(id(other, 'lesson-progress')).toBeVisible();
+  for (let i = 0; i < 20; i++) {
+    if (await id(other, 'lesson-summary').isVisible()) break;
+    await id(other, 'choice-0').click();
+    await id(other, 'check-button').click();
+    await expect(id(other, 'feedback-sheet')).toBeVisible();
+    await id(other, 'continue-button').click();
+  }
+  await id(other, 'summary-done').click();
+  const stored = () => other.evaluate(() => JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}') as { user?: { id: string } | null; pending?: unknown[]; server?: unknown });
+  await expect.poll(async () => (await stored()).pending?.length ?? 0).toBe(1);
+
+  // The first tab deletes the account.
+  await id(page, 'tab-me').click();
+  await id(page, 'account-link').click();
+  await id(page, 'delete-account').click();
+  await id(page, 'delete-confirm-input').fill('ลบ');
+  await id(page, 'delete-confirm').click();
+  await expect(id(page, 'account-deleted')).toBeVisible();
+
+  // The other tab comes back online: it drops the deleted guest's set and starts a new guest.
+  await other.unroute('**/api/attempts');
+  await other.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(async () => (await me(other.request))?.id ?? null).not.toBeNull();
+  const after = (await me(other.request))!;
+  expect(after.id).not.toBe(before.id);
+  await expect.poll(async () => {
+    const s = await stored();
+    return s.user?.id === after.id && !!s.server && (s.pending?.length ?? 0) === 0;
+  }).toBe(true);
+  const progress = await other.request.get('/api/progress');
+  expect(progress.status()).toBe(200);
+  expect(((await progress.json()) as { totals: { attempts: number } }).totals.attempts).toBe(0);
 });
 
 test('the home-screen manifest is served, with valid icons', async ({ page, request }) => {
