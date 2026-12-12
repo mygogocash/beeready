@@ -1,5 +1,6 @@
 import * as migration_20261211_111052_init from './20261211_111052_init';
 import * as migration_20261211_124452_roles from './20261211_124452_roles';
+import * as migration_20261212_024414_question_mock from './20261212_024414_question_mock';
 
 export const migrations = [
   {
@@ -10,6 +11,11 @@ export const migrations = [
   {
     up: migration_20261211_124452_roles.up,
     down: migration_20261211_124452_roles.down,
-    name: '20261211_124452_roles'
+    name: '20261211_124452_roles',
+  },
+  {
+    up: migration_20261212_024414_question_mock.up,
+    down: migration_20261212_024414_question_mock.down,
+    name: '20261212_024414_question_mock'
   },
 ];
