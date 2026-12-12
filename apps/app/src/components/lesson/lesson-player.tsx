@@ -132,6 +132,9 @@ export function LessonPlayer({
     );
     const score = scoreAnswers(key, answers);
     const finishedAt = Date.now();
+    // Reviews keep this round's schedules, so the due count stays right while the set waits to upload.
+    const due = set.due;
+    const reviewSchedules = due && Object.fromEntries(questions.filter((x) => due.has(x.id)).map((x) => [x.id, due.get(x.id)!]));
     const r: LocalResult = {
       id: newId(),
       kind: set.kind,
@@ -144,6 +147,7 @@ export function LessonPlayer({
       xp: xpFor(set.kind, score),
       score,
       review: Object.fromEntries(reveals),
+      ...(reviewSchedules ? { reviewSchedules } : {}),
     };
     recordResult(r, answers);
     setResult(r);

@@ -129,33 +129,51 @@ describe('mistake review: Bangkok days and the minutes estimate', () => {
 describe('the due count with sets not uploaded yet (dueAfterPending)', () => {
   const wrong = (questionId: string) => ({ questionId, correct: false });
   const right = (questionId: string) => ({ questionId, correct: true });
+  const at0 = (dueDay = D): ReviewSchedule => ({ step: 0, dueDay, learned: false });
 
   it('a mistake becomes due once, even if it was due already', () => {
-    expect(dueAfterPending(['a'], [{ kind: 'lesson', answers: [wrong('a'), wrong('b'), right('c')] }])).toEqual(['a', 'b']);
+    expect(dueAfterPending(['a'], [{ kind: 'lesson', day: D, answers: [wrong('a'), wrong('b'), right('c')] }], D)).toEqual(['a', 'b']);
   });
 
   it('a right review answer clears a due question; outside a review it does not', () => {
-    expect(dueAfterPending(['a', 'b'], [{ kind: 'review', answers: [right('a'), wrong('b')] }])).toEqual(['b']);
-    expect(dueAfterPending(['a'], [{ kind: 'drill', answers: [right('a')] }])).toEqual(['a']);
+    const schedules = { a: at0(), b: at0() };
+    expect(dueAfterPending(['a', 'b'], [{ kind: 'review', day: D, answers: [right('a'), wrong('b')], schedules }], D)).toEqual(['b']);
+    expect(dueAfterPending(['a'], [{ kind: 'drill', day: D, answers: [right('a')] }], D)).toEqual(['a']);
   });
 
   it('a second right review of the same questions the same day clears nothing more', () => {
-    const first = { kind: 'review' as const, answers: [right('a'), right('b')] };
-    expect(dueAfterPending(['a', 'b', 'c'], [first, first])).toEqual(['c']);
+    const first = { kind: 'review' as const, day: D, answers: [right('a'), right('b')], schedules: { a: at0(), b: at0() } };
+    expect(dueAfterPending(['a', 'b', 'c'], [first, first], D)).toEqual(['c']);
   });
 
   it('a set the server already counted (its response was lost) changes nothing again', () => {
     // The review cleared a and got b wrong; the server's fresh list already says so.
-    const review = { kind: 'review' as const, answers: [right('a'), wrong('b')] };
-    expect(dueAfterPending(['b'], [review])).toEqual(['b']);
+    const review = { kind: 'review' as const, day: D, answers: [right('a'), wrong('b')], schedules: { a: at0(), b: at0() } };
+    expect(dueAfterPending(['b'], [review], D)).toEqual(['b']);
   });
 
   it('a mistake then a right review of it, in order, leaves it cleared', () => {
-    expect(
-      dueAfterPending([], [
-        { kind: 'lesson', answers: [wrong('a')] },
-        { kind: 'review', answers: [right('a')] },
-      ]),
-    ).toEqual([]);
+    const sets = [
+      { kind: 'lesson' as const, day: D, answers: [wrong('a')] },
+      { kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0() } },
+    ];
+    expect(dueAfterPending([], sets, D)).toEqual([]);
+  });
+
+  it('a review left unsent since an earlier day counts from that day: due again once its interval is over', () => {
+    const fromStep0 = { kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0() } };
+    expect(dueAfterPending(['a'], [fromStep0], D)).toEqual([]);
+    expect(dueAfterPending(['a'], [fromStep0], addDays(D, 1))).toEqual(['a']); // step 1: 1 day
+    const fromStep1 = { ...fromStep0, schedules: { a: { step: 1, dueDay: D, learned: false } } };
+    expect(dueAfterPending(['a'], [fromStep1], addDays(D, 1))).toEqual([]); // step 2: 3 days
+    expect(dueAfterPending(['a'], [fromStep1], addDays(D, 3))).toEqual(['a']);
+    // The third right answer: learned, never due again by itself.
+    const fromStep2 = { ...fromStep0, schedules: { a: { step: 2, dueDay: D, learned: false } } };
+    expect(dueAfterPending(['a'], [fromStep2], addDays(D, 30))).toEqual([]);
+  });
+
+  it('a right answer before the due day moves nothing', () => {
+    const early = { kind: 'review' as const, day: D, answers: [right('a')], schedules: { a: at0(addDays(D, 2)) } };
+    expect(dueAfterPending(['a'], [early], addDays(D, 2))).toEqual(['a']);
   });
 });

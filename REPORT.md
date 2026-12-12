@@ -100,7 +100,7 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
   - the end screen with the learned count, the 1/3/7 plan, "ทบทวนข้อที่ยังผิดอีกครั้ง" and "ทบทวนข้อที่ถึงรอบต่อ".
   - A review round starts only once the sets done before it are on the server, so the queue and schedules it reads are current. Otherwise it shows a retry.
   - Offline, the review behaves like a lesson: feedback needs the network and shows a retry message.
-  - The due count updates at once from the sets waiting to upload. They are applied to the server's set of due IDs (`dueAfterPending`), so a set the server already has never counts twice.
+  - The due count updates at once from the sets waiting to upload. They are applied to the server's set of due IDs (`dueAfterPending`), so a set the server already has never counts twice. A review set keeps its round's schedules, so one left unsent since an earlier day becomes due again on the right day.
   - The app syncs again when the Bangkok day changes, so a tab left open past midnight shows the questions that became due.
 
 ### Small UI fixes
@@ -191,7 +191,7 @@ Three commits on top of v1, each with tests, all live on dev and staging.
 
 | Suite | Where | Result |
 |---|---|---|
-| Unit tests (scoring, timer, dates, streak, readiness, path, placement, review scheduling and the offline due count, Thai line breaks, pack validation, public packs and the built site carry no answers) | `packages/shared/test`, `bunx vitest run` | **101 passed** (the 2 built-site tests run once `apps/app/dist` exists) |
+| Unit tests (scoring, timer, dates, streak, readiness, path, placement, review scheduling and the offline due count, Thai line breaks, pack validation, public packs and the built site carry no answers) | `packages/shared/test`, `bunx vitest run` | **103 passed** (the 2 built-site tests run once `apps/app/dist` exists) |
 | API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **153 passed** |
 | Admin tests | `apps/admin`, `bunx vitest run` | **47 passed** |
 | Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev` |
@@ -324,7 +324,8 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
   - Mistake review, races that are not handled (rare, and they were already there for attempts):
     - A set whose upload is already in flight when the user resets progress can recreate review rows after the reset. The app no longer sends sets that a reset removed, but the server has no reset boundary.
     - During a guest-to-Google move, a set the guest finishes in another tab between the export and the erase is lost, together with its review changes.
-    - Rolling the Worker back to the version before this one would keep the `review` table, but a guest-to-Google move under the old code would not carry it.
+    - Rolling the Worker back to the version before this one would keep the `review` table, but a guest-to-Google move under the old code would not carry it, and a review set sent to the old Worker is refused (400, unknown kind) and dropped by the app.
+    - A reset racing a guest-to-Google move can carry review rows the reset erased into the account.
     - The review end screen shows the outcome computed on the device with the server's rules. If the server applies it differently (the schedule changed meanwhile), the next sync shows the server's counts.
   - Practice feedback needs the network (one request per check). Offline, the lesson shows a retry message.
   - The mock answer review needs the pack (question text) and the server's score; offline, results wait with a retry.

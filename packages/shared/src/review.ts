@@ -71,21 +71,39 @@ export function reviewMinutes(count: number): number {
   return Math.max(1, Math.round(Math.min(count, REVIEW_SESSION_MAX) * REVIEW_MINUTES_PER_QUESTION));
 }
 
+/** A set not on the server yet, as dueAfterPending() needs it. */
+export interface PendingReviewInput {
+  kind: AttemptKind;
+  /** The Bangkok day the set was finished. */
+  day: string;
+  answers: readonly { questionId: string; correct: boolean }[];
+  /** Reviews: the schedules of its questions when the round started (from GET /api/review). */
+  schedules?: Readonly<Record<string, ReviewSchedule>>;
+}
+
 /**
  * Today's due questions once the sets not on the server yet are in, by the server's rules: a
- * mistake is due (again) today, and a right answer in a review moves a due question to a later day.
- * It works on the set of due IDs, so a set the server already counted (sent, but its response was
- * lost) changes nothing a second time, and a question answered right twice in one day leaves once.
+ * mistake is due (again) on the day of the set, and a right answer in a review moves the question
+ * by nextReview() from the day of the set, which may already be today again (a review left
+ * unsent since yesterday). It works on the set of due IDs, so a set the server already counted
+ * (sent, but its response was lost) changes nothing a second time, and a question answered right
+ * twice in one day moves once.
  */
-export function dueAfterPending(
-  dueIds: readonly string[],
-  sets: readonly { kind: AttemptKind; answers: readonly { questionId: string; correct: boolean }[] }[],
-): string[] {
+export function dueAfterPending(dueIds: readonly string[], sets: readonly PendingReviewInput[], today: string): string[] {
   const due = new Set(dueIds);
   for (const set of sets) {
     for (const a of set.answers) {
-      if (!a.correct) due.add(a.questionId);
-      else if (set.kind === 'review') due.delete(a.questionId);
+      if (!a.correct) {
+        due.add(a.questionId);
+        continue;
+      }
+      if (set.kind !== 'review' || !due.has(a.questionId)) continue;
+      const prev = set.schedules?.[a.questionId];
+      // Without the schedule (a set saved by an older app), assume it moved past today.
+      const next = prev ? nextReview(prev, true, set.day, true) : null;
+      if (prev && next === prev) continue; // answered before its due day: nothing moves
+      if (next && !next.learned && next.dueDay <= today) continue; // due again already
+      due.delete(a.questionId);
     }
   }
   return [...due];

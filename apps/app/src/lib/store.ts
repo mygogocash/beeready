@@ -14,6 +14,7 @@ import {
   type RecordAttemptResponse,
   type ReportReason,
   type ReviewQueueResponse,
+  type ReviewSchedule,
   type ReviewSummary,
   type TopicStat,
   bangkokDay,
@@ -72,6 +73,8 @@ export interface LocalResult {
   /** The server rejected the set for good (its error code); it will not be scored. */
   rejected?: string;
   timeLimitSec?: number;
+  /** Reviews: the schedules of its questions when the round started (for the due count offline). */
+  reviewSchedules?: Record<string, ReviewSchedule>;
 }
 
 export interface StoreUser {
@@ -245,17 +248,18 @@ function deriveSummary(s: StoreState, nowMs: number): ProgressSummary {
     const r = s.results[p.id];
     if (r?.score) out = applyResult(out, r, r.score, today);
   }
-  return { ...out, review: pendingReview(out.review, s) };
+  return { ...out, review: pendingReview(out.review, s, today) };
 }
 
 /** The due questions with the pending sets on top (dueAfterPending); the server's summary replaces it. */
-function pendingReview(review: ReviewSummary, s: StoreState): ReviewSummary {
+function pendingReview(review: ReviewSummary, s: StoreState, today: string): ReviewSummary {
   const sets = s.pending.flatMap((p) => {
     const r = s.results[p.id];
-    return r?.score ? [{ kind: r.kind, answers: r.score.answers }] : [];
+    if (!r?.score) return [];
+    return [{ kind: r.kind, day: bangkokDay(r.finishedAt), answers: r.score.answers, schedules: r.reviewSchedules }];
   });
   if (sets.length === 0) return review;
-  const dueIds = dueAfterPending(review.dueIds, sets);
+  const dueIds = dueAfterPending(review.dueIds, sets, today);
   return { ...review, due: dueIds.length, dueIds };
 }
 
