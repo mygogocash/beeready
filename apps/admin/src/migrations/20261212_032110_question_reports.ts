@@ -61,14 +61,14 @@ const storedRows = async (db: MigrateDownArgs['db'], table: 'question_reports' |
 
 // Rolling back the admin does not need this: earlier versions ignore these tables. Dropping them
 // would lose reports, triage decisions and the cutoffs that keep deleted reports from returning,
-// so drop them only once the inbox has been deliberately discarded (ADMIN.md).
+// so drop them only when report intake is retired (ADMIN.md).
 export async function down({ db }: MigrateDownArgs): Promise<void> {
   const reports = await storedRows(db, 'question_reports')
   const cutoffs = await storedRows(db, 'question_report_deletions')
   if (reports || cutoffs) {
     throw new Error(
       `The question report inbox holds ${reports} reports and ${cutoffs} deletion cutoffs. Roll back the admin ` +
-        'without migrating down, or discard the inbox first (ADMIN.md, "Discarding the inbox").',
+        'without migrating down, or retire report intake first (ADMIN.md, "Retiring the inbox schema").',
     )
   }
   await db.run(sql`DROP TABLE IF EXISTS question_reports;`)

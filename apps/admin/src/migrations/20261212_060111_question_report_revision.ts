@@ -23,7 +23,7 @@ export async function down({ db }: MigrateDownArgs): Promise<void> {
   if (stored?.n) {
     throw new Error(
       `${stored.n} question reports have a submission revision. Roll back the admin without migrating down, ` +
-        'or discard the inbox first (ADMIN.md, "Discarding the inbox").',
+        'or retire report intake first (ADMIN.md, "Retiring the inbox schema").',
     )
   }
   await db.run(sql`ALTER TABLE question_reports DROP COLUMN submission_revision`)

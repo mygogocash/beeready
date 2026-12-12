@@ -279,16 +279,23 @@ describe('question report migrations', () => {
     expect(await snapshot()).toEqual(before)
   })
 
-  it('removes the inbox schema only after the inbox is deliberately discarded', async () => {
+  it('keeps intake fenced after a bulk discard, and removes the schema only once the cutoffs go too', async () => {
     const inboxObjects = () => rows("SELECT type, name, sql FROM sqlite_schema WHERE tbl_name LIKE 'question_report%' ORDER BY name")
     const schema = await inboxObjects()
+    const discarded = { ...report, questionId: 'discarded', submissionRevision: Date.parse(report.reportedAt) * QUESTION_REPORT_REVISIONS_PER_MS + 1 }
+    await send(discarded).handling
     const reports = (await snapshot()).reports.length
-    expect(reports).toBeGreaterThan(0)
 
-    // Discard in the documented order: deleting the reports records cutoffs, which still block the down migration.
+    // Discarding reports (ADMIN.md) leaves a cutoff for each, so an earlier delivery stays discarded.
     await local.d1.prepare('DELETE FROM question_reports').run()
-    await expect(removeReports(args())).rejects.toThrow(blocked)
     expect((await snapshot()).cutoffs.length).toBeGreaterThanOrEqual(reports)
+    const replay = send(discarded)
+    await replay.handling
+    expect(replay.ack).toHaveBeenCalledOnce()
+    expect((await snapshot()).reports).toEqual([])
+    await expect(removeReports(args())).rejects.toThrow(blocked)
+
+    // Retiring the schema: once intake has stopped, the cutoffs go and the down migrations run.
     await local.d1.prepare('DELETE FROM question_report_deletions').run()
     await removeRevision(args())
     await removeReports(args())
@@ -297,10 +304,10 @@ describe('question report migrations', () => {
     await migrateReports(args())
     await migrateRevision(args())
     expect(await inboxObjects()).toEqual(schema)
-    const stored = send({ ...report, questionId: 'after-discard' })
+    const stored = send({ ...report, questionId: 'after-retire' })
     await stored.handling
     expect(stored.ack).toHaveBeenCalledOnce()
-    expect((await snapshot()).reports).toEqual([expect.objectContaining({ question_id: 'after-discard', status: 'new' })])
+    expect((await snapshot()).reports).toEqual([expect.objectContaining({ question_id: 'after-retire', status: 'new' })])
     await local.d1.prepare('DELETE FROM question_reports').run()
     await local.d1.prepare('DELETE FROM question_report_deletions').run()
   })
