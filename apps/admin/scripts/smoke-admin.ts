@@ -29,7 +29,12 @@ await mkdir(screenshotDir, { recursive: true })
 const initProbe = await fetch(`${base}/api/users/init`, { headers: accessHeaders, redirect: 'manual' })
 assert.equal(initProbe.status, 200, 'Access-authenticated init endpoint should return 200')
 const initProbeBody = await initProbe.json() as { initialized?: boolean }
-assert.equal(initProbeBody.initialized, false, 'first admin user must not exist yet')
+assert.equal(typeof initProbeBody.initialized, 'boolean', '/api/users/init must report initialized as a boolean')
+// Before the first admin exists, the first-run screen must offer the first-user form. After the
+// owner has created it, that screen must send visitors to the login form instead. The smoke never
+// submits a form and never creates an account, in either state.
+const initialized = initProbeBody.initialized as boolean
+console.log(`Admin ${initialized ? 'has its first admin user' : 'has no user yet (first-run screen)'}: initialized=${initialized}`)
 
 const browser = await chromium.launch({ headless: true })
 try {
@@ -44,7 +49,11 @@ try {
       await page.locator('body').waitFor({ state: 'visible' })
       const bodyText = await page.locator('body').innerText()
       assert.doesNotMatch(bodyText, /Application error|ERROR\s+\d+|This page couldn't load|A server error occurred/i, `${route} must not show an error boundary`)
-      if (route === '/admin/create-first-user') {
+      if (route === '/admin/create-first-user' && initialized) {
+        await page.waitForURL(url => url.pathname === '/admin/login')
+        await page.locator('input[type="email"]').waitFor({ state: 'visible' })
+        assert.equal(await page.locator('input[type="password"]').count(), 1, 'once an admin exists, create-first-user must lead to the login form, not the first-user form')
+      } else if (route === '/admin/create-first-user') {
         await page.locator('input[type="email"]').waitFor({ state: 'visible' })
         const passwords = page.locator('input[type="password"]')
         assert.equal(await passwords.count(), 2, 'first-user page must show password and confirm-password fields')
@@ -62,15 +71,15 @@ try {
   const init = await api.request.get(`${base}/api/users/init`)
   assert.equal(init.status(), 200, '/api/users/init should return 200')
   const initBody = await init.json() as { initialized?: boolean }
-  assert.equal(initBody.initialized, false, 'first admin user must not exist yet')
+  assert.equal(initBody.initialized, initialized, '/api/users/init must not change during the smoke')
   const exportResponse = await api.request.get(`${base}/api/export`)
   assert.equal(exportResponse.status(), 401, '/api/export must require a Payload login')
-  console.log('PASS /api/users/init: initialized=false')
+  console.log(`PASS /api/users/init: initialized=${initialized}`)
   console.log('PASS /api/export: unauthenticated Payload request returned 401')
   const initAfterExport = await api.request.get(`${base}/api/users/init`)
   assert.equal(initAfterExport.status(), 200, '/api/users/init should still work after /api/export')
-  assert.deepEqual(await initAfterExport.json(), { initialized: false }, 'export must not disrupt the shared Payload adapter')
-  console.log('PASS /api/users/init after /api/export: initialized=false')
+  assert.deepEqual(await initAfterExport.json(), { initialized }, 'export must not disrupt the shared Payload adapter')
+  console.log(`PASS /api/users/init after /api/export: initialized=${initialized}`)
   await api.close()
 } finally {
   await browser.close()
