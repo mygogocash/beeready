@@ -10,3 +10,6 @@ LINE_CHANNEL_ID=
 LINE_CHANNEL_SECRET=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+# Maintenance mode, local only (optional): uncomment, then restart cf dev. Deployed Workers: see
+# README.md, "Maintenance mode".
+# MAINTENANCE=true

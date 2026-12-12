@@ -25,3 +25,18 @@ Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker &
 ## Contributing and CI/CD
 
 Code lands through a pull request to `main`: CI must pass and CodeRabbit must approve, then the PR is squash-merged. After that, dev deploys itself through GitHub Actions; staging deploys only on demand. [CONTRIBUTING.md](CONTRIBUTING.md) describes the flow, the checks, the deploys, and the GitHub secrets and who manages them.
+
+## Maintenance mode
+
+With the Worker secret `MAINTENANCE` set to `true`, app pages answer with a Thai "ปิดปรับปรุงชั่วคราว" page (HTTP 503, `Retry-After: 600`) and `/api/*` answers `{"error":"maintenance","retryAfter":600}` (503). `/api/health` keeps working and reports `"maintenance": true`. Static files (the app bundle, packs, icons) are still served. Learners' progress is kept, and the daily guest clean-up is skipped while maintenance is on, because guests cannot renew their session then. The first clean-up afterwards uses the usual 90-day cutoff, so a guest who could only come back during the outage, on their last days, can be deleted then: keep maintenance short. The hourly purge of already-deleted accounts still runs.
+
+Switch it without a redeploy (each command makes a new version of the running Worker with only that secret changed; `cf deploy` keeps it):
+
+```sh
+cd apps/worker
+bunx cf workers secrets update MAINTENANCE --text true --worker beeready-dev --mode dev    # on
+bunx cf workers secrets delete MAINTENANCE --worker beeready-dev --mode dev                # off
+curl -s https://beeready-dev.myinternal.workers.dev/api/health                             # "maintenance":true|false
+```
+
+Use `--worker beeready-staging --mode staging` for staging. Only `true` (any case) turns it on; any other value, or no secret, means off. Locally, put `MAINTENANCE=true` in `apps/worker/.dev.vars` and restart `bun run dev`.
