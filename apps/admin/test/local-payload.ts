@@ -16,7 +16,7 @@ import { WORKERS_MAX_PBKDF2_ITERATIONS, auth } from '../src/auth'
 import { collections } from '../src/collections'
 import { migrations } from '../src/migrations'
 
-export type LocalPayload = { config: Promise<SanitizedConfig>; payload: Payload; dispose: () => Promise<void> }
+export type LocalPayload = { config: Promise<SanitizedConfig>; payload: Payload; d1: D1Database; dispose: () => Promise<void> }
 
 export async function startLocalPayload(name: string): Promise<LocalPayload> {
   const dir = mkdtempSync(join(tmpdir(), `beeready-admin-${name}-`))
@@ -39,6 +39,7 @@ export async function startLocalPayload(name: string): Promise<LocalPayload> {
   return {
     config,
     payload,
+    d1: proxy.env.D1,
     dispose: async () => {
       await payload.destroy()
       await proxy.dispose()

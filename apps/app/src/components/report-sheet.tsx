@@ -16,10 +16,12 @@ const REASON_LABEL: Record<ReportReason, string> = {
 /** "Report this question" sheet behind the flag button. Sends POST /api/reports. */
 export function ReportSheet({
   questionId,
+  packVersion,
   visible,
   onClose,
 }: {
   questionId: string;
+  packVersion?: number;
   visible: boolean;
   onClose: () => void;
 }) {
@@ -80,7 +82,7 @@ export function ReportSheet({
               onPress={() => {
                 if (!reason) return;
                 setStatus('sending');
-                reportQuestion(questionId, reason, note).then(
+                reportQuestion({ questionId, packVersion, reason, note }).then(
                   () => setStatus('sent'),
                   () => setStatus('error'),
                 );

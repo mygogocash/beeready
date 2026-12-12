@@ -1,3 +1,5 @@
+import type { QuestionReportMessage } from '@beeready/shared';
+
 export interface Env {
   DB: D1Database;
   /** Absent in the Vitest runtime, which does not serve static assets. */
@@ -6,6 +8,7 @@ export interface Env {
   BETTER_AUTH_URL: string;
   /** Secret (cf workers secrets / .dev.vars). */
   BETTER_AUTH_SECRET: string;
+  QUESTION_REPORTS: Queue<QuestionReportMessage>;
   /** LINE Login channel ID, or the placeholder while LINE is not set up (LINE sign-in stays off). */
   LINE_CHANNEL_ID: string;
   /** Secret; only declared once LINE_CHANNEL_ID is real. */

@@ -40,6 +40,31 @@ Users: only an admin creates, edits or deletes other users, and only an admin se
 
 `apps/admin/test/roles.test.ts` checks all of this through Payload's local API (`overrideAccess: false`, one user per role) on a temporary local D1 built from the real migrations. Migration `20261211_124452_roles` adds `users.name` and `questions.createdBy`, and rebuilds the (empty on dev) `users` table, because the role column becomes nullable once the field is hidden on the first-run screen. A user stored without a role cannot sign in to the panel.
 
+## Question reports
+
+Open **รายงานข้อสอบ** (Question reports) in Payload. Search, filter, or group by **รหัสข้อสอบ** to review a question's reports. **จำนวนรายงาน** counts the inbox entries for that question across pack versions and statuses. **เปิดข้อสอบ** opens the linked Questions record. If the question is missing from the CMS, the report still shows its question ID. The next accepted report for that reporter and version refreshes the link if the question has since been imported.
+
+Admins, editors and reviewers can read reports and change their status to **ใหม่** (new), **กำลังตรวจสอบ** (in progress), **แก้ไขแล้ว** (fixed), or **ปฏิเสธ** (rejected). Only admins can delete. The learner's details are read-only. Payload blocks creation through REST, GraphQL, and the admin panel.
+
+The app Worker sends the question ID, the displayed pack version, the reason, optional text, the report time and a keyed reporter hash. Older app builds fall back to the Worker’s bundled version. The hash uses a report-specific HMAC with the app's Better Auth secret. The queue receives no account ID or email. Rotating the app secret changes the hash for future submissions. The existing per-user Durable Object stores and limits reports as before. If sending to the queue fails, the app offers a retry and the Durable Object record is retained.
+
+Cloudflare Queues decouple intake from the admin Worker and retry temporary D1 failures. Cloudflare restricts sending to principals with access to the environment's queue. The admin Worker checks the queue name and message shape, and has no HTTP intake route. The consumer writes the Payload collection's D1 table using a parameterized upsert. One inbox entry represents a reporter, question and pack version. Repeats update the newest reason and text and preserve the triage status, so queue redelivery leaves the entry count stable. Existing Durable Object reports predate the inbox and are not backfilled. [Cloudflare Queues configuration](https://developers.cloudflare.com/queues/configuration/configure-queues/)
+
+### One-time Cloudflare setup
+
+Run these from `apps/admin` as an operator for the GoGoCash account, before the first deployment with report intake enabled.
+
+```sh
+bunx wrangler queues create beeready-question-reports-dev
+bunx wrangler queues create beeready-question-reports-dev-dlq
+bunx wrangler queues create beeready-question-reports-staging
+bunx wrangler queues create beeready-question-reports-staging-dlq
+```
+
+- The app's `cf deploy --mode dev|staging` installs the `QUESTION_REPORTS` producer binding for that environment. The admin's Wrangler deploy configures the matching consumer with five retries, a 60-second delay and the matching dead-letter queue. Only the app Worker should have the producer binding. The dead-letter queues have no consumer and are available for operator inspection and replay.
+- Dev uses the existing `beeready-admin-dev` D1, R2 and Worker. Run `deploy:dev` on the authorized deployment path so the Payload migration runs before the consumer starts.
+- Before enabling staging, provision the `beeready-admin-staging` D1 database, R2 bucket and Worker with Cloudflare Access for staff, then put the D1 ID in the staging section of `wrangler.jsonc` and configure `PAYLOAD_SECRET` for that Worker as for dev. With the appropriate Access credentials available, apply the Payload migrations with `CLOUDFLARE_ENV=staging bun run migrate:dev`, build with `bunx opennextjs-cloudflare build --env staging`, and deploy with `bunx wrangler deploy --config wrangler.jsonc --env staging` through the authorized deployment path.
+
 ## Publish to the app
 
 An editor sends a question for review; a reviewer (or an admin) other than its author publishes it (see "Roles"). The answer key never goes to `apps/app/public/packs`: the browser downloads those files, and since main's hardening (REPORT.md, "Hardening") they carry no answers. The admin writes the source packs in `content/packs`, and `bun run packs` builds the public copies from them.

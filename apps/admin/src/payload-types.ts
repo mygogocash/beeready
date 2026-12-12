@@ -72,6 +72,7 @@ export interface Config {
     subjects: Subject;
     topics: Topic;
     questions: Question;
+    'question-reports': QuestionReport;
     media: Media;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -85,6 +86,7 @@ export interface Config {
     subjects: SubjectsSelect<false> | SubjectsSelect<true>;
     topics: TopicsSelect<false> | TopicsSelect<true>;
     questions: QuestionsSelect<false> | QuestionsSelect<true>;
+    'question-reports': QuestionReportsSelect<false> | QuestionReportsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -260,6 +262,24 @@ export interface Question {
   sample?: boolean | null;
   reportedByUsers?: number | null;
   createdBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "question-reports".
+ */
+export interface QuestionReport {
+  id: number;
+  questionId: string;
+  status: 'new' | 'in-progress' | 'fixed' | 'rejected';
+  questionRecord?: (number | null) | Question;
+  reportCount?: number | null;
+  packVersion: number;
+  reason: 'wrong-answer' | 'unclear' | 'typo' | 'other';
+  note?: string | null;
+  reportedAt: string;
+  reporterHash: string;
   updatedAt: string;
   createdAt: string;
 }
@@ -470,6 +490,23 @@ export interface QuestionsSelect<T extends boolean = true> {
   sample?: T;
   reportedByUsers?: T;
   createdBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "question-reports_select".
+ */
+export interface QuestionReportsSelect<T extends boolean = true> {
+  questionId?: T;
+  status?: T;
+  questionRecord?: T;
+  reportCount?: T;
+  packVersion?: T;
+  reason?: T;
+  note?: T;
+  reportedAt?: T;
+  reporterHash?: T;
   updatedAt?: T;
   createdAt?: T;
 }

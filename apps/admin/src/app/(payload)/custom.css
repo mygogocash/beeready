@@ -1,0 +1,13 @@
+@media (max-width: 767px) {
+  .table:has(#heading-reportCount) :is(th, td) {
+    padding-inline: 8px;
+  }
+
+  .table:has(#heading-reportCount) :is(#heading-questionId, .cell-questionId, #heading-status, .cell-status) {
+    min-width: 96px;
+  }
+
+  .table:has(#heading-reportCount) :is(#heading-reportCount, .cell-reportCount) {
+    min-width: 88px;
+  }
+}

@@ -12,7 +12,7 @@ import {
   type Profile,
   type ProgressSummary,
   type RecordAttemptResponse,
-  type ReportReason,
+  type ReportRequest,
   type TopicStat,
   bangkokDay,
   computeReadiness,
@@ -522,8 +522,8 @@ export async function checkAnswer(questionId: string, choice: number): Promise<C
   }
 }
 
-export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
-  await api.report({ questionId, reason, note: note?.trim() || undefined });
+export async function reportQuestion(report: ReportRequest): Promise<void> {
+  await api.report({ ...report, note: report.note?.trim() || undefined });
 }
 
 /** Sends pending sets first (so they are in the guest's account), then goes to Google. */

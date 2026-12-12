@@ -37,6 +37,7 @@ const LINE_CHANNEL_ID_PLACEHOLDER = "REPLACE_WITH_LINE_CHANNEL_ID";
 const MODES = {
 	dev: {
 		name: "beeready-dev",
+		questionReportsQueue: "beeready-question-reports-dev",
 		url: "https://beeready-dev.myinternal.workers.dev",
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
@@ -51,6 +52,7 @@ const MODES = {
 	},
 	staging: {
 		name: "beeready-staging",
+		questionReportsQueue: "beeready-question-reports-staging",
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
@@ -132,6 +134,7 @@ export default defineConfig((ctx) => {
 					DB: bindings.d1({ name: "beeready-test" }),
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
+					QUESTION_REPORTS: bindings.queue({ name: "beeready-question-reports-test" }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
 				},
 				exports: WORKER_EXPORTS,
@@ -183,6 +186,7 @@ export default defineConfig((ctx) => {
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
+				QUESTION_REPORTS: bindings.queue({ name: mode.questionReportsQueue }),
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},

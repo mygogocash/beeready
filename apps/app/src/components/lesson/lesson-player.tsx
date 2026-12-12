@@ -16,6 +16,7 @@ import { ApiError } from '@/lib/api';
 import { Icon } from '@/components/icons';
 import { AnswerCard, type AnswerState, QuestionBody } from '@/components/question';
 import { ReportSheet } from '@/components/report-sheet';
+import { packPathOf } from '@/lib/content';
 import { Button, IconButton, Screen, Sheet } from '@/components/ui';
 import { type LocalResult, checkAnswer, newId, recordResult } from '@/lib/store';
 
@@ -252,7 +253,12 @@ export function LessonPlayer({
         </View>
       </View>
 
-      <ReportSheet questionId={q.id} visible={reportOpen} onClose={() => setReportOpen(false)} />
+      <ReportSheet
+        questionId={q.id}
+        packVersion={Number(packPathOf(exam, q.id)?.match(/\.v(\d+)\.json$/)?.[1]) || undefined}
+        visible={reportOpen}
+        onClose={() => setReportOpen(false)}
+      />
 
       <Sheet kind="dialog" visible={leaveOpen} onClose={() => setLeaveOpen(false)} testID="leave-dialog" label="ออกจากบทเรียน">
         <View className="gap-4">

@@ -2,11 +2,43 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "beeready-admin-dev",
   "account_id": "187ab61ed9dbc6e616cb23e6b95aa8f1",
-  "main": ".open-next/worker.js",
+  "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "disable_nodejs_console_module"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "d1_databases": [{ "binding": "D1", "database_name": "beeready-admin-dev", "database_id": "3e8063c7-33d0-4ed8-aec4-8dd67fc16252", "remote": true }],
   "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-dev" }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "vars": { "QUESTION_REPORTS_QUEUE_NAME": "beeready-question-reports-dev" },
+  "queues": {
+    "consumers": [{
+      "queue": "beeready-question-reports-dev",
+      "max_batch_size": 10,
+      "max_retries": 5,
+      "retry_delay": 60,
+      "dead_letter_queue": "beeready-question-reports-dev-dlq"
+    }]
+  },
+  "env": {
+    "staging": {
+      "name": "beeready-admin-staging",
+      "vars": { "QUESTION_REPORTS_QUEUE_NAME": "beeready-question-reports-staging" },
+      "d1_databases": [{
+        "binding": "D1",
+        "database_name": "beeready-admin-staging",
+        "database_id": "REPLACE_WITH_ADMIN_STAGING_D1_ID",
+        "remote": true
+      }],
+      "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-staging" }],
+      "queues": {
+        "consumers": [{
+          "queue": "beeready-question-reports-staging",
+          "max_batch_size": 10,
+          "max_retries": 5,
+          "retry_delay": 60,
+          "dead_letter_queue": "beeready-question-reports-staging-dlq"
+        }]
+      }
+    }
+  }
 }

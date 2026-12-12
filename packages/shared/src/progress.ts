@@ -97,8 +97,20 @@ export type ReportReason = (typeof REPORT_REASONS)[number];
 
 export interface ReportRequest {
   questionId: string;
+  /** Version shown in the lesson. Optional for clients published before the inbox. */
+  packVersion?: number;
   reason: ReportReason;
   note?: string;
+}
+
+/** Private app-to-admin queue message. */
+export interface QuestionReportMessage {
+  questionId: string;
+  packVersion: number;
+  reason: ReportReason;
+  note: string | null;
+  reportedAt: string;
+  reporterHash: string;
 }
 
 /** GET /api/features: which sign-in methods this deployment has configured. */

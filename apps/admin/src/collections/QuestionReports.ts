@@ -1,0 +1,104 @@
+import { REPORT_REASONS, type ReportReason } from '@beeready/shared'
+import type { CollectionConfig, PayloadRequest } from 'payload'
+import { adminOnly, anyRole } from '../access'
+
+const reasonLabels: Record<ReportReason, string> = {
+  'wrong-answer': 'เฉลยไม่ถูกต้อง',
+  unclear: 'โจทย์ไม่ชัดเจน',
+  typo: 'พิมพ์ผิด',
+  other: 'อื่น ๆ',
+}
+
+// Rows for the same question share one count query in a list request.
+const counts = new WeakMap<PayloadRequest, Map<string, Promise<number>>>()
+const readOnly = { admin: { readOnly: true }, access: { update: () => false } }
+
+export const QuestionReports: CollectionConfig = {
+  slug: 'question-reports',
+  labels: { singular: 'รายงานข้อสอบ', plural: 'รายงานข้อสอบ' },
+  lockDocuments: false,
+  indexes: [{ fields: ['questionId', 'packVersion', 'reporterHash'], unique: true }],
+  admin: {
+    useAsTitle: 'questionId',
+    defaultColumns: ['questionId', 'reportCount', 'status', 'questionRecord', 'reason', 'packVersion', 'reportedAt'],
+    listSearchableFields: ['questionId'],
+    groupBy: true,
+  },
+  defaultSort: '-reportedAt',
+  access: { read: anyRole, update: anyRole, create: () => false, delete: adminOnly },
+  fields: [
+    { name: 'questionId', label: 'รหัสข้อสอบ', type: 'text', required: true, index: true, ...readOnly },
+    {
+      name: 'status',
+      label: 'สถานะ',
+      type: 'select',
+      required: true,
+      defaultValue: 'new',
+      index: true,
+      options: [
+        { value: 'new', label: 'ใหม่' },
+        { value: 'in-progress', label: 'กำลังตรวจสอบ' },
+        { value: 'fixed', label: 'แก้ไขแล้ว' },
+        { value: 'rejected', label: 'ปฏิเสธ' },
+      ],
+    },
+    {
+      name: 'questionRecord',
+      label: 'เปิดข้อสอบ',
+      type: 'relationship',
+      relationTo: 'questions',
+      ...readOnly,
+      admin: {
+        ...readOnly.admin,
+        allowCreate: false,
+        components: { Cell: '/components/ReportedQuestion#ReportedQuestion' },
+      },
+    },
+    {
+      name: 'reportCount',
+      label: 'จำนวนรายงาน',
+      type: 'number',
+      virtual: true,
+      access: readOnly.access,
+      admin: { readOnly: true, disableListFilter: true, disableGroupBy: true },
+      hooks: {
+        afterRead: [async ({ siblingData, req }) => {
+          const questionId = siblingData?.questionId
+          if (typeof questionId !== 'string') return
+          let byQuestion = counts.get(req)
+          if (!byQuestion) counts.set(req, (byQuestion = new Map()))
+          let count = byQuestion.get(questionId)
+          if (!count) {
+            count = req.payload.count({
+              collection: 'question-reports',
+              where: { questionId: { equals: questionId } },
+              req,
+              // The outer report read already checks collection access.
+              overrideAccess: true,
+            }).then(({ totalDocs }) => totalDocs)
+            byQuestion.set(questionId, count)
+          }
+          return count
+        }],
+      },
+    },
+    { name: 'packVersion', label: 'เวอร์ชันชุดข้อสอบ', type: 'number', required: true, min: 1, ...readOnly },
+    {
+      name: 'reason',
+      label: 'เหตุผล',
+      type: 'select',
+      required: true,
+      options: REPORT_REASONS.map((value) => ({ value, label: reasonLabels[value] })),
+      ...readOnly,
+    },
+    { name: 'note', label: 'รายละเอียด', type: 'textarea', maxLength: 500, ...readOnly },
+    { name: 'reportedAt', label: 'รายงานเมื่อ', type: 'date', required: true, index: true, ...readOnly },
+    {
+      name: 'reporterHash',
+      type: 'text',
+      required: true,
+      ...readOnly,
+      admin: { hidden: true },
+    },
+  ],
+}

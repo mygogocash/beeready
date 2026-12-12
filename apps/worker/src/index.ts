@@ -6,6 +6,7 @@ import {
   type FeaturesResponse,
   type MeResponse,
   type Profile,
+  type QuestionReportMessage,
   REPORT_REASONS,
   type RecordAttemptResponse,
   type ReportRequest,
@@ -21,7 +22,7 @@ import {
 import { type Context, Hono } from 'hono';
 
 import { createAuth } from './auth';
-import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
+import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionPackVersions, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
@@ -180,10 +181,12 @@ app.post('/reports', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = (await c.req.json().catch(() => null)) as ReportRequest | null;
+  const currentVersion = typeof body?.questionId === 'string' ? questionPackVersions.get(body.questionId) : undefined;
   if (
     !body ||
-    typeof body.questionId !== 'string' ||
-    !answerKey.has(body.questionId) ||
+    currentVersion === undefined ||
+    (body.packVersion !== undefined &&
+      (!Number.isSafeInteger(body.packVersion) || body.packVersion < 1 || body.packVersion > currentVersion)) ||
     !(REPORT_REASONS as readonly string[]).includes(body.reason)
   ) {
     return c.json({ error: 'invalid_report' }, 400, noStore);
@@ -192,11 +195,31 @@ app.post('/reports', async (c) => {
   const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
   const outcome = await progressNs(c).getByName(user.id).addReport(report);
   if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
-  // Structured log, once per user and question: Workers Logs (observability) is where reports are
-  // reviewed until the admin exists.
-  if (outcome === 'created') console.log(JSON.stringify({ event: 'question_report', ...report, userId: user.id }));
+  try {
+    const message: QuestionReportMessage = {
+      questionId: report.questionId,
+      packVersion: body.packVersion ?? currentVersion,
+      reason: report.reason,
+      note: report.note,
+      reportedAt: new Date(report.createdAt).toISOString(),
+      reporterHash: await reporterHash(c.env.BETTER_AUTH_SECRET, user.id),
+    };
+    await c.env.QUESTION_REPORTS.send(message);
+  } catch {
+    // Keep the DO record. The UI can retry; the inbox consolidates reports from the same reporter.
+    return c.json({ error: 'report_unavailable' }, 503, noStore);
+  }
   return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
 });
+
+async function reporterHash(secret: string, userId: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const hash = await crypto.subtle.sign('HMAC', key, encoder.encode(`beeready:question-report:v1:${userId}`));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 app.post('/progress/reset', async (c) => {
   const user = await requireUser(c);

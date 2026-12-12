@@ -27,6 +27,10 @@ const questions: ReadonlyMap<string, KeyedQuestion> = new Map(
   Object.values(PACKS).flatMap((p) => p.questions.map((q) => [q.id, q] as const)),
 );
 
+export const questionPackVersions: ReadonlyMap<string, number> = new Map(
+  Object.values(PACKS).flatMap((pack) => pack.questions.map((q) => [q.id, pack.version] as const)),
+);
+
 export const answerKey: ReadonlyMap<string, AnswerKey> = new Map(
   [...questions].map(([id, q]) => [id, { subjectId: q.subjectId, topicId: q.topicId, answerIndex: q.answerIndex, choices: q.choices }]),
 );
