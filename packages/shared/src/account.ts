@@ -1,0 +1,114 @@
+import type { Profile } from './progress';
+import type { Readiness, TopicStat } from './readiness';
+import type { SubjectScore, TopicScore } from './scoring';
+import type { StreakInfo } from './streak';
+import type { UnitProgress } from './path';
+
+/**
+ * The learner's own account: download their data and delete everything (PDPA rights of access and
+ * erasure). Endpoints:
+ * - GET  /api/account/export: the learner's data as one JSON file (DataExport), rate-limited;
+ * - POST /api/account/delete with `{ "confirm": "ลบ" }`: deletes the account and all its data,
+ *   then clears the session cookies.
+ */
+
+/** The word the learner types to confirm, and the server checks. */
+export const DELETE_CONFIRM_WORD = 'ลบ';
+
+export interface DeleteAccountRequest {
+  confirm: string;
+}
+
+export interface DeleteAccountResponse {
+  ok: true;
+  /**
+   * False when the progress store could not be erased right away. The account is gone either way:
+   * the store's ID stays queued and the daily job erases it (within 24 hours).
+   */
+  progressErased: boolean;
+}
+
+export const DATA_EXPORT_FORMAT = 'beeready-data-export';
+
+/**
+ * GET /api/account/export. Everything BeeReady keeps about one learner, and nothing more:
+ * - no session tokens, OAuth tokens or secrets;
+ * - no answer key: each answer is the learner's choice and whether it was right, which the learner
+ *   already saw (practice feedback, or the review after a mock exam). No `answerIndex` and no
+ *   explanation text.
+ * Times are ISO 8601 (UTC) strings, except inside `profile`, which is stored as the app sent it.
+ */
+export interface DataExport {
+  format: typeof DATA_EXPORT_FORMAT;
+  version: 1;
+  exportedAt: string;
+  /** What the file is, in Thai, for the learner who opens it. */
+  about: string;
+  account: ExportedAccount;
+  profile: Profile | null;
+  stats: ExportedStats;
+  /** Every finished set, oldest first. Answer detail is kept for the latest 1,000 sets only. */
+  attempts: ExportedAttempt[];
+  /** Question reports the learner sent (kept 180 days). */
+  reports: ExportedReport[];
+}
+
+export interface ExportedAccount {
+  id: string;
+  name: string;
+  /** Null for a guest (guests have a generated placeholder address, not a real one). */
+  email: string | null;
+  isGuest: boolean;
+  image: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Sign-in methods linked to the account (e.g. Google), without any token. */
+  signInMethods: { provider: string; accountId: string; createdAt: string }[];
+  /** Signed-in devices, without the session token. */
+  sessions: {
+    createdAt: string;
+    updatedAt: string;
+    expiresAt: string;
+    ipAddress: string | null;
+    userAgent: string | null;
+    /** The session this file was downloaded with. */
+    current: boolean;
+  }[];
+}
+
+export interface ExportedStats {
+  xp: number;
+  streak: StreakInfo;
+  totals: { questions: number; correct: number; seconds: number; attempts: number; mocks: number };
+  readiness: Readiness | null;
+  units: UnitProgress[];
+  topics: TopicStat[];
+  /** One row per day with practice (Bangkok days). */
+  days: { day: string; questions: number; correct: number; xp: number; seconds: number }[];
+}
+
+export interface ExportedAttempt {
+  id: string;
+  kind: string;
+  examId: string;
+  setId: string;
+  startedAt: string;
+  finishedAt: string;
+  day: string;
+  durationSec: number;
+  total: number;
+  correct: number;
+  pct: number;
+  xp: number;
+  bySubject: SubjectScore[];
+  byTopic: TopicScore[];
+  answers: { questionId: string; choice: number | null; correct: boolean; timeMs: number }[];
+}
+
+export interface ExportedReport {
+  id: string;
+  questionId: string;
+  reason: string;
+  note: string | null;
+  createdAt: string;
+}

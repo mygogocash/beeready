@@ -12,6 +12,8 @@
 import {
   type AttemptKind,
   type AttemptSummary,
+  type DataExport,
+  type ExportedAttempt,
   type Profile,
   type ProgressSummary,
   type RecordAttemptResponse,
@@ -199,8 +201,11 @@ export class UserProgress extends DurableObject<Env> {
 
   // ---- RPC methods -------------------------------------------------------------------------------
 
+  /**
+   * Reads only (no user ID is written): after an account is deleted, another device's 5-minute
+   * session cookie cache can still reach this object, and a read must not leave data behind.
+   */
   getSummary(userId: string, nowMs: number = Date.now()): ProgressSummary {
-    this.setUser(userId);
     return this.summary(userId, nowMs);
   }
 
@@ -300,6 +305,37 @@ export class UserProgress extends DurableObject<Env> {
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
+    };
+  }
+
+  /**
+   * The learner's own data for GET /api/account/export: profile, stats, every attempt with the
+   * learner's answers, and their question reports. Answers are the learner's choice and whether it
+   * was right (what they were shown), never the answer key. Reads only.
+   */
+  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports'> {
+    const summary = this.summary('', nowMs);
+    return {
+      profile: summary.profile,
+      stats: {
+        xp: summary.xp,
+        streak: summary.streak,
+        totals: summary.totals,
+        readiness: summary.readiness,
+        units: Object.values(summary.units),
+        topics: summary.topics,
+        days: this.sql
+          .exec<{ day: string; questions: number; correct: number; xp: number; seconds: number }>(
+            `SELECT day, questions, correct, xp, seconds FROM days ORDER BY day`,
+          )
+          .toArray()
+          .map((d) => ({ day: d.day, questions: d.questions, correct: d.correct, xp: d.xp, seconds: d.seconds })),
+      },
+      attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at, id`).toArray().map(toExportedAttempt),
+      reports: this.sql
+        .exec<ReportRow>(`SELECT * FROM reports ORDER BY created_at, id`)
+        .toArray()
+        .map((r) => ({ id: r.id, questionId: r.question_id, reason: r.reason, note: r.note, createdAt: iso(r.created_at) })),
     };
   }
 
@@ -589,6 +625,32 @@ export class UserProgress extends DurableObject<Env> {
       updatedAt: nowMs,
     };
   }
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+/** An attempt row for the learner's data export: the stored answers become readable objects. */
+function toExportedAttempt(r: AttemptRow): ExportedAttempt {
+  const answers = JSON.parse(r.answers) as [string, number | null, number, number][];
+  return {
+    id: r.id,
+    kind: r.kind,
+    examId: r.exam_id,
+    setId: r.set_id,
+    startedAt: iso(r.started_at),
+    finishedAt: iso(r.finished_at),
+    day: r.day,
+    durationSec: r.duration_sec,
+    total: r.total,
+    correct: r.correct,
+    pct: r.pct,
+    xp: r.xp,
+    bySubject: JSON.parse(r.by_subject) as SubjectScore[],
+    byTopic: JSON.parse(r.by_topic) as TopicScore[],
+    answers: answers.map(([questionId, choice, correct, timeMs]) => ({ questionId, choice, correct: correct === 1, timeMs })),
+  };
 }
 
 function toSummary(r: AttemptRow): AttemptSummary {

@@ -3,6 +3,11 @@ import {
   type AttemptRequest,
   type CheckResponse,
   DAILY_GOALS,
+  DATA_EXPORT_FORMAT,
+  DELETE_CONFIRM_WORD,
+  type DataExport,
+  type DeleteAccountResponse,
+  type ExportedAccount,
   type FeaturesResponse,
   type MeResponse,
   type Profile,
@@ -25,14 +30,18 @@ import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimi
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
+import { maintenanceOn, maintenanceResponse } from './maintenance';
 import type { ScoredAttempt, UserProgress } from './progress-do';
+import { deleteAccount, finishPurges } from './user-deletion';
 
 export { UserProgress } from './progress-do';
 
 /**
  * One Worker:
- * - static assets (the Expo web export in ../app/dist) are served by Workers static assets
- *   *before* this code runs, except for /api/* (runWorkerFirst in cloudflare.config.ts);
+ * - static files (the Expo web export in ../app/dist: scripts, fonts, packs, icons) are served by
+ *   Workers static assets *before* this code runs; the app's pages come through this code first
+ *   (runWorkerFirst in cloudflare.config.ts) only so that maintenance mode can answer them, and
+ *   are otherwise passed straight to the static assets;
  * - /api/auth/* is Better Auth (D1); the rest of /api/* is BeeReady's API (Hono), with each
  *   user's progress in their own UserProgress Durable Object.
  */
@@ -55,9 +64,20 @@ function authFor(c: Context<AppEnv>, db?: D1Database) {
   return createAuth(c.env, { db, progress: progressNs(c) });
 }
 
-async function requireUser(c: Context<AppEnv>) {
-  const session = await authFor(c).api.getSession({ headers: c.req.raw.headers });
-  return session?.user ?? null;
+/**
+ * The signed-in user, or null. `fresh` skips the 5-minute session cookie cache and checks the
+ * session in D1: every write uses it, so a device whose cookie cache outlives a deleted account (or
+ * a signed-out session) cannot write data for that user. Reads may use the cache.
+ */
+async function requireSession(c: Context<AppEnv>, opts: { fresh?: boolean } = {}) {
+  return authFor(c).api.getSession({
+    headers: c.req.raw.headers,
+    ...(opts.fresh ? { query: { disableCookieCache: true } } : {}),
+  });
+}
+
+async function requireUser(c: Context<AppEnv>, opts: { fresh?: boolean } = {}) {
+  return (await requireSession(c, opts))?.user ?? null;
 }
 
 const noStore = { 'Cache-Control': 'private, no-store' };
@@ -124,7 +144,7 @@ app.get('/progress', async (c) => {
 });
 
 app.put('/profile', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = await c.req.json().catch(() => null);
   const profile = parseProfile(body);
@@ -159,7 +179,7 @@ app.get('/check', async (c) => {
 });
 
 app.post('/attempts', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = (await c.req.json().catch(() => null)) as AttemptRequest | null;
   const now = Date.now();
@@ -177,7 +197,7 @@ app.post('/attempts', async (c) => {
 });
 
 app.post('/reports', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = (await c.req.json().catch(() => null)) as ReportRequest | null;
   if (
@@ -199,25 +219,150 @@ app.post('/reports', async (c) => {
 });
 
 app.post('/progress/reset', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   await progressNs(c).getByName(user.id).erase();
   return c.json({ ok: true }, 200, noStore);
 });
 
-app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL).hostname }));
+/**
+ * Delete my account (PDPA right to erasure), for guests and Google users alike: the Better Auth
+ * user, sessions and sign-in accounts in D1, any other per-user D1 rows, and the progress Durable
+ * Object (user-deletion.ts, the same path as the 90-day guest clean-up). The body must carry the
+ * word the learner typed: { "confirm": "ลบ" }. Then this browser's session cookies are cleared.
+ *
+ * A repeat of the request (say the response was lost) finds no session and gets 401; nothing is
+ * left to delete. Another device of the same user is signed out too: its sessions are gone, and its
+ * writes check the session in D1 (requireSession `fresh`).
+ */
+app.post('/account/delete', async (c) => {
+  const user = await requireUser(c, { fresh: true });
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const body = (await c.req.json().catch(() => null)) as { confirm?: unknown } | null;
+  const confirm = typeof body?.confirm === 'string' ? body.confirm.normalize('NFC').trim() : '';
+  if (confirm !== DELETE_CONFIRM_WORD) return c.json({ error: 'confirm_required' }, 400, noStore);
+
+  const guest = !!(user as { isAnonymous?: boolean | null }).isAnonymous;
+  const { usersDeleted, progressErased } = await deleteAccount(c.env.DB, progressNs(c), user.id);
+  // Counts only: no user ID or email in the logs.
+  console.log(JSON.stringify({ event: 'account_deleted', guest, usersDeleted, progressErased }));
+
+  // Better Auth's sign-out answers with the expired session cookies (the session rows are gone).
+  const signedOut = await authFor(c).api.signOut({ headers: c.req.raw.headers, returnHeaders: true });
+  for (const cookie of signedOut.headers.getSetCookie()) c.header('Set-Cookie', cookie, { append: true });
+  const response: DeleteAccountResponse = { ok: true, progressErased };
+  return c.json(response, 200, noStore);
+});
+
+/**
+ * Download my data (PDPA right of access): everything BeeReady keeps about this learner as one
+ * JSON file (DataExport in packages/shared). No tokens, no answer key. Rate-limited per user.
+ */
+app.get('/account/export', async (c) => {
+  const session = await requireSession(c, { fresh: true });
+  if (!session) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const { user } = session;
+  const { success } = await c.env.EXPORT_LIMIT.limit({ key: user.id });
+  if (!success) return c.json({ error: 'too_many_exports' }, 429, { ...noStore, 'Retry-After': '60' });
+
+  const now = Date.now();
+  const [account, progress] = await Promise.all([
+    exportAccount(c.env.DB, user.id, session.session.id),
+    progressNs(c).getByName(user.id).exportForLearner(now),
+  ]);
+  if (!account) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const body: DataExport = {
+    format: DATA_EXPORT_FORMAT,
+    version: 1,
+    exportedAt: new Date(now).toISOString(),
+    about: EXPORT_ABOUT,
+    account,
+    ...progress,
+  };
+  return c.body(JSON.stringify(body, null, 2), 200, {
+    ...noStore,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': `attachment; filename="beeready-data-${bangkokDay(now)}.json"`,
+    'X-Content-Type-Options': 'nosniff',
+  });
+});
+
+app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL).hostname, maintenance: maintenanceOn(c.env.MAINTENANCE) }));
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 export default {
-  fetch: app.fetch,
-  /** Daily Cron Trigger (cloudflare.config.ts): delete guests inactive for 90 days. */
+  async fetch(request, env, ctx) {
+    if (maintenanceOn(env.MAINTENANCE)) {
+      const closed = maintenanceResponse(request);
+      if (closed) return closed;
+    }
+    const { pathname } = new URL(request.url);
+    // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
+    if (env.ASSETS && pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    return app.fetch(request, env, ctx);
+  },
+  /**
+   * Daily Cron Trigger (cloudflare.config.ts): finish deletions that stopped halfway (an account
+   * deletion whose erase failed), then delete guests inactive for 90 days.
+   */
   async scheduled(_controller, env, ctx) {
-    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
+    const purged = await finishPurges(env.DB, progressOf(ctx));
     // Counts only: no user IDs or emails in the logs.
+    if (purged.erased + purged.eraseFailed + purged.skipped > 0) console.log(JSON.stringify({ event: 'purge_queue', ...purged }));
+    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
     console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
   },
 } satisfies ExportedHandler<Env>;
+
+// ---- account data export ----------------------------------------------------------------------------
+
+const EXPORT_ABOUT =
+  'ไฟล์นี้คือข้อมูลทั้งหมดที่ BeeReady เก็บเกี่ยวกับคุณ ณ เวลาที่ดาวน์โหลด ได้แก่ บัญชีและอุปกรณ์ที่เข้าสู่ระบบ การตั้งค่าการสอบ สถิติ ' +
+  'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือกและผลว่าถูกหรือผิด) และรายงานปัญหาข้อสอบที่คุณส่ง ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
+  'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
+
+/** Placeholder addresses Better Auth needs (guests, LINE without the email permission): not real. */
+const PLACEHOLDER_EMAIL = /@[a-z0-9.-]+\.beeready\.invalid$/i;
+
+/** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
+async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
+  const [users, accounts, sessions] = await db.batch([
+    db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
+    db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
+    db
+      .prepare(`SELECT id, created_at, updated_at, expires_at, ip_address, user_agent FROM session WHERE user_id = ? ORDER BY created_at`)
+      .bind(userId),
+  ]);
+  type UserRow = { id: string; name: string; email: string; image: string | null; created_at: number; updated_at: number; is_anonymous: number | null };
+  const u = (users!.results as UserRow[])[0];
+  if (!u) return null;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  return {
+    id: u.id,
+    name: u.name,
+    email: PLACEHOLDER_EMAIL.test(u.email) ? null : u.email,
+    isGuest: !!u.is_anonymous,
+    image: u.image,
+    createdAt: iso(u.created_at),
+    updatedAt: iso(u.updated_at),
+    signInMethods: (accounts!.results as { provider_id: string; account_id: string; created_at: number }[]).map((a) => ({
+      provider: a.provider_id,
+      accountId: a.account_id,
+      createdAt: iso(a.created_at),
+    })),
+    sessions: (
+      sessions!.results as { id: string; created_at: number; updated_at: number; expires_at: number; ip_address: string | null; user_agent: string | null }[]
+    ).map((s) => ({
+      createdAt: iso(s.created_at),
+      updatedAt: iso(s.updated_at),
+      expiresAt: iso(s.expires_at),
+      ipAddress: s.ip_address,
+      userAgent: s.user_agent,
+      current: s.id === currentSessionId,
+    })),
+  };
+}
 
 // ---- validation and scoring -----------------------------------------------------------------------
 
