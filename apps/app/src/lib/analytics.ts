@@ -185,6 +185,49 @@ export function forgetAnalyticsIdentity(): void {
   }
 }
 
+/**
+ * A Google sign-in this device started from a guest session: the guest's user ID, and its analytics
+ * ID when this tab had it (with consent). Read once, by the first tab that sees the session become
+ * the Google account: normally the tab that comes back from Google.
+ */
+const LINK_KEY = 'bee.analytics.google-link';
+/** A sign-in not completed within this time is forgotten. */
+const LINK_TTL_MS = 30 * 60_000;
+
+/** Before the redirect to Google: which guest is signing in. */
+export function beginGoogleLink(guestId: string): void {
+  if (Platform.OS !== 'web') return;
+  const id = allowed() ? (knownIds.get(guestId) ?? null) : null;
+  try {
+    window.localStorage.setItem(LINK_KEY, JSON.stringify({ guest: guestId, id, at: Date.now() }));
+  } catch {
+    // blocked storage: the sign-in still works, without its google_link_done
+  }
+}
+
+/**
+ * The session became a Google account after `guestId`: true once per sign-in this device started
+ * from that guest (the marker is removed, so another tab that adopts the session gets false). The
+ * guest's analytics ID from before the redirect is known again, so the guest's own events (a mock
+ * exam finished after signing in) still count when the server kept that ID for the Google account,
+ * and are still dropped when the account has another one.
+ */
+export function completeGoogleLink(guestId: string): boolean {
+  if (Platform.OS !== 'web') return false;
+  let link: { guest?: unknown; id?: unknown; at?: unknown } | null;
+  try {
+    const raw = window.localStorage.getItem(LINK_KEY);
+    link = raw ? (JSON.parse(raw) as typeof link) : null;
+    if (!link || link.guest !== guestId) return false;
+    window.localStorage.removeItem(LINK_KEY);
+  } catch {
+    return false;
+  }
+  if (typeof link.at !== 'number' || Date.now() - link.at > LINK_TTL_MS) return false;
+  if (typeof link.id === 'string' && link.id && !knownIds.has(guestId)) knownIds.set(guestId, link.id);
+  return true;
+}
+
 /** At most one check of a running identity per this many ms (focus, online). */
 const REVALIDATE_MS = 60_000;
 let revalidatedAt = 0;

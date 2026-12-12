@@ -14,7 +14,7 @@ import { LeaveDialog, SubmitDialog, TimeUpDialog } from '@/components/exam/exam-
 import { ExamIntro } from '@/components/exam/exam-intro';
 import { ExamTimer } from '@/components/exam/exam-timer';
 import { FlagGlyph, QuestionGrid, examCounts } from '@/components/exam/question-grid';
-import { type ExamSession, clearSession, newSession, readSession, writeSession } from '@/components/exam/session';
+import { type ExamSession, clearSession, disown, newSession, readSession, writeSession } from '@/components/exam/session';
 import { Icon } from '@/components/icons';
 import { MascotSay } from '@/components/mascot-say';
 import { AnswerCard, QuestionBody } from '@/components/question';
@@ -22,7 +22,7 @@ import { Button, Card, Chip, ErrorState, IconButton, Loading, ProgressBar, Scree
 import { findMock, getExam, loadPack, subjectsOf, useAsync } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
 import { track } from '@/lib/analytics';
-import { getState, newId, recordResult, useStore } from '@/lib/store';
+import { actsFor, getState, newId, recordResult, useStore } from '@/lib/store';
 
 /**
  * Mock exam (/exam?id=mock-1): timed, no feedback until submit, like the OCSC e-Exam. The pack has no
@@ -122,8 +122,11 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
     (fn: (s: ExamSession) => ExamSession) => {
       const cur = sessionRef.current;
       if (!cur || finishedRef.current) return;
-      const next = fn(cur);
+      let next = fn(cur);
       if (next === cur) return;
+      // Another account carrying on a saved exam (a shared device, a lost session): its score is no
+      // longer the starter's own, so it is counted for no one, even if the starter submits it later.
+      if (next.userId && !actsFor(next.userId)) next = disown(next);
       sessionRef.current = next;
       setSession(next);
       writeSession(mock.id, next);

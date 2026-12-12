@@ -22,7 +22,7 @@ import {
 } from '@beeready/shared';
 import { useSyncExternalStore } from 'react';
 
-import { forgetAnalyticsIdentity, refreshAnalytics, track } from './analytics';
+import { beginGoogleLink, completeGoogleLink, forgetAnalyticsIdentity, refreshAnalytics, track } from './analytics';
 import { ApiError, api } from './api';
 import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
 
@@ -353,6 +353,25 @@ let syncing: Promise<void> | null = null;
 let syncAgain = false;
 
 /**
+ * Bumped when this device's account data is erased (reset, sign-out). Responses to requests started
+ * before are dropped: a sync on its way would otherwise bring the erased profile back, and the next
+ * sync would upload it as a local edit.
+ */
+let generation = 0;
+
+/** A guest this page saw sign in to Google (a sign-in this device started): one learner. */
+let linked: { guest: string; user: string } | null = null;
+
+/**
+ * Whether the signed-in account may carry on a set started by `owner`: the same account, or the
+ * Google account that guest signed in to on this page.
+ */
+export function actsFor(owner: string): boolean {
+  const me = state.user?.id;
+  return !!me && (me === owner || (linked?.guest === owner && linked.user === me));
+}
+
+/**
  * Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the
  * summary. A call while a sync is running schedules one more run right after it, so a set recorded
  * mid-sync is sent at once instead of waiting for the next trigger.
@@ -372,7 +391,7 @@ export function sync(): Promise<void> {
   return syncing;
 }
 
-async function ensureSession(): Promise<StoreUser> {
+async function ensureSession(gen = generation): Promise<StoreUser> {
   let me = await api.me();
   if (!me.user) {
     await api.signInAnonymous();
@@ -385,9 +404,16 @@ async function ensureSession(): Promise<StoreUser> {
     image: me.user.image ?? null,
     isAnonymous: !!me.user.isAnonymous,
   };
+  // Erased while this was on its way (reset, sign-out): the caller drops it.
+  if (gen !== generation) return user;
   if (state.user?.id !== user.id) {
     // A guest came back from Google signed in: their progress (and analytics ID) moved with them.
-    if (state.user?.isAnonymous && !user.isAnonymous) track('google_link_done', {}, { owner: user.id });
+    // Counted once per sign-in, by the first tab to see it; another open tab that adopts the session
+    // is not a second sign-in.
+    if (state.user?.isAnonymous && !user.isAnonymous && completeGoogleLink(state.user.id)) {
+      linked = { guest: state.user.id, user: user.id };
+      track('google_link_done', {}, { owner: user.id });
+    }
     // Another account (Google sign-in, or a new guest after the cookie was lost): drop the
     // previous account's cached summary. Pending sets stay and are saved to this account.
     setState({ user, server: null });
@@ -402,9 +428,11 @@ let featuresAsked = 0;
 let featuresAnswered = 0;
 
 async function doSync() {
+  const gen = generation;
   if (state.sync !== 'ok') setState({ sync: 'syncing' });
   try {
-    await ensureSession();
+    await ensureSession(gen);
+    if (gen !== generation) return;
     // Every sync (focus, online), so a page left open follows a change of settings, e.g. PostHog
     // being turned off for this environment. Only the latest request counts.
     const asked = ++featuresAsked;
@@ -416,14 +444,19 @@ async function doSync() {
       () => {},
     );
     await flushPending();
+    if (gen !== generation) return;
     let server = await api.progress();
+    // Asked before an erase: it still has the erased profile. The sync the erase started follows.
+    if (gen !== generation) return;
     const local = state.profile;
     if (local && (!server.profile || server.profile.updatedAt < local.updatedAt)) {
       server = await api.saveProfile(local);
+      if (gen !== generation) return;
     }
     const profile = server.profile && (!local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
     setState({ server, profile, sync: 'ok' });
   } catch (e) {
+    if (gen !== generation) return;
     console.warn('[bee] sync failed', e);
     setState({ sync: 'offline' });
   }
@@ -433,10 +466,14 @@ let flushing: Promise<void> | null = null;
 
 function flushPending(): Promise<void> {
   if (!flushing) {
+    const gen = generation;
     flushing = (async () => {
       for (const attempt of [...state.pending]) {
+        // Erased meanwhile (reset, sign-out): the sets left in this list were erased too.
+        if (gen !== generation) return;
         try {
           const res = await api.recordAttempt(attempt);
+          if (gen !== generation) return;
           const local = state.results[attempt.id];
           if (local && !local.score && res.review) trackServerScored(local, res);
           setState({
@@ -446,6 +483,7 @@ function flushPending(): Promise<void> {
             ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
           });
         } catch (e) {
+          if (gen !== generation) return;
           if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
             // The server rejected the set for good (a pack changed, a locked unit): drop it rather
             // than retry forever and block the sets queued after it.
@@ -458,7 +496,7 @@ function flushPending(): Promise<void> {
             continue;
           }
           if (e instanceof ApiError && e.status === 401) {
-            await ensureSession();
+            await ensureSession(gen);
             continue; // retried on the next sync
           }
           throw e;
@@ -517,8 +555,11 @@ export const DEFAULT_PROFILE: Omit<Profile, 'updatedAt'> = {
 export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile {
   const profile: Profile = { ...DEFAULT_PROFILE, ...state.profile, ...patch, updatedAt: Date.now() };
   setState({ profile });
+  const gen = generation;
   api.saveProfile(profile).then(
-    (server) => setState({ server, profile: server.profile ? adopt(server.profile) : profile }),
+    (server) => {
+      if (gen === generation) setState({ server, profile: server.profile ? adopt(server.profile) : profile });
+    },
     () => {}, // reconciled on the next sync (profile.updatedAt decides)
   );
   return profile;
@@ -588,20 +629,27 @@ export async function checkAnswer(questionId: string, choice: number): Promise<C
 }
 
 export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
+  // The account the report is sent from, not one that took over the session while it was on its way.
+  const owner = state.user?.id;
   await api.report({ questionId, reason, note: note?.trim() || undefined });
-  // The note is free text: it never goes to analytics.
-  track('report_question', { question: questionId, reason });
+  // The note is free text: it never goes to analytics. Whose report it was must be known.
+  if (owner) track('report_question', { question: questionId, reason }, { owner });
 }
 
 /** Sends pending sets first (so they are in the guest's account), then goes to Google. */
 export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
   track('google_link_start', {}, { now: true });
   await sync();
+  const guest = state.user;
   const { url } = await api.signInGoogleUrl(returnTo);
+  if (guest?.isAnonymous) beginGoogleLink(guest.id);
   window.location.assign(url);
 }
 
+/** Erases this device's account data; responses to requests already on their way are dropped. */
 function clearLocal() {
+  generation += 1;
+  linked = null;
   setState({ user: null, server: null, pending: [], results: {}, profile: null, sync: 'idle' });
 }
 
@@ -625,7 +673,8 @@ export async function resetProgress(): Promise<void> {
   forgetAnalyticsIdentity();
   clearLocal();
   // The session is still valid: pick the (now empty) account up again at once, so the analytics ID
-  // is back before the learner finishes onboarding.
+  // is back before the learner finishes onboarding. A sync already on its way started before the
+  // erase: its answers are dropped (clearLocal), and this one follows it.
   void sync();
 }
 

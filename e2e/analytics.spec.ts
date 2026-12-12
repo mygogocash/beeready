@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-import type { KeyedPack } from '@beeready/shared';
+import { ANALYTICS_EVENTS, type AnalyticsEventName, type KeyedPack } from '@beeready/shared';
 import { type Page, type Request, expect, test } from '@playwright/test';
+
+import { WEB_ANALYTICS_TOKEN_BY_HOST } from '../apps/app/src/lib/config';
 
 /**
  * Analytics and PDPA consent:
@@ -12,13 +14,14 @@ import { type Page, type Request, expect, test } from '@playwright/test';
  * - after "ยอมรับทั้งหมด" the product events reach PostHog, identified with the server's analytics
  *   ID, with no personal data and no answer content;
  * - withdrawing consent in ฉัน → ความเป็นส่วนตัว stops it;
- * - the Cloudflare beacon is absent where no site token is configured (localhost);
+ * - the Cloudflare beacon is added only on a host with a site token (none on localhost);
  * - the banner sits under the onboarding button and above the tab bar, and is hidden before first
  *   paint once a choice is stored;
  * - /privacy and /terms render at both sizes.
  *
- * Local and CI Workers have no PostHog key, so these tests give /api/features a made-up project
- * on a host that only exists inside the test (every request to it is answered here and recorded).
+ * These tests set /api/features' PostHog themselves, whatever the Worker is configured with (the
+ * post-deploy smoke runs them against dev): a made-up project on a host that only exists inside the
+ * test (every request to it is answered here and recorded), or none.
  */
 
 const id = (page: Page, testId: string) => page.getByTestId(testId);
@@ -28,8 +31,9 @@ const id = (page: Page, testId: string) => page.getByTestId(testId);
 test.use({
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
 });
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
+test.beforeEach(async ({ context }) => {
+  // On the context, so a second tab looks the same.
+  await context.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
     Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true });
   });
@@ -74,7 +78,11 @@ function decodeBatch(req: Request): string | null {
   return text;
 }
 
-async function record(page: Page, opts: { posthog: boolean }): Promise<Recorder> {
+/**
+ * `posthog`: /api/features answers with the fake project, or with no PostHog at all. `google`: it
+ * also says Google sign-in is on (the sign-in itself is faked by the test).
+ */
+async function record(page: Page, opts: { posthog: boolean; google?: boolean }): Promise<Recorder> {
   const rec: Recorder = { posthogRequests: [], events: [], bodies: [], scripts: new Set(), beacon: [] };
   page.on('request', (req) => {
     const url = req.url();
@@ -82,13 +90,12 @@ async function record(page: Page, opts: { posthog: boolean }): Promise<Recorder>
     const host = new URL(url).hostname;
     if (host === 'cloudflareinsights.com' || host.endsWith('.cloudflareinsights.com')) rec.beacon.push(url);
   });
-  if (opts.posthog) {
-    await page.route('**/api/features', async (route) => {
-      const res = await route.fetch();
-      const body = (await res.json()) as Record<string, unknown>;
-      await route.fulfill({ response: res, json: { ...body, posthog: { key: FAKE_KEY, host: FAKE_HOST } } });
-    });
-  }
+  await page.route('**/api/features', async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as Record<string, unknown>;
+    const posthog = opts.posthog ? { key: FAKE_KEY, host: FAKE_HOST } : null;
+    await route.fulfill({ response: res, json: { ...body, posthog, ...(opts.google ? { google: true } : {}) } });
+  });
   // The fake PostHog: answers like an empty project (no flags, no replay) and records every request.
   await page.route(`${FAKE_HOST}/**`, async (route) => {
     const req = route.request();
@@ -193,6 +200,17 @@ async function analyticsIdOf(page: Page): Promise<string> {
   return ((await (await page.request.get('/api/analytics/id')).json()) as { id: string }).id;
 }
 
+/** The account the app's store holds (persisted, shared by the tabs), or null. */
+async function storedUserId(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    try {
+      return (JSON.parse(localStorage.getItem('bee.store.v1') ?? 'null') as { user?: { id?: string } } | null)?.user?.id ?? null;
+    } catch {
+      return null;
+    }
+  });
+}
+
 /** Plays the first unit's lesson to its summary; reports the first question on the way. */
 async function playLesson(page: Page, reportNote?: string) {
   await id(page, 'unit-start').first().click();
@@ -204,6 +222,11 @@ async function playLesson(page: Page, reportNote?: string) {
     await id(page, 'report-send').click();
     await id(page, 'report-close').click();
   }
+  await finishLesson(page);
+}
+
+/** Answers the lesson on screen to its summary, then goes home. */
+async function finishLesson(page: Page) {
   for (let i = 0; i < 20; i++) {
     if (await id(page, 'lesson-summary').isVisible()) break;
     await id(page, 'choice-0').click();
@@ -355,6 +378,8 @@ test.describe('consent', () => {
     // Our events carry only their declared properties (PostHog's own are $-prefixed).
     for (const e of ours) {
       const own = Object.keys(e.properties).filter((k) => !k.startsWith('$') && k !== 'token' && k !== 'distinct_id');
+      const declared = Object.keys(ANALYTICS_EVENTS[e.event as AnalyticsEventName]);
+      expect(own.filter((k) => !declared.includes(k)), e.event).toEqual([]);
       for (const k of own) expect(typeof e.properties[k], `${e.event}.${k}`).toMatch(/^(string|number|boolean)$/);
     }
     // No cookies: PostHog keeps its state in localStorage.
@@ -406,7 +431,7 @@ test.describe('consent', () => {
     expect(await loadedPosthog(page, fresh)).toBe(false);
   });
 
-  test('without a PostHog key (local, CI) nothing loads even after "ยอมรับทั้งหมด"', async ({ page }) => {
+  test('without a PostHog key nothing loads even after "ยอมรับทั้งหมด"', async ({ page }) => {
     const rec = await record(page, { posthog: false });
     await onboard(page, () => id(page, 'consent-accept').click());
     await playLesson(page);
@@ -575,14 +600,18 @@ test.describe('consent', () => {
     await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
     const before = idRequests;
     // The server erases the account, but its answer never arrives.
+    let resetStatus = 0;
     await page.route('**/api/progress/reset', async (route) => {
-      await route.fetch();
+      resetStatus = (await route.fetch()).status();
       await route.abort('failed');
     });
     await id(page, 'tab-me').click();
     await id(page, 'reset-progress').click();
     await id(page, 'reset-confirm').click();
     await expect.poll(() => idRequests, { timeout: 10_000 }).toBeGreaterThan(before);
+    // The reset did happen on the server (a refused one would prove nothing about a lost answer).
+    expect(resetStatus).toBe(200);
+    expect(((await (await page.request.get('/api/progress')).json()) as { profile: unknown }).profile).toBeNull();
   });
 
   test('a set scored after a session change is never counted for the next account', async ({ page }) => {
@@ -648,6 +677,195 @@ test.describe('consent', () => {
     await id(page, 'tab-ranking').click();
     await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
     expect(rec.events.filter((e) => e.event === 'mock_submit')).toEqual([]);
+  });
+
+  test('a mock another account answered in is not counted for the learner who started it', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    const first = await analyticsIdOf(page);
+    const sessionA = await page.context().cookies();
+
+    // Learner A starts the mock exam...
+    await id(page, 'tab-practice').click();
+    await id(page, 'mock-start-mock-1').click();
+    await id(page, 'exam-start').click();
+    await id(page, 'choice-1').click();
+    // ...learner B, on the same device without A's session, carries on with it...
+    await page.context().clearCookies();
+    await page.reload();
+    const second = await replacementId(page, first);
+    await expect.poll(() => rec.events.some((e) => e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
+    await id(page, 'exam-next').click();
+    await id(page, 'choice-2').click();
+    // ...and A, signed in again, submits it: the score is not A's own.
+    await page.context().clearCookies();
+    await page.context().addCookies(sessionA);
+    const seen = rec.events.length;
+    await page.reload();
+    await expect.poll(() => rec.events.slice(seen).some((e) => e.properties.distinct_id === first), { timeout: 20_000 }).toBe(true);
+    await id(page, 'exam-submit').click();
+    await id(page, 'submit-confirm').click();
+    await expect(id(page, 'results-score')).toContainText(/\d+\s*\/\s*30/);
+
+    await id(page, 'results-home').click();
+    await id(page, 'tab-ranking').click();
+    await expect
+      .poll(() => rec.events.slice(seen).some((e) => e.event === 'ranking_view' && e.properties.distinct_id === first), { timeout: 20_000 })
+      .toBe(true);
+    expect(rec.events.filter((e) => e.event === 'mock_submit')).toEqual([]);
+  });
+
+  test('a report answered after a session change is not counted for the next account', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    const first = await analyticsIdOf(page);
+    const userA = await storedUserId(page);
+
+    // Learner A reports a question. The server takes it, but its answer is held back...
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let taken!: () => void;
+    const reached = new Promise<void>((r) => (taken = r));
+    await page.route('**/api/reports', async (route) => {
+      const res = await route.fetch();
+      taken();
+      await released;
+      await route.fulfill({ response: res });
+    });
+    await id(page, 'unit-start').first().click();
+    await expect(page).toHaveURL(/\/lesson\?unit=/);
+    await id(page, 'flag-button').click();
+    await id(page, 'report-reason-unclear').click();
+    await id(page, 'report-send').click();
+    await reached;
+
+    // ...while the session is lost and the next sync signs in a new guest, B.
+    await page.context().clearCookies();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const second = await replacementId(page, first);
+    await expect.poll(async () => ((await storedUserId(page)) ?? userA) !== userA).toBe(true);
+    await page.waitForTimeout(500);
+    release();
+    await id(page, 'report-close').click();
+    await finishLesson(page);
+    await id(page, 'tab-ranking').click();
+    await expect
+      .poll(() => rec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === second), { timeout: 20_000 })
+      .toBe(true);
+    expect(rec.events.filter((e) => e.event === 'report_question' && e.properties.distinct_id !== first)).toEqual([]);
+  });
+
+  for (const sameId of [true, false]) {
+    test(`a guest's Google sign-in counts once, and their mock ${sameId ? 'counts when the account keeps their ID' : 'does not when the account has another ID'}`, async ({ page }) => {
+      const context = page.context();
+      const rec = await record(page, { posthog: true, google: true });
+      await onboard(page, () => id(page, 'consent-accept').click());
+      await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+      const guestId = await analyticsIdOf(page);
+      // The Google account's analytics ID: the guest's own for a new account, its own for one that has one.
+      const googleId = sameId ? guestId : 'f'.repeat(32);
+      const googleUser = { id: 'e2e-google-user', name: 'Google Learner', image: null, isAnonymous: false };
+
+      // The guest starts the mock exam and leaves it for later.
+      await id(page, 'tab-practice').click();
+      await id(page, 'mock-start-mock-1').click();
+      await id(page, 'exam-start').click();
+      await id(page, 'choice-1').click();
+      await id(page, 'exam-close').click();
+      await id(page, 'leave-confirm').click();
+      await expect(id(page, 'practice')).toBeVisible();
+
+      // Another tab of the same guest is open.
+      const other = await context.newPage();
+      const otherRec = await record(other, { posthog: true, google: true });
+      await other.goto('/');
+      await expect(id(other, 'tab-learn')).toBeVisible();
+      await expect.poll(() => otherRec.events.some((e) => e.properties.distinct_id === guestId), { timeout: 20_000 }).toBe(true);
+
+      // "Google": the sign-in URL comes straight back to ฉัน, where the session is now a Google account.
+      await page.route('**/api/auth/sign-in/social', async (route) => {
+        await context.route('**/api/me', (r) => r.fulfill({ json: { user: googleUser } }));
+        await context.route('**/api/analytics/id', (r) => r.fulfill({ json: { id: googleId, userId: googleUser.id } }));
+        await route.fulfill({ json: { url: '/me', redirect: true } });
+      });
+      await id(page, 'tab-me').click();
+      await id(page, 'google-signin').click();
+      await expect.poll(() => rec.events.filter((e) => e.event === 'google_link_done').length, { timeout: 20_000 }).toBe(1);
+      expect(rec.events.find((e) => e.event === 'google_link_done')!.properties.distinct_id).toBe(googleId);
+
+      // Back from Google, the learner finishes the guest's mock exam.
+      await id(page, 'tab-practice').click();
+      await id(page, 'mock-start-mock-1').click();
+      await id(page, 'exam-next').click();
+      await id(page, 'exam-submit').click();
+      await id(page, 'submit-confirm').click();
+      await expect(id(page, 'results-score')).toContainText(/\d+\s*\/\s*30/);
+      await id(page, 'results-home').click();
+      await id(page, 'tab-ranking').click();
+      await expect
+        .poll(() => rec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === googleId), { timeout: 20_000 })
+        .toBe(true);
+      expect(rec.events.filter((e) => e.event === 'mock_submit').map((e) => e.properties.distinct_id)).toEqual(sameId ? [guestId] : []);
+
+      // The other tab adopts the Google session at its next sync: that is not a second sign-in.
+      await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect
+        .poll(() => otherRec.events.some((e) => e.event === '$set' && (e.properties.$set as { account?: string } | undefined)?.account === 'google'), {
+          timeout: 20_000,
+        })
+        .toBe(true);
+      await id(other, 'tab-ranking').click();
+      await expect
+        .poll(() => otherRec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === googleId), { timeout: 20_000 })
+        .toBe(true);
+      expect([...rec.events, ...otherRec.events].filter((e) => e.event === 'google_link_done')).toHaveLength(1);
+      for (const e of [...rec.events, ...otherRec.events]) expect([guestId, googleId], e.event).toContain(e.properties.distinct_id);
+    });
+  }
+
+  test('a sync answered after "ล้างความคืบหน้า" does not bring the erased profile back', async ({ page }) => {
+    await onboard(page);
+    await id(page, 'tab-me').click();
+    await expect(id(page, 'reset-progress')).toBeVisible();
+
+    // A sync asks for the progress before the reset; its answer (the old profile) arrives after it.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let asked!: () => void;
+    const held = new Promise<void>((r) => (asked = r));
+    let hold = true;
+    let answered = 0;
+    await page.route('**/api/progress', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const res = await route.fetch();
+      if (hold) {
+        hold = false;
+        asked();
+        await released;
+      }
+      answered += 1;
+      await route.fulfill({ response: res });
+    });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await held;
+    await id(page, 'reset-progress').click();
+    await id(page, 'reset-confirm').click();
+    await expect(page).toHaveURL(/\/welcome$/);
+
+    const profileWrites: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && new URL(r.url()).pathname === '/api/profile') profileWrites.push(r.url());
+    });
+    release();
+    // The held answer, then the sync the reset started.
+    await expect.poll(() => answered, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    await page.waitForTimeout(1500);
+    expect(profileWrites).toEqual([]);
+    expect(((await (await page.request.get('/api/progress')).json()) as { profile: unknown }).profile).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('bee.profile.v1'))).toBeNull();
+    await expect(page).toHaveURL(/\/welcome$/);
   });
 
   test('events from before a session change this tab only observed never go out under the next account', async ({ page }) => {
@@ -753,15 +971,16 @@ test.describe('consent', () => {
     const rec = await record(page, { posthog: true });
     await onboard(page, () => id(page, 'consent-accept').click());
     await playLesson(page);
-    await expect.poll(() => rec.events.some((e) => e.event === 'lesson_done'), { timeout: 20_000 }).toBe(true);
+    const count = (event: string) => rec.events.filter((e) => e.event === event).length;
+    // The first onboarding_done is in, so the next one can only come from onboarding again.
+    await expect.poll(() => count('onboarding_done') === 1 && count('lesson_done') > 0, { timeout: 20_000 }).toBe(true);
     const before = await analyticsIdOf(page);
 
     await id(page, 'tab-me').click();
     await id(page, 'reset-progress').click();
     await id(page, 'reset-confirm').click();
-    rec.events.length = 0;
     await onboardHere(page);
-    await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => count('onboarding_done'), { timeout: 20_000 }).toBe(2);
     // The same guest keeps the same ID, and nothing went out under a random one in between.
     expect(await analyticsIdOf(page)).toBe(before);
     for (const e of rec.events) expect(e.properties.distinct_id, e.event).toBe(before);
@@ -784,14 +1003,24 @@ test.describe('consent', () => {
 });
 
 test.describe('Cloudflare Web Analytics', () => {
-  test('no beacon on a host without a site token', async ({ page }) => {
+  test('the beacon only on a host with a site token', async ({ page, baseURL }) => {
+    // This host's token as committed: none locally and in CI; dev and staging once the owner adds them.
+    const token = WEB_ANALYTICS_TOKEN_BY_HOST[new URL(baseURL!).hostname] ?? '';
     const rec = await record(page, { posthog: false });
+    // A test never reports to Web Analytics, even where the beacon belongs.
+    await page.route(/cloudflareinsights\.com/, (route) => route.abort());
     await page.goto('/welcome');
     await expect(id(page, 'onboarding-step-intro')).toBeVisible();
-    await expect(page.locator('script[src*="cloudflareinsights"]')).toHaveCount(0);
-    await page.goto('/privacy');
-    await expect(id(page, 'privacy-page')).toBeVisible();
-    expect(rec.beacon).toEqual([]);
+    const beacon = page.locator('script[src*="cloudflareinsights"]');
+    if (token) {
+      await expect(beacon).toHaveCount(1);
+      expect(await beacon.getAttribute('data-cf-beacon')).toContain(token);
+    } else {
+      await expect(beacon).toHaveCount(0);
+      await page.goto('/privacy');
+      await expect(id(page, 'privacy-page')).toBeVisible();
+      expect(rec.beacon).toEqual([]);
+    }
     // The head script is in the static HTML (it adds the beacon on hosts that have a token).
     expect(await (await page.request.get('/welcome')).text()).toContain('bee-consent-set');
   });

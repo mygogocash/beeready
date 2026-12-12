@@ -84,6 +84,12 @@ export function readSession(mockId: string, pack: QuestionPack): ExamSession | n
   }
 }
 
+/** The same session without an owner: its score is counted for no one (analytics). */
+export function disown(session: ExamSession): ExamSession {
+  const { userId: _owner, ...rest } = session;
+  return rest;
+}
+
 export function writeSession(mockId: string, session: ExamSession): void {
   try {
     storage()?.setItem(sessionKey(mockId), JSON.stringify(session));
