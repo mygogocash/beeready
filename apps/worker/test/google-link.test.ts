@@ -50,6 +50,8 @@ describe("guest -> Google sign-in", () => {
 		await guest.record(attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds, new Set(["ana-003"]))));
 		await guest.record(attempt("mock", "mock-1", answersFor(mock1Pack.questions.map((q) => q.id))));
 		await guest.post("/api/reports", { questionId: "ana-003", reason: "unclear" });
+		const contact = await guest.post("/api/contact", { email: "guest@example.com", topic: "account", message: "ขอย้ายความคืบหน้าไปบัญชี Google" });
+		expect(contact.status).toBe(201);
 		const before = await guest.progress();
 		expect(before.totals.attempts).toBe(2);
 		const guestDump = await dump(guestId);
@@ -87,6 +89,10 @@ describe("guest -> Google sign-in", () => {
 
 		// The guest's Durable Object is erased.
 		expect(await dump(guestId)).toEqual({ version: 1, profile: null, attempts: [], reports: [] });
+
+		// The guest's contact message now points at the signed-in user.
+		const owners = await env.DB.prepare("SELECT user_id FROM contact_message WHERE email = 'guest@example.com'").all<{ user_id: string }>();
+		expect(owners.results.map((r) => r.user_id)).toEqual([newId]);
 	});
 
 	it("merges a second guest into the existing Google user instead of overwriting", async () => {

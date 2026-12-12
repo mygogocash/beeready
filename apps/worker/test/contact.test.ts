@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CONTACT_DAILY_LIMIT, CONTACT_RETENTION_DAYS, ipHash } from "../src/contact";
+import worker from "../src/index";
 import { ORIGIN, signInGuest } from "./helpers";
 
 /**
@@ -242,5 +243,25 @@ describe("POST /api/contact", () => {
 		expect((await rows("retention@example.com")).map((r) => r.id)).toEqual(["kept"]);
 		const entry = log.mock.calls.map((c) => JSON.parse(String(c[0]))).find((e) => e.event === "contact_cleanup");
 		expect(entry).toEqual({ event: "contact_cleanup", retentionDays: CONTACT_RETENTION_DAYS, deleted: 1 });
+	});
+	it("the contact purge still runs when the guest clean-up fails, and the run reports the failure", async () => {
+		const log = vi.spyOn(console, "log");
+		const now = Date.now();
+		await env.DB.prepare(
+			"INSERT INTO contact_message (id, created_at, topic, name, email, message, user_id, ip_hash) VALUES ('expired-2', ?, 'other', NULL, 'independent@example.com', 'ข้อความทดสอบการลบ', NULL, 'h')",
+		)
+			.bind(now - (CONTACT_RETENTION_DAYS + 1) * DAY_MS)
+			.run();
+		// No ctx.exports: the guest clean-up cannot reach the UserProgress objects and throws.
+		const run = worker.scheduled(
+			{ cron: "17 20 * * *", scheduledTime: now, noRetry() {} } as ScheduledController,
+			env,
+			{ waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
+		);
+		await expect(run).rejects.toThrow();
+		expect(await rows("independent@example.com")).toEqual([]);
+		const events = log.mock.calls.map((c) => JSON.parse(String(c[0]))).map((e) => e.event);
+		expect(events).toContain("contact_cleanup");
+		expect(events).not.toContain("guest_cleanup");
 	});
 });

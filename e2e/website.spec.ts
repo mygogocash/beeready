@@ -108,6 +108,18 @@ test.describe('landing page and routing', () => {
     await expect(id(page, 'exam-start')).toBeVisible();
   });
 
+  test('a visitor who took the mock from the landing page is sent to onboarding before practice', async ({ page }) => {
+    await page.goto('/');
+    await id(page, 'cta-mock').click();
+    await id(page, 'exam-start').click();
+    await id(page, 'exam-submit').click();
+    await id(page, 'submit-confirm').click();
+    await expect(page).toHaveURL(/\/results\?id=/);
+    // A blank mock: every topic is weak. Practice needs a profile, so this opens onboarding.
+    await id(page, 'practise-weak').click();
+    await expect(page).toHaveURL(/\/welcome$/);
+  });
+
   test('a returning learner skips the landing page and goes home', async ({ page }) => {
     await onboard(page);
     await page.goto('/');

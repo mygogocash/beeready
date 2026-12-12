@@ -1,7 +1,7 @@
 import { type Question, unitState } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { Icon } from '@/components/icons';
@@ -25,6 +25,13 @@ export default function LessonScreen() {
   const exam = getExam(examId ?? undefined);
   const units = useStore((s) => s.summary.units);
   const unlocked = useStore((s) => s.profile?.unlocked);
+  const hasProfile = useStore((s) => !!s.profile);
+
+  // Practice needs onboarding. A reload is redirected before paint (+html.tsx); this covers getting
+  // here inside the app without a profile, e.g. "ฝึกจุดอ่อน" after a mock started from the landing page.
+  useEffect(() => {
+    if (hydrated && !hasProfile) router.replace('/welcome');
+  }, [hydrated, hasProfile]);
 
   // The static HTML has no query string: resolve it only after hydration (same first paint).
   const { unit, topics, mode } = params;
@@ -41,7 +48,7 @@ export default function LessonScreen() {
   const current = replay && set && replay.key === set.key ? replay : null;
   const questions = current?.questions ?? firstPick;
 
-  if (!hydrated) return <Frame><Loading /></Frame>;
+  if (!hydrated || !hasProfile) return <Frame><Loading /></Frame>;
   if (!set) return <Problem message="ไม่พบบทเรียนนี้ ลองเลือกบทเรียนจากหน้าหลักอีกครั้ง" />;
   if (set.kind === 'lesson') {
     // The server only records lessons for open units (done, skipped by placement, or current).

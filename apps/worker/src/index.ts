@@ -249,14 +249,26 @@ app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 export default {
   fetch: app.fetch,
-  /** Daily Cron Trigger (cloudflare.config.ts): delete guests inactive for 90 days. */
+  /**
+   * Daily Cron Trigger (cloudflare.config.ts): delete guests inactive for 90 days, and contact
+   * messages older than the retention period. The two jobs run independently: one failing does not
+   * stop the other; the run still fails (and shows as failed in the dashboard) if either did.
+   */
   async scheduled(_controller, env, ctx) {
-    const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
-    // Counts only: no user IDs or emails in the logs.
-    console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
-    // Contact messages older than the retention period (not affected by the dry-run flag).
-    const deleted = await purgeContactMessages(env.DB, Date.now());
-    console.log(JSON.stringify({ event: 'contact_cleanup', retentionDays: CONTACT_RETENTION_DAYS, deleted }));
+    const jobs = await Promise.allSettled([
+      (async () => {
+        const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN) });
+        // Counts only: no user IDs or emails in the logs.
+        console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+      })(),
+      (async () => {
+        // Not affected by the guest clean-up's dry-run flag.
+        const deleted = await purgeContactMessages(env.DB, Date.now());
+        console.log(JSON.stringify({ event: 'contact_cleanup', retentionDays: CONTACT_RETENTION_DAYS, deleted }));
+      })(),
+    ]);
+    const failed = jobs.filter((j): j is PromiseRejectedResult => j.status === 'rejected');
+    if (failed.length > 0) throw failed.length === 1 ? failed[0]!.reason : new AggregateError(failed.map((f) => f.reason), 'scheduled jobs failed');
   },
 } satisfies ExportedHandler<Env>;
 

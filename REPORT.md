@@ -166,7 +166,7 @@ The site now has a public front door. Everything is in Thai, phone first, in the
 | `/home` | The learning home (was `/`) | learners |
 
 - **Why the landing page is at `/`.** Search engines and link previews get a real 200 page with no redirect, so `/` is the page that ranks. The inline script in `+html.tsx` sends a returning learner (a profile on this device) from `/` to `/home` before first paint, keeping the query string (`/?signin=error` → `/home?signin=error`). The landing page itself is never shown to them, and the header button says "ไปหน้าเรียน" on the other public pages.
-- **Onboarding is unchanged.** The CTA opens `/welcome`; the app screens that need a profile (`/home`, the tabs, `/lesson`) still send a first-time visitor there.
+- **Onboarding is unchanged.** The CTA opens `/welcome`; the app screens that need a profile (`/home`, the tabs, `/lesson`) still send a first-time visitor there, on load and on in-app navigation (for example "ฝึกจุดอ่อน" after a mock taken from the landing page).
 - **Shared results links still work.** The share text links to the site root: a new visitor sees the landing page, a learner goes home. `/exam` and `/results` no longer redirect a visitor without a profile, so "ทำข้อสอบจำลอง" opens the mock straight away and survives a reload.
 - **Public pages create no guest.** The root layout starts the session and sync only on app screens, so crawlers, link previews and ad clicks add no users to D1 (an e2e test checks `/api/me` stays empty).
 - **Layout.** The three pages are an Expo Router group, `src/app/(site)/`, whose layout holds the header, the `<main>` landmark and the footer. `/privacy` and `/terms` (another PR) get the same frame by being added to that folder.
@@ -181,14 +181,20 @@ The site now has a public front door. Everything is in Thai, phone first, in the
 ### Contact form and `POST /api/contact`
 
 - **Fields:** name (optional), email, topic (ปัญหาการใช้งาน, ข้อสอบหรือเฉลยผิด, บัญชีและข้อมูลส่วนตัว, ข้อเสนอแนะ, อื่น ๆ), message (10–2,000 characters). The browser and the Worker use the same check, `validateContact` in `packages/shared/src/contact.ts` (trims, removes control and bidi-override characters, counts characters not bytes).
-- **Stored and forwarded like question reports.** Each message is a row in D1 table `contact_message` (migration `0003_contact_messages`) and one `{"event":"contact_message",…}` line in Workers Logs. A signed-in sender's user ID is attached, so support can find their progress; no session is created for the sender.
+- **Stored and forwarded like question reports.** Each message is a row in D1 table `contact_message` (migration `0003_contact_messages`) and one `{"event":"contact_message",…}` line in Workers Logs. A signed-in sender's user ID is attached, so support can find their progress; no session is created for the sender. If that guest later signs in with Google, their messages are re-pointed to the Google user along with the progress.
+- **D1 is the source of truth; the log line is a notification.** The row is written first, so a message is never lost even if the log line is (or the logs have expired). Until there is an inbox, read the messages with (not run yet: the table exists once this PR is deployed):
+  ```sh
+  cd apps/worker && bunx cf d1 query e64fae69-196a-4beb-86d1-6989512ccbab --mode dev \
+    --sql "SELECT datetime(created_at/1000,'unixepoch') AS at, topic, name, email, message, user_id FROM contact_message ORDER BY created_at DESC LIMIT 50"
+  ```
+  (staging: `1ee1a693-c37e-461d-b448-b0e43fd29dc0 --mode staging`).
 - **Spam:**
   - a Workers rate limit of 5 messages a minute per IP (`CONTACT_LIMIT`, namespaces 7121 dev, 7122 staging);
   - at most 10 messages per IP per 24 hours, counted in D1. The IP is stored only as an HMAC (keyed with `BETTER_AUTH_SECRET`), never in clear;
   - a honeypot field (`website`, off screen, `aria-hidden`, not tabbable). A filled honeypot gets the same `201 {"ok":true}` as a real message and is dropped, so a bot learns nothing;
   - bodies over 16 KB are refused (413); the Worker stops reading as soon as the body passes the limit, with or without a Content-Length. The usual same-site origin check applies;
   - the daily cap is checked in the same SQL statement as the insert, so two messages at once cannot both take the last place.
-- **Retention:** the nightly cron deletes messages older than 180 days and logs `{"event":"contact_cleanup",…}`. The form says so and links `/privacy`.
+- **Retention:** the nightly cron deletes messages older than 180 days and logs `{"event":"contact_cleanup",…}`; it runs even if the guest clean-up in the same cron fails. The form says so and links `/privacy`. The log lines follow Workers Logs' own retention, not the 180 days (see owner decision 4). On a code-only rollback to a Worker without this purge, the table stays: run `DELETE FROM contact_message` (or the 180-day delete) by hand, or drop the table in a new migration.
 - **Support email and LINE OA** are placeholders (`SUPPORT` in `apps/app/src/lib/site.ts`); while they are `null` the page shows "เร็ว ๆ นี้".
 
 ### SEO
@@ -228,8 +234,8 @@ The landing page costs no more than the old home page. The public pages' header,
 ### Tests
 
 - `packages/shared/test/contact.test.ts` (8): validation, lengths in characters, control characters, emails, topics, the honeypot.
-- `apps/worker/test/contact.test.ts` (12): stored and logged; IP only as a hash; a signed-in sender's ID attached; bad input 400 with the field errors; too large 413, also for a streamed body without Content-Length (reading stops early); the limit counts bytes (a full-length Thai message is accepted); honeypot accepted and dropped; cross-site origin 403; 5 a minute then 429; 10 a day then 429; two messages at once cannot exceed the daily cap; the cron deletes messages older than 180 days.
-- `e2e/website.spec.ts` (14, at 360x800 and 820x1180): first visit shows the landing page and the CTA reaches onboarding; no guest is created on the landing page; the mock CTA; a returning learner skips the landing page (also with a query string); app screens still send first-timers to onboarding; the FAQ accordion (click and keyboard) and its JSON-LD; the contact page; form validation (errors tied to their fields with `aria-describedby`); the form locked while sending, and the confirmation naming the address that was sent; the honeypot; a real message; the SEO tags; app screens noindex; robots.txt, sitemap.xml and the OG image.
+- `apps/worker/test/contact.test.ts` (13): stored and logged; IP only as a hash; a signed-in sender's ID attached; bad input 400 with the field errors; too large 413, also for a streamed body without Content-Length (reading stops early); the limit counts bytes (a full-length Thai message is accepted); honeypot accepted and dropped; cross-site origin 403; 5 a minute then 429; 10 a day then 429; two messages at once cannot exceed the daily cap; the cron deletes messages older than 180 days, also when the guest clean-up fails (and the run still reports the failure). `google-link.test.ts` checks that a guest's message follows them to their Google account.
+- `e2e/website.spec.ts` (15, at 360x800 and 820x1180): first visit shows the landing page and the CTA reaches onboarding; no guest is created on the landing page; the mock CTA; a visitor who took the mock from the landing page is sent to onboarding before practice; a returning learner skips the landing page (also with a query string); app screens still send first-timers to onboarding; the FAQ accordion (click and keyboard) and its JSON-LD; the contact page; form validation (errors tied to their fields with `aria-describedby`); the form locked while sending, and the confirmation naming the address that was sent; the honeypot; a real message; the SEO tags; app screens noindex; robots.txt, sitemap.xml and the OG image.
 - `e2e/smoke.spec.ts` now starts from the landing page and expects home at `/home`.
 
 ## Tests
@@ -237,9 +243,9 @@ The landing page costs no more than the old home page. The public pages' header,
 | Suite | Where | Result |
 |---|---|---|
 | Unit tests (scoring, timer, dates, streak, readiness, path, placement, pack validation, public packs carry no answers, contact form) | `packages/shared/test`, `bunx vitest run` | **75 passed** |
-| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **136 passed** |
+| API tests on Cloudflare's Vitest integration (`@cloudflare/vitest-plugin`, real workerd, D1 and Durable Objects) | `apps/worker/test`, `bunx vitest run` | **137 passed** |
 | Playwright: onboarding → lesson → mock exam → results (then checks that the server recorded both sets), and "answer key stays on the server" | `e2e/smoke.spec.ts` at 360x800 and 820x1180, system Chrome | **4 passed** on local `cf dev`, live dev and live staging |
-| Playwright: the public website (landing, routing, FAQ, contact, SEO) | `e2e/website.spec.ts`, same two sizes | **28 passed** on local `cf dev` (with the smoke test: 32 of 32) |
+| Playwright: the public website (landing, routing, FAQ, contact, SEO) | `e2e/website.spec.ts`, same two sizes | **30 passed** on local `cf dev` (with the smoke test: 34 of 34) |
 | Public packs match `content/packs` | `bun run packs:check` | clean |
 | Typecheck (all workspaces, including the Worker tests) | `bun run typecheck` | clean |
 
@@ -343,7 +349,7 @@ An independent review found four issues. All are fixed in `d0a9774`, have tests,
 1. **Support channels.** Fill in `SUPPORT.email` and `SUPPORT.lineOaId` in `apps/app/src/lib/site.ts` (the LINE OA basic ID, with the `@`). Until then `/contact` shows "เร็ว ๆ นี้" for both and the form is the only channel.
 2. **Site URL.** Set `EXPO_PUBLIC_SITE_URL` in the environment of the build that deploys the real domain (`provision.sh`, or the deploy workflow from the CI PR); canonical URLs, `og:url`, the OG image URL, robots.txt and the sitemap follow it. Unset, everything points at the dev URL, including on staging.
 3. **Dev and staging can be indexed.** robots.txt allows the public pages everywhere. If a search engine should only ever see production, make dev and staging builds noindex (`Disallow: /` in `scripts/build-seo.ts` and the `robots` tag in `src/lib/metadata.ts`) once a production URL exists.
-4. **Personal data in Workers Logs.** A contact message's email and text go into Workers Logs (that is how support reads them until there is an inbox), as well as D1 for 180 days. The privacy policy PR should say this. If you would rather keep email addresses out of the logs, log only the ID and topic and read the rest from D1.
+4. **Personal data in Workers Logs.** As asked ("forwarded like question reports"), a contact message's name, email, text and user ID go into Workers Logs, which keep them for the plan's log retention, separately from the 180 days in D1. The privacy policy PR should say this. The alternative is to log only the ID and topic and read the rest from D1 with the query under "Contact form"; it is a one-line change in `apps/worker/src/index.ts`.
 5. **Contact limits.** 5 a minute and 10 a day per IP. People behind one shared IP (an office, a mobile carrier's NAT) share the daily 10; raise `CONTACT_DAILY_LIMIT` in `apps/worker/src/contact.ts` if that bites.
 6. **`/privacy` and `/terms`** are linked from the footer and the form but are not on `main` yet. Put them in `apps/app/src/app/(site)/` so they get the header and footer; the sitemap picks them up on the next build.
 7. **FAQ wording.** The answers about deleting an account ("ส่งข้อความถึงเรา…") and offline use describe what the app does today; check they match how you want to handle requests.
