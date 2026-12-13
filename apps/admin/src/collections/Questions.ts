@@ -84,13 +84,21 @@ async function claimQuestionLock(req: PayloadRequest, context: Record<string, un
   if (row?.version !== expected) throw new APIError(CHANGED, 409, null, true)
 }
 
-/** Releases the lock a studio write took (if any). Call it after the write, whether it worked or not. */
+/**
+ * Releases the lock a studio write took (if any). Call it after the write, whether it worked or
+ * not. It never throws: the write's own result stands, and a lock that could not be deleted
+ * expires after LOCK_MS.
+ */
 export async function releaseQuestionLock(payload: PayloadRequest['payload'], context: Record<string, unknown>) {
   const lock = context[LOCK_TOKEN_CONTEXT] as { id: number; token: string } | undefined
   if (!lock) return
   delete context[LOCK_TOKEN_CONTEXT]
-  const db = (payload.db as unknown as { drizzle: Drizzle }).drizzle
-  await db.run(sql`DELETE FROM \`question_locks\` WHERE \`question_id\` = ${lock.id} AND \`token\` = ${lock.token}`)
+  try {
+    const db = (payload.db as unknown as { drizzle: Drizzle }).drizzle
+    await db.run(sql`DELETE FROM \`question_locks\` WHERE \`question_id\` = ${lock.id} AND \`token\` = ${lock.token}`)
+  } catch (error) {
+    payload.logger.warn({ err: error, questionId: lock.id }, 'Could not release the studio lock; it expires on its own')
+  }
 }
 
 /** The catalog's mock exams: a question that names one is exported to that mock's pack. */

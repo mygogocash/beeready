@@ -93,12 +93,19 @@ describe('studio write guards on questions', () => {
     const { sql } = await import('@payloadcms/db-d1-sqlite/drizzle')
     expect(await drizzle.all(sql`SELECT * FROM question_locks`)).toHaveLength(0)
     const editor = (await payload.find({ collection: 'users', where: { email: { equals: 'editor@example.test' } } })).docs[0]
-    const q = (await payload.find({ collection: 'questions', where: { questionId: { equals: 'guard-2' } }, depth: 0 })).docs[0]
+    const { docs: [sample] } = await payload.find({ collection: 'questions', limit: 1, depth: 0, where: { questionId: { not_in: ['guard-1', 'guard-2'] } } })
+    // A draft of its own, so this does not depend on which write won the race above.
+    const q = await payload.create({
+      collection: 'questions',
+      data: { questionId: 'guard-3', stem: stemFromText('Held'), choices: [{ text: 'A', correct: true }, { text: 'B', correct: false }], explanation: 'E', difficulty: 'easy', exam: sample.exam, subject: sample.subject, topic: sample.topic, status: 'draft' } as never,
+      user: editor,
+      overrideAccess: false,
+    })
     const held: Record<string, unknown> = {}
     // A write that has its lock but has not finished yet: hold the lock open by hand.
     await drizzle.all(sql`INSERT INTO question_locks (question_id, token, expires_at) VALUES (${q.id}, 'held', ${Date.now() + 10_000}) RETURNING token`)
     await expect(
-      guarded({ [EXPECT_VERSION_CONTEXT]: q.updatedAt, [REQUIRE_DRAFT_CONTEXT]: q.status === 'draft' }, (context) =>
+      guarded({ [EXPECT_VERSION_CONTEXT]: q.updatedAt, [REQUIRE_DRAFT_CONTEXT]: true }, (context) =>
         payload.update({ collection: 'questions', id: q.id, data: { hint: 'x' }, context, user: editor, overrideAccess: false }),
       ),
     ).rejects.toThrow(/saving this question right now/)

@@ -42,13 +42,16 @@ const OFFLINE = 'The request did not reach the server. Check your connection and
 
 const LETTERS = 'ABCDEFGH'
 
-export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported, initial, catalog, version, stemLocked, tagsLocked }: QuestionFormProps) {
+export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabel, reported, initial, catalog, version, stemLocked, tagsLocked }: QuestionFormProps) {
   const router = useRouter()
   const [v, setV] = useState<QuestionInput>(initial)
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [pending, start] = useTransition()
+  // Set as soon as a new question is created, so a later step (or a retry) works on that draft
+  // instead of creating another one.
+  const [id, setId] = useState(initialId)
   // The version of the content on screen. It changes only with this form's own saves and moves,
   // never with a refresh (which does not replace what the form shows), so a move cannot carry
   // the version of content this user has not seen.
@@ -111,6 +114,8 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
       const res = await saveQuestion(id, v, sent, shown)
       if (!res.ok) return setError(res.error)
       const newId = res.data!.id as number
+      const created = id == null
+      setId(newId)
       setShown(res.data!.version as string)
       const stillCurrent = edits.current === sentAt
       if (stillCurrent) {
@@ -122,7 +127,7 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
         await then(newId, res.data!.version as string)
       } else {
         setSaved(stillCurrent ? 'Saved.' : 'Saved, but your newest changes are not saved yet.')
-        if (id == null) router.replace(`/questions/${newId}`)
+        if (created) router.replace(`/questions/${newId}`)
         else router.refresh()
       }
     })
