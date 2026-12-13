@@ -150,6 +150,11 @@ export class KruStore {
     return input.profile;
   }
 
+  /** Puts back the joining date after "reset progress" (not an RPC op: UserProgress.erase() only). */
+  keepEnrollment(at: number) {
+    this.setMeta('enrolled_at', String(at));
+  }
+
   /** When the learner joined (first profile save), or null before that. */
   enrolledAt(): number | null {
     const v = this.meta('enrolled_at');

@@ -58,6 +58,18 @@ export function needsSignIn(e: unknown): boolean {
   return e instanceof ApiError && (e.code === 'unauthorized' || e.code === 'account_required');
 }
 
+/**
+ * A form-level message for a failed save, or null when the error is only field messages (shown
+ * beside the fields). account_changed: another tab signed in as someone else meanwhile.
+ */
+export function formError(e: unknown): string | null {
+  if (e instanceof ApiError && e.code === 'account_changed') {
+    return 'บัญชีที่เข้าสู่ระบบเปลี่ยนไป (อาจมีการเข้าสู่ระบบในแท็บอื่น) ข้อมูลนี้ยังไม่ได้บันทึก โหลดหน้านี้ใหม่หรือเข้าสู่ระบบอีกครั้ง';
+  }
+  if (Object.keys(fieldErrors(e)).length) return null;
+  return 'บันทึกไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง';
+}
+
 export function trialEnded(e: unknown): boolean {
   return e instanceof ApiError && e.code === 'trial_ended';
 }

@@ -33,15 +33,27 @@ const wrong = (id: string) => (right(id) + 1) % key.get(id)!.choices.length;
 const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
 
 let n = 0;
-async function signUp(name = "มายด์"): Promise<{ client: Client; userId: string }> {
+const BASIC_PROFILE = { nickname: "มายด์", fullName: "", birthday: null, avatar: { id: "bee", color: "#F6B23E" }, notebook: { goal: "", why: "", affirmation: "" } };
+
+/** A new email account; with `profile` (default) it has done register step 1, which starts the trial. */
+async function signUp({ profile = true } = {}): Promise<{ client: Client; userId: string }> {
 	const client = new Client();
 	const res = await client.post("/api/auth/sign-up/email", {
-		name,
+		name: "มายด์",
 		email: `kru-${Date.now()}-${n++}@example.com`,
 		password: "correct horse 8",
 	});
 	expect(res.status, JSON.stringify(res.body)).toBe(200);
-	return { client, userId: res.body.user.id };
+	const userId = res.body.user.id as string;
+	if (profile) expect((await client.put("/api/kru/profile", { ...BASIC_PROFILE, expectUserId: userId })).status).toBe(200);
+	return { client, userId };
+}
+
+/** Moves the learner's joining date back, as if they joined `days` ago. */
+async function joinedDaysAgo(userId: string, days: number) {
+	await runInDurableObject(ns.getByName(userId), async (_o, state) => {
+		state.storage.sql.exec(`UPDATE kru_meta SET value = ? WHERE key = 'enrolled_at'`, String(Date.now() - days * 86_400_000));
+	});
 }
 
 function noAnswers(body: unknown) {
@@ -74,7 +86,7 @@ describe("kru accounts", () => {
 	});
 
 	it("signs up with email, starts the 7-day trial and saves the 2-step profile", async () => {
-		const { client, userId } = await signUp();
+		const { client, userId } = await signUp({ profile: false });
 		const me = await client.get<KruMeResponse>("/api/kru/me");
 		expect(me.status).toBe(200);
 		expect(me.body.user.provider).toBe("email");
@@ -95,6 +107,9 @@ describe("kru accounts", () => {
 		// A form filled for another account (another tab signed in meanwhile) is refused.
 		expect((await client.put("/api/kru/profile", { ...profile, expectUserId: "someone-else" })).body).toEqual({ error: "account_changed" });
 		expect((await client.put("/api/kru/profile", profile)).status).toBe(400);
+		// Lessons and practice wait for the profile (it starts the trial).
+		expect((await client.get("/api/kru/lessons/a-en-grammar")).body).toEqual({ error: "profile_required" });
+		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "profile_required" });
 		const saved = await client.put("/api/kru/profile", { ...profile, expectUserId: userId });
 		expect(saved.status, JSON.stringify(saved.body)).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile).toEqual(profile);
@@ -247,13 +262,16 @@ describe("kru practice", () => {
 		const ids = a.body.questions.map((q) => q.id);
 		await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers: ids.map((id) => ({ questionId: id, choice: right(id) })) });
 		// The trial counts from joining (first profile save), not from when the account was made.
-		await ns.getByName(userId).kru("putProfile", {
-			profile: { nickname: "a", fullName: "", birthday: null, avatar: { id: "bee", color: "#F6B23E" }, notebook: { goal: "", why: "", affirmation: "" } },
-			now: Date.now() - 8 * 86_400_000,
-		});
+		await joinedDaysAgo(userId, 8);
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
 		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).body).toEqual({ error: "trial_ended" });
 		expect((await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`)).body.status).toBe("finished");
+
+		// "Reset progress" keeps the joining date: saving the profile again starts no new trial.
+		expect((await client.post("/api/progress/reset", {})).status).toBeLessThan(300);
+		expect((await client.put("/api/kru/profile", { ...BASIC_PROFILE, expectUserId: userId })).status).toBe(200);
+		expect((await client.get<KruMeResponse>("/api/kru/me")).body.trial.hasAccess).toBe(false);
+		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
 	});
 });
 

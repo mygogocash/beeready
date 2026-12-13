@@ -8,7 +8,7 @@ import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { Button, ErrorState, Loading, RichText, T } from '@/components/ui';
 import { kruApi, trialEnded } from '@/lib/kru-api';
-import { useKruData, useKruMe } from '@/lib/kru-hooks';
+import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 
 function Block({ block }: { block: LessonBlock }) {
   switch (block.type) {
@@ -71,6 +71,7 @@ export default function LessonPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const lesson = useKruData(() => kruApi.lesson(id ?? ''), [id]);
   const me = useKruMe();
+  const meFailed = useKruMeFailed();
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [result, setResult] = useState<KruQuizResponse | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -84,6 +85,13 @@ export default function LessonPage() {
     if (lesson.data) setSeen(lesson.data.seen);
   }, [lesson.data]);
 
+  if (!me && meFailed) {
+    const retry = () => {
+      refreshKruMe().catch(() => undefined);
+      lesson.reload();
+    };
+    return <KruPage><ErrorState message="โหลดข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง" onRetry={retry} /></KruPage>;
+  }
   if (lesson.loading || !me) return <KruPage><Loading /></KruPage>;
   if (trialEnded(lesson.error)) return <KruPage><TrialGate /></KruPage>;
   if (!lesson.data) return <KruPage><ErrorState message="ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ" onRetry={lesson.reload} /></KruPage>;

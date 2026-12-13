@@ -31,6 +31,8 @@ export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = []) {
 // The signed-in learner (header pill, avatar menu, greetings), shared by every page.
 let me: KruMeResponse | null = null;
 let meLoading: Promise<void> | null = null;
+/** The last load failed (not a sign-in problem: those redirect to log-in). */
+let meFailed = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -48,8 +50,12 @@ export function refreshKruMe(): Promise<void> {
   const loading: Promise<void> = kruApi
     .me()
     .then(
-      (value) => setKruMe(value),
+      (value) => {
+        meFailed = false;
+        setKruMe(value);
+      },
       (e) => {
+        meFailed = !needsSignIn(e);
         setKruMe(null);
         throw e;
       },
@@ -60,6 +66,18 @@ export function refreshKruMe(): Promise<void> {
     });
   meLoading = loading;
   return loading;
+}
+
+/** True when loading the learner failed (offline, server error): show a retry with refreshKruMe(). */
+export function useKruMeFailed(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meFailed,
+    () => false,
+  );
 }
 
 /** The learner, loaded once per page load. `requireProfile` sends sign-ups without one to register step 1. */

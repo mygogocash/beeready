@@ -66,8 +66,9 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   const inFlight = useRef(false);
   const [unsaved, setUnsaved] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
+  const alive = useRef(true);
   const flush = useCallback(async () => {
-    if (inFlight.current || !pending.current || submitted.current) return;
+    if (!alive.current || inFlight.current || !pending.current || submitted.current) return;
     const snapshot = pending.current;
     pending.current = null;
     inFlight.current = true;
@@ -84,6 +85,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
         if (e.code === 'time_up') setTimeUp(true);
         return;
       }
+      if (!alive.current) return; // left the page: a late retry could overwrite a resumed attempt
       pending.current = pending.current ?? snapshot;
       setUnsaved(true);
       if (save.current) clearTimeout(save.current);
@@ -95,6 +97,15 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
     window.addEventListener?.('online', retry);
     return () => window.removeEventListener?.('online', retry);
   }, [flush]);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      // Leaving the test page stops every pending save and retry.
+      alive.current = false;
+      if (save.current) clearTimeout(save.current);
+      save.current = null;
+    };
+  }, []);
   const q = open.questions[state.current]!;
   const answered = open.questions.filter((x) => state.answers[x.id] !== undefined && state.answers[x.id] !== null).length;
   const left = open.deadline === null ? null : remainingSeconds(open.deadline, now);

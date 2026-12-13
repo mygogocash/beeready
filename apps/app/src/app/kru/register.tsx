@@ -14,7 +14,7 @@ import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, T } from '@/components/ui';
-import { fieldErrors, kruApi } from '@/lib/kru-api';
+import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 
 /**
@@ -87,7 +87,7 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
       await refreshKruMe();
       router.replace('/kru/register?step=2');
     } catch (err) {
-      setErrors({ form: 'บันทึกไม่สำเร็จ ลองอีกครั้ง', ...fieldErrors(err) });
+      setErrors({ form: formError(err) ?? '', ...fieldErrors(err) });
     } finally {
       setBusy(false);
     }
@@ -151,7 +151,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
       await refreshKruMe();
       router.replace('/kru');
     } catch (e) {
-      setErrors(fieldErrors(e));
+      setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
       setBusy(false);
     }
@@ -168,6 +168,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
         <T className="text-sm text-ink-500">ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง</T>
         <NotebookFields value={notebook} onChange={setNotebook} errors={errors} />
       </View>
+      {errors.form ? <T className="text-sm text-bad-500" testID="reg-form-error">{errors.form}</T> : null}
       <View className="flex-row justify-end gap-2">
         <Button variant="ghost" label="ข้ามไปก่อน" onPress={() => save(false)} disabled={busy} testID="reg-skip" />
         <Button label="เริ่มทดลองใช้ฟรี 7 วัน" onPress={() => save(true)} busy={busy} testID="reg-finish" />

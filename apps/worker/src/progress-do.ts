@@ -338,9 +338,8 @@ export class UserProgress extends DurableObject<Env> {
    */
   exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports' | 'kru'> {
     const summary = this.summary('', nowMs);
-    const usedKru = this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
     return {
-      kru: usedKru ? new KruStore(this.sql, (fn) => this.ctx.storage.transactionSync(fn)).exportAll() : null,
+      kru: this.kruTablesExist() ? this.kruStore().exportAll() : null,
       profile: summary.profile,
       stats: {
         xp: summary.xp,
@@ -407,17 +406,28 @@ export class UserProgress extends DurableObject<Env> {
    */
   kru(op: KruOp, input?: unknown): unknown {
     if (!KRU_OPS.includes(op)) throw new Error(`unknown kru op: ${String(op)}`);
-    const store = new KruStore(this.sql, (fn) => this.ctx.storage.transactionSync(fn));
+    const store = this.kruStore();
     return (store[op] as (input: unknown) => unknown).call(store, input);
+  }
+
+  private kruStore(): KruStore {
+    return new KruStore(this.sql, (fn) => this.ctx.storage.transactionSync(fn));
+  }
+
+  private kruTablesExist(): boolean {
+    return this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
   }
 
   /** Erases everything but keeps the user ("reset progress"): the tables come back empty. */
   async erase(): Promise<void> {
     if (this.deleted) throw new Error(USER_DELETED);
+    // When the learner joined ครูผู้ช่วย is not progress: a reset must not start a new free trial.
+    const enrolledAt = this.kruTablesExist() ? this.kruStore().enrolledAt() : null;
     await this.ctx.storage.deleteAll();
     // deleteAll() also drops the SQL tables, but this instance stays alive: recreate them on the
     // next call.
     this.schemaReady = false;
+    if (enrolledAt !== null) this.kruStore().keepEnrollment(enrolledAt);
   }
 
   /**

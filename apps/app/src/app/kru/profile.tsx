@@ -6,7 +6,8 @@ import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Loading, T } from '@/components/ui';
-import { fieldErrors, kruApi } from '@/lib/kru-api';
+import { ApiError } from '@/lib/api';
+import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
@@ -17,15 +18,24 @@ export default function Profile() {
   const [editInfo, setEditInfo] = useState(false);
   const [editNotebook, setEditNotebook] = useState(false);
   const [saving, setSaving] = useState(false);
+  // A sign-in as someone else (another tab) closes open editors, so one account's draft is never
+  // shown to, or saved onto, the other.
+  const userId = me?.user.id;
+  useEffect(() => {
+    setEditInfo(false);
+    setEditNotebook(false);
+  }, [userId]);
   if (!me?.profile) return <KruPage><Loading /></KruPage>;
   const p = me.profile;
   // Each editor saves only its own fields, on top of the newest profile, one save at a time (both
   // Save buttons wait), so saving the notebook never puts back an old nickname or the other way.
-  const save = async (patch: Partial<KruProfile>) => {
+  // draftUserId is the account the editor was opened for; the server rejects it too (account_changed).
+  const save = async (draftUserId: string, patch: Partial<KruProfile>) => {
+    const latest = getKruMe() ?? me;
+    if (latest.user.id !== draftUserId) throw new ApiError(409, 'account_changed');
     setSaving(true);
     try {
-      const latest = getKruMe() ?? me;
-      await kruApi.saveProfile(latest.user.id, { ...(latest.profile ?? p), ...patch });
+      await kruApi.saveProfile(draftUserId, { ...(latest.profile ?? p), ...patch });
       await refreshKruMe();
     } finally {
       setSaving(false);
@@ -48,7 +58,7 @@ export default function Profile() {
       <View testID="notebook" className={`gap-3 rounded-3xl border border-ink-900 p-6 ${empty || editNotebook ? 'bg-white' : 'bg-honey-50'}`}>
         <T className="text-xl font-bold">สมุดกำลังใจ</T>
         {empty || editNotebook ? (
-          <NotebookEditor initial={p.notebook} disabled={saving} onSave={async (notebook) => (await save({ notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
+          <NotebookEditor key={me.user.id} initial={p.notebook} disabled={saving} onSave={async (notebook) => (await save(me.user.id, { notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
         ) : (
           <>
             {(
@@ -73,7 +83,7 @@ export default function Profile() {
       <View testID="my-info" className="gap-3 rounded-3xl border border-ink-900 p-6">
         <T className="text-xl font-bold">ข้อมูลของฉัน</T>
         {editInfo ? (
-          <InfoEditor profile={p} disabled={saving} onSave={async ({ nickname, fullName, birthday, avatar }) => (await save({ nickname, fullName, birthday, avatar }), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
+          <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async ({ nickname, fullName, birthday, avatar }) => (await save(me.user.id, { nickname, fullName, birthday, avatar }), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
         ) : (
           <>
             <T>ชื่อ {p.fullName || '–'}</T>
@@ -115,6 +125,7 @@ function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Note
     <View className="gap-3">
       <T className="text-sm text-ink-500">ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง</T>
       <NotebookFields value={n} onChange={setN} errors={errors} />
+      {errors.form ? <T className="text-sm text-bad-500" testID="notebook-form-error">{errors.form}</T> : null}
       <View className="flex-row gap-2">
         {onCancel ? <Button variant="ghost" label="ยกเลิก" onPress={onCancel} /> : null}
         <Button
@@ -127,7 +138,7 @@ function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Note
             try {
               await onSave(n);
             } catch (e) {
-              setErrors(fieldErrors(e));
+              setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
             } finally {
               setBusy(false);
             }
@@ -159,7 +170,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     try {
       await onSave({ ...profile, nickname, fullName, birthday, avatar });
     } catch (e) {
-      setErrors(fieldErrors(e));
+      setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
       setBusy(false);
     }
@@ -179,6 +190,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
       </View>
       <T className="text-sm text-ink-700">รูปโปรไฟล์</T>
       <AvatarPicker value={avatar} onChange={setAvatar} />
+      {errors.form ? <T className="text-sm text-bad-500" testID="info-form-error">{errors.form}</T> : null}
       <View className="flex-row gap-2">
         <Button variant="ghost" label="ยกเลิก" onPress={onCancel} />
         <Button label="บันทึก" busy={busy} disabled={disabled} onPress={submit} testID="info-save" />

@@ -191,7 +191,10 @@ export function kruRoutes(deps: KruDeps) {
     // The trial counts from joining ครูผู้ช่วย (the first profile save), not from when the account
     // was made: an older BeeReady account that joins now still gets its 7 days.
     const now = Date.now();
-    const trial = trialStatus((await store.enrolledAt()) ?? now, now);
+    const enrolledAt = await store.enrolledAt();
+    // Lessons and practice need the profile first (register step 1): it starts the trial clock.
+    if (opts.needAccess && enrolledAt === null) return { error: Response.json({ error: 'profile_required' }, { status: 403, headers: noStore }) };
+    const trial = trialStatus(enrolledAt ?? now, now);
     if (opts.needAccess && !trial.hasAccess) return { error: Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore }) };
     return { user, trial, store };
   }
