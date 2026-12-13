@@ -113,6 +113,13 @@ describe("kru accounts", () => {
 		const saved = await client.put("/api/kru/profile", { ...profile, expectUserId: userId });
 		expect(saved.status, JSON.stringify(saved.body)).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile).toEqual(profile);
+
+		// A partial save changes only its own fields: another tab's older copy can't put back others.
+		const notebook = { goal: "ติดรอบนี้", why: "อยากสอนเด็ก", affirmation: "" };
+		expect((await client.put("/api/kru/profile", { notebook, partial: true, expectUserId: userId })).status).toBe(200);
+		expect((await client.put("/api/kru/profile", { nickname: "มาย", partial: true, expectUserId: userId })).status).toBe(200);
+		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile).toEqual({ ...profile, nickname: "มาย", notebook });
+		expect((await client.put("/api/kru/profile", { nickname: "", partial: true, expectUserId: userId })).status).toBe(400);
 	});
 
 	it("signs in again with the password", async () => {
@@ -278,6 +285,19 @@ describe("kru practice", () => {
 		expect((await client.put("/api/kru/profile", { ...BASIC_PROFILE, expectUserId: userId })).status).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.trial.hasAccess).toBe(false);
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
+	});
+});
+
+describe("kru rate limit", () => {
+	it("caps quiz checks, set starts and submits per learner", async () => {
+		const { client } = await signUp();
+		let status = 200;
+		for (let i = 0; i < 61 && status === 200; i++) status = (await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status;
+		expect(status).toBe(429);
+		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "too_many_requests" });
+		// Another learner has their own count.
+		const other = await signUp();
+		expect((await other.client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
 	});
 });
 

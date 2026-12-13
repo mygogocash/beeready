@@ -7,6 +7,7 @@ import { NumberedQuestion } from '@/components/kru/choices';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { Button, ErrorState, Loading, RichText, T } from '@/components/ui';
+import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { toastError } from '@/lib/kru-toast';
 import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
@@ -81,6 +82,7 @@ export default function LessonPage() {
   const offsets = useRef<Record<string, number>>({});
   const pending = useRef<Set<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingReader = useRef<string | null>(null);
 
   useEffect(() => {
     if (lesson.data) setSeen(lesson.data.seen);
@@ -104,25 +106,40 @@ export default function LessonPage() {
   const practice = doc.practiceSetId ? kruSet(KRU_CATALOG, doc.practiceSetId) : undefined;
   const next = doc.nextLessonId ? kruLesson(KRU_CATALOG, doc.nextLessonId) : undefined;
 
+  const sendReading = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const reader = pendingReader.current;
+    const batch = [...pending.current];
+    pending.current.clear();
+    pendingReader.current = null;
+    if (!reader || !batch.length) return;
+    kruApi.reading(info.id, batch, reader).catch((e) => {
+      // Put the sections back (for the same learner) so the next scroll sends them again; not
+      // when that learner is no longer the one signed in.
+      const gone = e instanceof ApiError && e.code === 'account_changed';
+      if (!gone && (!pendingReader.current || pendingReader.current === reader)) {
+        pendingReader.current = reader;
+        batch.forEach((b) => pending.current.add(b));
+      }
+      toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ จะลองใหม่เมื่ออ่านต่อ');
+    });
+  };
+
   const onScroll = (y: number, height: number) => {
     const fresh = Object.entries(offsets.current)
       .filter(([sid, top]) => top < y + height * 0.8 && !seen.includes(sid))
       .map(([sid]) => sid);
     if (!fresh.length) return;
     setSeen((s) => [...new Set([...s, ...fresh])]);
+    // The queue belongs to the learner who read it: if the account changed, send the old queue
+    // under its own learner first (the server refuses it if that learner is gone), then start anew.
+    const reader = me.user.id;
+    if (pendingReader.current && pendingReader.current !== reader) sendReading();
+    pendingReader.current = reader;
     fresh.forEach((f) => pending.current.add(f));
     if (timer.current) clearTimeout(timer.current);
-    // The batch belongs to the learner who read it; the server refuses it for another account.
-    const reader = me.user.id;
-    timer.current = setTimeout(() => {
-      const batch = [...pending.current];
-      pending.current.clear();
-      kruApi.reading(info.id, batch, reader).catch((e) => {
-        // Put the sections back so the next scroll sends them again; say so once per failure.
-        batch.forEach((b) => pending.current.add(b));
-        toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ จะลองใหม่เมื่ออ่านต่อ');
-      });
-    }, 1500);
+    timer.current = setTimeout(sendReading, 1500);
   };
 
   const check = async () => {

@@ -74,6 +74,17 @@ export interface KruDeps {
 }
 
 const noStore = { 'Cache-Control': 'private, no-store' };
+
+/**
+ * Writes that create attempts or reveal answers (lesson quiz, set start, submit) share the
+ * per-user answer-check limit (60 a minute, far above a person), under a kru: key so the ก.พ.
+ * checks keep their own count. Returns the 429 to send, or null.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: any route of this app
+async function rateLimited(c: Context<AppEnv, any, any>, userId: string): Promise<Response | null> {
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `kru:${userId}` });
+  return success ? null : c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+}
 /** Grace after the deadline for a submit in flight (slow network, the auto-submit at 0). */
 const SUBMIT_GRACE_SEC = 120;
 const MAX_BODY_ANSWERS = 300;
@@ -215,12 +226,17 @@ export function kruRoutes(deps: KruDeps) {
   app.put('/profile', async (c) => {
     const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
-    const body = await readJson<{ expectUserId?: unknown }>(c.req.raw);
+    const body = await readJson<{ expectUserId?: unknown; partial?: unknown } & Record<string, unknown>>(c.req.raw);
     // The account the form was filled for: if another tab signed in as someone else meanwhile,
     // saving would write this learner's details (birthday, notebook) into the other account.
     if (typeof body?.expectUserId !== 'string') return c.json({ error: 'invalid_request' }, 400, noStore);
     if (body.expectUserId !== w.user.id) return c.json({ error: 'account_changed' }, 409, noStore);
-    const parsed = parseKruProfile(body, bangkokDay(Date.now()));
+    // partial: only the fields sent change (the profile page saves one editor at a time), on top of
+    // the stored profile, so a save from another tab's older copy can't put back other fields.
+    const PROFILE_KEYS = ['nickname', 'fullName', 'birthday', 'avatar', 'notebook'] as const;
+    const stored = body.partial === true ? await w.store.getProfile() : null;
+    const input = stored ? { ...stored, ...Object.fromEntries(PROFILE_KEYS.filter((k) => k in body).map((k) => [k, body[k]])) } : body;
+    const parsed = parseKruProfile(input, bangkokDay(Date.now()));
     if (!parsed.ok) return c.json({ error: 'invalid_profile', fields: parsed.errors }, 400, noStore);
     const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now() });
     return c.json({ profile }, 200, noStore);
@@ -322,6 +338,8 @@ export function kruRoutes(deps: KruDeps) {
   app.post('/lessons/:id/quiz', async (c) => {
     const w = await who(c, { fresh: true, needAccess: true });
     if ('error' in w) return w.error;
+    const limited = await rateLimited(c, w.user.id);
+    if (limited) return limited;
     const content = lessonContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
     const body = await readJson<{ answers?: unknown }>(c.req.raw);
@@ -342,6 +360,8 @@ export function kruRoutes(deps: KruDeps) {
   app.post('/sets/:id/start', async (c) => {
     const w = await who(c, { fresh: true, needAccess: true });
     if ('error' in w) return w.error;
+    const limited = await rateLimited(c, w.user.id);
+    if (limited) return limited;
     const content = setContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
     // discardId: "เริ่มใหม่" over the unfinished attempt the learner saw (only that one is dropped).
@@ -398,6 +418,8 @@ export function kruRoutes(deps: KruDeps) {
   app.post('/attempts/:id/submit', async (c) => {
     const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
+    const limited = await rateLimited(c, w.user.id);
+    if (limited) return limited;
     const a = await w.store.getAttempt(c.req.param('id'));
     const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);

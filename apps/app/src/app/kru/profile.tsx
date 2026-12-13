@@ -35,7 +35,7 @@ export default function Profile() {
     if (latest.user.id !== draftUserId) throw new ApiError(409, 'account_changed');
     setSaving(true);
     try {
-      await kruApi.saveProfile(draftUserId, { ...(latest.profile ?? p), ...patch });
+      await kruApi.patchProfile(draftUserId, patch);
       await refreshKruMe();
     } finally {
       setSaving(false);

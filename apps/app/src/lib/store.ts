@@ -691,10 +691,11 @@ function dropAccount(userId: string) {
   markDeleted(userId);
   if (persistedUserId() && persistedUserId() !== userId) {
     removeExamDrafts(userId);
+    removeKruInk(userId);
     loadFromStorage();
   } else {
     clearLocal();
-    wipeDeviceData();
+    wipeDeviceData(userId);
   }
   removePendingDeletionsOf(userId);
 }
@@ -713,6 +714,26 @@ function removeExamDrafts(userId: string) {
       if (!key?.startsWith('bee.exam.')) continue;
       const owner = readJson<{ owner?: unknown }>(ls, key)?.owner;
       if (!owner || owner === userId) keys.push(key);
+    }
+    for (const key of keys) ls.removeItem(key);
+  } catch {
+    // storage blocked: nothing to remove
+  }
+}
+
+/** Where the lesson handwriting of the ครูผู้ช่วย pages is kept (components/kru/ink.web.tsx). */
+export const KRU_INK_PREFIX = 'bee.kru-ink.';
+
+/** Removes `userId`'s ครูผู้ช่วย handwriting from this browser and keeps other learners'. */
+function removeKruInk(userId: string) {
+  const ls = storage();
+  if (!ls) return;
+  try {
+    const own = `${KRU_INK_PREFIX}${userId}.`;
+    const keys: string[] = [];
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i);
+      if (key?.startsWith(own)) keys.push(key);
     }
     for (const key of keys) ls.removeItem(key);
   } catch {
@@ -900,7 +921,8 @@ function markDeleted(userId: string) {
   }
 }
 
-function wasDeleted(userId: string): boolean {
+/** True when this browser saw `userId`'s account deleted (any tab): its data must not be written again. */
+export function wasDeleted(userId: string): boolean {
   const id = fingerprint(userId);
   return deletedMarks().some((m) => m.id === id);
 }
@@ -941,13 +963,16 @@ export function resumeSync() {
  * hints. The marks of deleted accounts stay (they hold no account data), and so do delete requests
  * still waiting for an answer (dropAccount retires this account's own).
  */
-function wipeDeviceData() {
+function wipeDeviceData(userId: string) {
   const ls = storage();
   if (!ls) return;
   try {
     const keys: string[] = [];
     for (let i = 0; i < ls.length; i++) {
       const key = ls.key(i);
+      // ครูผู้ช่วย handwriting is kept per learner (bee.kru-ink.<userId>.<lesson>): other learners'
+      // stays, since it may be their only copy.
+      if (key?.startsWith(KRU_INK_PREFIX) && !key.startsWith(`${KRU_INK_PREFIX}${userId}.`)) continue;
       if (key?.startsWith('bee.') && key !== DELETED_KEY && key !== LEGACY_PENDING_DELETION_KEY && !key.startsWith(PENDING_DELETION_PREFIX)) {
         keys.push(key);
       }

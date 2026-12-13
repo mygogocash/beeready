@@ -67,16 +67,17 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   const [unsaved, setUnsaved] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
   const alive = useRef(true);
-  const flush = useCallback(async () => {
-    if (!alive.current || inFlight.current || !pending.current || submitted.current) return;
+  // final: one last send after the page closed (no retries then, see below).
+  const flush = useCallback(async (final = false) => {
+    if ((!alive.current && !final) || inFlight.current || !pending.current || submitted.current) return;
     const snapshot = pending.current;
     pending.current = null;
     inFlight.current = true;
     try {
       await kruApi.saveState(open.attemptId, snapshot);
       inFlight.current = false;
-      if (pending.current) void flush();
-      else setUnsaved(false);
+      if (pending.current) void flush(!alive.current);
+      else if (alive.current) setUnsaved(false);
     } catch (e) {
       inFlight.current = false;
       // Time is up: answers changed after it are not counted, and a late submit scores the last
@@ -97,13 +98,18 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
     window.addEventListener?.('online', retry);
     return () => window.removeEventListener?.('online', retry);
   }, [flush]);
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
   useEffect(() => {
     alive.current = true;
     return () => {
-      // Leaving the test page stops every pending save and retry.
+      // Leaving the test page sends the latest answers once (also the ones the 800 ms autosave was
+      // still waiting on), right away or after the save in flight, and stops every retry: a late
+      // retry could overwrite answers given since in a resumed attempt.
       alive.current = false;
       if (save.current) clearTimeout(save.current);
       save.current = null;
+      void flushRef.current(true);
     };
   }, []);
   const q = open.questions[state.current]!;
