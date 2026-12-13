@@ -1004,6 +1004,7 @@ const deletedChannel: BroadcastChannel | null = (() => {
     const ch = new BroadcastChannel('bee.deleted');
     ch.onmessage = (e: MessageEvent) => {
       if (typeof e.data === 'string') deletedHere.add(e.data);
+      notifyDeleted();
     };
     return ch;
   } catch {
@@ -1011,9 +1012,29 @@ const deletedChannel: BroadcastChannel | null = (() => {
   }
 })();
 
+/** Told whenever this browser learns of a deletion (this tab, another tab, or stored marks). */
+const deletionListeners = new Set<() => void>();
+function notifyDeleted() {
+  for (const fn of deletionListeners) fn();
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('storage', (e: StorageEvent) => {
+    if (e.key === DELETED_KEY) notifyDeleted();
+  });
+}
+
+/** For open ครูผู้ช่วย pages: call `fn` when a deletion becomes known, to drop what they show. */
+export function onAccountDeleted(fn: () => void): () => void {
+  deletionListeners.add(fn);
+  return () => {
+    deletionListeners.delete(fn);
+  };
+}
+
 function markDeleted(userId: string) {
   const id = fingerprint(userId);
   deletedHere.add(id);
+  notifyDeleted();
   try {
     deletedChannel?.postMessage(id);
   } catch {

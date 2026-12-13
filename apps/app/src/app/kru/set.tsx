@@ -1,6 +1,6 @@
 import { KRU_CATALOG, SUGGESTED_MINUTES_PER_QUESTION, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, Switch, TextInput, View } from 'react-native';
 
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
@@ -22,8 +22,6 @@ export default function SetIntro() {
   const [minutesText, setMinutesText] = useState(plan?.mode === 'adjustable' ? String(plan.suggestedMinutes) : '');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const discardTarget = useRef<string | null>(null);
-  const restartUnsure = useRef(false);
 
   if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
   const part = kruPart(KRU_CATALOG, set.partId)!;
@@ -45,26 +43,29 @@ export default function SetIntro() {
       // a newer try that another tab may have started or resumed meanwhile.
       // If the lookup itself got no answer, what it found (or made) is unknown: the retry opens the
       // try it finds instead of dropping it, since it may be a newer one in use in another tab.
+      // Kept for this tab in sessionStorage, so a reload or a new visit to this screen still knows it.
+      const key = `${owner ?? ''}.${set.id}`;
+      const pendingRestart = restart ? readRestart(key) : { target: null, unsure: false };
       let open;
-      if (restart && discardTarget.current) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: discardTarget.current }, owner);
+      if (restart && pendingRestart.target) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: pendingRestart.target }, owner);
       else {
-        const unsure = restartUnsure.current;
-        restartUnsure.current = restart;
+        const unsure = pendingRestart.unsure;
+        if (restart) writeRestart(key, { target: null, unsure: true });
         try {
           open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
         } catch (e) {
           // Refused before anything was written (4xx, e.g. too many requests): nothing new is
           // unknown, so the next restart may drop what it finds, as before.
-          if (e instanceof ApiError && e.status >= 400 && e.status < 500) restartUnsure.current = unsure;
+          if (restart && e instanceof ApiError && e.status >= 400 && e.status < 500) writeRestart(key, unsure ? { target: null, unsure } : null);
           throw e;
         }
-        restartUnsure.current = false;
+        if (restart) writeRestart(key, null);
         if (restart && open.resumed && !unsure) {
-          discardTarget.current = open.attemptId;
+          writeRestart(key, { target: open.attemptId, unsure: false });
           open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId }, owner);
         }
       }
-      discardTarget.current = null;
+      if (restart) writeRestart(key, null);
       router.push(`/kru/attempt?id=${open.attemptId}`);
     } catch (e) {
       setError(e);
@@ -152,4 +153,32 @@ export default function SetIntro() {
       </View>
     </KruPage>
   );
+}
+
+/** A restart in progress on this tab: the try it is dropping, or that its lookup got no answer. */
+type PendingRestart = { target: string | null; unsure: boolean };
+const restartKey = (key: string) => `bee.kru-restart.${key}`;
+/** Same, in memory, for when sessionStorage is blocked (kept while this tab's page lives). */
+const restartsHere = new Map<string, PendingRestart>();
+
+function readRestart(key: string): PendingRestart {
+  const here = restartsHere.get(key);
+  if (here) return here;
+  try {
+    const v = JSON.parse(sessionStorage.getItem(restartKey(key)) ?? 'null') as Partial<PendingRestart> | null;
+    return { target: typeof v?.target === 'string' ? v.target : null, unsure: v?.unsure === true };
+  } catch {
+    return { target: null, unsure: false };
+  }
+}
+
+function writeRestart(key: string, v: PendingRestart | null) {
+  if (v) restartsHere.set(key, v);
+  else restartsHere.delete(key);
+  try {
+    if (v) sessionStorage.setItem(restartKey(key), JSON.stringify(v));
+    else sessionStorage.removeItem(restartKey(key));
+  } catch {
+    // storage blocked: the copy in memory still covers this page
+  }
 }

@@ -18,7 +18,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { showToast } from '@/lib/kru-toast';
-import { KRU_INK_PREFIX, kruWritesBlocked, onKruWritesChange } from '@/lib/store';
+import { KRU_INK_PREFIX, kruWritesBlocked, onAccountDeleted, onKruWritesChange, wasDeleted } from '@/lib/store';
 
 /**
  * iPad ink for the lesson page: the whole page is paper. Tools: hand (scroll), pen, highlighter,
@@ -93,6 +93,19 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   // Bumped after each deletion check, so strokes held back while it was pending are saved once
   // the deletion is ruled out (a confirmed deletion keeps them out).
   const [writeCheck, setWriteCheck] = useState(0);
+  // A deletion of this learner, known in any tab: drop the handwriting on screen too (it can no
+  // longer be printed from this tab), not only the stored copy.
+  useEffect(
+    () =>
+      onAccountDeleted(() => {
+        if (!wasDeleted(userId)) return;
+        setHist({ past: [], present: [] });
+        setLive(null);
+        drawing.current = null;
+        erasing.current = null;
+      }),
+    [userId],
+  );
   const withheld = useRef(false);
   useEffect(
     () =>
