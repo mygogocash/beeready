@@ -20,7 +20,7 @@ import { QuestionBody } from '@/components/question';
 import { Button, ErrorState, Loading, Sheet, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage } from '@/lib/kru-api';
-import { useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { clearKruUnsaved, readKruUnsaved, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
@@ -44,11 +44,14 @@ export default function AttemptPage() {
     );
   }
   // The test keeps its unsaved answers on this device per learner, so it waits for the learner.
-  if (!me && !meFailed) return <KruPage><Loading /></KruPage>;
+  if (!me) {
+    if (!meFailed) return <KruPage><Loading /></KruPage>;
+    return <KruPage><ErrorState message="โหลดข้อมูลบัญชีไม่สำเร็จ ลองอีกครั้ง" onRetry={() => void refreshKruMe().catch(() => undefined)} /></KruPage>;
+  }
   return (
     <TestPage
-      key={me?.user.id ?? 'unknown'}
-      userId={me?.user.id ?? null}
+      key={me.user.id}
+      userId={me.user.id}
       open={attempt.data as KruOpenAttemptResponse}
       onFinished={(r) => {
         setResult(r);

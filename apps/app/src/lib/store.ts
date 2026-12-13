@@ -1030,6 +1030,9 @@ export function readKruUnsaved(userId: string, attemptId: string): KruUnsaved | 
 
 export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved) {
   if (wasDeleted(userId)) return;
+  // A page opened later (in another tab) owns the attempt now: an older page never replaces its copy.
+  const kept = readKruUnsaved(userId, attemptId);
+  if (kept && kept.epoch > value.epoch) return;
   try {
     storage()?.setItem(unsavedKey(userId, attemptId), JSON.stringify(value));
   } catch {
