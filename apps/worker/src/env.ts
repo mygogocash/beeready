@@ -33,6 +33,12 @@ export interface Env {
    * is sent and sign-up signs in at once.
    */
   RESEND_API_KEY?: string;
+  /**
+   * Epoch ms (digits) when email verification went live on this Worker: set it with RESEND_API_KEY.
+   * Only email sign-ups created after it are ever cleaned up as "unverified"; accounts made before
+   * (when sign-up signed in at once) are never touched. Unset: no clean-up runs.
+   */
+  EMAIL_VERIFY_SINCE?: string;
   /** Sender for account mail; default noreply@formulal.cc. */
   MAIL_FROM?: string;
 }

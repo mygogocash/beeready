@@ -64,9 +64,13 @@ describe("unverified sign-up clean-up", () => {
 		await add(`old-${tag}`, 0, old);
 		await add(`new-${tag}`, 0, now);
 		await add(`ver-${tag}`, 1, old);
-		expect(await cleanupUnverified(db, { now })).toBeGreaterThanOrEqual(1);
+		const since = old - 86_400_000;
+		// A sign-up older than the go-live time (it signed in at once) is never cleaned up.
+		await add(`pre-${tag}`, 0, since - 86_400_000);
+		expect(await cleanupUnverified(db, { now, since: 0 })).toBe(0);
+		expect(await cleanupUnverified(db, { now, since })).toBeGreaterThanOrEqual(1);
 		const left = await db.prepare(`SELECT id FROM user WHERE id LIKE ?`).bind(`%-${tag}`).all<{ id: string }>();
-		expect(left.results.map((r) => r.id).sort()).toEqual([`new-${tag}`, `ver-${tag}`]);
+		expect(left.results.map((r) => r.id).sort()).toEqual([`new-${tag}`, `pre-${tag}`, `ver-${tag}`]);
 		const accounts = await db.prepare(`SELECT COUNT(*) AS n FROM account WHERE user_id = ?`).bind(`old-${tag}`).first<{ n: number }>();
 		expect(accounts?.n).toBe(0);
 	});

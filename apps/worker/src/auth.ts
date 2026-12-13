@@ -54,7 +54,9 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
             sendOnSignUp: true,
             // Signing in before verifying sends a fresh link.
             sendOnSignIn: true,
-            autoSignInAfterVerification: true,
+            // Never: the browser that opens the link is not proof of who chose the password (someone
+            // may have signed up with this address and their own password). The owner signs in.
+            autoSignInAfterVerification: false,
             expiresIn: 24 * 60 * 60,
             sendVerificationEmail: async ({ user, url }: { user: { email: string; name: string }; url: string }) => {
               await verificationMail(env, user, url);

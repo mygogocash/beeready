@@ -430,8 +430,10 @@ export default {
         const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
         console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
         // Email sign-ups never verified (they can't sign in, so hold no data): free the address.
-        if (emailVerificationOn(env) && !isDryRun(env.GUEST_CLEANUP_DRY_RUN)) {
-          const unverified = await cleanupUnverified(env.DB).catch((e: unknown) => {
+        // Only accounts made after verification went live (EMAIL_VERIFY_SINCE): earlier ones signed in at once.
+        const verifySince = Number(env.EMAIL_VERIFY_SINCE);
+        if (emailVerificationOn(env) && verifySince > 0 && !isDryRun(env.GUEST_CLEANUP_DRY_RUN)) {
+          const unverified = await cleanupUnverified(env.DB, { since: verifySince }).catch((e: unknown) => {
             console.error(JSON.stringify({ event: 'unverified_cleanup_failed', error: String(e) }));
             return 0;
           });
