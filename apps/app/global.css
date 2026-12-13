@@ -39,3 +39,11 @@ body.kru a[href] {
     transform: translateY(1px);
   }
 }
+
+/* Motion (CSS transitions on bars, switches, card lifts) is off when the device asks for less. */
+@media (prefers-reduced-motion: reduce) {
+  body.kru * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

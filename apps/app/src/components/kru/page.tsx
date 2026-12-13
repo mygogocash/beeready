@@ -1,6 +1,6 @@
 import { type Avatar, trialPillText } from '@beeready/shared';
 import { type Href, router } from 'expo-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
 import {
@@ -13,7 +13,10 @@ import {
   HeaderBar,
   MenuPanel,
   PAGE_COLUMN,
+  Popup,
+  Reveal,
   SectionHeading,
+  SlideUp,
   Text,
   ToastView,
   TrialPill,
@@ -161,8 +164,17 @@ function KruToast() {
   if (!t) return null;
   return (
     <View pointerEvents="box-none" className="absolute inset-x-0 bottom-6 z-50 items-center px-4">
-      <ToastView key={t.id} text={t.text} tone={t.tone === 'error' ? 'error' : 'info'} onClose={hideToast} />
+      <SlideUp key={t.id}>
+        <ToastView text={t.text} tone={t.tone === 'error' ? 'error' : 'info'} onClose={hideToast} />
+      </SlideUp>
     </View>
+  );
+}
+
+/** The page's blocks, with fragments opened up, so each block keeps the page's gap. */
+function blocks(children: ReactNode): ReactNode[] {
+  return Children.toArray(children).flatMap((c) =>
+    isValidElement(c) && c.type === Fragment ? blocks((c as ReactElement<{ children?: ReactNode }>).props.children) : [c],
   );
 }
 
@@ -195,7 +207,21 @@ export function KruPage({
         onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
       >
         <Header auth={auth} />
-        <View className="gap-6 md:gap-8">{mounted ? children : null}</View>
+        {/* Blocks fade up into place top to bottom when the page opens (off with reduced motion). */}
+        <View className="gap-6 md:gap-8">
+          {mounted
+            ? blocks(children).map((c, i) =>
+                // A popup is a layer, not a block: leave it unwrapped so it adds no gap.
+                isValidElement(c) && c.type === Popup ? (
+                  c
+                ) : (
+                  <Reveal key={i} index={i}>
+                    {c}
+                  </Reveal>
+                ),
+              )
+            : null}
+        </View>
         <Footer />
       </ScrollView>
       <KruToast />

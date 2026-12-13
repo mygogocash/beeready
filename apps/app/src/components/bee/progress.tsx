@@ -1,5 +1,6 @@
-import { View } from 'react-native';
+import { Animated, View } from 'react-native';
 
+import { useGrow, webTransition } from './motion';
 import { Text } from './text';
 import { PASS_PCT_DEFAULT, color } from './tokens';
 
@@ -22,7 +23,7 @@ export function MeterBar({ pct, label = 'ความเข้าใจ', emptyT
         </Text>
       </View>
       <View className="h-3 overflow-hidden rounded-full border border-cocoa-900 bg-hive-200">
-        <View style={{ width: `${clamp(pct ?? 0)}%` }} className="h-full bg-hive-500" />
+        <View style={[{ width: `${clamp(pct ?? 0)}%` }, webTransition('width', 500)]} className="h-full bg-hive-500" />
       </View>
     </View>
   );
@@ -50,7 +51,7 @@ export function PassBar({
   return (
     <View style={width ? { width: '100%', maxWidth: width } : undefined} className="gap-1" accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct ?? 0 }}>
       <View className={`h-3 rounded-full border ${tone === 'dark' ? 'border-white/60 bg-transparent' : 'border-cocoa-900 bg-white'}`}>
-        <View style={{ width: `${clamp(pct ?? 0)}%`, backgroundColor: barFill }} className="h-full rounded-full" />
+        <View style={[{ width: `${clamp(pct ?? 0)}%`, backgroundColor: barFill }, webTransition('width', 500)]} className="h-full rounded-full" />
         <View style={{ left: `${passPct}%`, backgroundColor: color.sky }} className="absolute -bottom-1.5 -top-1.5 w-[3px] rounded" />
       </View>
       {showLabel ? (
@@ -65,7 +66,7 @@ export function PassBar({
 export function ProgressLine({ pct, tone = 'cocoa', testID }: { pct: number; tone?: 'cocoa' | 'sky'; testID?: string }) {
   return (
     <View testID={testID} className="h-1.5 overflow-hidden rounded-full bg-cocoa-200" accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct }}>
-      <View style={{ width: `${clamp(pct)}%` }} className={`h-full rounded-full ${tone === 'sky' ? 'bg-sky-500' : 'bg-cocoa-900'}`} />
+      <View style={[{ width: `${clamp(pct)}%` }, webTransition('width', 400)]} className={`h-full rounded-full ${tone === 'sky' ? 'bg-sky-500' : 'bg-cocoa-900'}`} />
     </View>
   );
 }
@@ -77,6 +78,8 @@ const COLUMN_H = 160;
 
 /** Columns on the cocoa block: white fill when fine, honey when it needs focus, sky dashed pass line. */
 export function ScoreColumns({ columns, passPct = PASS_PCT_DEFAULT }: { columns: Column[]; passPct?: number }) {
+  // Columns grow up from the floor once when the block opens (Apple-style purposeful motion).
+  const grow = useGrow(250);
   return (
     <View className="gap-2">
       <View className="flex-row justify-around gap-2 md:gap-6">
@@ -86,7 +89,7 @@ export function ScoreColumns({ columns, passPct = PASS_PCT_DEFAULT }: { columns:
           return (
             <View key={c.label} testID={c.testID} className="min-w-0 flex-1 items-center gap-1 md:max-w-[140px]">
               <View style={{ height: COLUMN_H }} className="w-12 justify-end overflow-hidden rounded-[12px] border border-white/70 md:w-14">
-                <View style={{ height: `${fill}%` }} className={focus ? 'bg-hive-500' : 'bg-white'} />
+                <Animated.View style={{ height: grow.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${fill}%`] }) }} className={focus ? 'bg-hive-500' : 'bg-white'} />
               </View>
               <Text variant="h3" tone="white" className="mt-2">
                 {c.pct === null ? '–' : `${c.pct}%`}

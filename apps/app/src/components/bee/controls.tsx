@@ -5,6 +5,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, View } from 'react-nat
 import { CircleButton } from './button';
 import { NumberBox } from './input';
 import { Text } from './text';
+import { webTransition } from './motion';
 import { color, hardShadow } from './tokens';
 
 /* ------------------------------------------------------------------ switch */
@@ -21,12 +22,16 @@ export function Switch({ value, onChange, accessibilityLabel, disabled, testID }
       onPress={() => onChange(!value)}
       testID={testID}
       hitSlop={6}
+      style={webTransition('background-color', 250)}
       className={`h-9 w-16 justify-center rounded-full border border-cocoa-900 ${value ? 'bg-sky-500' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
     >
-      <View style={{ transform: [{ translateX: value ? 30 : 4 }] }} className="h-[26px] w-[26px] rounded-full bg-cocoa-900" />
+      {/* the knob slides with a small overshoot at the end (Framer-style spring) */}
+      <View style={[{ transform: [{ translateX: value ? 30 : 4 }] }, webTransition('transform', 320), SPRING_EASE]} className="h-[26px] w-[26px] rounded-full bg-cocoa-900" />
     </Pressable>
   );
 }
+
+const SPRING_EASE = { transitionTimingFunction: 'cubic-bezier(.3,1.6,.5,1)' } as object;
 
 /* ------------------------------------------------------------------ toast */
 

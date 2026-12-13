@@ -1,7 +1,8 @@
 import { type KruReviewItem, type Question, splitHighlights } from '@beeready/shared';
+import type { ReactNode } from 'react';
 import { Text as RNText, Pressable, View } from 'react-native';
 
-import { Card, Highlight, StatusTag, Text, type TextVariant, color } from '@/components/bee';
+import { Card, Highlight, Pop, Shake, StatusTag, Text, type TextVariant, color } from '@/components/bee';
 import { CHOICE_LETTERS } from '@/components/question';
 
 /** Text with **key term** markup: the term is bold on a honey highlight (same size as the text). */
@@ -98,11 +99,13 @@ export function ChoiceList({
             <Text variant="body" weight="bold" className="w-6">
               {CHOICE_LETTERS[i]}
             </Text>
-            <View style={{ backgroundColor: bg }} className="flex-shrink rounded-[8px] px-2 py-0.5">
-              <Text variant="lead" weight={picked || right ? 'medium' : 'regular'} className={wrongPick ? 'line-through' : ''}>
-                {c}
-              </Text>
-            </View>
+            <ChoiceMotion pop={!review && picked} shake={!!wrongPick}>
+              <View style={{ backgroundColor: bg }} className="flex-shrink rounded-[8px] px-2 py-0.5">
+                <Text variant="lead" weight={picked || right ? 'medium' : 'regular'} className={wrongPick ? 'line-through' : ''}>
+                  {c}
+                </Text>
+              </View>
+            </ChoiceMotion>
             {right ? <StatusTag status="ok" label="คำตอบที่ถูก" /> : null}
             {wrongPick ? <StatusTag status="error" label="ผิด" /> : null}
           </Pressable>
@@ -110,6 +113,16 @@ export function ChoiceList({
       })}
       {review && showExplanation ? <Explanation question={question} review={review} /> : null}
     </View>
+  );
+}
+
+/** Picking bounces the sky tag a little; the learner's wrong pick shakes once in the เฉลย. */
+function ChoiceMotion({ pop, shake, children }: { pop: boolean; shake: boolean; children: ReactNode }) {
+  if (shake) return <Shake style={{ flexShrink: 1 }}>{children}</Shake>;
+  return (
+    <Pop trigger={pop} style={{ flexShrink: 1 }}>
+      {children}
+    </Pop>
   );
 }
 

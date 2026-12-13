@@ -14,7 +14,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
 
-import { PassBar, Button, Card, color, Flag, Highlight, Loading, Popup, ProgressLine, ErrorState, Text } from '@/components/bee';
+import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Text } from '@/components/bee';
 import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
@@ -336,7 +336,9 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
             testID="test-flag"
             className="min-h-[40px] flex-row items-center gap-2 self-start"
           >
-            <Flag size={18} color={color.ink} />
+            <Pop trigger={flagged}>
+              <Flag size={18} color={flagged ? color.sky700 : color.ink} />
+            </Pop>
             <Text variant="small" weight="medium" className="underline">
               {flagged ? 'เอาเครื่องหมายออก' : 'ทำเครื่องหมายข้อนี้'}
             </Text>

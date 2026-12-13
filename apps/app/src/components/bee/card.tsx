@@ -2,6 +2,7 @@ import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, View, type ViewProps } from 'react-native';
 
+import { webTransition } from './motion';
 import { hardShadow } from './tokens';
 
 /**
@@ -68,9 +69,20 @@ export function LinkCard({
   return (
     <Link href={href} asChild>
       <Pressable accessibilityRole="link" accessibilityLabel={accessibilityLabel} testID={testID} className={card.className}>
-        <Card {...card} className="flex-1">
-          {children}
-        </Card>
+        {/* Hover lifts the card and lengthens its shadow; press settles it back (CSS, web only). */}
+        {({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => (
+          <Card
+            {...card}
+            className="flex-1"
+            style={[
+              webTransition('transform, box-shadow', 220),
+              hovered && !pressed ? [hardShadow((card.size ?? 'card') === 'box' ? 8 : 9), { transform: [{ translateY: -4 }] }] : null,
+              card.style,
+            ]}
+          >
+            {children}
+          </Card>
+        )}
       </Pressable>
     </Link>
   );

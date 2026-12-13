@@ -14,3 +14,4 @@ export * from './art';
 export * from './layout';
 export * from './calendar-parts';
 export * from './icons';
+export * from './motion';
