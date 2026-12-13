@@ -721,6 +721,9 @@ function retryMarkLater(userId: string) {
       markDeleted(id);
       if (markStored(id)) {
         markRetries.delete(id);
+        // Anything an open tab wrote for this learner before the mark landed goes too.
+        removeExamDrafts(id);
+        removeKruInk(id);
         removePendingDeletionsOf(id);
       }
     }
