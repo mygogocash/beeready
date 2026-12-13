@@ -4,7 +4,8 @@ import { revalidatePath } from 'next/cache.js'
 import { ROLES, type Role } from '@/access'
 import type { RequestContext } from 'payload'
 
-import { lockAccount, unlockAccount } from '@/lib/account-lock'
+import { provePassword } from '@/lib/password-proof'
+import { withRecordLock } from '@/lib/record-lock'
 import { act, as, type Staff } from '@/studio/server'
 
 const isRole = (r: string): r is Role => (ROLES as readonly string[]).includes(r)
@@ -26,18 +27,19 @@ const CHANGED = 'This account has changed. Reload the page and try again.'
  * Runs `write` on the account (id, email, creation time) with the account's lock held: the account
  * is checked under the lock, and every other change or delete of it (studio, /admin or REST) waits
  * for the lock (Users hooks), so the write by id reaches exactly the account that was checked.
- * `write` gets the context to pass to Payload, which carries the lock's token.
  */
-async function onAccount(staff: Staff, id: number, email: string, createdAt: string, changed: string, write: (context: RequestContext, account: { email: string }) => Promise<void>) {
-  const context: RequestContext = {}
-  await lockAccount(staff.payload, context, id)
-  try {
-    const user = await staff.payload.findByID({ collection: 'users', id, depth: 0, disableErrors: true, ...as(staff) })
-    if (!user || user.email.toLowerCase() !== email.trim().toLowerCase() || user.createdAt !== createdAt) throw new Error(changed)
-    await write(context, { email: user.email })
-  } finally {
-    await unlockAccount(staff.payload, context, id)
-  }
+function onAccount(staff: Staff, id: number, email: string, createdAt: string, changed: string, write: (context: RequestContext, account: { email: string }) => Promise<void>) {
+  return withRecordLock(
+    staff.payload,
+    'users',
+    id,
+    async () => {
+      const user = await staff.payload.findByID({ collection: 'users', id, depth: 0, disableErrors: true, ...as(staff) })
+      if (!user || user.email.toLowerCase() !== email.trim().toLowerCase() || user.createdAt !== createdAt) throw new Error(changed)
+      return { email: user.email }
+    },
+    write,
+  )
 }
 
 export async function setStaffRole(id: number, email: string, createdAt: string, role: string) {
@@ -89,13 +91,10 @@ export async function updateMyAccount(input: { name: string; currentPassword: st
     await onAccount(staff, me.id, me.email, me.createdAt, gone, async (context) => {
       if (input.newPassword) {
         if (input.newPassword.length < 12) throw new Error('Use a new password of at least 12 characters.')
-        let proved: { id?: unknown; createdAt?: unknown } | undefined
-        try {
-          proved = (await staff.payload.login({ collection: 'users', data: { email: me.email, password: input.currentPassword } })).user
-        } catch {
-          throw new Error('Your current password is incorrect.')
-        }
-        if (proved?.id !== me.id || proved?.createdAt !== me.createdAt) throw new Error(gone)
+        // Checked without signing in (no session is created), for the account the lock holds.
+        const proof = await provePassword(staff.payload, me.id, input.currentPassword)
+        if (proof === 'locked') throw new Error('Too many wrong passwords: this account is locked for a while. Try again later.')
+        if (proof !== 'ok') throw new Error('Your current password is incorrect.')
         data.password = input.newPassword
       }
       await staff.payload.update({ collection: 'users', id: me.id, data, context, ...as(staff) })

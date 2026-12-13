@@ -3,6 +3,7 @@ import { APIError, type CollectionConfig } from 'payload'
 import { getSanitizedUploadFilename } from 'payload/shared'
 
 import { hasRole } from '../access'
+import { fenceWrite, releaseFenced } from '../lib/record-lock'
 
 /** Raster image types and the file extensions each may carry. */
 export const MEDIA_TYPES: Readonly<Record<string, readonly string[]>> = {
@@ -62,6 +63,9 @@ export const Media: CollectionConfig = {
           ? mediaUploadProblem(detected, getSanitizedUploadFilename(req.file.name))
           : 'This file is not a PNG, JPEG, WebP or GIF image.'
         if (problem) throw new APIError(problem, 400, null, true)
+        // Fence the record before Payload touches its file (see record-lock.ts).
+        const id = (args as { id?: number | string }).id
+        if (id != null) await fenceWrite(req.payload, req.context, 'media', Number(id))
         return args
       },
     ],
@@ -84,6 +88,34 @@ export const Media: CollectionConfig = {
         const problem = mediaUploadProblem(data.mimeType, data.filename)
         if (problem) throw new APIError(problem, 400, null, true)
         return data
+      },
+      // Last: a change waits for (or is fenced by) the image's lock, so it cannot land between a
+      // studio action's check of the image and its write.
+      async ({ data, operation, originalDoc, req, context }) => {
+        if (operation === 'update' && originalDoc?.id != null) await fenceWrite(req.payload, context, 'media', Number(originalDoc.id))
+        return data
+      },
+    ],
+    afterChange: [
+      async ({ doc, operation, req, context }) => {
+        if (operation === 'update') await releaseFenced(req.payload, context, 'media', Number(doc.id))
+        return doc
+      },
+    ],
+    // Runs before Payload deletes the stored files, so a delete never reaches a replaced image.
+    beforeDelete: [
+      async ({ id, req, context }) => {
+        await fenceWrite(req.payload, context, 'media', Number(id))
+      },
+    ],
+    afterDelete: [
+      async ({ id, req, context }) => {
+        await releaseFenced(req.payload, context, 'media', Number(id))
+      },
+    ],
+    afterError: [
+      async ({ req }) => {
+        await releaseFenced(req.payload, req.context, 'media')
       },
     ],
   },

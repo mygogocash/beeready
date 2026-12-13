@@ -123,47 +123,85 @@ describe('studio write guards on questions', () => {
   })
 })
 
-describe('account lock fences every change of an account', () => {
+describe('write locks fence every change of an account or image', () => {
+  const drizzle = () => (local.payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<unknown[]> } }).drizzle
+
   it('refuses other writes while held, lets the holder write, and frees the account afterwards', async () => {
-    const { lockAccount, unlockAccount } = await import('../src/lib/account-lock')
+    const { lockRecord, unlockRecord } = await import('../src/lib/record-lock')
     const { payload } = local
     const admin = await anAdmin()
     const as = { user: admin, overrideAccess: false as const }
     const target = await payload.create({ collection: 'users', data: { email: 'target@example.test', password: 'test password', role: 'reviewer' } })
 
     const held: Record<string, unknown> = {}
-    await lockAccount(payload, held, target.id)
+    await lockRecord(payload, held, 'users', target.id)
     try {
       // Anyone else (/admin, REST, another studio action): no change, no delete, no second lock.
       await expect(payload.update({ collection: 'users', id: target.id, data: { email: 'other@example.test' }, ...as })).rejects.toThrow(/changing this account/)
       await expect(payload.delete({ collection: 'users', id: target.id, ...as })).rejects.toThrow(/changing this account/)
-      await expect(lockAccount(payload, {}, target.id)).rejects.toThrow(/changing this account/)
+      await expect(lockRecord(payload, {}, 'users', target.id)).rejects.toThrow(/changing this account/)
       // The holder writes through its own lock.
       const changed = await payload.update({ collection: 'users', id: target.id, data: { role: 'editor' }, context: held, ...as })
       expect(changed.role).toBe('editor')
     } finally {
-      await unlockAccount(payload, held, target.id)
+      await unlockRecord(payload, held, 'users', target.id)
     }
 
     // Released: an ordinary write takes and frees the lock by itself.
     const after = await payload.update({ collection: 'users', id: target.id, data: { name: 'Target' }, ...as })
     expect(after.name).toBe('Target')
-    const drizzle = (payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<unknown[]> } }).drizzle
-    expect(await drizzle.all(sql`SELECT * FROM account_locks`)).toHaveLength(0)
+    expect(await drizzle().all(sql`SELECT * FROM write_locks`)).toHaveLength(0)
     await payload.delete({ collection: 'users', id: target.id, ...as })
-    expect(await drizzle.all(sql`SELECT * FROM account_locks`)).toHaveLength(0)
+    expect(await drizzle().all(sql`SELECT * FROM write_locks`)).toHaveLength(0)
   })
 
-  it('takes over a lock that has expired', async () => {
-    const { lockAccount, unlockAccount } = await import('../src/lib/account-lock')
+  it('refuses a write whose own lock expired instead of taking a new one, and takes over an expired lock', async () => {
+    const { lockRecord, unlockRecord } = await import('../src/lib/record-lock')
     const { payload } = local
     const user = await payload.create({ collection: 'users', data: { email: 'stale-lock@example.test', password: 'test password', role: 'editor' } })
-    const drizzle = (payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<unknown[]> } }).drizzle
-    await drizzle.all(sql`INSERT INTO account_locks (user_id, token, expires_at) VALUES (${user.id}, 'old', ${Date.now() - 1}) RETURNING token`)
-    const context: Record<string, unknown> = {}
-    await lockAccount(payload, context, user.id)
-    await unlockAccount(payload, context, user.id)
-    expect(await drizzle.all(sql`SELECT * FROM account_locks`)).toHaveLength(0)
+    const held: Record<string, unknown> = {}
+    await lockRecord(payload, held, 'users', user.id)
+    await drizzle().all(sql`UPDATE write_locks SET expires_at = ${Date.now() - 1} RETURNING doc_id`)
+    await expect(payload.update({ collection: 'users', id: user.id, data: { name: 'Late' }, context: held, overrideAccess: true })).rejects.toThrow(/took too long/)
+    expect((await payload.findByID({ collection: 'users', id: user.id })).name).toBeFalsy()
+
+    const fresh: Record<string, unknown> = {}
+    await lockRecord(payload, fresh, 'users', user.id)
+    await unlockRecord(payload, fresh, 'users', user.id)
+    await unlockRecord(payload, held, 'users', user.id)
+    expect(await drizzle().all(sql`SELECT * FROM write_locks`)).toHaveLength(0)
+  })
+
+  it('checks a password without signing in, and counts a wrong one towards the lockout', async () => {
+    const { provePassword } = await import('../src/lib/password-proof')
+    const { payload } = local
+    const user = await payload.create({ collection: 'users', data: { email: 'proof@example.test', password: 'right password', role: 'editor' } })
+    expect(await provePassword(payload, user.id, 'right password')).toBe('ok')
+    expect(await provePassword(payload, user.id, 'wrong password')).toBe('wrong')
+    const after = (await payload.findByID({ collection: 'users', id: user.id, showHiddenFields: true })) as unknown as { loginAttempts?: number; sessions?: unknown[] }
+    expect(after.loginAttempts).toBe(1)
+    expect(after.sessions ?? []).toHaveLength(0)
+  })
+
+  it('fences image changes and deletes the same way', async () => {
+    const { lockRecord, unlockRecord } = await import('../src/lib/record-lock')
+    const { payload } = local
+    const admin = await anAdmin()
+    const as = { user: admin, overrideAccess: false as const }
+    // 1x1 PNG
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+    const image = await payload.create({ collection: 'media', data: { alt: 'Dot' }, file: { data: png, mimetype: 'image/png', name: 'dot.png', size: png.length }, ...as })
+    const held: Record<string, unknown> = {}
+    await lockRecord(payload, held, 'media', image.id)
+    try {
+      await expect(payload.update({ collection: 'media', id: image.id, data: { alt: 'Other' }, ...as })).rejects.toThrow(/changing this image/)
+      await expect(payload.delete({ collection: 'media', id: image.id, ...as })).rejects.toThrow(/changing this image/)
+      expect((await payload.update({ collection: 'media', id: image.id, data: { alt: 'Mine' }, context: held, ...as })).alt).toBe('Mine')
+    } finally {
+      await unlockRecord(payload, held, 'media', image.id)
+    }
+    await payload.delete({ collection: 'media', id: image.id, ...as })
+    expect(await drizzle().all(sql`SELECT * FROM write_locks`)).toHaveLength(0)
   })
 })
 

@@ -1,26 +1,48 @@
 'use server'
 import { revalidatePath } from 'next/cache.js'
 
-import { act, as } from '@/studio/server'
+import { withRecordLock } from '@/lib/record-lock'
+import { act, as, type Staff } from '@/studio/server'
 
-/** Matched by id, file name AND upload time (never changes), so a stale page never changes another image's description. */
+const CHANGED = 'This image has changed. Reload the page and try again.'
+
+/**
+ * Runs `write` with the image's lock held, after checking under the lock that the id still holds
+ * the image on screen (file name AND upload time, which never change). Every other change or delete
+ * of the image waits for the lock (Media hooks), so the write by id, and a delete's file cleanup,
+ * reach exactly that image.
+ */
+function onImage(staff: Staff, id: number, filename: string, createdAt: string, write: Parameters<typeof withRecordLock>[4]) {
+  return withRecordLock(
+    staff.payload,
+    'media',
+    id,
+    async () => {
+      const doc = await staff.payload.findByID({ collection: 'media', id, depth: 0, disableErrors: true, ...as(staff) })
+      if (!doc || doc.filename !== filename || doc.createdAt !== createdAt) throw new Error(CHANGED)
+      return doc
+    },
+    write,
+  )
+}
+
 export async function updateAlt(id: number, filename: string, createdAt: string, alt: string) {
   const result = await act(async (staff) => {
     if (!alt.trim()) throw new Error('Describe the image for screen readers.')
-    const res = await staff.payload.update({ collection: 'media', where: { and: [{ id: { equals: id } }, { filename: { equals: filename } }, { createdAt: { equals: createdAt } }] }, data: { alt: alt.trim() }, ...as(staff) })
-    if (res.errors.length) throw new Error(String(res.errors[0].message))
-    if (res.docs.length !== 1) throw new Error('This image has changed. Reload the page and try again.')
+    await onImage(staff, id, filename, createdAt, async (context) => {
+      await staff.payload.update({ collection: 'media', id, data: { alt: alt.trim() }, context, ...as(staff) })
+    })
   }, 'admin', 'editor')
   revalidatePath('/media')
   return result
 }
 
-/** Deletes the image on screen: matched by id AND file name, so a stale page never deletes another. */
+/** Deletes the image on screen, never one that has since taken its id. */
 export async function deleteMedia(id: number, filename: string, createdAt: string) {
   const result = await act(async (staff) => {
-    const res = await staff.payload.delete({ collection: 'media', where: { and: [{ id: { equals: id } }, { filename: { equals: filename } }, { createdAt: { equals: createdAt } }] }, ...as(staff) })
-    if (res.errors.length) throw new Error(String(res.errors[0].message))
-    if (res.docs.length !== 1) throw new Error('This image has changed. Reload the page and try again.')
+    await onImage(staff, id, filename, createdAt, async (context) => {
+      await staff.payload.delete({ collection: 'media', id, context, ...as(staff) })
+    })
   }, 'admin')
   revalidatePath('/media')
   return result

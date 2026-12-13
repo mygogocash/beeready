@@ -2,7 +2,7 @@ import * as migration_20261211_111052_init from './20261211_111052_init';
 import * as migration_20261211_124452_roles from './20261211_124452_roles';
 import * as migration_20261212_024414_question_mock from './20261212_024414_question_mock';
 import * as migration_20261213_120000_question_locks from './20261213_120000_question_locks';
-import * as migration_20261213_160000_account_locks from './20261213_160000_account_locks';
+import * as migration_20261213_160000_write_locks from './20261213_160000_write_locks';
 
 export const migrations = [
   {
@@ -26,8 +26,8 @@ export const migrations = [
     name: '20261213_120000_question_locks',
   },
   {
-    up: migration_20261213_160000_account_locks.up,
-    down: migration_20261213_160000_account_locks.down,
-    name: '20261213_160000_account_locks',
+    up: migration_20261213_160000_write_locks.up,
+    down: migration_20261213_160000_write_locks.down,
+    name: '20261213_160000_write_locks',
   },
 ];
