@@ -703,6 +703,32 @@ function dropAccount(userId: string) {
   // Retire the request only once the mark is stored; otherwise the next settle check (which also
   // finds this account deleted) cleans up and tries the mark again.
   if (markStored(userId)) removePendingDeletionsOf(userId);
+  else retryMarkLater(userId);
+}
+
+/**
+ * Last resort when storage holds neither the mark nor the request (full, nothing left to free):
+ * this tab keeps trying to store the mark while it stays open, so other tabs learn of it as soon as
+ * there is room, even without BroadcastChannel.
+ */
+const markRetries = new Set<string>();
+let markTimer: ReturnType<typeof setInterval> | null = null;
+function retryMarkLater(userId: string) {
+  markRetries.add(userId);
+  if (markTimer || typeof setInterval === 'undefined') return;
+  markTimer = setInterval(() => {
+    for (const id of markRetries) {
+      markDeleted(id);
+      if (markStored(id)) {
+        markRetries.delete(id);
+        removePendingDeletionsOf(id);
+      }
+    }
+    if (!markRetries.size && markTimer) {
+      clearInterval(markTimer);
+      markTimer = null;
+    }
+  }, 10_000);
 }
 
 /**
@@ -791,6 +817,7 @@ async function settleDeletedAccount(): Promise<boolean> {
         // room, and keep the receipt (for the next check) until it does, so open tabs stop writing.
         if (!markStored(saved.userId)) markDeleted(saved.userId);
         if (markStored(saved.userId)) removePendingDeletion(saved, true);
+        else retryMarkLater(saved.userId);
       }
       continue;
     }
