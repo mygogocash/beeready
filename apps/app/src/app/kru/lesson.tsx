@@ -96,9 +96,9 @@ export default function LessonPage() {
 }
 
 /** Where a lesson section starts, in the viewport's coordinates (null when not laid out). */
-function viewportTop(node: unknown): number | null {
-  const el = node as { getBoundingClientRect?: () => { top: number } } | null;
-  return el?.getBoundingClientRect ? el.getBoundingClientRect().top : null;
+function viewportRect(node: unknown): { top: number; bottom: number } | null {
+  const el = node as { getBoundingClientRect?: () => { top: number; bottom: number } } | null;
+  return el?.getBoundingClientRect ? el.getBoundingClientRect() : null;
 }
 
 function LessonView({ id }: { id: string }) {
@@ -111,6 +111,9 @@ function LessonView({ id }: { id: string }) {
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [seen, setSeen] = useState<string[]>([]);
+  // The trial ended while the lesson was open: no more reading saves or checks from this page.
+  const [trialOver, setTrialOver] = useState(false);
+  const trialDone = useRef(false);
   // The section views (DOM nodes on web): measured against the viewport when the page scrolls, so
   // a section counts as read only once it is really on screen.
   const offsets = useRef<Record<string, unknown>>({});
@@ -142,7 +145,7 @@ function LessonView({ id }: { id: string }) {
     return <KruPage><ErrorState message="โหลดข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง" onRetry={retry} /></KruPage>;
   }
   if (lesson.loading || !me) return <KruPage><Loading /></KruPage>;
-  if (trialEnded(lesson.error)) return <KruPage><TrialGate /></KruPage>;
+  if (trialEnded(lesson.error) || trialOver) return <KruPage><TrialGate /></KruPage>;
   if (!lesson.data) return <KruPage><ErrorState message={loadErrorMessage(lesson.error, 'ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ')} onRetry={lesson.reload} /></KruPage>;
 
   const { info, doc, quiz } = lesson.data;
@@ -159,8 +162,13 @@ function LessonView({ id }: { id: string }) {
     const batch = [...pending.current];
     pending.current.clear();
     pendingReader.current = null;
-    if (!reader || !batch.length) return;
+    if (!reader || !batch.length || trialDone.current) return;
     kruApi.reading(info.id, batch, reader).catch((e) => {
+      // The trial is over: refused for good, so no retry; the page shows the plan gate.
+      if (trialEnded(e)) {
+        endTrial();
+        return;
+      }
       // Put the sections back (for the same learner) so the next scroll sends them again; not
       // when that learner is no longer the one signed in.
       const gone = e instanceof ApiError && e.code === 'account_changed';
@@ -176,12 +184,22 @@ function LessonView({ id }: { id: string }) {
 
   sendRef.current = sendReading;
 
+  function endTrial() {
+    trialDone.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    pending.current.clear();
+    if (alive.current) setTrialOver(true);
+  }
+
   const onScroll = (_y: number, height: number) => {
     const view = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : height;
     const fresh = Object.entries(offsets.current)
       .filter(([sid, node]) => {
-        const top = viewportTop(node);
-        return top !== null && top < view * 0.8 && !seen.includes(sid);
+        // On screen now: its top above 80% of the view and its bottom not yet scrolled past the top
+        // (a jump to the end skips the sections in between, which are not read).
+        const r = viewportRect(node);
+        return r !== null && r.top < view * 0.8 && r.bottom > 0 && !seen.includes(sid);
       })
       .map(([sid]) => sid);
     if (!fresh.length) return;
@@ -206,6 +224,10 @@ function LessonView({ id }: { id: string }) {
       setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null })), submission.current.id));
       submission.current = null;
     } catch (e) {
+      if (trialEnded(e)) {
+        endTrial();
+        return;
+      }
       toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
     } finally {
       setBusy(false);

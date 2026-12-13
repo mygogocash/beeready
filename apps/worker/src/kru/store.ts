@@ -359,10 +359,15 @@ export class KruStore {
   }): { attempt: StoredAttempt; resumed: boolean } {
     return this.transaction(() => {
       const open = this.openAttempt({ kind: 'set', refId: input.refId });
-      if (open && (!input.discardId || open.id !== input.discardId)) return { attempt: open, resumed: true };
-      if (open) this.sql.exec(`DELETE FROM kru_attempts WHERE id = ? AND finished_at IS NULL`, open.id);
-      const attempt = this.startAttempt({ ...input, kind: 'set' });
-      return { attempt, resumed: false };
+      const resumed = !!open && (!input.discardId || open.id !== input.discardId);
+      if (open && !resumed) this.sql.exec(`DELETE FROM kru_attempts WHERE id = ? AND finished_at IS NULL`, open.id);
+      const attempt = resumed ? open! : this.startAttempt({ ...input, kind: 'set' });
+      // The start gets a page number of its own, as an open does (see openPage): the number it
+      // answers with is never that of a page already running the attempt, so it can't save or
+      // submit as that page.
+      const epoch = attempt.pageEpoch + 1;
+      this.sql.exec(`UPDATE kru_attempts SET page_epoch = ? WHERE id = ?`, epoch, attempt.id);
+      return { attempt: { ...attempt, pageEpoch: epoch }, resumed };
     });
   }
 
@@ -440,8 +445,19 @@ export class KruStore {
     /** The page sending it (sets): refused when another page has opened the attempt since. */
     epoch?: number | null;
     base?: SnapshotRef | null;
-  }): StoredAttempt | 'stale' | { conflict: Snapshot } | null {
-    return this.transaction(() => this.finishIn(input));
+    /**
+     * A late submit scored from the saved state instead of the answers sent: the saved state it
+     * read. If a save landed since, nothing is stored and 'changed' asks to score it again.
+     */
+    fallback?: SnapshotRef | null;
+  }): StoredAttempt | 'stale' | 'changed' | { conflict: Snapshot } | null {
+    return this.transaction(() => {
+      if (input.fallback) {
+        const a = this.getAttempt(input.id);
+        if (a && a.finishedAt === null && !sameSnapshot(input.fallback, a.savedEpoch, a.savedSeq)) return 'changed';
+      }
+      return this.finishIn(input);
+    });
   }
 
   /**

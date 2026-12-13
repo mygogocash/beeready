@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "72570234-1465-406e-9c25-b5999117c907",
+  "id": "3877c241-acba-416a-a91b-7e7348ea0be3",
   "prevId": "33888a1a-70bc-4566-af76-1c6c7accfe25",
   "tables": {
     "account": {
@@ -380,6 +380,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "kru_erased": {
+          "name": "kru_erased",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",

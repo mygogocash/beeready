@@ -3,3 +3,5 @@ CREATE TABLE `kru_learner` (
 	`added_at` integer NOT NULL,
 	`retry_at` integer DEFAULT 0 NOT NULL
 );
+--> statement-breakpoint
+ALTER TABLE `account_deletion` ADD `kru_erased` integer DEFAULT 0 NOT NULL;

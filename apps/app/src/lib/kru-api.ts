@@ -116,8 +116,9 @@ export const kruApi = {
   /** Changes only the given fields, on top of the stored profile (other tabs' edits are kept). */
   patchProfile: (userId: string, patch: Partial<KruProfile>) =>
     request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...patch, partial: true, expectUserId: userId }),
-  analysis: () => request<KruAnalysisResponse>('GET', `${K}/analysis`),
-  calendar: () => request<KruCalendarResponse>('GET', `${K}/calendar`),
+  // `owner`: the learner the page shows; refused (409 account_changed) if the session is someone else's.
+  analysis: (owner?: string) => request<KruAnalysisResponse>('GET', `${K}/analysis`, undefined, owner),
+  calendar: (owner?: string) => request<KruCalendarResponse>('GET', `${K}/calendar`, undefined, owner),
   // `owner`: the learner whose calendar the popup was opened on (a write for anyone else is refused).
   addMark: (m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, m, owner),
   updateMark: (id: string, m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('PUT', `${K}/calendar/${encodeURIComponent(id)}`, m, owner),

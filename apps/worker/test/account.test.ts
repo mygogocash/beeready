@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { moveProgress } from "../src/auth";
 import worker from "../src/index";
 import type { UserProgress } from "../src/progress-do";
-import { PER_USER_TABLES, deleteAccount, finishPurges } from "../src/user-deletion";
+import { PER_USER_TABLES, deleteAccount, deletionReceipt, finishPurges } from "../src/user-deletion";
 import { type FakeGoogle, createFakeGoogle, mockGoogleCerts, signGoogleIdToken } from "./google";
 import {
 	Client,
@@ -495,6 +495,14 @@ describe("the purge queue", () => {
 		await waitOnExecutionContext(ctx);
 		const events = log.mock.calls.map((c) => JSON.parse(String(c[0])) as { event: string });
 		expect(events.find((e) => e.event === "guest_cleanup")).toMatchObject({ event: "guest_cleanup", inactiveDays: 90 });
+	});
+
+	it("trusts a receipt only when it covers the ครูผู้ช่วย object too", async () => {
+		// A receipt from a Worker before ครูผู้ช่วย (after a rollback) marks only the ก.พ. object erased.
+		await env.DB.prepare("INSERT INTO account_deletion (request_id, progress_erased, created_at) VALUES (?, 1, ?)").bind("legacy-receipt-001", Date.now()).run();
+		expect(await deletionReceipt(env.DB, "legacy-receipt-001")).toEqual({ progressErased: false });
+		await env.DB.prepare("UPDATE account_deletion SET kru_erased = 1 WHERE request_id = ?").bind("legacy-receipt-001").run();
+		expect(await deletionReceipt(env.DB, "legacy-receipt-001")).toEqual({ progressErased: true });
 	});
 
 	it("drops deletion receipts after 7 days", async () => {

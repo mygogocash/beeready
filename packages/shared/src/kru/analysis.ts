@@ -89,6 +89,9 @@ export interface KruAnalysis {
  */
 function fromExact(exact: number | null, answered: number, passPct: number): ScoreLine {
   if (exact === null) return { pct: null, status: 'not-started', answered, gap: null };
+  // Weighting adds floating-point error (an exact 60% can come out as 59.99999999999999). Real
+  // shares differ from the line by far more than 1e-9, so snapping to that keeps 59.6% below it.
+  exact = Math.round(exact * 1e9) / 1e9;
   const below = exact < passPct;
   const pct = below ? Math.min(Math.round(exact), passPct - 1) : Math.round(exact);
   return { pct, status: scoreStatus(exact, passPct), answered, gap: Math.max(0, passPct - pct) };

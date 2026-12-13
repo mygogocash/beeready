@@ -20,6 +20,12 @@ export const accountDeletion = sqliteTable('account_deletion', {
   requestId: text('request_id').primaryKey(),
   /** 1 once the user's progress object was erased by this request, 0 if left to the purge queue. */
   progressErased: integer('progress_erased').notNull(),
+  /**
+   * 1 once the ครูผู้ช่วย object (kruObjectName) was erased by this request too. A receipt written
+   * by a Worker from before ครูผู้ช่วย (after a rollback) leaves it 0: that Worker erased only the
+   * ก.พ. object, so its receipt can't vouch for the ครูผู้ช่วย data (the orphan sweep erases it).
+   */
+  kruErased: integer('kru_erased').notNull().default(0),
   createdAt: integer('created_at').notNull(),
 });
 

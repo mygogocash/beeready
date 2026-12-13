@@ -63,6 +63,11 @@ function noAnswers(body: unknown) {
 	expect(text).not.toContain('"explanation"');
 }
 
+/** Sends as the page a start gave (its own number), taking over from the empty state it began with. */
+function page(open: KruOpenAttemptResponse) {
+	return { epoch: open.pageEpoch, base: { epoch: open.savedEpoch, seq: open.savedSeq } };
+}
+
 describe("kru content", () => {
 	it("is consistent with the catalog", () => {
 		expect(validateKruContent()).toEqual([]);
@@ -199,7 +204,9 @@ describe("kru practice", () => {
 
 		const ids = start.body.questions.map((q) => q.id);
 		const state = { answers: { [ids[0]!]: 1 }, flagged: [ids[2]], current: 3 };
-		expect((await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, { state })).status).toBe(204);
+		// A start gets a page number of its own (never that of a page already running the attempt).
+		expect(again.body.pageEpoch).toBeGreaterThan(start.body.pageEpoch);
+		expect((await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, { state, epoch: again.body.pageEpoch, seq: 1, base: { epoch: 0, seq: 0 } })).status).toBe(204);
 		// A choice the question doesn't have (4 choices: 0-3) is refused.
 		const badChoice = { answers: { [ids[0]!]: 9 }, flagged: [], current: 0 };
 		expect((await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, { state: badChoice })).status).toBe(400);
@@ -213,8 +220,9 @@ describe("kru practice", () => {
 		const pageB = (await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {})).body.pageEpoch;
 		expect(pageB).toBeGreaterThan(pageA);
 		const newer = { answers: { [ids[0]!]: 2 }, flagged: [], current: 4 };
-		// A newer page takes over from the saved state it was given (base): none saved by a page yet.
-		expect((await client.put(url, { state: newer, epoch: pageB, seq: 2, base: { epoch: 0, seq: 0 } })).status).toBe(204);
+		// A newer page takes over from the saved state it was given (base).
+		const baseB = { epoch: open.body.savedEpoch, seq: open.body.savedSeq };
+		expect((await client.put(url, { state: newer, epoch: pageB, seq: 2, base: baseB })).status).toBe(204);
 		expect((await client.put(url, { state, epoch: pageB, seq: 1 })).body).toEqual({ error: "stale_page" }); // late, same page
 		expect((await client.put(url, { state, epoch: pageA, seq: 99 })).body).toEqual({ error: "stale_page" }); // the older page
 		const kept = await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {});
@@ -322,7 +330,7 @@ describe("kru practice", () => {
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", {});
 		// All English and Good teacher right, all Analysis wrong: 20 of 30 questions, but 100 of 200 marks.
 		const answers = a.body.questions.map((q) => ({ questionId: q.id, choice: q.subjectId === "a-analysis" ? wrong(q.id) : right(q.id) }));
-		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers });
+		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers, ...page(a.body) });
 		expect(done.body.attempt).toMatchObject({ correct: 20, total: 30, pct: 50 });
 		expect(done.body.passed).toBe(false);
 		const history = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
@@ -334,17 +342,39 @@ describe("kru practice", () => {
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: true, minutes: 1 });
 		const ids = a.body.questions.map((q) => q.id);
 		const inTime = { answers: { [ids[0]!]: right(ids[0]!) }, flagged: [], current: 0 };
-		expect((await client.put(`/api/kru/attempts/${a.body.attemptId}/state`, { state: inTime })).status).toBe(204);
+		expect((await client.put(`/api/kru/attempts/${a.body.attemptId}/state`, { state: inTime, ...page(a.body), seq: 1 })).status).toBe(204);
 		// Move the start back past the deadline and the submit grace.
 		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
 			state.storage.sql.exec(`UPDATE kru_attempts SET started_at = ? WHERE id = ?`, Date.now() - 10 * 60_000, a.body.attemptId);
 		});
 		const late = { answers: Object.fromEntries(ids.map((id) => [id, right(id)])), flagged: [], current: 0 };
-		expect((await client.put(`/api/kru/attempts/${a.body.attemptId}/state`, { state: late })).body).toEqual({ error: "time_up" });
+		expect((await client.put(`/api/kru/attempts/${a.body.attemptId}/state`, { state: late, ...page(a.body), seq: 2 })).body).toEqual({ error: "time_up" });
 		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}/submit`, {
 			answers: ids.map((id) => ({ questionId: id, choice: right(id) })),
+			...page(a.body),
 		});
 		expect(done.body.attempt).toMatchObject({ correct: 1, answered: 1, usedSec: 60 });
+	});
+
+	it("scores a late submit again when a save landed after it read the saved answers", async () => {
+		const { client, userId } = await signUp();
+		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: true, minutes: 1 });
+		const ids = a.body.questions.map((q) => q.id);
+		const one = { answers: { [ids[0]!]: right(ids[0]!) }, flagged: [], current: 0 };
+		expect((await client.put(`/api/kru/attempts/${a.body.attemptId}/state`, { state: one, ...page(a.body), seq: 1 })).status).toBe(204);
+		const stub = ns.getByName(kruObjectName(userId));
+		const read = (await stub.kru("getAttempt", a.body.attemptId)) as { savedEpoch: number; savedSeq: number };
+		// A slow save (sent in time) lands after the late submit read the saved answers.
+		const two = { answers: { [ids[0]!]: right(ids[0]!), [ids[1]!]: right(ids[1]!) }, flagged: [], current: 1 };
+		expect(await stub.kru("saveState", { id: a.body.attemptId, state: two, now: Date.now(), epoch: a.body.pageEpoch, seq: 2 })).toBe("saved");
+		const finish = { id: a.body.attemptId, answers: [], partId: "a", usedSec: 60, now: Date.now(), pct: 0, epoch: a.body.pageEpoch };
+		expect(await stub.kru("finishAttempt", { ...finish, fallback: { epoch: read.savedEpoch, seq: read.savedSeq } })).toBe("changed");
+		// The route reads again and counts both answers.
+		await runInDurableObject(stub, async (_o, state) => {
+			state.storage.sql.exec(`UPDATE kru_attempts SET started_at = ? WHERE id = ?`, Date.now() - 10 * 60_000, a.body.attemptId);
+		});
+		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers: [], ...page(a.body) });
+		expect(done.body.attempt).toMatchObject({ correct: 2, answered: 2 });
 	});
 
 	it("rejects answers to questions outside the set", async () => {
@@ -359,7 +389,7 @@ describe("kru practice", () => {
 		const { client, userId } = await signUp();
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-teacher-1/start", { timerOn: false });
 		const ids = a.body.questions.map((q) => q.id);
-		await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers: ids.map((id) => ({ questionId: id, choice: right(id) })) });
+		await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers: ids.map((id) => ({ questionId: id, choice: right(id) })), ...page(a.body) });
 		const open = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
 		// The trial counts from joining (first profile save), not from when the account was made.
 		await joinedDaysAgo(userId, 8);
@@ -532,6 +562,7 @@ describe("kru data download", () => {
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
 		await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, {
 			answers: a.body.questions.map((q) => ({ questionId: q.id, choice: right(q.id) })),
+			...page(a.body),
 		});
 		const res = await client.get<DataExport>(`/api/account/export?userId=${userId}`);
 		expect(res.status).toBe(200);

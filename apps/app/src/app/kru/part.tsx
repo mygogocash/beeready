@@ -106,7 +106,7 @@ export default function PartPage() {
                     <Button href={`/kru/set?id=${nextSet.id}`} label="Start practice" testID="start-new-set" />
                   </>
                 ) : (
-                  <Text>ทำครบทุกชุดแล้ว เลือกชุดเดิมเพื่อฝึกซ้ำได้จากประวัติ</Text>
+                  <Text>ไม่มีชุดที่ยังไม่ได้เริ่มแล้ว ทำชุดที่ค้างไว้ต่อได้ที่ “ทำค้างไว้” หรือเลือกชุดที่ทำแล้วเพื่อฝึกซ้ำจากประวัติ</Text>
                 )}
                 <View className="gap-2">
                   <Text variant="small" weight="bold">

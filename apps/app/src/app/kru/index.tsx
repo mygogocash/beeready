@@ -1,5 +1,6 @@
-import { KRU_CATALOG, type KruPartId, gapText, greeting } from '@beeready/shared';
+import { KRU_CATALOG, type KruMeResponse, type KruPartId, gapText, greeting } from '@beeready/shared';
 import { Link } from 'expo-router';
+import { useEffect } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Text, TextLink } from '@/components/bee';
@@ -7,7 +8,8 @@ import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { CalendarBlock } from '@/components/kru/calendar';
 import { KruPage, SectionTitle } from '@/components/kru/page';
 import { errorMessage, kruApi, loadErrorMessage } from '@/lib/kru-api';
-import { useKruData, useKruMe } from '@/lib/kru-hooks';
+import { ApiError } from '@/lib/api';
+import { refreshKruMe, useKruData, useKruMe } from '@/lib/kru-hooks';
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art. The English second label is the design's placeholder copy. */
 const PART_LOOK: Record<KruPartId, { tone: CardTone; art: ArtName; tag: string }> = {
@@ -19,11 +21,25 @@ const PART_LOOK: Record<KruPartId, { tone: CardTone; art: ArtName; tag: string }
 /** Home: greeting, focus analysis (all parts vs 60%), the Parts cards and the calendar. Same page on every device. */
 export default function KruHome() {
   const me = useKruMe();
-  const analysis = useKruData(() => kruApi.analysis(), [], { toast: false });
-  const calendar = useKruData(() => kruApi.calendar(), [], { toast: false });
+  // The learner's data loads for the learner shown, and only once known: another learner signing in
+  // (another tab) remounts the page, so nothing of the one before stays on screen (an open
+  // calendar popup closes with it).
+  if (!me) return <KruPage testID="kru-home"><Loading /></KruPage>;
+  return <HomeBody key={me.user.id} me={me} />;
+}
+
+function HomeBody({ me }: { me: KruMeResponse }) {
+  const owner = me.user.id;
+  const analysis = useKruData(() => kruApi.analysis(owner), [], { toast: false });
+  const calendar = useKruData(() => kruApi.calendar(owner), [], { toast: false });
+  // The session is someone else's by now: load that learner, which remounts the page for them.
+  const changed = [analysis.error, calendar.error].some((e) => e instanceof ApiError && e.code === 'account_changed');
+  useEffect(() => {
+    if (changed) refreshKruMe().catch(() => undefined);
+  }, [changed]);
   const a = analysis.data?.analysis;
   const focusPart = a?.parts.find((p) => p.partId === a.focusPartId);
-  const g = me?.profile ? greeting(me.profile) : null;
+  const g = me.profile ? greeting(me.profile) : null;
 
   return (
     <KruPage testID="kru-home">
@@ -48,7 +64,7 @@ export default function KruHome() {
       {a ? (
         <>
           <Text variant="h1" testID="focus-headline">
-            {analysis.data!.empty ? `ยินดีต้อนรับ ${me?.profile?.nickname ?? ''}` : focusPart ? `ควรเน้น ${focusPart.title} ก่อน` : 'ภาพรวมการเตรียมสอบ'}
+            {analysis.data!.empty ? `ยินดีต้อนรับ ${me.profile?.nickname ?? ''}` : focusPart ? `ควรเน้น ${focusPart.title} ก่อน` : 'ภาพรวมการเตรียมสอบ'}
           </Text>
           <AnalysisBlock
             kicker={`ภาพรวม ${a.overall.partIds.length ? a.parts.filter((p) => a.overall.partIds.includes(p.partId)).map((p) => p.title).join(' + ') : 'ภาค ก. + ข.'}`}

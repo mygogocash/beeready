@@ -7,7 +7,7 @@ import {
   birthdayFromThai,
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
@@ -35,16 +35,34 @@ export default function Register() {
   // Signed in without a profile (social sign-up), or the email sign-up just done: step 1 or 2.
   return (
     <KruPage auth="register" testID="kru-register">
+      {/* Keyed by learner: another learner signing in (another tab) gets a fresh form, never the
+          draft typed for the one before. Step 1 keeps its draft while it makes its own account. */}
       {done ? null : step === '2' && me?.profile ? (
-        <StepTwo userId={me.user.id} profile={me.profile} />
+        <StepTwo key={me.user.id} userId={me.user.id} profile={me.profile} />
       ) : (
-        <StepOne signedInAs={me?.user.id ?? null} defaultName={me?.user.name ?? ''} />
+        <StepOneFor signedInAs={me?.user.id ?? null} defaultName={me?.user.name ?? ''} />
       )}
     </KruPage>
   );
 }
 
-function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defaultName: string }) {
+/**
+ * Step 1, remounted (a fresh form) when the learner changes, except when the change is the account
+ * this form itself just made (signed out, then signed in as that new account).
+ */
+function StepOneFor({ signedInAs, defaultName }: { signedInAs: string | null; defaultName: string }) {
+  const own = useRef<Set<string>>(new Set());
+  const [formKey, setFormKey] = useState(signedInAs ?? 'visitor');
+  const shownFor = useRef(signedInAs);
+  useEffect(() => {
+    if (signedInAs === shownFor.current) return;
+    shownFor.current = signedInAs;
+    if (signedInAs === null || !own.current.has(signedInAs)) setFormKey(signedInAs ?? `visitor-${Date.now()}`);
+  }, [signedInAs]);
+  return <StepOne key={formKey} signedInAs={signedInAs} defaultName={defaultName} onCreated={(id) => own.current.add(id)} />;
+}
+
+function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | null; defaultName: string; onCreated: (userId: string) => void }) {
   const signedIn = signedInAs !== null;
   const [nickname, setNickname] = useState(defaultName);
   const [day, setDay] = useState('');
@@ -83,6 +101,7 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
       if (userId === null) {
         try {
           userId = (await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password })).user.id;
+          onCreated(userId);
           setCreatedUserId(userId);
         } catch (e) {
           // Better Auth answers a taken email with USER_ALREADY_EXISTS*; anything else is the form's.

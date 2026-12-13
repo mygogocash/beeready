@@ -1,6 +1,6 @@
 import { DELETE_CONFIRM_WORD, type Avatar, type KruProfile, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Card, Divider, Download, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Popup, ProgressLine, Text, TextField, TextLink } from '@/components/bee';
@@ -266,17 +266,27 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
 function MyDataCard({ userId, provider }: { userId: string; provider: keyof typeof PROVIDER_TEXT | null }) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // A download answers only while this card (and so this learner, see its key) is on screen: one
+  // that finishes after a sign-out or another learner's sign-in is dropped, never saved.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const download = async () => {
     if (busy) return;
     setBusy(true);
     try {
       const { blob, fileName } = await exportMyData(userId, { kru: true });
+      if (!alive.current || getKruMe()?.user.id !== userId) return;
       if (!saveFile(blob, fileName)) showToast('อุปกรณ์นี้บันทึกไฟล์ไม่ได้ ลองจากคอมพิวเตอร์หรือเบราว์เซอร์อื่น', 'error');
       else showToast('ดาวน์โหลดข้อมูลของฉันแล้ว');
     } catch (e) {
-      toastError(e, 'ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง');
+      if (alive.current) toastError(e, 'ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง');
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   };
   return (

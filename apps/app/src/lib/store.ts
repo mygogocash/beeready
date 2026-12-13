@@ -655,7 +655,10 @@ async function runDeletion(confirm: string, userId: string, kru: boolean): Promi
         // A refusal of this send (including account_changed) says nothing about an earlier
         // send with this request ID. Keep it until receipt settlement.
         touchPendingDeletion(requestId);
-        retrySyncLater();
+        // The ครูผู้ช่วย pages check the receipt on their own (no guest session, ever); other
+        // pages leave it to the sync loop.
+        if (kru) settleKruDeletions();
+        else retrySyncLater();
         throw e;
       }
     };
@@ -1165,7 +1168,14 @@ export function startSync() {
 }
 
 /** Answers of a test page that the server has not confirmed yet: `epoch` is the page that gave them. */
-export type KruUnsaved = { epoch: number; seq: number; state: unknown };
+export type KruUnsaved = {
+  epoch: number;
+  seq: number;
+  state: unknown;
+  /** The saved state the page's answers build on, and that state itself (to merge onto a newer one). */
+  base?: { epoch: number; seq: number };
+  origin?: unknown;
+};
 
 /**
  * One key per page (epoch): a page only ever writes and removes its own copy, so two tabs never

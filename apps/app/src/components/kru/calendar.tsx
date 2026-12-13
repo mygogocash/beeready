@@ -1,4 +1,5 @@
 import {
+  REPEAT_HORIZON_DAYS,
   type CalendarMark,
   type DayMark,
   KRU_CATALOG,
@@ -237,9 +238,17 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
       setBusy(false);
     }
   };
+  // A repeating mark is one series: its date is the first day, and saving or deleting changes every
+  // day it shows on. Said so, so a learner deleting one day knows the whole series goes.
+  const series = !!initial.mark && (initial.mark.repeat ?? 'none') !== 'none';
   return (
-    <Popup visible onClose={onClose} title={initial.mark ? 'แก้ไขในปฏิทิน' : 'เพิ่มในปฏิทิน'} testID="mark-popup">
-      <TextField label="วันที่ (ปปปป-ดด-วว)" value={v.day ?? ''} onChange={(day) => set({ day })} error={errors.day} />
+    <Popup visible onClose={onClose} title={initial.mark ? (series ? 'แก้ไขรายการที่ทำซ้ำ (ทุกวันในชุด)' : 'แก้ไขในปฏิทิน') : 'เพิ่มในปฏิทิน'} testID="mark-popup">
+      {series ? (
+        <Text variant="small" tone="muted" testID="mark-series-note">
+          รายการนี้ทำซ้ำ การบันทึกหรือลบจะมีผลกับทุกวันที่รายการนี้แสดง
+        </Text>
+      ) : null}
+      <TextField label={series ? 'วันเริ่มทำซ้ำ (ปปปป-ดด-วว)' : 'วันที่ (ปปปป-ดด-วว)'} value={v.day ?? ''} onChange={(day) => set({ day })} error={errors.day} />
       <View className="gap-2">
         <Text variant="small" weight="medium">
           ประเภท
@@ -280,15 +289,16 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
           label="ทำซ้ำถึงวันที่ (ไม่บังคับ, ปปปป-ดด-วว)"
           value={v.until ?? ''}
           onChange={(until) => set({ until: until || undefined })}
-          placeholder="ว่างไว้ = ทำซ้ำต่อไป"
+          placeholder="ปปปป-ดด-วว"
+          hint={`ว่างไว้ = ทำซ้ำ ${REPEAT_HORIZON_DAYS} วันนับจากวันเริ่ม ใส่วันที่ถ้าต้องการนานกว่านั้น`}
           error={errors.until}
         />
       ) : null}
       {errors.form ? <Text variant="small" tone="danger">{errors.form}</Text> : null}
       <View className="flex-row flex-wrap justify-end gap-2">
-        {initial.mark ? <Button variant="danger" label="ลบ" onPress={remove} disabled={busy} /> : null}
+        {initial.mark ? <Button variant="danger" label={series ? 'ลบทั้งชุด' : 'ลบ'} onPress={remove} disabled={busy} /> : null}
         <Button variant="outline" label="ยกเลิก" onPress={onClose} />
-        <Button label="บันทึก" onPress={save} busy={busy} testID="mark-save" />
+        <Button label={series ? 'บันทึกทั้งชุด' : 'บันทึก'} onPress={save} busy={busy} testID="mark-save" />
       </View>
     </Popup>
   );

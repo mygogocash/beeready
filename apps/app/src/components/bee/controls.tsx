@@ -358,7 +358,10 @@ export function Loading({ label = 'กำลังโหลด…' }: { label?: 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <View className="items-center gap-4 py-16">
-      <Text className="text-center">{message}</Text>
+      {/* Announced when it appears (a load failed after the page was shown); the retry stays outside it. */}
+      <Text className="text-center" accessibilityRole="alert" accessibilityLiveRegion="assertive">
+        {message}
+      </Text>
       {onRetry ? (
         <Pressable accessibilityRole="button" onPress={onRetry} className="min-h-[48px] justify-center rounded-[14px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
           <Text weight="medium">ลองอีกครั้ง</Text>

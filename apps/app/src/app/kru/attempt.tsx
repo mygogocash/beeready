@@ -105,7 +105,12 @@ function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): Kr
   }
   // Copies from pages before the one kept are older still.
   clearKruUnsaved(userId, open.attemptId, { belowEpoch: kept.epoch });
-  return kept.state as KruAttemptState;
+  const mine = kept.state as KruAttemptState;
+  // The copy's page built on a saved state (base). If another page saved since, only the questions
+  // the copy changed from that state are taken; every other answer stays the server's, so an answer
+  // confirmed meanwhile is not lost. (A copy without its base, from an older build, is taken whole.)
+  if (!kept.base || (kept.base.epoch === open.savedEpoch && kept.base.seq === open.savedSeq)) return mine;
+  return mergeSnapshot((kept.origin ?? null) as KruAttemptState | null, mine, open.state);
 }
 
 /**
@@ -150,7 +155,16 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   // A newer page takes over only from it, so answers the page before saved meanwhile are not lost.
   const base = useRef<KruSnapshotRef>({ epoch: open.savedEpoch, seq: open.savedSeq });
   const origin = useRef<KruAttemptState | null>(open.state);
+  /** The device copy of this page's answers, with the saved state they build on (for restoreUnsaved). */
+  const keep = (n: number, next: KruAttemptState) => {
+    if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: n, state: next, base: base.current, origin: origin.current });
+  };
   const [merged, setMerged] = useState(false);
+  // The attempt is gone (a restart in another tab dropped it): nothing more is saved from here.
+  const [gone, setGone] = useState(false);
+  // A submit found answers saved on another page and merged them: the learner sends again, also
+  // when the time is up (no automatic send of answers they haven't seen).
+  const holdAuto = useRef(false);
   const [now, setNow] = useState(Date.now());
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -207,6 +221,14 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
         if (alive.current || pending.current) void flush(!alive.current);
         return;
       }
+      // Dropped ("เริ่มใหม่" in another tab or device): no retry, and the copy goes with it.
+      if (e instanceof ApiError && e.status === 404) {
+        ended.current = true;
+        if (save.current) clearTimeout(save.current);
+        if (userId) clearKruUnsaved(userId, open.attemptId);
+        if (alive.current) setGone(true);
+        return;
+      }
       if (e instanceof ApiError && e.status === 409) {
         if (e.code === 'time_up') setTimeUp(true);
         // A later page took over: keep the copy. The next open restores it unless a later page has
@@ -244,7 +266,9 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     base.current = { epoch: snap.epoch, seq: snap.seq };
     seq.current += 1;
     pending.current = { state: next, seq: seq.current };
-    if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: seq.current, state: next });
+    keep(seq.current, next);
+    // Kept even after the page closed: a later merge compares with it (see mergeSnapshot).
+    stateRef.current = next;
     if (alive.current) {
       setState(next);
       setMerged(true);
@@ -263,7 +287,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     if (restored) {
       seq.current += 1;
       pending.current = { state: restored, seq: seq.current };
-      if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: seq.current, state: restored });
+      keep(seq.current, restored);
       void flushRef.current();
     }
     return () => {
@@ -288,7 +312,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     seq.current += 1;
     pending.current = { state: next, seq: seq.current };
     // Also kept on this device until the server confirms it, for a reopen that beats the last save.
-    if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: seq.current, state: next });
+    keep(seq.current, next);
     if (save.current) clearTimeout(save.current);
     save.current = setTimeout(() => void flush(), 800);
   };
@@ -319,10 +343,17 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
         setTakenOver(true);
         return;
       }
+      if (e instanceof ApiError && e.status === 404) {
+        ended.current = true;
+        if (userId) clearKruUnsaved(userId, open.attemptId);
+        setGone(true);
+        return;
+      }
       // Answers saved on another page after this one opened: merged in, shown, and sent only when
       // the learner presses ส่งคำตอบ again (they may want to look first).
       const snap = snapshotOf(e);
       if (snap) {
+        holdAuto.current = true;
         adopt(snap);
         void flush();
         setError('มีคำตอบที่บันทึกจากอีกหน้าหลังจากเปิดหน้านี้ รวมเข้ามาแล้ว ตรวจแล้วกดส่งคำตอบอีกครั้ง');
@@ -345,7 +376,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     return () => clearInterval(t);
   }, [open.deadline]);
   useEffect(() => {
-    if (left === 0) void submit(); // time is up: send what was answered
+    if (left === 0 && !holdAuto.current) void submit(); // time is up: send what was answered
   }, [left, submit]);
 
   const go = (i: number) => update({ ...state, current: Math.max(0, Math.min(open.questions.length - 1, i)) });
@@ -374,6 +405,12 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
               หมดเวลาแล้ว ระบบจะนับเฉพาะคำตอบที่บันทึกไว้ก่อนหมดเวลา คำตอบที่ยังไม่ได้บันทึก (รวมถึงที่ตอบก่อนหมดเวลาแต่เน็ตหลุด) และคำตอบที่เปลี่ยนหลังหมดเวลาอาจไม่ถูกนับ กดส่งคำตอบได้เลย
             </Text>
           ) : null}
+          {gone ? (
+            <View testID="test-gone" className="flex-row flex-wrap items-center gap-2">
+              <Text variant="small" tone="danger">ชุดนี้ถูกเริ่มใหม่ในหน้าอื่นหรืออุปกรณ์อื่นแล้ว คำตอบในหน้านี้จะไม่ถูกบันทึก</Text>
+              <Button variant="outline" size="sm" label="กลับไปที่ชุดนี้" onPress={() => router.replace(`/kru/set?id=${open.set.id}`)} />
+            </View>
+          ) : null}
           {takenOver ? (
             <View testID="test-taken-over" className="flex-row flex-wrap items-center gap-2">
               <Text variant="small" tone="danger">{errorMessage(new ApiError(409, 'stale_page'))}</Text>
@@ -385,7 +422,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
               รวมคำตอบที่บันทึกจากอีกหน้าเข้ามาแล้ว ข้อที่ตอบในหน้านี้ใช้คำตอบของหน้านี้
             </Text>
           ) : null}
-          {unsaved && !timeUp && !takenOver ? (
+          {unsaved && !timeUp && !takenOver && !gone ? (
             <View testID="test-unsaved" className="flex-row flex-wrap items-center gap-2">
               <Text variant="small" tone="warning">
                 ยังบันทึกคำตอบล่าสุดไม่ได้ (ตรวจอินเทอร์เน็ต) คำตอบยังอยู่ในหน้านี้

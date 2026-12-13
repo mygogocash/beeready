@@ -55,7 +55,7 @@ import { type Context, Hono } from 'hono';
 import type { Env } from '../env';
 import { kruObjectName, type UserProgress } from '../progress-do';
 import { catalog, kruQuestions, lessonContent, publicQuestion, setContent } from './content';
-import type { KruOp, KruStore, ScoredKruAnswer, StoredAttempt } from './store';
+import type { KruOp, KruStore, ScoredKruAnswer, SnapshotRef, StoredAttempt } from './store';
 
 export type AppEnv = { Bindings: Env };
 
@@ -596,17 +596,25 @@ export function kruRoutes(deps: KruDeps) {
       if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
       const now = Date.now();
       const elapsed = Math.max(0, Math.round((now - a.startedAt) / 1000));
-      if (a.limitSec !== null && elapsed > a.limitSec + SUBMIT_GRACE_SEC) {
-        // Too late to count the answers sent now: score what was saved before the time ran out,
-        // read again now (a save may have landed while the body arrived; none can after this).
-        const latest = (await w.store.getAttempt(a.id)) ?? a;
-        const saved = Object.entries(latest.state?.answers ?? {}).map(([questionId, choice]) => ({ questionId, choice }));
-        scored.splice(0, scored.length, ...(scoreFor(a.questionIds, saved) ?? []));
-      }
+      const late = a.limitSec !== null && elapsed > a.limitSec + SUBMIT_GRACE_SEC;
       const usedSec = a.limitSec === null ? elapsed : Math.min(a.limitSec, elapsed);
-      const correct = scored.filter((x) => x.correct).length;
-      const pct = set.kind === 'full' ? fullSetPct(catalog, a.partId, scored) : Math.round((correct / scored.length) * 100);
-      const done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct, epoch, base: snapshotRef(body?.base) });
+      let done: Awaited<ReturnType<typeof w.store.finishAttempt>> = 'changed';
+      // Too late to count the answers sent now: score what was saved before the time ran out, read
+      // again now. A save accepted meanwhile (one sent in time but slow to arrive) makes the store
+      // refuse that reading ('changed'): read and score again, so it is counted.
+      for (let tries = 0; done === 'changed' && tries < 3; tries++) {
+        let fallback: SnapshotRef | null = null;
+        if (late) {
+          const latest = (await w.store.getAttempt(a.id)) ?? a;
+          const saved = Object.entries(latest.state?.answers ?? {}).map(([questionId, choice]) => ({ questionId, choice }));
+          scored.splice(0, scored.length, ...(scoreFor(a.questionIds, saved) ?? []));
+          fallback = { epoch: latest.savedEpoch, seq: latest.savedSeq };
+        }
+        const correct = scored.filter((x) => x.correct).length;
+        const pct = set.kind === 'full' ? fullSetPct(catalog, a.partId, scored) : Math.round((correct / scored.length) * 100);
+        done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct, epoch, base: snapshotRef(body?.base), fallback });
+      }
+      if (done === 'changed') return c.json({ error: 'busy' }, 503, noStore);
       // Dropped meanwhile ("เริ่มใหม่" in another tab).
       if (!done) return c.json({ error: 'not_found' }, 404, noStore);
       // Another page runs this attempt now (opened again elsewhere): its answers are the ones that count.

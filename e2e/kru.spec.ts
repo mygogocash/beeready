@@ -40,7 +40,11 @@ test('a full set shows its score by subject marks on the results screen', async 
     const k = key.get(q.id)!;
     return { questionId: q.id, choice: q.subjectId === 'a-analysis' ? (k.answerIndex + 1) % k.choices.length : k.answerIndex };
   });
-  expect((await page.request.post(`/api/kru/attempts/${open.attemptId}/submit`, { headers, data: { answers } })).status()).toBe(200);
+  expect((await page.request.post(`/api/kru/attempts/${open.attemptId}/submit`, {
+    headers,
+    // Sent as the page the start gave (its own page number), from the empty state it began with.
+    data: { answers, epoch: open.pageEpoch, base: { epoch: open.savedEpoch, seq: open.savedSeq } },
+  })).status()).toBe(200);
 
   await page.goto(`/kru/attempt?id=${open.attemptId}`);
   await expect(page.getByTestId('result-pct')).toHaveText('50%');

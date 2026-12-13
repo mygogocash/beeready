@@ -12,14 +12,14 @@ export function AvatarPicker({ value, onChange }: { value: Avatar; onChange: (a:
       <Text variant="caption" tone="muted">
         รูปการ์ตูนชุดจริงกำลังวาด ตอนนี้เป็นรูปตัวอย่าง
       </Text>
-      <View className="flex-row flex-wrap gap-3">
+      <View className="flex-row flex-wrap gap-3" accessibilityRole="radiogroup" accessibilityLabel="รูปโปรไฟล์">
         {AVATAR_IDS.map((id) => (
           <Pressable key={id} accessibilityRole="radio" accessibilityLabel={`รูป ${id}`} accessibilityState={{ checked: value.id === id }} aria-checked={value.id === id} onPress={() => onChange({ ...value, id })} {...spaceActivates(() => onChange({ ...value, id }))} className={`rounded-full border-[3px] p-0.5 ${value.id === id ? 'border-sky-500' : 'border-transparent'}`}>
             <AvatarBadge avatar={{ ...value, id }} size={48} />
           </Pressable>
         ))}
       </View>
-      <View className="flex-row flex-wrap gap-2">
+      <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup" accessibilityLabel="สีพื้นหลัง">
         {AVATAR_COLORS.map((color) => (
           <Pressable
             key={color}

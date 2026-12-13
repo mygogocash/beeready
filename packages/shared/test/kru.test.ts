@@ -174,6 +174,12 @@ describe('analysis', () => {
     const at = kruAnalysis(C, ans('a-english', 'a-english-grammar', 150, 100), NOW);
     expect(at.parts[0]!.subjects.find((x) => x.subjectId === 'a-english')).toMatchObject({ pct: 60, status: 'just-pass', gap: 0 });
   });
+  it('treats an exact weighted 60% as passing despite floating-point error', () => {
+    // Analysis 10/30, English 30/30, Good teacher 22/30 weighted 100/50/50 = exactly 60%
+    // (computed as 59.99999999999999 before snapping).
+    const a = kruAnalysis(C, [...ans('a-analysis', 'a-analysis-series', 10, 20), ...ans('a-english', 'a-english-reading', 30, 0), ...ans('a-teacher', 'a-teacher-law', 22, 8)], NOW);
+    expect(a.parts[0]).toMatchObject({ pct: 60, status: 'just-pass', gap: 0 });
+  });
   it('falls back to all answers when the window is empty', () => {
     const a = kruAnalysis(C, ans('a-english', 'a-english-grammar', 1, 1, NOW - 30 * DAY), NOW);
     expect(a.windowDays).toBeNull();

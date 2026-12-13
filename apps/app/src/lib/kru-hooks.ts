@@ -43,6 +43,11 @@ let me: KruMeResponse | null = null;
 let meLoading: Promise<void> | null = null;
 /** The last load failed (not a sign-in problem: those redirect to log-in). */
 let meFailed = false;
+/**
+ * The last load was refused for sign-in (session over), whichever load it was: the page's own, a
+ * retry from MeRetry, a refresh after a save. Pages that need a learner go to log-in on it.
+ */
+let meSignedOut = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -62,6 +67,7 @@ function applyKruMe(value: KruMeResponse | null) {
 
 export function setKruMe(value: KruMeResponse | null) {
   meGen += 1;
+  if (value) meSignedOut = false;
   applyKruMe(value);
 }
 
@@ -74,6 +80,7 @@ export function refreshKruMe(): Promise<void> {
         // An older load answering late (say the header's, after a sign-in's newer one) changes nothing.
         if (gen !== meGen) return;
         meFailed = false;
+        meSignedOut = false;
         applyKruMe(value);
       },
       (e) => {
@@ -83,6 +90,7 @@ export function refreshKruMe(): Promise<void> {
         // load runs again when the connection comes back.
         if (needsSignIn(e)) {
           meFailed = false;
+          meSignedOut = true;
           applyKruMe(null);
         } else {
           meFailed = true;
@@ -136,12 +144,23 @@ export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean } 
     () => me,
     () => null,
   );
+  const signedOut = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meSignedOut,
+    () => false,
+  );
   useEffect(() => {
     if (me || meLoading) return;
-    refreshKruMe().catch((e) => {
-      if (opts.redirect !== false && needsSignIn(e)) router.replace('/kru/login');
-    });
+    refreshKruMe().catch(() => undefined);
   }, [opts.redirect]);
+  // Any load refused for sign-in (also a later refresh or a retry) ends at log-in; public pages
+  // (redirect: false) stay open, and other failures keep the retry banner (useKruMeFailed).
+  useEffect(() => {
+    if (signedOut && !value && opts.redirect !== false) router.replace('/kru/login');
+  }, [signedOut, value, opts.redirect]);
   useEffect(() => {
     if (value && !value.profile && opts.requireProfile !== false) router.replace('/kru/register?step=1');
   }, [value, opts.requireProfile]);

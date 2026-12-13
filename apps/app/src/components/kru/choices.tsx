@@ -81,7 +81,7 @@ export function ChoiceList({
   showExplanation?: boolean;
 }) {
   return (
-    <View className="gap-1">
+    <View className="gap-1" accessibilityRole="radiogroup" accessibilityLabel={question.prompt}>
       {question.choices.map((c, i) => {
         const picked = choice === i;
         const right = review && review.answerIndex === i;

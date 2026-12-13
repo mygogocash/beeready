@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type InkHistory, type InkStroke, addPoint, commit, eraseHits, parseInk, strokePath, undo } from '../src/kru/ink';
+import { type InkHistory, type InkStroke, addPoint, commit, eraseHits, inkFits, parseInk, strokePath, undo } from '../src/kru/ink';
 
 const stroke = (points: [number, number][], tool: 'pen' | 'highlighter' = 'pen'): InkStroke => ({
   tool,
@@ -31,10 +31,17 @@ describe('ink', () => {
     // The curve as drawn: [84,18] is on it, though 16 px from the corner's straight segments.
     const corner: InkStroke = { tool: 'pen', color: '#1F2937', size: 2.5, w: 800, points: [[0, 0], [100, 0], [100, 100]] };
     expect(eraseHits([corner], [84, 18], 0, 0.5)).toEqual([0]);
-    // Shown at half width: the eraser finds it where it is drawn, not where it was first drawn.
+    // Drawn on an 800 px page: erasable there, but not shown (so never erased) on a 400 px one.
     const dot: InkStroke = { tool: 'pen', color: '#1F2937', size: 2.5, w: 800, points: [[300, 200]] };
-    expect(eraseHits([dot], [150, 100], 400)).toEqual([0]);
+    expect(eraseHits([dot], [300, 200], 801)).toEqual([0]);
     expect(eraseHits([dot], [300, 200], 400)).toEqual([]);
+    expect(eraseHits([dot], [150, 100], 400)).toEqual([]);
+  });
+
+  it('shows a stroke only at the page width it was drawn at (the text reflows at others)', () => {
+    const s: InkStroke = { tool: 'pen', color: '#1F2937', size: 2.5, w: 780, points: [[1, 1]] };
+    expect([0, 778, 780, 782].map((w) => inkFits(s, w))).toEqual([true, true, true, true]);
+    expect([777, 1100].map((w) => inkFits(s, w))).toEqual([false, false]);
   });
 
   it('undo steps back through committed states', () => {

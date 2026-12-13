@@ -1,8 +1,9 @@
 /**
  * Ink on the lesson page (iPad: the whole page is paper). Pure geometry and state, so the web
  * layer only handles pointer events and drawing. Points are CSS pixels relative to the page
- * content box; `w` is that box's width when the stroke was drawn, so strokes can be scaled when
- * the page is rotated.
+ * content box; `w` is that box's width when the stroke was drawn. The lesson text reflows at
+ * another width (a rotated tablet), so a stroke is shown only at the width it was drawn at (see
+ * inkFits): it comes back, in place, when the page is that wide again.
  */
 export type InkTool = 'hand' | 'pen' | 'highlighter' | 'eraser';
 export type InkPoint = [x: number, y: number];
@@ -56,16 +57,27 @@ export function strokePath(points: InkPoint[], scale = 1): string {
   return `${d} L${s(points[points.length - 1])}`;
 }
 
+/** Widths this close (px) count as the same page layout (rounding, a scrollbar). */
+export const INK_WIDTH_TOLERANCE = 2;
+
+/**
+ * The stroke sits on the text it was drawn over only at the page width it was drawn at: the text
+ * reflows at any other width, so it is not shown then (width 0: not measured yet, all shown).
+ */
+export function inkFits(stroke: InkStroke, width: number): boolean {
+  return !width || !stroke.w || Math.abs(stroke.w - width) <= INK_WIDTH_TOLERANCE;
+}
+
 /**
  * Indexes of strokes the eraser at `p` touches: within the radius of the line as it is drawn
- * (strokePath's curves, at the scale they are shown for a page `width` px wide; 0: unscaled).
+ * (strokePath's curves). Strokes not shown at this page `width` (inkFits) are never touched.
  */
 export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius = ERASER_RADIUS): number[] {
   const hits: number[] = [];
   strokes.forEach((st, i) => {
+    if (!inkFits(st, width)) return;
     const reach = radius + st.size / 2;
-    const scale = width && st.w ? width / st.w : 1;
-    const pts = renderedLine(st.points, scale);
+    const pts = renderedLine(st.points, 1);
     for (let j = 0; j < pts.length; j++) {
       const a = pts[j];
       const b = pts[j + 1] ?? a;

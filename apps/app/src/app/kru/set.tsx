@@ -76,7 +76,12 @@ export default function SetIntro() {
         }
         if (restart) writeRestart(key, null);
         if (restart && open.resumed && !unsure) {
-          writeRestart(key, { target: open.attemptId, unsure: false });
+          // The discard goes only once its target is stored: a retry after a lost answer (also
+          // after a reload) must name this try, never drop a newer one it finds instead.
+          if (!writeRestart(key, { target: open.attemptId, unsure: false })) {
+            restartsHere.delete(key);
+            throw RESTART_BLOCKED;
+          }
           open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId }, owner);
         }
       }
@@ -216,13 +221,16 @@ function sameRestart(a: PendingRestart, b: PendingRestart): boolean {
   return a.target === b.target && a.unsure === b.unsure;
 }
 
-function writeRestart(key: string, v: PendingRestart | null) {
+/** Records a pending restart; false when sessionStorage refused it (only this page's memory has it). */
+function writeRestart(key: string, v: PendingRestart | null): boolean {
   if (v) restartsHere.set(key, v);
   else restartsHere.delete(key);
   try {
     if (v) sessionStorage.setItem(restartKey(key), JSON.stringify(v));
     else sessionStorage.removeItem(restartKey(key));
+    return true;
   } catch {
     // storage blocked: the copy in memory still covers this page
+    return false;
   }
 }

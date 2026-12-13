@@ -10,6 +10,7 @@ import {
   addPoint,
   commit,
   eraseHits,
+  inkFits,
   isInkColor,
   parseInk,
   strokePath,
@@ -244,7 +245,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   const draw = (s: InkStroke, i: number | string) => (
     <path
       key={i}
-      d={strokePath(s.points, s.w && width ? width / s.w : 1)}
+      d={strokePath(s.points)}
       fill="none"
       stroke={s.color}
       strokeWidth={s.size}
@@ -255,9 +256,15 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     />
   );
 
+  const hidden = hist.present.filter((s) => !inkFits(s, width)).length;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <style>{PRINT_CSS + printFit(width)}</style>
+      {hidden ? (
+        <div data-testid="ink-hidden" role="status" style={{ fontSize: 14, color: '#6B7280' }}>
+          มีลายมือ {hidden} เส้นที่เขียนตอนหน้าจอกว้างต่างจากนี้ (เช่น ตอนหมุนเครื่องอีกแนว) หมุนเครื่องกลับเพื่อดูหรือแก้ไข
+        </div>
+      ) : null}
       {enabled ? (
         <Toolbar
           tool={tool}
@@ -295,7 +302,9 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
             cursor: active ? (tool === 'eraser' ? 'cell' : 'crosshair') : undefined,
           }}
         >
-          {hist.present.map(draw)}
+          {/* Only strokes drawn at this page width sit on their text (see inkFits); the others come
+              back when the page is that wide again, e.g. the tablet turned back. */}
+          {hist.present.map((s, i) => (inkFits(s, width) ? draw(s, i) : null))}
           {live ? draw(live, 'live') : null}
         </svg>
         <div

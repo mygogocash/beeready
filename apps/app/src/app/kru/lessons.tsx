@@ -53,7 +53,10 @@ export default function AllLessons() {
   };
   const shown = all.filter((l) => matches(l, { subject, status }));
   // Chip counts follow the search and status, so a chip never promises lessons it won't show.
-  const count = (s: string) => all.filter((l) => matches(l, { subject: s, status })).length;
+  // With a status filter the counts need the ratings: none shown until they load (an empty map
+  // that loaded fine counts every lesson as unrated).
+  const countable = (st: Status) => st === 'any' || !!lessons.data;
+  const count = (s: string) => (countable(status) ? all.filter((l) => matches(l, { subject: s, status })).length : undefined);
   const extra = status !== 'any' ? 1 : 0;
   const subjects = [{ id: 'all', label: 'All' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))];
   const clearAll = () => {
@@ -128,7 +131,7 @@ export default function AllLessons() {
             <View className="flex-row flex-wrap items-center justify-between gap-3 border-t border-cocoa-200 pt-4">
               <TextLink label="ล้างทั้งหมด" onPress={() => setPopup({ subject: 'all', status: 'any' })} />
               <Button
-                label={`แสดง ${all.filter((l) => matches(l, popup)).length} บท`}
+                label={countable(popup.status) ? `แสดง ${all.filter((l) => matches(l, popup)).length} บท` : 'แสดงผล'}
                 testID="lesson-filter-apply"
                 onPress={() => {
                   setSubject(popup.subject);

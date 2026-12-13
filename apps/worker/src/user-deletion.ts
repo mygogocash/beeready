@@ -220,10 +220,12 @@ export const ORPHAN_RETRY_MS = 6 * 60 * 60 * 1000;
 /** What a retried deletion request learns from its receipt, or null when there is none. */
 export async function deletionReceipt(db: D1Database, requestId: string): Promise<{ progressErased: boolean } | null> {
   const row = await db
-    .prepare(`SELECT progress_erased FROM account_deletion WHERE request_id = ?`)
+    .prepare(`SELECT progress_erased, kru_erased FROM account_deletion WHERE request_id = ?`)
     .bind(requestId)
-    .first<{ progress_erased: number }>();
-  return row ? { progressErased: row.progress_erased === 1 } : null;
+    .first<{ progress_erased: number; kru_erased: number }>();
+  // Erased only when both objects were: a receipt from a Worker before ครูผู้ช่วย covers only the
+  // ก.พ. one (kru_erased stays 0), and the orphan sweep finishes the other later.
+  return row ? { progressErased: row.progress_erased === 1 && row.kru_erased === 1 } : null;
 }
 
 /**
@@ -261,7 +263,7 @@ export async function deleteAccount(
     if (erased === 0) erased = (await eraseQueued(db, progress, [userId], 1)).erased;
     progressErased = erased === 1;
     if (progressErased) {
-      await db.prepare(`UPDATE account_deletion SET progress_erased = 1 WHERE request_id = ?`).bind(requestId).run();
+      await db.prepare(`UPDATE account_deletion SET progress_erased = 1, kru_erased = 1 WHERE request_id = ?`).bind(requestId).run();
     }
   } catch (e) {
     // D1 failed after the deletion (unqueueing or the receipt): the purge queue finishes the erase.
