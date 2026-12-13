@@ -4,6 +4,9 @@
  * local-payload.ts): nothing here can reach Cloudflare. Password hashing is held to the Workers
  * PBKDF2 limit, as in production.
  */
+import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { type Payload, canAccessAdmin as adminGate, createLocalReq, getAccessResults, registerFirstUserOperation } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -248,6 +251,38 @@ describe('question workflow: draft → review → publish', () => {
     await payload.delete({ collection: 'users', id: people.editor2.id, ...as(people.owner) })
     expect(authorId(await reload(q)) ?? null).toBeNull()
     await payload.delete({ collection: 'questions', id: q.id, ...as(people.owner) })
+  })
+})
+
+describe('media', () => {
+  // A 1x1 PNG; sharp is off, so Payload stores the bytes as they are.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+  const file = (name: string) => ({ data: png, mimetype: 'image/png', name: `roles-test-${name}`, size: png.length })
+  // No storage plugin in tests, so Payload writes files to ./media: remove only the ones made here.
+  afterAll(() => {
+    const dir = join(process.cwd(), 'media')
+    if (!existsSync(dir)) return
+    for (const f of readdirSync(dir)) if (f.startsWith('roles-test-')) rmSync(join(dir, f))
+    if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true })
+  })
+
+  it('lets editors upload images and edit alt text, but only admins replace a file', async () => {
+    const doc = await payload.create({ collection: 'media', data: { alt: 'a' }, file: file(`m-${Date.now()}-a.png`), ...as(people.editor) })
+    const edited = await payload.update({ collection: 'media', id: doc.id, data: { alt: 'b' }, ...as(people.editor) })
+    expect(edited.alt).toBe('b')
+    await expect(
+      payload.update({ collection: 'media', id: doc.id, data: {}, file: file(`m-${Date.now()}-b.png`), ...as(people.editor) }),
+    ).rejects.toThrow(/Only an admin/)
+    const replaced = await payload.update({ collection: 'media', id: doc.id, data: {}, file: file(`m-${Date.now()}-c.png`), ...as(people.owner) })
+    expect(replaced.filename).not.toBe(doc.filename)
+    await payload.delete({ collection: 'media', id: doc.id, ...as(people.owner) })
+  })
+
+  it('refuses a non-raster upload', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+    await expect(
+      payload.create({ collection: 'media', data: { alt: 'x' }, file: { data: svg, mimetype: 'image/svg+xml', name: 'x.svg', size: svg.length }, ...as(people.editor) }),
+    ).rejects.toThrow()
   })
 })
 
