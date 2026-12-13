@@ -77,7 +77,7 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
                 onChange={(e) => {
                   const role = e.target.value
                   setPicked((prev) => ({ ...prev, [r.id]: role }))
-                  run(() => setStaffRole(r.id, role), `Role of ${r.email} changed.`, () => forget(r.id), () => forget(r.id))
+                  run(() => setStaffRole(r.id, r.email, role), `Role of ${r.email} changed.`, () => forget(r.id), () => forget(r.id))
                 }}
                 options={ROLE_OPTIONS}
               />
@@ -97,7 +97,7 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
                     className="text-fu-negative-text"
                     disabled={pending}
                     onClick={() => {
-                      if (window.confirm(`Remove ${r.email}? They will no longer be able to sign in.`)) run(() => removeStaff(r.id), `${r.email} removed.`)
+                      if (window.confirm(`Remove ${r.email}? They will no longer be able to sign in.`)) run(() => removeStaff(r.id, r.email), `${r.email} removed.`)
                     }}
                   >
                     Remove

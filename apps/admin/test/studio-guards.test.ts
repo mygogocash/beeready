@@ -115,3 +115,21 @@ describe('studio write guards on questions', () => {
     void held
   })
 })
+
+describe('studio staff actions target the account the row showed', () => {
+  it('changes nothing when the id now belongs to a different email', async () => {
+    const { sameAccount } = await import('../src/studio/accounts')
+    const { payload } = local
+    const { docs: [admin] } = await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1, depth: 0 })
+    const as = { user: admin, overrideAccess: false as const }
+    const target = await payload.create({ collection: 'users', data: { email: 'target@example.test', password: 'test password', role: 'reviewer' } })
+
+    const stale = await payload.update({ collection: 'users', where: sameAccount(target.id, 'someone-else@example.test'), data: { role: 'admin' }, ...as })
+    expect(stale.docs).toHaveLength(0)
+    const gone = await payload.delete({ collection: 'users', where: sameAccount(target.id, 'someone-else@example.test'), ...as })
+    expect(gone.docs).toHaveLength(0)
+
+    const changed = await payload.update({ collection: 'users', where: sameAccount(target.id, ' Target@Example.test '), data: { role: 'editor' }, ...as })
+    expect(changed.docs.map((d) => d.role)).toEqual(['editor'])
+  })
+})
