@@ -1,0 +1,22 @@
+import { as, requireStaff } from '@/studio/server'
+import { PageHeader } from '@/studio/components/page'
+import { MediaManager } from '@/studio/components/media-manager'
+
+export const metadata = { title: 'Media' }
+
+const size = (bytes?: number | null) => (bytes ? (bytes > 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.round(bytes / 1000)} KB`) : '')
+
+export default async function MediaPage() {
+  const staff = await requireStaff()
+  const media = await staff.payload.find({ collection: 'media', sort: '-createdAt', limit: 200, depth: 0, ...as(staff) })
+  return (
+    <>
+      <PageHeader title="Media" description="Images for lessons and questions." />
+      <MediaManager
+        canUpload={staff.role === 'admin' || staff.role === 'editor'}
+        canDelete={staff.role === 'admin'}
+        items={media.docs.map((m) => ({ id: m.id, url: m.url ?? '', alt: m.alt, filename: m.filename ?? '', size: size(m.filesize) }))}
+      />
+    </>
+  )
+}

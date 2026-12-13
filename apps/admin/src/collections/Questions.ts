@@ -41,7 +41,7 @@ const MOVES: Record<string, readonly ('admin' | 'editor' | 'reviewer')[]> = {
 export const IMPORT_PACKS_CONTEXT = 'importPublishedPacks'
 
 /** The catalog's mock exams: a question that names one is exported to that mock's pack. */
-const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((exam) =>
+export const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((exam) =>
   (exam.mocks ?? []).map((mock) => ({ label: `${mock.title} (${mock.id})`, value: mock.id })),
 )
 

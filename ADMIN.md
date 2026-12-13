@@ -40,6 +40,21 @@ Users: only an admin creates, edits or deletes other users, and only an admin se
 
 `apps/admin/test/roles.test.ts` checks all of this through Payload's local API (`overrideAccess: false`, one user per role) on a temporary local D1 built from the real migrations. Migration `20261211_124452_roles` adds `users.name` and `questions.createdBy`, and rebuilds the (empty on dev) `users` table, because the role column becomes nullable once the field is hidden on the first-run screen. A user stored without a role cannot sign in to the panel.
 
+## Studio (the admin UI)
+
+Staff use the **studio**, a custom admin UI built with the [Loopo](https://github.com/mygogocash/Loopo) dashboard kit (MIT, React + Tailwind CSS v4, Geist): `/` (overview), `/questions`, `/questions/new`, `/questions/<id>`, `/review`, `/catalog`, `/media`, `/users` (admins), `/export` (admins), `/account` and `/sign-in`. Payload's own panel stays at `/admin` as a fallback until the studio covers every task.
+
+The studio is only a UI. Payload stays the database and the rules: every read and write goes through Payload's Local API with the signed-in user and `overrideAccess: false` (`src/studio/server.ts`), so the roles, field access and hooks above apply exactly as they do to the REST API. Sign-in, sign-out and the first admin use Payload's REST endpoints (`/api/users/login`, `/logout`, `/first-register`), which set the httpOnly session cookie and apply the lockout; media uploads go to `POST /api/media`, so the raster-only checks run on the bytes. The status buttons mirror the collection hook (`src/studio/questions.ts`), and the hook still decides.
+
+- Kit files: `src/studio/ui/` (copied from Loopo commit 191a4bc; demo-only components left out; BeeReady icons added in `icons.tsx`) and the tokens `src/studio/loopo.css` and `theme.css` (Thai fallback fonts added). Studio components are in `src/studio/components/`, server actions in `src/studio/actions/`.
+- Tailwind runs only for the `(studio)` route group (`postcss.config.mjs`, `src/app/(studio)/studio.css`); Payload's precompiled admin CSS is untouched.
+- The question stem is Lexical rich text; the studio edits it as text, one paragraph per line, with `**bold**` for key terms (`src/studio/stem.ts`).
+- Light and dark mode: the switch in the top bar (saved in the browser).
+
+## Cloudflare Access
+
+The deployed admin is behind Cloudflare Access, application "BeeReady Admin (dev)" (team `gogocash.cloudflareaccess.com`). Its policy allows the `gogocash.co` email domain (Google Workspace or a one-time PIN) and the smoke-test service token. As a second lock, `src/middleware.ts` refuses (403) any request without a valid Access JWT (the `Cf-Access-Jwt-Assertion` header or the `CF_Authorization` cookie) for that team and the application's AUD tag (`CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` in the `wrangler.jsonc` vars; neither is secret). Without those vars (`next dev`) or on a loopback host (a local preview), nothing is checked. A new admin hostname needs an Access application, and its AUD tag in the vars.
+
 ## Publish to the app
 
 An editor sends a question for review; a reviewer (or an admin) other than its author publishes it (see "Roles"). The answer key never goes to `apps/app/public/packs`: the browser downloads those files, and since main's hardening (REPORT.md, "Hardening") they carry no answers. The admin writes the source packs in `content/packs`, and `bun run packs` builds the public copies from them.
