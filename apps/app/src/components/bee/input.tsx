@@ -1,0 +1,175 @@
+import { type ReactNode, useState } from 'react';
+import { Pressable, TextInput, type TextInputProps, View } from 'react-native';
+
+import { Check } from './icons';
+import { Text } from './text';
+
+/**
+ * Form controls: TextField (label, hint, error), NumberBox (the timer minutes box), Checkbox and
+ * ChoiceChips (one-of-many chips, e.g. calendar mark type). Focus ring and picked state use sky.
+ */
+const FIELD = 'min-h-[52px] rounded-[14px] border bg-white px-4 font-body text-[17px] text-cocoa-ink';
+
+export function TextField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  hint,
+  error,
+  secure,
+  testID,
+  className = '',
+  inputClassName = '',
+  ...input
+}: Omit<TextInputProps, 'onChange' | 'value'> & {
+  label?: string;
+  value: string;
+  onChange: (v: string) => void;
+  hint?: string;
+  error?: string;
+  secure?: boolean;
+  className?: string;
+  inputClassName?: string;
+}) {
+  // A password field gets a show/hide switch, so a typo can be checked before submitting.
+  const [shown, setShown] = useState(false);
+  return (
+    <View className={`gap-1.5 ${className}`}>
+      {label ? (
+        <Text variant="small" weight="medium">
+          {label}
+        </Text>
+      ) : null}
+      <View className="relative">
+        <TextInput
+          {...input}
+          testID={testID}
+          value={value}
+          onChangeText={onChange}
+          placeholder={placeholder}
+          placeholderTextColor="#A8998E"
+          secureTextEntry={secure && !shown}
+          autoCapitalize="none"
+          aria-invalid={!!error}
+          className={`${FIELD} ${error ? 'border-danger' : 'border-cocoa-900'} focus:border-sky-700 ${secure ? 'pr-20' : ''} ${inputClassName}`}
+        />
+        {secure ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={shown ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+            accessibilityState={{ checked: shown }}
+            onPress={() => setShown((v) => !v)}
+            testID={testID ? `${testID}-reveal` : undefined}
+            className="absolute right-2 h-11 justify-center rounded-[10px] px-3"
+            style={{ top: 4 }}
+          >
+            <Text variant="small" weight="medium" tone="cocoa">
+              {shown ? 'ซ่อน' : 'แสดง'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {error ? (
+        <Text variant="small" tone="danger">
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text variant="caption" tone="muted">
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** Small boxed number field (the T3 timer row's minutes, birthday parts). */
+export function NumberBox({
+  value,
+  onChange,
+  width = 80,
+  invalid,
+  disabled,
+  placeholder,
+  accessibilityLabel,
+  testID,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  width?: number;
+  invalid?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  accessibilityLabel?: string;
+  testID?: string;
+}) {
+  return (
+    <TextInput
+      testID={testID}
+      value={value}
+      onChangeText={onChange}
+      editable={!disabled}
+      keyboardType="number-pad"
+      placeholder={placeholder}
+      placeholderTextColor="#A8998E"
+      accessibilityLabel={accessibilityLabel}
+      aria-invalid={!!invalid}
+      style={{ width }}
+      className={`h-[52px] rounded-[14px] border bg-white text-center font-head text-[22px] text-cocoa-ink ${invalid ? 'border-danger' : 'border-cocoa-900'} ${
+        disabled ? 'opacity-40' : ''
+      }`}
+    />
+  );
+}
+
+export function Checkbox({ checked, onChange, label, testID }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; testID?: string }) {
+  return (
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} onPress={() => onChange(!checked)} className="flex-row items-center gap-2.5" testID={testID} hitSlop={6}>
+      <View className={`h-[22px] w-[22px] items-center justify-center rounded-[6px] border border-cocoa-900 ${checked ? 'bg-cocoa-900' : 'bg-white'}`}>
+        {checked ? <Check size={15} color="#fff" /> : null}
+      </View>
+      {typeof label === 'string' ? <Text variant="small">{label}</Text> : label}
+    </Pressable>
+  );
+}
+
+/** One-of-many chips. The picked chip is cocoa with white text; an optional swatch shows a mark colour. */
+export function ChoiceChips<V extends string>({
+  options,
+  value,
+  label,
+  onChange,
+  swatch,
+  testIDPrefix,
+}: {
+  options: readonly V[];
+  value?: V;
+  label: (v: V) => string;
+  onChange: (v: V) => void;
+  swatch?: (v: V) => ReactNode;
+  testIDPrefix?: string;
+}) {
+  return (
+    <View className="flex-row flex-wrap gap-2">
+      {options.map((o) => {
+        const on = o === value;
+        return (
+          <Pressable
+            key={o}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+            onPress={() => onChange(o)}
+            testID={testIDPrefix ? `${testIDPrefix}-${o}` : undefined}
+            className={`min-h-[40px] flex-row items-center gap-2 rounded-[12px] border border-cocoa-900 px-3.5 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
+          >
+            {swatch?.(o)}
+            <Text variant="small" tone={on ? 'white' : 'ink'}>
+              {label(o)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+

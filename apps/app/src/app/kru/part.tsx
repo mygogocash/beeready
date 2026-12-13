@@ -1,13 +1,13 @@
 import { type KruPartId, KRU_CATALOG, attemptPct, gapText, kruPart, lessonsOf } from '@beeready/shared';
-import { Link, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
+import { Button, Card, FilterBar, Loading, NumberedRow, QuoteSlider, ErrorState, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
-import { ErrorState, Loading, T } from '@/components/ui';
 import { kruApi } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
@@ -27,7 +27,7 @@ export default function PartPage() {
   const history = useKruData(() => kruApi.history((part?.id ?? 'a') as KruPartId), [part?.id]);
   const lessons = useKruData(() => kruApi.lessons());
   const [filter, setFilter] = useState<string>('overall');
-  const [cheer, setCheer] = useState(0);
+  const [openRow, setOpenRow] = useState<boolean>(true);
 
   if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" /></KruPage>;
   const pa = analysis.data?.analysis.parts.find((p) => p.partId === part.id);
@@ -40,11 +40,20 @@ export default function PartPage() {
       <BackLink href="/kru" label="Back" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
       {!part.contentReady ? (
-        <T className="text-ink-700">{part.format === 'portfolio' ? 'ภาค ค: แฟ้มสะสมงานและคำถามสัมภาษณ์ กำลังเตรียมเนื้อหา' : 'เนื้อหาภาคนี้กำลังเตรียม เร็ว ๆ นี้'}</T>
+        <Card tone="white" size="card">
+          <Text variant="lead">{part.format === 'portfolio' ? 'ภาค ค: แฟ้มสะสมงานและคำถามสัมภาษณ์ กำลังเตรียมเนื้อหา' : 'เนื้อหาภาคนี้กำลังเตรียม เร็ว ๆ นี้'}</Text>
+        </Card>
       ) : null}
 
       {pa && pa.subjects.length ? (
         <>
+          <Text variant="h1" className="mt-6">
+            {pa.pct === null ? `${part.title} ยังไม่มีผลวิเคราะห์` : (() => {
+              const f = pa.subjects.find((x) => x.status === 'focus') ?? pa.subjects.find((x) => x.status === 'near');
+              const notStarted = pa.subjects.find((x) => x.pct === null);
+              return f ? `${part.title} ควรเน้น ${f.shortTitle}` : notStarted ? `${part.title} ลองเริ่ม ${notStarted.shortTitle}` : `${part.title} ผ่านเกณฑ์ทุกวิชา`;
+            })()}
+          </Text>
           <AnalysisBlock
             kicker={`${part.title} รวม`}
             total={pa}
@@ -59,50 +68,57 @@ export default function PartPage() {
       ) : null}
 
       {part.subjects.length ? (
-        <View testID="subject-filter" className="flex-row flex-wrap gap-2 rounded-2xl bg-navy-900 p-2">
-          {[{ id: 'overall', shortTitle: 'Overall' }, ...part.subjects].map((s) => (
-            <Pressable key={s.id} accessibilityRole="tab" accessibilityState={{ selected: filter === s.id }} onPress={() => setFilter(s.id)} className={`rounded-xl px-4 py-2 ${filter === s.id ? 'bg-white' : ''}`}>
-              <T className={filter === s.id ? 'font-bold' : 'text-white'}>{s.shortTitle}</T>
-            </Pressable>
-          ))}
-        </View>
+        <FilterBar
+          testID="subject-filter"
+          items={[{ id: 'overall', label: 'Overall' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))]}
+          value={filter}
+          onChange={setFilter}
+        />
       ) : null}
 
       {list.length ? (
         <>
           <SectionTitle
             title={`${filter === 'overall' ? 'Overall' : part.subjects.find((s) => s.id === filter)?.shortTitle} Lessons`}
-            right={
-              <Link href={`/kru/lessons?part=${part.id}`}>
-                <T className="underline">ดูบทเรียนทั้งหมด</T>
-              </Link>
-            }
+            sub="บทเรียนสั้น ๆ เรียงจากบทแรกถึงบทสุดท้าย แถบใต้การ์ดคือความเข้าใจจากแบบลองทำ"
+            right={<TextLink href={`/kru/lessons?part=${part.id}`} label="ดูบทเรียนทั้งหมด" size="body" />}
           />
-          <View className="flex-row flex-wrap gap-4">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-5 pb-2 pr-4">
             {list.slice(0, 8).map((l) => (
               <LessonCard key={l.id} lesson={l} understanding={lessons.data?.understanding[l.id] ?? null} />
             ))}
-          </View>
+          </ScrollView>
         </>
       ) : null}
 
       {part.contentReady ? (
         <>
-          <SectionTitle title={`${filter === 'overall' ? 'Overall' : part.subjects.find((s) => s.id === filter)?.shortTitle} Practices`} />
+          <SectionTitle title={`${filter === 'overall' ? 'Overall' : part.subjects.find((s) => s.id === filter)?.shortTitle} Practices`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
           {h ? (
-            <View testID="practice-summary" className="gap-3">
-              {h.nextSet ? (
-                <View className="gap-2 rounded-3xl border border-ink-900 bg-honey-100 p-5">
-                  <T className="text-sm">01 ชุดใหม่</T>
-                  <T className="text-xl font-bold">{h.nextSet.title}</T>
-                  <T className="text-sm text-ink-700">{h.nextSet.questionCount} ข้อ · ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย</T>
-                  <Link href={`/kru/set?id=${h.nextSet.id}`} className="self-start rounded-2xl bg-navy-900 px-4 py-2" testID="start-new-set">
-                    <T className="font-bold text-white">Start practice</T>
-                  </Link>
+            <View testID="practice-summary" className="gap-6 md:gap-[30px]">
+              <NumberedRow n="01" title="ชุดใหม่" open={openRow} onPress={() => setOpenRow((o) => !o)}>
+                {h.nextSet ? (
+                  <>
+                    <Text variant="h4">{h.nextSet.title}</Text>
+                    <Text>{h.nextSet.questionCount} ข้อ · ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย</Text>
+                    <Button href={`/kru/set?id=${h.nextSet.id}`} label="Start practice" testID="start-new-set" />
+                  </>
+                ) : (
+                  <Text>ทำครบทุกชุดแล้ว เลือกชุดเดิมเพื่อฝึกซ้ำได้จากประวัติ</Text>
+                )}
+                <View className="gap-2">
+                  <Text variant="small" weight="bold">
+                    ชุดฝึกทั้งหมด
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {KRU_CATALOG.sets
+                      .filter((x) => x.partId === part.id && (filter === 'overall' || x.subjectId === filter))
+                      .map((x) => (
+                        <Button key={x.id} href={`/kru/set?id=${x.id}`} variant="outline" size="sm" label={x.title} />
+                      ))}
+                  </View>
                 </View>
-              ) : (
-                <T className="text-ink-700">ทำครบทุกชุดแล้ว เลือกชุดเดิมเพื่อฝึกซ้ำได้จากประวัติ</T>
-              )}
+              </NumberedRow>
               {(
                 [
                   ['02', 'ผ่านแล้ว', h.passed.length, 'passed'],
@@ -110,24 +126,8 @@ export default function PartPage() {
                   ['04', 'ทำค้างไว้', h.inProgress.length, 'inProgress'],
                 ] as const
               ).map(([n, label, count, tab]) => (
-                <Link key={tab} href={`/kru/history?part=${part.id}&tab=${tab}`} className="rounded-3xl border border-ink-900 p-5">
-                  <T className="text-lg">
-                    {n} {label} <T className="font-bold">{count} ชุด</T>
-                  </T>
-                </Link>
+                <NumberedRow key={tab} n={n} title={label} meta={`${count} ชุด`} href={`/kru/history?part=${part.id}&tab=${tab}`} />
               ))}
-              <View className="gap-2">
-                <T className="text-sm font-bold">ชุดฝึกทั้งหมด</T>
-                <View className="flex-row flex-wrap gap-2">
-                  {KRU_CATALOG.sets
-                    .filter((s) => s.partId === part.id && (filter === 'overall' || s.subjectId === filter))
-                    .map((s) => (
-                      <Link key={s.id} href={`/kru/set?id=${s.id}`} className="rounded-xl border border-ink-300 px-3 py-2">
-                        <T className="text-sm">{s.title}</T>
-                      </Link>
-                    ))}
-                </View>
-              </View>
             </View>
           ) : history.loading ? (
             <Loading />
@@ -135,12 +135,9 @@ export default function PartPage() {
         </>
       ) : null}
 
-      <Pressable accessibilityRole="button" accessibilityLabel="กำลังใจถัดไป" onPress={() => setCheer((c) => (c + 1) % CHEERS.length)} className="gap-2 rounded-[40px] bg-navy-900 p-8" testID="cheer">
-        <T className="text-xl text-white">“{CHEERS[cheer]![0]}”</T>
-        <T className="text-sm text-honey-300">
-          {CHEERS[cheer]![1]} · กำลังใจจาก BeeReady ({cheer + 1}/{CHEERS.length})
-        </T>
-      </Pressable>
+      <View className="mt-10 md:mt-[70px]">
+        <QuoteSlider quotes={CHEERS.map(([q, w]) => [q, w] as const)} testID="cheer" />
+      </View>
     </KruPage>
   );
 }

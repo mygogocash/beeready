@@ -10,14 +10,13 @@ import {
   kruPart,
   remainingSeconds,
 } from '@beeready/shared';
-import { Link, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
 
-import { ChoiceList, NumberedQuestion } from '@/components/kru/choices';
+import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Text } from '@/components/bee';
+import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
-import { QuestionBody } from '@/components/question';
-import { Button, ErrorState, Loading, Sheet, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
@@ -269,115 +268,186 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   if (trialOver) return <KruPage><TrialGate /></KruPage>;
   return (
     <KruPage testID="kru-test">
-      <View className="flex-row flex-wrap gap-8">
-        <View className="min-w-[300px] flex-[2] gap-4">
-          <T className="text-sm text-ink-500">
-            ข้อ {state.current + 1} จาก {open.questions.length}
-          </T>
-          <QuestionBody question={q} testID="test-question" />
+      <View className="flex-row flex-wrap items-start gap-10">
+        <View className="min-w-full sm:min-w-[300px] flex-[2] gap-5">
+          <View className="flex-row flex-wrap items-center gap-3">
+            <Highlight size="small">{open.set.title}</Highlight>
+            <Text variant="small" tone="muted">
+              {open.questions.length} ข้อ
+            </Text>
+          </View>
+          <Text variant="small" tone="muted">
+            ข้อ {state.current + 1} / {open.questions.length}
+          </Text>
+          <KruQuestionBody question={q} testID="test-question" />
           <ChoiceList question={q} choice={state.answers[q.id]} onChoose={(c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
-          <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} className="self-start" testID="test-submit" />
-          {error ? <T className="text-bad-500">{error}</T> : null}
+          {error ? <Text tone="danger">{error}</Text> : null}
           {timeUp ? (
-            <T testID="test-time-up" className="text-sm text-bad-500">
+            <Text testID="test-time-up" variant="small" tone="danger">
               หมดเวลาแล้ว ระบบจะนับเฉพาะคำตอบที่บันทึกไว้ก่อนหมดเวลา คำตอบที่ยังไม่ได้บันทึก (รวมถึงที่ตอบก่อนหมดเวลาแต่เน็ตหลุด) และคำตอบที่เปลี่ยนหลังหมดเวลาอาจไม่ถูกนับ กดส่งคำตอบได้เลย
-            </T>
+            </Text>
           ) : null}
           {takenOver ? (
             <View testID="test-taken-over" className="flex-row flex-wrap items-center gap-2">
-              <T className="text-sm text-bad-500">{errorMessage(new ApiError(409, 'stale_page'))}</T>
-              <Button variant="ghost" label="โหลดหน้าใหม่" onPress={() => window.location.reload()} />
+              <Text variant="small" tone="danger">{errorMessage(new ApiError(409, 'stale_page'))}</Text>
+              <Button variant="outline" size="sm" label="โหลดหน้าใหม่" onPress={() => window.location.reload()} />
             </View>
           ) : null}
           {unsaved && !timeUp && !takenOver ? (
             <View testID="test-unsaved" className="flex-row flex-wrap items-center gap-2">
-              <T className="text-sm text-bad-500">ยังบันทึกคำตอบล่าสุดไม่ได้ (ตรวจอินเทอร์เน็ต) คำตอบยังอยู่ในหน้านี้</T>
-              <Button variant="ghost" label="ลองบันทึกอีกครั้ง" onPress={() => void flush()} />
+              <Text variant="small" tone="warning">
+                ยังบันทึกคำตอบล่าสุดไม่ได้ (ตรวจอินเทอร์เน็ต) คำตอบยังอยู่ในหน้านี้
+              </Text>
+              <Button variant="outline" size="sm" label="ลองบันทึกอีกครั้ง" onPress={() => void flush()} />
             </View>
           ) : null}
-          <View className="flex-row justify-end gap-2">
-            <Button variant="ghost" label="ย้อนกลับ" onPress={() => go(state.current - 1)} disabled={state.current === 0} />
-            <Button variant="ghost" label="ถัดไป" onPress={() => go(state.current + 1)} disabled={state.current === open.questions.length - 1} testID="test-next" />
+          <View className="mt-2 flex-row flex-wrap items-center justify-between gap-3">
+            <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} testID="test-submit" />
+            <View className="flex-row gap-2">
+              <Button variant="outline" label="ย้อนกลับ" onPress={() => go(state.current - 1)} disabled={state.current === 0} />
+              <Button variant="outline" label="ถัดไป" onPress={() => go(state.current + 1)} disabled={state.current === open.questions.length - 1} testID="test-next" />
+            </View>
           </View>
         </View>
-        <View testID="test-panel" className="min-w-[260px] flex-1 gap-4 self-start rounded-3xl bg-ink-100 p-5">
-          <T className="font-bold">{open.set.title}</T>
-          <T className="text-sm">{open.questions.length} ข้อ</T>
+        <Card testID="test-panel" tone="cream" size="card" outline={false} className="min-w-full sm:min-w-[280px] flex-1 gap-4 lg:max-w-[360px]">
           {left !== null ? (
             <View>
-              <T className="text-4xl font-bold" testID="test-timer">
+              <Text variant="num" testID="test-timer">
                 {formatClock(left)}
-              </T>
-              <T className="text-sm text-ink-500">เหลือเวลา</T>
+              </Text>
+              <Text variant="small" tone="muted">
+                เหลือเวลา
+              </Text>
             </View>
           ) : (
-            <T className="text-sm text-ink-500">ไม่จับเวลา</T>
+            <Text variant="h4">ไม่จับเวลา</Text>
           )}
-          <View className="h-1 overflow-hidden rounded-full bg-white">
-            <View style={{ width: `${Math.round((answered / open.questions.length) * 100)}%` }} className="h-full bg-navy-900" />
-          </View>
-          <View className="flex-row flex-wrap gap-2" testID="test-grid">
+          <ProgressLine pct={Math.round((answered / open.questions.length) * 100)} />
+          <Text variant="small">
+            ตอบแล้ว {answered} / {open.questions.length}
+          </Text>
+          <View className="flex-row flex-wrap gap-1" testID="test-grid">
             {open.questions.map((x, i) => {
               const isAnswered = state.answers[x.id] !== undefined && state.answers[x.id] !== null;
               const isFlagged = state.flagged.includes(x.id);
+              const current = i === state.current;
               return (
                 <Pressable
                   key={x.id}
                   accessibilityRole="button"
                   accessibilityLabel={`ข้อ ${i + 1}${isAnswered ? ' ตอบแล้ว' : ''}${isFlagged ? ' ทำเครื่องหมาย' : ''}`}
+                  accessibilityState={{ selected: current }}
                   onPress={() => go(i)}
-                  className={`h-9 w-9 items-center justify-center rounded-lg bg-white ${i === state.current ? 'border-2 border-navy-900' : ''}`}
+                  className={`h-11 w-11 items-center justify-center rounded-[10px] ${current ? 'bg-white' : 'active:bg-white/60'}`}
                 >
-                  <T className={isAnswered ? 'font-bold' : 'text-ink-500'}>{i + 1}</T>
-                  {isFlagged ? <View className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-ok-500" /> : null}
+                  <Text variant="h4" weight={isAnswered ? 'bold' : 'regular'} tone={isAnswered ? 'ink' : 'muted'} className={current ? 'underline' : ''}>
+                    {i + 1}
+                  </Text>
+                  {isFlagged ? <View style={{ backgroundColor: color.sky }} className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-cocoa-900" /> : null}
                 </Pressable>
               );
             })}
           </View>
-          <T className="text-xs text-ink-500">ตัวบาง ยังไม่ตอบ · ตัวหนา ตอบแล้ว · จุดเขียว ทำเครื่องหมาย</T>
+          <Text variant="caption" tone="muted">
+            ตัวบาง ยังไม่ตอบ · ตัวหนา ตอบแล้ว · จุดฟ้า ทำเครื่องหมาย
+          </Text>
           <Pressable
             accessibilityRole="button"
             onPress={() => update({ ...state, flagged: flagged ? state.flagged.filter((f) => f !== q.id) : [...state.flagged, q.id] })}
             testID="test-flag"
+            className="min-h-[40px] flex-row items-center gap-2 self-start"
           >
-            <T className="underline">{flagged ? 'เอาเครื่องหมายออก' : 'ทำเครื่องหมายข้อนี้'}</T>
+            <Pop trigger={flagged}>
+              <Flag size={18} color={flagged ? color.sky700 : color.ink} />
+            </Pop>
+            <Text variant="small" weight="medium" className="underline">
+              {flagged ? 'เอาเครื่องหมายออก' : 'ทำเครื่องหมายข้อนี้'}
+            </Text>
           </Pressable>
-        </View>
+        </Card>
       </View>
-      <Sheet visible={confirm} onClose={() => setConfirm(false)} kind="dialog" label="ส่งคำตอบ">
-        <View className="gap-4">
-          <T className="text-xl font-bold">ส่งคำตอบทั้งชุด?</T>
-          <T>
-            ตอบแล้ว {answered} จาก {open.questions.length} ข้อ{answered < open.questions.length ? ' ข้อที่ยังไม่ตอบจะนับว่าผิด' : ''}
-          </T>
-          <View className="flex-row justify-end gap-2">
-            <Button variant="ghost" label="กลับไปทำต่อ" onPress={() => setConfirm(false)} />
-            <Button label="ส่งคำตอบ" busy={busy} onPress={() => (setConfirm(false), void submit())} testID="test-confirm" />
-          </View>
+      <Popup visible={confirm} onClose={() => setConfirm(false)} title="ส่งคำตอบทั้งชุด?">
+        <Text>
+          ตอบแล้ว {answered} จาก {open.questions.length} ข้อ{answered < open.questions.length ? ' ข้อที่ยังไม่ตอบจะนับว่าผิด' : ''}
+        </Text>
+        <View className="flex-row flex-wrap justify-end gap-2">
+          <Button variant="outline" label="กลับไปทำต่อ" onPress={() => setConfirm(false)} />
+          <Button label="ส่งคำตอบ" busy={busy} onPress={() => (setConfirm(false), void submit())} testID="test-confirm" />
         </View>
-      </Sheet>
+      </Popup>
     </KruPage>
   );
 }
 
-/** The ~3 s pass celebration (3 coins and confetti in the final art). Tap to skip. */
+/** Confetti pieces of the celebration (art palette), placed once. */
+const CONFETTI = Array.from({ length: 28 }, (_, i) => ({
+  left: `${(i * 37) % 100}%` as const,
+  top: `${(i * 53) % 70}%` as const,
+  color: [color.honey, color.sky, '#FFC4D3', '#A9D18E', '#FFFFFF', '#D9CCF7'][i % 6]!,
+  rotate: `${(i * 47) % 180}deg`,
+  w: 8 + (i % 3) * 4,
+}));
+
+function Coin({ delay }: { delay: number }) {
+  const y = useRef(new Animated.Value(-320)).current;
+  useEffect(() => {
+    let stopped = false;
+    // Reduced motion: the coins are simply there, no slam.
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (stopped) return;
+      if (reduce) y.setValue(0);
+      else Animated.sequence([Animated.delay(delay), Animated.timing(y, { toValue: 0, duration: 420, easing: Easing.bounce, useNativeDriver: true })]).start();
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [delay, y]);
+  return (
+    <Animated.View style={{ transform: [{ translateY: y }], boxShadow: `0px 6px 0px ${color.cocoa}` }} className="h-20 w-20 items-center justify-center rounded-full border-2 border-cocoa-900 bg-hive-500 md:h-24 md:w-24">
+      <View className="h-14 w-14 items-center justify-center rounded-full border-2 border-hive-700 md:h-16 md:w-16">
+        <Text variant="h3" weight="bold">
+          B
+        </Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+/** The ~3 s pass celebration: 3 coins slam down and colour confetti, then the results. Tap to skip. */
 function Celebration({ result, onDone }: { result: KruResultResponse; onDone: () => void }) {
   useEffect(() => {
     const t = setTimeout(onDone, CELEBRATION_MS);
-    return () => clearTimeout(t);
+    // Escape skips it too (keyboard users).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onDone();
+    };
+    if (typeof window !== 'undefined') window.addEventListener?.('keydown', onKey);
+    return () => {
+      clearTimeout(t);
+      if (typeof window !== 'undefined') window.removeEventListener?.('keydown', onKey);
+    };
   }, [onDone]);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="แตะเพื่อข้าม" onPress={onDone} testID="celebration" className="absolute inset-0 items-center justify-center gap-4 bg-black/60">
-      <T className="text-6xl">🪙🪙🪙</T>
-      <T className="text-3xl font-bold text-white">ยินดีด้วย! ผ่านชุดนี้แล้ว</T>
+    <Pressable accessibilityRole="button" accessibilityLabel="แตะเพื่อข้าม" onPress={onDone} testID="celebration" style={{ backgroundColor: color.backdrop }} className="absolute inset-0 items-center justify-center gap-6 overflow-hidden p-6">
+      {CONFETTI.map((c, i) => (
+        <View key={i} pointerEvents="none" style={{ position: 'absolute', left: c.left, top: c.top, width: c.w, height: c.w * 1.6, backgroundColor: c.color, transform: [{ rotate: c.rotate }], borderRadius: 2 }} />
+      ))}
+      <View className="flex-row gap-4">
+        <Coin delay={0} />
+        <Coin delay={220} />
+        <Coin delay={440} />
+      </View>
+      <Text variant="h2" tone="white" className="text-center">
+        ยินดีด้วย! ผ่านชุดนี้แล้ว
+      </Text>
       <View className="flex-row flex-wrap justify-center gap-2">
         {result.celebration!.badges.map((b) => (
-          <T key={b} className="rounded-full bg-white px-3 py-1 font-bold">
+          <Highlight key={b} size="small" tone="white">
             {PASS_BADGE_TEXT[b]}
-          </T>
+          </Highlight>
         ))}
       </View>
-      <T className="text-white">{result.celebration!.pct}% · แตะเพื่อข้าม</T>
+      <Text tone="white">{result.celebration!.pct}% · แตะเพื่อข้าม</Text>
     </Pressable>
   );
 }
@@ -393,59 +463,64 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
   return (
     <KruPage testID="kru-results">
       <BackLink href={`/kru/part?id=${part.id}`} />
-      <View className="flex-row items-center gap-2">
-        <T className="rounded bg-honey-200 px-2 text-sm font-bold">ผลการฝึก</T>
-        <T className="text-sm text-ink-500">{result.set.title}</T>
+      <View className="flex-row flex-wrap items-center gap-3">
+        <Highlight size="small">ผลการฝึก</Highlight>
+        <Text variant="small" tone="muted">
+          {result.set.title}
+        </Text>
       </View>
-      <View testID="result-score" className="flex-row flex-wrap gap-8 rounded-[40px] bg-navy-900 p-8">
-        <View className="min-w-[200px] flex-1 gap-2">
-          <T className="self-start rounded bg-honey-300 px-2 text-sm font-bold">คะแนน</T>
-          <T className="text-6xl font-bold text-honey-300" testID="result-pct">
+      <View testID="result-score" className="flex-row flex-wrap gap-10 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
+        <View className="min-w-full sm:min-w-[220px] flex-1 gap-3">
+          <Highlight size="small">คะแนน</Highlight>
+          <Text variant="display" tone="honey" testID="result-pct">
             {pct}%
-          </T>
-          <T className="text-white">
+          </Text>
+          <Text tone="white">
             ถูก {a.correct} จาก {a.total} ข้อ · {result.passed ? 'ผ่าน' : 'ยังไม่ผ่าน'}เกณฑ์ {result.passPct}%
-          </T>
-          <T className="text-sm text-white/70">
+          </Text>
+          <Text variant="small" tone="white70">
             ใช้เวลา {formatClock(a.usedSec)}
             {a.limitSec ? ` จาก ${formatClock(a.limitSec)}` : ''}
-          </T>
+          </Text>
         </View>
-        <View className="min-w-[260px] flex-[1.4] gap-3">
-          <T className="self-start rounded bg-honey-300 px-2 text-sm font-bold">คะแนนรายหัวข้อ</T>
+        <View className="min-w-full sm:min-w-[260px] flex-[1.4] gap-4">
+          <Highlight size="small">คะแนนรายหัวข้อ</Highlight>
           {result.byTopic.map((t) => (
-            <View key={t.topicId} className="gap-1">
+            <View key={t.topicId} className="gap-1.5">
               <View className="flex-row justify-between">
-                <T className="text-white">{t.title}</T>
-                <T className="text-white">
+                <Text variant="small" tone="white">
+                  {t.title}
+                </Text>
+                <Text variant="small" tone="white">
                   {t.correct}/{t.total}
-                </T>
+                </Text>
               </View>
-              <View className="h-2 overflow-hidden rounded-full bg-white/20">
-                <View style={{ width: `${t.pct}%` }} className={`h-full ${t.pct < result.passPct ? 'bg-honey-300' : 'bg-white'}`} />
-                <View style={{ left: `${result.passPct}%` }} className="absolute bottom-0 top-0 w-0.5 bg-honey-300" />
-              </View>
+              <PassBar pct={t.pct} passPct={result.passPct} tone="dark" showLabel={false} />
             </View>
           ))}
-          <T className="text-xs text-white/70">เกณฑ์ผ่าน {result.passPct}% · สีเหลือง = ควรฝึกเพิ่ม</T>
+          <Text variant="caption" tone="white70">
+            เส้นฟ้า = เกณฑ์ผ่าน {result.passPct}% · แถบสีน้ำผึ้ง = ควรฝึกเพิ่ม
+          </Text>
         </View>
       </View>
-      <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <T className="text-2xl font-bold">{all ? `เฉลยทั้งหมด (${result.review.length} ข้อ)` : `เฉลยข้อที่ผิด (${wrong.length} ข้อ)`}</T>
-        <Button variant="ghost" label={all ? 'ดูเฉพาะข้อที่ผิด' : 'ดูเฉลยทั้งหมด'} onPress={() => setAll((x) => !x)} testID="toggle-all" />
+      <View className="mt-6 flex-row flex-wrap items-center justify-between gap-3">
+        <Highlight size="h2">{all ? `เฉลยทั้งหมด (${result.review.length} ข้อ)` : `เฉลยข้อที่ผิด (${wrong.length} ข้อ)`}</Highlight>
+        <Button variant="outline" label={all ? 'ดูเฉพาะข้อที่ผิด' : 'ดูเฉลยทั้งหมด'} onPress={() => setAll((x) => !x)} testID="toggle-all" />
       </View>
-      <View className="gap-3" testID="review-list">
+      <View className="gap-5" testID="review-list">
         {list.map((r) => {
           const i = result.questions.findIndex((q) => q.id === r.questionId);
           return <NumberedQuestion key={r.questionId} n={i + 1} question={result.questions[i]!} choice={r.choice} review={r} />;
         })}
-        {list.length === 0 ? <T className="text-ink-500">ถูกทุกข้อ เก่งมาก!</T> : null}
+        {list.length === 0 ? (
+          <Card tone="white" size="card">
+            <Text variant="h4">ถูกทุกข้อ เก่งมาก!</Text>
+          </Card>
+        ) : null}
       </View>
-      <View className="flex-row flex-wrap gap-2">
+      <View className="flex-row flex-wrap gap-3">
         <Button label="ฝึกชุดนี้อีกครั้ง" onPress={() => router.push(`/kru/set?id=${result.set.id}`)} />
-        <Link href={`/kru/part?id=${part.id}`} className="rounded-2xl border border-ink-300 px-5 py-3">
-          <T>กลับหน้า {part.title}</T>
-        </Link>
+        <Button variant="outline" href={`/kru/part?id=${part.id}`} label={`กลับหน้า ${part.title}`} />
       </View>
     </KruPage>
   );

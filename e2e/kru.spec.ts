@@ -75,3 +75,46 @@ test('answers whose save never arrived come back when the test is opened again',
   const res = await page.request.get(`/api/kru/attempts/${open.attemptId}`);
   expect(((await res.json()) as KruOpenAttemptResponse).state?.answers[q.id]).toBe(2);
 });
+
+test('the privacy and terms pages open without signing in', async ({ page }) => {
+  await page.goto('/kru/privacy');
+  await expect(page.getByTestId('privacy-doc')).toContainText('สิทธิของคุณ');
+  await page.goto('/kru/terms');
+  await expect(page.getByTestId('terms-doc')).toContainText('กฎหมายที่ใช้บังคับ');
+  expect(new URL(page.url()).pathname).toBe('/kru/terms');
+});
+
+test('Profile deletes the account and its data after typing the word', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/profile');
+  await page.getByTestId('delete-account').click();
+  await expect(page.getByTestId('delete-confirm')).toBeDisabled();
+  await page.getByTestId('delete-confirm-input').fill('ลบ');
+  await page.getByTestId('delete-confirm').click();
+  await expect(page.getByTestId('account-deleted')).toBeVisible();
+  // The session is gone with the account.
+  expect((await page.request.get('/api/kru/me')).status()).toBe(401);
+});
+
+test('All lessons searches, filters with live counts, and clears an empty result', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/lessons?part=a');
+  const cards = page.getByTestId('kru-lessons').locator('[data-testid^="lesson-card-"]');
+  await expect(cards.first()).toBeVisible();
+  const total = await cards.count();
+  expect(total).toBeGreaterThan(1);
+  // Nothing is rated yet: the popup's button says how many it will show before applying.
+  await page.getByTestId('lesson-filter').click();
+  await page.getByTestId('filter-status-understood').click();
+  await expect(page.getByTestId('lesson-filter-apply')).toHaveText('แสดง 0 บท');
+  await page.getByTestId('filter-status-unrated').click();
+  await expect(page.getByTestId('lesson-filter-apply')).toHaveText(`แสดง ${total} บท`);
+  await page.getByTestId('filter-status-understood').click();
+  await page.getByTestId('lesson-filter-apply').click();
+  await expect(page.getByTestId('lessons-empty')).toBeVisible();
+  await page.getByTestId('lessons-empty').getByRole('button', { name: 'ล้างตัวกรอง' }).click();
+  await expect(cards).toHaveCount(total);
+  // A search that matches nothing shows the no-results state too.
+  await page.getByTestId('lesson-search').fill('zzzz-no-such-lesson');
+  await expect(page.getByTestId('lessons-empty')).toBeVisible();
+});

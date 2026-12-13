@@ -1,0 +1,174 @@
+import { Link, type Href } from 'expo-router';
+import type { ReactNode } from 'react';
+import { ActivityIndicator, Pressable, type PressableProps, View } from 'react-native';
+
+import { ArrowLeft, ArrowUpRight, ChevronDown, Close } from './icons';
+import { Text } from './text';
+import { color } from './tokens';
+
+/**
+ * Buttons. Variants from the designs: dark (cocoa, the main action), honey (sign-up / LINE CTA),
+ * outline (cocoa line on white, the second action), light (white on dark panels), danger (delete).
+ * Pass `href` to make it a link (expo-router), or `onPress`.
+ */
+export type ButtonVariant = 'dark' | 'honey' | 'outline' | 'light' | 'danger';
+export type ButtonSize = 'sm' | 'md' | 'lg';
+
+const BOX: Record<ButtonVariant, string> = {
+  dark: 'bg-cocoa-900 border border-cocoa-900 active:bg-cocoa-700',
+  honey: 'bg-hive-500 border border-hive-500 active:bg-hive-700',
+  outline: 'bg-white border border-cocoa-900 active:bg-hive-200',
+  light: 'bg-white border border-white active:bg-hive-200',
+  danger: 'bg-white border border-danger active:bg-[#FDECEC]',
+};
+const LABEL: Record<ButtonVariant, 'white' | 'ink' | 'danger'> = { dark: 'white', honey: 'ink', outline: 'ink', light: 'ink', danger: 'danger' };
+const SIZE: Record<ButtonSize, string> = {
+  sm: 'min-h-[44px] px-4 py-2 rounded-[12px]',
+  md: 'min-h-[52px] px-6 py-3 rounded-[14px]',
+  lg: 'min-h-[64px] px-8 py-4 rounded-[14px]',
+};
+
+type Common = {
+  label: string;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  busy?: boolean;
+  disabled?: boolean;
+  /** Full width of its column (forms, phones). */
+  block?: boolean;
+  icon?: ReactNode;
+  className?: string;
+  testID?: string;
+  accessibilityLabel?: string;
+};
+
+export function Button({ href, onPress, ...p }: Common & { href?: Href; onPress?: PressableProps['onPress'] }) {
+  const variant = p.variant ?? 'dark';
+  const off = p.disabled || p.busy;
+  const body = (
+    <Pressable
+      accessibilityRole={href ? 'link' : 'button'}
+      accessibilityState={{ disabled: !!off, busy: !!p.busy }}
+      accessibilityLabel={p.accessibilityLabel}
+      disabled={off}
+      onPress={href ? undefined : onPress}
+      testID={p.testID}
+      className={`max-w-full flex-row items-center justify-center gap-2 ${SIZE[p.size ?? 'md']} ${BOX[variant]} ${off && !p.busy ? 'opacity-40' : ''} ${
+        p.block ? 'self-stretch' : 'self-start'
+      } ${p.className ?? ''}`}
+    >
+      {p.busy ? <ActivityIndicator color={variant === 'dark' ? '#fff' : color.cocoa} /> : p.icon}
+      <Text variant={p.size === 'lg' ? 'lead' : p.size === 'sm' ? 'small' : 'body'} weight="medium" tone={LABEL[variant]} className="flex-shrink text-center">
+        {p.label}
+      </Text>
+    </Pressable>
+  );
+  return href && !off ? (
+    <Link href={href} asChild>
+      {body}
+    </Link>
+  ) : (
+    body
+  );
+}
+
+/** "Learn more" style link: a round cocoa icon with an arrow, then the words. */
+export function ArrowLink({ label, href, onDark, testID }: { label: string; href: Href; onDark?: boolean; testID?: string }) {
+  return (
+    <Link href={href} asChild>
+      <Pressable accessibilityRole="link" testID={testID} className="flex-row items-center gap-3 self-start py-1">
+        <View className={`h-[41px] w-[41px] items-center justify-center rounded-full ${onDark ? 'bg-white' : 'bg-cocoa-900'}`}>
+          <ArrowUpRight size={20} color={color.sky} />
+        </View>
+        <Text variant="lead" tone={onDark ? 'white' : 'ink'}>
+          {label}
+        </Text>
+      </Pressable>
+    </Link>
+  );
+}
+
+/** The outlined "← Back" button at the top of inner pages. */
+export function BackButton({ href, label = 'กลับ' }: { href: Href; label?: string }) {
+  return (
+    <Link href={href} asChild>
+      <Pressable accessibilityRole="link" className="min-h-[52px] flex-row items-center gap-3 self-start rounded-[14px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
+        <ArrowLeft size={18} color={color.ink} />
+        <Text variant="body">{label}</Text>
+      </Pressable>
+    </Link>
+  );
+}
+
+/** Round outlined icon button (accordion toggle, slider arrows, popup close). */
+export function CircleButton({
+  icon = 'down',
+  open,
+  onPress,
+  size = 52,
+  tone = 'white',
+  accessibilityLabel,
+  testID,
+}: {
+  icon?: 'down' | 'right' | 'close';
+  open?: boolean;
+  onPress?: () => void;
+  size?: number;
+  tone?: 'white' | 'cream' | 'sky';
+  accessibilityLabel: string;
+  testID?: string;
+}) {
+  const bg = { white: 'bg-white', cream: 'bg-hive-200', sky: 'bg-sky-500' }[tone];
+  const rot = icon === 'right' ? -90 : open ? 180 : 0;
+  const glyph =
+    icon === 'close' ? (
+      <Close size={size * 0.36} color={color.ink} />
+    ) : (
+      <View style={{ transform: [{ rotate: `${rot}deg` }] }}>
+        <ChevronDown size={size * 0.4} color={color.ink} />
+      </View>
+    );
+  const box = `items-center justify-center rounded-full border border-cocoa-900 ${bg}`;
+  // Without onPress it is only a picture inside a bigger button or link (no nested buttons).
+  if (!onPress) {
+    return (
+      <View accessibilityElementsHidden importantForAccessibility="no" style={{ width: size, height: size }} className={box}>
+        {glyph}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={open === undefined ? undefined : { expanded: open }}
+      onPress={onPress}
+      testID={testID}
+      hitSlop={6}
+      style={{ width: size, height: size }}
+      className={box}
+    >
+      {glyph}
+    </Pressable>
+  );
+}
+
+/** Underlined text link (inline actions such as "แก้ไข", "ใช้เวลาแนะนำ"). Sky underline. */
+export function TextLink({ label, href, onPress, tone = 'ink', size = 'small', testID }: { label: string; href?: Href; onPress?: () => void; tone?: 'ink' | 'white' | 'muted'; size?: 'caption' | 'small' | 'body'; testID?: string }) {
+  const t = (
+    <Text variant={size} tone={tone} className="underline decoration-sky-500" style={{ textDecorationColor: color.sky }}>
+      {label}
+    </Text>
+  );
+  return href ? (
+    <Link href={href} asChild>
+      <Pressable accessibilityRole="link" testID={testID} hitSlop={6}>
+        {t}
+      </Pressable>
+    </Link>
+  ) : (
+    <Pressable accessibilityRole="button" onPress={onPress} testID={testID} hitSlop={6}>
+      {t}
+    </Pressable>
+  );
+}

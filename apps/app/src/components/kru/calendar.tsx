@@ -17,9 +17,9 @@ import {
   upcoming,
 } from '@beeready/shared';
 import { useMemo, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { Button, Sheet, T } from '@/components/ui';
+import { Button, ChoiceChips, CircleButton, DayCell, Highlight, MarkSwatch, Popup, Text, TextField } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe } from '@/lib/kru-hooks';
@@ -27,17 +27,17 @@ import { getKruMe } from '@/lib/kru-hooks';
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
-/** One colour class per mark type (placeholder colours; the style pass maps them). */
-const TYPE_DOT: Record<MarkType, string> = {
-  apply: 'bg-ok-500',
-  exam: 'bg-navy-900',
-  study: 'bg-honey-400',
-  practice: 'bg-ink-500',
-  todo: 'border border-ink-500 bg-white',
+/** The "+ สมัครสอบ" style quick-add buttons, coloured like their marks. */
+const ADD_STYLE: Record<MarkType, string> = {
+  apply: 'bg-hive-500 border-cocoa-900',
+  exam: 'bg-cocoa-900 border-cocoa-900',
+  study: 'bg-hive-100 border-cocoa-900',
+  practice: 'bg-white border-cocoa-900',
+  todo: 'bg-white border-cocoa-900',
 };
 
 function Dot({ mark }: { mark: CalendarMark }) {
-  return <View className={`h-2.5 w-2.5 rounded-full ${TYPE_DOT[mark.type]} ${mark.source === 'plan' ? 'border border-dashed border-ink-900' : ''}`} />;
+  return <MarkSwatch kind={mark.type} plan={mark.source === 'plan'} size={9} />;
 }
 
 export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; onChanged: () => void }) {
@@ -59,121 +59,125 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
   const shift = (d: number) => setYm(({ y, m }) => (m + d < 1 ? { y: y - 1, m: 12 } : m + d > 12 ? { y: y + 1, m: 1 } : { y, m: m + d }));
 
   return (
-    <View testID="calendar" className="flex-row flex-wrap gap-8 rounded-[40px] bg-ink-100 p-6">
-      <View className="min-w-[320px] flex-[2] gap-3 rounded-3xl border border-ink-900 bg-white p-4">
+    <View testID="calendar" className="mt-10 flex-row flex-wrap gap-8 rounded-[32px] bg-hive-200 p-4 md:mt-[70px] md:gap-10 md:rounded-[45px] md:p-[60px]">
+      <View className="min-w-full sm:min-w-[300px] flex-[1.6] gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6">
         <View className="flex-row items-center justify-between">
-          <T className="text-xl font-bold">
+          <Text variant="h3">
             {THAI_MONTHS[ym.m - 1]} {ym.y + 543}
-          </T>
+          </Text>
           <View className="flex-row gap-2">
-            <Button variant="ghost" label="‹" accessibilityLabel="เดือนก่อน" onPress={() => shift(-1)} />
-            <Button variant="ghost" label="›" accessibilityLabel="เดือนถัดไป" onPress={() => shift(1)} />
+            <View style={{ transform: [{ scaleX: -1 }] }}>
+              <CircleButton icon="right" size={44} accessibilityLabel="เดือนก่อน" onPress={() => shift(-1)} />
+            </View>
+            <CircleButton icon="right" size={44} accessibilityLabel="เดือนถัดไป" onPress={() => shift(1)} />
           </View>
         </View>
-        <View className="flex-row">
+        <View className="flex-row gap-1">
           {DOW.map((d) => (
-            <T key={d} className="flex-1 text-center text-xs text-ink-500">
+            <Text key={d} variant="caption" tone="muted" className="flex-1 text-center">
               {d}
-            </T>
+            </Text>
           ))}
         </View>
         {weeks.map((w, i) => (
           <View key={i} className="flex-row gap-1">
-            {w.map((day, j) => (
-              <Pressable
-                key={j}
-                disabled={!day}
-                accessibilityLabel={day ? formatThaiDate(day) : undefined}
-                onPress={() => day && setSelected(day)}
-                className={`h-14 flex-1 rounded-lg p-1 ${day ? 'border border-ink-100' : ''} ${day === selected ? 'border-2 border-navy-900' : ''} ${day === data.today ? 'bg-honey-100' : ''}`}
-              >
-                {day ? (
-                  <>
-                    <T className="text-xs">{Number(day.slice(8))}</T>
-                    <View className="flex-row flex-wrap gap-0.5">
-                      {(byDay.get(day) ?? []).slice(0, 4).map((m) => (
-                        <Dot key={`${m.id}-${m.on}`} mark={m} />
-                      ))}
-                    </View>
-                  </>
-                ) : null}
-              </Pressable>
-            ))}
+            {w.map((day, j) =>
+              day ? (
+                <DayCell key={j} day={Number(day.slice(8))} label={formatThaiDate(day)} selected={day === selected} today={day === data.today} onPress={() => setSelected(day)}>
+                  {(byDay.get(day) ?? []).slice(0, 4).map((m) => (
+                    <Dot key={`${m.id}-${m.on}`} mark={m} />
+                  ))}
+                </DayCell>
+              ) : (
+                <View key={j} className="h-12 flex-1 md:h-[52px]" />
+              ),
+            )}
           </View>
         ))}
-        <View className="flex-row flex-wrap gap-3">
+        <View className="mt-1 flex-row flex-wrap items-center gap-x-4 gap-y-1">
           {MARK_TYPES.map((t) => (
-            <View key={t} className="flex-row items-center gap-1">
-              <View className={`h-2.5 w-2.5 rounded-full ${TYPE_DOT[t]}`} />
-              <T className="text-xs">{MARK_TYPE_TEXT[t]}</T>
+            <View key={t} className="flex-row items-center gap-1.5">
+              <MarkSwatch kind={t} size={11} />
+              <Text variant="caption">{MARK_TYPE_TEXT[t]}</Text>
             </View>
           ))}
-          <T className="text-xs text-ink-500">ขอบประ = แผนแนะนำ</T>
+          <Text variant="caption" tone="muted">
+            ขอบประ = แผนแนะนำ
+          </Text>
         </View>
-        <View testID="selected-day" className="gap-1 border-t border-ink-100 pt-2">
-          <T className="text-sm font-bold">{formatThaiDate(selected)}</T>
-          {dayMarks.length === 0 ? <T className="text-sm text-ink-500">ยังไม่มีรายการ</T> : null}
+        <View testID="selected-day" className="gap-1 border-t border-cocoa-200 pt-3">
+          <Text variant="small" weight="bold">
+            {formatThaiDate(selected)}
+          </Text>
+          {dayMarks.length === 0 ? (
+            <Text variant="small" tone="muted">
+              ยังไม่มีรายการ
+            </Text>
+          ) : null}
           {dayMarks.map((m) => (
             <Pressable
               key={`${m.id}-${m.on}`}
               disabled={m.source !== 'user'}
               accessibilityRole={m.source === 'user' ? 'button' : undefined}
               onPress={() => setEditing({ mark: m, input: { ...m } })}
-              className="flex-row items-center gap-2"
+              className="min-h-[32px] flex-row items-center gap-2"
             >
               <Dot mark={m} />
-              <T className="text-sm">
+              <Text variant="small" className="flex-1">
                 {m.time ? `${m.time} · ` : ''}
                 {markLabel(m, KRU_CATALOG)}
                 {m.source === 'plan' ? ' (แผนแนะนำ)' : m.source === 'official' && !data.officialConfirmed ? ' (รอประกาศ)' : ''}
-                {m.source === 'user' ? '  แก้ไข' : ''}
-              </T>
+              </Text>
+              {m.source === 'user' ? (
+                <Text variant="caption" className="underline">
+                  แก้ไข
+                </Text>
+              ) : null}
             </Pressable>
           ))}
         </View>
         <View className="flex-row flex-wrap gap-2">
           {MARK_TYPES.map((t) => (
-            <Button key={t} variant="ghost" label={`+ ${MARK_TYPE_TEXT[t]}`} onPress={() => setEditing({ input: { day: selected, type: t, repeat: 'none' } })} />
+            <Pressable
+              key={t}
+              accessibilityRole="button"
+              onPress={() => setEditing({ input: { day: selected, type: t, repeat: 'none' } })}
+              className={`min-h-[40px] justify-center rounded-[12px] border px-3.5 ${ADD_STYLE[t]}`}
+            >
+              <Text variant="small" tone={t === 'exam' ? 'white' : 'ink'}>
+                + {MARK_TYPE_TEXT[t]}
+              </Text>
+            </Pressable>
           ))}
         </View>
       </View>
-      <View className="min-w-[240px] flex-1 gap-4">
-        <T className="self-start rounded bg-honey-200 px-2 text-sm font-bold">นับถอยหลังวันสอบ</T>
+      <View className="min-w-full sm:min-w-[240px] flex-1 gap-4">
+        <Highlight size="small">นับถอยหลังวันสอบ</Highlight>
         {data.countdown ? (
-          <View testID="countdown">
-            <T className="text-5xl font-bold">{data.countdown.days} วัน</T>
-            <T className="text-sm">สอบวันที่ {formatThaiDate(data.countdown.day)}</T>
+          <View testID="countdown" className="gap-1">
+            <Text variant="num">{data.countdown.days} วัน</Text>
+            <Text variant="small">สอบวันที่ {formatThaiDate(data.countdown.day)}</Text>
           </View>
         ) : (
-          <T className="text-ink-500">ยังไม่มีวันสอบ</T>
+          <Text tone="muted">ยังไม่มีวันสอบ</Text>
         )}
-        <T className="self-start rounded bg-honey-200 px-2 text-sm font-bold">ที่กำลังจะมาถึง</T>
-        {next.map((m) => (
-          <View key={`${m.id}-${m.on}`} className="flex-row gap-3 border-b border-ink-300 pb-2">
-            <T className="w-16 text-sm">{formatThaiDate(m.on).split(' ').slice(0, 2).join(' ')}</T>
-            <T className="flex-1 text-sm">{markLabel(m, KRU_CATALOG)}</T>
-          </View>
-        ))}
+        <Highlight size="small" className="mt-4">
+          ที่กำลังจะมาถึง
+        </Highlight>
+        <View className="border-t border-cocoa-900">
+          {next.map((m) => (
+            <View key={`${m.id}-${m.on}`} className="flex-row gap-4 border-b border-cocoa-900 py-3">
+              <Text variant="small" weight="medium" className="w-16">
+                {formatThaiDate(m.on).split(' ').slice(0, 2).join(' ')}
+              </Text>
+              <Text variant="small" className="flex-1">
+                {markLabel(m, KRU_CATALOG)}
+              </Text>
+            </View>
+          ))}
+        </View>
       </View>
       {editing ? <MarkPopup initial={editing} onClose={() => setEditing(null)} onSaved={() => (setEditing(null), onChanged())} /> : null}
-    </View>
-  );
-}
-
-function ChipRow<V extends string>({ options, value, label, onChange }: { options: readonly V[]; value?: V; label: (v: V) => string; onChange: (v: V) => void }) {
-  return (
-    <View className="flex-row flex-wrap gap-2">
-      {options.map((o) => (
-        <Pressable
-          key={o}
-          accessibilityRole="radio"
-          accessibilityState={{ selected: o === value }}
-          onPress={() => onChange(o)}
-          className={`rounded-full border px-3 py-1 ${o === value ? 'border-navy-900 bg-navy-900' : 'border-ink-300'}`}
-        >
-          <T className={`text-sm ${o === value ? 'text-white' : ''}`}>{label(o)}</T>
-        </Pressable>
-      ))}
     </View>
   );
 }
@@ -222,64 +226,48 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
     }
   };
   return (
-    <Sheet visible onClose={onClose} kind="dialog" label="เพิ่มในปฏิทิน" testID="mark-popup">
-      <View className="gap-4">
-        <View className="flex-row items-center justify-between">
-          <T className="text-xl font-bold">{initial.mark ? 'แก้ไขในปฏิทิน' : 'เพิ่มในปฏิทิน'}</T>
-          <Button variant="plain" label="✕" accessibilityLabel="ปิด" onPress={onClose} />
+    <Popup visible onClose={onClose} title={initial.mark ? 'แก้ไขในปฏิทิน' : 'เพิ่มในปฏิทิน'} testID="mark-popup">
+      <TextField label="วันที่ (ปปปป-ดด-วว)" value={v.day ?? ''} onChange={(day) => set({ day })} error={errors.day} />
+      <View className="gap-2">
+        <Text variant="small" weight="medium">
+          ประเภท
+        </Text>
+        <ChoiceChips options={MARK_TYPES} value={v.type} label={(t) => MARK_TYPE_TEXT[t]} swatch={(t) => <MarkSwatch kind={t} size={11} />} onChange={(type) => set({ type, lessonId: undefined, setId: undefined, note: undefined })} />
+      </View>
+      {v.type === 'study' ? (
+        <View className="gap-2">
+          <Text variant="small" weight="medium">
+            บทเรียน
+          </Text>
+          <ChoiceChips options={lessons.map((l) => l.id)} value={v.lessonId} label={(id) => lessons.find((l) => l.id === id)!.title} onChange={(lessonId) => set({ lessonId })} />
+          {errors.lessonId ? <Text variant="small" tone="danger">{errors.lessonId}</Text> : null}
         </View>
-        <View className="gap-1">
-          <T className="text-sm text-ink-500">วันที่ (ปปปป-ดด-วว)</T>
-          <TextInput value={v.day ?? ''} onChangeText={(day) => set({ day })} className="rounded-xl border border-ink-300 px-3 py-2 font-thai" />
-          {errors.day ? <T className="text-sm text-bad-500">{errors.day}</T> : null}
+      ) : v.type === 'practice' ? (
+        <View className="gap-2">
+          <Text variant="small" weight="medium">
+            ชุดฝึก
+          </Text>
+          <ChoiceChips options={KRU_CATALOG.sets.map((s) => s.id)} value={v.setId} label={(id) => KRU_CATALOG.sets.find((s) => s.id === id)!.title} onChange={(setId) => set({ setId })} />
+          {errors.setId ? <Text variant="small" tone="danger">{errors.setId}</Text> : null}
         </View>
-        <View className="gap-1">
-          <T className="text-sm text-ink-500">ประเภท</T>
-          <ChipRow options={MARK_TYPES} value={v.type} label={(t) => MARK_TYPE_TEXT[t]} onChange={(type) => set({ type, lessonId: undefined, setId: undefined, note: undefined })} />
-        </View>
-        {v.type === 'study' ? (
-          <View className="gap-1">
-            <T className="text-sm text-ink-500">บทเรียน</T>
-            <ChipRow options={lessons.map((l) => l.id)} value={v.lessonId} label={(id) => lessons.find((l) => l.id === id)!.title} onChange={(lessonId) => set({ lessonId })} />
-            {errors.lessonId ? <T className="text-sm text-bad-500">{errors.lessonId}</T> : null}
-          </View>
-        ) : v.type === 'practice' ? (
-          <View className="gap-1">
-            <T className="text-sm text-ink-500">ชุดฝึก</T>
-            <ChipRow options={KRU_CATALOG.sets.map((s) => s.id)} value={v.setId} label={(id) => KRU_CATALOG.sets.find((s) => s.id === id)!.title} onChange={(setId) => set({ setId })} />
-            {errors.setId ? <T className="text-sm text-bad-500">{errors.setId}</T> : null}
-          </View>
-        ) : (
-          <View className="gap-1">
-            <T className="text-sm text-ink-500">รายละเอียด (ไม่บังคับ)</T>
-            <TextInput
-              value={v.note ?? ''}
-              onChangeText={(note) => set({ note })}
-              placeholder="เช่น ทบทวน English ชุดที่ 3"
-              className="rounded-xl border border-ink-300 px-3 py-2 font-thai"
-            />
-            {errors.note ? <T className="text-sm text-bad-500">{errors.note}</T> : null}
-          </View>
-        )}
-        <View className="flex-row flex-wrap items-center gap-3">
-          <T className="text-sm text-ink-500">เวลา (ไม่บังคับ)</T>
-          <TextInput
-            value={v.time ?? ''}
-            onChangeText={(time) => set({ time: time || undefined })}
-            placeholder="19:00"
-            className="w-24 rounded-xl border border-ink-300 px-3 py-2 font-thai"
-          />
-          <T className="text-sm text-ink-500">ทำซ้ำ</T>
-          <ChipRow options={REPEATS} value={v.repeat ?? 'none'} label={(r) => REPEAT_TEXT[r]} onChange={(repeat) => set({ repeat })} />
-        </View>
-        {errors.time ? <T className="text-sm text-bad-500">{errors.time}</T> : null}
-        {errors.form ? <T className="text-sm text-bad-500">{errors.form}</T> : null}
-        <View className="flex-row justify-end gap-2">
-          {initial.mark ? <Button variant="ghost" label="ลบ" onPress={remove} disabled={busy} /> : null}
-          <Button variant="ghost" label="ยกเลิก" onPress={onClose} />
-          <Button label="บันทึก" onPress={save} busy={busy} testID="mark-save" />
+      ) : (
+        <TextField label="รายละเอียด (ไม่บังคับ)" value={v.note ?? ''} onChange={(note) => set({ note })} placeholder="เช่น ทบทวน English ชุดที่ 3" error={errors.note} />
+      )}
+      <View className="flex-row flex-wrap gap-4">
+        <TextField label="เวลา (ไม่บังคับ)" value={v.time ?? ''} onChange={(time) => set({ time: time || undefined })} placeholder="19:00" error={errors.time} className="w-32" />
+        <View className="min-w-full sm:min-w-[220px] flex-1 gap-2">
+          <Text variant="small" weight="medium">
+            ทำซ้ำ
+          </Text>
+          <ChoiceChips options={REPEATS} value={v.repeat ?? 'none'} label={(r) => REPEAT_TEXT[r]} onChange={(repeat) => set({ repeat })} />
         </View>
       </View>
-    </Sheet>
+      {errors.form ? <Text variant="small" tone="danger">{errors.form}</Text> : null}
+      <View className="flex-row flex-wrap justify-end gap-2">
+        {initial.mark ? <Button variant="danger" label="ลบ" onPress={remove} disabled={busy} /> : null}
+        <Button variant="outline" label="ยกเลิก" onPress={onClose} />
+        <Button label="บันทึก" onPress={save} busy={busy} testID="mark-save" />
+      </View>
+    </Popup>
   );
 }

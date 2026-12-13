@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
+import { Card, Highlight, InfoHero, Text } from '@/components/bee';
 import { KruPage } from '@/components/kru/page';
-import { T } from '@/components/ui';
 
 /**
  * Contact us (placeholder details from the design). The message form lands with PR #9's
@@ -10,19 +10,23 @@ import { T } from '@/components/ui';
 export default function Contact() {
   return (
     <KruPage testID="kru-contact">
-      <T className="text-4xl font-bold">ติดต่อเรา</T>
-      <T className="text-lg text-ink-700">มีคำถามหรือเจอปัญหา ทักมาได้เลย เราตอบภายใน 1 วันทำการ</T>
-      <View className="flex-row flex-wrap gap-4">
-        <View className="min-w-[260px] flex-1 gap-2 rounded-3xl bg-navy-900 p-6">
-          <T className="text-sm text-honey-300">ทางที่เร็วที่สุด</T>
-          <T className="text-2xl font-bold text-white">LINE @beeready</T>
-          <T className="text-white">แอดไลน์แล้วพิมพ์คำถามได้เลย</T>
-        </View>
-        <View className="min-w-[260px] flex-1 gap-2 rounded-3xl border border-ink-900 p-6">
-          <T>อีเมล hello@example.com</T>
-          <T>เวลาทำการ จ.–ศ. 9:00–18:00</T>
-          <T className="text-sm text-ink-500">แบบฟอร์มส่งข้อความจะมาพร้อมหน้า Contact ของเว็บไซต์ (PR #9)</T>
-        </View>
+      <InfoHero title="ติดต่อเรา" subtitle="มีคำถามหรือเจอปัญหา ทักมาได้เลย เราตอบภายใน 1 วันทำการ" art="contact" />
+      <View className="flex-col gap-6 md:flex-row md:gap-8">
+        <Card tone="honey" size="card" className="gap-3 md:flex-1">
+          <Highlight size="small" tone="white">
+            ทางที่เร็วที่สุด
+          </Highlight>
+          <Text variant="h2">LINE @beeready</Text>
+          <Text>แอดไลน์แล้วพิมพ์คำถามได้เลย</Text>
+        </Card>
+        <Card tone="white" size="card" className="gap-3 md:flex-1">
+          <Highlight size="small">ช่องทางอื่น</Highlight>
+          <Text variant="lead">อีเมล hello@example.com</Text>
+          <Text variant="lead">เวลาทำการ จ.–ศ. 9:00–18:00</Text>
+          <Text variant="small" tone="muted">
+            แบบฟอร์มส่งข้อความจะมาพร้อมหน้า Contact ของเว็บไซต์ (PR #9)
+          </Text>
+        </Card>
       </View>
     </KruPage>
   );

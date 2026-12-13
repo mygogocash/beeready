@@ -1,34 +1,33 @@
 import { KRU_CATALOG, type KruLessonInfo, kruSubject } from '@beeready/shared';
-import { Link } from 'expo-router';
 import { View } from 'react-native';
 
-import { T } from '@/components/ui';
+import { Card, LinkCard, MeterBar, Text } from '@/components/bee';
 
-/** Lesson card (design option 4, white): subject, title, one line, "ความเข้าใจ" bar. */
-export function LessonCard({ lesson, understanding }: { lesson: KruLessonInfo; understanding: number | null }) {
+/** Lesson card (design option 4, white, the same everywhere): subject, title, one line, "ความเข้าใจ" bar. */
+export function LessonCard({ lesson, understanding, wide }: { lesson: KruLessonInfo; understanding: number | null; wide?: boolean }) {
   const subject = kruSubject(KRU_CATALOG, lesson.subjectId);
   const body = (
-    <View className="gap-2">
-      <T className="text-xs text-ink-500">{subject?.shortTitle}</T>
-      <T className="text-lg font-bold">{lesson.title}</T>
-      <T className="text-sm text-ink-700">{lesson.description}</T>
-      <View className="gap-1">
-        <T className="text-xs">ความเข้าใจ {understanding === null ? 'ยังไม่ประเมิน' : `${understanding}%`}</T>
-        <View className="h-2 overflow-hidden rounded-full bg-ink-100">
-          <View style={{ width: `${understanding ?? 0}%` }} className="h-full bg-navy-900" />
-        </View>
+    <View className="flex-1 gap-1">
+      <Text variant="caption" tone="muted">
+        {subject?.shortTitle}
+      </Text>
+      <Text variant="h4">{lesson.title}</Text>
+      <Text variant="small" className="flex-1" numberOfLines={3}>
+        {lesson.description}
+      </Text>
+      <View className="mt-3">
+        {lesson.ready ? <MeterBar pct={understanding} /> : <Text variant="caption" tone="muted">เร็ว ๆ นี้</Text>}
       </View>
-      {lesson.ready ? null : <T className="text-xs text-ink-500">เร็ว ๆ นี้</T>}
     </View>
   );
-  const box = `w-[260px] rounded-3xl border border-ink-900 bg-white p-5 ${lesson.ready ? '' : 'opacity-60'}`;
+  const width = wide ? 'w-full sm:w-[48%] lg:w-[23%]' : 'w-[260px]';
   return lesson.ready ? (
-    <Link href={`/kru/lesson?id=${lesson.id}`} className={box} testID={`lesson-card-${lesson.id}`}>
+    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" className={`${width} min-h-[220px]`} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
       {body}
-    </Link>
+    </LinkCard>
   ) : (
-    <View className={box} testID={`lesson-card-${lesson.id}`}>
+    <Card tone="white" size="box" className={`${width} min-h-[220px] opacity-60`} testID={`lesson-card-${lesson.id}`}>
       {body}
-    </View>
+    </Card>
   );
 }

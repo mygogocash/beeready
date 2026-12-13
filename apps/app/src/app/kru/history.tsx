@@ -1,15 +1,22 @@
 import { KRU_CATALOG, type HistoryRow, type KruPartId, attemptPct, formatThaiDate, bangkokDay, kruPart } from '@beeready/shared';
-import { Link, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+
+import { Bee, Tabs, Button, Card, EmptyState, Pill, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
 
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
-import { ErrorState, Loading, T } from '@/components/ui';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
 type Tab = 'passed' | 'below' | 'inProgress';
+
+const EMPTY_TEXT: Record<Tab, { title: string; description: string }> = {
+  passed: { title: 'ยังไม่มีชุดที่ผ่าน', description: `ชุดที่ได้ ${KRU_CATALOG.passPct}% ขึ้นไปจะมาอยู่ที่นี่ พร้อมเฉลยให้ดูซ้ำได้ตลอด` },
+  below: { title: `ยังไม่มีชุดที่ต่ำกว่า ${KRU_CATALOG.passPct}%`, description: 'ชุดที่ยังไม่ถึงเกณฑ์จะมาอยู่ที่นี่ ให้กลับมาทำอีกครั้งได้' },
+  inProgress: { title: 'ไม่มีชุดที่ทำค้างไว้', description: 'ชุดที่เริ่มแล้วแต่ยังไม่ส่งจะมาอยู่ที่นี่ ให้ทำต่อจากเดิม' },
+};
 
 /** Practice history of a part: passed, below 60%, in progress. The เฉลย of a finished set is always one tap away. */
 export default function History() {
@@ -27,37 +34,45 @@ export default function History() {
     <KruPage testID="kru-history">
       <BackLink href={`/kru/part?id=${part.id}`} label="Back" />
       <PartBanner partId={part.id} latestPct={h.data?.latestFull ? attemptPct(h.data.latestFull) : null} />
-      <SectionTitle title="Practice history" sub={`ชุดที่เคยทำทั้งหมดของ ${part.title}`} right={<T className="text-sm">เกณฑ์ผ่าน {KRU_CATALOG.passPct}%</T>} />
-      <View className="flex-row flex-wrap gap-2">
-        {tabs.map(([t, label]) => (
-          <Pressable key={t} accessibilityRole="tab" accessibilityState={{ selected: tab === t }} onPress={() => setTab(t)} className={`rounded-xl border px-4 py-2 ${tab === t ? 'border-navy-900 bg-navy-900' : 'border-ink-300'}`}>
-            <T className={tab === t ? 'text-white' : ''}>
-              {label} {h.data ? h.data[t].length : ''}
-            </T>
-          </Pressable>
-        ))}
-      </View>
+      <SectionTitle title="Practice history" sub={`ชุดที่เคยทำทั้งหมดของ ${part.title}`} right={<Pill>{`เกณฑ์ผ่าน ${KRU_CATALOG.passPct}%`}</Pill>} />
+      <Tabs testID="history-tabs" items={tabs.map(([t, label]) => ({ id: t, label, count: h.data ? h.data[t].length : '' }))} value={tab} onChange={setTab} />
       {h.loading ? <Loading /> : h.error ? <ErrorState message={errorMessage(h.error, 'โหลดประวัติไม่สำเร็จ')} onRetry={h.reload} /> : null}
-      {h.data && rows.length === 0 ? <T className="text-ink-500">ยังไม่มีชุดในหมวดนี้</T> : null}
+      {h.data && rows.length === 0 ? (
+        <EmptyState
+          testID="history-empty"
+          art={<Bee width={72} />}
+          title={EMPTY_TEXT[tab].title}
+          description={EMPTY_TEXT[tab].description}
+          action={<Button href={`/kru/part?id=${part.id}`} variant="honey" label="ไปเลือกชุดฝึก" />}
+        />
+      ) : null}
       <View testID="history-rows" className="gap-3">
         {rows.map((r) => (
-          <View key={r.attemptId} className="flex-row flex-wrap items-center justify-between gap-3 rounded-3xl border border-ink-900 bg-ink-100 px-5 py-4">
-            <View className="min-w-[140px]">
-              <T className="font-bold">{r.title}</T>
-              <T className="text-sm text-ink-500">{formatThaiDate(bangkokDay(r.at))}</T>
+          <Card key={r.attemptId} tone="cream" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8">
+            <View className="min-w-[160px] flex-1">
+              <Text variant="h4">{r.title}</Text>
+              <Text variant="small" tone="muted">
+                {formatThaiDate(bangkokDay(r.at))} · {r.questionCount} ข้อ
+              </Text>
             </View>
-            <T>{r.questionCount} ข้อ</T>
             {tab === 'inProgress' ? (
-              <T className="text-ink-500">ยังไม่ส่ง</T>
+              <StatusTag status="neutral" label="ยังไม่ส่ง" />
             ) : (
-              <T>
-                <T className="text-2xl font-bold">{r.pct}%</T> {r.correct} / {r.questionCount}
-              </T>
+              <View className="flex-row items-center gap-3">
+                <Text variant="h3">{r.pct}%</Text>
+                <Text variant="small">
+                  {r.correct} / {r.questionCount}
+                </Text>
+                <StatusTag status={tab === 'passed' ? 'ok' : 'warning'} label={tab === 'passed' ? 'ผ่าน' : 'ต่ำกว่าเกณฑ์'} />
+              </View>
             )}
-            <Link href={tab === 'inProgress' ? `/kru/attempt?id=${r.attemptId}` : `/kru/attempt?id=${r.attemptId}&view=review`} className="rounded-xl border border-ink-900 px-3 py-2">
-              <T className="text-sm">{tab === 'inProgress' ? 'ทำต่อ' : 'ดูเฉลย'}</T>
-            </Link>
-          </View>
+            <Button
+              href={tab === 'inProgress' ? `/kru/attempt?id=${r.attemptId}` : `/kru/attempt?id=${r.attemptId}&view=review`}
+              variant={tab === 'inProgress' ? 'dark' : 'outline'}
+              size="sm"
+              label={tab === 'inProgress' ? 'ทำต่อ' : 'ดูเฉลย'}
+            />
+          </Card>
         ))}
       </View>
     </KruPage>

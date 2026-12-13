@@ -1,15 +1,22 @@
-import { KRU_CATALOG, gapText, greeting } from '@beeready/shared';
+import { KRU_CATALOG, type KruPartId, gapText, greeting } from '@beeready/shared';
 import { Link } from 'expo-router';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
+import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { CalendarBlock } from '@/components/kru/calendar';
 import { KruPage, SectionTitle } from '@/components/kru/page';
-import { ErrorState, Loading, T } from '@/components/ui';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { useKruData, useKruMe } from '@/lib/kru-hooks';
 
-/** Home: greeting, focus analysis (all parts vs 60%), the Parts cards and the calendar. */
+/** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art. The English second label is the design's placeholder copy. */
+const PART_LOOK: Record<KruPartId, { tone: CardTone; art: ArtName; tag: string }> = {
+  a: { tone: 'cream', art: 'part-a', tag: 'optimization' },
+  b: { tone: 'honey', art: 'part-b', tag: 'advertising' },
+  c: { tone: 'cocoa', art: 'part-c', tag: 'Marketing' },
+};
+
+/** Home: greeting, focus analysis (all parts vs 60%), the Parts cards and the calendar. Same page on every device. */
 export default function KruHome() {
   const me = useKruMe();
   const analysis = useKruData(() => kruApi.analysis(), [], { toast: false });
@@ -21,12 +28,18 @@ export default function KruHome() {
   return (
     <KruPage testID="kru-home">
       {g ? (
-        <View className="flex-row flex-wrap items-center gap-2">
-          <T>{g.hello}</T>
-          {g.affirmation ? <T className="font-bold">“{g.affirmation}”</T> : null}
-          <Link href="/kru/profile">
-            <T className="text-sm underline">{g.affirmation ? 'แก้ไข' : 'เขียนสมุดกำลังใจของคุณ'}</T>
-          </Link>
+        <View className="flex-row flex-wrap items-center gap-x-4 gap-y-2">
+          <Text variant="lead" weight="medium">
+            {g.hello}
+          </Text>
+          {g.affirmation ? (
+            <View style={{ backgroundColor: color.honey }} className="rounded-[4px] px-1">
+              <Text variant="lead" weight="bold">
+                “{g.affirmation}”
+              </Text>
+            </View>
+          ) : null}
+          <TextLink href="/kru/profile" label={g.affirmation ? 'แก้ไข' : 'เขียนสมุดกำลังใจของคุณ'} />
         </View>
       ) : null}
 
@@ -34,9 +47,9 @@ export default function KruHome() {
       {analysis.error && !a ? <ErrorState message={errorMessage(analysis.error, 'โหลดผลวิเคราะห์ไม่สำเร็จ')} onRetry={analysis.reload} /> : null}
       {a ? (
         <>
-          <T className="text-4xl font-bold" testID="focus-headline">
+          <Text variant="h1" testID="focus-headline">
             {analysis.data!.empty ? `ยินดีต้อนรับ ${me?.profile?.nickname ?? ''}` : focusPart ? `ควรเน้น ${focusPart.title} ก่อน` : 'ภาพรวมการเตรียมสอบ'}
-          </T>
+          </Text>
           <AnalysisBlock
             kicker={`ภาพรวม ${a.overall.partIds.length ? a.parts.filter((p) => a.overall.partIds.includes(p.partId)).map((p) => p.title).join(' + ') : 'ภาค ก. + ข.'}`}
             total={a.overall}
@@ -45,11 +58,11 @@ export default function KruHome() {
             columns={a.parts.map((p) => ({ label: p.title, line: p }))}
             empty={
               analysis.data!.empty ? (
-                <View className="gap-3">
-                  <T className="text-sm text-white">ยังไม่มีผลวิเคราะห์ ทำแบบฝึกชุดแรกแล้วจะเห็นว่าควรเน้นภาคไหน</T>
-                  <Link href="/kru/part?id=a" className="self-start rounded-2xl bg-honey-300 px-4 py-2">
-                    <T className="font-bold">เริ่มชุดแรก</T>
-                  </Link>
+                <View className="gap-4">
+                  <Text variant="small" tone="white">
+                    ยังไม่มีผลวิเคราะห์ ทำแบบฝึกชุดแรกแล้วจะเห็นว่าควรเน้นภาคไหน
+                  </Text>
+                  <Button href="/kru/part?id=a" variant="honey" label="เริ่มชุดแรก" />
                 </View>
               ) : undefined
             }
@@ -59,16 +72,38 @@ export default function KruHome() {
       ) : null}
 
       <SectionTitle title="Parts" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
-      <View className="flex-row flex-wrap gap-4">
-        {KRU_CATALOG.parts.map((p) => (
-          <Link key={p.id} href={`/kru/part?id=${p.id}`} className="min-w-[240px] flex-1 gap-2 rounded-[40px] border border-ink-900 p-6" testID={`part-card-${p.id}`}>
-            <View className="gap-2">
-              <T className="text-2xl font-bold">{p.title}</T>
-              <T className="text-sm text-ink-700">{p.subtitle}</T>
-              <T className="text-sm underline">{p.contentReady ? 'ไปที่ภาคนี้' : 'เร็ว ๆ นี้'}</T>
-            </View>
-          </Link>
-        ))}
+      <View className="flex-col gap-6 md:flex-row md:gap-10">
+        {KRU_CATALOG.parts.map((p) => {
+          const look = PART_LOOK[p.id];
+          const dark = look.tone === 'cocoa';
+          return (
+            <Link key={p.id} href={`/kru/part?id=${p.id}`} asChild>
+              <Pressable accessibilityRole="link" accessibilityLabel={p.title} testID={`part-card-${p.id}`} className="md:flex-1">
+                <Card tone={look.tone} size="panel" shadow className="min-h-[440px] justify-between gap-4 md:min-h-[515px]" outline>
+                  <View className="gap-1">
+                    <Highlight size="h3" tone={look.tone === 'cream' ? 'honey' : 'white'}>
+                      {p.title}
+                    </Highlight>
+                    <Highlight size="h3" tone={look.tone === 'cream' ? 'honey' : 'white'}>
+                      {look.tag}
+                    </Highlight>
+                  </View>
+                  <View className="items-center">
+                    <Art name={look.art} width={280} />
+                  </View>
+                  <View className="flex-row items-center gap-3">
+                    <View className={`h-[41px] w-[41px] items-center justify-center rounded-full ${dark ? 'bg-white' : 'bg-cocoa-900'}`}>
+                      <ArrowUpRight size={20} color={color.sky} />
+                    </View>
+                    <Text variant="lead" tone={dark ? 'white' : 'ink'}>
+                      {p.contentReady ? 'Learn more' : 'เร็ว ๆ นี้'}
+                    </Text>
+                  </View>
+                </Card>
+              </Pressable>
+            </Link>
+          );
+        })}
       </View>
 
       {calendar.data ? <CalendarBlock data={calendar.data} onChanged={calendar.reload} /> : calendar.loading ? <Loading /> : null}

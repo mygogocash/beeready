@@ -1,9 +1,8 @@
-import { Link } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
+import { Button, DarkStrip, FaqItem, InfoHero } from '@/components/bee';
 import { KruPage } from '@/components/kru/page';
-import { T } from '@/components/ui';
 
 /** FAQs (design copy). Accordion with down/up arrows. PR #9 has the ก.พ. site FAQ; merge them when the site is decided. */
 const FAQ = [
@@ -19,23 +18,13 @@ export default function Faq() {
   const [open, setOpen] = useState<number | null>(0);
   return (
     <KruPage testID="kru-faq">
-      <View className="flex-row flex-wrap items-end justify-between gap-2">
-        <T className="text-4xl font-bold">คำถามที่พบบ่อย</T>
-        <Link href="/kru/contact">
-          <T className="underline">ไม่เจอคำตอบที่ต้องการ? ติดต่อเรา</T>
-        </Link>
-      </View>
-      <View className="gap-3">
+      <InfoHero title="คำถามที่พบบ่อย" subtitle="รวมคำถามที่ถามกันบ่อยเรื่องการใช้งานและการเตรียมสอบ" art="faq" />
+      <View className="gap-5">
         {FAQ.map(([q, a], i) => (
-          <Pressable key={q} accessibilityRole="button" accessibilityState={{ expanded: open === i }} onPress={() => setOpen(open === i ? null : i)} className="gap-2 rounded-3xl border border-ink-900 p-5">
-            <View className="flex-row justify-between gap-2">
-              <T className="flex-1 text-lg font-bold">{q}</T>
-              <T>{open === i ? '▲' : '▼'}</T>
-            </View>
-            {open === i ? <T>{a}</T> : null}
-          </Pressable>
+          <FaqItem key={q} q={q} a={a} open={open === i} onPress={() => setOpen(open === i ? null : i)} />
         ))}
       </View>
+      <DarkStrip title="ไม่เจอคำตอบที่ต้องการ?" action={<Button href="/kru/contact" variant="honey" size="lg" label="ติดต่อเรา" />} />
     </KruPage>
   );
 }

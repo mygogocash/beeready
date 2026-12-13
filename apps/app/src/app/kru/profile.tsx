@@ -1,14 +1,19 @@
-import { type Avatar, type KruProfile, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
+import { DELETE_CONFIRM_WORD, type Avatar, type KruProfile, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
+
+import { Button, Card, Divider, Download, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Popup, ProgressLine, Text, TextField, TextLink } from '@/components/bee';
 
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
-import { Button, Loading, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
-import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { showToast, toastError } from '@/lib/kru-toast';
+import { saveFile } from '@/lib/save-file';
+import { deleteAccount, exportMyData } from '@/lib/store';
+import { getKruMe, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
 
@@ -37,6 +42,7 @@ export default function Profile() {
     try {
       await kruApi.patchProfile(draftUserId, patch);
       await refreshKruMe();
+      showToast('บันทึกแล้ว');
     } finally {
       setSaving(false);
     }
@@ -45,73 +51,107 @@ export default function Profile() {
   return (
     <KruPage testID="kru-profile">
       <BackLink href="/kru" label="กลับหน้าแรก" />
-      <View className="flex-row items-center gap-4">
-        <AvatarBadge avatar={p.avatar} size={72} />
-        <View>
-          <T className="text-3xl font-bold">{p.fullName || p.nickname}</T>
-          <T className="text-sm text-ink-500">
+      <Card tone="cream" size="panel" outline={false} className="flex-row flex-wrap items-center gap-5">
+        <AvatarBadge avatar={p.avatar} size={84} />
+        <View className="flex-1">
+          <Text variant="h2">{p.fullName || p.nickname}</Text>
+          <Text variant="small" tone="muted">
             {me.user.provider ? `เข้าสู่ระบบด้วย ${PROVIDER_TEXT[me.user.provider]} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
-          </T>
+          </Text>
         </View>
-      </View>
+      </Card>
 
-      <View testID="notebook" className={`gap-3 rounded-3xl border border-ink-900 p-6 ${empty || editNotebook ? 'bg-white' : 'bg-honey-50'}`}>
-        <T className="text-xl font-bold">สมุดกำลังใจ</T>
-        {empty || editNotebook ? (
-          <NotebookEditor key={me.user.id} initial={p.notebook} disabled={saving} onSave={async (notebook) => (await save(me.user.id, { notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
-        ) : (
-          <>
-            {(
-              [
-                ['เป้าหมายของฉัน', p.notebook.goal],
-                ['ทำไมฉันอยากเป็นครู', p.notebook.why],
-                ['คำที่อยากบอกตัวเอง', p.notebook.affirmation],
-              ] as const
-            ).map(([label, text]) =>
-              text ? (
-                <View key={label}>
-                  <T className="text-sm text-ink-500">{label}</T>
-                  <T className="text-lg">{text}</T>
-                </View>
-              ) : null,
+      <View className="flex-row flex-wrap items-start gap-8 md:gap-10">
+        <View className="min-w-full sm:min-w-[300px] flex-[1.15]">
+          <NotebookPaper filled={!(empty || editNotebook)} testID="notebook">
+            <Text variant="h3" weight="bold" className="mb-2">
+              สมุดกำลังใจ
+            </Text>
+            {empty || editNotebook ? (
+              <NotebookEditor key={me.user.id} initial={p.notebook} disabled={saving} onSave={async (notebook) => (await save(me.user.id, { notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
+            ) : (
+              <View className="gap-3">
+                {(
+                  [
+                    ['เป้าหมายของฉัน', p.notebook.goal],
+                    ['ทำไมฉันอยากเป็นครู', p.notebook.why],
+                    ['คำที่อยากบอกตัวเอง', p.notebook.affirmation],
+                  ] as const
+                ).map(([label, text]) =>
+                  text ? (
+                    <View key={label}>
+                      <Text variant="caption" tone="muted">
+                        {label}
+                      </Text>
+                      <Text variant="h4">{text}</Text>
+                    </View>
+                  ) : null,
+                )}
+                <Button variant="outline" size="sm" icon={<Pencil size={16} />} label="แก้ไข" onPress={() => setEditNotebook(true)} />
+              </View>
             )}
-            <Button variant="ghost" label="แก้ไข" onPress={() => setEditNotebook(true)} className="self-start" />
-          </>
-        )}
-      </View>
+          </NotebookPaper>
+        </View>
 
-      <View testID="my-info" className="gap-3 rounded-3xl border border-ink-900 p-6">
-        <T className="text-xl font-bold">ข้อมูลของฉัน</T>
-        {editInfo ? (
-          <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async ({ nickname, fullName, birthday, avatar }) => (await save(me.user.id, { nickname, fullName, birthday, avatar }), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
-        ) : (
-          <>
-            <T>ชื่อ {p.fullName || '–'}</T>
-            <T>ชื่อเล่น {p.nickname}</T>
-            <T>วันเกิด {p.birthday ? formatThaiDate(p.birthday) : '–'}</T>
-            <T>อีเมล {me.user.email ?? '–'}</T>
-            <View className="flex-row items-center gap-2">
-              <T>รูปโปรไฟล์</T>
-              <AvatarBadge avatar={p.avatar} />
-            </View>
-            <Button variant="ghost" label="แก้ไขข้อมูล" onPress={() => setEditInfo(true)} className="self-start" testID="edit-info" />
-          </>
-        )}
-      </View>
+        <View className="min-w-full sm:min-w-[280px] flex-1 gap-8">
+          <Card testID="my-info" tone="white" size="card" className="gap-3">
+            <Highlight size="small">ข้อมูลของฉัน</Highlight>
+            {editInfo ? (
+              <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async ({ nickname, fullName, birthday, avatar }) => (await save(me.user.id, { nickname, fullName, birthday, avatar }), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
+            ) : (
+              <>
+                {(
+                  [
+                    ['ชื่อ', p.fullName || '–'],
+                    ['ชื่อเล่น', p.nickname],
+                    ['วันเกิด', p.birthday ? formatThaiDate(p.birthday) : '–'],
+                    ['อีเมล', me.user.email ?? '–'],
+                    ['เข้าสู่ระบบด้วย', me.user.provider ? PROVIDER_TEXT[me.user.provider] : '–'],
+                  ] as const
+                ).map(([k, v]) => (
+                  <View key={k} className="flex-row gap-3">
+                    <Text variant="small" tone="muted" className="w-32">
+                      {k}
+                    </Text>
+                    {/* A long email breaks anywhere instead of pushing past a narrow screen. */}
+                    <Text variant="small" weight="medium" className="flex-1" style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}>
+                      {v}
+                    </Text>
+                  </View>
+                ))}
+                <View className="flex-row items-center gap-3">
+                  <Text variant="small" tone="muted" className="w-32">
+                    รูปโปรไฟล์
+                  </Text>
+                  <AvatarBadge avatar={p.avatar} />
+                </View>
+                <Button variant="outline" size="sm" label="แก้ไขข้อมูล" onPress={() => setEditInfo(true)} testID="edit-info" />
+              </>
+            )}
+          </Card>
 
-      <View testID="my-plan" className="gap-2 rounded-3xl border border-ink-900 p-6">
-        <T className="text-xl font-bold">แผนของฉัน</T>
-        {me.trial.state === 'paid' ? (
-          <T>สมาชิก</T>
-        ) : (
-          <>
-            <T className="text-lg font-bold">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</T>
-            <T>
-              เหลือ {me.trial.daysLeft} จาก {me.trial.totalDays} วัน · หมดวันที่ {formatThaiDate(me.trial.lastDay)}
-            </T>
-          </>
-        )}
-        <Button variant="ghost" label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled className="self-start" />
+          <Card testID="my-plan" tone="honey" size="card" className="gap-3">
+            <Highlight size="small" tone="white">
+              แผนของฉัน
+            </Highlight>
+            {me.trial.state === 'paid' ? (
+              <Text variant="h2">สมาชิก</Text>
+            ) : (
+              <>
+                <Text variant="h2">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</Text>
+                <Text variant="small">
+                  เหลือ {me.trial.daysLeft} จาก {me.trial.totalDays} วัน · หมดวันที่ {formatThaiDate(me.trial.lastDay)}
+                </Text>
+                <View className="rounded-full border border-cocoa-900 bg-white p-0.5">
+                  <ProgressLine pct={Math.round(((me.trial.totalDays - me.trial.daysLeft) / Math.max(1, me.trial.totalDays)) * 100)} />
+                </View>
+              </>
+            )}
+            <Button label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled />
+          </Card>
+
+          <MyDataCard userId={me.user.id} provider={me.user.provider} />
+        </View>
       </View>
     </KruPage>
   );
@@ -123,11 +163,17 @@ function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Note
   const [busy, setBusy] = useState(false);
   return (
     <View className="gap-3">
-      <T className="text-sm text-ink-500">ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง</T>
+      <Text variant="small" tone="muted">
+        ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง
+      </Text>
       <NotebookFields value={n} onChange={setN} errors={errors} />
-      {errors.form ? <T className="text-sm text-bad-500" testID="notebook-form-error">{errors.form}</T> : null}
+      {errors.form ? (
+        <Text variant="small" tone="danger" testID="notebook-form-error">
+          {errors.form}
+        </Text>
+      ) : null}
       <View className="flex-row gap-2">
-        {onCancel ? <Button variant="ghost" label="ยกเลิก" onPress={onCancel} /> : null}
+        {onCancel ? <Button variant="outline" label="ยกเลิก" onPress={onCancel} /> : null}
         <Button
           label="บันทึก"
           busy={busy}
@@ -179,22 +225,150 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     <View className="gap-3">
       <Field label="ชื่อ" value={fullName} onChange={setFullName} error={errors.fullName} />
       <Field label="ชื่อเล่น" value={nickname} onChange={setNickname} error={errors.nickname} />
-      <View className="gap-1">
-        <T className="text-sm text-ink-700">วันเกิด (วัน เดือน ปี พ.ศ.)</T>
+      <View className="gap-1.5">
+        <Text variant="small" weight="medium">
+          วันเกิด (วัน เดือน ปี พ.ศ.)
+        </Text>
         <View className="flex-row gap-2">
           {(['d', 'm', 'y'] as const).map((k) => (
-            <TextInput key={k} value={bd[k]} onChangeText={(v) => setBd((o) => ({ ...o, [k]: v }))} keyboardType="number-pad" className="w-24 rounded-xl border border-ink-300 px-3 py-2 font-thai" />
+            <NumberBox key={k} value={bd[k]} onChange={(v) => setBd((o) => ({ ...o, [k]: v }))} width={k === 'y' ? 110 : 80} accessibilityLabel={{ d: 'วัน', m: 'เดือน', y: 'ปี พ.ศ.' }[k]} />
           ))}
         </View>
-        {errors.birthday ? <T className="text-sm text-bad-500">{errors.birthday}</T> : null}
+        {errors.birthday ? (
+          <Text variant="small" tone="danger">
+            {errors.birthday}
+          </Text>
+        ) : null}
       </View>
-      <T className="text-sm text-ink-700">รูปโปรไฟล์</T>
+      <Text variant="small" weight="medium">
+        รูปโปรไฟล์
+      </Text>
       <AvatarPicker value={avatar} onChange={setAvatar} />
-      {errors.form ? <T className="text-sm text-bad-500" testID="info-form-error">{errors.form}</T> : null}
+      {errors.form ? (
+        <Text variant="small" tone="danger" testID="info-form-error">
+          {errors.form}
+        </Text>
+      ) : null}
       <View className="flex-row gap-2">
-        <Button variant="ghost" label="ยกเลิก" onPress={onCancel} />
+        <Button variant="outline" label="ยกเลิก" onPress={onCancel} />
         <Button label="บันทึก" busy={busy} disabled={disabled} onPress={submit} testID="info-save" />
       </View>
     </View>
+  );
+}
+
+/**
+ * ข้อมูลของฉันและบัญชี: the learner's PDPA rights in one place. Download my data (sections 30-31)
+ * and delete the account with all its data (section 33, POST /api/account/delete), after a popup
+ * that says what goes and asks them to type "ลบ".
+ */
+function MyDataCard({ userId, provider }: { userId: string; provider: keyof typeof PROVIDER_TEXT | null }) {
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const download = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { blob, fileName } = await exportMyData(userId, { kru: true });
+      if (!saveFile(blob, fileName)) showToast('อุปกรณ์นี้บันทึกไฟล์ไม่ได้ ลองจากคอมพิวเตอร์หรือเบราว์เซอร์อื่น', 'error');
+      else showToast('ดาวน์โหลดข้อมูลของฉันแล้ว');
+    } catch (e) {
+      toastError(e, 'ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card testID="my-data" tone="white" size="card" className="gap-4">
+      <Highlight size="small">ข้อมูลของฉันและบัญชี</Highlight>
+      <Text variant="small" tone="muted">
+        ตามพ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล คุณขอสำเนาข้อมูลหรือลบบัญชีได้เองทุกเมื่อ
+      </Text>
+      <Button variant="outline" icon={<Download size={18} />} label="ดาวน์โหลดข้อมูลของฉัน" onPress={download} busy={busy} testID="download-data" />
+      <Divider />
+      <Button variant="danger" label="ลบบัญชีและข้อมูล" onPress={() => setConfirming(true)} testID="delete-account" />
+      <TextLink href="/kru/privacy" label="อ่านนโยบายความเป็นส่วนตัว" />
+      <DeletePopup visible={confirming} userId={userId} provider={provider} onClose={() => setConfirming(false)} />
+    </Card>
+  );
+}
+
+function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean; userId: string; provider: keyof typeof PROVIDER_TEXT | null; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = typed.normalize('NFC').trim() === DELETE_CONFIRM_WORD;
+  // Every opening starts from an empty box: the word is typed each time.
+  useEffect(() => {
+    if (visible) {
+      setTyped('');
+      setError(null);
+    }
+  }, [visible]);
+  const close = () => {
+    if (!busy) onClose();
+  };
+  const confirm = async () => {
+    if (!ready || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAccount(typed.trim(), userId, { kru: true });
+      setKruMe(null);
+      router.replace('/kru/login?deleted=1');
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.status === 409
+          ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว (อาจเข้าสู่ระบบจากแท็บอื่น) ยังไม่ได้ลบอะไร โหลดหน้าใหม่แล้วลองอีกครั้ง'
+          : e instanceof ApiError && e.status === 401
+            ? 'ไม่พบการเข้าสู่ระบบในเบราว์เซอร์นี้ เข้าสู่ระบบใหม่แล้วลองอีกครั้ง'
+            : 'ลบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง ยังไม่ได้ลบอะไร',
+      );
+      setBusy(false);
+    }
+  };
+  return (
+    <Popup visible={visible} onClose={close} title="ลบบัญชีและข้อมูลถาวร?" testID="delete-popup">
+      <Text>ระบบจะลบทันทีและกู้คืนไม่ได้ สิ่งที่จะถูกลบ:</Text>
+      <View className="gap-1.5">
+        {[
+          provider === 'line' || provider === 'google'
+            ? `บัญชี BeeReady และการเชื่อมกับ ${PROVIDER_TEXT[provider]} (บัญชี ${PROVIDER_TEXT[provider]} ของคุณไม่ถูกลบ)`
+            : 'บัญชี อีเมล และรหัสผ่าน',
+          'โปรไฟล์ วันเกิด รูปโปรไฟล์ และสมุดกำลังใจ',
+          'ความคืบหน้าบทเรียน ชุดฝึก คำตอบ คะแนน และเฉลยที่เคยดู',
+          'ปฏิทินและสิ่งที่บันทึกไว้',
+          'การเข้าสู่ระบบในทุกอุปกรณ์ และข้อมูลในเครื่องนี้ (รวมลายมือบนบทเรียน)',
+        ].map((t) => (
+          <View key={t} className="flex-row gap-2">
+            <Text tone="muted">•</Text>
+            <Text variant="small" className="flex-1">
+              {t}
+            </Text>
+          </View>
+        ))}
+      </View>
+      <Text variant="small" tone="muted">
+        ถ้าระบบขัดข้องระหว่างลบ ส่วนที่ค้างจะลบตามให้อัตโนมัติภายใน 1 ชั่วโมง สำเนาสำรองของระบบหมดอายุภายใน 30 วัน อยากเก็บไว้ดู ดาวน์โหลดข้อมูลของฉันก่อนได้
+      </Text>
+      <TextField
+        label={`พิมพ์คำว่า "${DELETE_CONFIRM_WORD}" เพื่อยืนยัน`}
+        value={typed}
+        onChange={setTyped}
+        placeholder={DELETE_CONFIRM_WORD}
+        editable={!busy}
+        onSubmitEditing={confirm}
+        testID="delete-confirm-input"
+      />
+      {error ? (
+        <Text variant="small" tone="danger" testID="delete-error">
+          {error}
+        </Text>
+      ) : null}
+      <View className="flex-row flex-wrap justify-end gap-2">
+        <Button variant="outline" label="ยกเลิก" onPress={close} disabled={busy} />
+        <Button variant="danger" label="ลบถาวร" onPress={confirm} busy={busy} disabled={!ready} testID="delete-confirm" />
+      </View>
+    </Popup>
   );
 }

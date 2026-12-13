@@ -621,11 +621,12 @@ export async function resetProgress(): Promise<void> {
  * - One request ID per account until a definite answer, kept in localStorage: a retry (the
  *   automatic one after a dropped connection, the learner pressing again, or after a reload) is
  *   answered from the first request's receipt if that one went through.
+ * - `kru`: called from the ครูผู้ช่วย Profile, where the account is the /kru session (useKruMe).
  * Returns whether the server erased the progress store at once (otherwise its hourly job does).
  */
-export function deleteAccount(confirm: string, userId: string): Promise<{ progressErased: boolean }> {
+export function deleteAccount(confirm: string, userId: string, opts?: { kru?: boolean }): Promise<{ progressErased: boolean }> {
   // One deletion at a time: a second call while one is in flight gets the same answer.
-  deletionInFlight ??= runDeletion(confirm, userId).finally(() => {
+  deletionInFlight ??= runDeletion(confirm, userId, !!opts?.kru).finally(() => {
     deletionInFlight = null;
   });
   return deletionInFlight;
@@ -633,8 +634,10 @@ export function deleteAccount(confirm: string, userId: string): Promise<{ progre
 
 let deletionInFlight: Promise<{ progressErased: boolean }> | null = null;
 
-async function runDeletion(confirm: string, userId: string): Promise<{ progressErased: boolean }> {
-  if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+async function runDeletion(confirm: string, userId: string, kru: boolean): Promise<{ progressErased: boolean }> {
+  // The /kru pages don't run this store's sync (their account comes from useKruMe), so there the
+  // check is the server's alone: it refuses when the browser's session is not `userId`.
+  if (!kru && state.user?.id !== userId) throw new ApiError(409, 'account_changed');
   syncPaused = true;
   deleting = true;
   let done = false;
@@ -1139,8 +1142,9 @@ function wipeDeviceData(userId: string) {
  * answers 409 if the browser's session is someone else's, and 401 without a session. It never
  * makes a new guest to export instead. Throws ApiError or a network error.
  */
-export async function exportMyData(userId: string): Promise<{ blob: Blob; fileName: string }> {
-  if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+export async function exportMyData(userId: string, opts?: { kru?: boolean }): Promise<{ blob: Blob; fileName: string }> {
+  // /kru: the server checks the session is `userId` (this store isn't synced there).
+  if (!opts?.kru && state.user?.id !== userId) throw new ApiError(409, 'account_changed');
   return api.exportData(userId);
 }
 

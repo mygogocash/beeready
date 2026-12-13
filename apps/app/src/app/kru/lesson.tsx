@@ -1,12 +1,12 @@
 import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, KRU_CATALOG, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
-import { Link, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { NumberedQuestion } from '@/components/kru/choices';
+import { Button, Highlight, LessonBanner, Loading, NumberDot, ProgressLine, ErrorState, Text } from '@/components/bee';
+import { KruRichText, NumberedQuestion } from '@/components/kru/choices';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
-import { Button, ErrorState, Loading, RichText, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { toastError } from '@/lib/kru-toast';
@@ -15,47 +15,65 @@ import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-ho
 function Block({ block }: { block: LessonBlock }) {
   switch (block.type) {
     case 'paragraph':
-      return <RichText text={block.text} />;
+      return <KruRichText text={block.text} />;
     case 'example':
       return (
-        <View className="gap-1 rounded-2xl bg-ink-100 p-4">
-          {block.label ? <T className="text-xs font-bold">{block.label}</T> : null}
-          <RichText text={block.text} className="text-lg" />
-          {block.gloss ? <T className="text-sm text-ink-700">{block.gloss}</T> : null}
+        <View className="gap-1 border-l-[3px] border-cocoa-900 py-1 pl-4">
+          {block.label ? (
+            <View className="self-start rounded-[6px] border border-cocoa-900 bg-hive-500 px-1.5">
+              <Text variant="caption" weight="medium">
+                {block.label}
+              </Text>
+            </View>
+          ) : null}
+          <KruRichText text={block.text} variant="lead" />
+          {block.gloss ? (
+            <Text variant="small" tone="muted">
+              {block.gloss}
+            </Text>
+          ) : null}
         </View>
       );
     case 'formula':
-      return <T className="self-start rounded-2xl bg-navy-900 px-4 py-3 text-lg font-bold text-white">{block.text}</T>;
+      return (
+        <View className="items-center rounded-[18px] border border-cocoa-900 bg-white px-5 py-5">
+          <KruRichText text={block.text} variant="h4" className="text-center" />
+        </View>
+      );
     case 'tip':
       return (
-        <View className="rounded-2xl border border-dashed border-ink-900 p-4">
-          <RichText text={block.text} />
+        <View style={{ borderStyle: 'dashed' }} className="flex-row gap-3 rounded-[18px] border border-cocoa-900 bg-hive-50 p-4">
+          <Highlight size="caption">ทริก</Highlight>
+          <KruRichText text={block.text} variant="small" className="flex-1" />
         </View>
       );
     case 'list':
       return (
-        <View className="gap-1">
+        <View className="gap-2">
           {block.items.map((item, i) => (
-            <RichText key={i} text={`• ${item}`} />
+            <View key={i} className="flex-row gap-3">
+              <Text weight="bold">{i + 1}.</Text>
+              <KruRichText text={item} className="flex-1" />
+            </View>
           ))}
         </View>
       );
     case 'table':
       return (
-        <View className="overflow-hidden rounded-2xl border border-ink-300">
-          <View className="flex-row bg-ink-100">
+        <View className="overflow-hidden">
+          <View className="flex-row border-b border-cocoa-900">
             {block.header.map((h) => (
-              <T key={h} className="flex-1 p-2 text-sm font-bold">
+              <Text key={h} variant="small" weight="bold" className="flex-1 p-2.5">
                 {h}
-              </T>
+              </Text>
             ))}
           </View>
           {block.rows.map((r, i) => (
-            <View key={i} className="flex-row border-t border-ink-100">
+            <View key={i} className="flex-row border-b border-cocoa-200">
               {r.map((cell, j) => (
-                <T key={j} className="flex-1 p-2 text-sm">
+                <Text key={j} variant="small" weight={j === r.length - 1 ? 'medium' : 'regular'} className="flex-1 p-2.5">
                   {cell}
-                </T>
+                </Text>
               ))}
             </View>
           ))}
@@ -179,43 +197,43 @@ export default function LessonPage() {
     <KruPage testID="kru-lesson" onScroll={onScroll}>
       <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id}>
         <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
-        <View className="gap-2">
-          <T className="text-sm text-ink-500">
-            {part.title} · {doc.kicker ?? info.title}
-          </T>
-          <T className="text-4xl font-bold">{doc.title}</T>
-          <T className="text-ink-700">{doc.subtitle}</T>
-        </View>
-        <View className="flex-row flex-wrap gap-8">
-          <View className="w-60 gap-2" testID="lesson-outline">
-            <T className="font-bold">ในบทนี้</T>
-            {outline.map((s, i) => (
-              <T key={s.id} className={`text-sm ${seen.includes(s.id) ? 'font-bold' : 'text-ink-700'}`}>
-                {i + 1} {s.title}
-              </T>
+        <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} />
+        <View className="flex-row flex-wrap gap-10">
+          <View className="w-full gap-1 md:w-60" testID="lesson-outline">
+            <Text variant="h4" className="mb-2">
+              ในบทนี้
+            </Text>
+            {outline.map((s) => (
+              <Text key={s.id} variant="small" weight={seen.includes(s.id) ? 'medium' : 'regular'} tone={seen.includes(s.id) ? 'ink' : 'muted'} className="border-b border-cocoa-200 py-2">
+                {s.title}
+              </Text>
             ))}
-            <T className="text-sm" testID="reading-progress">
-              อ่านไปแล้ว {progress}%
-            </T>
-            <View className="h-2 overflow-hidden rounded-full bg-ink-100">
-              <View style={{ width: `${progress}%` }} className="h-full bg-navy-900" />
+            <View className="mt-4 gap-2">
+              <ProgressLine pct={progress} />
+              <Text variant="caption" tone="muted" testID="reading-progress">
+                อ่านไปแล้ว {progress}%
+              </Text>
             </View>
           </View>
-          <View className="min-w-[300px] flex-1 gap-8">
+          <View className="min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12">
             {doc.sections.map((s, i) => (
-              <View key={s.id} className="gap-3" onLayout={(e) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>
-                <T className="text-2xl font-bold">
-                  {i + 1} {s.title}
-                </T>
+              <View key={s.id} className="gap-4" onLayout={(e) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>
+                <View className="flex-row items-center gap-3">
+                  <NumberDot n={i + 1} size={30} />
+                  <Text variant="h3" className="flex-1">
+                    {s.title}
+                  </Text>
+                </View>
                 {s.blocks.map((b, j) => (
                   <Block key={j} block={b} />
                 ))}
               </View>
             ))}
-            <View className="gap-4" onLayout={(e) => (offsets.current.quiz = e.nativeEvent.layout.y)} testID="lesson-quiz">
-              <T className="text-2xl font-bold">
-                {doc.sections.length + 1} ลองทำ {LESSON_QUIZ_SIZE} ข้อ
-              </T>
+            <View className="gap-5" onLayout={(e) => (offsets.current.quiz = e.nativeEvent.layout.y)} testID="lesson-quiz">
+              <View className="flex-row items-center gap-3">
+                <NumberDot n={doc.sections.length + 1} size={30} />
+                <Text variant="h3">ลองทำ {LESSON_QUIZ_SIZE} ข้อ</Text>
+              </View>
               {quiz.map((q, i) => {
                 const review = result?.review.find((r) => r.questionId === q.id);
                 return (
@@ -232,30 +250,24 @@ export default function LessonPage() {
               })}
               {result ? (
                 <View className="flex-row flex-wrap items-center gap-3">
-                  <T className="text-lg font-bold" testID="quiz-score">
+                  <Text variant="h4" testID="quiz-score">
                     ถูก {result.correct} จาก {result.total} ข้อ · ความเข้าใจ {result.pct}%
-                  </T>
-                  <Button variant="ghost" label={showAll ? 'ซ่อนเฉลยข้อที่ถูก' : `ดูเฉลยทั้ง ${LESSON_QUIZ_SIZE} ข้อ`} onPress={() => setShowAll((s) => !s)} />
-                  <Button variant="plain" label="ทำอีกครั้ง" onPress={() => (setResult(null), setAnswers({}), setShowAll(false))} />
+                  </Text>
+                  <Button variant="outline" size="sm" label={showAll ? 'ซ่อนเฉลยข้อที่ถูก' : `ดูเฉลยทั้ง ${LESSON_QUIZ_SIZE} ข้อ`} onPress={() => setShowAll((s) => !s)} />
+                  <Button variant="outline" size="sm" label="ทำอีกครั้ง" onPress={() => (setResult(null), setAnswers({}), setShowAll(false))} />
                 </View>
               ) : (
                 <Button label="ตรวจคำตอบ" onPress={check} busy={busy} disabled={Object.keys(answers).length < quiz.length} testID="quiz-check" />
               )}
             </View>
-            <View className="gap-3 rounded-3xl bg-navy-900 p-6">
-              <T className="text-2xl font-bold text-white">จบบทนี้แล้ว</T>
-              <T className="text-white">ลองใช้สิ่งที่เรียนกับชุดฝึก {practice?.questionCount ?? ''} ข้อ ทำครบแล้วค่อยดูเฉลย</T>
-              <View className="flex-row flex-wrap gap-2">
-                {practice ? (
-                  <Link href={`/kru/set?id=${practice.id}`} className="rounded-2xl bg-honey-300 px-4 py-2">
-                    <T className="font-bold">ไป{practice.title}</T>
-                  </Link>
-                ) : null}
-                {next ? (
-                  <Link href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} className="rounded-2xl border border-white px-4 py-2">
-                    <T className="text-white">บทถัดไป: {next.title}</T>
-                  </Link>
-                ) : null}
+            <View className="gap-4 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-12 md:py-10">
+              <Text variant="h3" tone="white">
+                จบบทนี้แล้ว
+              </Text>
+              <Text tone="white">ลองใช้สิ่งที่เรียนกับชุดฝึก {practice?.questionCount ?? ''} ข้อ ทำครบแล้วค่อยดูเฉลย</Text>
+              <View className="flex-row flex-wrap gap-3">
+                {practice ? <Button href={`/kru/set?id=${practice.id}`} variant="honey" label={`ไป${practice.title}`} /> : null}
+                {next ? <Button href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} variant="light" label={`บทถัดไป: ${next.title}`} /> : null}
               </View>
             </View>
           </View>

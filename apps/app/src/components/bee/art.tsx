@@ -1,0 +1,155 @@
+import type { ReactNode } from 'react';
+import { Image, type ImageSourcePropType, useWindowDimensions, View } from 'react-native';
+
+import { Text } from './text';
+import { color, hardShadow } from './tokens';
+
+/**
+ * Illustrations and the mascot, exported from the approved Final art (cocoa lines, pale sky blob on
+ * light cards, white blob on honey cards, honey blob on cocoa, pink flowers, sky hearts). The bee
+ * PNG is unchanged from the brand board. Files: assets/kru/*.webp.
+ *
+ * Slots still waiting for real art use <ArtPlaceholder> so the layout is final already:
+ * avatars (GPT will draw them), and the login art (L: "keep for now").
+ */
+export const ART = {
+  'part-a': { src: require('../../../assets/kru/part-a.webp'), w: 628, h: 483 },
+  'part-b': { src: require('../../../assets/kru/part-b.webp'), w: 662, h: 527 },
+  'part-c': { src: require('../../../assets/kru/part-c.webp'), w: 694, h: 483 },
+  'banner-a': { src: require('../../../assets/kru/banner-a.webp'), w: 858, h: 653 },
+  login: { src: require('../../../assets/kru/login-art.webp'), w: 1139, h: 720 },
+  about: { src: require('../../../assets/kru/about-art.webp'), w: 813, h: 615 },
+  faq: { src: require('../../../assets/kru/faq-art.webp'), w: 823, h: 615 },
+  contact: { src: require('../../../assets/kru/contact-art.webp'), w: 813, h: 615 },
+  lesson: { src: require('../../../assets/kru/lesson-art.webp'), w: 949, h: 689 },
+} as const satisfies Record<string, { src: ImageSourcePropType; w: number; h: number }>;
+export type ArtName = keyof typeof ART;
+
+const BEE = { src: require('../../../assets/kru/bee.webp'), w: 323, h: 229 };
+
+/** A named illustration at a given width (height keeps the aspect ratio). Decorative. */
+export function Art({ name, width, className = '' }: { name: ArtName; width: number; className?: string }) {
+  const a = ART[name];
+  return (
+    <Image
+      source={a.src}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      alt=""
+      resizeMode="contain"
+      // Never wider than its column (foldable cover screens): the box may narrow, and the picture
+      // scales down inside it ("contain"), keeping its shape.
+      style={{ width, height: (width * a.h) / a.w, maxWidth: '100%' }}
+      className={className}
+    />
+  );
+}
+
+/** The bee mascot. `flip` mirrors it (facing left). */
+export function Bee({ width = 120, flip, tilt = 0 }: { width?: number; flip?: boolean; tilt?: number }) {
+  return (
+    <Image
+      source={BEE.src}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      alt=""
+      resizeMode="contain"
+      style={{ width, height: (width * BEE.h) / BEE.w, transform: [{ scaleX: flip ? -1 : 1 }, { rotate: `${tilt}deg` }] }}
+    />
+  );
+}
+
+/** The logo: the bee in a honey circle, then "BeeReady". */
+export function BrandMark({ onDark, size = 46 }: { onDark?: boolean; size?: number }) {
+  // Very narrow screens (foldable cover screens): the bee circle alone, so header actions fit.
+  const tiny = useWindowDimensions().width < 340;
+  return (
+    <View className="flex-row items-center gap-2.5" accessibilityRole="header" accessibilityLabel="BeeReady">
+      <View style={[{ width: size, height: size }, hardShadow(2, color.ink)]} className="items-center justify-center overflow-hidden rounded-full border border-cocoa-ink bg-hive-500">
+        <Bee width={size * 0.92} />
+      </View>
+      {tiny && !onDark ? null : (
+        <Text variant="h4" weight="bold" tone={onDark ? 'white' : 'ink'} className="text-[22px] md:text-[26px]">
+          BeeReady
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** A dashed box that holds the place of art that is not drawn yet. */
+export function ArtPlaceholder({ label, width, height, tone = 'sky' }: { label: string; width: number | `${number}%`; height: number; tone?: 'sky' | 'white' | 'honey' }) {
+  const bg = { sky: 'bg-sky-100', white: 'bg-white', honey: 'bg-hive-300' }[tone];
+  return (
+    <View style={{ width, height, borderStyle: 'dashed' }} className={`items-center justify-center rounded-[28px] border-2 border-cocoa-500 ${bg}`}>
+      <Text variant="caption" tone="muted" className="px-3 text-center">
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Profile picture: a preset cartoon on a background colour (no photo uploads). Until the avatar
+ * set is drawn, "bee" shows the mascot and the others show their first letters (placeholder).
+ */
+export function AvatarCircle({ id, bg, size = 40 }: { id: string; bg: string; size?: number }) {
+  return (
+    <View
+      accessibilityLabel={`รูปโปรไฟล์ ${id}`}
+      style={{ width: size, height: size, backgroundColor: bg }}
+      className="items-center justify-center overflow-hidden rounded-full border border-cocoa-900"
+    >
+      {id === 'bee' ? (
+        <Bee width={size * 0.9} />
+      ) : (
+        <Text variant={size > 56 ? 'h4' : 'caption'} weight="bold">
+          {id.slice(0, 2).toUpperCase()}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** Practice-intro sticky note: honey paper, sky tape, hard shadow, the learner's affirmation. */
+export function StickyNote({ children, testID, bee = true }: { children: ReactNode; testID?: string; bee?: boolean }) {
+  // On narrow phones the bee tucks in, so it does not stick out past the screen edge.
+  const narrow = useWindowDimensions().width < 1024;
+  return (
+    <View testID={testID} className="self-start" style={{ transform: [{ rotate: '-2deg' }] }}>
+      <View style={hardShadow(6, color.ink)} className="min-w-full sm:min-w-[240px] max-w-[360px] gap-1 border border-cocoa-ink bg-[#FFE38A] px-7 pb-7 pt-9">
+        {children}
+      </View>
+      <View style={{ position: 'absolute', top: -12, left: '35%', width: 96, height: 26, backgroundColor: color.sky, opacity: 0.85 }} />
+      {bee ? (
+        <View style={{ position: 'absolute', right: narrow ? -6 : -40, top: -46 }}>
+          <Bee width={96} tilt={8} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** สมุดกำลังใจ paper: ring holes, a sky margin line and pale ruled lines. Cream when filled. */
+export function NotebookPaper({ filled, children, testID }: { filled?: boolean; children: ReactNode; testID?: string }) {
+  return (
+    <View
+      testID={testID}
+      style={[hardShadow(6, color.ink), { backgroundColor: filled ? '#FFF6DC' : '#FFFFFF' }]}
+      className="overflow-hidden rounded-[24px] border border-cocoa-ink py-8 pl-16 pr-6 md:pl-[90px] md:pr-12"
+    >
+      <View pointerEvents="none" style={{ position: 'absolute', inset: 0 }}>
+        {Array.from({ length: 30 }, (_, i) => (
+          <View key={i} style={{ position: 'absolute', left: 0, right: 0, top: 43 + i * 44, height: 1, backgroundColor: '#D9E3EF' }} />
+        ))}
+        <View style={{ position: 'absolute', top: 0, bottom: 0, left: 50, width: 2, backgroundColor: color.sky }} className="md:left-[66px]" />
+        <View style={{ position: 'absolute', left: 16, top: 30, gap: 46 }}>
+          {Array.from({ length: 8 }, (_, i) => (
+            <View key={i} className="h-5 w-5 rounded-full border-2 border-cocoa-ink bg-hive-200" />
+          ))}
+        </View>
+      </View>
+      {children}
+    </View>
+  );
+}
