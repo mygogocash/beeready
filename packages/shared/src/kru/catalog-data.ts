@@ -117,6 +117,6 @@ export const KRU_CATALOG: KruCatalog = {
     },
     { id: 'a-analysis-1', partId: 'a', kind: 'subject', subjectId: 'a-analysis', number: 1, title: 'ฝึก Analysis ชุดที่ 1', questionCount: 10, topicIds: ['a-analysis-series', 'a-analysis-math', 'a-analysis-conditions', 'a-analysis-summary'] },
     { id: 'a-english-1', partId: 'a', kind: 'subject', subjectId: 'a-english', number: 1, title: 'ฝึก English ชุดที่ 1', questionCount: 10, topicIds: ['a-english-grammar', 'a-english-vocab', 'a-english-conversation', 'a-english-reading'] },
-    { id: 'a-teacher-1', partId: 'a', kind: 'subject', subjectId: 'a-teacher', number: 1, title: 'ฝึก Good teacher ชุดที่ 1', questionCount: 10, topicIds: ['a-teacher-law', 'a-teacher-ethics', 'a-teacher-rules', 'a-teacher-current'] },
+    { id: 'a-teacher-1', partId: 'a', kind: 'subject', subjectId: 'a-teacher', number: 1, title: 'ฝึก Good teacher ชุดที่ 1', questionCount: 10, topicIds: ['a-teacher-law', 'a-teacher-ethics', 'a-teacher-rules'] },
   ],
 };

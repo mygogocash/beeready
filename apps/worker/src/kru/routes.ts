@@ -27,6 +27,7 @@ import {
   type KruProfile,
   type KruQuizResponse,
   type KruResultResponse,
+  type KeyedQuestion,
   type KruReviewItem,
   type KruSetInfo,
   OFFICIAL_DATES,
@@ -192,35 +193,57 @@ function snapshotChanged(snap: { epoch: number; seq: number; state: KruAttemptSt
   return Response.json(body, { status: 409, headers: noStore });
 }
 
+type QuestionBook = ReadonlyMap<string, KeyedQuestion>;
+
+/**
+ * The questions an attempt was started with. A content update between start and submit must not
+ * change what a learner was shown, how their answers are scored or the เฉลย they see, so starts pin
+ * the keyed questions; attempts from before pinning read today's content.
+ */
+function bookOf(a: { questionIds: string[]; questions?: unknown[] | null }): QuestionBook {
+  const pinned = new Map<string, KeyedQuestion>();
+  for (const q of a.questions ?? []) {
+    const k = q as KeyedQuestion;
+    if (k && typeof k.id === 'string' && Array.isArray(k.choices) && Number.isInteger(k.answerIndex)) pinned.set(k.id, k);
+  }
+  if (a.questionIds.every((id) => pinned.has(id))) return pinned;
+  return kruQuestions;
+}
+
+/** The keyed questions to pin on a start, in order. */
+function pinOf(ids: string[]): KeyedQuestion[] {
+  return ids.map((id) => kruQuestions.get(id)!);
+}
+
 /** Scores answers against the attempt's questions. Unknown or repeated ids make it invalid. */
-function scoreFor(questionIds: string[], input: unknown): ScoredKruAnswer[] | null {
+function scoreFor(questionIds: string[], input: unknown, book: QuestionBook = kruQuestions): ScoredKruAnswer[] | null {
   if (!Array.isArray(input) || input.length > MAX_BODY_ANSWERS) return null;
   const allowed = new Set(questionIds);
   const choices = new Map<string, number | null>();
   for (const a of input as { questionId?: unknown; choice?: unknown }[]) {
     if (typeof a?.questionId !== 'string' || !allowed.has(a.questionId) || choices.has(a.questionId)) return null;
-    const q = kruQuestions.get(a.questionId)!;
+    const q = book.get(a.questionId)!;
     // Whole numbers only, never coerced (false or "1" are not choices); null or absent = skipped.
     const choice = a.choice === null || a.choice === undefined ? null : a.choice;
     if (choice !== null && !(typeof choice === 'number' && Number.isInteger(choice) && choice >= 0 && choice < q.choices.length)) return null;
     choices.set(a.questionId, choice);
   }
   return questionIds.map((id) => {
-    const q = kruQuestions.get(id)!;
+    const q = book.get(id)!;
     const choice = choices.get(id) ?? null;
     return { questionId: id, subjectId: q.subjectId, topicId: q.topicId, choice, correct: choice === q.answerIndex };
   });
 }
 
-function reviewOf(answers: ScoredKruAnswer[]): KruReviewItem[] {
+function reviewOf(answers: ScoredKruAnswer[], book: QuestionBook = kruQuestions): KruReviewItem[] {
   return answers.map((a) => {
-    const q = kruQuestions.get(a.questionId)!;
+    const q = book.get(a.questionId)!;
     return { questionId: a.questionId, choice: a.choice, answerIndex: q.answerIndex, explanation: q.explanation, correct: a.correct };
   });
 }
 
 function summary(a: StoredAttempt): KruAttempt {
-  const { questionIds: _q, state: _s, answers: _a, pageEpoch: _p, savedEpoch: _e, savedSeq: _n, ...rest } = a;
+  const { questionIds: _q, questions: _k, state: _s, answers: _a, pageEpoch: _p, savedEpoch: _e, savedSeq: _n, ...rest } = a;
   return rest;
 }
 
@@ -229,7 +252,7 @@ function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean, pageE
     status: 'open',
     attemptId: a.id,
     set,
-    questions: a.questionIds.map((id) => publicQuestion(kruQuestions.get(id)!)),
+    questions: a.questionIds.map((id) => publicQuestion(bookOf(a).get(id)!)),
     startedAt: a.startedAt,
     limitSec: a.limitSec,
     deadline: a.limitSec === null ? null : a.startedAt + a.limitSec * 1000,
@@ -261,8 +284,8 @@ function resultResponse(a: StoredAttempt, set: KruSetInfo, all: KruAttempt[]): K
     passPct: catalog.passPct,
     passed: isPass(attempt, catalog.passPct),
     byTopic: [...topics].map(([topicId, t]) => ({ topicId, title: titleOf(topicId), ...t, pct: Math.round((t.correct / t.total) * 100) })),
-    questions: a.questionIds.map((id) => publicQuestion(kruQuestions.get(id)!)),
-    review: reviewOf(answers),
+    questions: a.questionIds.map((id) => publicQuestion(bookOf(a).get(id)!)),
+    review: reviewOf(answers, bookOf(a)),
     celebration: celebration(attempt, earlier, set, catalog.passPct),
   };
 }
@@ -462,13 +485,14 @@ export function kruRoutes(deps: KruDeps) {
       refId: content.info.id,
       partId: content.info.partId,
       questionIds: content.doc.quiz,
+      questions: pinOf(content.doc.quiz),
       answers: scored,
       now: Date.now(),
       pct,
     });
     if (!done) return c.json({ error: 'invalid_request' }, 400, noStore);
     const kept = done.answers ?? scored;
-    const res: KruQuizResponse = { correct: done.correct, total: done.total, pct: done.pct ?? pct, review: reviewOf(kept) };
+    const res: KruQuizResponse = { correct: done.correct, total: done.total, pct: done.pct ?? pct, review: reviewOf(kept, bookOf(done)) };
     return c.json(res, 200, noStore);
   });
 
@@ -491,6 +515,7 @@ export function kruRoutes(deps: KruDeps) {
       refId: content.info.id,
       partId: content.info.partId,
       questionIds: content.questionIds,
+      questions: pinOf(content.questionIds),
       limitSec: timeLimitSec(content.info, { timerOn: body.timerOn !== false, minutes }),
       now: Date.now(),
       discardId: typeof body.discardId === 'string' ? body.discardId : null,
@@ -553,7 +578,7 @@ export function kruRoutes(deps: KruDeps) {
       for (const [k, v] of Object.entries(s!.answers!)) {
         // A choice must exist on that question: a saved state that can't be scored would leave a
         // late submit (which falls back to it) with no answers at all.
-        if (!ids.has(k) || !(v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) < kruQuestions.get(k)!.choices.length))) ok = false;
+        if (!ids.has(k) || !(v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) < bookOf(a).get(k)!.choices.length))) ok = false;
         else answers[k] = v;
       }
     }
@@ -574,7 +599,8 @@ export function kruRoutes(deps: KruDeps) {
     // older than one already stored: refused, so it can't put back old answers.
     if (saved === 'stale') return c.json({ error: 'stale_page' }, 409, noStore);
     if (saved === 'time_up') return c.json({ error: 'time_up' }, 409, noStore);
-    if (saved === 'not_found') return c.json({ error: 'already_finished' }, 409, noStore);
+    if (saved === 'finished') return c.json({ error: 'already_finished' }, 409, noStore);
+    if (saved === 'not_found') return c.json({ error: 'not_found' }, 404, noStore);
     return c.body(null, 204, noStore);
   });
 
@@ -592,7 +618,8 @@ export function kruRoutes(deps: KruDeps) {
       if (ended) return ended;
       const body = await readJson<{ answers?: unknown; epoch?: unknown; base?: unknown }>(c.req.raw);
       const epoch = typeof body?.epoch === 'number' && Number.isInteger(body.epoch) ? body.epoch : null;
-      const scored = scoreFor(a.questionIds, body?.answers);
+      const book = bookOf(a);
+      const scored = scoreFor(a.questionIds, body?.answers, book);
       if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
       const now = Date.now();
       const elapsed = Math.max(0, Math.round((now - a.startedAt) / 1000));
@@ -607,7 +634,7 @@ export function kruRoutes(deps: KruDeps) {
         if (late) {
           const latest = (await w.store.getAttempt(a.id)) ?? a;
           const saved = Object.entries(latest.state?.answers ?? {}).map(([questionId, choice]) => ({ questionId, choice }));
-          scored.splice(0, scored.length, ...(scoreFor(a.questionIds, saved) ?? []));
+          scored.splice(0, scored.length, ...(scoreFor(a.questionIds, saved, book) ?? []));
           fallback = { epoch: latest.savedEpoch, seq: latest.savedSeq };
         }
         const correct = scored.filter((x) => x.correct).length;

@@ -166,3 +166,33 @@ export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean } 
   }, [value, opts.requireProfile]);
   return value;
 }
+
+/**
+ * useKruData for one learner's data: loads only once the learner is known, sends them as the
+ * expected owner (the Worker answers 409 account_changed for another session), and shows nothing
+ * of a learner who is no longer the one signed in: another learner signing in drops the old data
+ * and loads theirs. An account_changed answer reloads the learner first.
+ */
+export function useKruOwnedData<T>(load: (owner: string) => Promise<T>, deps: unknown[] = [], opts: { toast?: boolean } = {}) {
+  const current = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => me,
+    () => null,
+  );
+  const owner = current?.user.id ?? null;
+  const r = useKruData<{ owner: string; data: T }>(
+    // No learner yet: stays loading (the header loads the learner, or offers a retry).
+    () => (owner ? load(owner).then((data) => ({ owner, data })) : new Promise<never>(() => undefined)),
+    [owner, ...deps],
+    opts,
+  );
+  const changed = r.error instanceof ApiError && r.error.code === 'account_changed';
+  useEffect(() => {
+    if (changed) refreshKruMe().catch(() => undefined);
+  }, [changed]);
+  const mine = r.data && r.data.owner === owner ? r.data.data : null;
+  return { data: mine, error: mine ? null : r.error, loading: !mine && (r.loading || !owner || !!r.data), reload: r.reload };
+}

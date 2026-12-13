@@ -1,6 +1,6 @@
 import { KRU_CATALOG, type KruMeResponse, type KruPartId, gapText, greeting } from '@beeready/shared';
 import { Link } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Text, TextLink } from '@/components/bee';
@@ -32,6 +32,11 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   const owner = me.user.id;
   const analysis = useKruData(() => kruApi.analysis(owner), [], { toast: false });
   const calendar = useKruData(() => kruApi.calendar(owner), [], { toast: false });
+  // A failed reload (after a save) keeps the calendar shown, with an open popup and its draft; the
+  // error shows beside it. This body is this learner's only (keyed), so nothing crosses accounts.
+  const lastCalendar = useRef<typeof calendar.data>(null);
+  if (calendar.data) lastCalendar.current = calendar.data;
+  const shownCalendar = calendar.data ?? (calendar.error ? lastCalendar.current : null);
   // The session is someone else's by now: load that learner, which remounts the page for them.
   const changed = [analysis.error, calendar.error].some((e) => e instanceof ApiError && e.code === 'account_changed');
   useEffect(() => {
@@ -122,8 +127,11 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         })}
       </View>
 
-      {calendar.data ? (
-        <CalendarBlock data={calendar.data} onChanged={calendar.reload} />
+      {shownCalendar ? (
+        <>
+          {calendar.error ? <ErrorState message={loadErrorMessage(calendar.error, 'โหลดปฏิทินล่าสุดไม่สำเร็จ')} onRetry={calendar.reload} /> : null}
+          <CalendarBlock data={shownCalendar} onChanged={calendar.reload} />
+        </>
       ) : calendar.loading ? (
         <Loading />
       ) : calendar.error ? (

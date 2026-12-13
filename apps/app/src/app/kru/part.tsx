@@ -9,7 +9,7 @@ import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
-import { useKruData } from '@/lib/kru-hooks';
+import { useKruOwnedData } from '@/lib/kru-hooks';
 
 /** Cheer-up quotes for the dark slider at the bottom of a ภาค page. */
 const CHEERS = [
@@ -23,9 +23,9 @@ const CHEERS = [
 export default function PartPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const part = kruPart(KRU_CATALOG, id ?? '');
-  const analysis = useKruData(() => kruApi.analysis());
-  const history = useKruData(() => kruApi.history((part?.id ?? 'a') as KruPartId), [part?.id], { toast: false });
-  const lessons = useKruData(() => kruApi.lessons());
+  const analysis = useKruOwnedData((o) => kruApi.analysis(o));
+  const history = useKruOwnedData((o) => kruApi.history((part?.id ?? 'a') as KruPartId, o), [part?.id], { toast: false });
+  const lessons = useKruOwnedData((o) => kruApi.lessons(o));
   const [filter, setFilter] = useState<string>('overall');
   const [openRow, setOpenRow] = useState<boolean>(true);
 

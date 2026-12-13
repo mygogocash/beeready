@@ -625,14 +625,20 @@ export async function resetProgress(): Promise<void> {
  * Returns whether the server erased the progress store at once (otherwise its hourly job does).
  */
 export function deleteAccount(confirm: string, userId: string, opts?: { kru?: boolean }): Promise<{ progressErased: boolean }> {
-  // One deletion at a time: a second call while one is in flight gets the same answer.
-  deletionInFlight ??= runDeletion(confirm, userId, !!opts?.kru).finally(() => {
-    deletionInFlight = null;
-  });
-  return deletionInFlight;
+  // One deletion at a time: a second call for the same account while one is in flight gets the
+  // same answer. One for another account (signed in since) is refused: it may try again once the
+  // first one settles, and never gets the first account's answer.
+  if (deletionInFlight && deletionInFlight.userId !== userId) return Promise.reject(new ApiError(409, 'account_changed'));
+  if (!deletionInFlight) {
+    const promise = runDeletion(confirm, userId, !!opts?.kru).finally(() => {
+      if (deletionInFlight?.promise === promise) deletionInFlight = null;
+    });
+    deletionInFlight = { userId, promise };
+  }
+  return deletionInFlight.promise;
 }
 
-let deletionInFlight: Promise<{ progressErased: boolean }> | null = null;
+let deletionInFlight: { userId: string; promise: Promise<{ progressErased: boolean }> } | null = null;
 
 async function runDeletion(confirm: string, userId: string, kru: boolean): Promise<{ progressErased: boolean }> {
   // The /kru pages don't run this store's sync (their account comes from useKruMe), so there the
@@ -1175,6 +1181,8 @@ export type KruUnsaved = {
   /** The saved state the page's answers build on, and that state itself (to merge onto a newer one). */
   base?: { epoch: number; seq: number };
   origin?: unknown;
+  /** This page's saves sent since `base` with no reply yet (the server may hold one of them). */
+  sent?: { seq: number; state: unknown }[];
 };
 
 /**
@@ -1214,10 +1222,11 @@ function unsavedCopies(userId: string, attemptId: string): KruUnsaved[] {
   return out.sort((a, b) => a.epoch - b.epoch);
 }
 
-/** The newest copy from a page before `beforeEpoch` (pages from it on belong to other tabs). */
-export function readKruUnsaved(userId: string, attemptId: string, beforeEpoch = Infinity): KruUnsaved | null {
-  return unsavedCopies(userId, attemptId).filter((v) => v.epoch < beforeEpoch).pop() ?? null;
+/** Every copy from a page before `beforeEpoch`, oldest page first (later pages belong to other tabs). */
+export function readKruUnsavedAll(userId: string, attemptId: string, beforeEpoch = Infinity): KruUnsaved[] {
+  return unsavedCopies(userId, attemptId).filter((v) => v.epoch < beforeEpoch);
 }
+
 
 export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved) {
   if (kruWritesBlocked(userId)) return;

@@ -90,6 +90,21 @@ export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius =
   return hits;
 }
 
+/**
+ * The strokes an eraser touches on its way from `from` to `to` (one pointer move), so a fast drag
+ * erases everything it crossed, not only what lies under the points the browser reported.
+ */
+export function eraseSweep(strokes: InkStroke[], from: InkPoint, to: InkPoint, width = 0, radius = ERASER_RADIUS): number[] {
+  const dist = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const steps = Math.max(1, Math.ceil(dist / radius));
+  const hits = new Set<number>();
+  for (let k = 0; k <= steps; k++) {
+    const t = k / steps;
+    for (const i of eraseHits(strokes, [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t], width, radius)) hits.add(i);
+  }
+  return [...hits].sort((x, y) => x - y);
+}
+
 /** Steps per curve when strokePath's quadratic curves are flattened for hit testing. */
 const CURVE_STEPS = 8;
 

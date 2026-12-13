@@ -123,8 +123,8 @@ export const kruApi = {
   addMark: (m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, m, owner),
   updateMark: (id: string, m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('PUT', `${K}/calendar/${encodeURIComponent(id)}`, m, owner),
   deleteMark: (id: string, owner: string) => request<null>('DELETE', `${K}/calendar/${encodeURIComponent(id)}`, undefined, owner),
-  lessons: () => request<KruLessonsResponse>('GET', `${K}/lessons`),
-  lesson: (id: string) => request<KruLessonResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}`),
+  lessons: (owner?: string) => request<KruLessonsResponse>('GET', `${K}/lessons`, undefined, owner),
+  lesson: (id: string, owner?: string) => request<KruLessonResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}`, undefined, owner),
   reading: (id: string, seen: string[], expectUserId: string) =>
     request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen, expectUserId }),
   quiz: (id: string, answers: { questionId: string; choice: number | null }[], submissionId?: string) =>
@@ -147,7 +147,7 @@ export const kruApi = {
   /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
   submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef) =>
     request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest),
-  history: (part: KruPartId) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`),
+  history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner),
 
   signUpEmail: (b: { name: string; email: string; password: string }) =>
     request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-up/email`, b),

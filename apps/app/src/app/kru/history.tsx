@@ -8,7 +8,7 @@ import { Bee, Tabs, Button, Card, EmptyState, Pill, Loading, ErrorState, StatusT
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { useKruData } from '@/lib/kru-hooks';
+import { useKruOwnedData } from '@/lib/kru-hooks';
 
 type Tab = 'passed' | 'below' | 'inProgress';
 
@@ -23,7 +23,7 @@ export default function History() {
   const params = useLocalSearchParams<{ part?: string; tab?: string }>();
   const part = kruPart(KRU_CATALOG, params.part ?? 'a') ?? kruPart(KRU_CATALOG, 'a')!;
   const [tab, setTab] = useState<Tab>((['passed', 'below', 'inProgress'] as const).find((t) => t === params.tab) ?? 'passed');
-  const h = useKruData(() => kruApi.history(part.id as KruPartId), [part.id], { toast: false });
+  const h = useKruOwnedData((o) => kruApi.history(part.id as KruPartId, o), [part.id], { toast: false });
   const tabs: [Tab, string][] = [
     ['passed', 'ผ่านแล้ว'],
     ['below', `ต่ำกว่า ${KRU_CATALOG.passPct}%`],

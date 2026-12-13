@@ -55,6 +55,13 @@ export interface StoredAttempt extends KruAttempt {
   /** The save number of that page's last stored save. */
   savedSeq: number;
   answers: ScoredKruAnswer[] | null;
+  /**
+   * The questions as they were when the attempt started (with their answers; never sent to the
+   * page as they are): resume, scoring and review use these, so a later content change (a
+   * question replaced or its choices reordered) never breaks or rescores an attempt. null: an
+   * attempt from before they were kept, which falls back to the current content.
+   */
+  questions: unknown[] | null;
 }
 
 /** Which saved state a page started from: the page that saved it and that save's number. */
@@ -95,6 +102,7 @@ type AttemptRow = {
   page_epoch?: number | null;
   saved_epoch?: number | null;
   state_rev?: number | null;
+  questions?: string | null;
 };
 
 type MarkRow = {
@@ -132,6 +140,7 @@ function toAttempt(r: AttemptRow): StoredAttempt {
     savedEpoch: r.saved_epoch ?? 0,
     savedSeq: r.state_rev ?? 0,
     answers: r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : null,
+    questions: r.questions ? (JSON.parse(r.questions) as unknown[]) : null,
   };
 }
 
@@ -163,6 +172,9 @@ export class KruStore {
     }
     if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'saved_epoch')) {
       sql.exec(`ALTER TABLE kru_attempts ADD COLUMN saved_epoch INTEGER NOT NULL DEFAULT 0`);
+    }
+    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'questions')) {
+      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN questions TEXT`);
     }
   }
 
@@ -310,10 +322,19 @@ export class KruStore {
 
   // ---- attempts -----------------------------------------------------------------------------------
 
-  startAttempt(input: { id: string; kind: KruAttemptKind; refId: string; partId: KruPartId; questionIds: string[]; limitSec: number | null; now: number }): StoredAttempt {
+  startAttempt(input: {
+    id: string;
+    kind: KruAttemptKind;
+    refId: string;
+    partId: KruPartId;
+    questionIds: string[];
+    questions?: unknown[];
+    limitSec: number | null;
+    now: number;
+  }): StoredAttempt {
     this.sql.exec(
-      `INSERT INTO kru_attempts (id, kind, ref_id, part_id, started_at, total, limit_sec, question_ids)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO kru_attempts (id, kind, ref_id, part_id, started_at, total, limit_sec, question_ids, questions)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       input.id,
       input.kind,
       input.refId,
@@ -322,6 +343,7 @@ export class KruStore {
       input.questionIds.length,
       input.limitSec,
       JSON.stringify(input.questionIds),
+      input.questions ? JSON.stringify(input.questions) : null,
     );
     return this.getAttempt(input.id)!;
   }
@@ -353,6 +375,7 @@ export class KruStore {
     refId: string;
     partId: KruPartId;
     questionIds: string[];
+    questions?: unknown[];
     limitSec: number | null;
     now: number;
     discardId?: string | null;
@@ -403,10 +426,11 @@ export class KruStore {
     seq?: number | null;
     /** The saved state this page started from (savedEpoch and savedSeq when it opened). */
     base?: SnapshotRef | null;
-  }): 'saved' | 'not_found' | 'time_up' | 'stale' | { conflict: Snapshot } {
+  }): 'saved' | 'not_found' | 'finished' | 'time_up' | 'stale' | { conflict: Snapshot } {
     return this.transaction(() => {
       const a = this.getAttempt(input.id);
-      if (!a || a.finishedAt !== null) return 'not_found';
+      if (!a) return 'not_found';
+      if (a.finishedAt !== null) return 'finished';
       if (a.limitSec !== null && input.now > a.startedAt + (a.limitSec + SAVE_SKEW_SEC) * 1000) return 'time_up';
       const ordered = Number.isInteger(input.epoch) && Number.isInteger(input.seq);
       // Once a page owns the attempt, every save must say which page and which save it is.
@@ -456,7 +480,7 @@ export class KruStore {
         const a = this.getAttempt(input.id);
         if (a && a.finishedAt === null && !sameSnapshot(input.fallback, a.savedEpoch, a.savedSeq)) return 'changed';
       }
-      return this.finishIn(input);
+      return this.finishIn({ ...input, fromSaved: !!input.fallback });
     });
   }
 
@@ -465,11 +489,11 @@ export class KruStore {
    * the page and stays the same when it sends the same answers again: a retry after a lost answer
    * returns the attempt already recorded instead of counting the answers twice.
    */
-  recordQuiz(input: { id: string; refId: string; partId: KruPartId; questionIds: string[]; answers: ScoredKruAnswer[]; now: number; pct: number }): StoredAttempt | null {
+  recordQuiz(input: { id: string; refId: string; partId: KruPartId; questionIds: string[]; questions?: unknown[]; answers: ScoredKruAnswer[]; now: number; pct: number }): StoredAttempt | null {
     return this.transaction(() => {
       const existing = this.getAttempt(input.id);
       if (existing) return existing.kind === 'quiz' && existing.refId === input.refId ? existing : null;
-      this.startAttempt({ id: input.id, kind: 'quiz', refId: input.refId, partId: input.partId, questionIds: input.questionIds, limitSec: null, now: input.now });
+      this.startAttempt({ id: input.id, kind: 'quiz', refId: input.refId, partId: input.partId, questionIds: input.questionIds, questions: input.questions, limitSec: null, now: input.now });
       const done = this.finishIn({ id: input.id, answers: input.answers, partId: input.partId, usedSec: 0, now: input.now, pct: input.pct });
       return done && typeof done === 'object' && 'conflict' in done ? null : done === 'stale' ? null : done;
     });
@@ -484,6 +508,8 @@ export class KruStore {
     pct: number;
     epoch?: number | null;
     base?: SnapshotRef | null;
+    /** Scored from the saved state just checked (a late submit): there is no unsaved state to lose. */
+    fromSaved?: boolean;
   }): StoredAttempt | 'stale' | { conflict: Snapshot } | null {
     {
       const current = this.getAttempt(input.id);
@@ -496,7 +522,7 @@ export class KruStore {
         const e = input.epoch;
         if (typeof e !== 'number' || e > current.pageEpoch || e < current.savedEpoch) return 'stale';
         // A newer page sending before its first save takes over too: only from the state it was given.
-        if (e > current.savedEpoch && !sameSnapshot(input.base, current.savedEpoch, current.savedSeq)) {
+        if (!input.fromSaved && e > current.savedEpoch && !sameSnapshot(input.base, current.savedEpoch, current.savedSeq)) {
           return { conflict: snapshotOf(current, current.savedSeq) };
         }
       } else if (typeof input.epoch === 'number' && input.epoch !== 0) return 'stale';
@@ -541,7 +567,7 @@ export class KruStore {
       )
       .toArray()
       .map((r) => {
-        const { questionIds: _q, state: _s, answers: _a, ...summary } = toAttempt(r);
+        const { questionIds: _q, state: _s, answers: _a, questions: _k, ...summary } = toAttempt(r);
         return summary;
       });
   }

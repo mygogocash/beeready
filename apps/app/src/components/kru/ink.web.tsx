@@ -10,6 +10,7 @@ import {
   addPoint,
   commit,
   eraseHits,
+  eraseSweep,
   inkFits,
   isInkColor,
   parseInk,
@@ -85,7 +86,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   const penSeen = useRef(false);
   const warned = useRef(false);
   const drawing = useRef<{ id: number; stroke: InkStroke } | null>(null);
-  const erasing = useRef<{ id: number; start: InkStroke[]; left: InkStroke[] } | null>(null);
+  const erasing = useRef<{ id: number; last: InkPoint; start: InkStroke[]; left: InkStroke[] } | null>(null);
 
   useEffect(() => {
     setEnabled(wantsInk());
@@ -174,13 +175,23 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     if (tool === 'eraser') {
       const hits = new Set(eraseHits(hist.present, p, width));
       // No hit: the same array, so a drag that erases nothing adds no undo step.
-      erasing.current = { id: e.pointerId, start: hist.present, left: hits.size ? hist.present.filter((_, i) => !hits.has(i)) : hist.present };
+      erasing.current = { id: e.pointerId, last: p, start: hist.present, left: hits.size ? hist.present.filter((_, i) => !hits.has(i)) : hist.present };
       setHist((h) => ({ ...h, present: erasing.current!.left }));
       return;
     }
     const t = tool as 'pen' | 'highlighter';
     drawing.current = { id: e.pointerId, stroke: { tool: t, color, size: INK_SIZE[t], w: width || 1, points: [p] } };
     setLive(drawing.current.stroke);
+  };
+
+  // Erases what the eraser crossed since its last point (fast drags skip over strokes otherwise).
+  const sweep = (er: NonNullable<typeof erasing.current>, p: InkPoint) => {
+    const hits = new Set(eraseSweep(er.left, er.last, p, width));
+    er.last = p;
+    if (hits.size) {
+      er.left = er.left.filter((_, i) => !hits.has(i));
+      setHist((h) => ({ ...h, present: er.left }));
+    }
   };
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -193,11 +204,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     const p = pointAt(e);
     const er = erasing.current;
     if (er && er.id === e.pointerId) {
-      const hits = new Set(eraseHits(er.left, p, width));
-      if (hits.size) {
-        er.left = er.left.filter((_, i) => !hits.has(i));
-        setHist((h) => ({ ...h, present: er.left }));
-      }
+      sweep(er, p);
       return;
     }
     const d = drawing.current;
@@ -221,6 +228,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     }
     const er = erasing.current;
     if (er && er.id === e.pointerId) {
+      sweep(er, pointAt(e));
       erasing.current = null;
       // One undo step for the whole eraser drag.
       setHist((h) => commit({ past: h.past, present: er.start }, er.left === er.start ? er.start : er.left));
@@ -233,7 +241,11 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     setHist((h) => commit(h, [...h.present, d.stroke]));
   };
 
-  const doUndo = useCallback(() => setHist(undoInk), []);
+  // Not during a stroke or an eraser drag: its end would put back what the undo took away.
+  const doUndo = useCallback(() => {
+    if (drawing.current || erasing.current) return;
+    setHist(undoInk);
+  }, []);
   const exportPdf = () => window.print();
 
   const pick = (c: string) => {

@@ -22,7 +22,7 @@ import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { kruMeReady, refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
-import { clearKruUnsaved, readKruUnsaved, writeKruUnsaved } from '@/lib/store';
+import { type KruUnsaved, clearKruUnsaved, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
 export default function AttemptPage() {
@@ -94,29 +94,46 @@ export default function AttemptPage() {
 function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): KruAttemptState | null {
   if (!userId) return null;
   // Copies from this page or a later one belong to other tabs and stay.
-  const kept = readKruUnsaved(userId, open.attemptId, open.pageEpoch);
-  if (!kept) return null;
-  // Newer than what the server holds only when no later page saved anything (pages opened but never
-  // used, e.g. a reopen whose answer was lost, don't count), and, from the page that saved last,
-  // only answers after its last confirmed save.
-  if (kept.epoch < open.savedEpoch || (kept.epoch === open.savedEpoch && kept.seq <= open.savedSeq)) {
-    clearKruUnsaved(userId, open.attemptId, { belowEpoch: open.pageEpoch });
+  // A copy is newer than what the server holds only when no later page saved anything (pages opened
+  // but never used, e.g. a reopen whose answer was lost, don't count), and, from the page that saved
+  // last, only answers after its last confirmed save.
+  const live = readKruUnsavedAll(userId, open.attemptId, open.pageEpoch).filter(
+    (k) => !(k.epoch < open.savedEpoch || (k.epoch === open.savedEpoch && k.seq <= open.savedSeq)),
+  );
+  // Every copy of an earlier page is folded in here; this page keeps the result as its own copy.
+  const drop = () => clearKruUnsaved(userId, open.attemptId, { belowEpoch: open.pageEpoch });
+  if (!live.length) {
+    drop();
     return null;
   }
-  // Copies from pages before the one kept are older still.
-  clearKruUnsaved(userId, open.attemptId, { belowEpoch: kept.epoch });
-  const mine = kept.state as KruAttemptState;
-  // The copy's page built on a saved state (base). If another page saved since, only the questions
-  // the copy changed from that state are taken; every other answer stays the server's, so an answer
-  // confirmed meanwhile is not lost. A copy without its base (an older build) can't be merged: it
-  // is taken only while nothing is saved on the server, never over saved answers.
-  if (!kept.base) {
-    if (open.savedEpoch === 0 && open.savedSeq === 0) return mine;
-    clearKruUnsaved(userId, open.attemptId, { belowEpoch: open.pageEpoch });
-    return null;
+  // Oldest page first, each one's own changes applied on top of the server's answers, so a newer
+  // page wins where two changed the same question, and a change only an older page made (its copy
+  // saved after the newer page restored from it) is not lost.
+  let state: KruAttemptState | null = open.state;
+  let used = false;
+  for (const k of live) {
+    const origin = originOf(k, open);
+    if (origin === undefined) continue; // can't be merged (older build) over saved answers
+    state = mergeSnapshot(origin, k.state as KruAttemptState, state);
+    used = true;
   }
-  if (kept.base.epoch === open.savedEpoch && kept.base.seq === open.savedSeq) return mine;
-  return mergeSnapshot((kept.origin ?? null) as KruAttemptState | null, mine, open.state);
+  drop();
+  return used ? state : null;
+}
+
+/**
+ * What a device copy's answers were changed from, to merge only its own changes: the server's state
+ * when that is still (or became) the copy's base, a save the copy's page sent whose reply was lost
+ * but which the server holds, or the base the copy started from. undefined: unknown (a copy from
+ * an older build while the server holds saved answers), so the copy can't be merged.
+ */
+function originOf(k: KruUnsaved, open: KruOpenAttemptResponse): KruAttemptState | null | undefined {
+  const at = (r: { epoch: number; seq: number } | undefined) => !!r && r.epoch === open.savedEpoch && r.seq === open.savedSeq;
+  if (at(k.base)) return open.state;
+  const sent = k.sent?.find((x) => at({ epoch: k.epoch, seq: x.seq }));
+  if (sent) return sent.state as KruAttemptState;
+  if (k.base) return (k.origin ?? null) as KruAttemptState | null;
+  return open.savedEpoch === 0 && open.savedSeq === 0 ? null : undefined;
 }
 
 /**
@@ -162,8 +179,11 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   const base = useRef<KruSnapshotRef>({ epoch: open.savedEpoch, seq: open.savedSeq });
   const origin = useRef<KruAttemptState | null>(open.state);
   /** The device copy of this page's answers, with the saved state they build on (for restoreUnsaved). */
+  // Saves sent since the base whose reply hasn't come (it may have been lost after the server took
+  // it): kept with the copy, so a reopen can tell which of them the server holds (originOf).
+  const sent = useRef<{ seq: number; state: KruAttemptState }[]>([]);
   const keep = (n: number, next: KruAttemptState) => {
-    if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: n, state: next, base: base.current, origin: origin.current });
+    if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: n, state: next, base: base.current, origin: origin.current, sent: sent.current });
   };
   const [merged, setMerged] = useState(false);
   // The attempt is gone (a restart in another tab dropped it): nothing more is saved from here.
@@ -204,6 +224,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     const snapshot = pending.current;
     pending.current = null;
     inFlight.current = true;
+    sent.current = [...sent.current.filter((x) => x.seq !== snapshot.seq), snapshot].slice(-5);
     try {
       await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq, base.current);
       inFlight.current = false;
@@ -211,6 +232,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       // on it, so a change back to an earlier answer still counts as a change on reopen.
       base.current = { epoch: open.pageEpoch, seq: snapshot.seq };
       origin.current = snapshot.state;
+      sent.current = sent.current.filter((x) => x.seq > snapshot.seq);
       // (pending may have been set again while the save was in flight: TypeScript can't see that.)
       const later = pending.current as { state: KruAttemptState; seq: number } | null;
       if (later) keep(later.seq, later.state);
@@ -277,6 +299,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     const next = mergeSnapshot(origin.current, stateRef.current, snap.state);
     origin.current = snap.state;
     base.current = { epoch: snap.epoch, seq: snap.seq };
+    sent.current = []; // refused (the conflict): none of them is on the server
     seq.current += 1;
     pending.current = { state: next, seq: seq.current };
     keep(seq.current, next);

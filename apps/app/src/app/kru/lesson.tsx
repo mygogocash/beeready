@@ -10,7 +10,7 @@ import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { toastError } from '@/lib/kru-toast';
-import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { refreshKruMe, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
 
 function Block({ block }: { block: LessonBlock }) {
   switch (block.type) {
@@ -102,7 +102,7 @@ function viewportRect(node: unknown): { top: number; bottom: number } | null {
 }
 
 function LessonView({ id }: { id: string }) {
-  const lesson = useKruData(() => kruApi.lesson(id), [id], { toast: false });
+  const lesson = useKruOwnedData((o) => kruApi.lesson(id, o), [id], { toast: false });
   const me = useKruMe();
   const meFailed = useKruMeFailed();
   const [answers, setAnswers] = useState<Record<string, number>>({});

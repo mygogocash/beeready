@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type InkHistory, type InkStroke, addPoint, commit, eraseHits, inkFits, parseInk, strokePath, undo } from '../src/kru/ink';
+import { type InkHistory, type InkStroke, addPoint, commit, eraseHits, eraseSweep, inkFits, parseInk, strokePath, undo } from '../src/kru/ink';
 
 const stroke = (points: [number, number][], tool: 'pen' | 'highlighter' = 'pen'): InkStroke => ({
   tool,
@@ -21,6 +21,15 @@ describe('ink', () => {
     expect(strokePath([[1, 1]])).toBe('M1 1 L1.1 1.1');
     expect(strokePath([[0, 0], [10, 0], [20, 10]])).toBe('M0 0 Q10 0 15 5 L20 10');
     expect(strokePath([[0, 0], [10, 0]], 2)).toBe('M0 0 L20 0');
+  });
+
+  it('a fast eraser drag erases what it crossed between two reported points', () => {
+    const line = stroke([[100, 0], [100, 10]]);
+    // Neither end is near the stroke, but the path between them crosses it.
+    expect(eraseHits([line], [0, 5])).toEqual([]);
+    expect(eraseHits([line], [200, 5])).toEqual([]);
+    expect(eraseSweep([line], [0, 5], [200, 5])).toEqual([0]);
+    expect(eraseSweep([line], [0, 50], [200, 50])).toEqual([]);
   });
 
   it('erases strokes near a point or a segment', () => {

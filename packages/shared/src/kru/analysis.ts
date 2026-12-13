@@ -112,7 +112,8 @@ export function kruAnalysis(catalog: KruCatalog, answers: AnsweredQuestion[], no
   const passPct = catalog.passPct;
   const since = nowMs - windowDays * 24 * 60 * 60 * 1000;
   const recent = answers.filter((a) => a.at >= since && a.at <= nowMs);
-  const used = recent.length ? recent : answers;
+  // No answers this week: all earlier ones (never ones dated after now, e.g. from a clock ahead).
+  const used = recent.length ? recent : answers.filter((a) => a.at <= nowMs);
 
   const tally = new Map<string, { c: number; n: number }>();
   const add = (key: string, correct: boolean) => {

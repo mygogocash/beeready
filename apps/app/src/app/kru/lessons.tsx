@@ -9,7 +9,7 @@ import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
-import { useKruData } from '@/lib/kru-hooks';
+import { useKruOwnedData } from '@/lib/kru-hooks';
 
 /**
  * All lessons of a part. Search and filters follow the picked "Airbnb" option: a search box, subject
@@ -35,8 +35,8 @@ export default function AllLessons() {
   const [status, setStatus] = useState<Status>('any');
   const [query, setQuery] = useState('');
   const [popup, setPopup] = useState<{ subject: string; status: Status } | null>(null);
-  const lessons = useKruData(() => kruApi.lessons(), [], { toast: false });
-  const analysis = useKruData(() => kruApi.analysis());
+  const lessons = useKruOwnedData((o) => kruApi.lessons(o), [], { toast: false });
+  const analysis = useKruOwnedData((o) => kruApi.analysis(o));
   const all = lessonsOf(KRU_CATALOG, part.id as KruPartId);
   const latest = analysis.data?.latestFull[part.id] ?? null;
   const understanding = (id: string) => lessons.data?.understanding[id] ?? null;

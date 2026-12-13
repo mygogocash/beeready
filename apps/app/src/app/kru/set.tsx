@@ -65,7 +65,12 @@ export default function SetIntro() {
       if (restart && pendingRestart.target) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: pendingRestart.target }, owner);
       else {
         const unsure = pendingRestart.unsure;
-        if (restart) writeRestart(key, { target: null, unsure: true });
+        // The "unsure" mark must be stored before the lookup: without it, a lost answer would let
+        // the next restart drop what it finds, which may be a newer try from another tab.
+        if (restart && !writeRestart(key, { target: null, unsure: true })) {
+          restartsHere.delete(key);
+          throw RESTART_BLOCKED;
+        }
         try {
           open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
         } catch (e) {
