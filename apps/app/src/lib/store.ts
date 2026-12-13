@@ -699,10 +699,10 @@ function dropAccount(userId: string) {
   }
   // With storage full, the first mark may not have been written: try again now that the wipe made
   // room, so open lesson tabs (ink.web.tsx checks wasDeleted) stop writing this learner's ink.
-  if (!wasDeleted(userId)) markDeleted(userId);
+  if (!markStored(userId)) markDeleted(userId);
   // Retire the request only once the mark is stored; otherwise the next settle check (which also
   // finds this account deleted) cleans up and tries the mark again.
-  if (wasDeleted(userId)) removePendingDeletionsOf(userId);
+  if (markStored(userId)) removePendingDeletionsOf(userId);
 }
 
 /**
@@ -789,8 +789,8 @@ async function settleDeletedAccount(): Promise<boolean> {
         removeKruInk(saved.userId);
         // With storage full the first mark may not have stuck: try again now that the clean-up made
         // room, and keep the receipt (for the next check) until it does, so open tabs stop writing.
-        if (!wasDeleted(saved.userId)) markDeleted(saved.userId);
-        if (wasDeleted(saved.userId)) removePendingDeletion(saved, true);
+        if (!markStored(saved.userId)) markDeleted(saved.userId);
+        if (markStored(saved.userId)) removePendingDeletion(saved, true);
       }
       continue;
     }
@@ -924,8 +924,32 @@ function deletedMarks(): { id: string; at: number }[] {
   return Array.isArray(marks) ? marks.filter((m) => typeof m?.id === 'string' && typeof m.at === 'number' && m.at > since) : [];
 }
 
+/**
+ * Deletions this tab knows of, also told to the browser's other open tabs right away: with
+ * storage full the stored mark below can fail, and a tab still open must stop writing anyway.
+ */
+const deletedHere = new Set<string>();
+const deletedChannel: BroadcastChannel | null = (() => {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return null;
+    const ch = new BroadcastChannel('bee.deleted');
+    ch.onmessage = (e: MessageEvent) => {
+      if (typeof e.data === 'string') deletedHere.add(e.data);
+    };
+    return ch;
+  } catch {
+    return null;
+  }
+})();
+
 function markDeleted(userId: string) {
   const id = fingerprint(userId);
+  deletedHere.add(id);
+  try {
+    deletedChannel?.postMessage(id);
+  } catch {
+    // no channel: the stored mark is the only signal
+  }
   const marks = [...deletedMarks().filter((m) => m.id !== id), { id, at: Date.now() }].slice(-20);
   try {
     storage()?.setItem(DELETED_KEY, JSON.stringify(marks));
@@ -934,10 +958,16 @@ function markDeleted(userId: string) {
   }
 }
 
+/** The deletion mark of `userId` is in storage (every tab, now and after a reload, can read it). */
+function markStored(userId: string): boolean {
+  const id = fingerprint(userId);
+  return deletedMarks().some((m) => m.id === id);
+}
+
 /** True when this browser saw `userId`'s account deleted (any tab): its data must not be written again. */
 export function wasDeleted(userId: string): boolean {
   const id = fingerprint(userId);
-  return deletedMarks().some((m) => m.id === id);
+  return deletedHere.has(id) || deletedMarks().some((m) => m.id === id);
 }
 
 /** A short, one-way fingerprint (cyrb53) of an account ID: enough to recognise it, not to recover it. */
