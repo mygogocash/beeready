@@ -5,12 +5,21 @@ import { Card, Highlight, Pill, Text } from '@/components/bee';
 /**
  * Privacy policy and terms of use (/kru/privacy, /kru/terms): a DRAFT written against Thailand's
  * Personal Data Protection Act B.E. 2562 (PDPA) and the PDPC's notices, to be checked by a Thai
- * lawyer before launch. Bracketed items ([ชื่อนิติบุคคล], [ที่อยู่]) are not known yet. The contact
- * email and LINE OA are the planned ones (domain not bought yet).
+ * lawyer before launch. The operator is Formula L Co., Ltd. (LEGAL_ENTITY, as registered with the
+ * Department of Business Development). The LINE OA is still the planned one.
  */
 
 export const LEGAL_UPDATED = '13 ธันวาคม 2569';
 export const LEGAL_CONTACT = { email: 'info@formulal.cc', line: '@beeready' } as const;
+
+/** The company that runs BeeReady (registered 11 Sep 2569, Surin; the registration number is also its tax ID). */
+export const LEGAL_ENTITY = {
+  name: 'บริษัท ฟอร์มูลา แอล จำกัด (FORMULA L CO., LTD.)',
+  registration: '0325569001601',
+  address: '88 หมู่ 7 ถนนสุรินทร์-ช่องจอม ตำบลกังแอน อำเภอปราสาท จังหวัดสุรินทร์ 32140',
+} as const;
+
+const OPERATOR = `${LEGAL_ENTITY.name} ทะเบียนนิติบุคคลและเลขประจำตัวผู้เสียภาษี ${LEGAL_ENTITY.registration} ที่อยู่ ${LEGAL_ENTITY.address}`;
 
 export type LegalSection = { title: string; body?: readonly string[]; bullets?: readonly string[] };
 
@@ -59,7 +68,7 @@ export const PRIVACY_SECTIONS: readonly LegalSection[] = [
   {
     title: 'ผู้ควบคุมข้อมูลส่วนบุคคล',
     body: [
-      `BeeReady ให้บริการโดย [ชื่อนิติบุคคล] ที่อยู่ [ที่อยู่] ("เรา") ในฐานะผู้ควบคุมข้อมูลส่วนบุคคลตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562`,
+      `BeeReady ให้บริการโดย ${OPERATOR} ("เรา") ในฐานะผู้ควบคุมข้อมูลส่วนบุคคลตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562`,
       `ติดต่อเรื่องข้อมูลส่วนบุคคลได้ที่ ${CONTACT_LINE}`,
     ],
   },
@@ -147,7 +156,10 @@ export const PRIVACY_SECTIONS: readonly LegalSection[] = [
 export const TERMS_SECTIONS: readonly LegalSection[] = [
   {
     title: 'การยอมรับข้อกำหนด',
-    body: ['เมื่อสมัครหรือใช้ BeeReady แสดงว่าคุณอ่านและยอมรับข้อกำหนดนี้ ถ้าไม่ยอมรับ กรุณาอย่าใช้บริการ'],
+    body: [
+      `BeeReady ให้บริการโดย ${OPERATOR} ("เรา")`,
+      'เมื่อสมัครหรือใช้ BeeReady แสดงว่าคุณอ่านและยอมรับข้อกำหนดนี้ ถ้าไม่ยอมรับ กรุณาอย่าใช้บริการ',
+    ],
   },
   {
     title: 'บริการของเรา',
