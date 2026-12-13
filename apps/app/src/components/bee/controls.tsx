@@ -5,6 +5,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, View } from 'react-nat
 import { CircleButton } from './button';
 import { NumberBox } from './input';
 import { spaceActivates } from './keys';
+import { Sticker } from './art';
 import { Text } from './text';
 import { webTransition } from './motion';
 import { color, hardShadow } from './tokens';
@@ -360,6 +361,7 @@ export function Loading({ label = 'กำลังโหลด…' }: { label?: 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <View className="items-center gap-4 py-16">
+      <Sticker name="state-error-cloud" size={96} />
       {/* Announced when it appears (a load failed after the page was shown); the retry stays outside it. */}
       <Text className="text-center" accessibilityRole="alert" accessibilityLiveRegion="assertive">
         {message}

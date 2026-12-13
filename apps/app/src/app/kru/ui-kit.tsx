@@ -11,6 +11,9 @@ import {
   AvatarCircle,
   BackButton,
   Bee,
+  STICKERS,
+  Sticker,
+  type StickerName,
   Button,
   Card,
   Checkbox,
@@ -429,6 +432,19 @@ export default function UiKit() {
           <ArtPlaceholder label="รูปการ์ตูนโปรไฟล์ (รอวาด)" width={160} height={120} />
           {['bee', 'owl', 'cat', 'bunny'].map((id, i) => (
             <AvatarCircle key={id} id={id} bg={['#F6B23E', '#BFE3F7', '#F4B6C2', '#CFE8C9'][i]!} size={64} />
+          ))}
+        </View>
+      </Section>
+
+      <Section title="Stickers" note="ชุดภาพจาก GPT 92 ภาพ: ผึ้ง อุปกรณ์ ดอกไม้ รางวัล ไอคอนภาค และภาพสถานะ · float = ลอยเบา ๆ (ปิดเมื่อลดการเคลื่อนไหว)">
+        <View className="flex-row flex-wrap gap-3">
+          {(Object.keys(STICKERS) as StickerName[]).map((n) => (
+            <View key={n} className="w-[112px] items-center gap-1 rounded-[16px] bg-hive-100 p-2">
+              <Sticker name={n} size={88} float={n === 'bee-wave'} />
+              <Text variant="caption" className="text-center">
+                {n}
+              </Text>
+            </View>
           ))}
         </View>
       </Section>

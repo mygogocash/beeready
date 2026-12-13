@@ -20,7 +20,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
 
-import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Text } from '@/components/bee';
+import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Sticker, type StickerName, Text } from '@/components/bee';
 import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
@@ -506,13 +506,21 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   );
 }
 
-/** Confetti pieces of the celebration (art palette), placed once. */
-const CONFETTI = Array.from({ length: 28 }, (_, i) => ({
+/** Confetti pieces of the celebration (sticker set), placed once. */
+const CONFETTI_PIECES: StickerName[] = [
+  'reward-confetti-yellow-square',
+  'reward-confetti-coral-curl',
+  'reward-confetti-pink-square',
+  'reward-confetti-teal-streamer',
+  'reward-confetti-violet-twist',
+  'reward-sparkle',
+];
+const CONFETTI = Array.from({ length: 22 }, (_, i) => ({
   left: `${(i * 37) % 100}%` as const,
   top: `${(i * 53) % 70}%` as const,
-  color: [color.honey, color.sky, '#FFC4D3', '#A9D18E', '#FFFFFF', '#D9CCF7'][i % 6]!,
-  rotate: `${(i * 47) % 180}deg`,
-  w: 8 + (i % 3) * 4,
+  name: CONFETTI_PIECES[i % CONFETTI_PIECES.length]!,
+  tilt: (i * 47) % 180,
+  size: 26 + (i % 3) * 10,
 }));
 
 function Coin({ delay }: { delay: number }) {
@@ -530,12 +538,8 @@ function Coin({ delay }: { delay: number }) {
     };
   }, [delay, y]);
   return (
-    <Animated.View style={{ transform: [{ translateY: y }], boxShadow: `0px 6px 0px ${color.cocoa}` }} className="h-20 w-20 items-center justify-center rounded-full border-2 border-cocoa-900 bg-hive-500 md:h-24 md:w-24">
-      <View className="h-14 w-14 items-center justify-center rounded-full border-2 border-hive-700 md:h-16 md:w-16">
-        <Text variant="h3" weight="bold">
-          B
-        </Text>
-      </View>
+    <Animated.View style={{ transform: [{ translateY: y }] }}>
+      <Sticker name="reward-coin" size={104} />
     </Animated.View>
   );
 }
@@ -557,7 +561,9 @@ function Celebration({ result, onDone }: { result: KruResultResponse; onDone: ()
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="แตะเพื่อข้าม" onPress={onDone} testID="celebration" style={{ backgroundColor: color.backdrop }} className="absolute inset-0 items-center justify-center gap-6 overflow-hidden p-6">
       {CONFETTI.map((c, i) => (
-        <View key={i} pointerEvents="none" style={{ position: 'absolute', left: c.left, top: c.top, width: c.w, height: c.w * 1.6, backgroundColor: c.color, transform: [{ rotate: c.rotate }], borderRadius: 2 }} />
+        <View key={i} pointerEvents="none" style={{ position: 'absolute', left: c.left, top: c.top }}>
+          <Sticker name={c.name} size={c.size} tilt={c.tilt} />
+        </View>
       ))}
       <View className="flex-row gap-4">
         <Coin delay={0} />
@@ -598,7 +604,13 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
       </View>
       <View testID="result-score" className="flex-row flex-wrap gap-10 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
         <View className="min-w-full sm:min-w-[220px] flex-1 gap-3">
-          <Highlight size="small">คะแนน</Highlight>
+          <View className="flex-row items-center justify-between gap-3">
+            <Highlight size="small">คะแนน</Highlight>
+            {/* Pass: thumbs up. Below the pass line: "try again" (kind, never a sad face). */}
+            <View className="items-center justify-center rounded-full border border-cocoa-ink bg-hive-200 p-1.5">
+              <Sticker name={result.passed ? 'bee-thumbs-up' : 'bee-try-again'} size={92} testID="result-bee" />
+            </View>
+          </View>
           <Text variant="display" tone="honey" testID="result-pct">
             {pct}%
           </Text>

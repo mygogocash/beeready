@@ -152,7 +152,7 @@ export default function SetIntro() {
           </View>
         </View>
         <View className="min-w-full sm:min-w-[260px] flex-1 items-center pt-8">
-          <StickyNote testID="sticky-note">
+          <StickyNote testID="sticky-note" sticker={set.kind === 'full' ? 'bee-flex' : 'bee-hold-pencil'}>
             <Text variant="small">คำกำลังใจของ{me?.profile?.nickname ?? 'คุณ'}</Text>
             <Text variant="h3" weight="bold">
               {notebook?.affirmation || 'ทุกข้อที่ฝึกวันนี้ คือคะแนนในวันสอบ'}

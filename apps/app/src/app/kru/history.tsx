@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Bee, Tabs, Button, Card, EmptyState, Pill, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
+import { Sticker, Tabs, Button, Card, EmptyState, Pill, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
 
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
@@ -40,7 +40,7 @@ export default function History() {
       {h.data && rows.length === 0 ? (
         <EmptyState
           testID="history-empty"
-          art={<Bee width={72} />}
+          art={<Sticker name="bee-sleepy" size={120} />}
           title={EMPTY_TEXT[tab].title}
           description={EMPTY_TEXT[tab].description}
           action={<Button href={`/kru/part?id=${part.id}`} variant="honey" label="ไปเลือกชุดฝึก" />}

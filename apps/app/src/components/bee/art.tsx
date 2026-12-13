@@ -1,16 +1,21 @@
-import type { ReactNode } from 'react';
-import { Image, type ImageSourcePropType, useWindowDimensions, View } from 'react-native';
+import { type ReactNode, useEffect, useRef } from 'react';
+import { Animated, Easing, Image, type ImageSourcePropType, Platform, useWindowDimensions, View } from 'react-native';
 
+import { useReducedMotion } from './motion';
+import { STICKERS, type StickerName } from './stickers';
 import { Text } from './text';
 import { color, hardShadow } from './tokens';
+
+export { STICKERS, type StickerName } from './stickers';
 
 /**
  * Illustrations and the mascot, exported from the approved Final art (cocoa lines, pale sky blob on
  * light cards, white blob on honey cards, honey blob on cocoa, pink flowers, sky hearts). The bee
  * PNG is unchanged from the brand board. Files: assets/kru/*.webp.
  *
- * Slots still waiting for real art use <ArtPlaceholder> so the layout is final already:
- * avatars (GPT will draw them), and the login art (L: "keep for now").
+ * Small pictures (bee reactions, props, rewards, states) come from the GPT sticker set: <Sticker>.
+ * Slots still waiting for real art use <ArtPlaceholder> so the layout is final already: avatars
+ * (GPT will draw them).
  */
 export const ART = {
   'part-a': { src: require('../../../assets/kru/part-a.webp'), w: 628, h: 483 },
@@ -45,7 +50,56 @@ export function Art({ name, width, className = '' }: { name: ArtName; width: num
   );
 }
 
-/** The bee mascot. `flip` mirrors it (facing left). */
+/**
+ * A picture from the sticker set, square. Decorative unless `label` is given (then it is announced).
+ * `float` bobs it gently (2.4 s loop); off when the device asks for reduced motion.
+ */
+export function Sticker({
+  name,
+  size = 120,
+  label,
+  float,
+  flip,
+  tilt = 0,
+  testID,
+}: {
+  name: StickerName;
+  size?: number;
+  label?: string;
+  float?: boolean;
+  flip?: boolean;
+  tilt?: number;
+  testID?: string;
+}) {
+  const reduced = useReducedMotion();
+  const y = useRef(new Animated.Value(0)).current;
+  const bob = !!float && !reduced;
+  useEffect(() => {
+    if (!bob) {
+      y.setValue(0);
+      return;
+    }
+    const half = { duration: 1200, easing: Easing.inOut(Easing.sin), useNativeDriver: Platform.OS !== 'web' };
+    const loop = Animated.loop(Animated.sequence([Animated.timing(y, { toValue: -5, ...half }), Animated.timing(y, { toValue: 0, ...half })]));
+    loop.start();
+    return () => loop.stop();
+  }, [bob, y]);
+  const a11y = label
+    ? { accessible: true, accessibilityRole: 'image' as const, accessibilityLabel: label, alt: label }
+    : { accessibilityElementsHidden: true, importantForAccessibility: 'no' as const, alt: '' };
+  return (
+    <Animated.View testID={testID} style={{ width: size, height: size, maxWidth: '100%', transform: [{ translateY: y }] }}>
+      <Image
+        source={STICKERS[name].src}
+        {...a11y}
+        resizeMode="contain"
+        style={{ width: '100%', height: '100%', transform: [{ scaleX: flip ? -1 : 1 }, { rotate: `${tilt}deg` }] }}
+      />
+    </Animated.View>
+  );
+}
+
+/** The logo bee (brand board). `flip` mirrors it (facing left). */
 export function Bee({ width = 120, flip, tilt = 0 }: { width?: number; flip?: boolean; tilt?: number }) {
   return (
     <Image
@@ -101,7 +155,7 @@ export function AvatarCircle({ id, bg, size = 40 }: { id: string; bg: string; si
       className="items-center justify-center overflow-hidden rounded-full border border-cocoa-900"
     >
       {id === 'bee' ? (
-        <Bee width={size * 0.9} />
+        <Sticker name="bee-ready" size={size * 1.08} />
       ) : (
         <Text variant={size > 56 ? 'h4' : 'caption'} weight="bold">
           {id.slice(0, 2).toUpperCase()}
@@ -111,8 +165,8 @@ export function AvatarCircle({ id, bg, size = 40 }: { id: string; bg: string; si
   );
 }
 
-/** Practice-intro sticky note: honey paper, sky tape, hard shadow, the learner's affirmation. */
-export function StickyNote({ children, testID, bee = true }: { children: ReactNode; testID?: string; bee?: boolean }) {
+/** Practice-intro sticky note: honey paper, sky tape, hard shadow, the learner's affirmation, and a bee. */
+export function StickyNote({ children, testID, bee = true, sticker = 'bee-hold-pencil' }: { children: ReactNode; testID?: string; bee?: boolean; sticker?: StickerName }) {
   // On narrow phones the bee tucks in, so it does not stick out past the screen edge.
   const narrow = useWindowDimensions().width < 1024;
   return (
@@ -122,8 +176,8 @@ export function StickyNote({ children, testID, bee = true }: { children: ReactNo
       </View>
       <View style={{ position: 'absolute', top: -12, left: '35%', width: 96, height: 26, backgroundColor: color.sky, opacity: 0.85 }} />
       {bee ? (
-        <View style={{ position: 'absolute', right: narrow ? -6 : -40, top: -46 }}>
-          <Bee width={96} tilt={8} />
+        <View pointerEvents="none" style={{ position: 'absolute', right: narrow ? -10 : -48, top: -70 }}>
+          <Sticker name={sticker} size={112} tilt={6} float />
         </View>
       ) : null}
     </View>
