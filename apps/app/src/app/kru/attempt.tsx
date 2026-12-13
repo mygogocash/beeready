@@ -5,6 +5,7 @@ import {
   type KruOpenAttemptResponse,
   type KruResultResponse,
   PASS_BADGE_TEXT,
+  attemptPct,
   formatClock,
   kruPart,
   remainingSeconds,
@@ -255,7 +256,8 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
   const [all, setAll] = useState(openAll);
   const part = kruPart(KRU_CATALOG, result.set.partId)!;
   const a = result.attempt;
-  const pct = a.total ? Math.round((a.correct / a.total) * 100) : 0;
+  // The attempt's score: a full set weights subjects by their marks (not correct / total).
+  const pct = attemptPct(a);
   const wrong = result.review.filter((r) => !r.correct);
   const list = all ? result.review : wrong;
   return (
@@ -268,7 +270,9 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
       <View testID="result-score" className="flex-row flex-wrap gap-8 rounded-[40px] bg-navy-900 p-8">
         <View className="min-w-[200px] flex-1 gap-2">
           <T className="self-start rounded bg-honey-300 px-2 text-sm font-bold">คะแนน</T>
-          <T className="text-6xl font-bold text-honey-300">{pct}%</T>
+          <T className="text-6xl font-bold text-honey-300" testID="result-pct">
+            {pct}%
+          </T>
           <T className="text-white">
             ถูก {a.correct} จาก {a.total} ข้อ · {result.passed ? 'ผ่าน' : 'ยังไม่ผ่าน'}เกณฑ์ {result.passPct}%
           </T>

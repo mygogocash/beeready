@@ -1,0 +1,43 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import type { KeyedQuestion, KruOpenAttemptResponse } from '@beeready/shared';
+import { expect, test } from '@playwright/test';
+
+/** The ครูผู้ช่วย screens (/kru). Answers come from the source content, as in smoke.spec.ts. */
+const key = new Map<string, KeyedQuestion>(
+  ['a-analysis', 'a-english', 'a-teacher'].flatMap((f) =>
+    (JSON.parse(readFileSync(path.join(__dirname, `../content/kru/questions/${f}.json`), 'utf8')) as { questions: KeyedQuestion[] }).questions.map(
+      (q) => [q.id, q] as const,
+    ),
+  ),
+);
+
+test('a full set shows its score by subject marks on the results screen', async ({ page, baseURL }) => {
+  await page.goto('/kru/login');
+  // Writes from a page carry its Origin (the Worker and Better Auth check it).
+  const headers = { origin: new URL(baseURL!).origin };
+  const res = await page.request.post('/api/auth/sign-up/email', {
+    headers,
+    data: { name: 'e2e', email: `kru-e2e-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`, password: 'password123' },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  const userId = ((await res.json()) as { user: { id: string } }).user.id;
+  const profile = await page.request.put('/api/kru/profile', {
+    headers,
+    data: { expectUserId: userId, nickname: 'e2e', fullName: '', birthday: null, avatar: { id: 'bee', color: '#F6B23E' }, notebook: { goal: '', why: '', affirmation: '' } },
+  });
+  expect(profile.status()).toBe(200);
+  const open = (await (await page.request.post('/api/kru/sets/a-full-1/start', { headers, data: {} })).json()) as KruOpenAttemptResponse;
+  // Analysis (100 marks) all wrong, English and Good teacher (50 + 50) all right: 20 of 30, but 50%.
+  const answers = open.questions.map((q) => {
+    const k = key.get(q.id)!;
+    return { questionId: q.id, choice: q.subjectId === 'a-analysis' ? (k.answerIndex + 1) % k.choices.length : k.answerIndex };
+  });
+  expect((await page.request.post(`/api/kru/attempts/${open.attemptId}/submit`, { headers, data: { answers } })).status()).toBe(200);
+
+  await page.goto(`/kru/attempt?id=${open.attemptId}`);
+  await expect(page.getByTestId('result-pct')).toHaveText('50%');
+  await expect(page.getByTestId('result-score')).toContainText('ถูก 20 จาก 30 ข้อ');
+  await expect(page.getByTestId('result-score')).toContainText('ยังไม่ผ่าน');
+});
