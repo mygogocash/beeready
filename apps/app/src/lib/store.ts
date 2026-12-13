@@ -700,7 +700,9 @@ function dropAccount(userId: string) {
   // With storage full, the first mark may not have been written: try again now that the wipe made
   // room, so open lesson tabs (ink.web.tsx checks wasDeleted) stop writing this learner's ink.
   if (!wasDeleted(userId)) markDeleted(userId);
-  removePendingDeletionsOf(userId);
+  // Retire the request only once the mark is stored; otherwise the next settle check (which also
+  // finds this account deleted) cleans up and tries the mark again.
+  if (wasDeleted(userId)) removePendingDeletionsOf(userId);
 }
 
 /**
