@@ -172,6 +172,16 @@ describe('write locks fence every change of an account or image', () => {
     expect(await drizzle().all(sql`SELECT * FROM write_locks`)).toHaveLength(0)
   })
 
+  it('releases the lock of a bulk update that failed validation', async () => {
+    const { payload } = local
+    const admin = await anAdmin()
+    const user = await payload.create({ collection: 'users', data: { email: 'bulk@example.test', password: 'test password', role: 'editor' } })
+    const res = await payload.update({ collection: 'users', where: { id: { equals: user.id } }, data: { email: 'not-an-email' }, user: admin, overrideAccess: false })
+    expect(res.errors).toHaveLength(1)
+    expect(await drizzle().all(sql`SELECT * FROM write_locks`)).toHaveLength(0)
+    expect((await payload.update({ collection: 'users', id: user.id, data: { name: 'Fixed' }, overrideAccess: true })).name).toBe('Fixed')
+  })
+
   it('checks a password without signing in, and counts a wrong one towards the lockout', async () => {
     const { provePassword } = await import('../src/lib/password-proof')
     const { payload } = local

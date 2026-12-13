@@ -77,6 +77,14 @@ export const Users: CollectionConfig = {
         await releaseFenced(req.payload, req.context, 'users')
       },
     ],
+    // A bulk update or delete reports per-record failures (such as a validation error after the
+    // hook took a lock) in its result without running afterChange or afterError: release them here.
+    afterOperation: [
+      async ({ req, result }) => {
+        await releaseFenced(req.payload, req.context, 'users')
+        return result
+      },
+    ],
   },
   fields: [
     { name: 'name', type: 'text' },
