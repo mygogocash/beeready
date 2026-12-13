@@ -145,7 +145,7 @@ export function SectionHeading({ title, sub, right, testID }: { title: string; s
 export function PartBannerCard({ kicker, title, subtitle, children, art = 'banner-a', testID }: { kicker: string; title: string; subtitle: string; children?: ReactNode; art?: ArtName; testID?: string }) {
   return (
     <View testID={testID} style={hardShadow(5)} className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] border border-cocoa-900 bg-hive-200 px-6 py-6 md:rounded-[45px] md:px-[60px] md:py-8">
-      <View className="min-w-[260px] flex-1 gap-2">
+      <View className="min-w-full sm:min-w-[260px] flex-1 gap-2">
         <Text variant="small" tone="muted">
           {kicker}
         </Text>
@@ -164,7 +164,7 @@ export function PartBannerCard({ kicker, title, subtitle, children, art = 'banne
 export function LessonBanner({ kicker, title, subtitle }: { kicker: string; title: string; subtitle?: string }) {
   return (
     <View testID="lesson-banner" className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
-      <View className="min-w-[260px] max-w-[680px] flex-1 gap-3">
+      <View className="min-w-full sm:min-w-[260px] max-w-[680px] flex-1 gap-3">
         <Text variant="small" tone="honey">
           {kicker}
         </Text>
@@ -184,7 +184,7 @@ export function LessonBanner({ kicker, title, subtitle }: { kicker: string; titl
 export function InfoHero({ title, subtitle, art }: { title: string; subtitle: string; art: ArtName }) {
   return (
     <View className="mt-4 flex-row flex-wrap items-center justify-between gap-6 rounded-[32px] bg-hive-200 px-6 py-8 md:mt-10 md:rounded-[45px] md:px-[60px] md:py-10">
-      <View className="min-w-[260px] max-w-[620px] flex-1 gap-3">
+      <View className="min-w-full sm:min-w-[260px] max-w-[620px] flex-1 gap-3">
         <Text variant="h1">{title}</Text>
         <Text variant="lead" tone="muted">
           {subtitle}

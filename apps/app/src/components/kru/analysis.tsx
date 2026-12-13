@@ -29,7 +29,7 @@ export function AnalysisBlock({
 }) {
   return (
     <View testID="analysis" className="flex-row flex-wrap items-center justify-between gap-8 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
-      <View className="min-w-[220px] flex-1 gap-3">
+      <View className="min-w-full sm:min-w-[220px] flex-1 gap-3">
         <Highlight size="small">{kicker}</Highlight>
         <Text variant="display" tone="honey">
           {total.pct === null ? '–' : `${total.pct}%`}
@@ -40,7 +40,7 @@ export function AnalysisBlock({
           </Text>
         )}
       </View>
-      <View className="min-w-[280px] flex-[1.4] pt-6">
+      <View className="min-w-full sm:min-w-[280px] flex-[1.4] pt-6">
         <ScoreColumns
           passPct={passPct}
           columns={columns.map((c) => ({

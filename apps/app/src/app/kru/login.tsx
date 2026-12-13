@@ -31,7 +31,7 @@ export default function Login() {
     <KruPage auth="login" testID="kru-login">
       <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
         <AuthIntro />
-        <Card tone="white" size="card" className="min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
+        <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
           <Text variant="h3">เข้าสู่ระบบ</Text>
           <SocialButtons verb="เข้าสู่ระบบ" />
           <Text variant="small" tone="muted" className="text-center">

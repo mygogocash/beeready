@@ -251,7 +251,7 @@ export function TimerRow({
 }) {
   return (
     <View testID="timer-row" className="flex-row flex-wrap items-center justify-between gap-4 rounded-[30px] bg-hive-200 px-5 py-5 md:px-6">
-      <View className="flex-1 flex-row flex-wrap items-center gap-3">
+      <View className="min-w-[200px] flex-1 flex-row flex-wrap items-center gap-3">
         {mode === 'locked' ? (
           <>
             <Text variant="h4">เวลาทำข้อสอบ</Text>
@@ -264,10 +264,15 @@ export function TimerRow({
           </>
         ) : (
           <>
-            <Switch value={on} onChange={onToggle} accessibilityLabel="จับเวลา" testID="timer-switch" />
-            <Text variant="h4">จับเวลา</Text>
-            <NumberBox value={minutes} onChange={onMinutes} disabled={!on} invalid={invalid && on} accessibilityLabel="จำนวนนาที" testID="timer-minutes" />
-            <Text variant="body">นาที</Text>
+            {/* Kept in pairs, so a narrow screen wraps between them, never inside one. */}
+            <View className="flex-row items-center gap-3">
+              <Switch value={on} onChange={onToggle} accessibilityLabel="จับเวลา" testID="timer-switch" />
+              <Text variant="h4">จับเวลา</Text>
+            </View>
+            <View className="flex-row items-center gap-3">
+              <NumberBox value={minutes} onChange={onMinutes} disabled={!on} invalid={invalid && on} accessibilityLabel="จำนวนนาที" testID="timer-minutes" />
+              <Text variant="body">นาที</Text>
+            </View>
             {hint}
           </>
         )}

@@ -52,7 +52,7 @@ export default function SetIntro() {
     <KruPage testID="kru-set-intro">
       <BackLink href={`/kru/part?id=${set.partId}`} label={`กลับ ${part.title}`} />
       <View className="flex-row flex-wrap items-start gap-10">
-        <View className="min-w-[300px] flex-[1.4] gap-4">
+        <View className="min-w-full sm:min-w-[300px] flex-[1.4] gap-4">
           <Highlight size="small">
             {part.title} · {set.kind === 'full' ? 'สอบชุดเต็ม' : subject?.title}
           </Highlight>
@@ -86,7 +86,7 @@ export default function SetIntro() {
             ))}
           </View>
         </View>
-        <View className="min-w-[260px] flex-1 items-center pt-8">
+        <View className="min-w-full sm:min-w-[260px] flex-1 items-center pt-8">
           <StickyNote testID="sticky-note">
             <Text variant="small">คำกำลังใจของ{me?.profile?.nickname ?? 'คุณ'}</Text>
             <Text variant="h3" weight="bold">

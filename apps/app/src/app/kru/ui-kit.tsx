@@ -311,14 +311,14 @@ export default function UiKit() {
           <ProgressLine pct={40} />
         </View>
         <View className="flex-row flex-wrap gap-8 rounded-[45px] bg-cocoa-900 p-8">
-          <View className="min-w-[200px] gap-3">
+          <View className="min-w-full sm:min-w-[200px] gap-3">
             <Highlight size="small">ภาค ก. รวม</Highlight>
             <Text variant="display" tone="honey">
               60%
             </Text>
             <PassBar pct={48} tone="dark" showLabel={false} width={220} />
           </View>
-          <View className="min-w-[280px] flex-1 pt-6">
+          <View className="min-w-full sm:min-w-[280px] flex-1 pt-6">
             <ScoreColumns
               columns={[
                 { label: 'Analysis', pct: 68, status: 'pass', statusText: 'ผ่าน' },
@@ -396,7 +396,7 @@ export default function UiKit() {
             </Text>
             <Text variant="small">เป้าหมาย: สอบติดครูผู้ช่วยรอบนี้</Text>
           </StickyNote>
-          <View className="min-w-[300px] flex-1">
+          <View className="min-w-full sm:min-w-[300px] flex-1">
             <NotebookPaper filled>
               <Text variant="h3" weight="bold">
                 สมุดกำลังใจ

@@ -209,7 +209,7 @@ export default function LessonPage() {
               </Text>
             </View>
           </View>
-          <View className="min-w-[300px] max-w-[760px] flex-1 gap-12">
+          <View className="min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12">
             {doc.sections.map((s, i) => (
               <View key={s.id} className="gap-4" onLayout={(e) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>
                 <View className="flex-row items-center gap-3">

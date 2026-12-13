@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Image, type ImageSourcePropType, View } from 'react-native';
+import { Image, type ImageSourcePropType, useWindowDimensions, View } from 'react-native';
 
 import { Text } from './text';
 import { color, hardShadow } from './tokens';
@@ -37,7 +37,9 @@ export function Art({ name, width, className = '' }: { name: ArtName; width: num
       importantForAccessibility="no"
       alt=""
       resizeMode="contain"
-      style={{ width, height: (width * a.h) / a.w }}
+      // Never wider than its column (foldable cover screens): the box may narrow, and the picture
+      // scales down inside it ("contain"), keeping its shape.
+      style={{ width, height: (width * a.h) / a.w, maxWidth: '100%' }}
       className={className}
     />
   );
@@ -59,14 +61,18 @@ export function Bee({ width = 120, flip, tilt = 0 }: { width?: number; flip?: bo
 
 /** The logo: the bee in a honey circle, then "BeeReady". */
 export function BrandMark({ onDark, size = 46 }: { onDark?: boolean; size?: number }) {
+  // Very narrow screens (foldable cover screens): the bee circle alone, so header actions fit.
+  const tiny = useWindowDimensions().width < 340;
   return (
     <View className="flex-row items-center gap-2.5" accessibilityRole="header" accessibilityLabel="BeeReady">
       <View style={[{ width: size, height: size }, hardShadow(2, color.ink)]} className="items-center justify-center overflow-hidden rounded-full border border-cocoa-ink bg-hive-500">
         <Bee width={size * 0.92} />
       </View>
-      <Text variant="h4" weight="bold" tone={onDark ? 'white' : 'ink'} className="text-[22px] md:text-[26px]">
-        BeeReady
-      </Text>
+      {tiny && !onDark ? null : (
+        <Text variant="h4" weight="bold" tone={onDark ? 'white' : 'ink'} className="text-[22px] md:text-[26px]">
+          BeeReady
+        </Text>
+      )}
     </View>
   );
 }
@@ -107,14 +113,16 @@ export function AvatarCircle({ id, bg, size = 40 }: { id: string; bg: string; si
 
 /** Practice-intro sticky note: honey paper, sky tape, hard shadow, the learner's affirmation. */
 export function StickyNote({ children, testID, bee = true }: { children: ReactNode; testID?: string; bee?: boolean }) {
+  // On narrow phones the bee tucks in, so it does not stick out past the screen edge.
+  const narrow = useWindowDimensions().width < 1024;
   return (
     <View testID={testID} className="self-start" style={{ transform: [{ rotate: '-2deg' }] }}>
-      <View style={hardShadow(6, color.ink)} className="min-w-[240px] max-w-[360px] gap-1 border border-cocoa-ink bg-[#FFE38A] px-7 pb-7 pt-9">
+      <View style={hardShadow(6, color.ink)} className="min-w-full sm:min-w-[240px] max-w-[360px] gap-1 border border-cocoa-ink bg-[#FFE38A] px-7 pb-7 pt-9">
         {children}
       </View>
       <View style={{ position: 'absolute', top: -12, left: '35%', width: 96, height: 26, backgroundColor: color.sky, opacity: 0.85 }} />
       {bee ? (
-        <View style={{ position: 'absolute', right: -40, top: -46 }}>
+        <View style={{ position: 'absolute', right: narrow ? -6 : -40, top: -46 }}>
           <Bee width={96} tilt={8} />
         </View>
       ) : null}

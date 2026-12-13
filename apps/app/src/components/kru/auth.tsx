@@ -72,7 +72,7 @@ export function Field({
 /** Left side of log-in and register: name tag, headline, one line, the login art (L: keep for now). */
 export function AuthIntro() {
   return (
-    <View className="min-w-[280px] flex-1 justify-center gap-4">
+    <View className="min-w-full sm:min-w-[280px] flex-1 justify-center gap-4">
       <Highlight size="h2">BeeReady</Highlight>
       <Text variant="h3">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว</Text>
       <Text>เรียนสั้น ๆ ฝึกทำโจทย์ แล้วดูว่าต้องเน้นตรงไหน ครบทั้งภาค ก ข และ ค ในที่เดียว</Text>

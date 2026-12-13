@@ -57,7 +57,7 @@ export default function Profile() {
       </Card>
 
       <View className="flex-row flex-wrap items-start gap-8 md:gap-10">
-        <View className="min-w-[300px] flex-[1.15]">
+        <View className="min-w-full sm:min-w-[300px] flex-[1.15]">
           <NotebookPaper filled={!(empty || editNotebook)} testID="notebook">
             <Text variant="h3" weight="bold" className="mb-2">
               สมุดกำลังใจ
@@ -88,7 +88,7 @@ export default function Profile() {
           </NotebookPaper>
         </View>
 
-        <View className="min-w-[280px] flex-1 gap-8">
+        <View className="min-w-full sm:min-w-[280px] flex-1 gap-8">
           <Card testID="my-info" tone="white" size="card" className="gap-3">
             <Highlight size="small">ข้อมูลของฉัน</Highlight>
             {editInfo ? (
@@ -108,7 +108,8 @@ export default function Profile() {
                     <Text variant="small" tone="muted" className="w-32">
                       {k}
                     </Text>
-                    <Text variant="small" weight="medium" className="flex-1">
+                    {/* A long email breaks anywhere instead of pushing past a narrow screen. */}
+                    <Text variant="small" weight="medium" className="flex-1" style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}>
                       {v}
                     </Text>
                   </View>

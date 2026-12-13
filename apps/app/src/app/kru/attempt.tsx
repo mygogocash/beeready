@@ -219,7 +219,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   return (
     <KruPage testID="kru-test">
       <View className="flex-row flex-wrap items-start gap-10">
-        <View className="min-w-[300px] flex-[2] gap-5">
+        <View className="min-w-full sm:min-w-[300px] flex-[2] gap-5">
           <View className="flex-row flex-wrap items-center gap-3">
             <Highlight size="small">{open.set.title}</Highlight>
             <Text variant="small" tone="muted">
@@ -259,7 +259,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
             </View>
           </View>
         </View>
-        <Card testID="test-panel" tone="cream" size="card" outline={false} className="min-w-[280px] flex-1 gap-4 lg:max-w-[360px]">
+        <Card testID="test-panel" tone="cream" size="card" outline={false} className="min-w-full sm:min-w-[280px] flex-1 gap-4 lg:max-w-[360px]">
           {left !== null ? (
             <View>
               <Text variant="num" testID="test-timer">
@@ -418,7 +418,7 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
         </Text>
       </View>
       <View testID="result-score" className="flex-row flex-wrap gap-10 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
-        <View className="min-w-[220px] flex-1 gap-3">
+        <View className="min-w-full sm:min-w-[220px] flex-1 gap-3">
           <Highlight size="small">คะแนน</Highlight>
           <Text variant="display" tone="honey" testID="result-pct">
             {pct}%
@@ -431,7 +431,7 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
             {a.limitSec ? ` จาก ${formatClock(a.limitSec)}` : ''}
           </Text>
         </View>
-        <View className="min-w-[260px] flex-[1.4] gap-4">
+        <View className="min-w-full sm:min-w-[260px] flex-[1.4] gap-4">
           <Highlight size="small">คะแนนรายหัวข้อ</Highlight>
           {result.byTopic.map((t) => (
             <View key={t.topicId} className="gap-1.5">

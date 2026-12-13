@@ -99,7 +99,7 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
   return (
     <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
       <AuthIntro />
-      <Card tone="white" size="card" className="min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
+      <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
         <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
         <Text variant="h3">สมัครเพื่อทดลองใช้ฟรี 7 วัน</Text>
         <Text variant="small" tone="muted">
@@ -181,7 +181,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
         <Text tone="muted">เขียนเป้าหมายและคำกำลังใจไว้ เราจะนำไปแสดงก่อนเริ่มฝึกทุกครั้ง</Text>
       </View>
       <View className="flex-row flex-wrap items-start gap-10">
-        <View className="min-w-[300px] flex-[1.15]">
+        <View className="min-w-full sm:min-w-[300px] flex-[1.15]">
           <NotebookPaper>
             <Text variant="h3" weight="bold">
               สมุดกำลังใจ
@@ -192,7 +192,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
             <NotebookFields value={notebook} onChange={setNotebook} errors={errors} />
           </NotebookPaper>
         </View>
-        <Card tone="white" size="card" className="min-w-[280px] flex-1 gap-4">
+        <Card tone="white" size="card" className="min-w-full sm:min-w-[280px] flex-1 gap-4">
           <Highlight size="small">รูปโปรไฟล์</Highlight>
           <AvatarPicker value={avatar} onChange={setAvatar} />
         </Card>

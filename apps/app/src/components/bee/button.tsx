@@ -53,12 +53,12 @@ export function Button({ href, onPress, ...p }: Common & { href?: Href; onPress?
       disabled={off}
       onPress={href ? undefined : onPress}
       testID={p.testID}
-      className={`flex-row items-center justify-center gap-2 ${SIZE[p.size ?? 'md']} ${BOX[variant]} ${off && !p.busy ? 'opacity-40' : ''} ${
+      className={`max-w-full flex-row items-center justify-center gap-2 ${SIZE[p.size ?? 'md']} ${BOX[variant]} ${off && !p.busy ? 'opacity-40' : ''} ${
         p.block ? 'self-stretch' : 'self-start'
       } ${p.className ?? ''}`}
     >
       {p.busy ? <ActivityIndicator color={variant === 'dark' ? '#fff' : color.cocoa} /> : p.icon}
-      <Text variant={p.size === 'lg' ? 'lead' : p.size === 'sm' ? 'small' : 'body'} weight="medium" tone={LABEL[variant]} className="text-center">
+      <Text variant={p.size === 'lg' ? 'lead' : p.size === 'sm' ? 'small' : 'body'} weight="medium" tone={LABEL[variant]} className="flex-shrink text-center">
         {p.label}
       </Text>
     </Pressable>
