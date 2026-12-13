@@ -22,6 +22,7 @@ import { Pressable, TextInput, View } from 'react-native';
 import { Button, Sheet, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
+import { getKruMe } from '@/lib/kru-hooks';
 
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
@@ -182,14 +183,21 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
   const [v, setV] = useState<Partial<MarkInput>>(initial.input);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // The learner this popup belongs to, fixed when it opens. Opened before the learner loaded, it
+  // saves nothing (it can't tell whose calendar it is): close it and open it again.
+  const [owner] = useState(() => getKruMe()?.user.id ?? null);
+  const ownerNow = () => owner;
+  const noOwner = { form: 'ยังโหลดข้อมูลบัญชีไม่เสร็จ ปิดหน้าต่างนี้แล้วเปิดใหม่อีกครั้ง' };
   const set = (p: Partial<MarkInput>) => setV((o) => ({ ...o, ...p }));
   const lessons = KRU_CATALOG.lessons.filter((l) => l.ready);
   const save = async () => {
+    const who = ownerNow();
+    if (!who) return setErrors(noOwner);
     setBusy(true);
     try {
       const body = { ...v, repeat: (v.repeat ?? 'none') as Repeat } as MarkInput;
-      if (initial.mark) await kruApi.updateMark(initial.mark.id, body);
-      else await kruApi.addMark(body);
+      if (initial.mark) await kruApi.updateMark(initial.mark.id, body, who);
+      else await kruApi.addMark(body, who);
       onSaved();
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
@@ -199,9 +207,11 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
   };
   const remove = async () => {
     if (!initial.mark) return;
+    const who = ownerNow();
+    if (!who) return setErrors(noOwner);
     setBusy(true);
     try {
-      await kruApi.deleteMark(initial.mark.id);
+      await kruApi.deleteMark(initial.mark.id, who);
       onSaved();
     } catch (e) {
       // Already gone (another tab): the calendar just needs to reload.

@@ -785,7 +785,10 @@ async function settleDeletedAccount(): Promise<boolean> {
         markDeleted(saved.userId);
         removeExamDrafts(saved.userId);
         removeKruInk(saved.userId);
-        removePendingDeletion(saved, true);
+        // With storage full the first mark may not have stuck: try again now that the clean-up made
+        // room, and keep the receipt (for the next check) until it does, so open tabs stop writing.
+        if (!wasDeleted(saved.userId)) markDeleted(saved.userId);
+        if (wasDeleted(saved.userId)) removePendingDeletion(saved, true);
       }
       continue;
     }

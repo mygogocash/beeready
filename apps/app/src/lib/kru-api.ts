@@ -33,12 +33,13 @@ export function setKruExpectedUser(id: string | null) {
   expectedUser = id;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, asUser?: string): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // A write made from this tab's view of one learner is refused (409 account_changed) if another
   // tab has since signed in as someone else: a draft never lands in the other account.
-  if (method !== 'GET' && expectedUser && path.startsWith(K)) headers['X-Kru-User'] = expectedUser;
+  const writer = asUser ?? expectedUser;
+  if (method !== 'GET' && writer && path.startsWith(K)) headers['X-Kru-User'] = writer;
   const res = await fetch(getApiOrigin() + path, {
     method,
     credentials: 'include',
@@ -110,9 +111,10 @@ export const kruApi = {
     request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...patch, partial: true, expectUserId: userId }),
   analysis: () => request<KruAnalysisResponse>('GET', `${K}/analysis`),
   calendar: () => request<KruCalendarResponse>('GET', `${K}/calendar`),
-  addMark: (m: MarkInput) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, m),
-  updateMark: (id: string, m: MarkInput) => request<{ mark: CalendarMark }>('PUT', `${K}/calendar/${encodeURIComponent(id)}`, m),
-  deleteMark: (id: string) => request<null>('DELETE', `${K}/calendar/${encodeURIComponent(id)}`),
+  // `owner`: the learner whose calendar the popup was opened on (a write for anyone else is refused).
+  addMark: (m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, m, owner),
+  updateMark: (id: string, m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('PUT', `${K}/calendar/${encodeURIComponent(id)}`, m, owner),
+  deleteMark: (id: string, owner: string) => request<null>('DELETE', `${K}/calendar/${encodeURIComponent(id)}`, undefined, owner),
   lessons: () => request<KruLessonsResponse>('GET', `${K}/lessons`),
   lesson: (id: string) => request<KruLessonResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}`),
   reading: (id: string, seen: string[], expectUserId: string) =>

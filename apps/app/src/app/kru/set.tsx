@@ -1,6 +1,6 @@
 import { KRU_CATALOG, SUGGESTED_MINUTES_PER_QUESTION, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, Switch, TextInput, View } from 'react-native';
 
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
@@ -21,6 +21,7 @@ export default function SetIntro() {
   const [minutesText, setMinutesText] = useState(plan?.mode === 'adjustable' ? String(plan.suggestedMinutes) : '');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const discardTarget = useRef<string | null>(null);
 
   if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
   const part = kruPart(KRU_CATALOG, set.partId)!;
@@ -35,8 +36,18 @@ export default function SetIntro() {
     try {
       // An unfinished try of this set comes back as `resumed` and continues where it stopped.
       // "เริ่มใหม่" then drops exactly that try (a newer one, from another tab, is kept).
-      let open = await kruApi.startSet(set.id, { timerOn, minutes });
-      if (restart && open.resumed) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId });
+      // The try to drop is found once: a retry after a lost answer sends the same one again, never
+      // a newer try that another tab may have started or resumed meanwhile.
+      let open;
+      if (restart && discardTarget.current) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: discardTarget.current });
+      else {
+        open = await kruApi.startSet(set.id, { timerOn, minutes });
+        if (restart && open.resumed) {
+          discardTarget.current = open.attemptId;
+          open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId });
+        }
+      }
+      discardTarget.current = null;
       router.push(`/kru/attempt?id=${open.attemptId}`);
     } catch (e) {
       setError(e);

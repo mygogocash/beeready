@@ -323,10 +323,6 @@ export class KruStore {
   }
 
   /**
-   * Saves the state of an unfinished set. A timed set takes no new answers after its deadline, so
-   * the state a late submit falls back to holds only answers given in time.
-   */
-  /**
    * A page opens this unfinished attempt to run it (start, resume, reload, another device): it
    * gets the next page number, and from then on only that page's saves count. Ordering comes from
    * the server, not from device clocks. Returns the page number, or null when not open.

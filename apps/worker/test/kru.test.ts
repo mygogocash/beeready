@@ -333,6 +333,16 @@ describe("kru rate limit", () => {
 		const other = await signUp();
 		expect((await other.client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
 	});
+
+	it("caps saves per learner on their own count", async () => {
+		const { client } = await signUp();
+		let status = 204;
+		for (let i = 0; i < 61 && status < 300; i++) status = (await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: [] })).status;
+		expect(status).toBe(429);
+		expect((await client.post("/api/kru/calendar", {})).body).toEqual({ error: "too_many_requests" });
+		// Quiz checks are counted apart.
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
+	});
 });
 
 describe("kru calendar", () => {
