@@ -5,6 +5,7 @@ import { Pressable, Switch, TextInput, View } from 'react-native';
 
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { Button, ErrorState, T } from '@/components/ui';
+import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { useKruMe } from '@/lib/kru-hooks';
 
@@ -49,7 +50,14 @@ export default function SetIntro() {
       else {
         const unsure = restartUnsure.current;
         restartUnsure.current = restart;
-        open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
+        try {
+          open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
+        } catch (e) {
+          // Refused before anything was written (4xx, e.g. too many requests): nothing new is
+          // unknown, so the next restart may drop what it finds, as before.
+          if (e instanceof ApiError && e.status >= 400 && e.status < 500) restartUnsure.current = unsure;
+          throw e;
+        }
         restartUnsure.current = false;
         if (restart && open.resumed && !unsure) {
           discardTarget.current = open.attemptId;
