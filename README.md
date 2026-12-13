@@ -1,11 +1,37 @@
-# BeeReady
+# BeeReady 🐝
 
-Exam practice for the Thai civil-service exam (ก.พ. ภาค ก): a phone-first web app on Cloudflare, built with Expo Router (web), NativeWind, a Hono Worker, Better Auth on D1 and one Durable Object per user. It is planned to run as a LINE MINI App later.
+**BeeReady** is a phone- and iPad-friendly web app that helps people prepare for Thai government exams. Learners study a topic, try questions on it, then read the answer explanations (เฉลย), and a dashboard tracks their progress. The UI is in Thai.
 
-This is the **first free version (v1)**: guest-first, with onboarding, a learning path, practice lessons, a timed mock exam and results, using original sample questions. What was built, the tests, the measurements and the known gaps are in [REPORT.md](REPORT.md). The earlier spike report is kept there as an appendix.
+| Exam | Status |
+|---|---|
+| **ครูผู้ช่วย** (the assistant-teacher recruitment exam): ภาค ก, ข and ค, lessons, practice sets, a full mock exam (สอบชุดเต็ม), a study calendar and progress analysis | in development |
+| **ก.พ. ภาค ก** (the civil-service general-knowledge exam): onboarding, a learning path, practice lessons, a timed mock exam and results | first free version (v1), live on dev |
+
+What was built for v1, the tests, the measurements and the known gaps are in [REPORT.md](REPORT.md). The earlier spike report is kept there as an appendix.
+
+## Stack
+
+Everything runs on Cloudflare, in a Bun monorepo:
+
+| Path | What it is |
+|---|---|
+| `apps/app` | the learner app: Expo Router (web export), React Native and NativeWind |
+| `apps/worker` | the API and host: a Hono Worker, Better Auth on D1 (Drizzle), one SQLite Durable Object per learner for progress |
+| `apps/admin` | the content admin: Payload CMS on Next.js via OpenNext, with an editor, reviewer and publish flow ([ADMIN.md](ADMIN.md)) |
+| `packages/shared` | scoring, streak, readiness and timer logic, with unit tests |
+| `content/` | source question packs for the app |
+| `e2e/` | the Playwright smoke test |
+
+It is planned to run as a LINE MINI App later.
+
+## Environments
 
 - dev: https://beeready-dev.myinternal.workers.dev/
 - staging: https://beeready-staging.myinternal.workers.dev/
+
+There is no public production site yet.
+
+## Run it locally
 
 ```sh
 bun install
@@ -14,11 +40,14 @@ cd apps/worker && cp .dev.vars.example .dev.vars     # fill in (the Google pair 
 bun run db:migrate:local && bun run dev              # http://localhost:8787 (Worker + app + API)
 ```
 
-Tests:
+## Tests
+
 - `bun run typecheck` checks every workspace.
 - `cd packages/shared && bunx vitest run` runs the unit tests.
 - `cd apps/worker && bunx vitest run` runs the API tests on workerd.
 - `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
+
+## Deploy
 
 Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
 
@@ -40,3 +69,9 @@ curl -s https://beeready-dev.myinternal.workers.dev/api/health                  
 ```
 
 Use `--worker beeready-staging --mode staging` for staging. Only `true` (any case) turns it on; any other value, or no secret, means off. Locally, put `MAINTENANCE=true` in `apps/worker/.dev.vars` and restart `bun run dev`.
+
+## License
+
+Copyright © 2026 Formula L. All rights reserved.
+
+BeeReady is proprietary software, not open source. The code and content are visible here for reference only: copying, editing, or any commercial or personal use needs written permission from Formula L. See [LICENSE](LICENSE). To ask for permission, email info@formulal.cc.
