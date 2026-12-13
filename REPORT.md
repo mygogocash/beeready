@@ -1,6 +1,11 @@
 # BeeReady: first free version (v1)
 
-Date: 2026-12-11. Everything is committed locally in this repository; nothing has been pushed and no remote exists. The spike report that came before this version is kept below as an appendix.
+Date: 2026-12-11. This report covers the ก.พ. ภาค ก v1 as it was built then; later changes are listed under "Since v1" and in the pull requests. The spike report that came before this version is kept below as an appendix.
+
+**Since v1 (as of 2026-12-13):**
+- The code is on GitHub (`mygogocash/beeready`) and lands through pull requests with CI and CodeRabbit, then auto-merges ([CONTRIBUTING.md](CONTRIBUTING.md)). Dev deploys from `main` through GitHub Actions.
+- Merged: CI/CD (#1), admin fixes and the pack import (#2, #3), dependency patches (#4), delete my account, download my data, in-app browsers, home screen and maintenance mode (#10, below), private question batch import (#13), security headers and admin media hardening (#17, #20), the proprietary license (#19), and the domain and email plan (#21, #22; see the README).
+- In review: the ครูผู้ช่วย product with the Honey & Cocoa UI kit and the legal pages (#16), the Loopo admin studio behind Cloudflare Access (#23), and the bee sticker artwork (#24). The README has the current status.
 
 **Status:** live on dev and staging, used as a guest. The Playwright smoke tests (onboarding → lesson → mock exam → results, and "answer key stays on the server") pass on both at 360x800 and 820x1180. Google sign-in is built and tested against a mocked Google; it is switched off until the owner creates the Google OAuth client (see "Google sign-in status").
 

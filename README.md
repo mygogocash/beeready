@@ -1,13 +1,33 @@
 # BeeReady 🐝
 
-**BeeReady** is a phone- and iPad-friendly web app that helps people prepare for Thai government exams. Learners study a topic, try questions on it, then read the answer explanations (เฉลย), and a dashboard tracks their progress. The UI is in Thai.
+**BeeReady** is a phone- and iPad-friendly web app that helps people prepare for Thai government exams. Learners study a topic, try questions on it, then read the answer explanations (เฉลย), and a dashboard tracks their progress. Practice also works on its own, for people who have already learned the material. The UI is in Thai.
 
-| Exam | Status |
-|---|---|
-| **ครูผู้ช่วย** (the assistant-teacher recruitment exam): ภาค ก, ข and ค, lessons, practice sets, a full mock exam (สอบชุดเต็ม), a study calendar and progress analysis | in development |
-| **ก.พ. ภาค ก** (the civil-service general-knowledge exam): onboarding, a learning path, practice lessons, a timed mock exam and results | first free version (v1), live on dev |
+BeeReady is made by Formula L (บริษัท ฟอร์มูลา แอล จำกัด / FORMULA L CO., LTD.). It is proprietary; see [License](#license).
+
+## Status (2026-12-13)
+
+| Exam | What it has | Status |
+|---|---|---|
+| **ครูผู้ช่วย** (the assistant-teacher recruitment exam) | sign-up with a 7-day free trial, a profile with an optional encouragement notebook (สมุดกำลังใจ), Home with a study calendar pre-filled with the official dates, ภาค ก, ข and ค, lesson cards with a short 5-question try-out (ลองทำ), practice sets with answers always viewable afterwards, the full mock exam (สอบชุดเต็ม, 60% pass line) with a celebration on a pass, progress analysis overall or per ภาค, practice history, handwriting on the whole lesson page on iPad, About, FAQ and Contact pages, privacy and terms pages (PDPA), download my data and delete my account | built, in review ([PR #16](https://github.com/mygogocash/beeready/pull/16)); sample content only |
+| **ก.พ. ภาค ก** (the civil-service general-knowledge exam) | guest onboarding, a learning path, practice lessons, a timed mock exam and results | first free version (v1), live on dev and staging |
+
+Work in progress:
+
+- **Look:** the "Honey & Cocoa" UI kit (honey yellow, cocoa brown and cream, with a sky-blue accent for selection only; Space Grotesk headings and Sarabun body text) is in `apps/app/src/components/bee/`, with a preview at `/kru/ui-kit`. It ships with PR #16. A set of bee sticker artwork for the screens is in [PR #24](https://github.com/mygogocash/beeready/pull/24).
+- **Admin:** a new staff studio built with the [Loopo](https://github.com/mygogocash/Loopo) dashboard kit, on top of the existing Payload CMS, is in [PR #23](https://github.com/mygogocash/beeready/pull/23). See [ADMIN.md](ADMIN.md).
+- **Not built yet:** email verification and password reset (the Resend sender is ready, see below), payments, LINE sign-in, production, and the real question bank (ภาค ข and ค content follows ภาค ก).
 
 What was built for v1, the tests, the measurements and the known gaps are in [REPORT.md](REPORT.md). The earlier spike report is kept there as an appendix.
+
+## Documents
+
+| File | What it covers |
+|---|---|
+| [README.md](README.md) | this overview: status, stack, environments, running and deploying |
+| [REPORT.md](REPORT.md) | build reports: what was built, tests, measurements, known gaps and owner decisions |
+| [ADMIN.md](ADMIN.md) | the content admin: roles, review and publish flow, deploys, sign-in |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | how code lands: pull requests, CI, CodeRabbit, auto-merge, CD and secrets |
+| [LICENSE](LICENSE) | the proprietary license |
 
 ## Stack
 
@@ -16,20 +36,27 @@ Everything runs on Cloudflare, in a Bun monorepo:
 | Path | What it is |
 |---|---|
 | `apps/app` | the learner app: Expo Router (web export), React Native and NativeWind |
-| `apps/worker` | the API and host: a Hono Worker, Better Auth on D1 (Drizzle), one SQLite Durable Object per learner for progress |
-| `apps/admin` | the content admin: Payload CMS on Next.js via OpenNext, with an editor, reviewer and publish flow ([ADMIN.md](ADMIN.md)) |
-| `packages/shared` | scoring, streak, readiness and timer logic, with unit tests |
-| `content/` | source question packs for the app |
+| `apps/worker` | the API and host: a Hono Worker, Better Auth on D1 (Drizzle), SQLite Durable Objects for each learner's progress |
+| `apps/admin` | the content admin: Payload CMS on Next.js via OpenNext, with an editor, reviewer and publish flow, behind Cloudflare Access ([ADMIN.md](ADMIN.md)) |
+| `packages/shared` | scoring, streak, readiness, timer and ครูผู้ช่วย logic, with unit tests |
+| `content/` | source question packs and sample content for the app |
 | `e2e/` | the Playwright smoke test |
 
 It is planned to run as a LINE MINI App later.
 
+### Admin sign-in
+
+The deployed admin is behind Cloudflare Access. Staff with a `gogocash.co` or `formulal.cc` email sign in with Microsoft 365 (formulal.cc), Google Workspace (gogocash.co), a passkey, or a one-time code by email. The admin then checks its own roles (admin, editor, reviewer); see [ADMIN.md](ADMIN.md).
+
 ## Environments
 
-- dev: https://beeready-dev.myinternal.workers.dev/
-- staging: https://beeready-staging.myinternal.workers.dev/
+| Mode | App | Admin |
+|---|---|---|
+| dev | https://beeready-dev.myinternal.workers.dev/ (also https://dev.beeready.formulal.cc/) | https://beeready-admin-dev.myinternal.workers.dev/ (Cloudflare Access) |
+| staging | https://beeready-staging.myinternal.workers.dev/ (also https://staging.beeready.formulal.cc/) | none |
+| production | planned at https://beeready.formulal.cc/ | none |
 
-There is no public production site yet.
+There is no public production site yet. Sign-in works only on the `workers.dev` addresses until each mode moves to its new host (below).
 
 ### Planned domains and email
 
@@ -72,7 +99,7 @@ Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker &
 
 ## Contributing and CI/CD
 
-Code lands through a pull request to `main`: CI must pass and CodeRabbit must approve, then the PR is squash-merged. After that, dev deploys itself through GitHub Actions; staging deploys only on demand. [CONTRIBUTING.md](CONTRIBUTING.md) describes the flow, the checks, the deploys, and the GitHub secrets and who manages them.
+Code lands through a pull request to `main`: CI must pass and CodeRabbit must approve, then the PR is squash-merged (auto-merge is used, so a clean PR merges itself). After that, dev deploys itself through GitHub Actions; staging deploys only on demand. [CONTRIBUTING.md](CONTRIBUTING.md) describes the flow, the checks, the deploys, and the GitHub secrets and who manages them.
 
 ## Maintenance mode
 
@@ -91,6 +118,6 @@ Use `--worker beeready-staging --mode staging` for staging. Only `true` (any cas
 
 ## License
 
-Copyright © 2026 Formula L. All rights reserved.
+Copyright © 2026 Formula L (FORMULA L CO., LTD.). All rights reserved.
 
 BeeReady is proprietary software, not open source. The code and content are visible here for reference only: copying, editing, or any commercial or personal use needs written permission from Formula L. See [LICENSE](LICENSE). To ask for permission, email info@formulal.cc.
