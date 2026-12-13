@@ -323,10 +323,6 @@ export class KruStore {
   }
 
   /**
-   * Saves the state of an unfinished set. A timed set takes no new answers after its deadline, so
-   * the state a late submit falls back to holds only answers given in time.
-   */
-  /**
    * A page opens this unfinished attempt to run it (start, resume, reload, another device): it
    * gets the next page number, and from then on only that page's saves count. Ordering comes from
    * the server, not from device clocks. Returns the page number, or null when not open.
@@ -385,7 +381,9 @@ export class KruStore {
       const current = this.getAttempt(input.id);
       if (!current) return null;
       if (current.finishedAt !== null) return current;
-      if (typeof input.epoch === 'number' && input.epoch !== current.pageEpoch) return 'stale';
+      // Once a page has opened the attempt, only that page may finish it (a submit without an epoch,
+      // e.g. from a page loaded before epochs existed, is refused too). Before that, any submit may.
+      if (current.pageEpoch > 0 ? input.epoch !== current.pageEpoch : typeof input.epoch === 'number' && input.epoch !== 0) return 'stale';
       const correct = input.answers.filter((a) => a.correct).length;
       const answered = input.answers.filter((a) => a.choice !== null).length;
       this.sql.exec(

@@ -87,8 +87,21 @@ async function rateLimited(c: Context<AppEnv, any, any>, userId: string): Promis
   const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `kru:${userId}` });
   return success ? null : c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
 }
-/** Grace after the deadline for a submit in flight (slow network, the auto-submit at 0). */
-const SUBMIT_GRACE_SEC = 120;
+/**
+ * Saves (profile, calendar, reading, test autosave) per learner: 60 a minute on their own key, far
+ * above a person (the test autosaves at most one change in flight at a time); a refused autosave
+ * is kept on the page and sent again.
+ */
+async function writeLimited(c: Context<AppEnv, any, any>, userId: string): Promise<Response | null> {
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `kru-write:${userId}` });
+  return success ? null : c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+}
+/**
+ * Grace after the deadline for a submit in flight (slow network, the auto-submit at 0): its answers
+ * count. Kept short, as answers in it are not proven to be from before the deadline, and above
+ * the autosave cut-off (store.ts, 5 s) so that no save can land once the fallback below applies.
+ */
+const SUBMIT_GRACE_SEC = 15;
 const MAX_BODY_ANSWERS = 300;
 
 type Store = { [K in KruOp]: (input?: Parameters<KruStore[K]>[0]) => Promise<ReturnType<KruStore[K]>> };
@@ -234,6 +247,8 @@ export function kruRoutes(deps: KruDeps) {
   app.put('/profile', async (c) => {
     const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
     const body = await readJson<{ expectUserId?: unknown; partial?: unknown } & Record<string, unknown>>(c.req.raw);
     // The account the form was filled for: if another tab signed in as someone else meanwhile,
     // saving would write this learner's details (birthday, notebook) into the other account.
@@ -278,6 +293,8 @@ export function kruRoutes(deps: KruDeps) {
   app.post('/calendar', async (c) => {
     const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
     const parsed = parseMarkInput(await readJson(c.req.raw), catalog);
     if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
     const mark = await w.store.addMark({ id: crypto.randomUUID(), mark: parsed.mark, now: Date.now() });
@@ -288,6 +305,8 @@ export function kruRoutes(deps: KruDeps) {
   app.put('/calendar/:id', async (c) => {
     const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
     const parsed = parseMarkInput(await readJson(c.req.raw), catalog);
     if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
     const mark = await w.store.updateMark({ id: c.req.param('id'), mark: parsed.mark });
@@ -297,6 +316,8 @@ export function kruRoutes(deps: KruDeps) {
   app.delete('/calendar/:id', async (c) => {
     const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
     return (await w.store.deleteMark(c.req.param('id'))) ? c.body(null, 204, noStore) : c.json({ error: 'not_found' }, 404, noStore);
   });
 
@@ -336,6 +357,8 @@ export function kruRoutes(deps: KruDeps) {
   app.put('/lessons/:id/reading', async (c) => {
     const w = await who(c, { fresh: true, needAccess: true });
     if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
     const content = lessonContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
     const body = await readJson<{ seen?: unknown; expectUserId?: unknown }>(c.req.raw);
@@ -402,15 +425,18 @@ export function kruRoutes(deps: KruDeps) {
     // The answers and the page number come from the same transaction, so a save that the previous
     // page made just before is in the answers this page starts from.
     const opened = a.finishedAt === null ? await w.store.openPage(a.id) : null;
-    const body: KruAttemptResponse = opened
-      ? openResponse(opened.attempt, set, true, opened.epoch)
-      : resultResponse((await w.store.getAttempt(a.id)) ?? a, set, await w.store.listAttempts());
-    return c.json(body, 200, noStore);
+    if (opened) return c.json(openResponse(opened.attempt, set, true, opened.epoch) satisfies KruAttemptResponse, 200, noStore);
+    // Finished (or gone: a restart elsewhere may have removed it meanwhile): only a finished one has results.
+    const done = await w.store.getAttempt(a.id);
+    if (!done || done.finishedAt === null) return c.json({ error: 'not_found' }, 404, noStore);
+    return c.json(resultResponse(done, set, await w.store.listAttempts()), 200, noStore);
   });
 
   app.put('/attempts/:id/state', async (c) => {
     const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
     const a = await w.store.getAttempt(c.req.param('id'));
     if (!a || a.kind !== 'set') return c.json({ error: 'not_found' }, 404, noStore);
     if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
@@ -455,8 +481,10 @@ export function kruRoutes(deps: KruDeps) {
       const now = Date.now();
       const elapsed = Math.max(0, Math.round((now - a.startedAt) / 1000));
       if (a.limitSec !== null && elapsed > a.limitSec + SUBMIT_GRACE_SEC) {
-        // Too late to count the answers sent now: score what was saved before the time ran out.
-        const saved = Object.entries(a.state?.answers ?? {}).map(([questionId, choice]) => ({ questionId, choice }));
+        // Too late to count the answers sent now: score what was saved before the time ran out,
+        // read again now (a save may have landed while the body arrived; none can after this).
+        const latest = (await w.store.getAttempt(a.id)) ?? a;
+        const saved = Object.entries(latest.state?.answers ?? {}).map(([questionId, choice]) => ({ questionId, choice }));
         scored.splice(0, scored.length, ...(scoreFor(a.questionIds, saved) ?? []));
       }
       const usedSec = a.limitSec === null ? elapsed : Math.min(a.limitSec, elapsed);

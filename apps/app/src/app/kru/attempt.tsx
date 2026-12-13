@@ -19,7 +19,7 @@ import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/
 import { BackLink, KruPage } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage } from '@/lib/kru-api';
-import { useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { clearKruUnsaved, readKruUnsaved, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
@@ -30,6 +30,20 @@ export default function AttemptPage() {
   const [celebrate, setCelebrate] = useState(false);
   const me = useKruMe();
   const meFailed = useKruMeFailed();
+  // The learner the test page runs for. Once shown, the test stays mounted when the account fails
+  // to refresh (a remount would reuse this page's number and restart its save count). Another
+  // learner signing in loads the attempt again first, which gives a new page number.
+  const [learner, setLearner] = useState<string | null>(null);
+  const staleData = useRef<unknown>(null);
+  const meId = me?.user.id ?? null;
+  useEffect(() => {
+    if (!meId || meId === learner) return;
+    if (learner) {
+      staleData.current = attempt.data;
+      attempt.reload();
+    }
+    setLearner(meId);
+  }, [meId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
   if (!attempt.data) return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={attempt.reload} /></KruPage>;
@@ -43,11 +57,14 @@ export default function AttemptPage() {
     );
   }
   // The test keeps its unsaved answers on this device per learner, so it waits for the learner.
-  if (!me && !meFailed) return <KruPage><Loading /></KruPage>;
+  if (!learner || (staleData.current !== null && attempt.data === staleData.current)) {
+    if (!meFailed || learner) return <KruPage><Loading /></KruPage>;
+    return <KruPage><ErrorState message="โหลดข้อมูลบัญชีไม่สำเร็จ ลองอีกครั้ง" onRetry={() => void refreshKruMe().catch(() => undefined)} /></KruPage>;
+  }
   return (
     <TestPage
-      key={me?.user.id ?? 'unknown'}
-      userId={me?.user.id ?? null}
+      key={learner}
+      userId={learner}
       open={attempt.data as KruOpenAttemptResponse}
       onFinished={(r) => {
         setResult(r);
@@ -67,7 +84,8 @@ function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): Kr
   const kept = readKruUnsaved(userId, open.attemptId);
   if (!kept) return null;
   if (kept.epoch !== open.pageEpoch - 1) {
-    clearKruUnsaved(userId, open.attemptId);
+    // Only an older page's copy is obsolete; a newer page (another tab) keeps its own.
+    if (kept.epoch < open.pageEpoch - 1) clearKruUnsaved(userId, open.attemptId, { epoch: kept.epoch, seq: Infinity });
     return null;
   }
   return kept.state as KruAttemptState;
