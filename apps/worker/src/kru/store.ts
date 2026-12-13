@@ -2,10 +2,10 @@
  * The ครูผู้ช่วย part of a learner's Durable Object: profile and notebook, calendar marks, lesson
  * reading, and every try at a lesson quiz, practice set or full set.
  *
- * It lives in the same UserProgress object as the ก.พ. progress (one call, UserProgress.kru()),
- * so account deletion, the guest clean-up and "reset progress" erase it with everything else,
- * and a deleted user's tombstone blocks it too. Its tables have their own names (kru_*) and are
- * created on first use.
+ * It lives in a UserProgress object of its own, named kruObjectName(userId) (one call,
+ * UserProgress.kru()), apart from the ก.พ. object, so no ก.พ. "reset progress" (from this Worker
+ * or an older one) can reach it. Account deletion and the purge queue erase both objects, and the
+ * tombstone then blocks it. Its tables have their own names (kru_*) and are created on first use.
  */
 import type { AnsweredQuestion, CalendarMark, KruAttempt, KruAttemptKind, KruAttemptState, KruDataExport, KruPartId, KruProfile, MarkInput } from '@beeready/shared';
 import { MAX_USER_MARKS, type ProfileField, parseKruProfile } from '@beeready/shared';

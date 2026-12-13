@@ -52,7 +52,7 @@ import {
 import { type Context, Hono } from 'hono';
 
 import type { Env } from '../env';
-import type { UserProgress } from '../progress-do';
+import { kruObjectName, type UserProgress } from '../progress-do';
 import { catalog, kruQuestions, lessonContent, publicQuestion, setContent } from './content';
 import type { KruOp, KruStore, ScoredKruAnswer, StoredAttempt } from './store';
 
@@ -107,7 +107,7 @@ const MAX_BODY_ANSWERS = 300;
 type Store = { [K in KruOp]: (input?: Parameters<KruStore[K]>[0]) => Promise<ReturnType<KruStore[K]>> };
 
 function storeFor(ns: DurableObjectNamespace<UserProgress>, userId: string): Store {
-  const stub = ns.getByName(userId);
+  const stub = ns.getByName(kruObjectName(userId));
   return new Proxy({} as Store, {
     get: (_t, op: string) => (input?: unknown) => (stub.kru as (op: string, input?: unknown) => Promise<unknown>)(op, input),
   });

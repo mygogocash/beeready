@@ -35,7 +35,7 @@ import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { kruRoutes } from './kru/routes';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
-import { type ScoredAttempt, type UserProgress, isUserDeleted } from './progress-do';
+import { type ScoredAttempt, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
 import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
 export { UserProgress } from './progress-do';
@@ -356,9 +356,10 @@ app.get('/account/export', async (c) => {
   if (!success) return c.json({ error: 'too_many_exports' }, 429, { ...noStore, 'Retry-After': '60' });
 
   const now = Date.now();
-  const [account, progress] = await Promise.all([
+  const [account, progress, kru] = await Promise.all([
     exportAccount(c.env.DB, user.id, session.session.id),
     progressNs(c).getByName(user.id).exportForLearner(now),
+    progressNs(c).getByName(kruObjectName(user.id)).exportKru(),
   ]);
   if (!account) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body: DataExport = {
@@ -368,6 +369,7 @@ app.get('/account/export', async (c) => {
     about: EXPORT_ABOUT,
     account,
     ...progress,
+    kru,
   };
   return c.body(JSON.stringify(body, null, 2), 200, {
     ...noStore,
