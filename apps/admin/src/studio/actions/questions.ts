@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache.js'
 import { act, as } from '@/studio/server'
 import { stemFromText, stemIsPlain } from '@/studio/stem'
 import { STATUSES, type Status } from '@/studio/questions'
-import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, releaseQuestionLock } from '@/collections/Questions'
+import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, lockQuestionForDelete, releaseQuestionLock } from '@/collections/Questions'
 
 export type QuestionInput = {
   questionId: string
@@ -114,9 +114,16 @@ export async function moveQuestion(id: number, to: Status, version: string) {
 /** Deletes the question on screen: matched by id AND its question id, so a stale page never deletes another. */
 export async function deleteQuestion(id: number, questionId: string) {
   const result = await act(async (staff) => {
-    const res = await staff.payload.delete({ collection: 'questions', where: { and: [{ id: { equals: id } }, { questionId: { equals: questionId } }] }, ...as(staff) })
-    if (res.errors.length) throw new Error(String(res.errors[0].message))
-    if (res.docs.length !== 1) throw new Error('This question has changed. Reload the page and try again.')
+    // Holds the question's lock, so no studio save or move on it is between its check and its write.
+    const context: Record<string, unknown> = {}
+    try {
+      await lockQuestionForDelete(staff.payload, context, id)
+      const res = await staff.payload.delete({ collection: 'questions', where: { and: [{ id: { equals: id } }, { questionId: { equals: questionId } }] }, ...as(staff) })
+      if (res.errors.length) throw new Error(String(res.errors[0].message))
+      if (res.docs.length !== 1) throw new Error('This question has changed. Reload the page and try again.')
+    } finally {
+      await releaseQuestionLock(staff.payload, context)
+    }
   }, 'admin')
   revalidatePath('/', 'layout')
   return result

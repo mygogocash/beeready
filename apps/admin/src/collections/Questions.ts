@@ -68,8 +68,8 @@ const drizzleOf = (req: PayloadRequest) => (req.payload.db as unknown as { drizz
  * no other studio write can commit in between, and the version only changes when the content does.
  * An abandoned lock (a crashed request) expires after LOCK_MS.
  */
-async function claimQuestionLock(req: PayloadRequest, context: Record<string, unknown>, id: number, expected: string, draftOnly: boolean) {
-  const db = drizzleOf(req)
+/** Takes the question's lock for this write, or throws BUSY while another write holds it. */
+async function acquireLock(db: Drizzle, context: Record<string, unknown>, id: number) {
   const token = crypto.randomUUID()
   const now = Date.now()
   const got = await db.all(
@@ -79,9 +79,23 @@ async function claimQuestionLock(req: PayloadRequest, context: Record<string, un
   )
   if (got.length !== 1) throw new APIError(BUSY, 409, null, true)
   context[LOCK_TOKEN_CONTEXT] = { id, token }
+}
+
+async function claimQuestionLock(req: PayloadRequest, context: Record<string, unknown>, id: number, expected: string, draftOnly: boolean) {
+  const db = drizzleOf(req)
+  await acquireLock(db, context, id)
   const [row] = await db.all(sql`SELECT \`updated_at\` AS \`version\`, \`status\` FROM \`questions\` WHERE \`id\` = ${id}`)
   if (draftOnly && row?.status !== 'draft') throw new APIError(NOT_DRAFT, 409, null, true)
   if (row?.version !== expected) throw new APIError(CHANGED, 409, null, true)
+}
+
+/**
+ * A studio delete takes the same lock, so it cannot remove a question (whose id a new question
+ * could then reuse) while a studio save or status move on it is between its check and its write.
+ * The caller releases it with releaseQuestionLock.
+ */
+export async function lockQuestionForDelete(payload: PayloadRequest['payload'], context: Record<string, unknown>, id: number) {
+  await acquireLock((payload.db as unknown as { drizzle: Drizzle }).drizzle, context, id)
 }
 
 /**

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, releaseQuestionLock } from '../src/collections/Questions'
+import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, lockQuestionForDelete, releaseQuestionLock } from '../src/collections/Questions'
 import { importPacks } from '../src/lib/pack-import'
 import { stemFromText } from '../src/studio/stem'
 import { startLocalPayload, type LocalPayload } from './local-payload'
@@ -14,6 +14,12 @@ async function guarded<T>(context: Record<string, unknown>, write: (context: Rec
   } finally {
     await releaseQuestionLock(local.payload, context)
   }
+}
+
+/** An admin, created if this test runs alone (the first user always becomes an admin). */
+async function anAdmin() {
+  const { docs: [found] } = await local.payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1, depth: 0 })
+  return found ?? (await local.payload.create({ collection: 'users', data: { email: 'admin@example.test', password: 'test password', role: 'admin' } }))
 }
 
 beforeAll(async () => {
@@ -120,7 +126,7 @@ describe('studio staff actions target the account the row showed', () => {
   it('changes nothing when the id now belongs to a different email', async () => {
     const { sameAccount } = await import('../src/studio/accounts')
     const { payload } = local
-    const { docs: [admin] } = await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1, depth: 0 })
+    const admin = await anAdmin()
     const as = { user: admin, overrideAccess: false as const }
     const target = await payload.create({ collection: 'users', data: { email: 'target@example.test', password: 'test password', role: 'reviewer' } })
 
@@ -137,11 +143,27 @@ describe('studio staff actions target the account the row showed', () => {
 describe('studio deletes target the record the page showed', () => {
   it('deletes nothing when the id now holds a different question', async () => {
     const { payload } = local
-    const { docs: [admin] } = await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1, depth: 0 })
+    const admin = await anAdmin()
     const { docs: [q] } = await payload.find({ collection: 'questions', limit: 1, depth: 0 })
     const as = { user: admin, overrideAccess: false as const }
     const stale = await payload.delete({ collection: 'questions', where: { and: [{ id: { equals: q.id } }, { questionId: { equals: 'not-this-one' } }] }, ...as })
     expect(stale.docs).toHaveLength(0)
     expect((await payload.findByID({ collection: 'questions', id: q.id, depth: 0 })).questionId).toBe(q.questionId)
+  })
+})
+
+describe('a studio delete waits for the question lock', () => {
+  it('refuses to lock a question while a save holds its lock', async () => {
+    const { docs: [q] } = await local.payload.find({ collection: 'questions', limit: 1, depth: 0 })
+    const held: Record<string, unknown> = {}
+    await lockQuestionForDelete(local.payload, held, q.id)
+    try {
+      await expect(lockQuestionForDelete(local.payload, {}, q.id)).rejects.toThrow(/saving this question/)
+    } finally {
+      await releaseQuestionLock(local.payload, held)
+    }
+    const again: Record<string, unknown> = {}
+    await lockQuestionForDelete(local.payload, again, q.id)
+    await releaseQuestionLock(local.payload, again)
   })
 })
