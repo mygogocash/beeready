@@ -17,6 +17,7 @@ import {
   Reveal,
   SectionHeading,
   SlideUp,
+  Sticker,
   Text,
   ToastView,
   TrialPill,
@@ -278,6 +279,7 @@ export function BackLink({ href, label = 'กลับ' }: { href: Href; label?:
 export function TrialGate() {
   return (
     <Card testID="trial-gate" tone="cream" size="panel" className="items-center gap-4">
+      <Sticker name="state-lock" size={104} />
       <Text variant="h3" className="text-center">
         ทดลองใช้ฟรีครบ 7 วันแล้ว
       </Text>

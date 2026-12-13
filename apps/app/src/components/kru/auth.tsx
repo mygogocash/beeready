@@ -2,7 +2,7 @@ import type { FeaturesResponse } from '@beeready/shared';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { Art, Button, Highlight, Text, TextField } from '@/components/bee';
+import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
 import { api } from '@/lib/api';
 import { kruApi } from '@/lib/kru-api';
 import { toastError } from '@/lib/kru-toast';
@@ -69,15 +69,18 @@ export function Field({
   return <TextField label={label} value={value} onChange={onChange} placeholder={placeholder} error={error} secure={secure} testID={testID} />;
 }
 
-/** Left side of log-in and register: name tag, headline, one line, the login art (L: keep for now). */
-export function AuthIntro() {
+/**
+ * Left side of log-in and register: name tag, headline, one line, and a bee from the sticker set
+ * (log-in waves hello; register shows the free-trial sign). It replaced the old login art.
+ */
+export function AuthIntro({ sticker = 'bee-wave' }: { sticker?: StickerName }) {
   return (
     <View className="min-w-full sm:min-w-[280px] flex-1 justify-center gap-4">
       <Highlight size="h2">BeeReady</Highlight>
       <Text variant="h3">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว</Text>
       <Text>เรียนสั้น ๆ ฝึกทำโจทย์ แล้วดูว่าต้องเน้นตรงไหน ครบทั้งภาค ก ข และ ค ในที่เดียว</Text>
-      <View className="hidden md:flex">
-        <Art name="login" width={560} />
+      <View className="hidden items-center md:flex">
+        <Sticker name={sticker} size={380} float />
       </View>
     </View>
   );

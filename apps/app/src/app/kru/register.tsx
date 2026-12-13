@@ -13,7 +13,7 @@ import { View } from 'react-native';
 import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
-import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Text, TextLink } from '@/components/bee';
+import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
@@ -149,7 +149,7 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
 
   return (
     <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
-      <AuthIntro />
+      <AuthIntro sticker="bee-free-trial" />
       <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
         <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
         <Text variant="h3">สมัครเพื่อทดลองใช้ฟรี 7 วัน</Text>
@@ -244,10 +244,15 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
   };
   return (
     <View className="mx-auto w-full max-w-[1100px] gap-8 py-4 md:py-10">
-      <View className="gap-2">
-        <Pill>ขั้นที่ 2 จาก 2 · สมุดกำลังใจ</Pill>
-        <Text variant="h2">เกือบเสร็จแล้ว {profile.nickname}!</Text>
-        <Text tone="muted">เขียนเป้าหมายและคำกำลังใจไว้ เราจะนำไปแสดงก่อนเริ่มฝึกทุกครั้ง</Text>
+      <View className="flex-row items-center gap-4">
+        <View className="flex-1 gap-2">
+          <Pill>ขั้นที่ 2 จาก 2 · สมุดกำลังใจ</Pill>
+          <Text variant="h2">เกือบเสร็จแล้ว {profile.nickname}!</Text>
+          <Text tone="muted">เขียนเป้าหมายและคำกำลังใจไว้ เราจะนำไปแสดงก่อนเริ่มฝึกทุกครั้ง</Text>
+        </View>
+        <View className="hidden sm:flex">
+          <Sticker name="bee-write-notebook" size={132} />
+        </View>
       </View>
       <View className="flex-row flex-wrap items-start gap-10">
         <View className="min-w-full sm:min-w-[300px] flex-[1.15]">

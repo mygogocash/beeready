@@ -3,7 +3,7 @@ import { Link } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Text, TextLink } from '@/components/bee';
+import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { CalendarBlock } from '@/components/kru/calendar';
 import { KruPage, SectionTitle } from '@/components/kru/page';
@@ -51,6 +51,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
     <KruPage testID="kru-home">
       {g ? (
         <View className="flex-row flex-wrap items-center gap-x-4 gap-y-2">
+          <Sticker name="bee-wave" size={64} />
           <Text variant="lead" weight="medium">
             {g.hello}
           </Text>
