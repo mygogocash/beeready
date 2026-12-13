@@ -51,6 +51,10 @@ The studio is only a UI. Payload stays the database and the rules: every read an
 - The question stem is Lexical rich text; the studio edits it as text, one paragraph per line, with `**bold**` for key terms (`src/studio/stem.ts`).
 - Light and dark mode: the switch in the top bar (saved in the browser).
 
+### Write guards and accepted risk
+
+D1 has no transactions. A studio save or status move sends the version the user saw and holds a short lock on the question (table `question_locks`, 15 s) from the hook's check until the write is read back, so two studio writes cannot interleave and a stale approval or a save after the question left draft is refused. Staff role changes and removals match the row by id and email. Accepted risk (owner's decision, 2026-12-13): writes made at the same moment through the old `/admin` panel or the REST API do not take the lock, a lock holder that outlives the 15 s is not fenced, and Payload still writes by id after its match. Each needs two staff acting on the same question or account within milliseconds, and the result shows on the next reload.
+
 ## Cloudflare Access
 
 The deployed admin is behind Cloudflare Access, application "BeeReady Admin (dev)" (team `gogocash.cloudflareaccess.com`). Its policy allows the `gogocash.co` and `formulal.cc` email domains (Google Workspace for gogocash.co, a passkey, or a one-time PIN by email) and the smoke-test service token. As a second lock, the Worker entry `apps/admin/worker.mjs` (which wraps the OpenNext Worker; `assets.run_worker_first` sends every request to it, static files included) and again `src/middleware.ts` refuse (403, `src/lib/access-gate.ts`) any request without a valid Access JWT (the `Cf-Access-Jwt-Assertion` header or the `CF_Authorization` cookie) for that team and the application's AUD tag (`CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` in the `wrangler.jsonc` vars; neither is secret). Without those vars (`next dev`) or on a loopback host (a local preview), nothing is checked. A new admin hostname needs an Access application, and its AUD tag in the vars.
