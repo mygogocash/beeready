@@ -1,5 +1,9 @@
 # Contributing
 
+BeeReady is proprietary software owned by Formula L ([LICENSE](LICENSE)). Only people Formula L has invited may contribute. By opening a pull request, you agree that your contribution becomes part of BeeReady under the same terms and that Formula L may use it without restriction. Outside contributions are not accepted; to ask about using BeeReady, email info@formulal.cc.
+
+Keep the repository public-safe: no answer keys, unreleased question banks, secrets, personal data or private planning notes in commits, issues or pull requests.
+
 ## How code lands
 
 **Branch → PR → CI → CodeRabbit approval → merge.**
