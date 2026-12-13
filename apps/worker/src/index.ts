@@ -33,6 +33,7 @@ import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimi
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
+import { kruRoutes } from './kru/routes';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type UserProgress, isUserDeleted } from './progress-do';
 import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
@@ -120,7 +121,29 @@ app.post('/auth/sign-in/anonymous', async (c, next) => {
   await next();
 });
 
+// Email sign-up and sign-in (the ครูผู้ช่วย register page): each sign-up creates a D1 user and each
+// sign-in costs a password hash, so both share the per-IP limit of guest sign-up.
+app.post('/auth/sign-up/email', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+app.post('/auth/sign-in/email', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+
 app.on(['GET', 'POST'], '/auth/*', (c) => authFor(c).handler(c.req.raw));
+
+// The ครูผู้ช่วย app (src/kru/routes.ts).
+app.route(
+  '/kru',
+  kruRoutes({
+    user: (c, opts) => requireUser(c, opts),
+    progress: progressOf,
+  }),
+);
 
 app.get('/features', (c) => {
   const body: FeaturesResponse = {

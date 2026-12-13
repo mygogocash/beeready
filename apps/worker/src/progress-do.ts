@@ -34,6 +34,7 @@ import { DurableObject } from 'cloudflare:workers';
 
 import { getExam } from './content';
 import type { Env } from './env';
+import { KRU_OPS, KruStore, type KruOp } from './kru/store';
 
 /** A set scored by the Worker, ready to store. */
 export interface ScoredAttempt {
@@ -396,6 +397,16 @@ export class UserProgress extends DurableObject<Env> {
       for (const r of dump.reports) this.insertReport(r.id, r.question_id, r.reason, r.note, r.created_at);
     });
     return { attemptsAdded: added };
+  }
+
+  /**
+   * ครูผู้ช่วย data (src/kru/store.ts). It is kept in this same object, so deletion, the guest
+   * clean-up and "reset progress" erase it too, and a deleted user's tombstone blocks it.
+   */
+  kru(op: KruOp, input?: unknown): unknown {
+    if (!KRU_OPS.includes(op)) throw new Error(`unknown kru op: ${String(op)}`);
+    const store = new KruStore(this.sql, (fn) => this.ctx.storage.transactionSync(fn));
+    return (store[op] as (input: unknown) => unknown).call(store, input);
   }
 
   /** Erases everything but keeps the user ("reset progress"): the tables come back empty. */

@@ -1,0 +1,348 @@
+/**
+ * The ครูผู้ช่วย part of a learner's Durable Object: profile and notebook, calendar marks, lesson
+ * reading, and every try at a lesson quiz, practice set or full set.
+ *
+ * It lives in the same UserProgress object as the ก.พ. progress (one call, UserProgress.kru()),
+ * so account deletion, the guest clean-up and "reset progress" erase it with everything else,
+ * and a deleted user's tombstone blocks it too. Its tables have their own names (kru_*) and are
+ * created on first use.
+ */
+import type { AnsweredQuestion, CalendarMark, KruAttempt, KruAttemptKind, KruAttemptState, KruPartId, KruProfile, MarkInput } from '@beeready/shared';
+import { MAX_USER_MARKS } from '@beeready/shared';
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS kru_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS kru_marks (
+     id TEXT PRIMARY KEY, day TEXT NOT NULL, type TEXT NOT NULL, lesson_id TEXT, set_id TEXT,
+     note TEXT, time TEXT, repeat TEXT NOT NULL, until TEXT, created_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS kru_reading (lesson_id TEXT PRIMARY KEY, seen TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS kru_attempts (
+     id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref_id TEXT NOT NULL, part_id TEXT NOT NULL,
+     started_at INTEGER NOT NULL, finished_at INTEGER, total INTEGER NOT NULL,
+     correct INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0,
+     limit_sec INTEGER, used_sec INTEGER NOT NULL DEFAULT 0,
+     question_ids TEXT NOT NULL, state TEXT, result TEXT)`,
+  `CREATE INDEX IF NOT EXISTS kru_attempts_ref ON kru_attempts (kind, ref_id, started_at)`,
+  `CREATE TABLE IF NOT EXISTS kru_answers (
+     attempt_id TEXT NOT NULL, question_id TEXT NOT NULL, part_id TEXT NOT NULL, subject_id TEXT NOT NULL,
+     topic_id TEXT NOT NULL, correct INTEGER NOT NULL, at INTEGER NOT NULL,
+     PRIMARY KEY (attempt_id, question_id))`,
+  `CREATE INDEX IF NOT EXISTS kru_answers_at ON kru_answers (at)`,
+];
+
+/** Saved while a set is in progress, so "ทำค้างไว้" resumes where the learner stopped. */
+export type AttemptState = KruAttemptState;
+
+/** One scored question of a finished attempt (the review shows these with the answer key). */
+export interface ScoredKruAnswer {
+  questionId: string;
+  subjectId: string;
+  topicId: string;
+  choice: number | null;
+  correct: boolean;
+}
+
+export interface StoredAttempt extends KruAttempt {
+  questionIds: string[];
+  state: AttemptState | null;
+  answers: ScoredKruAnswer[] | null;
+}
+
+type AttemptRow = {
+  id: string;
+  kind: string;
+  ref_id: string;
+  part_id: string;
+  started_at: number;
+  finished_at: number | null;
+  total: number;
+  correct: number;
+  answered: number;
+  limit_sec: number | null;
+  used_sec: number;
+  question_ids: string;
+  state: string | null;
+  result: string | null;
+};
+
+type MarkRow = {
+  id: string;
+  day: string;
+  type: string;
+  lesson_id: string | null;
+  set_id: string | null;
+  note: string | null;
+  time: string | null;
+  repeat: string;
+  until: string | null;
+};
+
+/** Answer rows older than this are dropped when a set finishes (the analysis looks back 7 days). */
+const ANSWER_KEEP_MS = 400 * 86_400_000;
+
+function toAttempt(r: AttemptRow): StoredAttempt {
+  return {
+    id: r.id,
+    kind: r.kind as KruAttemptKind,
+    refId: r.ref_id,
+    partId: r.part_id as KruPartId,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+    total: r.total,
+    correct: r.correct,
+    answered: r.answered,
+    limitSec: r.limit_sec,
+    usedSec: r.used_sec,
+    questionIds: JSON.parse(r.question_ids) as string[],
+    state: r.state ? (JSON.parse(r.state) as AttemptState) : null,
+    answers: r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : null,
+  };
+}
+
+function toMark(r: MarkRow): CalendarMark {
+  const m: CalendarMark = { id: r.id, source: 'user', day: r.day, type: r.type as CalendarMark['type'], repeat: r.repeat as CalendarMark['repeat'] };
+  if (r.lesson_id) m.lessonId = r.lesson_id;
+  if (r.set_id) m.setId = r.set_id;
+  if (r.note) m.note = r.note;
+  if (r.time) m.time = r.time;
+  if (r.until) m.until = r.until;
+  return m;
+}
+
+export class KruStore {
+  constructor(
+    private readonly sql: SqlStorage,
+    private readonly transaction: <T>(fn: () => T) => T,
+  ) {
+    for (const stmt of SCHEMA) sql.exec(stmt);
+  }
+
+  private meta(key: string): string | null {
+    return this.sql.exec<{ value: string }>(`SELECT value FROM kru_meta WHERE key = ?`, key).toArray()[0]?.value ?? null;
+  }
+
+  private setMeta(key: string, value: string) {
+    this.sql.exec(`INSERT INTO kru_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value);
+  }
+
+  // ---- profile ------------------------------------------------------------------------------------
+
+  getProfile(): KruProfile | null {
+    const v = this.meta('profile');
+    return v ? (JSON.parse(v) as KruProfile) : null;
+  }
+
+  putProfile(profile: KruProfile): KruProfile {
+    this.setMeta('profile', JSON.stringify(profile));
+    return profile;
+  }
+
+  /** The first day the suggested plan was shown: the plan stays anchored there, so it does not shift daily. */
+  planStart(today: string): string {
+    const v = this.meta('plan_start');
+    if (v) return v;
+    this.setMeta('plan_start', today);
+    return today;
+  }
+
+  // ---- calendar -----------------------------------------------------------------------------------
+
+  listMarks(): CalendarMark[] {
+    return this.sql.exec<MarkRow>(`SELECT * FROM kru_marks ORDER BY day, time`).toArray().map(toMark);
+  }
+
+  addMark(input: { id: string; mark: MarkInput; now: number }): CalendarMark | 'too_many' {
+    const count = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM kru_marks`).one().n;
+    if (count >= MAX_USER_MARKS) return 'too_many';
+    const m = input.mark;
+    this.sql.exec(
+      `INSERT INTO kru_marks (id, day, type, lesson_id, set_id, note, time, repeat, until, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      input.id,
+      m.day,
+      m.type,
+      m.lessonId ?? null,
+      m.setId ?? null,
+      m.note ?? null,
+      m.time ?? null,
+      m.repeat,
+      m.until ?? null,
+      input.now,
+    );
+    return this.getMark(input.id)!;
+  }
+
+  getMark(id: string): CalendarMark | null {
+    const r = this.sql.exec<MarkRow>(`SELECT * FROM kru_marks WHERE id = ?`, id).toArray()[0];
+    return r ? toMark(r) : null;
+  }
+
+  updateMark(input: { id: string; mark: MarkInput }): CalendarMark | null {
+    const m = input.mark;
+    const changed = this.sql.exec(
+      `UPDATE kru_marks SET day = ?, type = ?, lesson_id = ?, set_id = ?, note = ?, time = ?, repeat = ?, until = ? WHERE id = ?`,
+      m.day,
+      m.type,
+      m.lessonId ?? null,
+      m.setId ?? null,
+      m.note ?? null,
+      m.time ?? null,
+      m.repeat,
+      m.until ?? null,
+      input.id,
+    ).rowsWritten;
+    return changed ? this.getMark(input.id) : null;
+  }
+
+  deleteMark(id: string): boolean {
+    return this.sql.exec(`DELETE FROM kru_marks WHERE id = ?`, id).rowsWritten > 0;
+  }
+
+  // ---- lessons ------------------------------------------------------------------------------------
+
+  getReading(lessonId: string): string[] {
+    const r = this.sql.exec<{ seen: string }>(`SELECT seen FROM kru_reading WHERE lesson_id = ?`, lessonId).toArray()[0];
+    return r ? (JSON.parse(r.seen) as string[]) : [];
+  }
+
+  /** Adds sections to what was seen (never removes: scrolling back up keeps the progress). */
+  addReading(input: { lessonId: string; seen: string[]; now: number }): string[] {
+    const seen = [...new Set([...this.getReading(input.lessonId), ...input.seen])].slice(0, 50);
+    this.sql.exec(
+      `INSERT INTO kru_reading (lesson_id, seen, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT (lesson_id) DO UPDATE SET seen = excluded.seen, updated_at = excluded.updated_at`,
+      input.lessonId,
+      JSON.stringify(seen),
+      input.now,
+    );
+    return seen;
+  }
+
+  // ---- attempts -----------------------------------------------------------------------------------
+
+  startAttempt(input: { id: string; kind: KruAttemptKind; refId: string; partId: KruPartId; questionIds: string[]; limitSec: number | null; now: number }): StoredAttempt {
+    this.sql.exec(
+      `INSERT INTO kru_attempts (id, kind, ref_id, part_id, started_at, total, limit_sec, question_ids)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      input.id,
+      input.kind,
+      input.refId,
+      input.partId,
+      input.now,
+      input.questionIds.length,
+      input.limitSec,
+      JSON.stringify(input.questionIds),
+    );
+    return this.getAttempt(input.id)!;
+  }
+
+  getAttempt(id: string): StoredAttempt | null {
+    const r = this.sql.exec<AttemptRow>(`SELECT * FROM kru_attempts WHERE id = ?`, id).toArray()[0];
+    return r ? toAttempt(r) : null;
+  }
+
+  /** The newest unfinished attempt of a set, to resume it. */
+  openAttempt(input: { kind: KruAttemptKind; refId: string }): StoredAttempt | null {
+    const r = this.sql
+      .exec<AttemptRow>(
+        `SELECT * FROM kru_attempts WHERE kind = ? AND ref_id = ? AND finished_at IS NULL ORDER BY started_at DESC LIMIT 1`,
+        input.kind,
+        input.refId,
+      )
+      .toArray()[0];
+    return r ? toAttempt(r) : null;
+  }
+
+  /** Drops unfinished attempts of a set ("เริ่มใหม่" over a "ทำค้างไว้" one). */
+  abandonOpen(input: { kind: KruAttemptKind; refId: string }): number {
+    return this.sql.exec(`DELETE FROM kru_attempts WHERE kind = ? AND ref_id = ? AND finished_at IS NULL`, input.kind, input.refId).rowsWritten;
+  }
+
+  saveState(input: { id: string; state: AttemptState }): boolean {
+    return this.sql.exec(`UPDATE kru_attempts SET state = ? WHERE id = ? AND finished_at IS NULL`, JSON.stringify(input.state), input.id).rowsWritten > 0;
+  }
+
+  /** Stores the score of a finished attempt and its answers (for the analysis), once. */
+  finishAttempt(input: { id: string; answers: ScoredKruAnswer[]; partId: KruPartId; usedSec: number; now: number }): StoredAttempt | null {
+    return this.transaction(() => {
+      const current = this.getAttempt(input.id);
+      if (!current) return null;
+      if (current.finishedAt !== null) return current;
+      const correct = input.answers.filter((a) => a.correct).length;
+      const answered = input.answers.filter((a) => a.choice !== null).length;
+      this.sql.exec(
+        `UPDATE kru_attempts SET finished_at = ?, correct = ?, answered = ?, used_sec = ?, result = ?, state = NULL WHERE id = ?`,
+        input.now,
+        correct,
+        answered,
+        input.usedSec,
+        JSON.stringify(input.answers),
+        input.id,
+      );
+      for (const a of input.answers) {
+        this.sql.exec(
+          `INSERT INTO kru_answers (attempt_id, question_id, part_id, subject_id, topic_id, correct, at)
+           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+          input.id,
+          a.questionId,
+          input.partId,
+          a.subjectId,
+          a.topicId,
+          a.correct ? 1 : 0,
+          input.now,
+        );
+      }
+      this.sql.exec(`DELETE FROM kru_answers WHERE at < ?`, input.now - ANSWER_KEEP_MS);
+      return this.getAttempt(input.id);
+    });
+  }
+
+  /** Every attempt without its per-question detail (history, lesson cards, celebration). */
+  listAttempts(): KruAttempt[] {
+    return this.sql
+      .exec<AttemptRow>(
+        `SELECT id, kind, ref_id, part_id, started_at, finished_at, total, correct, answered, limit_sec, used_sec,
+           '[]' AS question_ids, NULL AS state, NULL AS result FROM kru_attempts ORDER BY started_at`,
+      )
+      .toArray()
+      .map((r) => {
+        const { questionIds: _q, state: _s, answers: _a, ...summary } = toAttempt(r);
+        return summary;
+      });
+  }
+
+  /** Answered questions for the analysis, newest first, since `since` (epoch ms). */
+  answers(input: { since: number }): AnsweredQuestion[] {
+    return this.sql
+      .exec<{ part_id: string; subject_id: string; topic_id: string; correct: number; at: number }>(
+        `SELECT part_id, subject_id, topic_id, correct, at FROM kru_answers WHERE at >= ? ORDER BY at DESC`,
+        input.since,
+      )
+      .toArray()
+      .map((r) => ({ partId: r.part_id as KruPartId, subjectId: r.subject_id, topicId: r.topic_id, correct: r.correct === 1, at: r.at }));
+  }
+}
+
+/** The methods UserProgress.kru() may call. */
+export const KRU_OPS = [
+  'getProfile',
+  'putProfile',
+  'planStart',
+  'listMarks',
+  'addMark',
+  'getMark',
+  'updateMark',
+  'deleteMark',
+  'getReading',
+  'addReading',
+  'startAttempt',
+  'getAttempt',
+  'openAttempt',
+  'abandonOpen',
+  'saveState',
+  'finishAttempt',
+  'listAttempts',
+  'answers',
+] as const satisfies readonly (keyof KruStore)[];
+
+export type KruOp = (typeof KRU_OPS)[number];

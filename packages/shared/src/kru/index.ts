@@ -6,3 +6,4 @@ export * from './lesson';
 export * from './practice';
 export * from './profile';
 export * from './trial';
+export * from './api';

@@ -1,0 +1,139 @@
+import type { KruAnalysis, FocusItem } from './analysis';
+import type { CalendarMark } from './calendar';
+import type { KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
+import type { LessonDoc } from './lesson';
+import type { KruAttempt, PassBadge, PracticeHistory } from './practice';
+import type { KruProfile } from './profile';
+import type { TrialStatus } from './trial';
+import type { Question } from '../content';
+
+/** Response and request shapes of /api/kru/*. */
+
+export type SignInProvider = 'email' | 'line' | 'google';
+
+export interface KruMeResponse {
+  user: { id: string; name: string; email: string | null; createdAt: number; provider: SignInProvider | null };
+  trial: TrialStatus;
+  /** null until register step 1 is saved (a LINE or Google sign-up still fills it in). */
+  profile: KruProfile | null;
+}
+
+/** One question after it was scored: the learner's choice, the answer and why. */
+export interface KruReviewItem {
+  questionId: string;
+  choice: number | null;
+  answerIndex: number;
+  explanation: string;
+  correct: boolean;
+}
+
+export interface KruLessonResponse {
+  info: KruLessonInfo;
+  doc: LessonDoc;
+  /** The ลองทำ questions, without answers. */
+  quiz: Question[];
+  /** Section ids already read ("อ่านไปแล้ว N%"). */
+  seen: string[];
+  understanding: number | null;
+}
+
+/** GET /api/kru/lessons: "ความเข้าใจ" for every lesson card. */
+export interface KruLessonsResponse {
+  understanding: Record<string, number | null>;
+}
+
+export interface KruQuizRequest {
+  answers: { questionId: string; choice: number | null }[];
+}
+
+export interface KruQuizResponse {
+  correct: number;
+  total: number;
+  pct: number;
+  review: KruReviewItem[];
+}
+
+export interface KruStartRequest {
+  timerOn: boolean;
+  minutes?: number | null;
+  /** Throw away an unfinished try and start again. */
+  restart?: boolean;
+}
+
+export interface KruAttemptState {
+  answers: Record<string, number | null>;
+  flagged: string[];
+  current: number;
+}
+
+/** An attempt in progress: what the test page needs. */
+export interface KruOpenAttemptResponse {
+  status: 'open';
+  attemptId: string;
+  set: KruSetInfo;
+  questions: Question[];
+  startedAt: number;
+  limitSec: number | null;
+  /** Epoch ms when the time runs out, or null with no timer. The server's clock. */
+  deadline: number | null;
+  state: KruAttemptState | null;
+  resumed: boolean;
+}
+
+export interface KruTopicResult {
+  topicId: string;
+  title: string;
+  correct: number;
+  total: number;
+  pct: number;
+}
+
+/** A finished attempt: the results page. The เฉลย stays viewable at any time later. */
+export interface KruResultResponse {
+  status: 'finished';
+  attempt: KruAttempt;
+  set: KruSetInfo;
+  passPct: number;
+  passed: boolean;
+  byTopic: KruTopicResult[];
+  questions: Question[];
+  review: KruReviewItem[];
+  /** The ~3 s celebration, only when passed. */
+  celebration: { badges: PassBadge[]; pct: number } | null;
+}
+
+export type KruAttemptResponse = KruOpenAttemptResponse | KruResultResponse;
+
+export interface KruSaveStateRequest {
+  state: KruAttemptState;
+}
+
+export interface KruSubmitRequest {
+  answers: { questionId: string; choice: number | null }[];
+}
+
+export interface KruHistoryResponse extends PracticeHistory {
+  partId: KruPartId;
+  /** The "ชุดใหม่" card. */
+  nextSet: KruSetInfo | null;
+  latestFull: KruAttempt | null;
+}
+
+export interface KruAnalysisResponse {
+  analysis: KruAnalysis;
+  /** Weakest topics per part (the ภาค page chips). */
+  partFocus: Record<KruPartId, FocusItem[]>;
+  /** Latest finished full set per part (the ภาค banner). */
+  latestFull: Record<KruPartId, KruAttempt | null>;
+  /** true before the first answered question (the first-visit Home). */
+  empty: boolean;
+}
+
+export interface KruCalendarResponse {
+  today: string;
+  /** Official, plan and user marks; expand them with expandMarks(). */
+  marks: CalendarMark[];
+  countdown: { day: string; days: number; note?: string } | null;
+  /** false while the official dates are placeholders ("รอประกาศ"). */
+  officialConfirmed: boolean;
+}

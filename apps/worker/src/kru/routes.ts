@@ -1,0 +1,443 @@
+/**
+ * /api/kru/*: the ครูผู้ช่วย app (the approved designs).
+ *
+ * Every route needs a signed-in account; guests (the ก.พ. v1's anonymous sessions) get 403
+ * account_required, because the new flow starts at log-in or register. Lessons, quizzes and
+ * starting a set also need the free trial (or a plan): 403 trial_ended after it. Profile, calendar,
+ * history and finished results stay open.
+ *
+ * Answers never leave the server before a quiz or set is submitted: questions go out through
+ * publicQuestion(), and scoring happens here.
+ */
+import {
+  type AnsweredQuestion,
+  type CalendarMark,
+  type KruAnalysisResponse,
+  type KruAttempt,
+  type KruAttemptResponse,
+  type KruAttemptState,
+  type KruCalendarResponse,
+  type KruHistoryResponse,
+  type KruLessonResponse,
+  type KruLessonsResponse,
+  type KruMeResponse,
+  type KruOpenAttemptResponse,
+  type KruPartId,
+  type KruProfile,
+  type KruQuizResponse,
+  type KruResultResponse,
+  type KruReviewItem,
+  type KruSetInfo,
+  OFFICIAL_DATES,
+  type SignInProvider,
+  bangkokDay,
+  celebration,
+  examCountdown,
+  isPass,
+  kruAnalysis,
+  latestFullSet,
+  lessonUnderstanding,
+  nextNewSet,
+  officialMarks,
+  parseKruProfile,
+  parseMarkInput,
+  partFocus,
+  practiceHistory,
+  setsOf,
+  suggestPlan,
+  timeLimitSec,
+  trialStatus,
+} from '@beeready/shared';
+import { type Context, Hono } from 'hono';
+
+import type { Env } from '../env';
+import type { UserProgress } from '../progress-do';
+import { catalog, kruQuestions, lessonContent, publicQuestion, setContent } from './content';
+import type { KruOp, KruStore, ScoredKruAnswer, StoredAttempt } from './store';
+
+export type AppEnv = { Bindings: Env };
+
+interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: Date | string | number;
+  isAnonymous?: boolean | null;
+}
+
+export interface KruDeps {
+  /** The signed-in user (fresh = skip the session cookie cache; every write uses it). */
+  // biome-ignore lint/suspicious/noExplicitAny: any route of this app
+  user(c: Context<AppEnv, any, any>, opts?: { fresh?: boolean }): Promise<SessionUser | null>;
+  progress(ctx: ExecutionContext): DurableObjectNamespace<UserProgress>;
+}
+
+const noStore = { 'Cache-Control': 'private, no-store' };
+/** Grace after the deadline for a submit in flight (slow network, the auto-submit at 0). */
+const SUBMIT_GRACE_SEC = 120;
+const MAX_BODY_ANSWERS = 300;
+
+type Store = { [K in KruOp]: (input?: Parameters<KruStore[K]>[0]) => Promise<ReturnType<KruStore[K]>> };
+
+function storeFor(ns: DurableObjectNamespace<UserProgress>, userId: string): Store {
+  const stub = ns.getByName(userId);
+  return new Proxy({} as Store, {
+    get: (_t, op: string) => (input?: unknown) => (stub.kru as (op: string, input?: unknown) => Promise<unknown>)(op, input),
+  });
+}
+
+function createdMs(u: SessionUser): number {
+  const v = u.createdAt;
+  return v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(v);
+}
+
+async function providerOf(db: D1Database, userId: string): Promise<SignInProvider | null> {
+  const rows = await db.prepare(`SELECT provider_id FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId).all<{ provider_id: string }>();
+  const p = rows.results[0]?.provider_id;
+  return p === 'credential' ? 'email' : p === 'line' || p === 'google' ? p : null;
+}
+
+async function readJson<T>(req: Request): Promise<T | null> {
+  const text = await req.text();
+  if (text.length > 64 * 1024) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Scores answers against the attempt's questions. Unknown or repeated ids make it invalid. */
+function scoreFor(questionIds: string[], input: unknown): ScoredKruAnswer[] | null {
+  if (!Array.isArray(input) || input.length > MAX_BODY_ANSWERS) return null;
+  const allowed = new Set(questionIds);
+  const choices = new Map<string, number | null>();
+  for (const a of input as { questionId?: unknown; choice?: unknown }[]) {
+    if (typeof a?.questionId !== 'string' || !allowed.has(a.questionId) || choices.has(a.questionId)) return null;
+    const q = kruQuestions.get(a.questionId)!;
+    const choice = a.choice === null || a.choice === undefined ? null : Number(a.choice);
+    if (choice !== null && !(Number.isInteger(choice) && choice >= 0 && choice < q.choices.length)) return null;
+    choices.set(a.questionId, choice);
+  }
+  return questionIds.map((id) => {
+    const q = kruQuestions.get(id)!;
+    const choice = choices.get(id) ?? null;
+    return { questionId: id, subjectId: q.subjectId, topicId: q.topicId, choice, correct: choice === q.answerIndex };
+  });
+}
+
+function reviewOf(answers: ScoredKruAnswer[]): KruReviewItem[] {
+  return answers.map((a) => {
+    const q = kruQuestions.get(a.questionId)!;
+    return { questionId: a.questionId, choice: a.choice, answerIndex: q.answerIndex, explanation: q.explanation, correct: a.correct };
+  });
+}
+
+function summary(a: StoredAttempt): KruAttempt {
+  const { questionIds: _q, state: _s, answers: _a, ...rest } = a;
+  return rest;
+}
+
+function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean): KruOpenAttemptResponse {
+  return {
+    status: 'open',
+    attemptId: a.id,
+    set,
+    questions: a.questionIds.map((id) => publicQuestion(kruQuestions.get(id)!)),
+    startedAt: a.startedAt,
+    limitSec: a.limitSec,
+    deadline: a.limitSec === null ? null : a.startedAt + a.limitSec * 1000,
+    state: a.state,
+    resumed,
+  };
+}
+
+function resultResponse(a: StoredAttempt, set: KruSetInfo, all: KruAttempt[]): KruResultResponse {
+  const answers = a.answers ?? [];
+  const topics = new Map<string, { correct: number; total: number }>();
+  for (const x of answers) {
+    const t = topics.get(x.topicId) ?? { correct: 0, total: 0 };
+    t.total += 1;
+    if (x.correct) t.correct += 1;
+    topics.set(x.topicId, t);
+  }
+  const titleOf = (topicId: string) =>
+    catalog.parts.flatMap((p) => p.subjects.flatMap((s) => s.topics)).find((t) => t.id === topicId)?.title ?? topicId;
+  const attempt = summary(a);
+  const earlier = all.filter((x) => x.kind === 'set' && x.refId === a.refId && x.id !== a.id && x.finishedAt !== null && x.finishedAt <= (a.finishedAt ?? 0));
+  return {
+    status: 'finished',
+    attempt,
+    set,
+    passPct: catalog.passPct,
+    passed: isPass(attempt, catalog.passPct),
+    byTopic: [...topics].map(([topicId, t]) => ({ topicId, title: titleOf(topicId), ...t, pct: Math.round((t.correct / t.total) * 100) })),
+    questions: a.questionIds.map((id) => publicQuestion(kruQuestions.get(id)!)),
+    review: reviewOf(answers),
+    celebration: celebration(attempt, earlier, set, catalog.passPct),
+  };
+}
+
+export function kruRoutes(deps: KruDeps) {
+  const app = new Hono<AppEnv>();
+
+  /** The user and their store, or a response to send instead. */
+  async function who(c: Parameters<KruDeps['user']>[0], opts: { fresh?: boolean; needAccess?: boolean } = {}) {
+    const user = await deps.user(c, { fresh: opts.fresh });
+    if (!user) return { error: Response.json({ error: 'unauthorized' }, { status: 401, headers: noStore }) };
+    if (user.isAnonymous) return { error: Response.json({ error: 'account_required' }, { status: 403, headers: noStore }) };
+    const trial = trialStatus(createdMs(user), Date.now());
+    if (opts.needAccess && !trial.hasAccess) return { error: Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore }) };
+    return { user, trial, store: storeFor(deps.progress(c.executionCtx as ExecutionContext), user.id) };
+  }
+
+  app.get('/me', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const [profile, provider] = await Promise.all([w.store.getProfile(), providerOf(c.env.DB, w.user.id)]);
+    const isPlaceholder = /\.invalid$/.test(w.user.email);
+    const body: KruMeResponse = {
+      user: { id: w.user.id, name: w.user.name, email: isPlaceholder ? null : w.user.email, createdAt: createdMs(w.user), provider },
+      trial: w.trial,
+      profile,
+    };
+    return c.json(body, 200, noStore);
+  });
+
+  app.put('/profile', async (c) => {
+    const w = await who(c, { fresh: true });
+    if ('error' in w) return w.error;
+    const parsed = parseKruProfile(await readJson(c.req.raw), bangkokDay(Date.now()));
+    if (!parsed.ok) return c.json({ error: 'invalid_profile', fields: parsed.errors }, 400, noStore);
+    const profile: KruProfile = await w.store.putProfile(parsed.profile);
+    return c.json({ profile }, 200, noStore);
+  });
+
+  // ---- calendar ---------------------------------------------------------------------------------
+
+  app.get('/calendar', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const today = bangkokDay(Date.now());
+    const official = officialMarks();
+    const exam = examCountdown(official, today);
+    const [user, start] = await Promise.all([w.store.listMarks(), w.store.planStart(today)]);
+    const plan = exam ? suggestPlan(catalog, ['a'], start, exam.day) : [];
+    const marks: CalendarMark[] = [...official, ...plan, ...user];
+    const body: KruCalendarResponse = {
+      today,
+      marks,
+      countdown: examCountdown([...official, ...user], today),
+      officialConfirmed: OFFICIAL_DATES.every((d) => d.confirmed),
+    };
+    return c.json(body, 200, noStore);
+  });
+
+  app.post('/calendar', async (c) => {
+    const w = await who(c, { fresh: true });
+    if ('error' in w) return w.error;
+    const parsed = parseMarkInput(await readJson(c.req.raw), catalog);
+    if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
+    const mark = await w.store.addMark({ id: crypto.randomUUID(), mark: parsed.mark, now: Date.now() });
+    if (mark === 'too_many') return c.json({ error: 'too_many_marks' }, 409, noStore);
+    return c.json({ mark }, 201, noStore);
+  });
+
+  app.put('/calendar/:id', async (c) => {
+    const w = await who(c, { fresh: true });
+    if ('error' in w) return w.error;
+    const parsed = parseMarkInput(await readJson(c.req.raw), catalog);
+    if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
+    const mark = await w.store.updateMark({ id: c.req.param('id'), mark: parsed.mark });
+    return mark ? c.json({ mark }, 200, noStore) : c.json({ error: 'not_found' }, 404, noStore);
+  });
+
+  app.delete('/calendar/:id', async (c) => {
+    const w = await who(c, { fresh: true });
+    if ('error' in w) return w.error;
+    return (await w.store.deleteMark(c.req.param('id'))) ? c.body(null, 204, noStore) : c.json({ error: 'not_found' }, 404, noStore);
+  });
+
+  // ---- lessons ----------------------------------------------------------------------------------
+
+  app.get('/lessons', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const attempts = await w.store.listAttempts();
+    const understanding: KruLessonsResponse['understanding'] = {};
+    for (const l of catalog.lessons) {
+      understanding[l.id] = lessonUnderstanding(
+        attempts.filter((a) => a.kind === 'quiz' && a.refId === l.id && a.finishedAt !== null).map((a) => ({ finishedAt: a.finishedAt!, correct: a.correct, total: a.total })),
+      );
+    }
+    return c.json({ understanding } satisfies KruLessonsResponse, 200, noStore);
+  });
+
+  app.get('/lessons/:id', async (c) => {
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    const content = lessonContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const [seen, attempts] = await Promise.all([w.store.getReading(content.info.id), w.store.listAttempts()]);
+    const body: KruLessonResponse = {
+      info: content.info,
+      doc: content.doc,
+      quiz: content.doc.quiz.map((id) => publicQuestion(kruQuestions.get(id)!)),
+      seen,
+      understanding: lessonUnderstanding(
+        attempts.filter((a) => a.kind === 'quiz' && a.refId === content.info.id && a.finishedAt !== null).map((a) => ({ finishedAt: a.finishedAt!, correct: a.correct, total: a.total })),
+      ),
+    };
+    return c.json(body, 200, noStore);
+  });
+
+  app.put('/lessons/:id/reading', async (c) => {
+    const w = await who(c, { fresh: true, needAccess: true });
+    if ('error' in w) return w.error;
+    const content = lessonContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const body = await readJson<{ seen?: unknown }>(c.req.raw);
+    const valid = new Set([...content.doc.sections.map((s) => s.id), 'quiz']);
+    const seenIn = Array.isArray(body?.seen) ? body.seen.filter((s): s is string => typeof s === 'string' && valid.has(s)) : null;
+    if (!seenIn) return c.json({ error: 'invalid_request' }, 400, noStore);
+    const seen = await w.store.addReading({ lessonId: content.info.id, seen: seenIn, now: Date.now() });
+    return c.json({ seen }, 200, noStore);
+  });
+
+  app.post('/lessons/:id/quiz', async (c) => {
+    const w = await who(c, { fresh: true, needAccess: true });
+    if ('error' in w) return w.error;
+    const content = lessonContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const body = await readJson<{ answers?: unknown }>(c.req.raw);
+    const scored = scoreFor(content.doc.quiz, body?.answers);
+    if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    await w.store.startAttempt({ id, kind: 'quiz', refId: content.info.id, partId: content.info.partId, questionIds: content.doc.quiz, limitSec: null, now });
+    await w.store.finishAttempt({ id, answers: scored, partId: content.info.partId, usedSec: 0, now });
+    const correct = scored.filter((a) => a.correct).length;
+    const res: KruQuizResponse = { correct, total: scored.length, pct: Math.round((correct / scored.length) * 100), review: reviewOf(scored) };
+    return c.json(res, 200, noStore);
+  });
+
+  // ---- practice sets ----------------------------------------------------------------------------
+
+  app.post('/sets/:id/start', async (c) => {
+    const w = await who(c, { fresh: true, needAccess: true });
+    if ('error' in w) return w.error;
+    const content = setContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const body = (await readJson<{ timerOn?: unknown; minutes?: unknown; restart?: unknown }>(c.req.raw)) ?? {};
+    const ref = { kind: 'set' as const, refId: content.info.id };
+    if (body.restart === true) await w.store.abandonOpen(ref);
+    else {
+      const open = await w.store.openAttempt(ref);
+      if (open) return c.json(openResponse(open, content.info, true), 200, noStore);
+    }
+    const minutes = typeof body.minutes === 'number' ? body.minutes : null;
+    const attempt = await w.store.startAttempt({
+      id: crypto.randomUUID(),
+      ...ref,
+      partId: content.info.partId,
+      questionIds: content.questionIds,
+      limitSec: timeLimitSec(content.info, { timerOn: body.timerOn !== false, minutes }),
+      now: Date.now(),
+    });
+    return c.json(openResponse(attempt, content.info, false), 201, noStore);
+  });
+
+  app.get('/attempts/:id', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
+    if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    const body: KruAttemptResponse = a.finishedAt === null ? openResponse(a, set, true) : resultResponse(a, set, await w.store.listAttempts());
+    return c.json(body, 200, noStore);
+  });
+
+  app.put('/attempts/:id/state', async (c) => {
+    const w = await who(c, { fresh: true });
+    if ('error' in w) return w.error;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    if (!a || a.kind !== 'set') return c.json({ error: 'not_found' }, 404, noStore);
+    if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
+    const body = await readJson<{ state?: Partial<KruAttemptState> }>(c.req.raw);
+    const s = body?.state;
+    const ids = new Set(a.questionIds);
+    const answers: Record<string, number | null> = {};
+    let ok = !!s && typeof s.answers === 'object' && s.answers !== null && Array.isArray(s.flagged) && Number.isInteger(s.current);
+    if (ok) {
+      for (const [k, v] of Object.entries(s!.answers!)) {
+        if (!ids.has(k) || !(v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 10))) ok = false;
+        else answers[k] = v;
+      }
+    }
+    const flagged = ok ? s!.flagged!.filter((f): f is string => typeof f === 'string' && ids.has(f)) : [];
+    if (!ok) return c.json({ error: 'invalid_state' }, 400, noStore);
+    const current = Math.max(0, Math.min(a.questionIds.length - 1, s!.current!));
+    await w.store.saveState({ id: a.id, state: { answers, flagged, current } });
+    return c.body(null, 204, noStore);
+  });
+
+  app.post('/attempts/:id/submit', async (c) => {
+    const w = await who(c, { fresh: true });
+    if ('error' in w) return w.error;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
+    if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    let finished = a;
+    if (a.finishedAt === null) {
+      const body = await readJson<{ answers?: unknown }>(c.req.raw);
+      const scored = scoreFor(a.questionIds, body?.answers);
+      if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
+      const now = Date.now();
+      const elapsed = Math.max(0, Math.round((now - a.startedAt) / 1000));
+      if (a.limitSec !== null && elapsed > a.limitSec + SUBMIT_GRACE_SEC) {
+        // Too late to count the answers sent now: score what was saved before the time ran out.
+        const saved = Object.entries(a.state?.answers ?? {}).map(([questionId, choice]) => ({ questionId, choice }));
+        scored.splice(0, scored.length, ...(scoreFor(a.questionIds, saved) ?? []));
+      }
+      const usedSec = a.limitSec === null ? elapsed : Math.min(a.limitSec, elapsed);
+      finished = (await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now }))!;
+    }
+    return c.json(resultResponse(finished, set, await w.store.listAttempts()), 200, noStore);
+  });
+
+  // ---- history and analysis ---------------------------------------------------------------------
+
+  app.get('/history', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const partId = (c.req.query('part') ?? 'a') as KruPartId;
+    if (!catalog.parts.some((p) => p.id === partId)) return c.json({ error: 'not_found' }, 404, noStore);
+    const attempts = await w.store.listAttempts();
+    const body: KruHistoryResponse = {
+      partId,
+      ...practiceHistory(catalog, attempts, partId),
+      nextSet: nextNewSet(setsOf(catalog, partId), attempts),
+      latestFull: latestFullSet(catalog, attempts, partId),
+    };
+    return c.json(body, 200, noStore);
+  });
+
+  app.get('/analysis', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const now = Date.now();
+    const [answers, attempts] = await Promise.all([w.store.answers({ since: 0 }), w.store.listAttempts()]);
+    const analysis = kruAnalysis(catalog, answers as AnsweredQuestion[], now);
+    const partFocusMap = {} as KruAnalysisResponse['partFocus'];
+    const latestFull = {} as KruAnalysisResponse['latestFull'];
+    for (const p of analysis.parts) {
+      partFocusMap[p.partId] = partFocus(p);
+      latestFull[p.partId] = latestFullSet(catalog, attempts, p.partId);
+    }
+    const body: KruAnalysisResponse = { analysis, partFocus: partFocusMap, latestFull, empty: answers.length === 0 };
+    return c.json(body, 200, noStore);
+  });
+
+  return app;
+}
+

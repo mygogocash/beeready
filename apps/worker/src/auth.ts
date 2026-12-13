@@ -6,6 +6,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import * as schema from './db/schema';
 import { type Env, googleEnabled, lineEnabled } from './env';
+import { hashPassword, verifyPassword } from './kru/password';
 import { isUserDeleted, type UserProgress } from './progress-do';
 import { retireLinkedGuest } from './user-deletion';
 
@@ -32,6 +33,15 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
       transaction: false,
     }),
     socialProviders,
+    // The ครูผู้ช่วย register page: email and password, no email verification yet (no mail
+    // sender exists). PBKDF2 through WebCrypto instead of the default scrypt (src/kru/password.ts).
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+      autoSignIn: true,
+      password: { hash: hashPassword, verify: verifyPassword },
+    },
     plugins: [
       anonymous({
         ...anonymousBase,
