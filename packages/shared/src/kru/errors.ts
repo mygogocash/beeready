@@ -25,6 +25,7 @@ const BY_CODE: Record<string, string> = {
   invalid_profile: 'ข้อมูลส่วนตัวไม่ถูกต้อง ตรวจแล้วลองอีกครั้ง',
   // Better Auth
   INVALID_EMAIL_OR_PASSWORD: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
+  EMAIL_NOT_VERIFIED: 'ยังไม่ได้ยืนยันอีเมล เราส่งลิงก์ยืนยันใหม่ไปที่อีเมลแล้ว กดลิงก์นั้นแล้วเข้าสู่ระบบอีกครั้ง',
   USER_ALREADY_EXISTS: 'อีเมลนี้มีบัญชีอยู่แล้ว ลองเข้าสู่ระบบแทน',
   USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'อีเมลนี้มีบัญชีอยู่แล้ว ลองเข้าสู่ระบบแทน',
   INVALID_EMAIL: 'อีเมลไม่ถูกต้อง',

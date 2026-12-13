@@ -27,6 +27,19 @@ export interface Env {
    * and removed with `cf workers secrets`, not declared in cloudflare.config.ts (see maintenance.ts).
    */
   MAINTENANCE?: string;
+  /**
+   * Resend API key (send-only), an undeclared Worker secret like MAINTENANCE. Set: email sign-ups
+   * must verify their address before they can sign in (see auth.ts). Unset (local, tests): no mail
+   * is sent and sign-up signs in at once.
+   */
+  RESEND_API_KEY?: string;
+  /** Sender for account mail; default noreply@formulal.cc. */
+  MAIL_FROM?: string;
+}
+
+/** Email sign-ups verify their address (a mail sender is configured). */
+export function emailVerificationOn(env: Env): boolean {
+  return !!env.RESEND_API_KEY;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';

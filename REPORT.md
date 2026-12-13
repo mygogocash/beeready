@@ -152,6 +152,12 @@ Three commits on top of v1, each with tests, all live on dev and staging.
   - the real `scheduled()` handler runs, and its log has counts only.
 - **Live state.** Migration `0002` is applied on dev and staging. The oldest guest on either is from 2026-12-11, so the first runs delete nothing.
 
+### 4. Email sign-ups verify their address (PR #16)
+- **When.** On a Worker with the `RESEND_API_KEY` secret (dev and staging; it is an undeclared secret, like `MAINTENANCE`). Without it (local `cf dev`, the tests), sign-up signs in at once, as before.
+- **What changes.** Better Auth `requireEmailVerification`: sign-up mails a link (Resend, from `noreply@formulal.cc`, or `MAIL_FROM`), valid 24 hours, and signs nobody in. The link signs in and opens `/kru/register`. Signing in before verifying is refused (`EMAIL_NOT_VERIFIED`) and sends a fresh link. A sign-up with an address that already has an account gets the same answer as a new one (Better Auth's generic answer), so the form no longer tells who has an account (CWE-204). The register page says "if this address has no account yet, we sent a link".
+- **Clean-up.** The daily cron deletes email sign-ups still unverified after 3 days (`apps/worker/src/unverified-cleanup.ts`). They can't sign in, so they hold no session, profile or ครูผู้ช่วย data. This frees the address for its owner, also for a first Google sign-in, which an unverified password account with the same email would block (automatic linking stays off, so accounts are never merged). Google sign-in is off in this release.
+- **Not yet:** a "forgot password" page.
+
 ## Before public launch: delete my account, download my data, in-app browsers, home screen, maintenance
 
 From the checklist.design review. All of it sits behind ฉัน → **บัญชีและข้อมูล** (`/account`) and one section of ฉัน (`src/components/account/me-account-section.tsx`), so ฉัน itself changes in one place.

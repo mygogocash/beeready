@@ -31,8 +31,9 @@ import { HTTPException } from 'hono/http-exception';
 import { createAuth } from './auth';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
-import { type Env, googleEnabled, lineEnabled } from './env';
+import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
+import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
@@ -428,6 +429,14 @@ export default {
       } else {
         const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
         console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+        // Email sign-ups never verified (they can't sign in, so hold no data): free the address.
+        if (emailVerificationOn(env) && !isDryRun(env.GUEST_CLEANUP_DRY_RUN)) {
+          const unverified = await cleanupUnverified(env.DB).catch((e: unknown) => {
+            console.error(JSON.stringify({ event: 'unverified_cleanup_failed', error: String(e) }));
+            return 0;
+          });
+          if (unverified) console.log(JSON.stringify({ event: 'unverified_cleanup', deleted: unverified, days: UNVERIFIED_DAYS }));
+        }
       }
     }
     if (purgeError) throw purgeError;

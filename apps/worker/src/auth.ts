@@ -5,7 +5,8 @@ import { drizzle } from 'drizzle-orm/d1';
 
 import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import * as schema from './db/schema';
-import { type Env, googleEnabled, lineEnabled } from './env';
+import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
+import { verificationMail } from './kru/mail';
 import { hashPassword, verifyPassword } from './kru/password';
 import { isUserDeleted, type UserProgress } from './progress-do';
 import { retireLinkedGuest } from './user-deletion';
@@ -18,6 +19,7 @@ export interface AuthDeps {
 }
 
 export function createAuth(env: Env, deps: AuthDeps = {}) {
+  const verify = emailVerificationOn(env);
   const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {};
   if (googleEnabled(env)) socialProviders.google = googleProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET!);
   if (lineEnabled(env)) socialProviders.line = lineProvider(env.LINE_CHANNEL_ID, env.LINE_CHANNEL_SECRET!);
@@ -33,15 +35,33 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
       transaction: false,
     }),
     socialProviders,
-    // The ครูผู้ช่วย register page: email and password, no email verification yet (no mail
-    // sender exists). PBKDF2 through WebCrypto instead of the default scrypt (src/kru/password.ts).
+    // The ครูผู้ช่วย register page: email and password. PBKDF2 through WebCrypto instead of the
+    // default scrypt (src/kru/password.ts). With a mail sender (RESEND_API_KEY), the address must be
+    // verified before signing in: nobody can hold an address they don't own, and sign-up answers a
+    // taken address like a new one (Better Auth's generic answer), so it no longer tells which
+    // addresses have accounts. Without one (local runs, tests), sign-up signs in at once.
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
       maxPasswordLength: 128,
-      autoSignIn: true,
+      autoSignIn: !verify,
+      requireEmailVerification: verify,
       password: { hash: hashPassword, verify: verifyPassword },
     },
+    ...(verify
+      ? {
+          emailVerification: {
+            sendOnSignUp: true,
+            // Signing in before verifying sends a fresh link.
+            sendOnSignIn: true,
+            autoSignInAfterVerification: true,
+            expiresIn: 24 * 60 * 60,
+            sendVerificationEmail: async ({ user, url }: { user: { email: string; name: string }; url: string }) => {
+              await verificationMail(env, user, url);
+            },
+          },
+        }
+      : {}),
     plugins: [
       anonymous({
         ...anonymousBase,

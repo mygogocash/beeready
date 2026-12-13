@@ -18,6 +18,10 @@ import analysisJson from "../../../content/kru/questions/a-analysis.json";
 import englishJson from "../../../content/kru/questions/a-english.json";
 import teacherJson from "../../../content/kru/questions/a-teacher.json";
 import { validateKruContent } from "../src/kru/content";
+import { quizRevisionOf } from "../src/kru/routes";
+
+/** The grammar lesson's quiz revision, as its page sends it with every check. */
+const REV = quizRevisionOf("a-en-grammar")!;
 import { kruObjectName, type UserProgress } from "../src/progress-do";
 import { hashPassword, verifyPassword } from "../src/kru/password";
 import { ORPHAN_RETRY_MS, eraseOrphanKru, finishPurges } from "../src/user-deletion";
@@ -165,6 +169,7 @@ describe("kru lessons", () => {
 		const ids = res.body.quiz.map((q) => q.id);
 		const quiz = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", {
 			answers: ids.map((id, i) => ({ questionId: id, choice: i < 4 ? right(id) : wrong(id) })),
+			quizRev: res.body.quizRev,
 		});
 		expect(quiz.status).toBe(200);
 		expect(quiz.body).toMatchObject({ correct: 4, total: 5, pct: 80 });
@@ -174,20 +179,23 @@ describe("kru lessons", () => {
 		expect(cards.body.understanding["a-en-grammar"]).toBe(80);
 		expect(cards.body.understanding["a-an-series"]).toBeNull();
 
-		const badQuiz = await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [{ questionId: "kru-en-01", choice: 0 }] });
+		const badQuiz = await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [{ questionId: "kru-en-01", choice: 0 }], quizRev: REV });
 		expect(badQuiz.status).toBe(400);
 
 		// A retry of the same check (same submission id) is recorded once, with its first answers.
 		const submissionId = crypto.randomUUID();
 		const allRight = ids.map((id) => ({ questionId: id, choice: right(id) }));
-		const first = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId });
-		const again = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId });
+		const first = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId, quizRev: REV });
+		const again = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId, quizRev: REV });
 		expect(again.body).toEqual(first.body);
 		// A retry answers from the record even with answers the quiz would not take now.
-		expect((await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: [], submissionId })).body).toEqual(first.body);
+		expect((await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: [], submissionId, quizRev: REV })).body).toEqual(first.body);
 		// Answers to an earlier version of the quiz are refused; the current version is scored.
 		expect(res.body.quizRev).toMatch(/^[0-9a-f]{8}$/);
 		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, quizRev: "00000000" })).body).toEqual({ error: "quiz_changed" });
+		// A page from before revisions sends none: refused the same way (it can't say what it answered).
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight })).body).toEqual({ error: "quiz_changed" });
+		expect(res.body.quizRev).toBe(REV);
 		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, quizRev: res.body.quizRev })).status).toBe(200);
 		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
 			const rows = state.storage.sql.exec(`SELECT COUNT(*) AS n, SUM(finished_at IS NULL) AS open FROM kru_attempts WHERE id = ?`, submissionId).toArray()[0] as { n: number; open: number };
@@ -440,6 +448,7 @@ describe("kru practice", () => {
 		const checked = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", {
 			answers: lesson.body.quiz.map((q) => ({ questionId: q.id, choice: right(q.id) })),
 			submissionId,
+			quizRev: lesson.body.quizRev,
 		});
 		expect(checked.status).toBe(200);
 		// The trial counts from joining (first profile save), not from when the account was made.
@@ -453,9 +462,9 @@ describe("kru practice", () => {
 		expect((await client.put(`/api/kru/attempts/${openId}/state`, { state, epoch: 0, seq: 1 })).body).toEqual({ error: "trial_ended" });
 		expect((await client.post(`/api/kru/attempts/${openId}/submit`, { answers: [] })).body).toEqual({ error: "trial_ended" });
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
-		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).body).toEqual({ error: "trial_ended" });
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] , quizRev: REV })).body).toEqual({ error: "trial_ended" });
 		// A retry of the check recorded before still gets its result.
-		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [], submissionId })).body).toEqual(checked.body);
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [], submissionId, quizRev: REV })).body).toEqual(checked.body);
 		expect((await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`)).body.status).toBe("finished");
 
 		// The ก.พ. app's "reset progress" leaves ครูผู้ช่วย data alone: profile, history and the joining
@@ -525,7 +534,7 @@ describe("kru account guard", () => {
 		const { client, userId } = await signUp();
 		const mark = { day: "2027-01-02", type: "todo", note: "x", repeat: "none" };
 		expect((await client.post("/api/kru/calendar", mark, { headers: { "x-kru-user": "someone-else" } })).body).toEqual({ error: "account_changed" });
-		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] }, { headers: { "x-kru-user": "someone-else" } })).status).toBe(409);
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] , quizRev: REV }, { headers: { "x-kru-user": "someone-else" } })).status).toBe(409);
 		expect((await client.post("/api/kru/calendar", mark, { headers: { "x-kru-user": userId } })).status).toBe(201);
 	});
 
@@ -552,7 +561,7 @@ describe("kru rate limit", () => {
 			let ok = 0;
 			let status = 200;
 			for (let i = 0; i < 61 && status === 200; i++) {
-				status = (await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status;
+				status = (await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] , quizRev: REV })).status;
 				if (status === 200) ok++;
 			}
 			// 60 a minute, the start included.
@@ -564,7 +573,7 @@ describe("kru rate limit", () => {
 			});
 			// Another learner has their own count.
 			const other = await signUp();
-			expect((await other.client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
+			expect((await other.client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] , quizRev: REV })).status).toBe(200);
 		});
 	});
 
@@ -582,7 +591,7 @@ describe("kru rate limit", () => {
 			expect(status).toBe(429);
 			expect((await client.post("/api/kru/calendar", {})).body).toEqual({ error: "too_many_requests" });
 			// Quiz checks are counted apart.
-			expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
+			expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] , quizRev: REV })).status).toBe(200);
 		});
 	});
 });

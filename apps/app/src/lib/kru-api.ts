@@ -158,8 +158,12 @@ export const kruApi = {
     request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner),
   history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner),
 
-  signUpEmail: (b: { name: string; email: string; password: string }) =>
-    request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-up/email`, b),
+  /**
+   * token null: the address must be verified first (a link was mailed; it opens callbackURL signed
+   * in). The answer is the same for an address that already has an account, by design.
+   */
+  signUpEmail: (b: { name: string; email: string; password: string; callbackURL?: string }) =>
+    request<{ token: string | null; user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-up/email`, b),
   signInEmail: (b: { email: string; password: string }) => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/email`, b),
   signInSocialUrl: (provider: 'google' | 'line', callbackURL: string) =>
     request<{ url: string; redirect: boolean }>('POST', `${AUTH_BASE_PATH}/sign-in/social`, {

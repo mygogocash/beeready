@@ -246,6 +246,12 @@ function pinOf(ids: string[]): KeyedQuestion[] {
   return ids.map((id) => kruQuestions.get(id)!);
 }
 
+/** The revision of a lesson's quiz as served now (the lesson GET's quizRev); undefined if none. */
+export function quizRevisionOf(lessonId: string): string | undefined {
+  const content = lessonContent(lessonId);
+  return content ? revisionOf(pinOf(content.doc.quiz)) : undefined;
+}
+
 /** Scores answers against the attempt's questions. Unknown or repeated ids make it invalid. */
 function scoreFor(questionIds: string[], input: unknown, book: QuestionBook = kruQuestions): ScoredKruAnswer[] | null {
   if (!Array.isArray(input) || input.length > MAX_BODY_ANSWERS) return null;
@@ -522,9 +528,11 @@ export function kruRoutes(deps: KruDeps) {
     const content = lessonContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
     // Answers given to an earlier version of the quiz (the page was open across an update) would be
-    // scored against questions the learner never saw: refused, the page reloads the lesson.
+    // scored against questions the learner never saw: refused, the page reloads the lesson. A check
+    // with no revision at all (a page from before revisions) can't show which version it answered,
+    // so it is refused the same way.
     const rev = revisionOf(pinOf(content.doc.quiz));
-    if (typeof body?.quizRev === 'string' && body.quizRev !== rev) return c.json({ error: 'quiz_changed' }, 409, noStore);
+    if (body?.quizRev !== rev) return c.json({ error: 'quiz_changed' }, 409, noStore);
     const scored = scoreFor(content.doc.quiz, body?.answers);
     if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
     const correct = scored.filter((a) => a.correct).length;

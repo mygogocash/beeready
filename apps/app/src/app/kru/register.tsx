@@ -88,6 +88,8 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
   const [busy, setBusy] = useState(false);
   // The account this form made: a retry after a failed profile save skips sign-up (the email is taken by then).
   const [createdUserId, setCreatedUserId] = useState<string | null>(null);
+  // The address a verification link was sent to (email sign-up with verification on).
+  const [mailedTo, setMailedTo] = useState<string | null>(null);
   useEffect(() => {
     if (defaultName && !nickname) setNickname(defaultName);
   }, [defaultName, nickname]);
@@ -112,7 +114,13 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
       let userId = signedInAs ?? createdUserId;
       if (userId === null) {
         try {
-          userId = (await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password })).user.id;
+          const made = await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password, callbackURL: '/kru/register' });
+          // The address must be verified first: the mailed link signs in and opens this page.
+          if (made.token === null) {
+            setMailedTo(email.trim());
+            return;
+          }
+          userId = made.user.id;
           onCreated(userId);
           kruSignedIn();
           setCreatedUserId(userId);
@@ -146,6 +154,29 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
       setBusy(false);
     }
   };
+
+  if (mailedTo) {
+    return (
+      <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
+        <AuthIntro />
+        <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12" testID="reg-check-mail">
+          <Pill>ขั้นที่ 1 จาก 2 · ยืนยันอีเมล</Pill>
+          <Text variant="h3">ตรวจอีเมลของคุณ</Text>
+          {/* The same words whether or not the address already had an account (no enumeration). */}
+          <Text>
+            ถ้าอีเมล {mailedTo} ยังไม่มีบัญชี เราส่งลิงก์ยืนยันไปให้แล้ว กดลิงก์ในอีเมลภายใน 24 ชั่วโมง ระบบจะพากลับมาที่หน้านี้เพื่อทำต่อ
+          </Text>
+          <Text variant="small" tone="muted">
+            ไม่เห็นอีเมล ลองดูในโฟลเดอร์สแปม ถ้ามีบัญชีอยู่แล้ว เข้าสู่ระบบได้เลย
+          </Text>
+          <View className="flex-row flex-wrap gap-3">
+            <Button href="/kru/login" label="ไปหน้าเข้าสู่ระบบ" />
+            <Button variant="outline" label="แก้อีเมล" onPress={() => setMailedTo(null)} />
+          </View>
+        </Card>
+      </View>
+    );
+  }
 
   return (
     <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
