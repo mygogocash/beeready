@@ -9,6 +9,7 @@ import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { ApiError } from '@/lib/api';
 import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
+import { showToast } from '@/lib/kru-toast';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
@@ -38,6 +39,7 @@ export default function Profile() {
     try {
       await kruApi.patchProfile(draftUserId, patch);
       await refreshKruMe();
+      showToast('บันทึกแล้ว');
     } finally {
       setSaving(false);
     }
