@@ -95,7 +95,7 @@ export function MediaManager({ items, canUpload, canDelete }: { items: Item[]; c
                   defaultValue={m.alt}
                   aria-label={`Alt text of ${m.filename}`}
                   disabled={!canUpload || pending}
-                  onBlur={(e) => e.target.value.trim() !== m.alt && run(() => updateAlt(m.id, e.target.value), 'Alt text saved.')}
+                  onBlur={(e) => e.target.value.trim() !== m.alt && run(() => updateAlt(m.id, m.filename, e.target.value), 'Alt text saved.')}
                   className="h-8 rounded-fu-sm border border-fu-line bg-fu-surface px-2 text-[13px] text-fu-ink outline-none focus:border-fu-accent disabled:bg-transparent"
                 />
                 {canDelete && (
