@@ -121,7 +121,9 @@ export const kruApi = {
     request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen, expectUserId }),
   quiz: (id: string, answers: { questionId: string; choice: number | null }[]) =>
     request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers }),
-  startSet: (id: string, body: KruStartRequest) => request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body),
+  /** owner: the learner the page shows (a restart must only drop that learner's unfinished try). */
+  startSet: (id: string, body: KruStartRequest, owner?: string) =>
+    request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body, owner),
   attempt: (id: string) => request<KruAttemptResponse>('GET', `${K}/attempts/${encodeURIComponent(id)}`),
   /** epoch: this page's number (pageEpoch); seq: this save's number on the page, increasing. */
   saveState: (id: string, state: KruAttemptState, epoch: number, seq: number) =>

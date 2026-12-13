@@ -296,8 +296,15 @@ describe("kru practice", () => {
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-teacher-1/start", { timerOn: false });
 		const ids = a.body.questions.map((q) => q.id);
 		await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers: ids.map((id) => ({ questionId: id, choice: right(id) })) });
+		const open = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
 		// The trial counts from joining (first profile save), not from when the account was made.
 		await joinedDaysAgo(userId, 8);
+		// An unfinished test can't be continued, saved or sent after the trial either.
+		const openId = open.body.attemptId;
+		expect((await client.get(`/api/kru/attempts/${openId}`)).body).toEqual({ error: "trial_ended" });
+		const state = { answers: {}, flagged: [], current: 0 };
+		expect((await client.put(`/api/kru/attempts/${openId}/state`, { state, epoch: 0, seq: 1 })).body).toEqual({ error: "trial_ended" });
+		expect((await client.post(`/api/kru/attempts/${openId}/submit`, { answers: [] })).body).toEqual({ error: "trial_ended" });
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
 		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).body).toEqual({ error: "trial_ended" });
 		expect((await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`)).body.status).toBe("finished");

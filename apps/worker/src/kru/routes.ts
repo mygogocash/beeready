@@ -236,6 +236,10 @@ export function kruRoutes(deps: KruDeps) {
     return { user, trial, store };
   }
 
+  /** An unfinished test is practice too: it can't be opened, saved or sent once the trial ended. */
+  const trialEnded = (w: { trial: { hasAccess: boolean } }) =>
+    w.trial.hasAccess ? null : Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore });
+
   app.get('/me', async (c) => {
     const w = await who(c);
     if ('error' in w) return w.error;
@@ -426,6 +430,10 @@ export function kruRoutes(deps: KruDeps) {
     const a = await w.store.getAttempt(c.req.param('id'));
     const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    if (a.finishedAt === null) {
+      const ended = trialEnded(w);
+      if (ended) return ended;
+    }
     // Opening an unfinished attempt makes this page the one whose saves count (see openPage).
     // The answers and the page number come from the same transaction, so a save that the previous
     // page made just before is in the answers this page starts from.
@@ -445,6 +453,8 @@ export function kruRoutes(deps: KruDeps) {
     const a = await w.store.getAttempt(c.req.param('id'));
     if (!a || a.kind !== 'set') return c.json({ error: 'not_found' }, 404, noStore);
     if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
+    const ended = trialEnded(w);
+    if (ended) return ended;
     const body = await readJson<{ state?: Partial<KruAttemptState>; epoch?: unknown; seq?: unknown }>(c.req.raw);
     const s = body?.state;
     const ids = new Set(a.questionIds);
@@ -479,6 +489,8 @@ export function kruRoutes(deps: KruDeps) {
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
     let finished = a;
     if (a.finishedAt === null) {
+      const ended = trialEnded(w);
+      if (ended) return ended;
       const body = await readJson<{ answers?: unknown; epoch?: unknown }>(c.req.raw);
       const epoch = typeof body?.epoch === 'number' && Number.isInteger(body.epoch) ? body.epoch : null;
       const scored = scoreFor(a.questionIds, body?.answers);

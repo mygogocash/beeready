@@ -31,6 +31,9 @@ export default function SetIntro() {
   const notebook = me?.profile?.notebook;
 
   const start = async (restart = false) => {
+    // Restart drops a try: only once the page knows whose account it shows, and only that one's.
+    const owner = me?.user.id;
+    if (restart && !owner) return;
     setBusy(restart ? 'restart' : 'start');
     setError(null);
     try {
@@ -39,12 +42,12 @@ export default function SetIntro() {
       // The try to drop is found once: a retry after a lost answer sends the same one again, never
       // a newer try that another tab may have started or resumed meanwhile.
       let open;
-      if (restart && discardTarget.current) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: discardTarget.current });
+      if (restart && discardTarget.current) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: discardTarget.current }, owner);
       else {
-        open = await kruApi.startSet(set.id, { timerOn, minutes });
+        open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
         if (restart && open.resumed) {
           discardTarget.current = open.attemptId;
-          open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId });
+          open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId }, owner);
         }
       }
       discardTarget.current = null;
@@ -123,7 +126,7 @@ export default function SetIntro() {
           {error ? <T className="text-bad-500" testID="set-error">{errorMessage(error, 'เริ่มไม่สำเร็จ ลองอีกครั้ง')}</T> : null}
           <View className="flex-row flex-wrap gap-2">
             <Button label="เริ่มทำ" onPress={() => start(false)} busy={busy === 'start'} disabled={timerOn && plan.mode === 'adjustable' && minutes === null} testID="set-start" />
-            <Button variant="ghost" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} />
+            <Button variant="ghost" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} disabled={!me?.user.id} />
           </View>
           <T className="text-xs text-ink-500">ถ้ามีชุดนี้ที่ทำค้างไว้ "เริ่มทำ" จะพาไปทำต่อจากเดิม</T>
         </View>
