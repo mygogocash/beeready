@@ -52,7 +52,7 @@ import {
 import { type Context, Hono } from 'hono';
 
 import type { Env } from '../env';
-import type { UserProgress } from '../progress-do';
+import { kruObjectName, type UserProgress } from '../progress-do';
 import { catalog, kruQuestions, lessonContent, publicQuestion, setContent } from './content';
 import type { KruOp, KruStore, ScoredKruAnswer, StoredAttempt } from './store';
 
@@ -107,7 +107,7 @@ const MAX_BODY_ANSWERS = 300;
 type Store = { [K in KruOp]: (input?: Parameters<KruStore[K]>[0]) => Promise<ReturnType<KruStore[K]>> };
 
 function storeFor(ns: DurableObjectNamespace<UserProgress>, userId: string): Store {
-  const stub = ns.getByName(userId);
+  const stub = ns.getByName(kruObjectName(userId));
   return new Proxy({} as Store, {
     get: (_t, op: string) => (input?: unknown) => (stub.kru as (op: string, input?: unknown) => Promise<unknown>)(op, input),
   });
@@ -260,7 +260,7 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
-    const body = await readJson<{ expectUserId?: unknown; partial?: unknown } & Record<string, unknown>>(c.req.raw);
+    const body = await readJson<{ expectUserId?: unknown; partial?: unknown; ifAbsent?: unknown } & Record<string, unknown>>(c.req.raw);
     // The account the form was filled for: if another tab signed in as someone else meanwhile,
     // saving would write this learner's details (birthday, notebook) into the other account.
     if (typeof body?.expectUserId !== 'string') return c.json({ error: 'invalid_request' }, 400, noStore);
@@ -277,7 +277,8 @@ export function kruRoutes(deps: KruDeps) {
     }
     const parsed = parseKruProfile(body, bangkokDay(Date.now()));
     if (!parsed.ok) return c.json({ error: 'invalid_profile', fields: parsed.errors }, 400, noStore);
-    const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now() });
+    // ifAbsent: create only (register step 1); an existing profile is kept and sent back.
+    const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now(), ifAbsent: body.ifAbsent === true });
     return c.json({ profile }, 200, noStore);
   });
 

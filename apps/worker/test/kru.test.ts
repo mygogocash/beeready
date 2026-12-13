@@ -18,7 +18,7 @@ import analysisJson from "../../../content/kru/questions/a-analysis.json";
 import englishJson from "../../../content/kru/questions/a-english.json";
 import teacherJson from "../../../content/kru/questions/a-teacher.json";
 import { validateKruContent } from "../src/kru/content";
-import type { UserProgress } from "../src/progress-do";
+import { kruObjectName, type UserProgress } from "../src/progress-do";
 import { hashPassword, verifyPassword } from "../src/kru/password";
 import { Client, signInGuest } from "./helpers";
 
@@ -51,7 +51,7 @@ async function signUp({ profile = true } = {}): Promise<{ client: Client; userId
 
 /** Moves the learner's joining date back, as if they joined `days` ago. */
 async function joinedDaysAgo(userId: string, days: number) {
-	await runInDurableObject(ns.getByName(userId), async (_o, state) => {
+	await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
 		state.storage.sql.exec(`UPDATE kru_meta SET value = ? WHERE key = 'enrolled_at'`, String(Date.now() - days * 86_400_000));
 	});
 }
@@ -120,6 +120,11 @@ describe("kru accounts", () => {
 		expect((await client.put("/api/kru/profile", { nickname: "มาย", partial: true, expectUserId: userId })).status).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile).toEqual({ ...profile, nickname: "มาย", notebook });
 		expect((await client.put("/api/kru/profile", { nickname: "", partial: true, expectUserId: userId })).status).toBe(400);
+		// A late step 1 from another tab (create only) keeps the profile already saved.
+		const late = await client.put<{ profile: unknown }>("/api/kru/profile", { ...profile, nickname: "late", ifAbsent: true, expectUserId: userId });
+		expect(late.status).toBe(200);
+		expect(late.body.profile).toEqual({ ...profile, nickname: "มาย", notebook });
+		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile).toEqual({ ...profile, nickname: "มาย", notebook });
 	});
 
 	it("signs in again with the password", async () => {
@@ -172,7 +177,7 @@ describe("kru lessons", () => {
 		const first = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId });
 		const again = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId });
 		expect(again.body).toEqual(first.body);
-		await runInDurableObject(ns.getByName(userId), async (_o, state) => {
+		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
 			const rows = state.storage.sql.exec(`SELECT COUNT(*) AS n, SUM(finished_at IS NULL) AS open FROM kru_attempts WHERE id = ?`, submissionId).toArray()[0] as { n: number; open: number };
 			expect(rows).toEqual({ n: 1, open: 0 });
 		});
@@ -283,7 +288,7 @@ describe("kru practice", () => {
 		const inTime = { answers: { [ids[0]!]: right(ids[0]!) }, flagged: [], current: 0 };
 		expect((await client.put(`/api/kru/attempts/${a.body.attemptId}/state`, { state: inTime })).status).toBe(204);
 		// Move the start back past the deadline and the submit grace.
-		await runInDurableObject(ns.getByName(userId), async (_o, state) => {
+		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
 			state.storage.sql.exec(`UPDATE kru_attempts SET started_at = ? WHERE id = ?`, Date.now() - 10 * 60_000, a.body.attemptId);
 		});
 		const late = { answers: Object.fromEntries(ids.map((id) => [id, right(id)])), flagged: [], current: 0 };
@@ -329,6 +334,23 @@ describe("kru practice", () => {
 		expect((await client.put("/api/kru/profile", { ...BASIC_PROFILE, expectUserId: userId })).status).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.trial.hasAccess).toBe(false);
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
+
+		// An older Worker's reset (before ครูผู้ช่วย) deleted all storage of the ก.พ. object: the
+		// ครูผู้ช่วย data lives in its own object, so it stays.
+		await runInDurableObject(ns.getByName(userId), async (_o, state) => {
+			await state.storage.deleteAll();
+		});
+		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile?.nickname).toBe(BASIC_PROFILE.nickname);
+	});
+
+	it("account deletion erases the ครูผู้ช่วย object too", async () => {
+		const { client, userId } = await signUp();
+		const res = await client.post("/api/account/delete", { confirm: "ลบ", userId, requestId: crypto.randomUUID() });
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
+			const tables = state.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'kru\\_%' ESCAPE '\\'`).toArray();
+			expect(tables).toEqual([]);
+		});
 	});
 });
 

@@ -1,4 +1,4 @@
-import type { UserProgress } from './progress-do';
+import { kruObjectName, type UserProgress } from './progress-do';
 
 /**
  * Deleting users and everything BeeReady keeps about them. One path, two callers:
@@ -118,7 +118,10 @@ async function eraseQueued(
   const failedIds: string[] = [];
   for (let i = 0; i < ids.length; i += concurrency) {
     const chunk = ids.slice(i, i + concurrency);
-    const outcomes = await Promise.allSettled(chunk.map((id) => progress.getByName(id).eraseDeleted()));
+    // Both of the user's objects: the ก.พ. one and the ครูผู้ช่วย one (kruObjectName).
+    const outcomes = await Promise.allSettled(
+      chunk.map((id) => Promise.all([progress.getByName(id).eraseDeleted(), progress.getByName(kruObjectName(id)).eraseDeleted()])),
+    );
     outcomes.forEach((o, j) => (o.status === 'fulfilled' ? done : failedIds).push(chunk[j]!));
   }
   if (done.length > 0) {

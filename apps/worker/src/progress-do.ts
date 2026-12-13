@@ -144,6 +144,16 @@ type TotalsRow = {
   longest_streak: number;
 };
 
+/**
+ * The name of a learner's ครูผู้ช่วย object: a UserProgress of its own, apart from the ก.พ. object
+ * (named by the user ID). A Worker without ครูผู้ช่วย (say a rollback to before it) never opens it,
+ * so its "reset progress", which deletes all of the ก.พ. object's storage, can't touch this data.
+ * Account deletion and the purge queue erase both objects (user-deletion.ts).
+ */
+export function kruObjectName(userId: string): string {
+  return `kru:${userId}`;
+}
+
 /** The error message of every call to a deleted user's object (see eraseDeleted). */
 export const USER_DELETED = 'user_deleted';
 
@@ -336,10 +346,9 @@ export class UserProgress extends DurableObject<Env> {
    * was right for mock exams and placement (shown in their review after the set), never the answer
    * key. Reads only.
    */
-  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports' | 'kru'> {
+  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports'> {
     const summary = this.summary('', nowMs);
     return {
-      kru: this.kruTablesExist() ? this.kruStore().exportAll() : null,
       profile: summary.profile,
       stats: {
         xp: summary.xp,
@@ -401,13 +410,18 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   /**
-   * ครูผู้ช่วย data (src/kru/store.ts). It is kept in this same object, so deletion and the guest
-   * clean-up erase it too, and a deleted user's tombstone blocks it. "Reset progress" keeps it.
+   * ครูผู้ช่วย data (src/kru/store.ts), called only on the learner's ครูผู้ช่วย object
+   * (kruObjectName). Deletion erases that object too, and its tombstone then blocks every op.
    */
   kru(op: KruOp, input?: unknown): unknown {
     if (!KRU_OPS.includes(op)) throw new Error(`unknown kru op: ${String(op)}`);
     const store = this.kruStore();
     return (store[op] as (input: unknown) => unknown).call(store, input);
+  }
+
+  /** The ครูผู้ช่วย part of the data export (on the ครูผู้ช่วย object), or null before any. */
+  exportKru(): DataExport['kru'] {
+    return this.kruTablesExist() ? this.kruStore().exportAll() : null;
   }
 
   private kruStore(): KruStore {

@@ -89,7 +89,8 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
         }
       }
       const profile: KruProfile = { nickname: nickname.trim(), fullName: '', birthday, avatar: DEFAULT_AVATAR, notebook: EMPTY_NOTEBOOK };
-      await kruApi.saveProfile(userId, profile);
+      // Create only: if another tab already joined, its profile (and notebook) stays as it is.
+      await kruApi.createProfile(userId, profile);
       await refreshKruMe();
       router.replace('/kru/register?step=2');
     } catch (err) {
@@ -183,7 +184,8 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
   const save = async (withNotebook: boolean) => {
     setBusy(true);
     try {
-      await kruApi.saveProfile(userId, { ...profile, avatar, notebook: withNotebook ? notebook : profile.notebook });
+      // Only the fields of this step: a name or birthday changed in another tab meanwhile stays.
+      await kruApi.patchProfile(userId, withNotebook ? { avatar, notebook } : { avatar });
       await refreshKruMe();
       router.replace('/kru');
     } catch (e) {

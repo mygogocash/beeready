@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { Button, Highlight, TimerRow, ErrorState, StickyNote, Text, TextLink } from '@/components/bee';
 
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
+import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { useKruMe } from '@/lib/kru-hooks';
 
@@ -22,8 +23,9 @@ export default function SetIntro() {
   const [minutesText, setMinutesText] = useState(plan?.mode === 'adjustable' ? String(plan.suggestedMinutes) : '');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const discardTarget = useRef<string | null>(null);
-  const restartUnsure = useRef(false);
+  // One start at a time on this screen: Start and Restart never overlap, so a normal start's answer
+  // can't clear the restart target that a restart sent meanwhile.
+  const inFlight = useRef(false);
 
   if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
   const part = kruPart(KRU_CATALOG, set.partId)!;
@@ -36,6 +38,8 @@ export default function SetIntro() {
     // Restart drops a try: only once the page knows whose account it shows, and only that one's.
     const owner = me?.user.id;
     if (restart && !owner) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(restart ? 'restart' : 'start');
     setError(null);
     try {
@@ -45,23 +49,37 @@ export default function SetIntro() {
       // a newer try that another tab may have started or resumed meanwhile.
       // If the lookup itself got no answer, what it found (or made) is unknown: the retry opens the
       // try it finds instead of dropping it, since it may be a newer one in use in another tab.
+      // Kept for this tab in sessionStorage, so a reload or a new visit to this screen still knows it.
+      const key = `${owner ?? ''}.${set.id}`;
+      const before = readRestart(key);
+      const pendingRestart = restart ? before : { target: null, unsure: false };
       let open;
-      if (restart && discardTarget.current) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: discardTarget.current }, owner);
+      if (restart && pendingRestart.target) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: pendingRestart.target }, owner);
       else {
-        const unsure = restartUnsure.current;
-        restartUnsure.current = restart;
-        open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
-        restartUnsure.current = false;
+        const unsure = pendingRestart.unsure;
+        if (restart) writeRestart(key, { target: null, unsure: true });
+        try {
+          open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
+        } catch (e) {
+          // Refused before anything was written (4xx, e.g. too many requests): nothing new is
+          // unknown, so the next restart may drop what it finds, as before.
+          if (restart && e instanceof ApiError && e.status >= 400 && e.status < 500) writeRestart(key, unsure ? { target: null, unsure } : null);
+          throw e;
+        }
+        if (restart) writeRestart(key, null);
         if (restart && open.resumed && !unsure) {
-          discardTarget.current = open.attemptId;
+          writeRestart(key, { target: open.attemptId, unsure: false });
           open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId }, owner);
         }
       }
-      discardTarget.current = null;
+      // Also after a normal start: whatever a lost restart left unsure is settled by what opened now,
+      // but only if no restart recorded a target since this start read it.
+      if (restart || sameRestart(readRestart(key), before)) writeRestart(key, null);
       router.push(`/kru/attempt?id=${open.attemptId}`);
     } catch (e) {
       setError(e);
     } finally {
+      inFlight.current = false;
       setBusy(null);
     }
   };
@@ -135,7 +153,7 @@ export default function SetIntro() {
             </View>
           ) : undefined
         }
-        action={<Button label="เริ่มทำ" onPress={() => start(false)} busy={busy === 'start'} disabled={timerOn && plan.mode === 'adjustable' && minutes === null} testID="set-start" />}
+        action={<Button label="เริ่มทำ" onPress={() => start(false)} busy={busy === 'start'} disabled={busy !== null || (timerOn && plan.mode === 'adjustable' && minutes === null)} testID="set-start" />}
       />
       {error ? (
         <Text tone="danger" testID="set-error">
@@ -143,11 +161,43 @@ export default function SetIntro() {
         </Text>
       ) : null}
       <View className="flex-row flex-wrap items-center gap-3">
-        <Button variant="outline" size="sm" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} disabled={!me?.user.id} />
+        <Button variant="outline" size="sm" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} disabled={busy !== null || !me?.user.id} />
         <Text variant="caption" tone="muted">
           ถ้ามีชุดนี้ที่ทำค้างไว้ "เริ่มทำ" จะพาไปทำต่อจากเดิม
         </Text>
       </View>
     </KruPage>
   );
+}
+
+/** A restart in progress on this tab: the try it is dropping, or that its lookup got no answer. */
+type PendingRestart = { target: string | null; unsure: boolean };
+const restartKey = (key: string) => `bee.kru-restart.${key}`;
+/** Same, in memory, for when sessionStorage is blocked (kept while this tab's page lives). */
+const restartsHere = new Map<string, PendingRestart>();
+
+function readRestart(key: string): PendingRestart {
+  const here = restartsHere.get(key);
+  if (here) return here;
+  try {
+    const v = JSON.parse(sessionStorage.getItem(restartKey(key)) ?? 'null') as Partial<PendingRestart> | null;
+    return { target: typeof v?.target === 'string' ? v.target : null, unsure: v?.unsure === true };
+  } catch {
+    return { target: null, unsure: false };
+  }
+}
+
+function sameRestart(a: PendingRestart, b: PendingRestart): boolean {
+  return a.target === b.target && a.unsure === b.unsure;
+}
+
+function writeRestart(key: string, v: PendingRestart | null) {
+  if (v) restartsHere.set(key, v);
+  else restartsHere.delete(key);
+  try {
+    if (v) sessionStorage.setItem(restartKey(key), JSON.stringify(v));
+    else sessionStorage.removeItem(restartKey(key));
+  } catch {
+    // storage blocked: the copy in memory still covers this page
+  }
 }

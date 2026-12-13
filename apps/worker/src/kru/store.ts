@@ -2,10 +2,10 @@
  * The ครูผู้ช่วย part of a learner's Durable Object: profile and notebook, calendar marks, lesson
  * reading, and every try at a lesson quiz, practice set or full set.
  *
- * It lives in the same UserProgress object as the ก.พ. progress (one call, UserProgress.kru()),
- * so account deletion, the guest clean-up and "reset progress" erase it with everything else,
- * and a deleted user's tombstone blocks it too. Its tables have their own names (kru_*) and are
- * created on first use.
+ * It lives in a UserProgress object of its own, named kruObjectName(userId) (one call,
+ * UserProgress.kru()), apart from the ก.พ. object, so no ก.พ. "reset progress" (from this Worker
+ * or an older one) can reach it. Account deletion and the purge queue erase both objects, and the
+ * tombstone then blocks it. Its tables have their own names (kru_*) and are created on first use.
  */
 import type { AnsweredQuestion, CalendarMark, KruAttempt, KruAttemptKind, KruAttemptState, KruDataExport, KruPartId, KruProfile, MarkInput } from '@beeready/shared';
 import { MAX_USER_MARKS, type ProfileField, parseKruProfile } from '@beeready/shared';
@@ -159,12 +159,20 @@ export class KruStore {
   }
 
   /** Saves the profile. The first save is when the learner joins: the free trial counts from it. */
-  putProfile(input: { profile: KruProfile; now: number }): KruProfile {
-    this.transaction(() => {
+  /**
+   * Saves a whole profile. With `ifAbsent` (register step 1) it only creates one: a profile already
+   * there (another tab finished joining, or a retry after a lost answer) is kept and returned.
+   */
+  putProfile(input: { profile: KruProfile; now: number; ifAbsent?: boolean }): KruProfile {
+    return this.transaction(() => {
+      if (input.ifAbsent) {
+        const stored = this.getProfile();
+        if (stored) return stored;
+      }
       if (!this.meta('enrolled_at')) this.setMeta('enrolled_at', String(input.now));
       this.setMeta('profile', JSON.stringify(input.profile));
+      return input.profile;
     });
-    return input.profile;
   }
 
   /**
