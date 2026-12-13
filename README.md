@@ -41,10 +41,13 @@ Decided by the owner on 2026-12-13: BeeReady lives under the `formulal.cc` domai
 | staging | https://staging.beeready.formulal.cc/ | the `workers.dev` address above |
 | dev | https://dev.beeready.formulal.cc/ | the `workers.dev` address above |
 
-- Email (verification and password reset, through Resend) will send from `noreply@beeready.formulal.cc`. Email stays off until `RESEND_API_KEY` is set as a Worker secret and the domain is verified in Resend.
+- Email (verification and password reset, through Resend) will send from `noreply@beeready.formulal.cc`. It is not built yet: the Worker has no Resend integration or email callbacks in `apps/worker/src/auth.ts`. Turning it on needs that code, the domain verified in Resend, and `RESEND_API_KEY` set as a Worker secret.
 - The public contact address is `info@formulal.cc`, the same mailbox as in [LICENSE](LICENSE).
 - A Worker Custom Domain needs the `formulal.cc` zone to be active in the same Cloudflare account as the Workers (see `ACCOUNT_ID` in `apps/worker/cloudflare.config.ts`).
-- When a mode moves to its new address, change its `url` in `apps/worker/cloudflare.config.ts` (it becomes `BETTER_AUTH_URL`, which the origin check also uses), the URLs in `.github/workflows/deploy-app.yml`, and the LINE and Google callback URLs (`/api/auth/callback/line`, `/api/auth/callback/google`).
+- Moving a mode to its new address, in this order:
+  1. Attach the hostname to that mode's Worker as a Custom Domain (Cloudflare: Workers > the Worker > Settings > Domains & Routes) and check that `https://<host>/api/health` answers. Changing the URLs first would leave the new host unavailable while POSTs from the old host fail the origin check.
+  2. Change its `url` in `apps/worker/cloudflare.config.ts` (it becomes `BETTER_AUTH_URL`, which the origin check also uses), the URLs in `.github/workflows/deploy-app.yml`, and the LINE and Google callback URLs (`/api/auth/callback/line`, `/api/auth/callback/google`).
+  3. Guest progress does not move: the guest session cookie belongs to the old host, so a guest on the new host starts fresh, and the old guest is deleted by the 90-day inactive-guest clean-up. On dev and staging this only affects test accounts and is accepted. Production starts on the new host, so it is not affected.
 
 ## Run it locally
 
