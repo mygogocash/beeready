@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation.js'
+
 import { as, requireStaff } from '@/studio/server'
 import { PageHeader } from '@/studio/components/page'
 import { MediaManager } from '@/studio/components/media-manager'
@@ -13,6 +15,8 @@ export default async function MediaPage({ searchParams }: { searchParams: Promis
   const staff = await requireStaff()
   const page = Math.max(1, Number(one((await searchParams).page)) || 1)
   const media = await staff.payload.find({ collection: 'media', sort: '-createdAt', page, limit: 60, depth: 0, ...as(staff) })
+  // A page past the end (e.g. after deleting the last image on it) goes to the last page that has images.
+  if (!media.docs.length && page > 1) redirect(media.totalPages > 1 ? `/media?page=${media.totalPages}` : '/media')
   return (
     <>
       <PageHeader title="Media" description="Images for lessons and questions." />

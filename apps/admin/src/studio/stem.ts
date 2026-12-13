@@ -30,11 +30,11 @@ export function stemFromText(text: string) {
   }
 }
 
-type Node = { type?: string; format?: unknown; style?: unknown; children?: Node[] }
+type Node = { type?: string; format?: unknown; indent?: unknown; style?: unknown; children?: Node[] }
 
 /**
  * True when the studio's plain-text editor can show this stem exactly: paragraphs of text, plain
- * or bold. Anything else (lists, links, italics, ...) would be lost on save, so the studio leaves
+ * or bold, with no alignment or indent. Anything else (lists, links, italics, ...) would be lost on save, so the studio leaves
  * such a stem read-only and points to the classic panel.
  */
 export function stemIsPlain(stem: unknown): boolean {
@@ -43,6 +43,8 @@ export function stemIsPlain(stem: unknown): boolean {
   return (root.children ?? []).every(
     (p) =>
       p.type === 'paragraph' &&
+      !p.format &&
+      !p.indent &&
       (p.children ?? []).every((t) => t.type === 'linebreak' || (t.type === 'text' && (t.format === 0 || t.format === 1 || t.format == null) && !t.style)),
   )
 }

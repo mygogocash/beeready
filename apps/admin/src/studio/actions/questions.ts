@@ -60,9 +60,9 @@ function toData(input: QuestionInput) {
 /**
  * Creates a draft, or saves a draft's content. An update writes only the fields the user changed
  * (`changed`), so a stem or tags the studio cannot show exactly are left as stored, and it is
- * refused when the question is no longer a draft.
+ * refused when the question is no longer a draft or changed after `version` (the one on screen).
  */
-export async function saveQuestion(id: number | null, input: QuestionInput, changed: QuestionField[] = []) {
+export async function saveQuestion(id: number | null, input: QuestionInput, changed: QuestionField[] = [], version: string | null = null) {
   const result = await act(async (staff) => {
     const data = toData(input)
     if (id == null) {
@@ -71,7 +71,7 @@ export async function saveQuestion(id: number | null, input: QuestionInput, chan
     }
     const keys = changed.filter((k) => FIELDS.has(k))
     const partial = Object.fromEntries(keys.map((k) => [k, data[k]]))
-    const doc = await staff.payload.update({ collection: 'questions', id, data: partial as never, context: { [REQUIRE_DRAFT_CONTEXT]: true }, ...as(staff) })
+    const doc = await staff.payload.update({ collection: 'questions', id, data: partial as never, context: { [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: version }, ...as(staff) })
     return { id: doc.id, version: doc.updatedAt }
   }, 'admin', 'editor')
   revalidatePath('/', 'layout')
@@ -86,7 +86,8 @@ export async function moveQuestion(id: number, to: Status, version: string) {
   if (!STATUSES.includes(to)) return { ok: false, error: 'Unknown status.' }
   if (!version) return { ok: false, error: 'Reload the page and try again.' }
   const result = await act(async (staff) => {
-    await staff.payload.update({ collection: 'questions', id, data: { status: to }, context: { [EXPECT_VERSION_CONTEXT]: version }, ...as(staff) })
+    const doc = await staff.payload.update({ collection: 'questions', id, data: { status: to }, context: { [EXPECT_VERSION_CONTEXT]: version }, ...as(staff) })
+    return { version: doc.updatedAt }
   })
   revalidatePath('/', 'layout')
   return result

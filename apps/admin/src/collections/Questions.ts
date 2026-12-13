@@ -1,5 +1,6 @@
 import type { Catalog } from '@beeready/shared'
-import { APIError, type Access, type CollectionConfig, type Field, type FieldAccess } from 'payload'
+import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
+import { APIError, type Access, type CollectionConfig, type Field, type FieldAccess, type PayloadRequest } from 'payload'
 
 import catalogJson from '../../../app/public/packs/catalog.v1.json'
 import { adminField, anyRole, hasRole, roleOf } from '../access'
@@ -50,6 +51,24 @@ export const IMPORT_PACKS_CONTEXT = 'importPublishedPacks'
 export const EXPECT_VERSION_CONTEXT = 'studioExpectVersion'
 export const REQUIRE_DRAFT_CONTEXT = 'studioRequireDraft'
 
+const CHANGED = 'This question changed after you opened it. Reload the page to see the latest version.'
+const NOT_DRAFT = 'This question is no longer a draft, so your changes were not saved. Reload the page to see it.'
+
+/**
+ * Claims the row for this write with one compare-and-set on `updated_at` (D1 has no transactions):
+ * it succeeds only while the row still has the version the user saw (and, for a content save, is
+ * still a draft). Any other studio write that read the same version then fails its own claim, and
+ * one that reads after it sees a version its user never saw, so two writes cannot both pass.
+ */
+async function claimVersion(req: PayloadRequest, id: number | string, expected: string, draftOnly: boolean) {
+  const claim = new Date(Math.max(Date.now(), Date.parse(expected) + 1)).toISOString()
+  const drizzle = (req.payload.db as unknown as { drizzle: { all: (query: unknown) => Promise<unknown[]> } }).drizzle
+  const rows = await drizzle.all(
+    sql`UPDATE \`questions\` SET \`updated_at\` = ${claim} WHERE \`id\` = ${Number(id)} AND \`updated_at\` = ${expected}${draftOnly ? sql` AND \`status\` = 'draft'` : sql``} RETURNING \`id\``,
+  )
+  return rows.length === 1
+}
+
 /** The catalog's mock exams: a question that names one is exported to that mock's pack. */
 export const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((exam) =>
   (exam.mocks ?? []).map((mock) => ({ label: `${mock.title} (${mock.id})`, value: mock.id })),
@@ -75,11 +94,12 @@ export const Questions: CollectionConfig = {
         const next: Status = data.status ?? prev
         if (operation === 'update') {
           const expected = context[EXPECT_VERSION_CONTEXT]
-          if (typeof expected === 'string' && new Date(originalDoc?.updatedAt ?? 0).getTime() !== new Date(expected).getTime()) {
-            throw new APIError('This question changed after you opened it. Reload the page to see the latest version.', 409, null, true)
-          }
-          if (context[REQUIRE_DRAFT_CONTEXT] === true && prev !== 'draft') {
-            throw new APIError('This question is no longer a draft, so your changes were not saved. Reload the page to see it.', 409, null, true)
+          const draftOnly = context[REQUIRE_DRAFT_CONTEXT] === true
+          if (draftOnly && prev !== 'draft') throw new APIError(NOT_DRAFT, 409, null, true)
+          if (typeof expected === 'string') {
+            if (originalDoc?.updatedAt !== expected) throw new APIError(CHANGED, 409, null, true)
+          } else if (draftOnly) {
+            throw new APIError('Reload the page and try again.', 409, null, true)
           }
         }
         if (operation === 'create') data.createdBy = req.user?.id ?? null
@@ -109,6 +129,12 @@ export const Questions: CollectionConfig = {
           if (existing.docs.some((q) => q.id !== originalDoc?.id && stemKey(q.stem) === stem)) {
             req.payload.logger.warn({ questionId: data.questionId ?? originalDoc?.questionId }, 'Duplicate question stem detected')
           }
+        }
+        // Last, after every check that can refuse the write: claim the version the user saw.
+        const expected = context[EXPECT_VERSION_CONTEXT]
+        if (operation === 'update' && typeof expected === 'string') {
+          const draftOnly = context[REQUIRE_DRAFT_CONTEXT] === true
+          if (!(await claimVersion(req, originalDoc.id, expected, draftOnly))) throw new APIError(draftOnly ? NOT_DRAFT : CHANGED, 409, null, true)
         }
         return { ...data, source: 'original' }
       },

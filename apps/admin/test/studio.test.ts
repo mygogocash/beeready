@@ -96,3 +96,10 @@ describe('studio review fixes', () => {
     expect(accessToken(new Headers({ cookie: 'CF_Authorization=a%2Eb' }))).toBe('a.b')
   })
 })
+
+describe('plain stems keep paragraph layout', () => {
+  it('locks a stem with an aligned or indented paragraph', () => {
+    expect(stemIsPlain({ root: { children: [{ type: 'paragraph', format: 'center', children: [{ type: 'text', text: 'x', format: 0 }] }] } })).toBe(false)
+    expect(stemIsPlain({ root: { children: [{ type: 'paragraph', format: '', indent: 1, children: [{ type: 'text', text: 'x', format: 0 }] }] } })).toBe(false)
+  })
+})

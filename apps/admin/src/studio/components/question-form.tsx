@@ -49,6 +49,10 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [pending, start] = useTransition()
+  // The version of the content on screen. It changes only with this form's own saves and moves,
+  // never with a refresh (which does not replace what the form shows), so a move cannot carry
+  // the version of content this user has not seen.
+  const [shown, setShown] = useState(version)
   // Fields changed since the last save, and a counter of edits: a save only counts as complete
   // for the edits it actually sent, so typing while it runs keeps the form unsaved.
   const changed = useRef(new Set<QuestionField>())
@@ -104,9 +108,10 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
     attempt(async () => {
       const sentAt = edits.current
       const sent = [...changed.current]
-      const res = await saveQuestion(id, v, sent)
+      const res = await saveQuestion(id, v, sent, shown)
       if (!res.ok) return setError(res.error)
       const newId = res.data!.id as number
+      setShown(res.data!.version as string)
       const stillCurrent = edits.current === sentAt
       if (stillCurrent) {
         changed.current.clear()
@@ -127,11 +132,12 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
     const go = async (qid: number, at: string) => {
       const res = await moveQuestion(qid, to, at)
       if (!res.ok) return setError(res.error)
+      setShown((res.data as { version?: string } | undefined)?.version ?? null)
       setSaved(to === 'in-review' ? 'Sent for review.' : to === 'published' ? 'Published.' : 'Moved back to draft.')
       router.refresh()
     }
     if (editable && (dirty || id == null)) return save(go)
-    attempt(() => go(id!, version ?? ''))
+    attempt(() => go(id!, shown ?? ''))
   }
 
   function remove() {

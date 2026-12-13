@@ -21,6 +21,15 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
   const menuButton = useRef<HTMLButtonElement>(null)
   const page = useRef<HTMLDivElement>(null)
   useEffect(() => setDark(document.documentElement.classList.contains('dark')), [])
+  // The drawer only exists below the lg breakpoint: widening the window closes it (and its cleanup
+  // makes the page interactive again).
+  useEffect(() => {
+    const wide = window.matchMedia('(min-width: 1024px)')
+    const onChange = () => wide.matches && setOpen(false)
+    onChange()
+    wide.addEventListener('change', onChange)
+    return () => wide.removeEventListener('change', onChange)
+  }, [])
 
   // The narrow-screen drawer is a modal: focus moves into it, Tab stays inside, the page behind is
   // inert, and Escape or closing puts focus back on the menu button.
