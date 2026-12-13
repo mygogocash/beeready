@@ -35,6 +35,20 @@ export const Media: CollectionConfig = {
     delete: ({ req: { user } }) => hasRole(user, 'admin'),
   },
   hooks: {
+    // On an update, Payload deletes the stored file and writes the new one before beforeChange
+    // runs (create writes it after), so a refusal there would leave the record pointing at a
+    // deleted file. Check a replacement here, before any file is touched.
+    beforeOperation: [
+      ({ args, operation, req }) => {
+        if (operation !== 'update' || !req.file) return args
+        if (!hasRole(req.user, 'admin')) {
+          throw new APIError('Only an admin can replace the file of an existing image: upload a new one instead.', 403, null, true)
+        }
+        const problem = mediaUploadProblem(req.file.mimetype, req.file.name)
+        if (problem) throw new APIError(problem, 400, null, true)
+        return args
+      },
+    ],
     beforeChange: [
       ({ data, operation, originalDoc, req }) => {
         // A new file: a direct upload (req.file), any create (an upload from a URL is fetched

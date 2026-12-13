@@ -270,9 +270,20 @@ describe('media', () => {
     const doc = await payload.create({ collection: 'media', data: { alt: 'a' }, file: file(`m-${Date.now()}-a.png`), ...as(people.editor) })
     const edited = await payload.update({ collection: 'media', id: doc.id, data: { alt: 'b' }, ...as(people.editor) })
     expect(edited.alt).toBe('b')
+    const stored = () => existsSync(join(process.cwd(), 'media', String(doc.filename)))
+    expect(stored()).toBe(true)
+    const refused = `m-${Date.now()}-b.png`
     await expect(
-      payload.update({ collection: 'media', id: doc.id, data: {}, file: file(`m-${Date.now()}-b.png`), ...as(people.editor) }),
+      payload.update({ collection: 'media', id: doc.id, data: {}, file: file(refused), ...as(people.editor) }),
     ).rejects.toThrow(/Only an admin/)
+    // Refused before Payload touches files: the stored file is kept and the new one not written.
+    expect(stored()).toBe(true)
+    expect(existsSync(join(process.cwd(), 'media', `roles-test-${refused}`))).toBe(false)
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+    await expect(
+      payload.update({ collection: 'media', id: doc.id, data: {}, file: { data: svg, mimetype: 'image/svg+xml', name: 'roles-test-r.svg', size: svg.length }, ...as(people.owner) }),
+    ).rejects.toThrow(/not allowed/)
+    expect(stored()).toBe(true)
     const replaced = await payload.update({ collection: 'media', id: doc.id, data: {}, file: file(`m-${Date.now()}-c.png`), ...as(people.owner) })
     expect(replaced.filename).not.toBe(doc.filename)
     await payload.delete({ collection: 'media', id: doc.id, ...as(people.owner) })
