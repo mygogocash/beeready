@@ -16,9 +16,9 @@ import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-nati
 
 import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Text } from '@/components/bee';
 import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
-import { BackLink, KruPage } from '@/components/kru/page';
+import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
-import { errorMessage, kruApi, loadErrorMessage } from '@/lib/kru-api';
+import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { clearKruUnsaved, readKruUnsaved, writeKruUnsaved } from '@/lib/store';
 
@@ -46,6 +46,7 @@ export default function AttemptPage() {
   }, [meId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
+  if (!attempt.data && trialEnded(attempt.error)) return <KruPage><TrialGate /></KruPage>;
   if (!attempt.data) return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={attempt.reload} /></KruPage>;
   const shown = result ?? (attempt.data.status === 'finished' ? attempt.data : null);
   if (shown) {
@@ -112,6 +113,8 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   // attempt): a page opened later elsewhere wins, whatever the device clocks say.
   const seq = useRef(0);
   const [takenOver, setTakenOver] = useState(false);
+  // The trial ended while the test was open: no more saves or sends, and the device copy stays.
+  const [trialOver, setTrialOver] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
   const alive = useRef(true);
@@ -129,6 +132,10 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       else if (alive.current) setUnsaved(false);
     } catch (e) {
       inFlight.current = false;
+      if (trialEnded(e)) {
+        if (alive.current) setTrialOver(true);
+        return;
+      }
       // Time is up: answers changed after it are not counted, and a late submit scores the last
       // saved ones. Say so; nothing more can be saved. (Already sent: nothing to save either.)
       if (e instanceof ApiError && e.status === 409) {
@@ -203,7 +210,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
 
   const submit = useCallback(async () => {
     // Another page runs this attempt now: its answers are the ones that count, not this page's.
-    if (submitted.current || takenOver) return;
+    if (submitted.current || takenOver || trialOver) return;
     submitted.current = true;
     setBusy(true);
     setError('');
@@ -218,6 +225,10 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       onFinished(r);
     } catch (e) {
       submitted.current = false;
+      if (trialEnded(e)) {
+        setTrialOver(true);
+        return;
+      }
       if (e instanceof ApiError && e.code === 'stale_page') {
         setTakenOver(true);
         return;
@@ -231,7 +242,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     } finally {
       setBusy(false);
     }
-  }, [open, state.answers, onFinished, flush, takenOver, userId]);
+  }, [open, state.answers, onFinished, flush, takenOver, trialOver, userId]);
 
   useEffect(() => {
     if (open.deadline === null) return;
@@ -245,6 +256,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   const go = (i: number) => update({ ...state, current: Math.max(0, Math.min(open.questions.length - 1, i)) });
   const flagged = state.flagged.includes(q.id);
 
+  if (trialOver) return <KruPage><TrialGate /></KruPage>;
   return (
     <KruPage testID="kru-test">
       <View className="flex-row flex-wrap items-start gap-10">

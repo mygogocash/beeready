@@ -207,6 +207,8 @@ function resultResponse(a: StoredAttempt, set: KruSetInfo, all: KruAttempt[]): K
   };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function kruRoutes(deps: KruDeps) {
   const app = new Hono<AppEnv>();
 
@@ -387,16 +389,25 @@ export function kruRoutes(deps: KruDeps) {
     if (limited) return limited;
     const content = lessonContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
-    const body = await readJson<{ answers?: unknown }>(c.req.raw);
+    const body = await readJson<{ answers?: unknown; submissionId?: unknown }>(c.req.raw);
     const scored = scoreFor(content.doc.quiz, body?.answers);
     if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
-    const now = Date.now();
-    const id = crypto.randomUUID();
-    await w.store.startAttempt({ id, kind: 'quiz', refId: content.info.id, partId: content.info.partId, questionIds: content.doc.quiz, limitSec: null, now });
+    // The page's own id for this check, the same on a retry (see recordQuiz); older pages send none.
+    const sub = typeof body?.submissionId === 'string' && UUID.test(body.submissionId) ? body.submissionId : null;
     const correct = scored.filter((a) => a.correct).length;
     const pct = Math.round((correct / scored.length) * 100);
-    await w.store.finishAttempt({ id, answers: scored, partId: content.info.partId, usedSec: 0, now, pct });
-    const res: KruQuizResponse = { correct, total: scored.length, pct, review: reviewOf(scored) };
+    const done = await w.store.recordQuiz({
+      id: sub ?? crypto.randomUUID(),
+      refId: content.info.id,
+      partId: content.info.partId,
+      questionIds: content.doc.quiz,
+      answers: scored,
+      now: Date.now(),
+      pct,
+    });
+    if (!done) return c.json({ error: 'invalid_request' }, 400, noStore);
+    const kept = done.answers ?? scored;
+    const res: KruQuizResponse = { correct: done.correct, total: done.total, pct: done.pct ?? pct, review: reviewOf(kept) };
     return c.json(res, 200, noStore);
   });
 

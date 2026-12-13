@@ -119,8 +119,8 @@ export const kruApi = {
   lesson: (id: string) => request<KruLessonResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}`),
   reading: (id: string, seen: string[], expectUserId: string) =>
     request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen, expectUserId }),
-  quiz: (id: string, answers: { questionId: string; choice: number | null }[]) =>
-    request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers }),
+  quiz: (id: string, answers: { questionId: string; choice: number | null }[], submissionId?: string) =>
+    request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers, submissionId }),
   /** owner: the learner the page shows (a restart must only drop that learner's unfinished try). */
   startSet: (id: string, body: KruStartRequest, owner?: string) =>
     request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body, owner),
