@@ -417,7 +417,8 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.get('/attempts/:id', async (c) => {
-    const w = await who(c);
+    // Fresh: opening an unfinished attempt writes the page epoch, so a revoked session must not do it.
+    const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
     const a = await w.store.getAttempt(c.req.param('id'));
     const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;

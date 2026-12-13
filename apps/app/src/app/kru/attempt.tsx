@@ -134,11 +134,16 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       // saved ones. Say so; nothing more can be saved. (Already sent: nothing to save either.)
       if (e instanceof ApiError && e.status === 409) {
         if (e.code === 'time_up') setTimeUp(true);
-        // Refused for good: keep the copy only when this device's next page can still use it
-        // (stale_page after closing = this device opened the test again; see restoreUnsaved).
-        if (e.code === 'stale_page') setTakenOver(true);
-        // Only this page's copy: a page opened since on this device may have written its own.
-        if (userId && (e.code !== 'stale_page' || alive.current)) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: Infinity });
+        // A later page took over: keep the copy. The next open restores it unless a later page has
+        // saved (restoreUnsaved compares with the server's savedEpoch), since the page that took
+        // over may never have received its answer or saved anything.
+        if (e.code === 'stale_page') {
+          setTakenOver(true);
+          return;
+        }
+        // Refused for good otherwise: drop only this page's copy (a page opened since on this
+        // device may have written its own).
+        if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: Infinity });
         return;
       }
       // Left the page: no retry of this snapshot, but newer answers given before leaving still go
