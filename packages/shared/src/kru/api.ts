@@ -77,6 +77,8 @@ export interface KruOpenAttemptResponse {
   /** Epoch ms when the time runs out, or null with no timer. The server's clock. */
   deadline: number | null;
   state: KruAttemptState | null;
+  /** This page's number for the attempt: saves send it, and only the newest page's saves count. */
+  pageEpoch: number;
   resumed: boolean;
 }
 

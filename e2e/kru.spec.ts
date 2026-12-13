@@ -57,3 +57,21 @@ test('a part of a page that fails to load says why in a toast', async ({ page, b
   await page.getByRole('button', { name: 'ปิดข้อความ' }).click();
   await expect(page.getByTestId('kru-toast')).toHaveCount(0);
 });
+
+test('answers whose save never arrived come back when the test is opened again', async ({ page, baseURL }) => {
+  const headers = await signUp(page, baseURL!);
+  const open = (await (await page.request.post('/api/kru/sets/a-full-1/start', { headers, data: {} })).json()) as KruOpenAttemptResponse;
+  const q = open.questions[0]!;
+  // Every save is lost (offline), then the learner reopens the test.
+  await page.route('**/api/kru/attempts/*/state', (route) => route.abort('internetdisconnected'));
+  await page.goto(`/kru/attempt?id=${open.attemptId}`);
+  await page.getByTestId(`choice-${q.id}-2`).click();
+  await expect(page.getByTestId('test-unsaved')).toBeVisible();
+  await page.unroute('**/api/kru/attempts/*/state');
+  // The reopened page saves the kept answer as its own.
+  const saved = page.waitForResponse((r) => r.url().endsWith(`/attempts/${open.attemptId}/state`) && r.request().method() === 'PUT');
+  await page.reload();
+  expect((await saved).status()).toBeLessThan(300);
+  const res = await page.request.get(`/api/kru/attempts/${open.attemptId}`);
+  expect(((await res.json()) as KruOpenAttemptResponse).state?.answers[q.id]).toBe(2);
+});

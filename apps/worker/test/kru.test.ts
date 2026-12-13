@@ -186,6 +186,28 @@ describe("kru practice", () => {
 		const open = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
 		expect(open.body.state).toEqual(state);
 
+		// Each page that opens the attempt gets a number from the server; only the newest page's
+		// saves count, in order, whatever the device clocks say.
+		const url = `/api/kru/attempts/${start.body.attemptId}/state`;
+		const pageA = open.body.pageEpoch;
+		const pageB = (await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`)).body.pageEpoch;
+		expect(pageB).toBeGreaterThan(pageA);
+		const newer = { answers: { [ids[0]!]: 2 }, flagged: [], current: 4 };
+		expect((await client.put(url, { state: newer, epoch: pageB, seq: 2 })).status).toBe(204);
+		expect((await client.put(url, { state, epoch: pageB, seq: 1 })).body).toEqual({ error: "stale_page" }); // late, same page
+		expect((await client.put(url, { state, epoch: pageA, seq: 99 })).body).toEqual({ error: "stale_page" }); // the older page
+		const kept = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
+		expect(kept.body.state).toEqual(newer);
+		// The same save again (a retry) is fine; one without page and number is refused once a page runs it.
+		const pageC = kept.body.pageEpoch;
+		expect((await client.put(url, { state: newer, epoch: pageC, seq: 1 })).status).toBe(204);
+		expect((await client.put(url, { state: newer, epoch: pageC, seq: 1 })).status).toBe(204);
+		expect((await client.put(url, { state })).body).toEqual({ error: "stale_page" });
+		// A submit from a page that is no longer the running one is refused and finishes nothing.
+		const submitUrl = `/api/kru/attempts/${start.body.attemptId}/submit`;
+		expect((await client.post(submitUrl, { answers: [], epoch: pageB })).body).toEqual({ error: "stale_page" });
+		expect((await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`)).body.status).toBe("open");
+
 		const history1 = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
 		expect(history1.body.inProgress.map((r) => r.setId)).toEqual(["a-english-1"]);
 		expect(history1.body.nextSet?.id).toBe("a-full-1");
@@ -285,6 +307,16 @@ describe("kru practice", () => {
 		expect((await client.put("/api/kru/profile", { ...BASIC_PROFILE, expectUserId: userId })).status).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.trial.hasAccess).toBe(false);
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
+	});
+});
+
+describe("kru account guard", () => {
+	it("refuses a write sent for another learner (X-Kru-User)", async () => {
+		const { client, userId } = await signUp();
+		const mark = { day: "2027-01-02", type: "todo", note: "x", repeat: "none" };
+		expect((await client.post("/api/kru/calendar", mark, { headers: { "x-kru-user": "someone-else" } })).body).toEqual({ error: "account_changed" });
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] }, { headers: { "x-kru-user": "someone-else" } })).status).toBe(409);
+		expect((await client.post("/api/kru/calendar", mark, { headers: { "x-kru-user": userId } })).status).toBe(201);
 	});
 });
 

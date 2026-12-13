@@ -26,11 +26,23 @@ import { getApiOrigin } from './config';
  * Errors are ApiError with the server's code: 'unauthorized' and 'account_required' mean "go to
  * log-in", 'trial_ended' means "show the plan gate".
  */
+let expectedUser: string | null = null;
+
+/** The learner this tab shows (kru-hooks keeps it): every ครูผู้ช่วย write says so (X-Kru-User). */
+export function setKruExpectedUser(id: string | null) {
+  expectedUser = id;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // A write made from this tab's view of one learner is refused (409 account_changed) if another
+  // tab has since signed in as someone else: a draft never lands in the other account.
+  if (method !== 'GET' && expectedUser && path.startsWith(K)) headers['X-Kru-User'] = expectedUser;
   const res = await fetch(getApiOrigin() + path, {
     method,
     credentials: 'include',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -109,9 +121,12 @@ export const kruApi = {
     request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers }),
   startSet: (id: string, body: KruStartRequest) => request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body),
   attempt: (id: string) => request<KruAttemptResponse>('GET', `${K}/attempts/${encodeURIComponent(id)}`),
-  saveState: (id: string, state: KruAttemptState) => request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state }),
-  submit: (id: string, answers: { questionId: string; choice: number | null }[]) =>
-    request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers }),
+  /** epoch: this page's number (pageEpoch); seq: this save's number on the page, increasing. */
+  saveState: (id: string, state: KruAttemptState, epoch: number, seq: number) =>
+    request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, epoch, seq }),
+  /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
+  submit: (id: string, answers: { questionId: string; choice: number | null }[], epoch: number) =>
+    request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch }),
   history: (part: KruPartId) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`),
 
   signUpEmail: (b: { name: string; email: string; password: string }) =>

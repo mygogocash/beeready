@@ -241,7 +241,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
           {errors.setId ? <Text variant="small" tone="danger">{errors.setId}</Text> : null}
         </View>
       ) : (
-        <TextField label="รายละเอียด (ไม่บังคับ)" value={v.note ?? ''} onChange={(note) => set({ note })} placeholder="เช่น ทบทวน English ชุดที่ 3" />
+        <TextField label="รายละเอียด (ไม่บังคับ)" value={v.note ?? ''} onChange={(note) => set({ note })} placeholder="เช่น ทบทวน English ชุดที่ 3" error={errors.note} />
       )}
       <View className="flex-row flex-wrap gap-4">
         <TextField label="เวลา (ไม่บังคับ)" value={v.time ?? ''} onChange={(time) => set({ time: time || undefined })} placeholder="19:00" error={errors.time} className="w-32" />

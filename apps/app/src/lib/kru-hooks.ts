@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from './api';
-import { kruApi, needsSignIn, trialEnded } from './kru-api';
+import { kruApi, needsSignIn, setKruExpectedUser, trialEnded } from './kru-api';
 import { toastError } from './kru-toast';
 
 /** Loads `load()` once (and on reload()), sending signed-out visitors to the log-in page. */
@@ -53,6 +53,7 @@ export function getKruMe(): KruMeResponse | null {
 
 export function setKruMe(value: KruMeResponse | null) {
   me = value;
+  setKruExpectedUser(value?.user.id ?? null);
   emit();
 }
 

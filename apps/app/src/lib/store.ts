@@ -697,6 +697,9 @@ function dropAccount(userId: string) {
     clearLocal();
     wipeDeviceData(userId);
   }
+  // With storage full, the first mark may not have been written: try again now that the wipe made
+  // room, so open lesson tabs (ink.web.tsx checks wasDeleted) stop writing this learner's ink.
+  if (!wasDeleted(userId)) markDeleted(userId);
   removePendingDeletionsOf(userId);
 }
 
@@ -723,17 +726,21 @@ function removeExamDrafts(userId: string) {
 
 /** Where the lesson handwriting of the ครูผู้ช่วย pages is kept (components/kru/ink.web.tsx). */
 export const KRU_INK_PREFIX = 'bee.kru-ink.';
+/** Test answers not yet confirmed by the server, per learner and attempt (see kru/attempt.tsx). */
+export const KRU_UNSAVED_PREFIX = 'bee.kru-unsaved.';
+/** Device-only ครูผู้ช่วย data kept per learner: `${prefix}${userId}.…`. */
+const KRU_USER_PREFIXES = [KRU_INK_PREFIX, KRU_UNSAVED_PREFIX];
 
-/** Removes `userId`'s ครูผู้ช่วย handwriting from this browser and keeps other learners'. */
+/** Removes `userId`'s ครูผู้ช่วย handwriting and unsaved answers from this browser and keeps other learners'. */
 function removeKruInk(userId: string) {
   const ls = storage();
   if (!ls) return;
   try {
-    const own = `${KRU_INK_PREFIX}${userId}.`;
+    const own = KRU_USER_PREFIXES.map((p) => `${p}${userId}.`);
     const keys: string[] = [];
     for (let i = 0; i < ls.length; i++) {
       const key = ls.key(i);
-      if (key?.startsWith(own)) keys.push(key);
+      if (key && own.some((o) => key.startsWith(o))) keys.push(key);
     }
     for (const key of keys) ls.removeItem(key);
   } catch {
@@ -777,6 +784,7 @@ async function settleDeletedAccount(): Promise<boolean> {
       else {
         markDeleted(saved.userId);
         removeExamDrafts(saved.userId);
+        removeKruInk(saved.userId);
         removePendingDeletion(saved, true);
       }
       continue;
@@ -972,7 +980,7 @@ function wipeDeviceData(userId: string) {
       const key = ls.key(i);
       // ครูผู้ช่วย handwriting is kept per learner (bee.kru-ink.<userId>.<lesson>): other learners'
       // stays, since it may be their only copy.
-      if (key?.startsWith(KRU_INK_PREFIX) && !key.startsWith(`${KRU_INK_PREFIX}${userId}.`)) continue;
+      if (key && KRU_USER_PREFIXES.some((p) => key.startsWith(p) && !key.startsWith(`${p}${userId}.`))) continue;
       if (key?.startsWith('bee.') && key !== DELETED_KEY && key !== LEGACY_PENDING_DELETION_KEY && !key.startsWith(PENDING_DELETION_PREFIX)) {
         keys.push(key);
       }
@@ -1002,4 +1010,42 @@ export function startSync() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void sync();
   });
+}
+
+/** Answers of a test page that the server has not confirmed yet: `epoch` is the page that gave them. */
+export type KruUnsaved = { epoch: number; seq: number; state: unknown };
+
+const unsavedKey = (userId: string, attemptId: string) => `${KRU_UNSAVED_PREFIX}${userId}.${attemptId}`;
+
+export function readKruUnsaved(userId: string, attemptId: string): KruUnsaved | null {
+  try {
+    const raw = storage()?.getItem(unsavedKey(userId, attemptId));
+    if (!raw) return null;
+    const v = JSON.parse(raw) as KruUnsaved;
+    return typeof v?.epoch === 'number' && typeof v.seq === 'number' && v.state && typeof v.state === 'object' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved) {
+  if (wasDeleted(userId)) return;
+  try {
+    storage()?.setItem(unsavedKey(userId, attemptId), JSON.stringify(value));
+  } catch {
+    // storage full or blocked: the page still holds the answers and keeps saving them
+  }
+}
+
+/** Forgets the unsaved answers; with `upTo`, only when the server confirmed them (same page, that seq or later). */
+export function clearKruUnsaved(userId: string, attemptId: string, upTo?: { epoch: number; seq: number }) {
+  try {
+    if (upTo) {
+      const v = readKruUnsaved(userId, attemptId);
+      if (v && (v.epoch !== upTo.epoch || v.seq > upTo.seq)) return;
+    }
+    storage()?.removeItem(unsavedKey(userId, attemptId));
+  } catch {
+    // storage blocked: nothing was kept
+  }
 }

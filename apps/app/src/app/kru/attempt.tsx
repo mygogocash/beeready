@@ -19,7 +19,8 @@ import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/
 import { BackLink, KruPage } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage } from '@/lib/kru-api';
-import { useKruData } from '@/lib/kru-hooks';
+import { useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { clearKruUnsaved, readKruUnsaved, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
 export default function AttemptPage() {
@@ -27,6 +28,8 @@ export default function AttemptPage() {
   const attempt = useKruData(() => kruApi.attempt(id ?? ''), [id], { toast: false });
   const [result, setResult] = useState<KruResultResponse | null>(null);
   const [celebrate, setCelebrate] = useState(false);
+  const me = useKruMe();
+  const meFailed = useKruMeFailed();
 
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
   if (!attempt.data) return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={attempt.reload} /></KruPage>;
@@ -39,8 +42,12 @@ export default function AttemptPage() {
       </>
     );
   }
+  // The test keeps its unsaved answers on this device per learner, so it waits for the learner.
+  if (!me && !meFailed) return <KruPage><Loading /></KruPage>;
   return (
     <TestPage
+      key={me?.user.id ?? 'unknown'}
+      userId={me?.user.id ?? null}
       open={attempt.data as KruOpenAttemptResponse}
       onFinished={(r) => {
         setResult(r);
@@ -50,8 +57,25 @@ export default function AttemptPage() {
   );
 }
 
-function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinished: (r: KruResultResponse) => void }) {
-  const [state, setState] = useState<KruAttemptState>(open.state ?? { answers: {}, flagged: [], current: 0 });
+/**
+ * Answers this device gave on the page just before this one (epoch − 1) that the server never
+ * confirmed, e.g. the last save was still on its way when the learner reopened the test. Answers
+ * from any older page are dropped: some other page (maybe on another device) came in between.
+ */
+function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): KruAttemptState | null {
+  if (!userId) return null;
+  const kept = readKruUnsaved(userId, open.attemptId);
+  if (!kept) return null;
+  if (kept.epoch !== open.pageEpoch - 1) {
+    clearKruUnsaved(userId, open.attemptId);
+    return null;
+  }
+  return kept.state as KruAttemptState;
+}
+
+function TestPage({ userId, open, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; onFinished: (r: KruResultResponse) => void }) {
+  const [restored] = useState(() => restoreUnsaved(userId, open));
+  const [state, setState] = useState<KruAttemptState>(restored ?? open.state ?? { answers: {}, flagged: [], current: 0 });
   const [now, setNow] = useState(Date.now());
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,8 +85,12 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   // Autosave, one request at a time: the newest unsaved state waits while a save is in flight and
   // goes next, so an older save can never land after a newer one. A failed save keeps the state
   // unsaved, says so, and tries again (and when the connection comes back).
-  const pending = useRef<KruAttemptState | null>(null);
+  const pending = useRef<{ state: KruAttemptState; seq: number } | null>(null);
   const inFlight = useRef(false);
+  // Saves are numbered within this page (open.pageEpoch, given by the server when it opened the
+  // attempt): a page opened later elsewhere wins, whatever the device clocks say.
+  const seq = useRef(0);
+  const [takenOver, setTakenOver] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
   const alive = useRef(true);
@@ -73,8 +101,9 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
     pending.current = null;
     inFlight.current = true;
     try {
-      await kruApi.saveState(open.attemptId, snapshot);
+      await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq);
       inFlight.current = false;
+      if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: snapshot.seq });
       if (pending.current) void flush(!alive.current);
       else if (alive.current) setUnsaved(false);
     } catch (e) {
@@ -83,15 +112,25 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
       // saved ones. Say so; nothing more can be saved. (Already sent: nothing to save either.)
       if (e instanceof ApiError && e.status === 409) {
         if (e.code === 'time_up') setTimeUp(true);
+        // Refused for good: keep the copy only when this device's next page can still use it
+        // (stale_page after closing = this device opened the test again; see restoreUnsaved).
+        if (e.code === 'stale_page') setTakenOver(true);
+        // Only this page's copy: a page opened since on this device may have written its own.
+        if (userId && (e.code !== 'stale_page' || alive.current)) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: Infinity });
         return;
       }
-      if (!alive.current) return; // left the page: a late retry could overwrite a resumed attempt
+      // Left the page: no retry of this snapshot, but newer answers given before leaving still go
+      // once (their higher seq keeps them in order; a page opened since makes the server refuse it).
+      if (!alive.current) {
+        if (pending.current) void flush(true);
+        return;
+      }
       pending.current = pending.current ?? snapshot;
       setUnsaved(true);
       if (save.current) clearTimeout(save.current);
       save.current = setTimeout(() => void flush(), 5000);
     }
-  }, [open.attemptId]);
+  }, [open.attemptId, open.pageEpoch, userId]);
   useEffect(() => {
     const retry = () => void flush();
     window.addEventListener?.('online', retry);
@@ -101,6 +140,13 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   flushRef.current = flush;
   useEffect(() => {
     alive.current = true;
+    // Answers restored from the page before: save them now, as this page's first change.
+    if (restored) {
+      seq.current += 1;
+      pending.current = { state: restored, seq: seq.current };
+      if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: seq.current, state: restored });
+      void flushRef.current();
+    }
     return () => {
       // Leaving the test page sends the latest answers once (also the ones the 800 ms autosave was
       // still waiting on), right away or after the save in flight, and stops every retry: a late
@@ -117,13 +163,18 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
 
   const update = (next: KruAttemptState) => {
     setState(next);
-    pending.current = next;
+    // Strictly increasing, so two changes in the same millisecond keep their order.
+    seq.current += 1;
+    pending.current = { state: next, seq: seq.current };
+    // Also kept on this device until the server confirms it, for a reopen that beats the last save.
+    if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: seq.current, state: next });
     if (save.current) clearTimeout(save.current);
     save.current = setTimeout(() => void flush(), 800);
   };
 
   const submit = useCallback(async () => {
-    if (submitted.current) return;
+    // Another page runs this attempt now: its answers are the ones that count, not this page's.
+    if (submitted.current || takenOver) return;
     submitted.current = true;
     setBusy(true);
     setError('');
@@ -132,10 +183,16 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
       const r = await kruApi.submit(
         open.attemptId,
         open.questions.map((x) => ({ questionId: x.id, choice: state.answers[x.id] ?? null })),
+        open.pageEpoch,
       );
+      if (userId) clearKruUnsaved(userId, open.attemptId);
       onFinished(r);
     } catch (e) {
       submitted.current = false;
+      if (e instanceof ApiError && e.code === 'stale_page') {
+        setTakenOver(true);
+        return;
+      }
       setError(errorMessage(e, 'ส่งคำตอบไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง'));
       // The send cancelled the pending autosave: save the latest answers again in the meantime.
       if (pending.current) {
@@ -145,7 +202,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
     } finally {
       setBusy(false);
     }
-  }, [open, state.answers, onFinished, flush]);
+  }, [open, state.answers, onFinished, flush, takenOver, userId]);
 
   useEffect(() => {
     if (open.deadline === null) return;
@@ -180,7 +237,13 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
               หมดเวลาแล้ว ระบบจะนับเฉพาะคำตอบที่บันทึกไว้ก่อนหมดเวลา คำตอบที่ยังไม่ได้บันทึก (รวมถึงที่ตอบก่อนหมดเวลาแต่เน็ตหลุด) และคำตอบที่เปลี่ยนหลังหมดเวลาอาจไม่ถูกนับ กดส่งคำตอบได้เลย
             </Text>
           ) : null}
-          {unsaved && !timeUp ? (
+          {takenOver ? (
+            <View testID="test-taken-over" className="flex-row flex-wrap items-center gap-2">
+              <Text variant="small" tone="danger">{errorMessage(new ApiError(409, 'stale_page'))}</Text>
+              <Button variant="outline" size="sm" label="โหลดหน้าใหม่" onPress={() => window.location.reload()} />
+            </View>
+          ) : null}
+          {unsaved && !timeUp && !takenOver ? (
             <View testID="test-unsaved" className="flex-row flex-wrap items-center gap-2">
               <Text variant="small" tone="warning">
                 ยังบันทึกคำตอบล่าสุดไม่ได้ (ตรวจอินเทอร์เน็ต) คำตอบยังอยู่ในหน้านี้
