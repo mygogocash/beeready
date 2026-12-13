@@ -34,23 +34,32 @@ export function stampChanges(prev: KruAttemptState, next: KruAttemptState, now: 
 
 /**
  * The two states merged: per answer and per flag, the side changed later (no stamp counts as never
- * changed, and on a tie `theirs` wins). The question shown is `mine`'s.
+ * changed). Two different edits with the same time (e.g. after a clock was set back) are decided by
+ * their values, so the result doesn't depend on which side is which: the higher choice wins, and a
+ * flag beats no flag. With no stamps on either side `theirs` wins, as before. The question shown is
+ * `mine`'s.
  */
 export function mergeAttemptStates(mine: KruAttemptState, theirs: KruAttemptState | null): KruAttemptState {
   const other = theirs ?? EMPTY_ATTEMPT_STATE;
   const ma = mine.at ?? {};
   const ta = other.at ?? {};
-  const wins = (key: string) => (ma[key] ?? 0) > (ta[key] ?? 0);
+  /** mine's side wins: changed later, or at the same time with `mineFirst` (the value tie-break). */
+  const wins = (key: string, mineFirst: boolean) => {
+    const m = ma[key] ?? 0;
+    const t = ta[key] ?? 0;
+    return m > t || (m === t && m > 0 && mineFirst);
+  };
+  const rank = (v: number | null | undefined) => (typeof v === 'number' ? v : -1);
   const answers: Record<string, number | null> = {};
   const at: Record<string, number> = {};
   for (const id of new Set([...Object.keys(mine.answers), ...Object.keys(other.answers)])) {
     const key = answerKey(id);
-    const v = wins(key) ? mine.answers[id] : other.answers[id];
+    const v = wins(key, rank(mine.answers[id]) > rank(other.answers[id])) ? mine.answers[id] : other.answers[id];
     if (v !== undefined) answers[id] = v;
   }
   const mf = new Set(mine.flagged);
   const tf = new Set(other.flagged);
-  const flagged = [...new Set([...mf, ...tf])].filter((id) => (wins(flagKey(id)) ? mf : tf).has(id));
+  const flagged = [...new Set([...mf, ...tf])].filter((id) => (wins(flagKey(id), mf.has(id) && !tf.has(id)) ? mf : tf).has(id));
   for (const key of new Set([...Object.keys(ma), ...Object.keys(ta)])) at[key] = Math.max(ma[key] ?? 0, ta[key] ?? 0);
   return { answers, flagged, current: mine.current, at };
 }

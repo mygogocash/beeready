@@ -282,7 +282,10 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     if (!d || d.id !== e.pointerId) return;
     drawing.current = null;
     setLive(null);
-    setHist((h) => commit(h, [...h.present, d.stroke]));
+    // pointerup can carry a last move of its own (no pointermove before it): the stroke ends there.
+    // Not on a cancel, whose position is not where the pen was lifted.
+    const stroke = e.type === 'pointerup' ? { ...d.stroke, points: addPoint(d.stroke.points, pointAt(e)) } : d.stroke;
+    setHist((h) => commit(h, [...h.present, stroke]));
   };
 
   // Not during a stroke or an eraser drag: its end would put back what the undo took away.

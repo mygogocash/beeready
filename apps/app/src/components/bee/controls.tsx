@@ -8,7 +8,7 @@ import { spaceActivates } from './keys';
 import { Sticker } from './art';
 import { Text } from './text';
 import { webTransition } from './motion';
-import { color, hardShadow } from './tokens';
+import { color, hardShadow, onDarkSurface } from './tokens';
 
 /* ------------------------------------------------------------------ switch */
 
@@ -68,7 +68,7 @@ export function ToastView({ text, tone = 'info', onClose, testID = 'kru-toast' }
  */
 export function FilterBar<V extends string>({ items, value, onChange, testID }: { items: { id: V; label: string }[]; value: V; onChange: (v: V) => void; testID?: string }) {
   return (
-    <View testID={testID} className="rounded-[24px] bg-cocoa-900 p-2 md:rounded-[34px]">
+    <View testID={testID} {...onDarkSurface} className="rounded-[24px] bg-cocoa-900 p-2 md:rounded-[34px]">
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="min-w-full flex-row gap-1">
         {items.map((it) => {
           const on = it.id === value;
@@ -302,7 +302,7 @@ export function QuoteSlider({ quotes, testID }: { quotes: readonly (readonly [st
   const go = (d: number) => setI((x) => (x + d + quotes.length) % quotes.length);
   const [text, who] = quotes[i]!;
   return (
-    <View testID={testID} className="gap-8 rounded-[32px] bg-cocoa-900 px-5 py-10 md:rounded-[45px] md:px-16 md:py-[70px]">
+    <View testID={testID} {...onDarkSurface} className="gap-8 rounded-[32px] bg-cocoa-900 px-5 py-10 md:rounded-[45px] md:px-16 md:py-[70px]">
       <View className="gap-4">
         <View className="rounded-[30px] border border-hive-500 px-6 py-8 md:rounded-[45px] md:px-12 md:py-10">
           <Text variant="lead" tone="white" className="md:text-[26px] md:leading-[40px]">

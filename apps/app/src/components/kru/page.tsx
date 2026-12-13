@@ -172,11 +172,17 @@ function KruToast() {
   );
 }
 
-/** The page's blocks, with fragments opened up, so each block keeps the page's gap. */
-function blocks(children: ReactNode): ReactNode[] {
-  return Children.toArray(children).flatMap((c) =>
-    isValidElement(c) && c.type === Fragment ? blocks((c as ReactElement<{ children?: ReactNode }>).props.children) : [c],
-  );
+/**
+ * The page's blocks, with fragments opened up, so each block keeps the page's gap. Each block is
+ * keyed by where it stands in the page's source (Children.toArray keys, prefixed by the fragment's),
+ * not by its count from the top: a block appearing above another (e.g. analysis loaded) never
+ * remounts the ones below it (an open calendar editor keeps its draft).
+ */
+function blocks(children: ReactNode, prefix = ''): { key: string; node: ReactNode }[] {
+  return Children.toArray(children).flatMap((c, i) => {
+    const key = `${prefix}${isValidElement(c) && c.key != null ? String(c.key) : i}`;
+    return isValidElement(c) && c.type === Fragment ? blocks((c as ReactElement<{ children?: ReactNode }>).props.children, `${key}/`) : [{ key, node: c }];
+  });
 }
 
 export function KruPage({
@@ -212,12 +218,12 @@ export function KruPage({
         {/* Blocks fade up into place top to bottom when the page opens (off with reduced motion). */}
         <View className="gap-6 md:gap-8">
           {mounted
-            ? blocks(children).map((c, i) =>
+            ? blocks(children).map(({ key, node: c }, i) =>
                 // A popup is a layer, not a block: leave it unwrapped so it adds no gap.
                 isValidElement(c) && c.type === Popup ? (
-                  c
+                  <Fragment key={key}>{c}</Fragment>
                 ) : (
-                  <Reveal key={i} index={i}>
+                  <Reveal key={key} index={i}>
                     {c}
                   </Reveal>
                 ),

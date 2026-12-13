@@ -94,22 +94,39 @@ export interface DayMark extends CalendarMark {
   on: string;
 }
 
+/** A mark's repeat window within [from, to]: its first occurrence there, last day and step. */
+function spanOf(m: CalendarMark, from: string, to: string): { first: string; last: string; step: number } | null {
+  if (m.repeat === 'none') return m.day >= from && m.day <= to ? { first: m.day, last: m.day, step: 1 } : null;
+  const step = m.repeat === 'daily' ? 1 : 7;
+  const last = [m.until ?? addDays(m.day, REPEAT_HORIZON_DAYS), to].sort()[0]!;
+  let first = m.day;
+  if (first < from) first = addDays(m.day, Math.ceil(daysBetween(m.day, from) / step) * step);
+  return first <= last ? { first, last, step } : null;
+}
+
+const occurrenceOrder = (m: DayMark) => `${m.on} ${m.time ?? '99:99'} ${MARK_TYPES.indexOf(m.type)}`;
+
 /** Every occurrence of `marks` between `from` and `to` (inclusive), by day then time. */
 export function expandMarks(marks: CalendarMark[], from: string, to: string): DayMark[] {
   const out: DayMark[] = [];
   for (const m of marks) {
-    if (m.repeat === 'none') {
-      if (m.day >= from && m.day <= to) out.push({ ...m, on: m.day });
-      continue;
-    }
-    const step = m.repeat === 'daily' ? 1 : 7;
-    const last = [m.until ?? addDays(m.day, REPEAT_HORIZON_DAYS), to].sort()[0]!;
-    let first = m.day;
-    if (first < from) first = addDays(m.day, Math.ceil(daysBetween(m.day, from) / step) * step);
-    for (let d = first; d <= last; d = addDays(d, step)) out.push({ ...m, on: d });
+    const w = spanOf(m, from, to);
+    if (!w) continue;
+    for (let d = w.first; d <= w.last; d = addDays(d, w.step)) out.push({ ...m, on: d });
   }
-  const order = (m: DayMark) => `${m.on} ${m.time ?? '99:99'} ${MARK_TYPES.indexOf(m.type)}`;
-  return out.sort((a, b) => order(a).localeCompare(order(b)));
+  return out.sort((a, b) => occurrenceOrder(a).localeCompare(occurrenceOrder(b)));
+}
+
+/** The earliest occurrence of `marks` between `from` and `to`, without expanding the rest. */
+export function firstOccurrence(marks: CalendarMark[], from: string, to: string): DayMark | null {
+  let best: DayMark | null = null;
+  for (const m of marks) {
+    const w = spanOf(m, from, to);
+    if (!w) continue;
+    const d: DayMark = { ...m, on: w.first };
+    if (!best || occurrenceOrder(d) < occurrenceOrder(best)) best = d;
+  }
+  return best;
 }
 
 /** The month grid: weeks starting on Sunday (อา), with day keys or null for padding. */
@@ -127,11 +144,11 @@ export function monthGrid(year: number, month: number): (string | null)[][] {
 
 /** "นับถอยหลังวันสอบ": the next exam mark on or after today, and the days to it. */
 export function examCountdown(marks: CalendarMark[], today: string): { day: string; days: number; note?: string } | null {
-  const next = expandMarks(
+  const next = firstOccurrence(
     marks.filter((m) => m.type === 'exam'),
     today,
     addDays(today, 3 * 365),
-  )[0];
+  );
   return next ? { day: next.on, days: daysBetween(today, next.on), note: next.note } : null;
 }
 

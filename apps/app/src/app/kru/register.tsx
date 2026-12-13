@@ -16,7 +16,7 @@ import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
-import { kruSignedIn, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
 
 /**
  * Register, 2 steps:
@@ -125,9 +125,20 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
       }
       const profile: KruProfile = { nickname: nickname.trim(), fullName: '', birthday, avatar: DEFAULT_AVATAR, notebook: EMPTY_NOTEBOOK };
       // Create only: if another tab already joined, its profile (and notebook) stays as it is.
-      await kruApi.createProfile(userId, profile);
-      // Saved: go on to step 2 even if loading the account fails now (step 2 offers a retry).
-      await refreshKruMe().catch(() => undefined);
+      const saved = (await kruApi.createProfile(userId, profile)).profile;
+      const loaded = await refreshKruMe().then(
+        () => true,
+        () => false,
+      );
+      // Step 2 needs the account with its profile. If it couldn't be loaded, the learner known here
+      // (the same account) takes the saved profile; with no learner loaded at all, the form says so
+      // and "ถัดไป" tries again (the profile is only created once, so nothing is saved twice).
+      const cur = getKruMe();
+      if (!loaded && cur && cur.user.id === userId && saved) setKruMe({ ...cur, profile: saved });
+      if (!getKruMe()?.profile) {
+        setErrors({ form: 'บันทึกแล้ว แต่โหลดข้อมูลบัญชีไม่สำเร็จ กด "ถัดไป" อีกครั้ง' });
+        return;
+      }
       router.replace('/kru/register?step=2');
     } catch (err) {
       setErrors({ form: formError(err) ?? '', ...fieldErrors(err) });

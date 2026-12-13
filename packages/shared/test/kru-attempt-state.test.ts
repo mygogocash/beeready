@@ -53,5 +53,13 @@ describe('attempt state merge', () => {
     expect(later.answers).toEqual({ q1: 0, q2: 2 });
     expect(holdsNewer(saved, saved)).toBe(false);
   });
-});
 
+  it('decides two edits with the same time by value, whatever the order', () => {
+    const a = s({ q1: 1 }, ['q2'], { 'a:q1': 50, 'f:q2': 50 });
+    const b = s({ q1: 3 }, [], { 'a:q1': 50, 'f:q2': 50 });
+    expect(mergeAttemptStates(a, b).answers).toEqual({ q1: 3 });
+    expect(mergeAttemptStates(b, a).answers).toEqual({ q1: 3 });
+    expect(mergeAttemptStates(a, b).flagged).toEqual(['q2']);
+    expect(mergeAttemptStates(b, a).flagged).toEqual(['q2']);
+  });
+});

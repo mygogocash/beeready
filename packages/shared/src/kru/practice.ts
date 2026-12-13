@@ -82,18 +82,25 @@ export function attemptPct(a: Pick<KruAttempt, 'correct' | 'total'> & { pct?: nu
  * Analysis 100, English 50, Good teacher 50), whatever the number of questions per subject, the
  * way the real exam adds up. Subjects without questions in the set are left out.
  */
-export function fullSetPct(catalog: KruCatalog, partId: KruPartId, answers: { subjectId: string; correct: boolean }[]): number {
+/** `marks`: each subject's full marks kept at the attempt's start (default: the catalog's now). */
+export function fullSetPct(
+  catalog: KruCatalog,
+  partId: KruPartId,
+  answers: { subjectId: string; correct: boolean }[],
+  marks?: Readonly<Record<string, number>>,
+): number {
   const part = catalog.parts.find((p) => p.id === partId);
   if (!part || answers.length === 0) return 0;
   let earned = 0;
-  let marks = 0;
+  let total = 0;
   for (const s of part.subjects) {
     const mine = answers.filter((a) => a.subjectId === s.id);
     if (mine.length === 0) continue;
-    earned += (s.fullMarks * mine.filter((a) => a.correct).length) / mine.length;
-    marks += s.fullMarks;
+    const full = marks?.[s.id] ?? s.fullMarks;
+    earned += (full * mine.filter((a) => a.correct).length) / mine.length;
+    total += full;
   }
-  return marks > 0 ? Math.round((earned / marks) * 100) : 0;
+  return total > 0 ? Math.round((earned / total) * 100) : 0;
 }
 
 export function isPass(a: Pick<KruAttempt, 'correct' | 'total'> & { pct?: number | null }, passPct: number): boolean {

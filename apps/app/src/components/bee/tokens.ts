@@ -51,3 +51,10 @@ export function hardShadow(y = 5, c: string = color.cocoa): { boxShadow: string 
 
 /** Pass line used by every score in the app (ภาค pass mark). */
 export const PASS_PCT_DEFAULT = 60;
+
+/**
+ * Spread on a cocoa block that holds focusable things: on web it marks the block (data-surface),
+ * and global.css then draws the keyboard focus ring in honey, which stands out on cocoa (the navy
+ * ring used on light surfaces does not).
+ */
+export const onDarkSurface = { dataSet: { surface: 'dark' } } as object;

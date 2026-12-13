@@ -20,6 +20,18 @@ body.kru textarea:focus-visible {
   outline: 3px solid #17405c;
   outline-offset: 2px;
 }
+/* On cocoa blocks (data-surface="dark", see onDarkSurface) the ring is honey: navy hardly shows there. */
+body.kru [data-surface='dark'] [role='button']:focus-visible,
+body.kru [data-surface='dark'] [role='link']:focus-visible,
+body.kru [data-surface='dark'] [role='tab']:focus-visible,
+body.kru [data-surface='dark'] [role='switch']:focus-visible,
+body.kru [data-surface='dark'] [role='checkbox']:focus-visible,
+body.kru [data-surface='dark'] [role='radio']:focus-visible,
+body.kru [data-surface='dark'] a:focus-visible,
+body.kru [data-surface='dark'] input:focus-visible,
+body.kru [data-surface='dark'] textarea:focus-visible {
+  outline-color: #ffc93c;
+}
 body.kru [role='button']:not([aria-disabled='true']),
 body.kru [role='tab'],
 body.kru [role='switch'],

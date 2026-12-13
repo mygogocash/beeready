@@ -245,6 +245,7 @@ export default function UiKit() {
           <TextField label="อีเมล" value="mind@" onChange={() => undefined} error="อีเมลไม่ถูกต้อง" />
           <Checkbox checked={check} onChange={setCheck} label="ยอมรับ เงื่อนไขการใช้งาน และ นโยบายความเป็นส่วนตัว" />
           <ChoiceChips
+            groupLabel="ประเภท"
             options={['apply', 'exam', 'study', 'practice', 'todo'] as const}
             value={chip}
             onChange={setChip}

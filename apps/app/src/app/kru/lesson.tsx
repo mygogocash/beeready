@@ -3,12 +3,12 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Highlight, LessonBanner, Loading, NumberDot, ProgressLine, ErrorState, Text } from '@/components/bee';
+import { Button, Highlight, LessonBanner, Loading, NumberDot, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
 import { KruRichText, NumberedQuestion } from '@/components/kru/choices';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
-import { kruApi, loadErrorMessage, needsSignIn, trialEnded } from '@/lib/kru-api';
+import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
 import { toastError } from '@/lib/kru-toast';
 import { refreshKruMe, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
 
@@ -124,6 +124,17 @@ function LessonView({ id }: { id: string }) {
   useEffect(() => {
     if (lesson.data) setSeen(lesson.data.seen);
   }, [lesson.data]);
+  // The quiz was updated while the lesson was open (409 quiz_changed): the learner reloads it, and
+  // the new questions start with no choices (none of the old answers or check id carry over).
+  const [outdated, setOutdated] = useState(false);
+  const quizRevNow = lesson.data?.quizRev;
+  useEffect(() => {
+    setOutdated(false);
+    setAnswers({});
+    setResult(null);
+    setShowAll(false);
+    submission.current = null;
+  }, [quizRevNow]);
   // Leaving the lesson sends what is still queued, once (no retry after that).
   const sendRef = useRef<(() => void) | null>(null);
   const alive = useRef(true);
@@ -172,7 +183,13 @@ function LessonView({ id }: { id: string }) {
       // Signed out (the session expired): no timed retry, which would fail the same way; the
       // learner signs in again (the page header and the next request lead there).
       if (needsSignIn(e)) {
-        if (alive.current) toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ');
+        if (!alive.current) return;
+        // Not saved: those sections don't count as read here either, so reading them again after
+        // signing in queues them again (for whoever is signed in then, never for this batch's reader).
+        setSeen((s) => s.filter((x) => !batch.includes(x)));
+        toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ');
+        // Learn that the session is gone: the page then leads to signing in.
+        refreshKruMe().catch(() => undefined);
         return;
       }
       // Put the sections back (for the same learner) so the next scroll sends them again; not
@@ -226,7 +243,7 @@ function LessonView({ id }: { id: string }) {
     // One id per check: a retry of the same answers after a lost reply sends the same id, so the
     // server records the check once; new answers (or ทำอีกครั้ง) get a new one.
     const key = JSON.stringify(answers);
-    if (submission.current?.key !== key) submission.current = { key, id: newId() };
+    if (submission.current?.key !== key) submission.current = { key, id: newClientId() };
     try {
       setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null })), submission.current.id, quizRev));
       submission.current = null;
@@ -235,7 +252,9 @@ function LessonView({ id }: { id: string }) {
         endTrial();
         return;
       }
-      if (alive.current) toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
+      if (!alive.current) return;
+      if (e instanceof ApiError && e.code === 'quiz_changed') setOutdated(true);
+      toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
     } finally {
       setBusy(false);
     }
@@ -305,11 +324,16 @@ function LessonView({ id }: { id: string }) {
                   <Button variant="outline" size="sm" label={showAll ? 'ซ่อนเฉลยข้อที่ถูก' : `ดูเฉลยทั้ง ${LESSON_QUIZ_SIZE} ข้อ`} onPress={() => setShowAll((s) => !s)} />
                   <Button variant="outline" size="sm" label="ทำอีกครั้ง" onPress={() => (setResult(null), setAnswers({}), setShowAll(false))} />
                 </View>
+              ) : outdated ? (
+                <View className="flex-row flex-wrap items-center gap-3" testID="quiz-outdated">
+                  <Text tone="danger">คำถามชุดนี้มีการปรับปรุง โหลดคำถามใหม่แล้วทำอีกครั้ง</Text>
+                  <Button label="โหลดคำถามใหม่" onPress={lesson.reload} testID="quiz-reload" />
+                </View>
               ) : (
                 <Button label="ตรวจคำตอบ" onPress={check} busy={busy} disabled={Object.keys(answers).length < quiz.length} testID="quiz-check" />
               )}
             </View>
-            <View className="gap-4 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-12 md:py-10">
+            <View {...onDarkSurface} className="gap-4 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-12 md:py-10">
               <Text variant="h3" tone="white">
                 จบบทนี้แล้ว
               </Text>
@@ -324,11 +348,4 @@ function LessonView({ id }: { id: string }) {
       </LessonInk>
     </KruPage>
   );
-}
-
-/** A random id for one quiz check (crypto.randomUUID where the browser has it). */
-function newId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const h = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }

@@ -40,7 +40,11 @@ export default function Profile() {
     if (latest.user.id !== draftUserId) throw new ApiError(409, 'account_changed');
     setSaving(true);
     try {
-      await kruApi.patchProfile(draftUserId, patch);
+      const { profile } = await kruApi.patchProfile(draftUserId, patch);
+      // The saved profile goes into the learner right away (still the same one), so the next editor
+      // opens on it even if the reload below fails, and can't send the old fields back.
+      const cur = getKruMe();
+      if (cur && cur.user.id === draftUserId && profile) setKruMe({ ...cur, profile });
       // Saved: a failed reload afterwards is not a failed save (the edit is not sent again).
       const fresh = await refreshKruMe().then(
         () => true,
@@ -320,6 +324,19 @@ function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean;
       setError(null);
     }
   }, [visible]);
+  // An answer that comes after the learner left this page, or after another account signed in here,
+  // changes nothing on screen: the request deleted `userId`, not whoever is shown now.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const stillHere = () => {
+    const shown = getKruMe();
+    return alive.current && (!shown || shown.user.id === userId);
+  };
   const close = () => {
     if (!busy) onClose();
   };
@@ -329,9 +346,11 @@ function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean;
     setError(null);
     try {
       await deleteAccount(typed.trim(), userId, { kru: true });
+      if (!stillHere()) return;
       setKruMe(null);
       router.replace('/kru/login?deleted=1');
     } catch (e) {
+      if (!stillHere()) return;
       setError(
         e instanceof ApiError && e.status === 409
           ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว (อาจเข้าสู่ระบบจากแท็บอื่น) ยังไม่ได้ลบอะไร โหลดหน้าใหม่แล้วลองอีกครั้ง'

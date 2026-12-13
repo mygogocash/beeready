@@ -36,7 +36,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   // error shows beside it. This body is this learner's only (keyed), so nothing crosses accounts.
   const lastCalendar = useRef<typeof calendar.data>(null);
   if (calendar.data) lastCalendar.current = calendar.data;
-  const shownCalendar = calendar.data ?? (calendar.error ? lastCalendar.current : null);
+  // The last one loaded stays while a reload is on its way too (Retry clears the error at once).
+  const shownCalendar = calendar.data ?? lastCalendar.current;
   // The session is someone else's by now: load that learner, which remounts the page for them.
   const changed = [analysis.error, calendar.error].some((e) => e instanceof ApiError && e.code === 'account_changed');
   useEffect(() => {

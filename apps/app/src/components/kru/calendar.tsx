@@ -22,7 +22,7 @@ import { Pressable, View } from 'react-native';
 
 import { Button, ChoiceChips, CircleButton, DayCell, Highlight, MarkSwatch, Popup, Text, TextField } from '@/components/bee';
 import { ApiError } from '@/lib/api';
-import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
+import { errorMessage, fieldErrors, formError, kruApi, newClientId } from '@/lib/kru-api';
 import { getKruMe } from '@/lib/kru-hooks';
 
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -204,6 +204,8 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
   // saves nothing (it can't tell whose calendar it is): close it and open it again.
   const [owner] = useState(() => getKruMe()?.user.id ?? null);
   const ownerNow = () => owner;
+  // One id for the mark this popup adds, kept across retries of Save (a new popup, a new mark).
+  const [clientId] = useState(newClientId);
   const noOwner = { form: 'ยังโหลดข้อมูลบัญชีไม่เสร็จ ปิดหน้าต่างนี้แล้วเปิดใหม่อีกครั้ง' };
   const set = (p: Partial<MarkInput>) => setV((o) => ({ ...o, ...p }));
   const lessons = KRU_CATALOG.lessons.filter((l) => l.ready);
@@ -214,7 +216,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
     try {
       const body = { ...v, repeat: (v.repeat ?? 'none') as Repeat } as MarkInput;
       if (initial.mark) await kruApi.updateMark(initial.mark.id, body, who);
-      else await kruApi.addMark(body, who);
+      else await kruApi.addMark(body, who, clientId);
       onSaved();
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
@@ -253,14 +255,14 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
         <Text variant="small" weight="medium">
           ประเภท
         </Text>
-        <ChoiceChips options={MARK_TYPES} value={v.type} label={(t) => MARK_TYPE_TEXT[t]} swatch={(t) => <MarkSwatch kind={t} size={11} />} onChange={(type) => set({ type, lessonId: undefined, setId: undefined, note: undefined })} />
+        <ChoiceChips groupLabel="ประเภท" options={MARK_TYPES} value={v.type} label={(t) => MARK_TYPE_TEXT[t]} swatch={(t) => <MarkSwatch kind={t} size={11} />} onChange={(type) => set({ type, lessonId: undefined, setId: undefined, note: undefined })} />
       </View>
       {v.type === 'study' ? (
         <View className="gap-2">
           <Text variant="small" weight="medium">
             บทเรียน
           </Text>
-          <ChoiceChips options={lessons.map((l) => l.id)} value={v.lessonId} label={(id) => lessons.find((l) => l.id === id)!.title} onChange={(lessonId) => set({ lessonId })} />
+          <ChoiceChips groupLabel="บทเรียน" options={lessons.map((l) => l.id)} value={v.lessonId} label={(id) => lessons.find((l) => l.id === id)!.title} onChange={(lessonId) => set({ lessonId })} />
           {errors.lessonId ? <Text variant="small" tone="danger">{errors.lessonId}</Text> : null}
         </View>
       ) : v.type === 'practice' ? (
@@ -268,7 +270,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
           <Text variant="small" weight="medium">
             ชุดฝึก
           </Text>
-          <ChoiceChips options={KRU_CATALOG.sets.map((s) => s.id)} value={v.setId} label={(id) => KRU_CATALOG.sets.find((s) => s.id === id)!.title} onChange={(setId) => set({ setId })} />
+          <ChoiceChips groupLabel="ชุดฝึก" options={KRU_CATALOG.sets.map((s) => s.id)} value={v.setId} label={(id) => KRU_CATALOG.sets.find((s) => s.id === id)!.title} onChange={(setId) => set({ setId })} />
           {errors.setId ? <Text variant="small" tone="danger">{errors.setId}</Text> : null}
         </View>
       ) : (
@@ -281,7 +283,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
             ทำซ้ำ
           </Text>
           {/* No repeat: no end date either (one kept from before would only block the save). */}
-          <ChoiceChips options={REPEATS} value={v.repeat ?? 'none'} label={(r) => REPEAT_TEXT[r]} onChange={(repeat) => set(repeat === 'none' ? { repeat, until: undefined } : { repeat })} />
+          <ChoiceChips groupLabel="ทำซ้ำ" options={REPEATS} value={v.repeat ?? 'none'} label={(r) => REPEAT_TEXT[r]} onChange={(repeat) => set(repeat === 'none' ? { repeat, until: undefined } : { repeat })} />
         </View>
       </View>
       {(v.repeat ?? 'none') !== 'none' || v.until ? (
