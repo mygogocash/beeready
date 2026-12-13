@@ -206,14 +206,16 @@ describe("kru practice", () => {
 		// A submit from a page that is no longer the running one is refused and finishes nothing.
 		const submitUrl = `/api/kru/attempts/${start.body.attemptId}/submit`;
 		expect((await client.post(submitUrl, { answers: [], epoch: pageB })).body).toEqual({ error: "stale_page" });
-		expect((await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`)).body.status).toBe("open");
+		expect((await client.post(submitUrl, { answers: [] })).body).toEqual({ error: "stale_page" }); // no page given
+		const pageD = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
+		expect(pageD.body.status).toBe("open");
 
 		const history1 = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
 		expect(history1.body.inProgress.map((r) => r.setId)).toEqual(["a-english-1"]);
 		expect(history1.body.nextSet?.id).toBe("a-full-1");
 
 		const answers = ids.map((id, i) => ({ questionId: id, choice: i < 7 ? right(id) : wrong(id) }));
-		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${start.body.attemptId}/submit`, { answers });
+		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${start.body.attemptId}/submit`, { answers, epoch: pageD.body.pageEpoch });
 		expect(done.status).toBe(200);
 		expect(done.body).toMatchObject({ status: "finished", passed: true, attempt: { correct: 7, total: 10, answered: 10 } });
 		expect(done.body.celebration?.badges).toContain("first-pass");
