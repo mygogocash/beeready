@@ -8,7 +8,7 @@
  * created on first use.
  */
 import type { AnsweredQuestion, CalendarMark, KruAttempt, KruAttemptKind, KruAttemptState, KruDataExport, KruPartId, KruProfile, MarkInput } from '@beeready/shared';
-import { MAX_USER_MARKS } from '@beeready/shared';
+import { MAX_USER_MARKS, type ProfileField, parseKruProfile } from '@beeready/shared';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS kru_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -158,6 +158,23 @@ export class KruStore {
       this.setMeta('profile', JSON.stringify(input.profile));
     });
     return input.profile;
+  }
+
+  /**
+   * Changes only the fields in `patch` on top of the stored profile, checked like a full save, in
+   * one transaction (two partial saves at the same time both keep their fields).
+   */
+  patchProfile(input: { patch: Record<string, unknown>; now: number; today: string }):
+    | { ok: true; profile: KruProfile }
+    | { ok: false; errors: Partial<Record<ProfileField, string>> } {
+    return this.transaction(() => {
+      const stored = this.getProfile();
+      const parsed = parseKruProfile({ ...(stored ?? {}), ...input.patch }, input.today);
+      if (!parsed.ok) return parsed;
+      if (!this.meta('enrolled_at')) this.setMeta('enrolled_at', String(input.now));
+      this.setMeta('profile', JSON.stringify(parsed.profile));
+      return { ok: true as const, profile: parsed.profile };
+    });
   }
 
   /** When the learner joined (first profile save), or null before that. */
@@ -314,13 +331,13 @@ export class KruStore {
    * gets the next page number, and from then on only that page's saves count. Ordering comes from
    * the server, not from device clocks. Returns the page number, or null when not open.
    */
-  openPage(id: string): number | null {
+  openPage(id: string): { attempt: StoredAttempt; epoch: number } | null {
     return this.transaction(() => {
       const a = this.getAttempt(id);
       if (!a || a.finishedAt !== null) return null;
       const epoch = a.pageEpoch + 1;
       this.sql.exec(`UPDATE kru_attempts SET page_epoch = ?, state_rev = 0 WHERE id = ?`, epoch, id);
-      return epoch;
+      return { attempt: { ...a, pageEpoch: epoch }, epoch };
     });
   }
 
@@ -336,9 +353,12 @@ export class KruStore {
       if (!a || a.finishedAt !== null) return 'not_found';
       if (a.limitSec !== null && input.now > a.startedAt + (a.limitSec + SAVE_SKEW_SEC) * 1000) return 'time_up';
       const ordered = Number.isInteger(input.epoch) && Number.isInteger(input.seq);
+      // Once a page owns the attempt, every save must say which page and which save it is.
+      if (!ordered && a.pageEpoch > 0) return 'stale';
       if (ordered) {
         const lastSeq = this.sql.exec<{ state_rev: number | null }>(`SELECT state_rev FROM kru_attempts WHERE id = ?`, input.id).one().state_rev ?? 0;
-        if (input.epoch !== a.pageEpoch || input.seq! <= lastSeq) return 'stale';
+        if (input.epoch !== a.pageEpoch || input.seq! < lastSeq) return 'stale';
+        if (input.seq === lastSeq && lastSeq > 0) return 'saved'; // the same save again (a retry): already stored
       }
       this.sql.exec(
         `UPDATE kru_attempts SET state = ?, state_rev = COALESCE(?, state_rev) WHERE id = ?`,
@@ -351,11 +371,21 @@ export class KruStore {
   }
 
   /** Stores the score of a finished attempt and its answers (for the analysis), once. */
-  finishAttempt(input: { id: string; answers: ScoredKruAnswer[]; partId: KruPartId; usedSec: number; now: number; pct: number }): StoredAttempt | null {
+  finishAttempt(input: {
+    id: string;
+    answers: ScoredKruAnswer[];
+    partId: KruPartId;
+    usedSec: number;
+    now: number;
+    pct: number;
+    /** The page sending it (sets): refused when another page has opened the attempt since. */
+    epoch?: number | null;
+  }): StoredAttempt | 'stale' | null {
     return this.transaction(() => {
       const current = this.getAttempt(input.id);
       if (!current) return null;
       if (current.finishedAt !== null) return current;
+      if (typeof input.epoch === 'number' && input.epoch !== current.pageEpoch) return 'stale';
       const correct = input.answers.filter((a) => a.correct).length;
       const answered = input.answers.filter((a) => a.choice !== null).length;
       this.sql.exec(
@@ -454,6 +484,7 @@ export class KruStore {
 export const KRU_OPS = [
   'getProfile',
   'putProfile',
+  'patchProfile',
   'enrolledAt',
   'planStart',
   'listMarks',

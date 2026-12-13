@@ -75,6 +75,8 @@ export interface KruDeps {
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 
+const PROFILE_KEYS = ['nickname', 'fullName', 'birthday', 'avatar', 'notebook'] as const;
+
 /**
  * Writes that create attempts or reveal answers (lesson quiz, set start, submit) share the
  * per-user answer-check limit (60 a minute, far above a person), under a kru: key so the ก.พ.
@@ -199,6 +201,11 @@ export function kruRoutes(deps: KruDeps) {
     const user = await deps.user(c, { fresh: opts.fresh });
     if (!user) return { error: Response.json({ error: 'unauthorized' }, { status: 401, headers: noStore }) };
     if (user.isAnonymous) return { error: Response.json({ error: 'account_required' }, { status: 403, headers: noStore }) };
+    // The learner the page was showing when it sent this (every write from the app says so): if
+    // another tab signed in as someone else meanwhile, a draft (calendar mark, quiz answers, a test)
+    // must not land in that other account.
+    const expected = c.req.header('x-kru-user');
+    if (expected && expected !== user.id) return { error: Response.json({ error: 'account_changed' }, { status: 409, headers: noStore }) };
     const store = storeFor(deps.progress(c.executionCtx as ExecutionContext), user.id);
     // The trial counts from joining ครูผู้ช่วย (the first profile save), not from when the account
     // was made: an older BeeReady account that joins now still gets its 7 days.
@@ -234,10 +241,15 @@ export function kruRoutes(deps: KruDeps) {
     if (body.expectUserId !== w.user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     // partial: only the fields sent change (the profile page saves one editor at a time), on top of
     // the stored profile, so a save from another tab's older copy can't put back other fields.
-    const PROFILE_KEYS = ['nickname', 'fullName', 'birthday', 'avatar', 'notebook'] as const;
-    const stored = body.partial === true ? await w.store.getProfile() : null;
-    const input = stored ? { ...stored, ...Object.fromEntries(PROFILE_KEYS.filter((k) => k in body).map((k) => [k, body[k]])) } : body;
-    const parsed = parseKruProfile(input, bangkokDay(Date.now()));
+    // Read, merge, check and write happen in one transaction (patchProfile), so two partial saves
+    // at the same time both keep their fields.
+    if (body.partial === true) {
+      const patch = Object.fromEntries(PROFILE_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
+      const r = await w.store.patchProfile({ patch, now: Date.now(), today: bangkokDay(Date.now()) });
+      if (!r.ok) return c.json({ error: 'invalid_profile', fields: r.errors }, 400, noStore);
+      return c.json({ profile: r.profile }, 200, noStore);
+    }
+    const parsed = parseKruProfile(body, bangkokDay(Date.now()));
     if (!parsed.ok) return c.json({ error: 'invalid_profile', fields: parsed.errors }, 400, noStore);
     const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now() });
     return c.json({ profile }, 200, noStore);
@@ -387,9 +399,12 @@ export function kruRoutes(deps: KruDeps) {
     const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
     // Opening an unfinished attempt makes this page the one whose saves count (see openPage).
-    const epoch = a.finishedAt === null ? await w.store.openPage(a.id) : null;
-    const body: KruAttemptResponse =
-      a.finishedAt === null ? openResponse(a, set, true, epoch ?? a.pageEpoch) : resultResponse(a, set, await w.store.listAttempts());
+    // The answers and the page number come from the same transaction, so a save that the previous
+    // page made just before is in the answers this page starts from.
+    const opened = a.finishedAt === null ? await w.store.openPage(a.id) : null;
+    const body: KruAttemptResponse = opened
+      ? openResponse(opened.attempt, set, true, opened.epoch)
+      : resultResponse((await w.store.getAttempt(a.id)) ?? a, set, await w.store.listAttempts());
     return c.json(body, 200, noStore);
   });
 
@@ -433,7 +448,8 @@ export function kruRoutes(deps: KruDeps) {
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
     let finished = a;
     if (a.finishedAt === null) {
-      const body = await readJson<{ answers?: unknown }>(c.req.raw);
+      const body = await readJson<{ answers?: unknown; epoch?: unknown }>(c.req.raw);
+      const epoch = typeof body?.epoch === 'number' && Number.isInteger(body.epoch) ? body.epoch : null;
       const scored = scoreFor(a.questionIds, body?.answers);
       if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
       const now = Date.now();
@@ -446,9 +462,11 @@ export function kruRoutes(deps: KruDeps) {
       const usedSec = a.limitSec === null ? elapsed : Math.min(a.limitSec, elapsed);
       const correct = scored.filter((x) => x.correct).length;
       const pct = set.kind === 'full' ? fullSetPct(catalog, a.partId, scored) : Math.round((correct / scored.length) * 100);
-      const done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct });
+      const done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct, epoch });
       // Dropped meanwhile ("เริ่มใหม่" in another tab).
       if (!done) return c.json({ error: 'not_found' }, 404, noStore);
+      // Another page runs this attempt now (opened again elsewhere): its answers are the ones that count.
+      if (done === 'stale') return c.json({ error: 'stale_page' }, 409, noStore);
       finished = done;
     }
     return c.json(resultResponse(finished, set, await w.store.listAttempts()), 200, noStore);

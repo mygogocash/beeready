@@ -697,6 +697,9 @@ function dropAccount(userId: string) {
     clearLocal();
     wipeDeviceData(userId);
   }
+  // With storage full, the first mark may not have been written: try again now that the wipe made
+  // room, so open lesson tabs (ink.web.tsx checks wasDeleted) stop writing this learner's ink.
+  if (!wasDeleted(userId)) markDeleted(userId);
   removePendingDeletionsOf(userId);
 }
 
@@ -777,6 +780,7 @@ async function settleDeletedAccount(): Promise<boolean> {
       else {
         markDeleted(saved.userId);
         removeExamDrafts(saved.userId);
+        removeKruInk(saved.userId);
         removePendingDeletion(saved, true);
       }
       continue;

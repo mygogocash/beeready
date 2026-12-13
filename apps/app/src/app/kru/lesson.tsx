@@ -87,6 +87,18 @@ export default function LessonPage() {
   useEffect(() => {
     if (lesson.data) setSeen(lesson.data.seen);
   }, [lesson.data]);
+  // Leaving the lesson sends what is still queued, once (no retry after that).
+  const sendRef = useRef<(() => void) | null>(null);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      if (pending.current.size) sendRef.current?.();
+    },
+    [],
+  );
 
   if (!me && meFailed) {
     const retry = () => {
@@ -121,10 +133,14 @@ export default function LessonPage() {
       if (!gone && (!pendingReader.current || pendingReader.current === reader)) {
         pendingReader.current = reader;
         batch.forEach((b) => pending.current.add(b));
+        // Try again later on its own too (the learner may not scroll to anything new).
+        if (!timer.current && alive.current) timer.current = setTimeout(sendReading, 15000);
       }
       toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ จะลองใหม่เมื่ออ่านต่อ');
     });
   };
+
+  sendRef.current = sendReading;
 
   const onScroll = (y: number, height: number) => {
     const fresh = Object.entries(offsets.current)

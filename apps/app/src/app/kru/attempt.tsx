@@ -136,7 +136,8 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   };
 
   const submit = useCallback(async () => {
-    if (submitted.current) return;
+    // Another page runs this attempt now: its answers are the ones that count, not this page's.
+    if (submitted.current || takenOver) return;
     submitted.current = true;
     setBusy(true);
     setError('');
@@ -145,10 +146,15 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
       const r = await kruApi.submit(
         open.attemptId,
         open.questions.map((x) => ({ questionId: x.id, choice: state.answers[x.id] ?? null })),
+        open.pageEpoch,
       );
       onFinished(r);
     } catch (e) {
       submitted.current = false;
+      if (e instanceof ApiError && e.code === 'stale_page') {
+        setTakenOver(true);
+        return;
+      }
       setError(errorMessage(e, 'ส่งคำตอบไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง'));
       // The send cancelled the pending autosave: save the latest answers again in the meantime.
       if (pending.current) {
@@ -158,7 +164,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
     } finally {
       setBusy(false);
     }
-  }, [open, state.answers, onFinished, flush]);
+  }, [open, state.answers, onFinished, flush, takenOver]);
 
   useEffect(() => {
     if (open.deadline === null) return;

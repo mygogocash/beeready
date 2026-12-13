@@ -248,6 +248,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
               placeholder="เช่น ทบทวน English ชุดที่ 3"
               className="rounded-xl border border-ink-300 px-3 py-2 font-thai"
             />
+            {errors.note ? <T className="text-sm text-bad-500">{errors.note}</T> : null}
           </View>
         )}
         <View className="flex-row flex-wrap items-center gap-3">
