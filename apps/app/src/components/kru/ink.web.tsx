@@ -18,7 +18,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { showToast } from '@/lib/kru-toast';
-import { KRU_INK_PREFIX, kruWritesBlocked } from '@/lib/store';
+import { KRU_INK_PREFIX, kruWritesBlocked, onKruWritesChange } from '@/lib/store';
 
 /**
  * iPad ink for the lesson page: the whole page is paper. Tools: hand (scroll), pen, highlighter,
@@ -90,6 +90,11 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     setLoadedFor(storageKey);
   }, [storageKey]);
 
+  // Bumped after each deletion check, so strokes held back while it was pending are saved once
+  // the deletion is ruled out (a confirmed deletion keeps them out).
+  const [writeCheck, setWriteCheck] = useState(0);
+  useEffect(() => onKruWritesChange(() => setWriteCheck((n) => n + 1)), []);
+
   useEffect(() => {
     // Only into the key these strokes were loaded from (never one learner's ink under another's).
     if (loadedFor !== storageKey) return;
@@ -105,7 +110,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
         showToast('บันทึกลายมือไว้ในเครื่องนี้ไม่ได้ (พื้นที่เต็มหรือถูกปิดไว้) ลายมือจะหายเมื่อปิดหน้านี้ ส่งออกเป็น PDF เก็บไว้ก่อนได้', 'error');
       }
     }
-  }, [hist.present, storageKey, loadedFor, userId]);
+  }, [hist.present, storageKey, loadedFor, userId, writeCheck]);
 
   useEffect(() => {
     const el = box.current;

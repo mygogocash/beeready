@@ -843,8 +843,33 @@ function deletionUnsettled(): boolean {
  * holds once, so a deletion that finished while no tab heard back still clears its device data.
  */
 export function settleKruDeletions(): void {
-  if (!readPendingDeletions().length) return;
-  void settleDeletedAccount().catch(() => undefined);
+  if (kruSettleTimer || !readPendingDeletions().length) return;
+  // Load the saved account first, so a confirmed deletion of it wipes this device as on other pages.
+  hydrate();
+  void settleDeletedAccount()
+    .catch(() => undefined)
+    .finally(() => {
+      // Writes held back while the outcome was unknown may go ahead now (or stay blocked for good).
+      for (const fn of kruWriteListeners) fn();
+      // A receipt not yet final (inside the grace window) or a failed check: ask again later, so
+      // the page does not stay blocked for the rest of the visit. Never starts the guest sync loop.
+      if (readPendingDeletions().length && typeof setTimeout !== 'undefined') {
+        kruSettleTimer = setTimeout(() => {
+          kruSettleTimer = null;
+          settleKruDeletions();
+        }, 30_000);
+      }
+    });
+}
+let kruSettleTimer: ReturnType<typeof setTimeout> | null = null;
+const kruWriteListeners = new Set<() => void>();
+
+/** Calls `fn` after each deletion check of the ครูผู้ช่วย pages, so held-back writes can resume. */
+export function onKruWritesChange(fn: () => void): () => void {
+  kruWriteListeners.add(fn);
+  return () => {
+    kruWriteListeners.delete(fn);
+  };
 }
 
 /** ครูผู้ช่วย device writes for `userId` stop once a deletion was asked for, settled or not. */
