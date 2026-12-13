@@ -87,7 +87,8 @@ export const kruApi = {
   deleteMark: (id: string) => request<null>('DELETE', `${K}/calendar/${encodeURIComponent(id)}`),
   lessons: () => request<KruLessonsResponse>('GET', `${K}/lessons`),
   lesson: (id: string) => request<KruLessonResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}`),
-  reading: (id: string, seen: string[]) => request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen }),
+  reading: (id: string, seen: string[], expectUserId: string) =>
+    request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen, expectUserId }),
   quiz: (id: string, answers: { questionId: string; choice: number | null }[]) =>
     request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers }),
   startSet: (id: string, body: KruStartRequest) => request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body),

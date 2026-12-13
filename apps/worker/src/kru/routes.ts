@@ -309,7 +309,9 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const content = lessonContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
-    const body = await readJson<{ seen?: unknown }>(c.req.raw);
+    const body = await readJson<{ seen?: unknown; expectUserId?: unknown }>(c.req.raw);
+    // Reading queued in a tab for one learner must not land in another account signed in meanwhile.
+    if (typeof body?.expectUserId === 'string' && body.expectUserId !== w.user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     const valid = new Set([...content.doc.sections.map((s) => s.id), 'quiz']);
     const seenIn = Array.isArray(body?.seen) ? body.seen.filter((s): s is string => typeof s === 'string' && valid.has(s)) : null;
     if (!seenIn) return c.json({ error: 'invalid_request' }, 400, noStore);

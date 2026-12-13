@@ -140,6 +140,8 @@ describe("kru lessons", () => {
 		const reading = await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: ["diff", "bogus"] });
 		expect(reading.body.seen).toEqual(["diff"]);
 		await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: ["formula"] });
+		// Reading queued for another account (a tab that was signed in as someone else) is refused.
+		expect((await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: ["quiz"], expectUserId: "someone-else" })).body).toEqual({ error: "account_changed" });
 		expect((await client.get<KruLessonResponse>("/api/kru/lessons/a-en-grammar")).body.seen).toEqual(["diff", "formula"]);
 
 		const ids = res.body.quiz.map((q) => q.id);
@@ -267,8 +269,12 @@ describe("kru practice", () => {
 		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).body).toEqual({ error: "trial_ended" });
 		expect((await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`)).body.status).toBe("finished");
 
-		// "Reset progress" keeps the joining date: saving the profile again starts no new trial.
+		// The ก.พ. app's "reset progress" leaves ครูผู้ช่วย data alone: profile, history and the joining
+		// date stay, so saving the profile again starts no new trial.
 		expect((await client.post("/api/progress/reset", {})).status).toBeLessThan(300);
+		const after = await client.get<KruMeResponse>("/api/kru/me");
+		expect(after.body.profile?.nickname).toBe(BASIC_PROFILE.nickname);
+		expect((await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`)).body.status).toBe("finished");
 		expect((await client.put("/api/kru/profile", { ...BASIC_PROFILE, expectUserId: userId })).status).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.trial.hasAccess).toBe(false);
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });

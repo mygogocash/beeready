@@ -401,8 +401,8 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   /**
-   * ครูผู้ช่วย data (src/kru/store.ts). It is kept in this same object, so deletion, the guest
-   * clean-up and "reset progress" erase it too, and a deleted user's tombstone blocks it.
+   * ครูผู้ช่วย data (src/kru/store.ts). It is kept in this same object, so deletion and the guest
+   * clean-up erase it too, and a deleted user's tombstone blocks it. "Reset progress" keeps it.
    */
   kru(op: KruOp, input?: unknown): unknown {
     if (!KRU_OPS.includes(op)) throw new Error(`unknown kru op: ${String(op)}`);
@@ -418,16 +418,24 @@ export class UserProgress extends DurableObject<Env> {
     return this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
   }
 
-  /** Erases everything but keeps the user ("reset progress"): the tables come back empty. */
+  /**
+   * "Reset progress" of the ก.พ. app: erases its tables but keeps the user. ครูผู้ช่วย data (kru_*
+   * tables: profile, notebook, calendar, attempts, and when the free trial began) is not part of
+   * that reset, so a reset can neither wipe it nor start a new free trial. Only account deletion
+   * (eraseDeleted) erases it.
+   */
   async erase(): Promise<void> {
     if (this.deleted) throw new Error(USER_DELETED);
-    // When the learner joined ครูผู้ช่วย is not progress: a reset must not start a new free trial.
-    const enrolledAt = this.kruTablesExist() ? this.kruStore().enrolledAt() : null;
-    await this.ctx.storage.deleteAll();
-    // deleteAll() also drops the SQL tables, but this instance stays alive: recreate them on the
-    // next call.
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      const tables = sql
+        .exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'kru\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`)
+        .toArray()
+        .map((t) => t.name);
+      for (const t of tables) sql.exec(`DROP TABLE "${t.replace(/"/g, '""')}"`);
+    });
+    // The ก.พ. tables come back empty on the next call.
     this.schemaReady = false;
-    if (enrolledAt !== null) this.kruStore().keepEnrollment(enrolledAt);
   }
 
   /**

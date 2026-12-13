@@ -111,10 +111,12 @@ export default function LessonPage() {
     setSeen((s) => [...new Set([...s, ...fresh])]);
     fresh.forEach((f) => pending.current.add(f));
     if (timer.current) clearTimeout(timer.current);
+    // The batch belongs to the learner who read it; the server refuses it for another account.
+    const reader = me.user.id;
     timer.current = setTimeout(() => {
       const batch = [...pending.current];
       pending.current.clear();
-      kruApi.reading(info.id, batch).catch(() => undefined);
+      kruApi.reading(info.id, batch, reader).catch(() => undefined);
     }, 1500);
   };
 
@@ -129,7 +131,7 @@ export default function LessonPage() {
 
   return (
     <KruPage testID="kru-lesson" onScroll={onScroll}>
-      <LessonInk userId={me.user.id} lessonId={info.id}>
+      <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id}>
         <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
         <View className="gap-2">
           <T className="text-sm text-ink-500">

@@ -167,7 +167,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
           {error ? <T className="text-bad-500">{error}</T> : null}
           {timeUp ? (
             <T testID="test-time-up" className="text-sm text-bad-500">
-              หมดเวลาแล้ว คำตอบที่เปลี่ยนหลังหมดเวลาจะไม่ถูกนับ กดส่งคำตอบได้เลย
+              หมดเวลาแล้ว ระบบจะนับเฉพาะคำตอบที่บันทึกไว้ก่อนหมดเวลา คำตอบที่ยังไม่ได้บันทึก (รวมถึงที่ตอบก่อนหมดเวลาแต่เน็ตหลุด) และคำตอบที่เปลี่ยนหลังหมดเวลาอาจไม่ถูกนับ กดส่งคำตอบได้เลย
             </T>
           ) : null}
           {unsaved && !timeUp ? (
