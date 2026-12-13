@@ -11,9 +11,10 @@ export const MEDIA_TYPES: Readonly<Record<string, readonly string[]>> = {
 }
 
 /**
- * Exact check of a new upload's stored type and file name. Payload's own `mimeTypes` check matches
- * by prefix ("image/png-x" passes "image/png") and, once set, skips its extension denylist, so a
- * PNG named "x.html" would keep that name. Only new file bytes are checked: an edit of an older
+ * Raster images only: files are served from the admin's own origin, so an uploaded SVG or HTML
+ * file could run script there with the viewer's admin session (stored XSS). Exact check of a new
+ * upload's stored type and file name (Payload's `mimeTypes` option matches by prefix, so
+ * "image/png-x" would pass "image/png"). Only new file bytes are checked: an edit of an older
  * record's alt text still saves.
  */
 export function mediaUploadProblem(mimeType: unknown, filename: unknown): string | null {
@@ -51,9 +52,9 @@ export const Media: CollectionConfig = {
     },
   ],
   upload: {
-    // Raster images only. Files are served from the admin's own origin, so an uploaded SVG or HTML
-    // file could run script there with the viewer's admin session (stored XSS).
-    mimeTypes: Object.keys(MEDIA_TYPES),
+    // No `mimeTypes` here on purpose: the beforeChange hook above enforces raster-only uploads.
+    // Payload's `mimeTypes` would turn off its own extension denylist and would also refuse every
+    // later save (even an alt-text edit) of an older record of another type.
     skipSafeFetch: true,
     // These are not supported on Workers yet due to lack of sharp
     crop: false,
