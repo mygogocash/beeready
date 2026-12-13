@@ -18,6 +18,12 @@ describe('media uploads', () => {
     expect(mediaUploadProblem(undefined, 'a.png')).not.toBeNull()
   })
 
+  it('refuses names inherited from Object.prototype with a message, not a crash', () => {
+    for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(mediaUploadProblem(key, 'a.png')).toMatch(/not allowed/)
+    }
+  })
+
   it('refuses an image whose name carries another extension', () => {
     expect(mediaUploadProblem('image/png', 'a.html')).not.toBeNull()
     expect(mediaUploadProblem('image/png', 'a.svg')).not.toBeNull()

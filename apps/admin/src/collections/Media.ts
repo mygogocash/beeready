@@ -18,7 +18,7 @@ export const MEDIA_TYPES: Readonly<Record<string, readonly string[]>> = {
  * record's alt text still saves.
  */
 export function mediaUploadProblem(mimeType: unknown, filename: unknown): string | null {
-  const exts = typeof mimeType === 'string' ? MEDIA_TYPES[mimeType] : undefined
+  const exts = typeof mimeType === 'string' && Object.hasOwn(MEDIA_TYPES, mimeType) ? MEDIA_TYPES[mimeType] : undefined
   if (!exts) return `File type ${String(mimeType)} is not allowed: use PNG, JPEG, WebP or GIF.`
   const ext = typeof filename === 'string' ? filename.toLowerCase().split('.').pop() : undefined
   if (!ext || !exts.includes(ext)) return `The file name must end in .${exts.join(' or .')} for ${mimeType}.`
@@ -36,8 +36,16 @@ export const Media: CollectionConfig = {
   },
   hooks: {
     beforeChange: [
-      ({ data, operation, req }) => {
-        if (!req.file) return data
+      ({ data, operation, originalDoc, req }) => {
+        // A new file: a direct upload (req.file), any create (an upload from a URL is fetched
+        // without setting req.file), or an update whose stored type or name changes. An edit of
+        // the alt text alone keeps both, so older records stay editable.
+        const newFile =
+          Boolean(req.file) ||
+          operation === 'create' ||
+          (data.mimeType !== undefined && data.mimeType !== originalDoc?.mimeType) ||
+          (data.filename !== undefined && data.filename !== originalDoc?.filename)
+        if (!newFile) return data
         // Replacing the file of an existing upload is as destructive as deleting it, which only
         // admins may do. Editors can still change the alt text, or upload a new image.
         if (operation === 'update' && !hasRole(req.user, 'admin')) {
