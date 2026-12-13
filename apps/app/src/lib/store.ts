@@ -844,14 +844,19 @@ function deletionUnsettled(): boolean {
  */
 export function settleKruDeletions(): void {
   kruWatching = true;
-  if (kruSettleTimer || !readPendingDeletions().length) return;
+  if (kruSettleTimer) return;
+  if (!readPendingDeletions().length) {
+    // Nothing pending (any more, e.g. another tab retired the receipt): held-back writes may go ahead.
+    notifyKruWrites();
+    return;
+  }
   // Load the saved account first, so a confirmed deletion of it wipes this device as on other pages.
   hydrate();
   void settleDeletedAccount()
     .catch(() => undefined)
     .finally(() => {
       // Writes held back while the outcome was unknown may go ahead now (or stay blocked for good).
-      for (const fn of kruWriteListeners) fn();
+      notifyKruWrites();
       // A receipt not yet final (inside the grace window) or a failed check: ask again later, so
       // the page does not stay blocked for the rest of the visit. Never starts the guest sync loop.
       if (readPendingDeletions().length && typeof setTimeout !== 'undefined') {
@@ -864,6 +869,9 @@ export function settleKruDeletions(): void {
 }
 let kruSettleTimer: ReturnType<typeof setTimeout> | null = null;
 const kruWriteListeners = new Set<() => void>();
+function notifyKruWrites() {
+  for (const fn of kruWriteListeners) fn();
+}
 
 /** Calls `fn` after each deletion check of the ครูผู้ช่วย pages, so held-back writes can resume. */
 export function onKruWritesChange(fn: () => void): () => void {
@@ -1023,7 +1031,12 @@ if (typeof window !== 'undefined') {
     if (e.key === DELETED_KEY) notifyDeleted();
     // A deletion started in another tab: an open ครูผู้ช่วย page checks its receipt too, in case
     // that tab closes before it hears back (settleKruDeletions does nothing when none is pending).
-    if (kruWatching && e.key?.startsWith(PENDING_DELETION_PREFIX) && e.newValue) settleKruDeletions();
+    // A receipt removed elsewhere (settled or retired): writes held for it are re-checked; each
+    // listener still asks kruWritesBlocked, so a confirmed deletion keeps blocking.
+    if (kruWatching && e.key?.startsWith(PENDING_DELETION_PREFIX)) {
+      if (e.newValue) settleKruDeletions();
+      else notifyKruWrites();
+    }
   });
 }
 let kruWatching = false;

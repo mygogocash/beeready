@@ -260,7 +260,7 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
-    const body = await readJson<{ expectUserId?: unknown; partial?: unknown } & Record<string, unknown>>(c.req.raw);
+    const body = await readJson<{ expectUserId?: unknown; partial?: unknown; ifAbsent?: unknown } & Record<string, unknown>>(c.req.raw);
     // The account the form was filled for: if another tab signed in as someone else meanwhile,
     // saving would write this learner's details (birthday, notebook) into the other account.
     if (typeof body?.expectUserId !== 'string') return c.json({ error: 'invalid_request' }, 400, noStore);
@@ -277,7 +277,8 @@ export function kruRoutes(deps: KruDeps) {
     }
     const parsed = parseKruProfile(body, bangkokDay(Date.now()));
     if (!parsed.ok) return c.json({ error: 'invalid_profile', fields: parsed.errors }, 400, noStore);
-    const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now() });
+    // ifAbsent: create only (register step 1); an existing profile is kept and sent back.
+    const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now(), ifAbsent: body.ifAbsent === true });
     return c.json({ profile }, 200, noStore);
   });
 

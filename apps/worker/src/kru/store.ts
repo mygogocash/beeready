@@ -159,12 +159,20 @@ export class KruStore {
   }
 
   /** Saves the profile. The first save is when the learner joins: the free trial counts from it. */
-  putProfile(input: { profile: KruProfile; now: number }): KruProfile {
-    this.transaction(() => {
+  /**
+   * Saves a whole profile. With `ifAbsent` (register step 1) it only creates one: a profile already
+   * there (another tab finished joining, or a retry after a lost answer) is kept and returned.
+   */
+  putProfile(input: { profile: KruProfile; now: number; ifAbsent?: boolean }): KruProfile {
+    return this.transaction(() => {
+      if (input.ifAbsent) {
+        const stored = this.getProfile();
+        if (stored) return stored;
+      }
       if (!this.meta('enrolled_at')) this.setMeta('enrolled_at', String(input.now));
       this.setMeta('profile', JSON.stringify(input.profile));
+      return input.profile;
     });
-    return input.profile;
   }
 
   /**

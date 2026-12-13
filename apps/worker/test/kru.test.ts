@@ -120,6 +120,11 @@ describe("kru accounts", () => {
 		expect((await client.put("/api/kru/profile", { nickname: "มาย", partial: true, expectUserId: userId })).status).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile).toEqual({ ...profile, nickname: "มาย", notebook });
 		expect((await client.put("/api/kru/profile", { nickname: "", partial: true, expectUserId: userId })).status).toBe(400);
+		// A late step 1 from another tab (create only) keeps the profile already saved.
+		const late = await client.put<{ profile: unknown }>("/api/kru/profile", { ...profile, nickname: "late", ifAbsent: true, expectUserId: userId });
+		expect(late.status).toBe(200);
+		expect(late.body.profile).toEqual({ ...profile, nickname: "มาย", notebook });
+		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile).toEqual({ ...profile, nickname: "มาย", notebook });
 	});
 
 	it("signs in again with the password", async () => {

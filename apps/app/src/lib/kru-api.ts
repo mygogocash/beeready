@@ -105,7 +105,9 @@ const K = '/api/kru';
 export const kruApi = {
   me: () => request<KruMeResponse>('GET', `${K}/me`),
   /** `userId`: the account the form was filled for; the server refuses a save into another one. */
-  saveProfile: (userId: string, p: KruProfile) => request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...p, expectUserId: userId }),
+  /** Register step 1: creates the profile only if none exists yet (else the stored one comes back). */
+  createProfile: (userId: string, p: KruProfile) =>
+    request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...p, ifAbsent: true, expectUserId: userId }),
   /** Changes only the given fields, on top of the stored profile (other tabs' edits are kept). */
   patchProfile: (userId: string, patch: Partial<KruProfile>) =>
     request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...patch, partial: true, expectUserId: userId }),
