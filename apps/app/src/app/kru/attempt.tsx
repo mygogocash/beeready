@@ -64,6 +64,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   const pending = useRef<KruAttemptState | null>(null);
   const inFlight = useRef(false);
   const [unsaved, setUnsaved] = useState(false);
+  const [timeUp, setTimeUp] = useState(false);
   const flush = useCallback(async () => {
     if (inFlight.current || !pending.current || submitted.current) return;
     const snapshot = pending.current;
@@ -76,8 +77,12 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
       else setUnsaved(false);
     } catch (e) {
       inFlight.current = false;
-      // Time is up or the set was sent: the submit carries the answers, nothing more to save.
-      if (e instanceof ApiError && e.status === 409) return;
+      // Time is up: answers changed after it are not counted, and a late submit scores the last
+      // saved ones. Say so; nothing more can be saved. (Already sent: nothing to save either.)
+      if (e instanceof ApiError && e.status === 409) {
+        if (e.code === 'time_up') setTimeUp(true);
+        return;
+      }
       pending.current = pending.current ?? snapshot;
       setUnsaved(true);
       if (save.current) clearTimeout(save.current);
@@ -115,10 +120,15 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
     } catch {
       submitted.current = false;
       setError('ส่งคำตอบไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง');
+      // The send cancelled the pending autosave: save the latest answers again in the meantime.
+      if (pending.current) {
+        setUnsaved(true);
+        void flush();
+      }
     } finally {
       setBusy(false);
     }
-  }, [open, state.answers, onFinished]);
+  }, [open, state.answers, onFinished, flush]);
 
   useEffect(() => {
     if (open.deadline === null) return;
@@ -143,7 +153,12 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
           <ChoiceList question={q} choice={state.answers[q.id]} onChoose={(c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
           <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} className="self-start" testID="test-submit" />
           {error ? <T className="text-bad-500">{error}</T> : null}
-          {unsaved ? (
+          {timeUp ? (
+            <T testID="test-time-up" className="text-sm text-bad-500">
+              หมดเวลาแล้ว คำตอบที่เปลี่ยนหลังหมดเวลาจะไม่ถูกนับ กดส่งคำตอบได้เลย
+            </T>
+          ) : null}
+          {unsaved && !timeUp ? (
             <View testID="test-unsaved" className="flex-row flex-wrap items-center gap-2">
               <T className="text-sm text-bad-500">ยังบันทึกคำตอบล่าสุดไม่ได้ (ตรวจอินเทอร์เน็ต) คำตอบยังอยู่ในหน้านี้</T>
               <Button variant="ghost" label="ลองบันทึกอีกครั้ง" onPress={() => void flush()} />
