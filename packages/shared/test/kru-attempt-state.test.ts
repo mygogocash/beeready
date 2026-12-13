@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { KruAttemptState } from '../src/kru/api';
-import { mergeAttemptStates, parseAttemptStamps, stampChanges } from '../src/kru/attempt-state';
+import { holdsNewer, mergeAttemptStates, parseAttemptStamps, stampChanges } from '../src/kru/attempt-state';
 
 const s = (answers: Record<string, number | null>, flagged: string[] = [], at: Record<string, number> = {}): KruAttemptState => ({ answers, flagged, current: 0, at });
 
@@ -37,4 +37,21 @@ describe('attempt state merge', () => {
     expect(parseAttemptStamps({ 'a:q1': -1 }, ids)).toBeNull();
     expect(parseAttemptStamps({ 'x:q1': 1 }, ids)).toBeNull();
   });
+
+  it('keeps a change back to the saved answer when its copy is later read with an older one', () => {
+    // Server q1=0. Page A changes q1 to 1 (t=10); page B restores it and changes it back (t=20), but
+    // B's save fails. Page C opens with only B's copy: same answers as the server, newer time.
+    const server = s({ q1: 0 }, [], { 'a:q1': 5 });
+    const pageB = s({ q1: 0 }, [], { 'a:q1': 20 });
+    const atC = mergeAttemptStates(pageB, server);
+    expect(atC.answers).toEqual(server.answers);
+    expect(holdsNewer(atC, server)).toBe(true); // so C saves it, stamps included
+    // Server now holds B's time; A then rewrites its older copy with a new q2 answer.
+    const saved = atC;
+    const pageA = s({ q1: 1, q2: 2 }, [], { 'a:q1': 10, 'a:q2': 30 });
+    const later = mergeAttemptStates(pageA, saved);
+    expect(later.answers).toEqual({ q1: 0, q2: 2 });
+    expect(holdsNewer(saved, saved)).toBe(false);
+  });
 });
+

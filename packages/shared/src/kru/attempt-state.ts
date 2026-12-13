@@ -70,3 +70,20 @@ export function parseAttemptStamps(v: unknown, questionIds: ReadonlySet<string>)
   }
   return out;
 }
+
+/**
+ * Whether `merged` holds anything `saved` lacks: a different answer or flag, or a later change time
+ * for one. A change back to the saved answer counts too: its newer time must reach the server, or an
+ * older copy kept on another page could bring the earlier answer back in a later merge.
+ */
+export function holdsNewer(merged: KruAttemptState, saved: KruAttemptState | null): boolean {
+  const o = saved ?? EMPTY_ATTEMPT_STATE;
+  for (const id of new Set([...Object.keys(merged.answers), ...Object.keys(o.answers)])) {
+    if ((merged.answers[id] ?? null) !== (o.answers[id] ?? null)) return true;
+  }
+  const fm = new Set(merged.flagged);
+  const fo = new Set(o.flagged);
+  if (fm.size !== fo.size || [...fm].some((x) => !fo.has(x))) return true;
+  const sa = o.at ?? {};
+  return Object.entries(merged.at ?? {}).some(([k, t]) => t > (sa[k] ?? 0));
+}

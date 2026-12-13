@@ -10,6 +10,7 @@ import {
   PASS_BADGE_TEXT,
   attemptPct,
   formatClock,
+  holdsNewer,
   kruPart,
   mergeAttemptStates,
   remainingSeconds,
@@ -116,18 +117,8 @@ function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): Kr
   const sources = readKruUnsavedAll(userId, open.attemptId, open.pageEpoch);
   let state: KruAttemptState | null = open.state;
   for (const k of sources) state = mergeAttemptStates(k.state as KruAttemptState, state);
-  const changed = !!state && !sameAnswers(state, open.state);
+  const changed = !!state && holdsNewer(state, open.state);
   return changed ? state : null;
-}
-
-/** Same answers and flags (the question shown aside). */
-function sameAnswers(a: KruAttemptState, b: KruAttemptState | null): boolean {
-  const o = b ?? EMPTY_ATTEMPT_STATE;
-  const ids = new Set([...Object.keys(a.answers), ...Object.keys(o.answers)]);
-  for (const id of ids) if ((a.answers[id] ?? null) !== (o.answers[id] ?? null)) return false;
-  const fa = new Set(a.flagged);
-  const fb = new Set(o.flagged);
-  return fa.size === fb.size && [...fa].every((x) => fb.has(x));
 }
 
 function snapshotOf(e: unknown): KruSnapshotChanged | null {
