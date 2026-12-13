@@ -278,6 +278,18 @@ describe('media', () => {
     await payload.delete({ collection: 'media', id: doc.id, ...as(people.owner) })
   })
 
+  it('lets editors edit alt text on an older non-raster record', async () => {
+    // Written straight to the database, as records from before the raster-only rule were.
+    const legacy = await payload.db.create({
+      collection: 'media',
+      data: { alt: 'old', filename: `roles-test-legacy-${Date.now()}.svg`, mimeType: 'image/svg+xml', filesize: 10 },
+    })
+    const edited = await payload.update({ collection: 'media', id: legacy.id, data: { alt: 'new' }, ...as(people.editor) })
+    expect(edited.alt).toBe('new')
+    expect(edited.mimeType).toBe('image/svg+xml')
+    await payload.db.deleteOne({ collection: 'media', where: { id: { equals: legacy.id } } })
+  })
+
   it('refuses a non-raster upload', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
     await expect(
