@@ -25,6 +25,22 @@ export function mediaUploadProblem(mimeType: unknown, filename: unknown): string
   return null
 }
 
+/**
+ * The raster type that a file's first bytes show, or null when they show none of them. The type
+ * the browser sends is only a label: Payload stores the type it detects from the bytes, so an
+ * early check must look at the bytes too.
+ */
+export function sniffRasterType(data: Uint8Array | undefined): string | null {
+  if (!data) return null
+  const ascii = (from: number, to: number) => String.fromCharCode(...data.subarray(from, to))
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  if (png.every((b, i) => data[i] === b)) return 'image/png'
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
+  if (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a') return 'image/gif'
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp'
+  return null
+}
+
 export const Media: CollectionConfig = {
   slug: 'media',
   access: {
@@ -44,7 +60,10 @@ export const Media: CollectionConfig = {
         if (!hasRole(req.user, 'admin')) {
           throw new APIError('Only an admin can replace the file of an existing image: upload a new one instead.', 403, null, true)
         }
-        const problem = mediaUploadProblem(req.file.mimetype, req.file.name)
+        const detected = sniffRasterType(req.file.data)
+        const problem = detected
+          ? mediaUploadProblem(detected, req.file.name)
+          : 'This file is not a PNG, JPEG, WebP or GIF image.'
         if (problem) throw new APIError(problem, 400, null, true)
         return args
       },
