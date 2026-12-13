@@ -21,16 +21,17 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
  * iPad ink for the lesson page: the whole page is paper. Tools: hand (scroll), pen, highlighter,
  * eraser, 3 colours plus a custom one, undo, and an icon-only export that prints the page with
  * the handwriting (the browser's "Save as PDF"). With an Apple Pencil, fingers keep scrolling
- * and only the pencil writes. Ink is kept on this device per lesson (server sync comes later).
+ * and only the pencil writes. Ink is kept on this device per learner and lesson (server sync comes
+ * later), under a bee.* key, so clearing BeeReady from the device clears it too.
  *
  * The export leaves out the header and footer. The toolbar shows on tablets (coarse pointer, 700px+ wide) or with ?ink=1; desktop and phones
  * get the plain page, as designed.
  */
-const key = (lessonId: string) => `kru-ink:${lessonId}`;
+const key = (userId: string, lessonId: string) => `bee.kru-ink.${userId}.${lessonId}`;
 
-function load(lessonId: string): InkStroke[] {
+function load(storageKey: string): InkStroke[] {
   try {
-    return parseInk(JSON.parse(localStorage.getItem(key(lessonId)) ?? 'null')).strokes;
+    return parseInk(JSON.parse(localStorage.getItem(storageKey) ?? 'null')).strokes;
   } catch {
     return EMPTY_INK.strokes;
   }
@@ -64,7 +65,8 @@ const printFit = (w: number) =>
     ? `@media print { [data-testid="ink-page"] { width: ${w}px !important; zoom: ${(PRINT_WIDTH / w).toFixed(4)}; } }`
     : '';
 
-export function LessonInk({ lessonId, children }: { lessonId: string; children: ReactNode }) {
+export function LessonInk({ userId, lessonId, children }: { userId: string; lessonId: string; children: ReactNode }) {
+  const storageKey = key(userId, lessonId);
   const [enabled, setEnabled] = useState(false);
   const [tool, setTool] = useState<InkTool>('hand');
   const [color, setColor] = useState<string>(INK_COLORS[0]);
@@ -73,23 +75,27 @@ export function LessonInk({ lessonId, children }: { lessonId: string; children: 
   const [live, setLive] = useState<InkStroke | null>(null);
   const [width, setWidth] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const penSeen = useRef(false);
   const drawing = useRef<{ id: number; stroke: InkStroke } | null>(null);
   const erasing = useRef<{ id: number; start: InkStroke[]; left: InkStroke[] } | null>(null);
 
   useEffect(() => {
     setEnabled(wantsInk());
-    setHist({ past: [], present: load(lessonId) });
-  }, [lessonId]);
+    setHist({ past: [], present: load(storageKey) });
+    setLoadedFor(storageKey);
+  }, [storageKey]);
 
   useEffect(() => {
+    // Only into the key these strokes were loaded from (never one learner's ink under another's).
+    if (loadedFor !== storageKey) return;
     try {
-      if (hist.present.length) localStorage.setItem(key(lessonId), JSON.stringify({ v: 1, strokes: hist.present }));
-      else localStorage.removeItem(key(lessonId));
+      if (hist.present.length) localStorage.setItem(storageKey, JSON.stringify({ v: 1, strokes: hist.present }));
+      else localStorage.removeItem(storageKey);
     } catch {
       // Storage full or blocked: the ink still works for this visit.
     }
-  }, [hist.present, lessonId]);
+  }, [hist.present, storageKey, loadedFor]);
 
   useEffect(() => {
     const el = box.current;

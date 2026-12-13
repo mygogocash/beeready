@@ -7,7 +7,7 @@ import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Loading, T } from '@/components/ui';
 import { fieldErrors, kruApi } from '@/lib/kru-api';
-import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
 
@@ -16,11 +16,20 @@ export default function Profile() {
   const me = useKruMe();
   const [editInfo, setEditInfo] = useState(false);
   const [editNotebook, setEditNotebook] = useState(false);
+  const [saving, setSaving] = useState(false);
   if (!me?.profile) return <KruPage><Loading /></KruPage>;
   const p = me.profile;
-  const save = async (next: KruProfile) => {
-    await kruApi.saveProfile(next);
-    await refreshKruMe();
+  // Each editor saves only its own fields, on top of the newest profile, one save at a time (both
+  // Save buttons wait), so saving the notebook never puts back an old nickname or the other way.
+  const save = async (patch: Partial<KruProfile>) => {
+    setSaving(true);
+    try {
+      const latest = getKruMe() ?? me;
+      await kruApi.saveProfile(latest.user.id, { ...(latest.profile ?? p), ...patch });
+      await refreshKruMe();
+    } finally {
+      setSaving(false);
+    }
   };
   const empty = isNotebookEmpty(p.notebook);
   return (
@@ -39,7 +48,7 @@ export default function Profile() {
       <View testID="notebook" className={`gap-3 rounded-3xl border border-ink-900 p-6 ${empty || editNotebook ? 'bg-white' : 'bg-honey-50'}`}>
         <T className="text-xl font-bold">สมุดกำลังใจ</T>
         {empty || editNotebook ? (
-          <NotebookEditor initial={p.notebook} onSave={async (notebook) => (await save({ ...p, notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
+          <NotebookEditor initial={p.notebook} disabled={saving} onSave={async (notebook) => (await save({ notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
         ) : (
           <>
             {(
@@ -64,7 +73,7 @@ export default function Profile() {
       <View testID="my-info" className="gap-3 rounded-3xl border border-ink-900 p-6">
         <T className="text-xl font-bold">ข้อมูลของฉัน</T>
         {editInfo ? (
-          <InfoEditor profile={p} onSave={async (next) => (await save(next), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
+          <InfoEditor profile={p} disabled={saving} onSave={async ({ nickname, fullName, birthday, avatar }) => (await save({ nickname, fullName, birthday, avatar }), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
         ) : (
           <>
             <T>ชื่อ {p.fullName || '–'}</T>
@@ -98,7 +107,7 @@ export default function Profile() {
   );
 }
 
-function NotebookEditor({ initial, onSave, onCancel }: { initial: Notebook; onSave: (n: Notebook) => Promise<void>; onCancel?: () => void }) {
+function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Notebook; onSave: (n: Notebook) => Promise<void>; onCancel?: () => void; disabled: boolean }) {
   const [n, setN] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -111,6 +120,7 @@ function NotebookEditor({ initial, onSave, onCancel }: { initial: Notebook; onSa
         <Button
           label="บันทึก"
           busy={busy}
+          disabled={disabled}
           testID="notebook-save"
           onPress={async () => {
             setBusy(true);
@@ -128,7 +138,7 @@ function NotebookEditor({ initial, onSave, onCancel }: { initial: Notebook; onSa
   );
 }
 
-function InfoEditor({ profile, onSave, onCancel }: { profile: KruProfile; onSave: (p: KruProfile) => Promise<void>; onCancel: () => void }) {
+function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfile; onSave: (p: KruProfile) => Promise<void>; onCancel: () => void; disabled: boolean }) {
   const [nickname, setNickname] = useState(profile.nickname);
   const [fullName, setFullName] = useState(profile.fullName);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
@@ -171,7 +181,7 @@ function InfoEditor({ profile, onSave, onCancel }: { profile: KruProfile; onSave
       <AvatarPicker value={avatar} onChange={setAvatar} />
       <View className="flex-row gap-2">
         <Button variant="ghost" label="ยกเลิก" onPress={onCancel} />
-        <Button label="บันทึก" busy={busy} onPress={submit} testID="info-save" />
+        <Button label="บันทึก" busy={busy} disabled={disabled} onPress={submit} testID="info-save" />
       </View>
     </View>
   );

@@ -8,7 +8,7 @@ import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { Button, ErrorState, Loading, RichText, T } from '@/components/ui';
 import { kruApi, trialEnded } from '@/lib/kru-api';
-import { useKruData } from '@/lib/kru-hooks';
+import { useKruData, useKruMe } from '@/lib/kru-hooks';
 
 function Block({ block }: { block: LessonBlock }) {
   switch (block.type) {
@@ -70,6 +70,7 @@ function Block({ block }: { block: LessonBlock }) {
 export default function LessonPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const lesson = useKruData(() => kruApi.lesson(id ?? ''), [id]);
+  const me = useKruMe();
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [result, setResult] = useState<KruQuizResponse | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -83,7 +84,7 @@ export default function LessonPage() {
     if (lesson.data) setSeen(lesson.data.seen);
   }, [lesson.data]);
 
-  if (lesson.loading) return <KruPage><Loading /></KruPage>;
+  if (lesson.loading || !me) return <KruPage><Loading /></KruPage>;
   if (trialEnded(lesson.error)) return <KruPage><TrialGate /></KruPage>;
   if (!lesson.data) return <KruPage><ErrorState message="ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ" onRetry={lesson.reload} /></KruPage>;
 
@@ -120,7 +121,7 @@ export default function LessonPage() {
 
   return (
     <KruPage testID="kru-lesson" onScroll={onScroll}>
-      <LessonInk lessonId={info.id}>
+      <LessonInk userId={me.user.id} lessonId={info.id}>
         <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
         <View className="gap-2">
           <T className="text-sm text-ink-500">

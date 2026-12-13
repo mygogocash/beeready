@@ -26,15 +26,25 @@ import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 export default function Register() {
   const { step } = useLocalSearchParams<{ step?: string }>();
   const me = useKruMe({ redirect: false, requireProfile: false });
+  // Someone who already joined never sees step 1 again: it would replace their saved profile.
+  const done = !!me?.profile && step !== '2';
+  useEffect(() => {
+    if (done) router.replace('/kru');
+  }, [done]);
   // Signed in without a profile (social sign-up), or the email sign-up just done: step 1 or 2.
   return (
     <KruPage auth="register" testID="kru-register">
-      {step === '2' && me?.profile ? <StepTwo profile={me.profile} /> : <StepOne signedIn={!!me} defaultName={me?.user.name ?? ''} />}
+      {done ? null : step === '2' && me?.profile ? (
+        <StepTwo userId={me.user.id} profile={me.profile} />
+      ) : (
+        <StepOne signedInAs={me?.user.id ?? null} defaultName={me?.user.name ?? ''} />
+      )}
     </KruPage>
   );
 }
 
-function StepOne({ signedIn, defaultName }: { signedIn: boolean; defaultName: string }) {
+function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defaultName: string }) {
+  const signedIn = signedInAs !== null;
   const [nickname, setNickname] = useState(defaultName);
   const [day, setDay] = useState('');
   const [month, setMonth] = useState('');
@@ -62,16 +72,18 @@ function StepOne({ signedIn, defaultName }: { signedIn: boolean; defaultName: st
     if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      if (!signedIn) {
+      // The profile goes to the account this form made or was opened for, never another one.
+      let userId = signedInAs;
+      if (userId === null) {
         try {
-          await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password });
+          userId = (await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password })).user.id;
         } catch {
           setErrors({ email: 'สมัครด้วยอีเมลนี้ไม่ได้ อาจมีบัญชีอยู่แล้ว' });
           return;
         }
       }
       const profile: KruProfile = { nickname: nickname.trim(), fullName: '', birthday, avatar: DEFAULT_AVATAR, notebook: EMPTY_NOTEBOOK };
-      await kruApi.saveProfile(profile);
+      await kruApi.saveProfile(userId, profile);
       await refreshKruMe();
       router.replace('/kru/register?step=2');
     } catch (err) {
@@ -127,7 +139,7 @@ function StepOne({ signedIn, defaultName }: { signedIn: boolean; defaultName: st
   );
 }
 
-function StepTwo({ profile }: { profile: KruProfile }) {
+function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
   const [notebook, setNotebook] = useState<Notebook>(profile.notebook);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -135,7 +147,7 @@ function StepTwo({ profile }: { profile: KruProfile }) {
   const save = async (withNotebook: boolean) => {
     setBusy(true);
     try {
-      await kruApi.saveProfile({ ...profile, avatar, notebook: withNotebook ? notebook : profile.notebook });
+      await kruApi.saveProfile(userId, { ...profile, avatar, notebook: withNotebook ? notebook : profile.notebook });
       await refreshKruMe();
       router.replace('/kru');
     } catch (e) {

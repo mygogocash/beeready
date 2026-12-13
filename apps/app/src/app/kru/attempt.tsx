@@ -17,6 +17,7 @@ import { ChoiceList, NumberedQuestion } from '@/components/kru/choices';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { QuestionBody } from '@/components/question';
 import { Button, ErrorState, Loading, Sheet, T } from '@/components/ui';
+import { ApiError } from '@/lib/api';
 import { kruApi } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
@@ -57,14 +58,46 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   const [error, setError] = useState('');
   const save = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submitted = useRef(false);
+  // Autosave, one request at a time: the newest unsaved state waits while a save is in flight and
+  // goes next, so an older save can never land after a newer one. A failed save keeps the state
+  // unsaved, says so, and tries again (and when the connection comes back).
+  const pending = useRef<KruAttemptState | null>(null);
+  const inFlight = useRef(false);
+  const [unsaved, setUnsaved] = useState(false);
+  const flush = useCallback(async () => {
+    if (inFlight.current || !pending.current || submitted.current) return;
+    const snapshot = pending.current;
+    pending.current = null;
+    inFlight.current = true;
+    try {
+      await kruApi.saveState(open.attemptId, snapshot);
+      inFlight.current = false;
+      if (pending.current) void flush();
+      else setUnsaved(false);
+    } catch (e) {
+      inFlight.current = false;
+      // Time is up or the set was sent: the submit carries the answers, nothing more to save.
+      if (e instanceof ApiError && e.status === 409) return;
+      pending.current = pending.current ?? snapshot;
+      setUnsaved(true);
+      if (save.current) clearTimeout(save.current);
+      save.current = setTimeout(() => void flush(), 5000);
+    }
+  }, [open.attemptId]);
+  useEffect(() => {
+    const retry = () => void flush();
+    window.addEventListener?.('online', retry);
+    return () => window.removeEventListener?.('online', retry);
+  }, [flush]);
   const q = open.questions[state.current]!;
   const answered = open.questions.filter((x) => state.answers[x.id] !== undefined && state.answers[x.id] !== null).length;
   const left = open.deadline === null ? null : remainingSeconds(open.deadline, now);
 
   const update = (next: KruAttemptState) => {
     setState(next);
+    pending.current = next;
     if (save.current) clearTimeout(save.current);
-    save.current = setTimeout(() => kruApi.saveState(open.attemptId, next).catch(() => undefined), 800);
+    save.current = setTimeout(() => void flush(), 800);
   };
 
   const submit = useCallback(async () => {
@@ -110,6 +143,12 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
           <ChoiceList question={q} choice={state.answers[q.id]} onChoose={(c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
           <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} className="self-start" testID="test-submit" />
           {error ? <T className="text-bad-500">{error}</T> : null}
+          {unsaved ? (
+            <View testID="test-unsaved" className="flex-row flex-wrap items-center gap-2">
+              <T className="text-sm text-bad-500">ยังบันทึกคำตอบล่าสุดไม่ได้ (ตรวจอินเทอร์เน็ต) คำตอบยังอยู่ในหน้านี้</T>
+              <Button variant="ghost" label="ลองบันทึกอีกครั้ง" onPress={() => void flush()} />
+            </View>
+          ) : null}
           <View className="flex-row justify-end gap-2">
             <Button variant="ghost" label="ย้อนกลับ" onPress={() => go(state.current - 1)} disabled={state.current === 0} />
             <Button variant="ghost" label="ถัดไป" onPress={() => go(state.current + 1)} disabled={state.current === open.questions.length - 1} testID="test-next" />

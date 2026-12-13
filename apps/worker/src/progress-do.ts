@@ -336,9 +336,11 @@ export class UserProgress extends DurableObject<Env> {
    * was right for mock exams and placement (shown in their review after the set), never the answer
    * key. Reads only.
    */
-  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports'> {
+  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports' | 'kru'> {
     const summary = this.summary('', nowMs);
+    const usedKru = this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
     return {
+      kru: usedKru ? new KruStore(this.sql, (fn) => this.ctx.storage.transactionSync(fn)).exportAll() : null,
       profile: summary.profile,
       stats: {
         xp: summary.xp,

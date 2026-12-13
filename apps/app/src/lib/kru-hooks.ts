@@ -34,20 +34,32 @@ let meLoading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
+/** The learner as last loaded (for building a save from the newest data). */
+export function getKruMe(): KruMeResponse | null {
+  return me;
+}
+
 export function setKruMe(value: KruMeResponse | null) {
   me = value;
   emit();
 }
 
 export function refreshKruMe(): Promise<void> {
-  meLoading = kruApi.me().then(
-    (value) => setKruMe(value),
-    (e) => {
-      setKruMe(null);
-      throw e;
-    },
-  );
-  return meLoading;
+  const loading: Promise<void> = kruApi
+    .me()
+    .then(
+      (value) => setKruMe(value),
+      (e) => {
+        setKruMe(null);
+        throw e;
+      },
+    )
+    .finally(() => {
+      // Settled: a later page may load again (after a failed load, it would otherwise wait forever).
+      if (meLoading === loading) meLoading = null;
+    });
+  meLoading = loading;
+  return loading;
 }
 
 /** The learner, loaded once per page load. `requireProfile` sends sign-ups without one to register step 1. */

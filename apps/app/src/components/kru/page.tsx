@@ -75,6 +75,8 @@ function Header({ auth }: { auth?: 'login' | 'register' }) {
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
 
 function AccountMenu({ name, provider, onClose }: { name: string; provider: keyof typeof PROVIDER_TEXT | null; onClose: () => void }) {
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const go = (href: string) => {
     onClose();
     router.push(href);
@@ -86,8 +88,20 @@ function AccountMenu({ name, provider, onClose }: { name: string; provider: keyo
     [
       'ออกจากระบบ',
       async () => {
+        if (signingOut) return;
+        // Leave only once the server ended the session: on a shared device, a sign-out that never
+        // arrived would leave the account open. The menu stays open to try again.
+        setSigningOut(true);
+        setSignOutFailed(false);
+        try {
+          await kruApi.signOut();
+        } catch {
+          setSignOutFailed(true);
+          return;
+        } finally {
+          setSigningOut(false);
+        }
         onClose();
-        await kruApi.signOut().catch(() => undefined);
         setKruMe(null);
         router.replace('/kru/login');
       },
@@ -104,6 +118,11 @@ function AccountMenu({ name, provider, onClose }: { name: string; provider: keyo
           <T>{label}</T>
         </Pressable>
       ))}
+      {signOutFailed ? (
+        <T testID="signout-error" className="px-3 pb-2 text-sm text-bad-500">
+          ออกจากระบบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง
+        </T>
+      ) : null}
     </View>
   );
 }

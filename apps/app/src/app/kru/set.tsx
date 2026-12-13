@@ -34,7 +34,9 @@ export default function SetIntro() {
     setError(null);
     try {
       // An unfinished try of this set comes back as `resumed` and continues where it stopped.
-      const open = await kruApi.startSet(set.id, { timerOn, minutes, restart });
+      // "เริ่มใหม่" then drops exactly that try (a newer one, from another tab, is kept).
+      let open = await kruApi.startSet(set.id, { timerOn, minutes });
+      if (restart && open.resumed) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId });
       router.push(`/kru/attempt?id=${open.attemptId}`);
     } catch (e) {
       setError(e);

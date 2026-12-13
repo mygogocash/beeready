@@ -62,13 +62,39 @@ export interface KruAttempt {
   answered: number;
   limitSec: number | null;
   usedSec: number;
+  /**
+   * The score in percent, set when the attempt finishes. A full set weights its subjects by their
+   * marks (fullSetPct), so it can differ from correct / total; other attempts use correct / total.
+   */
+  pct?: number | null;
 }
 
-export function attemptPct(a: Pick<KruAttempt, 'correct' | 'total'>): number {
+/** The attempt's score in percent: the stored score when there is one, else correct / total. */
+export function attemptPct(a: Pick<KruAttempt, 'correct' | 'total'> & { pct?: number | null }): number {
+  if (typeof a.pct === 'number') return a.pct;
   return a.total > 0 ? Math.round((a.correct / a.total) * 100) : 0;
 }
 
-export function isPass(a: Pick<KruAttempt, 'correct' | 'total'>, passPct: number): boolean {
+/**
+ * A full set's score in percent of the part's marks: each subject counts by its marks (ภาค ก:
+ * Analysis 100, English 50, Good teacher 50), whatever the number of questions per subject, the
+ * way the real exam adds up. Subjects without questions in the set are left out.
+ */
+export function fullSetPct(catalog: KruCatalog, partId: KruPartId, answers: { subjectId: string; correct: boolean }[]): number {
+  const part = catalog.parts.find((p) => p.id === partId);
+  if (!part || answers.length === 0) return 0;
+  let earned = 0;
+  let marks = 0;
+  for (const s of part.subjects) {
+    const mine = answers.filter((a) => a.subjectId === s.id);
+    if (mine.length === 0) continue;
+    earned += (s.fullMarks * mine.filter((a) => a.correct).length) / mine.length;
+    marks += s.fullMarks;
+  }
+  return marks > 0 ? Math.round((earned / marks) * 100) : 0;
+}
+
+export function isPass(a: Pick<KruAttempt, 'correct' | 'total'> & { pct?: number | null }, passPct: number): boolean {
   return attemptPct(a) >= passPct;
 }
 

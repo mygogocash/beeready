@@ -33,6 +33,7 @@ import {
   bangkokDay,
   celebration,
   examCountdown,
+  fullSetPct,
   isPass,
   kruAnalysis,
   latestFullSet,
@@ -186,9 +187,13 @@ export function kruRoutes(deps: KruDeps) {
     const user = await deps.user(c, { fresh: opts.fresh });
     if (!user) return { error: Response.json({ error: 'unauthorized' }, { status: 401, headers: noStore }) };
     if (user.isAnonymous) return { error: Response.json({ error: 'account_required' }, { status: 403, headers: noStore }) };
-    const trial = trialStatus(createdMs(user), Date.now());
+    const store = storeFor(deps.progress(c.executionCtx as ExecutionContext), user.id);
+    // The trial counts from joining ครูผู้ช่วย (the first profile save), not from when the account
+    // was made: an older BeeReady account that joins now still gets its 7 days.
+    const now = Date.now();
+    const trial = trialStatus((await store.enrolledAt()) ?? now, now);
     if (opts.needAccess && !trial.hasAccess) return { error: Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore }) };
-    return { user, trial, store: storeFor(deps.progress(c.executionCtx as ExecutionContext), user.id) };
+    return { user, trial, store };
   }
 
   app.get('/me', async (c) => {
@@ -207,9 +212,14 @@ export function kruRoutes(deps: KruDeps) {
   app.put('/profile', async (c) => {
     const w = await who(c, { fresh: true });
     if ('error' in w) return w.error;
-    const parsed = parseKruProfile(await readJson(c.req.raw), bangkokDay(Date.now()));
+    const body = await readJson<{ expectUserId?: unknown }>(c.req.raw);
+    // The account the form was filled for: if another tab signed in as someone else meanwhile,
+    // saving would write this learner's details (birthday, notebook) into the other account.
+    if (typeof body?.expectUserId !== 'string') return c.json({ error: 'invalid_request' }, 400, noStore);
+    if (body.expectUserId !== w.user.id) return c.json({ error: 'account_changed' }, 409, noStore);
+    const parsed = parseKruProfile(body, bangkokDay(Date.now()));
     if (!parsed.ok) return c.json({ error: 'invalid_profile', fields: parsed.errors }, 400, noStore);
-    const profile: KruProfile = await w.store.putProfile(parsed.profile);
+    const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now() });
     return c.json({ profile }, 200, noStore);
   });
 
@@ -315,9 +325,10 @@ export function kruRoutes(deps: KruDeps) {
     const now = Date.now();
     const id = crypto.randomUUID();
     await w.store.startAttempt({ id, kind: 'quiz', refId: content.info.id, partId: content.info.partId, questionIds: content.doc.quiz, limitSec: null, now });
-    await w.store.finishAttempt({ id, answers: scored, partId: content.info.partId, usedSec: 0, now });
     const correct = scored.filter((a) => a.correct).length;
-    const res: KruQuizResponse = { correct, total: scored.length, pct: Math.round((correct / scored.length) * 100), review: reviewOf(scored) };
+    const pct = Math.round((correct / scored.length) * 100);
+    await w.store.finishAttempt({ id, answers: scored, partId: content.info.partId, usedSec: 0, now, pct });
+    const res: KruQuizResponse = { correct, total: scored.length, pct, review: reviewOf(scored) };
     return c.json(res, 200, noStore);
   });
 
@@ -328,23 +339,19 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const content = setContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
-    const body = (await readJson<{ timerOn?: unknown; minutes?: unknown; restart?: unknown }>(c.req.raw)) ?? {};
-    const ref = { kind: 'set' as const, refId: content.info.id };
-    if (body.restart === true) await w.store.abandonOpen(ref);
-    else {
-      const open = await w.store.openAttempt(ref);
-      if (open) return c.json(openResponse(open, content.info, true), 200, noStore);
-    }
+    // discardId: "เริ่มใหม่" over the unfinished attempt the learner saw (only that one is dropped).
+    const body = (await readJson<{ timerOn?: unknown; minutes?: unknown; discardId?: unknown }>(c.req.raw)) ?? {};
     const minutes = typeof body.minutes === 'number' ? body.minutes : null;
-    const attempt = await w.store.startAttempt({
+    const { attempt, resumed } = await w.store.startSet({
       id: crypto.randomUUID(),
-      ...ref,
+      refId: content.info.id,
       partId: content.info.partId,
       questionIds: content.questionIds,
       limitSec: timeLimitSec(content.info, { timerOn: body.timerOn !== false, minutes }),
       now: Date.now(),
+      discardId: typeof body.discardId === 'string' ? body.discardId : null,
     });
-    return c.json(openResponse(attempt, content.info, false), 201, noStore);
+    return c.json(openResponse(attempt, content.info, resumed), resumed ? 200 : 201, noStore);
   });
 
   app.get('/attempts/:id', async (c) => {
@@ -377,7 +384,9 @@ export function kruRoutes(deps: KruDeps) {
     const flagged = ok ? s!.flagged!.filter((f): f is string => typeof f === 'string' && ids.has(f)) : [];
     if (!ok) return c.json({ error: 'invalid_state' }, 400, noStore);
     const current = Math.max(0, Math.min(a.questionIds.length - 1, s!.current!));
-    await w.store.saveState({ id: a.id, state: { answers, flagged, current } });
+    const saved = await w.store.saveState({ id: a.id, state: { answers, flagged, current }, now: Date.now() });
+    if (saved === 'time_up') return c.json({ error: 'time_up' }, 409, noStore);
+    if (saved === 'not_found') return c.json({ error: 'already_finished' }, 409, noStore);
     return c.body(null, 204, noStore);
   });
 
@@ -400,7 +409,12 @@ export function kruRoutes(deps: KruDeps) {
         scored.splice(0, scored.length, ...(scoreFor(a.questionIds, saved) ?? []));
       }
       const usedSec = a.limitSec === null ? elapsed : Math.min(a.limitSec, elapsed);
-      finished = (await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now }))!;
+      const correct = scored.filter((x) => x.correct).length;
+      const pct = set.kind === 'full' ? fullSetPct(catalog, a.partId, scored) : Math.round((correct / scored.length) * 100);
+      const done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct });
+      // Dropped meanwhile ("เริ่มใหม่" in another tab).
+      if (!done) return c.json({ error: 'not_found' }, 404, noStore);
+      finished = done;
     }
     return c.json(resultResponse(finished, set, await w.store.listAttempts()), 200, noStore);
   });

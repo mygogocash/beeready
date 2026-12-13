@@ -257,3 +257,17 @@ describe('calendar', () => {
     expect(suggestPlan(C, ['a'], '2027-01-24', '2027-01-24')).toEqual([]);
   });
 });
+
+describe('full set score', () => {
+  it('weights subjects by their marks', async () => {
+    const { fullSetPct, attemptPct, KRU_CATALOG } = await import('../src/kru');
+    const ans = (subjectId: string, right: number, of: number) =>
+      Array.from({ length: of }, (_, i) => ({ subjectId, correct: i < right }));
+    // Analysis 0/10 (100 marks), English 10/10 (50), Good teacher 10/10 (50): 100 of 200.
+    expect(fullSetPct(KRU_CATALOG, 'a', [...ans('a-analysis', 0, 10), ...ans('a-english', 10, 10), ...ans('a-teacher', 10, 10)])).toBe(50);
+    expect(fullSetPct(KRU_CATALOG, 'a', [...ans('a-analysis', 10, 10), ...ans('a-english', 0, 10), ...ans('a-teacher', 0, 10)])).toBe(50);
+    expect(fullSetPct(KRU_CATALOG, 'a', [])).toBe(0);
+    expect(attemptPct({ correct: 20, total: 30, pct: 50 })).toBe(50);
+    expect(attemptPct({ correct: 20, total: 30 })).toBe(67);
+  });
+});

@@ -7,7 +7,7 @@
  * and a deleted user's tombstone blocks it too. Its tables have their own names (kru_*) and are
  * created on first use.
  */
-import type { AnsweredQuestion, CalendarMark, KruAttempt, KruAttemptKind, KruAttemptState, KruPartId, KruProfile, MarkInput } from '@beeready/shared';
+import type { AnsweredQuestion, CalendarMark, KruAttempt, KruAttemptKind, KruAttemptState, KruDataExport, KruPartId, KruProfile, MarkInput } from '@beeready/shared';
 import { MAX_USER_MARKS } from '@beeready/shared';
 
 const SCHEMA = [
@@ -21,7 +21,7 @@ const SCHEMA = [
      started_at INTEGER NOT NULL, finished_at INTEGER, total INTEGER NOT NULL,
      correct INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0,
      limit_sec INTEGER, used_sec INTEGER NOT NULL DEFAULT 0,
-     question_ids TEXT NOT NULL, state TEXT, result TEXT)`,
+     question_ids TEXT NOT NULL, state TEXT, result TEXT, pct INTEGER)`,
   `CREATE INDEX IF NOT EXISTS kru_attempts_ref ON kru_attempts (kind, ref_id, started_at)`,
   `CREATE TABLE IF NOT EXISTS kru_answers (
      attempt_id TEXT NOT NULL, question_id TEXT NOT NULL, part_id TEXT NOT NULL, subject_id TEXT NOT NULL,
@@ -29,6 +29,9 @@ const SCHEMA = [
      PRIMARY KEY (attempt_id, question_id))`,
   `CREATE INDEX IF NOT EXISTS kru_answers_at ON kru_answers (at)`,
 ];
+
+/** Seconds of clock skew allowed when a timed set's state is saved right at the deadline. */
+const SAVE_SKEW_SEC = 5;
 
 /** Saved while a set is in progress, so "ทำค้างไว้" resumes where the learner stopped. */
 export type AttemptState = KruAttemptState;
@@ -63,6 +66,7 @@ type AttemptRow = {
   question_ids: string;
   state: string | null;
   result: string | null;
+  pct: number | null;
 };
 
 type MarkRow = {
@@ -93,6 +97,7 @@ function toAttempt(r: AttemptRow): StoredAttempt {
     answered: r.answered,
     limitSec: r.limit_sec,
     usedSec: r.used_sec,
+    pct: r.pct,
     questionIds: JSON.parse(r.question_ids) as string[],
     state: r.state ? (JSON.parse(r.state) as AttemptState) : null,
     answers: r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : null,
@@ -115,6 +120,10 @@ export class KruStore {
     private readonly transaction: <T>(fn: () => T) => T,
   ) {
     for (const stmt of SCHEMA) sql.exec(stmt);
+    // Objects created before the stored score existed (development data only).
+    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'pct')) {
+      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN pct INTEGER`);
+    }
   }
 
   private meta(key: string): string | null {
@@ -132,9 +141,19 @@ export class KruStore {
     return v ? (JSON.parse(v) as KruProfile) : null;
   }
 
-  putProfile(profile: KruProfile): KruProfile {
-    this.setMeta('profile', JSON.stringify(profile));
-    return profile;
+  /** Saves the profile. The first save is when the learner joins: the free trial counts from it. */
+  putProfile(input: { profile: KruProfile; now: number }): KruProfile {
+    this.transaction(() => {
+      if (!this.meta('enrolled_at')) this.setMeta('enrolled_at', String(input.now));
+      this.setMeta('profile', JSON.stringify(input.profile));
+    });
+    return input.profile;
+  }
+
+  /** When the learner joined (first profile save), or null before that. */
+  enrolledAt(): number | null {
+    const v = this.meta('enrolled_at');
+    return v ? Number(v) : null;
   }
 
   /** The first day the suggested plan was shown: the plan stays anchored there, so it does not shift daily. */
@@ -253,17 +272,45 @@ export class KruStore {
     return r ? toAttempt(r) : null;
   }
 
-  /** Drops unfinished attempts of a set ("เริ่มใหม่" over a "ทำค้างไว้" one). */
-  abandonOpen(input: { kind: KruAttemptKind; refId: string }): number {
-    return this.sql.exec(`DELETE FROM kru_attempts WHERE kind = ? AND ref_id = ? AND finished_at IS NULL`, input.kind, input.refId).rowsWritten;
+  /**
+   * Starts a set, or resumes its unfinished attempt, in one step (so two starts at once cannot make
+   * two attempts). With `discardId` ("เริ่มใหม่" over a "ทำค้างไว้" one) only that attempt is dropped:
+   * if a newer unfinished attempt exists, a stale restart resumes it instead of deleting it.
+   */
+  startSet(input: {
+    id: string;
+    refId: string;
+    partId: KruPartId;
+    questionIds: string[];
+    limitSec: number | null;
+    now: number;
+    discardId?: string | null;
+  }): { attempt: StoredAttempt; resumed: boolean } {
+    return this.transaction(() => {
+      const open = this.openAttempt({ kind: 'set', refId: input.refId });
+      if (open && (!input.discardId || open.id !== input.discardId)) return { attempt: open, resumed: true };
+      if (open) this.sql.exec(`DELETE FROM kru_attempts WHERE id = ? AND finished_at IS NULL`, open.id);
+      const attempt = this.startAttempt({ ...input, kind: 'set' });
+      return { attempt, resumed: false };
+    });
   }
 
-  saveState(input: { id: string; state: AttemptState }): boolean {
-    return this.sql.exec(`UPDATE kru_attempts SET state = ? WHERE id = ? AND finished_at IS NULL`, JSON.stringify(input.state), input.id).rowsWritten > 0;
+  /**
+   * Saves the state of an unfinished set. A timed set takes no new answers after its deadline, so
+   * the state a late submit falls back to holds only answers given in time.
+   */
+  saveState(input: { id: string; state: AttemptState; now: number }): 'saved' | 'not_found' | 'time_up' {
+    return this.transaction(() => {
+      const a = this.getAttempt(input.id);
+      if (!a || a.finishedAt !== null) return 'not_found';
+      if (a.limitSec !== null && input.now > a.startedAt + (a.limitSec + SAVE_SKEW_SEC) * 1000) return 'time_up';
+      this.sql.exec(`UPDATE kru_attempts SET state = ? WHERE id = ?`, JSON.stringify(input.state), input.id);
+      return 'saved';
+    });
   }
 
   /** Stores the score of a finished attempt and its answers (for the analysis), once. */
-  finishAttempt(input: { id: string; answers: ScoredKruAnswer[]; partId: KruPartId; usedSec: number; now: number }): StoredAttempt | null {
+  finishAttempt(input: { id: string; answers: ScoredKruAnswer[]; partId: KruPartId; usedSec: number; now: number; pct: number }): StoredAttempt | null {
     return this.transaction(() => {
       const current = this.getAttempt(input.id);
       if (!current) return null;
@@ -271,12 +318,13 @@ export class KruStore {
       const correct = input.answers.filter((a) => a.correct).length;
       const answered = input.answers.filter((a) => a.choice !== null).length;
       this.sql.exec(
-        `UPDATE kru_attempts SET finished_at = ?, correct = ?, answered = ?, used_sec = ?, result = ?, state = NULL WHERE id = ?`,
+        `UPDATE kru_attempts SET finished_at = ?, correct = ?, answered = ?, used_sec = ?, result = ?, pct = ?, state = NULL WHERE id = ?`,
         input.now,
         correct,
         answered,
         input.usedSec,
         JSON.stringify(input.answers),
+        input.pct,
         input.id,
       );
       for (const a of input.answers) {
@@ -301,7 +349,7 @@ export class KruStore {
   listAttempts(): KruAttempt[] {
     return this.sql
       .exec<AttemptRow>(
-        `SELECT id, kind, ref_id, part_id, started_at, finished_at, total, correct, answered, limit_sec, used_sec,
+        `SELECT id, kind, ref_id, part_id, started_at, finished_at, total, correct, answered, limit_sec, used_sec, pct,
            '[]' AS question_ids, NULL AS state, NULL AS result FROM kru_attempts ORDER BY started_at`,
       )
       .toArray()
@@ -321,12 +369,51 @@ export class KruStore {
       .toArray()
       .map((r) => ({ partId: r.part_id as KruPartId, subjectId: r.subject_id, topicId: r.topic_id, correct: r.correct === 1, at: r.at }));
   }
+
+  /**
+   * Everything kept for the learner's data download: profile and notebook, when they joined,
+   * calendar marks, lesson reading, and every attempt with the learner's choices and whether each
+   * was right (which the review already showed). No answer key.
+   */
+  exportAll(): KruDataExport {
+    const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+    const enrolled = this.enrolledAt();
+    return {
+      profile: this.getProfile(),
+      enrolledAt: iso(enrolled),
+      calendar: this.listMarks(),
+      reading: this.sql
+        .exec<{ lesson_id: string; seen: string; updated_at: number }>(`SELECT * FROM kru_reading ORDER BY lesson_id`)
+        .toArray()
+        .map((r) => ({ lessonId: r.lesson_id, seen: JSON.parse(r.seen) as string[], updatedAt: iso(r.updated_at) })),
+      attempts: this.sql
+        .exec<AttemptRow>(`SELECT * FROM kru_attempts ORDER BY started_at, id`)
+        .toArray()
+        .map(toAttempt)
+        .map((a) => ({
+          id: a.id,
+          kind: a.kind,
+          refId: a.refId,
+          startedAt: iso(a.startedAt),
+          finishedAt: iso(a.finishedAt),
+          total: a.total,
+          correct: a.correct,
+          answered: a.answered,
+          pct: a.pct ?? null,
+          limitSec: a.limitSec,
+          usedSec: a.usedSec,
+          answers: (a.answers ?? []).map((x) => ({ questionId: x.questionId, choice: x.choice, correct: x.correct })),
+          inProgress: a.state ? { answers: a.state.answers, flagged: a.state.flagged } : null,
+        })),
+    };
+  }
 }
 
 /** The methods UserProgress.kru() may call. */
 export const KRU_OPS = [
   'getProfile',
   'putProfile',
+  'enrolledAt',
   'planStart',
   'listMarks',
   'addMark',
@@ -338,11 +425,12 @@ export const KRU_OPS = [
   'startAttempt',
   'getAttempt',
   'openAttempt',
-  'abandonOpen',
+  'startSet',
   'saveState',
   'finishAttempt',
   'listAttempts',
   'answers',
+  'exportAll',
 ] as const satisfies readonly (keyof KruStore)[];
 
 export type KruOp = (typeof KRU_OPS)[number];

@@ -66,7 +66,8 @@ const K = '/api/kru';
 
 export const kruApi = {
   me: () => request<KruMeResponse>('GET', `${K}/me`),
-  saveProfile: (p: KruProfile) => request<{ profile: KruProfile }>('PUT', `${K}/profile`, p),
+  /** `userId`: the account the form was filled for; the server refuses a save into another one. */
+  saveProfile: (userId: string, p: KruProfile) => request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...p, expectUserId: userId }),
   analysis: () => request<KruAnalysisResponse>('GET', `${K}/analysis`),
   calendar: () => request<KruCalendarResponse>('GET', `${K}/calendar`),
   addMark: (m: MarkInput) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, m),

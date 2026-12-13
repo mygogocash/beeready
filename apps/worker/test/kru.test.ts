@@ -1,4 +1,5 @@
 import type {
+	DataExport,
 	KeyedQuestion,
 	KruAnalysisResponse,
 	KruCalendarResponse,
@@ -9,13 +10,15 @@ import type {
 	KruQuizResponse,
 	KruResultResponse,
 } from "@beeready/shared";
-import { env } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import analysisJson from "../../../content/kru/questions/a-analysis.json";
 import englishJson from "../../../content/kru/questions/a-english.json";
 import teacherJson from "../../../content/kru/questions/a-teacher.json";
 import { validateKruContent } from "../src/kru/content";
+import type { UserProgress } from "../src/progress-do";
 import { hashPassword, verifyPassword } from "../src/kru/password";
 import { Client, signInGuest } from "./helpers";
 
@@ -26,6 +29,8 @@ const key = new Map<string, KeyedQuestion>(
 );
 const right = (id: string) => key.get(id)!.answerIndex;
 const wrong = (id: string) => (right(id) + 1) % key.get(id)!.choices.length;
+
+const ns = exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
 
 let n = 0;
 async function signUp(name = "มายด์"): Promise<{ client: Client; userId: string }> {
@@ -69,14 +74,14 @@ describe("kru accounts", () => {
 	});
 
 	it("signs up with email, starts the 7-day trial and saves the 2-step profile", async () => {
-		const { client } = await signUp();
+		const { client, userId } = await signUp();
 		const me = await client.get<KruMeResponse>("/api/kru/me");
 		expect(me.status).toBe(200);
 		expect(me.body.user.provider).toBe("email");
 		expect(me.body.trial).toMatchObject({ state: "trial", daysLeft: 7, hasAccess: true });
 		expect(me.body.profile).toBeNull();
 
-		const bad = await client.put("/api/kru/profile", { nickname: "", birthday: "2030-01-01" });
+		const bad = await client.put("/api/kru/profile", { expectUserId: userId, nickname: "", birthday: "2030-01-01" });
 		expect(bad.status).toBe(400);
 		expect(Object.keys(bad.body.fields).sort()).toEqual(["birthday", "nickname"]);
 
@@ -87,7 +92,10 @@ describe("kru accounts", () => {
 			avatar: { id: "owl", color: "#CFE8C9" },
 			notebook: { goal: "สอบติดครูผู้ช่วยรอบนี้", why: "", affirmation: "ฉันทำได้" },
 		};
-		const saved = await client.put("/api/kru/profile", profile);
+		// A form filled for another account (another tab signed in meanwhile) is refused.
+		expect((await client.put("/api/kru/profile", { ...profile, expectUserId: "someone-else" })).body).toEqual({ error: "account_changed" });
+		expect((await client.put("/api/kru/profile", profile)).status).toBe(400);
+		const saved = await client.put("/api/kru/profile", { ...profile, expectUserId: userId });
 		expect(saved.status, JSON.stringify(saved.body)).toBe(200);
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile).toEqual(profile);
 	});
@@ -181,14 +189,48 @@ describe("kru practice", () => {
 		expect(analysis.body.analysis.focusPartId).toBe("a");
 	});
 
-	it("locks the full set's time, and a restart drops the unfinished try", async () => {
+	it("locks the full set's time, and a restart drops only the unfinished try it names", async () => {
 		const { client } = await signUp();
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", { timerOn: false, minutes: 5 });
 		expect(a.body.limitSec).toBe(180 * 60);
 		expect(a.body.questions).toHaveLength(30);
-		const b = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", { restart: true });
+		const b = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", { discardId: a.body.attemptId });
+		expect(b.status).toBe(201);
 		expect(b.body.attemptId).not.toBe(a.body.attemptId);
 		expect((await client.get(`/api/kru/attempts/${a.body.attemptId}`)).status).toBe(404);
+		// A repeated (stale) restart naming the old try resumes the new one instead of dropping it.
+		const c = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", { discardId: a.body.attemptId });
+		expect(c.body).toMatchObject({ attemptId: b.body.attemptId, resumed: true });
+	});
+
+	it("scores a full set by subject marks, not question count", async () => {
+		const { client } = await signUp();
+		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", {});
+		// All English and Good teacher right, all Analysis wrong: 20 of 30 questions, but 100 of 200 marks.
+		const answers = a.body.questions.map((q) => ({ questionId: q.id, choice: q.subjectId === "a-analysis" ? wrong(q.id) : right(q.id) }));
+		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers });
+		expect(done.body.attempt).toMatchObject({ correct: 20, total: 30, pct: 50 });
+		expect(done.body.passed).toBe(false);
+		const history = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
+		expect(history.body.below.map((r) => r.pct)).toEqual([50]);
+	});
+
+	it("takes no new answers for a timed set after its time is up", async () => {
+		const { client, userId } = await signUp();
+		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: true, minutes: 1 });
+		const ids = a.body.questions.map((q) => q.id);
+		const inTime = { answers: { [ids[0]!]: right(ids[0]!) }, flagged: [], current: 0 };
+		expect((await client.put(`/api/kru/attempts/${a.body.attemptId}/state`, { state: inTime })).status).toBe(204);
+		// Move the start back past the deadline and the submit grace.
+		await runInDurableObject(ns.getByName(userId), async (_o, state) => {
+			state.storage.sql.exec(`UPDATE kru_attempts SET started_at = ? WHERE id = ?`, Date.now() - 10 * 60_000, a.body.attemptId);
+		});
+		const late = { answers: Object.fromEntries(ids.map((id) => [id, right(id)])), flagged: [], current: 0 };
+		expect((await client.put(`/api/kru/attempts/${a.body.attemptId}/state`, { state: late })).body).toEqual({ error: "time_up" });
+		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}/submit`, {
+			answers: ids.map((id) => ({ questionId: id, choice: right(id) })),
+		});
+		expect(done.body.attempt).toMatchObject({ correct: 1, answered: 1, usedSec: 60 });
 	});
 
 	it("rejects answers to questions outside the set", async () => {
@@ -204,7 +246,11 @@ describe("kru practice", () => {
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-teacher-1/start", { timerOn: false });
 		const ids = a.body.questions.map((q) => q.id);
 		await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers: ids.map((id) => ({ questionId: id, choice: right(id) })) });
-		await env.DB.prepare(`UPDATE user SET created_at = ? WHERE id = ?`).bind(Date.now() - 8 * 86_400_000, userId).run();
+		// The trial counts from joining (first profile save), not from when the account was made.
+		await ns.getByName(userId).kru("putProfile", {
+			profile: { nickname: "a", fullName: "", birthday: null, avatar: { id: "bee", color: "#F6B23E" }, notebook: { goal: "", why: "", affirmation: "" } },
+			now: Date.now() - 8 * 86_400_000,
+		});
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
 		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).body).toEqual({ error: "trial_ended" });
 		expect((await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`)).body.status).toBe("finished");
@@ -231,5 +277,33 @@ describe("kru calendar", () => {
 		expect(list.body.marks.filter((m) => m.source === "user")).toHaveLength(1);
 		expect((await client.request("DELETE", `/api/kru/calendar/${id}`)).status).toBe(204);
 		expect((await client.request("DELETE", `/api/kru/calendar/${id}`)).status).toBe(404);
+	});
+});
+
+describe("kru data download", () => {
+	it("includes the ครูผู้ช่วย data without the answer key", async () => {
+		const { client, userId } = await signUp();
+		const profile = {
+			expectUserId: userId,
+			nickname: "มายด์",
+			fullName: "",
+			birthday: "2000-02-14",
+			avatar: { id: "bee", color: "#F6B23E" },
+			notebook: { goal: "ติดครู", why: "", affirmation: "" },
+		};
+		await client.put("/api/kru/profile", profile);
+		await client.post("/api/kru/calendar", { day: "2027-01-02", type: "todo", note: "ซื้อปากกา", repeat: "none" });
+		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
+		await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, {
+			answers: a.body.questions.map((q) => ({ questionId: q.id, choice: right(q.id) })),
+		});
+		const res = await client.get<DataExport>(`/api/account/export?userId=${userId}`);
+		expect(res.status).toBe(200);
+		const kru = res.body.kru!;
+		expect(kru.profile?.notebook.goal).toBe("ติดครู");
+		expect(kru.enrolledAt).toMatch(/^\d{4}-/);
+		expect(kru.calendar.map((m) => m.note)).toEqual(["ซื้อปากกา"]);
+		expect(kru.attempts[0]).toMatchObject({ refId: "a-english-1", correct: 10, pct: 100 });
+		noAnswers(kru);
 	});
 });

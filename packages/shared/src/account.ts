@@ -72,6 +72,8 @@ export interface DataExport {
   attempts: ExportedAttempt[];
   /** Question reports the learner sent (kept 180 days). */
   reports: ExportedReport[];
+  /** The ครูผู้ช่วย app's data (profile, notebook, calendar, reading, practice), or null if never used. */
+  kru: import('./kru/api').KruDataExport | null;
 }
 
 export interface ExportedAccount {

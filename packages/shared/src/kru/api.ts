@@ -56,8 +56,8 @@ export interface KruQuizResponse {
 export interface KruStartRequest {
   timerOn: boolean;
   minutes?: number | null;
-  /** Throw away an unfinished try and start again. */
-  restart?: boolean;
+  /** "เริ่มใหม่": the id of the unfinished try to throw away (only that one; a newer one is resumed). */
+  discardId?: string | null;
 }
 
 export interface KruAttemptState {
@@ -136,4 +136,28 @@ export interface KruCalendarResponse {
   countdown: { day: string; days: number; note?: string } | null;
   /** false while the official dates are placeholders ("รอประกาศ"). */
   officialConfirmed: boolean;
+}
+
+/** The ครูผู้ช่วย part of the learner's data download (GET /api/account/export). No answer key. */
+export interface KruDataExport {
+  profile: import('./profile').KruProfile | null;
+  /** When the learner joined (first profile save), ISO 8601. */
+  enrolledAt: string | null;
+  calendar: import('./calendar').CalendarMark[];
+  reading: { lessonId: string; seen: string[]; updatedAt: string | null }[];
+  attempts: {
+    id: string;
+    kind: 'set' | 'quiz';
+    refId: string;
+    startedAt: string | null;
+    finishedAt: string | null;
+    total: number;
+    correct: number;
+    answered: number;
+    pct: number | null;
+    limitSec: number | null;
+    usedSec: number;
+    answers: { questionId: string; choice: number | null; correct: boolean }[];
+    inProgress: { answers: Record<string, number | null>; flagged: string[] } | null;
+  }[];
 }
