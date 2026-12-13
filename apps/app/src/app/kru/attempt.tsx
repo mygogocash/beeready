@@ -116,12 +116,19 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   const [takenOver, setTakenOver] = useState(false);
   // The trial ended while the test was open: no more saves or sends, and the device copy stays.
   const [trialOver, setTrialOver] = useState(false);
+  // Set at once (state updates later): once the trial ended, nothing more is sent from this page.
+  const ended = useRef(false);
+  const endTrial = () => {
+    ended.current = true;
+    if (save.current) clearTimeout(save.current);
+    setTrialOver(true);
+  };
   const [unsaved, setUnsaved] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
   const alive = useRef(true);
   // final: one last send after the page closed (no retries then, see below).
   const flush = useCallback(async (final = false) => {
-    if ((!alive.current && !final) || inFlight.current || !pending.current || submitted.current) return;
+    if ((!alive.current && !final) || ended.current || inFlight.current || !pending.current || submitted.current) return;
     const snapshot = pending.current;
     pending.current = null;
     inFlight.current = true;
@@ -134,6 +141,8 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     } catch (e) {
       inFlight.current = false;
       if (trialEnded(e)) {
+        ended.current = true;
+        if (save.current) clearTimeout(save.current);
         if (alive.current) setTrialOver(true);
         return;
       }
@@ -211,7 +220,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
 
   const submit = useCallback(async () => {
     // Another page runs this attempt now: its answers are the ones that count, not this page's.
-    if (submitted.current || takenOver || trialOver) return;
+    if (submitted.current || takenOver || ended.current) return;
     submitted.current = true;
     setBusy(true);
     setError('');
@@ -227,7 +236,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     } catch (e) {
       submitted.current = false;
       if (trialEnded(e)) {
-        setTrialOver(true);
+        endTrial();
         return;
       }
       if (e instanceof ApiError && e.code === 'stale_page') {
