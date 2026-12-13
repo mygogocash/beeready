@@ -51,22 +51,46 @@ export const IMPORT_PACKS_CONTEXT = 'importPublishedPacks'
 export const EXPECT_VERSION_CONTEXT = 'studioExpectVersion'
 export const REQUIRE_DRAFT_CONTEXT = 'studioRequireDraft'
 
+export const LOCK_TOKEN_CONTEXT = 'studioLockToken'
+const LOCK_MS = 15_000
+
 const CHANGED = 'This question changed after you opened it. Reload the page to see the latest version.'
 const NOT_DRAFT = 'This question is no longer a draft, so your changes were not saved. Reload the page to see it.'
+const BUSY = 'Someone else is saving this question right now. Try again in a moment.'
+
+type Drizzle = { all: (query: unknown) => Promise<Record<string, unknown>[]>; run: (query: unknown) => Promise<unknown> }
+const drizzleOf = (req: PayloadRequest) => (req.payload.db as unknown as { drizzle: Drizzle }).drizzle
 
 /**
- * Claims the row for this write with one compare-and-set on `updated_at` (D1 has no transactions):
- * it succeeds only while the row still has the version the user saw (and, for a content save, is
- * still a draft). Any other studio write that read the same version then fails its own claim, and
- * one that reads after it sees a version its user never saw, so two writes cannot both pass.
+ * D1 has no transactions, so a studio write holds a short lock on the question (table
+ * question_locks) from this check until the caller releases it after Payload has written the
+ * content and read it back. With the lock held, the stored version and status are checked again;
+ * no other studio write can commit in between, and the version only changes when the content does.
+ * An abandoned lock (a crashed request) expires after LOCK_MS.
  */
-async function claimVersion(req: PayloadRequest, id: number | string, expected: string, draftOnly: boolean) {
-  const claim = new Date(Math.max(Date.now(), Date.parse(expected) + 1)).toISOString()
-  const drizzle = (req.payload.db as unknown as { drizzle: { all: (query: unknown) => Promise<unknown[]> } }).drizzle
-  const rows = await drizzle.all(
-    sql`UPDATE \`questions\` SET \`updated_at\` = ${claim} WHERE \`id\` = ${Number(id)} AND \`updated_at\` = ${expected}${draftOnly ? sql` AND \`status\` = 'draft'` : sql``} RETURNING \`id\``,
+async function claimQuestionLock(req: PayloadRequest, context: Record<string, unknown>, id: number, expected: string, draftOnly: boolean) {
+  const db = drizzleOf(req)
+  const token = crypto.randomUUID()
+  const now = Date.now()
+  const got = await db.all(
+    sql`INSERT INTO \`question_locks\` (\`question_id\`, \`token\`, \`expires_at\`) VALUES (${id}, ${token}, ${now + LOCK_MS})
+        ON CONFLICT(\`question_id\`) DO UPDATE SET \`token\` = excluded.\`token\`, \`expires_at\` = excluded.\`expires_at\`
+        WHERE \`question_locks\`.\`expires_at\` < ${now} RETURNING \`token\``,
   )
-  return rows.length === 1
+  if (got.length !== 1) throw new APIError(BUSY, 409, null, true)
+  context[LOCK_TOKEN_CONTEXT] = { id, token }
+  const [row] = await db.all(sql`SELECT \`updated_at\` AS \`version\`, \`status\` FROM \`questions\` WHERE \`id\` = ${id}`)
+  if (draftOnly && row?.status !== 'draft') throw new APIError(NOT_DRAFT, 409, null, true)
+  if (row?.version !== expected) throw new APIError(CHANGED, 409, null, true)
+}
+
+/** Releases the lock a studio write took (if any). Call it after the write, whether it worked or not. */
+export async function releaseQuestionLock(payload: PayloadRequest['payload'], context: Record<string, unknown>) {
+  const lock = context[LOCK_TOKEN_CONTEXT] as { id: number; token: string } | undefined
+  if (!lock) return
+  delete context[LOCK_TOKEN_CONTEXT]
+  const db = (payload.db as unknown as { drizzle: Drizzle }).drizzle
+  await db.run(sql`DELETE FROM \`question_locks\` WHERE \`question_id\` = ${lock.id} AND \`token\` = ${lock.token}`)
 }
 
 /** The catalog's mock exams: a question that names one is exported to that mock's pack. */
@@ -130,11 +154,11 @@ export const Questions: CollectionConfig = {
             req.payload.logger.warn({ questionId: data.questionId ?? originalDoc?.questionId }, 'Duplicate question stem detected')
           }
         }
-        // Last, after every check that can refuse the write: claim the version the user saw.
+        // Last, after every check that can refuse the write: lock the question and confirm, under
+        // the lock, that it still has the version the user saw. The caller releases the lock.
         const expected = context[EXPECT_VERSION_CONTEXT]
         if (operation === 'update' && typeof expected === 'string') {
-          const draftOnly = context[REQUIRE_DRAFT_CONTEXT] === true
-          if (!(await claimVersion(req, originalDoc.id, expected, draftOnly))) throw new APIError(draftOnly ? NOT_DRAFT : CHANGED, 409, null, true)
+          await claimQuestionLock(req, context, Number(originalDoc.id), expected, context[REQUIRE_DRAFT_CONTEXT] === true)
         }
         return { ...data, source: 'original' }
       },

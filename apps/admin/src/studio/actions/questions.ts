@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache.js'
 import { act, as } from '@/studio/server'
 import { stemFromText } from '@/studio/stem'
 import { STATUSES, type Status } from '@/studio/questions'
-import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT } from '@/collections/Questions'
+import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, releaseQuestionLock } from '@/collections/Questions'
 
 export type QuestionInput = {
   questionId: string
@@ -71,8 +71,16 @@ export async function saveQuestion(id: number | null, input: QuestionInput, chan
     }
     const keys = changed.filter((k) => FIELDS.has(k))
     const partial = Object.fromEntries(keys.map((k) => [k, data[k]]))
-    const doc = await staff.payload.update({ collection: 'questions', id, data: partial as never, context: { [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: version }, ...as(staff) })
-    return { id: doc.id, version: doc.updatedAt }
+    if (typeof version !== 'string' || !version) throw new Error('Reload the page and try again.')
+    const context: Record<string, unknown> = { [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: version }
+    try {
+      // The lock is held until after Payload has read the saved question back, so the version
+      // returned here is the one this save wrote.
+      const doc = await staff.payload.update({ collection: 'questions', id, data: partial as never, context, ...as(staff) })
+      return { id: doc.id, version: doc.updatedAt }
+    } finally {
+      await releaseQuestionLock(staff.payload, context)
+    }
   }, 'admin', 'editor')
   revalidatePath('/', 'layout')
   return result
@@ -84,10 +92,15 @@ export async function saveQuestion(id: number | null, input: QuestionInput, chan
  */
 export async function moveQuestion(id: number, to: Status, version: string) {
   if (!STATUSES.includes(to)) return { ok: false, error: 'Unknown status.' }
-  if (!version) return { ok: false, error: 'Reload the page and try again.' }
+  if (typeof version !== 'string' || !version) return { ok: false, error: 'Reload the page and try again.' }
   const result = await act(async (staff) => {
-    const doc = await staff.payload.update({ collection: 'questions', id, data: { status: to }, context: { [EXPECT_VERSION_CONTEXT]: version }, ...as(staff) })
-    return { version: doc.updatedAt }
+    const context: Record<string, unknown> = { [EXPECT_VERSION_CONTEXT]: version }
+    try {
+      const doc = await staff.payload.update({ collection: 'questions', id, data: { status: to }, context, ...as(staff) })
+      return { version: doc.updatedAt }
+    } finally {
+      await releaseQuestionLock(staff.payload, context)
+    }
   })
   revalidatePath('/', 'layout')
   return result

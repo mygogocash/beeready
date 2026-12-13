@@ -1,11 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT } from '../src/collections/Questions'
+import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, releaseQuestionLock } from '../src/collections/Questions'
 import { importPacks } from '../src/lib/pack-import'
 import { stemFromText } from '../src/studio/stem'
 import { startLocalPayload, type LocalPayload } from './local-payload'
 
 let local: LocalPayload
+
+/** As the studio actions do: one context object per write, and the lock released afterwards. */
+async function guarded<T>(context: Record<string, unknown>, write: (context: Record<string, unknown>) => Promise<T>) {
+  try {
+    return await write(context)
+  } finally {
+    await releaseQuestionLock(local.payload, context)
+  }
+}
 
 beforeAll(async () => {
   local = await startLocalPayload('studio-guards')
@@ -44,19 +53,19 @@ describe('studio write guards on questions', () => {
 
     // The writer saves a new version after the reviewer's screen was loaded.
     await new Promise((r) => setTimeout(r, 5))
-    const sent = await payload.update({ collection: 'questions', id: draft.id, data: { status: 'in-review' }, context: { [EXPECT_VERSION_CONTEXT]: seen }, ...as(editor) })
+    const sent = await guarded({ [EXPECT_VERSION_CONTEXT]: seen }, (context) => payload.update({ collection: 'questions', id: draft.id, data: { status: 'in-review' }, context, ...as(editor) }))
     expect(sent.status).toBe('in-review')
 
     // An approval based on the earlier revision is refused; one based on the current one works.
     await expect(
-      payload.update({ collection: 'questions', id: draft.id, data: { status: 'published' }, context: { [EXPECT_VERSION_CONTEXT]: seen }, ...as(reviewer) }),
+      guarded({ [EXPECT_VERSION_CONTEXT]: seen }, (context) => payload.update({ collection: 'questions', id: draft.id, data: { status: 'published' }, context, ...as(reviewer) })),
     ).rejects.toThrow(/changed after you opened it/)
-    const ok = await payload.update({ collection: 'questions', id: draft.id, data: { status: 'published' }, context: { [EXPECT_VERSION_CONTEXT]: sent.updatedAt }, ...as(reviewer) })
+    const ok = await guarded({ [EXPECT_VERSION_CONTEXT]: sent.updatedAt }, (context) => payload.update({ collection: 'questions', id: draft.id, data: { status: 'published' }, context, ...as(reviewer) }))
     expect(ok.status).toBe('published')
 
     // A studio content save on a question that is no longer a draft is refused, not silently ignored.
     await expect(
-      payload.update({ collection: 'questions', id: draft.id, data: { explanation: 'Changed' }, context: { [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: ok.updatedAt }, ...as(admin) }),
+      guarded({ [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: ok.updatedAt }, (context) => payload.update({ collection: 'questions', id: draft.id, data: { explanation: 'Changed' }, context, ...as(admin) })),
     ).rejects.toThrow(/no longer a draft/)
     expect((await payload.findByID({ collection: 'questions', id: draft.id })).explanation).toBe('Because.')
   })
@@ -72,9 +81,30 @@ describe('studio write guards on questions', () => {
       ...as,
     })
     const results = await Promise.allSettled([
-      payload.update({ collection: 'questions', id: draft.id, data: { explanation: 'First' }, context: { [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: draft.updatedAt }, ...as }),
-      payload.update({ collection: 'questions', id: draft.id, data: { status: 'in-review' }, context: { [EXPECT_VERSION_CONTEXT]: draft.updatedAt }, ...as }),
+      guarded({ [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: draft.updatedAt }, (context) => payload.update({ collection: 'questions', id: draft.id, data: { explanation: 'First' }, context, ...as })),
+      guarded({ [EXPECT_VERSION_CONTEXT]: draft.updatedAt }, (context) => payload.update({ collection: 'questions', id: draft.id, data: { status: 'in-review' }, context, ...as })),
     ])
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+  })
+
+  it('leaves no lock behind and refuses a write while another holds the lock', async () => {
+    const { payload } = local
+    const drizzle = (payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<unknown[]> } }).drizzle
+    const { sql } = await import('@payloadcms/db-d1-sqlite/drizzle')
+    expect(await drizzle.all(sql`SELECT * FROM question_locks`)).toHaveLength(0)
+    const editor = (await payload.find({ collection: 'users', where: { email: { equals: 'editor@example.test' } } })).docs[0]
+    const q = (await payload.find({ collection: 'questions', where: { questionId: { equals: 'guard-2' } }, depth: 0 })).docs[0]
+    const held: Record<string, unknown> = {}
+    // A write that has its lock but has not finished yet: hold the lock open by hand.
+    await drizzle.all(sql`INSERT INTO question_locks (question_id, token, expires_at) VALUES (${q.id}, 'held', ${Date.now() + 10_000}) RETURNING token`)
+    await expect(
+      guarded({ [EXPECT_VERSION_CONTEXT]: q.updatedAt, [REQUIRE_DRAFT_CONTEXT]: q.status === 'draft' }, (context) =>
+        payload.update({ collection: 'questions', id: q.id, data: { hint: 'x' }, context, user: editor, overrideAccess: false }),
+      ),
+    ).rejects.toThrow(/saving this question right now/)
+    // The refused write did not change the version.
+    expect((await payload.findByID({ collection: 'questions', id: q.id })).updatedAt).toBe(q.updatedAt)
+    await drizzle.all(sql`DELETE FROM question_locks RETURNING question_id`)
+    void held
   })
 })
