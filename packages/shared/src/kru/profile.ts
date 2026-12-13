@@ -90,7 +90,8 @@ export function parseKruProfile(
   if (o.birthday !== null && o.birthday !== undefined && o.birthday !== '') {
     if (!isDayKey(o.birthday)) errors.birthday = 'วันเกิดไม่ถูกต้อง';
     else {
-      const age = Number(today.slice(0, 4)) - Number(o.birthday.slice(0, 4));
+      // Completed years: one less while this year's birthday is still to come (MM-DD compare).
+      const age = Number(today.slice(0, 4)) - Number(o.birthday.slice(0, 4)) - (o.birthday.slice(5) > today.slice(5) ? 1 : 0);
       if (o.birthday >= today || age < 15 || age > 90) errors.birthday = 'วันเกิดไม่ถูกต้อง';
       else birthday = o.birthday;
     }

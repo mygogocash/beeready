@@ -32,4 +32,6 @@ export const accountDeletion = sqliteTable('account_deletion', {
 export const kruLearner = sqliteTable('kru_learner', {
   userId: text('user_id').primaryKey(),
   addedAt: integer('added_at').notNull(),
+  /** Earliest time the orphan sweep tries this row again after a failed erase (0: not yet tried). */
+  retryAt: integer('retry_at').notNull().default(0),
 });

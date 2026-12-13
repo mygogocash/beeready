@@ -82,10 +82,16 @@ export interface KruAnalysis {
   focus: FocusItem[];
 }
 
-/** A score line from an unrounded share (0-100): only the shown percentage is rounded. */
+/**
+ * A score line from an unrounded share (0-100). The status comes from the exact share, so 59.6%
+ * is below the line; the shown percentage is rounded, but never up to the pass line from below
+ * (59.6% shows as 59%, so the number and the status agree).
+ */
 function fromExact(exact: number | null, answered: number, passPct: number): ScoreLine {
-  const pct = exact === null ? null : Math.round(exact);
-  return { pct, status: scoreStatus(pct, passPct), answered, gap: pct === null ? null : Math.max(0, passPct - pct) };
+  if (exact === null) return { pct: null, status: 'not-started', answered, gap: null };
+  const below = exact < passPct;
+  const pct = below ? Math.min(Math.round(exact), passPct - 1) : Math.round(exact);
+  return { pct, status: scoreStatus(exact, passPct), answered, gap: Math.max(0, passPct - pct) };
 }
 
 function exactShare(correct: number, answered: number): number | null {

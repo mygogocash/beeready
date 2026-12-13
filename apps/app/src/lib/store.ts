@@ -692,10 +692,15 @@ function finishDeletion(userId: string, at: number) {
 function dropAccount(userId: string) {
   epoch += 1;
   markDeleted(userId);
-  if (persistedUserId() && persistedUserId() !== userId) {
+  // The whole device is wiped only when the account stored here is the one deleted. Otherwise
+  // (another account's state is stored, or none, e.g. a ครูผู้ช่วย deletion on a browser whose
+  // ก.พ. learner signed out) only what is this account's goes: another learner's mock draft or
+  // handwriting stays, since this deletion has no say over it.
+  // (Storage blocked: the account this tab holds in memory decides.)
+  if ((persistedUserId() ?? state.user?.id) !== userId) {
     removeExamDrafts(userId);
     removeKruInk(userId);
-    loadFromStorage();
+    if (persistedUserId()) loadFromStorage();
   } else {
     clearLocal();
     wipeDeviceData(userId);

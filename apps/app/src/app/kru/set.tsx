@@ -38,7 +38,15 @@ export default function SetIntro() {
     // Restart drops a try: only once the page knows whose account it shows, and only that one's.
     const owner = me?.user.id;
     if (restart && !owner) return;
+    // The same timer check for both buttons: no request with minutes the page shows as invalid.
+    if (timerOn && plan?.mode === 'adjustable' && minutes === null) return;
     if (inFlight.current) return;
+    // A restart must remember on this tab which try it drops (sessionStorage), so a reload after a
+    // lost answer never drops the wrong one. Where that can't be kept, it is not offered.
+    if (restart && !restartStorable()) {
+      setError(RESTART_BLOCKED);
+      return;
+    }
     inFlight.current = true;
     setBusy(restart ? 'restart' : 'start');
     setError(null);
@@ -157,11 +165,13 @@ export default function SetIntro() {
       />
       {error ? (
         <Text tone="danger" testID="set-error">
-          {errorMessage(error, 'เริ่มไม่สำเร็จ ลองอีกครั้ง')}
+          {error === RESTART_BLOCKED
+            ? 'เบราว์เซอร์นี้ปิดการเก็บข้อมูลชั่วคราวไว้ จึงเริ่มใหม่ไม่ได้ ทำชุดที่ค้างไว้ต่อได้ หรือเปิดการเก็บข้อมูลแล้วลองอีกครั้ง'
+            : errorMessage(error, 'เริ่มไม่สำเร็จ ลองอีกครั้ง')}
         </Text>
       ) : null}
       <View className="flex-row flex-wrap items-center gap-3">
-        <Button variant="outline" size="sm" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} disabled={busy !== null || !me?.user.id} />
+        <Button variant="outline" size="sm" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} disabled={busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null)} />
         <Text variant="caption" tone="muted">
           ถ้ามีชุดนี้ที่ทำค้างไว้ "เริ่มทำ" จะพาไปทำต่อจากเดิม
         </Text>
@@ -175,6 +185,21 @@ type PendingRestart = { target: string | null; unsure: boolean };
 const restartKey = (key: string) => `bee.kru-restart.${key}`;
 /** Same, in memory, for when sessionStorage is blocked (kept while this tab's page lives). */
 const restartsHere = new Map<string, PendingRestart>();
+
+/** Shown when a restart can't be remembered on this tab (see restartStorable). */
+const RESTART_BLOCKED = Symbol('restart-blocked');
+
+/** sessionStorage takes a write here (blocked storage or a full quota refuses it). */
+function restartStorable(): boolean {
+  try {
+    const k = 'bee.kru-restart.probe';
+    sessionStorage.setItem(k, '1');
+    sessionStorage.removeItem(k);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function readRestart(key: string): PendingRestart {
   const here = restartsHere.get(key);

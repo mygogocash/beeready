@@ -119,10 +119,12 @@ async function eraseQueued(
   for (let i = 0; i < ids.length; i += concurrency) {
     const chunk = ids.slice(i, i + concurrency);
     // Both of the user's objects: the ก.พ. one and the ครูผู้ช่วย one (kruObjectName).
-    const outcomes = await Promise.allSettled(
-      chunk.map((id) => Promise.all([progress.getByName(id).eraseDeleted(), progress.getByName(kruObjectName(id)).eraseDeleted()])),
+    // Both erases settle before the next chunk (a failure of one never leaves the other running),
+    // and the user counts as done only when both succeeded.
+    const outcomes = await Promise.all(
+      chunk.map((id) => Promise.allSettled([progress.getByName(id).eraseDeleted(), progress.getByName(kruObjectName(id)).eraseDeleted()])),
     );
-    outcomes.forEach((o, j) => (o.status === 'fulfilled' ? done : failedIds).push(chunk[j]!));
+    outcomes.forEach((o, j) => (o.every((x) => x.status === 'fulfilled') ? done : failedIds).push(chunk[j]!));
   }
   if (done.length > 0) {
     await db.batch([
@@ -168,7 +170,9 @@ export async function finishPurges(
     total.skipped += r.skipped;
     if (r.erased + r.eraseFailed < batchSize) break; // the queue is drained (failed IDs aside)
   }
-  total.erased += await eraseOrphanKru(db, progress, { limit: batchSize, failed });
+  const orphans = await eraseOrphanKru(db, progress, { limit: batchSize, failed, now: opts.now ?? Date.now() });
+  total.erased += orphans.erased;
+  total.eraseFailed += orphans.failed;
   const now = opts.now ?? Date.now();
   await db.prepare(`DELETE FROM account_deletion WHERE created_at < ?`).bind(now - DELETION_RECEIPT_DAYS * DAY_MS).run();
   return total;
@@ -177,26 +181,41 @@ export async function finishPurges(
 /**
  * Erases the ครูผู้ช่วย object of listed learners whose user no longer exists, then unlists them.
  * Covers deletions that erased only the ก.พ. object: one made by a Worker from before ครูผู้ช่วย
- * (after a rollback), or a purge-queue row such a Worker consumed. Returns how many were erased.
+ * (after a rollback), or a purge-queue row such a Worker consumed. A row whose erase failed waits
+ * ORPHAN_RETRY_MS before it is tried again, so rows that keep failing never block newer ones.
  */
 export async function eraseOrphanKru(
   db: D1Database,
   progress: DurableObjectNamespace<UserProgress>,
-  opts: { limit: number; failed: Set<string> },
-): Promise<number> {
+  opts: { limit: number; failed: Set<string>; now: number },
+): Promise<{ erased: number; failed: number }> {
   const { results } = await db
     .prepare(
-      `SELECT user_id FROM kru_learner WHERE user_id NOT IN (SELECT id FROM user) AND user_id NOT IN (SELECT value FROM json_each(?)) ORDER BY added_at LIMIT ?`,
+      `SELECT user_id FROM kru_learner
+       WHERE retry_at <= ? AND user_id NOT IN (SELECT id FROM user) AND user_id NOT IN (SELECT value FROM json_each(?))
+       ORDER BY retry_at, added_at LIMIT ?`,
     )
-    .bind(JSON.stringify([...opts.failed]), opts.limit)
+    .bind(opts.now, JSON.stringify([...opts.failed]), opts.limit)
     .all<{ user_id: string }>();
   const ids = results.map((r) => r.user_id);
   const outcomes = await Promise.allSettled(ids.map((id) => progress.getByName(kruObjectName(id)).eraseDeleted()));
   const done = ids.filter((_, i) => outcomes[i]!.status === 'fulfilled');
-  ids.filter((_, i) => outcomes[i]!.status === 'rejected').forEach((id) => opts.failed.add(id));
-  if (done.length > 0) await db.prepare(`DELETE FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)).run();
-  return done.length;
+  const failedIds = ids.filter((_, i) => outcomes[i]!.status === 'rejected');
+  failedIds.forEach((id) => opts.failed.add(id));
+  const writes = [];
+  if (done.length > 0) writes.push(db.prepare(`DELETE FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)));
+  // Still eligible, but behind every row not yet tried.
+  if (failedIds.length > 0) {
+    writes.push(
+      db.prepare(`UPDATE kru_learner SET retry_at = ? WHERE user_id IN (SELECT value FROM json_each(?))`).bind(opts.now + ORPHAN_RETRY_MS, JSON.stringify(failedIds)),
+    );
+  }
+  if (writes.length > 0) await db.batch(writes);
+  return { erased: done.length, failed: failedIds.length };
 }
+
+/** How long an orphan whose erase failed waits before the sweep tries it again. */
+export const ORPHAN_RETRY_MS = 6 * 60 * 60 * 1000;
 
 /** What a retried deletion request learns from its receipt, or null when there is none. */
 export async function deletionReceipt(db: D1Database, requestId: string): Promise<{ progressErased: boolean } | null> {

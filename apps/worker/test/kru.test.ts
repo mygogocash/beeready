@@ -20,7 +20,7 @@ import teacherJson from "../../../content/kru/questions/a-teacher.json";
 import { validateKruContent } from "../src/kru/content";
 import { kruObjectName, type UserProgress } from "../src/progress-do";
 import { hashPassword, verifyPassword } from "../src/kru/password";
-import { finishPurges } from "../src/user-deletion";
+import { ORPHAN_RETRY_MS, eraseOrphanKru, finishPurges } from "../src/user-deletion";
 import { Client, inOneRateLimitWindow, signInGuest } from "./helpers";
 
 const key = new Map<string, KeyedQuestion>(
@@ -203,33 +203,35 @@ describe("kru practice", () => {
 		// A choice the question doesn't have (4 choices: 0-3) is refused.
 		const badChoice = { answers: { [ids[0]!]: 9 }, flagged: [], current: 0 };
 		expect((await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, { state: badChoice })).status).toBe(400);
-		const open = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
+		const open = await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {});
 		expect(open.body.state).toEqual(state);
 
 		// Each page that opens the attempt gets a number from the server; only the newest page's
 		// saves count, in order, whatever the device clocks say.
 		const url = `/api/kru/attempts/${start.body.attemptId}/state`;
 		const pageA = open.body.pageEpoch;
-		const pageB = (await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`)).body.pageEpoch;
+		const pageB = (await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {})).body.pageEpoch;
 		expect(pageB).toBeGreaterThan(pageA);
 		const newer = { answers: { [ids[0]!]: 2 }, flagged: [], current: 4 };
-		expect((await client.put(url, { state: newer, epoch: pageB, seq: 2 })).status).toBe(204);
+		// A newer page takes over from the saved state it was given (base): none saved by a page yet.
+		expect((await client.put(url, { state: newer, epoch: pageB, seq: 2, base: { epoch: 0, seq: 0 } })).status).toBe(204);
 		expect((await client.put(url, { state, epoch: pageB, seq: 1 })).body).toEqual({ error: "stale_page" }); // late, same page
 		expect((await client.put(url, { state, epoch: pageA, seq: 99 })).body).toEqual({ error: "stale_page" }); // the older page
-		const kept = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
+		const kept = await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {});
 		expect(kept.body.state).toEqual(newer);
 		// The same save again (a retry) is fine; one without page and number is refused once a page runs it.
 		const pageC = kept.body.pageEpoch;
 		// The state is the save of page B: a device copy from B or later is newer than it.
 		expect(kept.body.savedEpoch).toBe(pageB);
-		expect((await client.put(url, { state: newer, epoch: pageC, seq: 1 })).status).toBe(204);
-		expect((await client.put(url, { state: newer, epoch: pageC, seq: 1 })).status).toBe(204);
+		const baseC = { epoch: kept.body.savedEpoch, seq: kept.body.savedSeq };
+		expect((await client.put(url, { state: newer, epoch: pageC, seq: 1, base: baseC })).status).toBe(204);
+		expect((await client.put(url, { state: newer, epoch: pageC, seq: 1, base: baseC })).status).toBe(204);
 		expect((await client.put(url, { state })).body).toEqual({ error: "stale_page" });
 		// A submit from a page that is no longer the running one is refused and finishes nothing.
 		const submitUrl = `/api/kru/attempts/${start.body.attemptId}/submit`;
 		expect((await client.post(submitUrl, { answers: [], epoch: pageB })).body).toEqual({ error: "stale_page" });
 		expect((await client.post(submitUrl, { answers: [] })).body).toEqual({ error: "stale_page" }); // no page given
-		const pageD = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
+		const pageD = await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {});
 		expect(pageD.body.status).toBe("open");
 
 		const history1 = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
@@ -240,10 +242,20 @@ describe("kru practice", () => {
 
 		// A page that opened but never saved (its open answer lost) doesn't take over: the page
 		// before it can still save and submit, until the newer page saves once.
-		const pageE = (await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`)).body.pageEpoch;
+		const openE = (await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {})).body;
+		const pageE = openE.pageEpoch;
 		expect(pageD.body.savedSeq).toBe(1);
-		expect((await client.put(url, { state: newer, epoch: pageC, seq: 2 })).status).toBe(204);
-		expect((await client.put(url, { state: newer, epoch: pageE, seq: 1 })).status).toBe(204);
+		const byC = { answers: { ...newer.answers, [ids[5]!]: 0 }, flagged: [], current: 4 };
+		expect((await client.put(url, { state: byC, epoch: pageC, seq: 2 })).status).toBe(204);
+		// Page E's first save builds on the state it opened with, older than C's save since: refused
+		// with the state now stored, so E merges C's answer instead of wiping it.
+		const fromOpen = { epoch: openE.savedEpoch, seq: openE.savedSeq };
+		const conflict = await client.put(url, { state: newer, epoch: pageE, seq: 1, base: fromOpen });
+		expect(conflict.status).toBe(409);
+		expect(conflict.body).toEqual({ error: "snapshot_changed", epoch: pageC, seq: 2, state: byC });
+		// A submit from E before it merged is refused the same way, and finishes nothing.
+		expect((await client.post(submitUrl, { answers: [], epoch: pageE, base: fromOpen })).body).toMatchObject({ error: "snapshot_changed" });
+		expect((await client.put(url, { state: byC, epoch: pageE, seq: 2, base: { epoch: pageC, seq: 2 } })).status).toBe(204);
 		expect((await client.put(url, { state: newer, epoch: pageC, seq: 3 })).body).toEqual({ error: "stale_page" });
 
 		const answers = ids.map((id, i) => ({ questionId: id, choice: i < 7 ? right(id) : wrong(id) }));
@@ -267,6 +279,28 @@ describe("kru practice", () => {
 		expect(analysis.body.empty).toBe(false);
 		expect(analysis.body.analysis.parts[0]).toMatchObject({ partId: "a", pct: 70 });
 		expect(analysis.body.analysis.focusPartId).toBe("a");
+	});
+
+	it("refuses malformed bodies and choices that are not whole numbers, and leaves skipped questions out of the analysis", async () => {
+		const { client } = await signUp();
+		// Not JSON: refused, no attempt (and no timer) started.
+		expect((await client.request("POST", "/api/kru/sets/a-english-1/start", undefined, { raw: "{timerOn:" })).status).toBe(400);
+		expect((await client.get<KruHistoryResponse>("/api/kru/history?part=a")).body.inProgress).toEqual([]);
+		// No body at all still means the defaults.
+		const a = await client.request<KruOpenAttemptResponse>("POST", "/api/kru/sets/a-english-1/start");
+		expect(a.status).toBe(201);
+		const ids = a.body.questions.map((q) => q.id);
+		const submit = `/api/kru/attempts/${a.body.attemptId}/submit`;
+		const base = { epoch: 0, seq: 0 };
+		// false and "0" are not choice 0.
+		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: false }], epoch: 0, base })).body).toEqual({ error: "invalid_answers" });
+		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: "0" }], epoch: 0, base })).body).toEqual({ error: "invalid_answers" });
+		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: { toString: 1 } }], epoch: 0, base })).body).toEqual({ error: "invalid_answers" });
+		// An empty submission scores 0 but adds nothing to the analysis (no question was answered).
+		const done = await client.post<KruResultResponse>(submit, { answers: [], epoch: 0, base });
+		expect(done.body.attempt).toMatchObject({ answered: 0, correct: 0 });
+		expect(done.body.review).toHaveLength(ids.length);
+		expect((await client.get<KruAnalysisResponse>("/api/kru/analysis")).body.empty).toBe(true);
 	});
 
 	it("locks the full set's time, and a restart drops only the unfinished try it names", async () => {
@@ -331,7 +365,9 @@ describe("kru practice", () => {
 		await joinedDaysAgo(userId, 8);
 		// An unfinished test can't be continued, saved or sent after the trial either.
 		const openId = open.body.attemptId;
-		expect((await client.get(`/api/kru/attempts/${openId}`)).body).toEqual({ error: "trial_ended" });
+		expect((await client.post(`/api/kru/attempts/${openId}/open`, {})).body).toEqual({ error: "trial_ended" });
+		// A plain read never opens an unfinished attempt.
+		expect((await client.get(`/api/kru/attempts/${openId}`)).body).toEqual({ error: "open_required" });
 		const state = { answers: {}, flagged: [], current: 0 };
 		expect((await client.put(`/api/kru/attempts/${openId}/state`, { state, epoch: 0, seq: 1 })).body).toEqual({ error: "trial_ended" });
 		expect((await client.post(`/api/kru/attempts/${openId}/submit`, { answers: [] })).body).toEqual({ error: "trial_ended" });
@@ -369,6 +405,26 @@ describe("kru practice", () => {
 		});
 	});
 
+	it("an orphan whose erase keeps failing waits, so the rows behind it are reached", async () => {
+		const ids = Array.from({ length: 3 }, (_, i) => `kru-orphan-${crypto.randomUUID()}-${i}`);
+		// Older than any other test's rows; no user row (already deleted).
+		await env.DB.batch(ids.map((id, i) => env.DB.prepare("INSERT INTO kru_learner (user_id, added_at) VALUES (?, ?)").bind(id, 1 + i)));
+		const failingId = ids[0]!;
+		const failing = {
+			getByName: (name: string) =>
+				name === kruObjectName(failingId) ? ({ eraseDeleted: () => Promise.reject(new Error("unavailable")) } as never) : ns.getByName(name),
+		} as unknown as DurableObjectNamespace<UserProgress>;
+		const now = Date.now();
+		// A batch of one: the failing row is tried first, then waits; the next run reaches the others.
+		expect(await eraseOrphanKru(env.DB, failing, { limit: 1, failed: new Set(), now })).toEqual({ erased: 0, failed: 1 });
+		expect(await eraseOrphanKru(env.DB, failing, { limit: 1, failed: new Set(), now })).toEqual({ erased: 1, failed: 0 });
+		expect(await eraseOrphanKru(env.DB, failing, { limit: 1, failed: new Set(), now })).toEqual({ erased: 1, failed: 0 });
+		const left = await env.DB.prepare("SELECT user_id, retry_at FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+		expect(left.results).toEqual([{ user_id: failingId, retry_at: now + ORPHAN_RETRY_MS }]);
+		// Once its wait is over it is tried again (and erased when the object answers).
+		expect(await eraseOrphanKru(env.DB, ns, { limit: 1, failed: new Set(), now: now + ORPHAN_RETRY_MS })).toEqual({ erased: 1, failed: 0 });
+	});
+
 	it("account deletion erases the ครูผู้ช่วย object too", async () => {
 		const { client, userId } = await signUp();
 		const res = await client.post("/api/account/delete", { confirm: "ลบ", userId, requestId: crypto.randomUUID() });
@@ -397,10 +453,21 @@ describe("kru rate limit", () => {
 	it("caps quiz checks, set starts and submits per learner", async () => {
 		await inOneRateLimitWindow(60, async () => {
 			const { client } = await signUp();
+			// An attempt opened before the count runs out, to check that its submit is refused too.
+			const open = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
+			let ok = 0;
 			let status = 200;
-			for (let i = 0; i < 61 && status === 200; i++) status = (await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status;
+			for (let i = 0; i < 61 && status === 200; i++) {
+				status = (await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status;
+				if (status === 200) ok++;
+			}
+			// 60 a minute, the start included.
+			expect(ok).toBe(59);
 			expect(status).toBe(429);
 			expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "too_many_requests" });
+			expect((await client.post(`/api/kru/attempts/${open.body.attemptId}/submit`, { answers: [], epoch: 0, base: { epoch: 0, seq: 0 } })).body).toEqual({
+				error: "too_many_requests",
+			});
 			// Another learner has their own count.
 			const other = await signUp();
 			expect((await other.client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
@@ -410,8 +477,14 @@ describe("kru rate limit", () => {
 	it("caps saves per learner on their own count", async () => {
 		await inOneRateLimitWindow(60, async () => {
 			const { client } = await signUp();
+			let ok = 0;
 			let status = 204;
-			for (let i = 0; i < 61 && status < 300; i++) status = (await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: [] })).status;
+			for (let i = 0; i < 61 && status < 300; i++) {
+				status = (await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: [] })).status;
+				if (status < 300) ok++;
+			}
+			// 60 a minute: the profile save of register step 1 counted as one.
+			expect(ok).toBe(59);
 			expect(status).toBe(429);
 			expect((await client.post("/api/kru/calendar", {})).body).toEqual({ error: "too_many_requests" });
 			// Quiz checks are counted apart.

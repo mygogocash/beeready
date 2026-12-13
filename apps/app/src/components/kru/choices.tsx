@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Text as RNText, Pressable, View } from 'react-native';
 
 import { Card, Highlight, Pop, Shake, StatusTag, Text, type TextVariant, color } from '@/components/bee';
+import { spaceActivates } from '@/components/bee/keys';
 import { CHOICE_LETTERS } from '@/components/question';
 
 /** Text with **key term** markup: the term is bold on a honey highlight (same size as the text). */
@@ -94,6 +95,7 @@ export function ChoiceList({
             aria-checked={picked}
             disabled={!onChoose}
             onPress={() => onChoose?.(i)}
+            {...spaceActivates(() => onChoose?.(i), !onChoose)}
             testID={`choice-${question.id}-${i}`}
             className="min-h-[48px] flex-row items-center gap-4 rounded-[12px] px-2 active:bg-hive-200"
           >

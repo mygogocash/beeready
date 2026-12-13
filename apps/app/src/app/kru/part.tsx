@@ -8,7 +8,7 @@ import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
-import { kruApi } from '@/lib/kru-api';
+import { kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
 /** Cheer-up quotes for the dark slider at the bottom of a ภาค page. */
@@ -24,7 +24,7 @@ export default function PartPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const part = kruPart(KRU_CATALOG, id ?? '');
   const analysis = useKruData(() => kruApi.analysis());
-  const history = useKruData(() => kruApi.history((part?.id ?? 'a') as KruPartId), [part?.id]);
+  const history = useKruData(() => kruApi.history((part?.id ?? 'a') as KruPartId), [part?.id], { toast: false });
   const lessons = useKruData(() => kruApi.lessons());
   const [filter, setFilter] = useState<string>('overall');
   const [openRow, setOpenRow] = useState<boolean>(true);
@@ -133,6 +133,8 @@ export default function PartPage() {
             </View>
           ) : history.loading ? (
             <Loading />
+          ) : history.error ? (
+            <ErrorState message={loadErrorMessage(history.error, 'โหลดชุดฝึกไม่สำเร็จ')} onRetry={history.reload} />
           ) : null}
         </>
       ) : null}

@@ -3,6 +3,8 @@ import {
   KRU_CATALOG,
   type KruAttemptState,
   type KruOpenAttemptResponse,
+  type KruSnapshotChanged,
+  type KruSnapshotRef,
   type KruResultResponse,
   PASS_BADGE_TEXT,
   attemptPct,
@@ -31,7 +33,7 @@ export default function AttemptPage() {
     async () => {
       // Waits for the learner, so the attempt is opened once, already for the right one.
       const owner = (await kruMeReady())?.user.id ?? null;
-      return { data: await kruApi.attempt(id ?? '', owner ?? undefined), owner };
+      return { data: await kruApi.openAttempt(id ?? '', owner ?? undefined), owner };
     },
     [id],
     { toast: false },
@@ -106,9 +108,49 @@ function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): Kr
   return kept.state as KruAttemptState;
 }
 
+/**
+ * This page's answers on top of a state another page saved after this one opened: a question this
+ * page changed (from the state it started from) keeps this page's answer, every other one takes the
+ * saved answer. Flags likewise; the question shown stays this page's.
+ */
+function mergeSnapshot(origin: KruAttemptState | null, mine: KruAttemptState, theirs: KruAttemptState | null): KruAttemptState {
+  const from = origin ?? { answers: {}, flagged: [], current: 0 };
+  const saved = theirs ?? { answers: {}, flagged: [], current: 0 };
+  const answers: Record<string, number | null> = { ...saved.answers };
+  for (const id of new Set([...Object.keys(from.answers), ...Object.keys(mine.answers)])) {
+    const was = from.answers[id] ?? null;
+    const now = mine.answers[id] ?? null;
+    if (now !== was) answers[id] = now;
+  }
+  const flagged = new Set(saved.flagged);
+  for (const id of new Set([...from.flagged, ...mine.flagged])) {
+    const was = from.flagged.includes(id);
+    const now = mine.flagged.includes(id);
+    if (now !== was) (now ? flagged.add(id) : flagged.delete(id));
+  }
+  return { answers, flagged: [...flagged], current: mine.current };
+}
+
+function snapshotOf(e: unknown): KruSnapshotChanged | null {
+  if (!(e instanceof ApiError) || e.code !== 'snapshot_changed') return null;
+  const b = (e as ApiError & { body?: unknown }).body as KruSnapshotChanged | null;
+  return b && Number.isInteger(b.epoch) && Number.isInteger(b.seq) ? b : null;
+}
+
 function TestPage({ userId, open, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; onFinished: (r: KruResultResponse) => void }) {
   const [restored] = useState(() => restoreUnsaved(userId, open));
-  const [state, setState] = useState<KruAttemptState>(restored ?? open.state ?? { answers: {}, flagged: [], current: 0 });
+  const [state, setStateRaw] = useState<KruAttemptState>(restored ?? open.state ?? { answers: {}, flagged: [], current: 0 });
+  // The latest state, for merging when another page's save is found (see mergeSnapshot).
+  const stateRef = useRef(state);
+  const setState = (next: KruAttemptState) => {
+    stateRef.current = next;
+    setStateRaw(next);
+  };
+  // The saved state this page's answers build on: what it opened with, or a newer one it merged.
+  // A newer page takes over only from it, so answers the page before saved meanwhile are not lost.
+  const base = useRef<KruSnapshotRef>({ epoch: open.savedEpoch, seq: open.savedSeq });
+  const origin = useRef<KruAttemptState | null>(open.state);
+  const [merged, setMerged] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -143,7 +185,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     pending.current = null;
     inFlight.current = true;
     try {
-      await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq);
+      await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq, base.current);
       inFlight.current = false;
       if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: snapshot.seq });
       if (pending.current) void flush(!alive.current);
@@ -158,6 +200,13 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       }
       // Time is up: answers changed after it are not counted, and a late submit scores the last
       // saved ones. Say so; nothing more can be saved. (Already sent: nothing to save either.)
+      // The page before saved after this one opened: merge, then save the merged answers.
+      const snap = snapshotOf(e);
+      if (snap) {
+        adopt(snap);
+        if (alive.current || pending.current) void flush(!alive.current);
+        return;
+      }
       if (e instanceof ApiError && e.status === 409) {
         if (e.code === 'time_up') setTimeUp(true);
         // A later page took over: keep the copy. The next open restores it unless a later page has
@@ -186,7 +235,21 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       if (save.current) clearTimeout(save.current);
       save.current = setTimeout(() => void flush(), 5000);
     }
-  }, [open.attemptId, open.pageEpoch, userId]);
+  }, [open.attemptId, open.pageEpoch, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Takes another page's newer saved state as the base and queues this page's answers merged on it. */
+  function adopt(snap: KruSnapshotChanged) {
+    const next = mergeSnapshot(origin.current, stateRef.current, snap.state);
+    origin.current = snap.state;
+    base.current = { epoch: snap.epoch, seq: snap.seq };
+    seq.current += 1;
+    pending.current = { state: next, seq: seq.current };
+    if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: seq.current, state: next });
+    if (alive.current) {
+      setState(next);
+      setMerged(true);
+    }
+  }
   useEffect(() => {
     const retry = () => void flush();
     window.addEventListener?.('online', retry);
@@ -242,6 +305,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
         open.attemptId,
         open.questions.map((x) => ({ questionId: x.id, choice: state.answers[x.id] ?? null })),
         open.pageEpoch,
+        base.current,
       );
       if (userId) clearKruUnsaved(userId, open.attemptId);
       onFinished(r);
@@ -253,6 +317,15 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       }
       if (e instanceof ApiError && e.code === 'stale_page') {
         setTakenOver(true);
+        return;
+      }
+      // Answers saved on another page after this one opened: merged in, shown, and sent only when
+      // the learner presses ส่งคำตอบ again (they may want to look first).
+      const snap = snapshotOf(e);
+      if (snap) {
+        adopt(snap);
+        void flush();
+        setError('มีคำตอบที่บันทึกจากอีกหน้าหลังจากเปิดหน้านี้ รวมเข้ามาแล้ว ตรวจแล้วกดส่งคำตอบอีกครั้ง');
         return;
       }
       setError(errorMessage(e, 'ส่งคำตอบไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง'));
@@ -306,6 +379,11 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
               <Text variant="small" tone="danger">{errorMessage(new ApiError(409, 'stale_page'))}</Text>
               <Button variant="outline" size="sm" label="โหลดหน้าใหม่" onPress={() => window.location.reload()} />
             </View>
+          ) : null}
+          {merged && !error ? (
+            <Text testID="test-merged" variant="small" tone="muted">
+              รวมคำตอบที่บันทึกจากอีกหน้าเข้ามาแล้ว ข้อที่ตอบในหน้านี้ใช้คำตอบของหน้านี้
+            </Text>
           ) : null}
           {unsaved && !timeUp && !takenOver ? (
             <View testID="test-unsaved" className="flex-row flex-wrap items-center gap-2">

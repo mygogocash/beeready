@@ -115,7 +115,14 @@ describe('trial', () => {
 });
 
 describe('profile', () => {
-  it('converts a พ.ศ. birthday', () => {
+  it('checks the completed age of a birthday (15 to 90)', () => {
+    const p = (birthday: string) => parseKruProfile({ nickname: 'มายด์', birthday, avatar: { id: 'bee', color: '#F6B23E' } }, '2026-12-13');
+    expect(p('2011-12-13').ok).toBe(true); // 15 today
+    expect(p('2011-12-14').ok).toBe(false); // 15 tomorrow: still 14
+    expect(p('1935-12-14').ok).toBe(true); // 90 now, 91 tomorrow
+    expect(p('1935-12-13').ok).toBe(false); // 91 today
+  });
+    it('converts a พ.ศ. birthday', () => {
     expect(birthdayFromThai(14, 2, 2543)).toBe('2000-02-14');
     expect(birthdayFromThai(30, 2, 2543)).toBeNull();
   });
@@ -160,6 +167,12 @@ describe('analysis', () => {
     const a = kruAnalysis(C, [...ans('a-analysis', 'a-analysis-series', 17, 13), ...ans('a-english', 'a-english-reading', 17, 13), ...ans('a-teacher', 'a-teacher-law', 20, 10)], NOW);
     expect(a.parts[0]).toMatchObject({ pct: 59, status: 'near' });
     expect(a.overall.pct).toBe(59);
+  });
+  it('classifies the exact score: 59.6% is below the line (shown as 59), exactly 60% passes', () => {
+    const below = kruAnalysis(C, ans('a-english', 'a-english-grammar', 149, 101), NOW);
+    expect(below.parts[0]!.subjects.find((x) => x.subjectId === 'a-english')).toMatchObject({ pct: 59, status: 'near', gap: 1 });
+    const at = kruAnalysis(C, ans('a-english', 'a-english-grammar', 150, 100), NOW);
+    expect(at.parts[0]!.subjects.find((x) => x.subjectId === 'a-english')).toMatchObject({ pct: 60, status: 'just-pass', gap: 0 });
   });
   it('falls back to all answers when the window is empty', () => {
     const a = kruAnalysis(C, ans('a-english', 'a-english-grammar', 1, 1, NOW - 30 * DAY), NOW);

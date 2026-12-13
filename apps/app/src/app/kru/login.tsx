@@ -6,7 +6,7 @@ import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { Button, Card, Text, TextLink } from '@/components/bee';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { refreshKruMe } from '@/lib/kru-hooks';
+import { refreshKruMe, setKruMe } from '@/lib/kru-hooks';
 
 export default function Login() {
   const { signin, deleted } = useLocalSearchParams<{ signin?: string; deleted?: string }>();
@@ -19,20 +19,25 @@ export default function Login() {
     setError('');
     try {
       await kruApi.signInEmail({ email: email.trim(), password });
-      await refreshKruMe();
-      router.replace('/kru');
     } catch (e) {
       setError(errorMessage(e, 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'));
-    } finally {
       setBusy(false);
+      return;
     }
+    // Signed in: that answer is the one that counts. Loading the learner is separate: if it fails
+    // (offline a moment), Home shows a retry instead of asking to sign in again. The learner shown
+    // before (another account) is dropped first.
+    setKruMe(null);
+    await refreshKruMe().catch(() => undefined);
+    setBusy(false);
+    router.replace('/kru');
   };
   return (
     <KruPage auth="login" testID="kru-login">
       {deleted === '1' ? (
         <Card testID="account-deleted" tone="cream" size="box" outline={false} className="gap-1" accessibilityRole="alert">
           <Text variant="h4">ลบบัญชีและข้อมูลแล้ว</Text>
-          <Text variant="small">ข้อมูลของคุณถูกลบออกจาก BeeReady และจากเครื่องนี้แล้ว ส่วนที่ค้างในระบบจะลบตามภายใน 1 ชั่วโมง ขอบคุณที่เตรียมสอบกับเรา</Text>
+          <Text variant="small">ข้อมูลของคุณถูกลบออกจาก BeeReady และจากเครื่องนี้แล้ว ส่วนที่ค้างในระบบ ระบบจะลองลบซ้ำทุกชั่วโมงจนกว่าจะลบเสร็จ ขอบคุณที่เตรียมสอบกับเรา</Text>
         </Card>
       ) : null}
       <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">

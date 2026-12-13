@@ -14,6 +14,7 @@ import type {
   KruQuizResponse,
   KruResultResponse,
   KruSaveStateRequest,
+  KruSnapshotRef,
   KruStartRequest,
   KruSubmitRequest,
   MarkInput,
@@ -58,8 +59,9 @@ async function request<T>(method: string, path: string, body?: unknown, asUser?:
   }
   if (!res.ok) {
     const o = (data ?? {}) as { error?: unknown; code?: unknown; fields?: unknown };
-    const err = new ApiError(res.status, String(o.error ?? o.code ?? res.statusText)) as ApiError & { fields?: Record<string, string> };
+    const err = new ApiError(res.status, String(o.error ?? o.code ?? res.statusText)) as ApiError & { fields?: Record<string, string>; body?: unknown };
     if (o.fields && typeof o.fields === 'object') err.fields = o.fields as Record<string, string>;
+    err.body = data;
     throw err;
   }
   return data as T;
@@ -129,14 +131,21 @@ export const kruApi = {
   /** owner: the learner the page shows (a restart must only drop that learner's unfinished try). */
   startSet: (id: string, body: KruStartRequest, owner?: string) =>
     request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body, owner),
-  /** With `owner`, refused (409 account_changed) unless the session is still that learner's. */
-  attempt: (id: string, owner?: string) => request<KruAttemptResponse>('GET', `${K}/attempts/${encodeURIComponent(id)}`, undefined, owner),
-  /** epoch: this page's number (pageEpoch); seq: this save's number on the page, increasing. */
-  saveState: (id: string, state: KruAttemptState, epoch: number, seq: number) =>
-    request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, epoch, seq } satisfies KruSaveStateRequest),
+  /**
+   * Opens an attempt on this page: an unfinished one gets a new page number (its saves count from
+   * then on), a finished one gives its results. With `owner`, refused (409 account_changed) unless
+   * the session is still that learner's.
+   */
+  openAttempt: (id: string, owner?: string) => request<KruAttemptResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/open`, {}, owner),
+  /**
+   * epoch: this page's number (pageEpoch); seq: this save's number on the page, increasing; base:
+   * the saved state the answers build on. A 409 snapshot_changed carries the state to merge into.
+   */
+  saveState: (id: string, state: KruAttemptState, epoch: number, seq: number, base: KruSnapshotRef) =>
+    request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, epoch, seq, base } satisfies KruSaveStateRequest),
   /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
-  submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number) =>
-    request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch } satisfies KruSubmitRequest),
+  submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef) =>
+    request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest),
   history: (part: KruPartId) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`),
 
   signUpEmail: (b: { name: string; email: string; password: string }) =>

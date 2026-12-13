@@ -72,7 +72,7 @@ test('answers whose save never arrived come back when the test is opened again',
   const saved = page.waitForResponse((r) => r.url().endsWith(`/attempts/${open.attemptId}/state`) && r.request().method() === 'PUT');
   await page.reload();
   expect((await saved).status()).toBeLessThan(300);
-  const res = await page.request.get(`/api/kru/attempts/${open.attemptId}`);
+  const res = await page.request.post(`/api/kru/attempts/${open.attemptId}/open`, { headers, data: {} });
   expect(((await res.json()) as KruOpenAttemptResponse).state?.answers[q.id]).toBe(2);
 });
 

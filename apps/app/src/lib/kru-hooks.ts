@@ -78,8 +78,16 @@ export function refreshKruMe(): Promise<void> {
       },
       (e) => {
         if (gen !== meGen) throw e;
-        meFailed = !needsSignIn(e);
-        applyKruMe(null);
+        // Only a sign-in rejection ends the learner shown. A failed refresh (offline, a server
+        // error) keeps the learner already known; the page offers a retry (useKruMeFailed), and the
+        // load runs again when the connection comes back.
+        if (needsSignIn(e)) {
+          meFailed = false;
+          applyKruMe(null);
+        } else {
+          meFailed = true;
+          emit();
+        }
         throw e;
       },
     )
@@ -89,6 +97,13 @@ export function refreshKruMe(): Promise<void> {
     });
   meLoading = loading;
   return loading;
+}
+
+// Back online after a failed load: load the learner again (a page left on "Loading" recovers).
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('online', () => {
+    if (meFailed && !meLoading) refreshKruMe().catch(() => undefined);
+  });
 }
 
 /** The learner once loaded (starting the load if none runs); null if it failed. */

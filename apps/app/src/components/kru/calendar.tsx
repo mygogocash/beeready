@@ -177,7 +177,19 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
           ))}
         </View>
       </View>
-      {editing ? <MarkPopup initial={editing} onClose={() => setEditing(null)} onSaved={() => (setEditing(null), onChanged())} /> : null}
+      {editing ? (
+        <MarkPopup
+          initial={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            // Closes only this popup: if it was closed during the save and another opened, that
+            // one stays with its draft. The change shows either way.
+            const mine = editing;
+            setEditing((cur) => (cur === mine ? null : cur));
+            onChanged();
+          }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -259,9 +271,19 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
           <Text variant="small" weight="medium">
             ทำซ้ำ
           </Text>
-          <ChoiceChips options={REPEATS} value={v.repeat ?? 'none'} label={(r) => REPEAT_TEXT[r]} onChange={(repeat) => set({ repeat })} />
+          {/* No repeat: no end date either (one kept from before would only block the save). */}
+          <ChoiceChips options={REPEATS} value={v.repeat ?? 'none'} label={(r) => REPEAT_TEXT[r]} onChange={(repeat) => set(repeat === 'none' ? { repeat, until: undefined } : { repeat })} />
         </View>
       </View>
+      {(v.repeat ?? 'none') !== 'none' || v.until ? (
+        <TextField
+          label="ทำซ้ำถึงวันที่ (ไม่บังคับ, ปปปป-ดด-วว)"
+          value={v.until ?? ''}
+          onChange={(until) => set({ until: until || undefined })}
+          placeholder="ว่างไว้ = ทำซ้ำต่อไป"
+          error={errors.until}
+        />
+      ) : null}
       {errors.form ? <Text variant="small" tone="danger">{errors.form}</Text> : null}
       <View className="flex-row flex-wrap justify-end gap-2">
         {initial.mark ? <Button variant="danger" label="ลบ" onPress={remove} disabled={busy} /> : null}

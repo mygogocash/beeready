@@ -6,7 +6,7 @@ import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Hi
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { CalendarBlock } from '@/components/kru/calendar';
 import { KruPage, SectionTitle } from '@/components/kru/page';
-import { errorMessage, kruApi } from '@/lib/kru-api';
+import { errorMessage, kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruData, useKruMe } from '@/lib/kru-hooks';
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art. The English second label is the design's placeholder copy. */
@@ -20,7 +20,7 @@ const PART_LOOK: Record<KruPartId, { tone: CardTone; art: ArtName; tag: string }
 export default function KruHome() {
   const me = useKruMe();
   const analysis = useKruData(() => kruApi.analysis(), [], { toast: false });
-  const calendar = useKruData(() => kruApi.calendar());
+  const calendar = useKruData(() => kruApi.calendar(), [], { toast: false });
   const a = analysis.data?.analysis;
   const focusPart = a?.parts.find((p) => p.partId === a.focusPartId);
   const g = me?.profile ? greeting(me.profile) : null;
@@ -106,7 +106,13 @@ export default function KruHome() {
         })}
       </View>
 
-      {calendar.data ? <CalendarBlock data={calendar.data} onChanged={calendar.reload} /> : calendar.loading ? <Loading /> : null}
+      {calendar.data ? (
+        <CalendarBlock data={calendar.data} onChanged={calendar.reload} />
+      ) : calendar.loading ? (
+        <Loading />
+      ) : calendar.error ? (
+        <ErrorState message={loadErrorMessage(calendar.error, 'โหลดปฏิทินไม่สำเร็จ')} onRetry={calendar.reload} />
+      ) : null}
     </KruPage>
   );
 }

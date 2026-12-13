@@ -3,12 +3,12 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, View, type ViewStyle } from 'react-native';
 
-import { Button, ChoiceChips, EmptyState, PASS_PCT_DEFAULT, Popup, Tabs, Text, TextField, TextLink } from '@/components/bee';
+import { Button, ChoiceChips, EmptyState, ErrorState, Loading, PASS_PCT_DEFAULT, Popup, Tabs, Text, TextField, TextLink } from '@/components/bee';
 
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
-import { kruApi } from '@/lib/kru-api';
+import { kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
 /**
@@ -35,7 +35,7 @@ export default function AllLessons() {
   const [status, setStatus] = useState<Status>('any');
   const [query, setQuery] = useState('');
   const [popup, setPopup] = useState<{ subject: string; status: Status } | null>(null);
-  const lessons = useKruData(() => kruApi.lessons());
+  const lessons = useKruData(() => kruApi.lessons(), [], { toast: false });
   const analysis = useKruData(() => kruApi.analysis());
   const all = lessonsOf(KRU_CATALOG, part.id as KruPartId);
   const latest = analysis.data?.latestFull[part.id] ?? null;
@@ -93,7 +93,12 @@ export default function AllLessons() {
             ) : null}
           </Pressable>
         </View>
-        {shown.length ? (
+        {/* Understanding is unknown until the lessons load: a status filter waits for it, and a
+            failed load offers a retry instead of showing every lesson as unrated. */}
+        {lessons.error ? <ErrorState message={loadErrorMessage(lessons.error, 'โหลดความเข้าใจของแต่ละบทไม่สำเร็จ')} onRetry={lessons.reload} /> : null}
+        {status !== 'any' && !lessons.data ? (
+          lessons.loading ? <Loading /> : null
+        ) : shown.length ? (
           <View className="flex-row flex-wrap gap-5 md:gap-6">
             {shown.map((l) => (
               <LessonCard key={l.id} wide lesson={l} understanding={understanding(l.id)} />

@@ -3,6 +3,7 @@ import { Pressable, TextInput, type TextInputProps, View } from 'react-native';
 
 import { Check } from './icons';
 import { Text } from './text';
+import { spaceActivates } from './keys';
 
 /**
  * Form controls: TextField (label, hint, error), NumberBox (the timer minutes box), Checkbox and
@@ -126,7 +127,7 @@ export function NumberBox({
 
 export function Checkbox({ checked, onChange, label, testID }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; testID?: string }) {
   return (
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} aria-checked={checked} onPress={() => onChange(!checked)} className="flex-row items-center gap-2.5" testID={testID} hitSlop={6}>
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} aria-checked={checked} onPress={() => onChange(!checked)} {...spaceActivates(() => onChange(!checked))} className="flex-row items-center gap-2.5" testID={testID} hitSlop={6}>
       <View className={`h-[22px] w-[22px] items-center justify-center rounded-[6px] border border-cocoa-900 ${checked ? 'bg-cocoa-900' : 'bg-white'}`}>
         {checked ? <Check size={15} color="#fff" /> : null}
       </View>
@@ -162,6 +163,7 @@ export function ChoiceChips<V extends string>({
             accessibilityState={{ checked: on }}
             aria-checked={on}
             onPress={() => onChange(o)}
+            {...spaceActivates(() => onChange(o))}
             testID={testIDPrefix ? `${testIDPrefix}-${o}` : undefined}
             className={`min-h-[40px] flex-row items-center gap-2 rounded-[12px] border border-cocoa-900 px-3.5 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
           >

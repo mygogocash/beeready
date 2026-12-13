@@ -60,12 +60,14 @@ const PRINT_CSS = `
 const PRINT_WIDTH = 700;
 
 /**
- * Keeps the page at its on-screen width when printing and scales it down to fit, so the text
- * does not reflow under the handwriting.
+ * Keeps the page at its on-screen width when printing, whatever the paper, so the text never
+ * reflows under the handwriting: a wider page is scaled down to fit, a narrower one keeps its size.
  */
 const printFit = (w: number) =>
-  w > PRINT_WIDTH
-    ? `@media print { [data-testid="ink-page"] { width: ${w}px !important; zoom: ${(PRINT_WIDTH / w).toFixed(4)}; } }`
+  w > 0
+    ? `@media print { [data-testid="ink-page"] { width: ${w}px !important; min-width: ${w}px !important; max-width: ${w}px !important;${
+        w > PRINT_WIDTH ? ` zoom: ${(PRINT_WIDTH / w).toFixed(4)};` : ''
+      } } }`
     : '';
 
 export function LessonInk({ userId, lessonId, children }: { userId: string; lessonId: string; children: ReactNode }) {
@@ -170,7 +172,8 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     const p = pointAt(e);
     if (tool === 'eraser') {
       const hits = new Set(eraseHits(hist.present, p, width));
-      erasing.current = { id: e.pointerId, start: hist.present, left: hist.present.filter((_, i) => !hits.has(i)) };
+      // No hit: the same array, so a drag that erases nothing adds no undo step.
+      erasing.current = { id: e.pointerId, start: hist.present, left: hits.size ? hist.present.filter((_, i) => !hits.has(i)) : hist.present };
       setHist((h) => ({ ...h, present: erasing.current!.left }));
       return;
     }

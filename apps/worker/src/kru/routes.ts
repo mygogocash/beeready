@@ -16,6 +16,7 @@ import {
   type KruAttempt,
   type KruAttemptResponse,
   type KruAttemptState,
+  type KruSnapshotChanged,
   type KruCalendarResponse,
   type KruHistoryResponse,
   type KruLessonResponse,
@@ -140,14 +141,55 @@ async function providerOf(db: D1Database, userId: string): Promise<SignInProvide
   return p === 'credential' ? 'email' : p === 'line' || p === 'google' ? p : null;
 }
 
-async function readJson<T>(req: Request): Promise<T | null> {
-  const text = await req.text();
-  if (text.length > 64 * 1024) return null;
+const MAX_BODY_BYTES = 64 * 1024;
+
+/**
+ * The request body as JSON, or null when it is not JSON or is over 64 KiB. The body is read only
+ * up to that size (a larger one is cancelled, not buffered). With `emptyAs`, an absent or empty
+ * body gives that value instead of null.
+ */
+async function readJson<T>(req: Request, emptyAs?: T): Promise<T | null> {
+  const declared = Number(req.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return null;
+  if (!req.body) return emptyAs ?? null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
+  const text = new TextDecoder().decode(bytes);
+  if (text.trim() === '') return emptyAs ?? null;
   try {
     return JSON.parse(text) as T;
   } catch {
     return null;
   }
+}
+
+/** A saved-state reference from a body ({ epoch, seq }, whole numbers), or null. */
+function snapshotRef(v: unknown): { epoch: number; seq: number } | null {
+  const o = v as { epoch?: unknown; seq?: unknown } | null;
+  return o && Number.isInteger(o.epoch) && Number.isInteger(o.seq) ? { epoch: o.epoch as number, seq: o.seq as number } : null;
+}
+
+/** 409 snapshot_changed: the page before saved after this one opened; merge into this state. */
+function snapshotChanged(snap: { epoch: number; seq: number; state: KruAttemptState | null }): Response {
+  const body: KruSnapshotChanged = { error: 'snapshot_changed', epoch: snap.epoch, seq: snap.seq, state: snap.state };
+  return Response.json(body, { status: 409, headers: noStore });
 }
 
 /** Scores answers against the attempt's questions. Unknown or repeated ids make it invalid. */
@@ -158,8 +200,9 @@ function scoreFor(questionIds: string[], input: unknown): ScoredKruAnswer[] | nu
   for (const a of input as { questionId?: unknown; choice?: unknown }[]) {
     if (typeof a?.questionId !== 'string' || !allowed.has(a.questionId) || choices.has(a.questionId)) return null;
     const q = kruQuestions.get(a.questionId)!;
-    const choice = a.choice === null || a.choice === undefined ? null : Number(a.choice);
-    if (choice !== null && !(Number.isInteger(choice) && choice >= 0 && choice < q.choices.length)) return null;
+    // Whole numbers only, never coerced (false or "1" are not choices); null or absent = skipped.
+    const choice = a.choice === null || a.choice === undefined ? null : a.choice;
+    if (choice !== null && !(typeof choice === 'number' && Number.isInteger(choice) && choice >= 0 && choice < q.choices.length)) return null;
     choices.set(a.questionId, choice);
   }
   return questionIds.map((id) => {
@@ -295,7 +338,7 @@ export function kruRoutes(deps: KruDeps) {
     const parsed = parseKruProfile(body, bangkokDay(Date.now()));
     if (!parsed.ok) return c.json({ error: 'invalid_profile', fields: parsed.errors }, 400, noStore);
     // ifAbsent: create only (register step 1); an existing profile is kept and sent back.
-    const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now(), ifAbsent: body.ifAbsent === true });
+    const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now(), today: bangkokDay(Date.now()), ifAbsent: body.ifAbsent === true });
     return c.json({ profile }, 200, noStore);
   });
 
@@ -439,7 +482,9 @@ export function kruRoutes(deps: KruDeps) {
     const content = setContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
     // discardId: "เริ่มใหม่" over the unfinished attempt the learner saw (only that one is dropped).
-    const body = (await readJson<{ timerOn?: unknown; minutes?: unknown; discardId?: unknown }>(c.req.raw)) ?? {};
+    // No body means the defaults; a body that is not JSON (or too large) is refused, not guessed.
+    const body = await readJson<{ timerOn?: unknown; minutes?: unknown; discardId?: unknown }>(c.req.raw, {});
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ error: 'invalid_request' }, 400, noStore);
     const minutes = typeof body.minutes === 'number' ? body.minutes : null;
     const { attempt, resumed } = await w.store.startSet({
       id: crypto.randomUUID(),
@@ -453,9 +498,24 @@ export function kruRoutes(deps: KruDeps) {
     return c.json(openResponse(attempt, content.info, resumed), resumed ? 200 : 201, noStore);
   });
 
+  // A read: the results of a finished attempt. An unfinished one is opened with POST .../open (it
+  // changes which page runs it), so this answers 409 open_required for it and changes nothing.
   app.get('/attempts/:id', async (c) => {
     const w = await who(c);
     if ('error' in w) return w.error;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
+    if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    if (a.finishedAt === null) return c.json({ error: 'open_required' }, 409, noStore);
+    return c.json(resultResponse(a, set, await w.store.listAttempts()) satisfies KruAttemptResponse, 200, noStore);
+  });
+
+  // Opens an attempt to run it on this page (unfinished), or gives its results (finished).
+  app.post('/attempts/:id/open', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
     const a = await w.store.getAttempt(c.req.param('id'));
     const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
@@ -484,7 +544,7 @@ export function kruRoutes(deps: KruDeps) {
     if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
     const ended = trialEnded(w);
     if (ended) return ended;
-    const body = await readJson<{ state?: Partial<KruAttemptState>; epoch?: unknown; seq?: unknown }>(c.req.raw);
+    const body = await readJson<{ state?: Partial<KruAttemptState>; epoch?: unknown; seq?: unknown; base?: unknown }>(c.req.raw);
     const s = body?.state;
     const ids = new Set(a.questionIds);
     const answers: Record<string, number | null> = {};
@@ -501,7 +561,15 @@ export function kruRoutes(deps: KruDeps) {
     if (!ok) return c.json({ error: 'invalid_state' }, 400, noStore);
     const current = Math.max(0, Math.min(a.questionIds.length - 1, s!.current!));
     const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
-    const saved = await w.store.saveState({ id: a.id, state: { answers, flagged, current }, now: Date.now(), epoch: int(body?.epoch), seq: int(body?.seq) });
+    const saved = await w.store.saveState({
+      id: a.id,
+      state: { answers, flagged, current },
+      now: Date.now(),
+      epoch: int(body?.epoch),
+      seq: int(body?.seq),
+      base: snapshotRef(body?.base),
+    });
+    if (typeof saved === 'object') return snapshotChanged(saved.conflict);
     // A page that is no longer the one running this attempt (opened again elsewhere), or a save
     // older than one already stored: refused, so it can't put back old answers.
     if (saved === 'stale') return c.json({ error: 'stale_page' }, 409, noStore);
@@ -522,7 +590,7 @@ export function kruRoutes(deps: KruDeps) {
     if (a.finishedAt === null) {
       const ended = trialEnded(w);
       if (ended) return ended;
-      const body = await readJson<{ answers?: unknown; epoch?: unknown }>(c.req.raw);
+      const body = await readJson<{ answers?: unknown; epoch?: unknown; base?: unknown }>(c.req.raw);
       const epoch = typeof body?.epoch === 'number' && Number.isInteger(body.epoch) ? body.epoch : null;
       const scored = scoreFor(a.questionIds, body?.answers);
       if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
@@ -538,11 +606,13 @@ export function kruRoutes(deps: KruDeps) {
       const usedSec = a.limitSec === null ? elapsed : Math.min(a.limitSec, elapsed);
       const correct = scored.filter((x) => x.correct).length;
       const pct = set.kind === 'full' ? fullSetPct(catalog, a.partId, scored) : Math.round((correct / scored.length) * 100);
-      const done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct, epoch });
+      const done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct, epoch, base: snapshotRef(body?.base) });
       // Dropped meanwhile ("เริ่มใหม่" in another tab).
       if (!done) return c.json({ error: 'not_found' }, 404, noStore);
       // Another page runs this attempt now (opened again elsewhere): its answers are the ones that count.
       if (done === 'stale') return c.json({ error: 'stale_page' }, 409, noStore);
+      // The page before saved after this one opened: merge those answers first, then send again.
+      if ('conflict' in done) return snapshotChanged(done.conflict);
       finished = done;
     }
     return c.json(resultResponse(finished, set, await w.store.listAttempts()), 200, noStore);

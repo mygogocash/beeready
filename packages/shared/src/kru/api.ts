@@ -110,17 +110,35 @@ export interface KruResultResponse {
 
 export type KruAttemptResponse = KruOpenAttemptResponse | KruResultResponse;
 
+/** A saved state of an unfinished attempt: the page that saved it (epoch) and that save's number. */
+export interface KruSnapshotRef {
+  epoch: number;
+  seq: number;
+}
+
 export interface KruSaveStateRequest {
   state: KruAttemptState;
   /** The page sending it (its pageEpoch) and this save's number on that page, increasing. */
   epoch: number;
   seq: number;
+  /**
+   * The saved state the page's answers build on (savedEpoch and savedSeq when it opened, or the
+   * snapshot of a 409 snapshot_changed it merged). A newer page takes over only from that state.
+   */
+  base: KruSnapshotRef;
 }
 
 export interface KruSubmitRequest {
   answers: { questionId: string; choice: number | null }[];
   /** The page sending it (its pageEpoch). */
   epoch: number;
+  base: KruSnapshotRef;
+}
+
+/** The body of a 409 snapshot_changed: the state the page before saved after this page opened. */
+export interface KruSnapshotChanged extends KruSnapshotRef {
+  error: 'snapshot_changed';
+  state: KruAttemptState | null;
 }
 
 export interface KruHistoryResponse extends PracticeHistory {

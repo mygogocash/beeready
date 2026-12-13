@@ -4,6 +4,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, View } from 'react-nat
 
 import { CircleButton } from './button';
 import { NumberBox } from './input';
+import { spaceActivates } from './keys';
 import { Text } from './text';
 import { webTransition } from './motion';
 import { color, hardShadow } from './tokens';
@@ -20,6 +21,7 @@ export function Switch({ value, onChange, accessibilityLabel, disabled, testID }
       aria-checked={value}
       disabled={disabled}
       onPress={() => onChange(!value)}
+      {...spaceActivates(() => onChange(!value), disabled)}
       testID={testID}
       hitSlop={6}
       style={webTransition('background-color', 250)}

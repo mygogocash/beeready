@@ -57,6 +57,25 @@ export interface StoredAttempt extends KruAttempt {
   answers: ScoredKruAnswer[] | null;
 }
 
+/** Which saved state a page started from: the page that saved it and that save's number. */
+export interface SnapshotRef {
+  epoch: number;
+  seq: number;
+}
+
+/** The state stored now, sent to a page whose takeover would lose a save made after it opened. */
+export interface Snapshot extends SnapshotRef {
+  state: AttemptState | null;
+}
+
+function sameSnapshot(base: SnapshotRef | null | undefined, epoch: number, seq: number): boolean {
+  return !!base && base.epoch === epoch && base.seq === seq;
+}
+
+function snapshotOf(a: StoredAttempt, seq: number): Snapshot {
+  return { epoch: a.savedEpoch, seq, state: a.state };
+}
+
 type AttemptRow = {
   id: string;
   kind: string;
@@ -167,13 +186,13 @@ export class KruStore {
    * Saves a whole profile. With `ifAbsent` (register step 1) it only creates one: a profile already
    * there (another tab finished joining, or a retry after a lost answer) is kept and returned.
    */
-  putProfile(input: { profile: KruProfile; now: number; ifAbsent?: boolean }): KruProfile {
+  putProfile(input: { profile: KruProfile; now: number; today: string; ifAbsent?: boolean }): KruProfile {
     return this.transaction(() => {
       if (input.ifAbsent) {
         const stored = this.getProfile();
         if (stored) return stored;
       }
-      if (!this.meta('enrolled_at')) this.setMeta('enrolled_at', String(input.now));
+      this.join(input.now, input.today);
       this.setMeta('profile', JSON.stringify(input.profile));
       return input.profile;
     });
@@ -190,10 +209,16 @@ export class KruStore {
       const stored = this.getProfile();
       const parsed = parseKruProfile({ ...(stored ?? {}), ...input.patch }, input.today);
       if (!parsed.ok) return parsed;
-      if (!this.meta('enrolled_at')) this.setMeta('enrolled_at', String(input.now));
+      this.join(input.now, input.today);
       this.setMeta('profile', JSON.stringify(parsed.profile));
       return { ok: true as const, profile: parsed.profile };
     });
+  }
+
+  /** Joining (the first profile save) starts the trial and anchors the suggested study plan. */
+  private join(now: number, today: string) {
+    if (!this.meta('enrolled_at')) this.setMeta('enrolled_at', String(now));
+    if (!this.meta('plan_start')) this.setMeta('plan_start', today);
   }
 
   /** When the learner joined (first profile save), or null before that. */
@@ -202,12 +227,12 @@ export class KruStore {
     return v ? Number(v) : null;
   }
 
-  /** The first day the suggested plan was shown: the plan stays anchored there, so it does not shift daily. */
+  /**
+   * The day the suggested plan starts: the day the learner joined, so it does not shift daily. A
+   * read only (a calendar read stores nothing); before joining the plan simply starts today.
+   */
   planStart(today: string): string {
-    const v = this.meta('plan_start');
-    if (v) return v;
-    this.setMeta('plan_start', today);
-    return today;
+    return this.meta('plan_start') ?? today;
   }
 
   // ---- calendar -----------------------------------------------------------------------------------
@@ -365,7 +390,15 @@ export class KruStore {
    * A newer page takes over at its first save, not when it opens: if its open answer was lost (it
    * never got the attempt), the page before it can still save and submit.
    */
-  saveState(input: { id: string; state: AttemptState; now: number; epoch?: number | null; seq?: number | null }): 'saved' | 'not_found' | 'time_up' | 'stale' {
+  saveState(input: {
+    id: string;
+    state: AttemptState;
+    now: number;
+    epoch?: number | null;
+    seq?: number | null;
+    /** The saved state this page started from (savedEpoch and savedSeq when it opened). */
+    base?: SnapshotRef | null;
+  }): 'saved' | 'not_found' | 'time_up' | 'stale' | { conflict: Snapshot } {
     return this.transaction(() => {
       const a = this.getAttempt(input.id);
       if (!a || a.finishedAt !== null) return 'not_found';
@@ -376,6 +409,10 @@ export class KruStore {
       if (ordered) {
         const lastSeq = this.sql.exec<{ state_rev: number | null }>(`SELECT state_rev FROM kru_attempts WHERE id = ?`, input.id).one().state_rev ?? 0;
         if (input.epoch! > a.pageEpoch || input.epoch! < a.savedEpoch) return 'stale';
+        // A newer page taking over: only from the saved state it was given. If the page before
+        // saved since (after this one opened), its answers would be lost: send the page the state
+        // now stored, to merge its own changes into, instead.
+        if (input.epoch! > a.savedEpoch && !sameSnapshot(input.base, a.savedEpoch, lastSeq)) return { conflict: snapshotOf(a, lastSeq) };
         if (input.epoch === a.savedEpoch) {
           if (input.seq! < lastSeq) return 'stale';
           if (input.seq === lastSeq && lastSeq > 0) return 'saved'; // the same save again (a retry): already stored
@@ -402,7 +439,8 @@ export class KruStore {
     pct: number;
     /** The page sending it (sets): refused when another page has opened the attempt since. */
     epoch?: number | null;
-  }): StoredAttempt | 'stale' | null {
+    base?: SnapshotRef | null;
+  }): StoredAttempt | 'stale' | { conflict: Snapshot } | null {
     return this.transaction(() => this.finishIn(input));
   }
 
@@ -417,11 +455,20 @@ export class KruStore {
       if (existing) return existing.kind === 'quiz' && existing.refId === input.refId ? existing : null;
       this.startAttempt({ id: input.id, kind: 'quiz', refId: input.refId, partId: input.partId, questionIds: input.questionIds, limitSec: null, now: input.now });
       const done = this.finishIn({ id: input.id, answers: input.answers, partId: input.partId, usedSec: 0, now: input.now, pct: input.pct });
-      return done === 'stale' ? null : done;
+      return done && typeof done === 'object' && 'conflict' in done ? null : done === 'stale' ? null : done;
     });
   }
 
-  private finishIn(input: { id: string; answers: ScoredKruAnswer[]; partId: KruPartId; usedSec: number; now: number; pct: number; epoch?: number | null }): StoredAttempt | 'stale' | null {
+  private finishIn(input: {
+    id: string;
+    answers: ScoredKruAnswer[];
+    partId: KruPartId;
+    usedSec: number;
+    now: number;
+    pct: number;
+    epoch?: number | null;
+    base?: SnapshotRef | null;
+  }): StoredAttempt | 'stale' | { conflict: Snapshot } | null {
     {
       const current = this.getAttempt(input.id);
       if (!current) return null;
@@ -432,6 +479,10 @@ export class KruStore {
       if (current.pageEpoch > 0) {
         const e = input.epoch;
         if (typeof e !== 'number' || e > current.pageEpoch || e < current.savedEpoch) return 'stale';
+        // A newer page sending before its first save takes over too: only from the state it was given.
+        if (e > current.savedEpoch && !sameSnapshot(input.base, current.savedEpoch, current.savedSeq)) {
+          return { conflict: snapshotOf(current, current.savedSeq) };
+        }
       } else if (typeof input.epoch === 'number' && input.epoch !== 0) return 'stale';
       const correct = input.answers.filter((a) => a.correct).length;
       const answered = input.answers.filter((a) => a.choice !== null).length;
@@ -445,7 +496,9 @@ export class KruStore {
         input.pct,
         input.id,
       );
+      // The analysis counts answered questions only: a skipped one stays in the score and the review.
       for (const a of input.answers) {
+        if (a.choice === null) continue;
         this.sql.exec(
           `INSERT INTO kru_answers (attempt_id, question_id, part_id, subject_id, topic_id, correct, at)
            VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,

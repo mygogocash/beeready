@@ -22,7 +22,7 @@ import {
   TrialPill,
 } from '@/components/bee';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { setKruMe, useKruMe } from '@/lib/kru-hooks';
+import { refreshKruMe, setKruMe, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
 
 /**
@@ -207,6 +207,7 @@ export function KruPage({
         onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
       >
         <Header auth={auth} />
+        {mounted && auth === undefined ? <MeRetry /> : null}
         {/* Blocks fade up into place top to bottom when the page opens (off with reduced motion). */}
         <View className="gap-6 md:gap-8">
           {mounted
@@ -226,6 +227,35 @@ export function KruPage({
       </ScrollView>
       <KruToast />
     </View>
+  );
+}
+
+/**
+ * Loading the learner failed (offline, a server error, not a sign-in problem): say so with a retry,
+ * so a page waiting on the learner never stays on "Loading" (it also retries when back online).
+ */
+function MeRetry() {
+  const failed = useKruMeFailed();
+  const [busy, setBusy] = useState(false);
+  if (!failed) return null;
+  return (
+    <Card testID="kru-me-failed" tone="cream" size="box" outline={false} className="flex-row flex-wrap items-center gap-3" accessibilityRole="alert">
+      <Text variant="small" tone="danger" className="flex-1">
+        โหลดข้อมูลบัญชีไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง
+      </Text>
+      <Button
+        variant="outline"
+        size="sm"
+        label="ลองอีกครั้ง"
+        busy={busy}
+        onPress={() => {
+          setBusy(true);
+          void refreshKruMe()
+            .catch(() => undefined)
+            .finally(() => setBusy(false));
+        }}
+      />
+    </Card>
   );
 }
 
