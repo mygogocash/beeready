@@ -73,7 +73,7 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
               <NativeSelect
                 aria-label={`Role of ${r.email}`}
                 value={picked[r.id] ?? r.role}
-                disabled={pending}
+                disabled={pending || r.id === meId}
                 onChange={(e) => {
                   const role = e.target.value
                   setPicked((prev) => ({ ...prev, [r.id]: role }))

@@ -61,6 +61,9 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
   const changed = useRef(new Set<QuestionField>())
   const edits = useRef(0)
   const editable = canEditContent(role, status)
+  // While a new draft is being created the fields are read-only: the page then moves to the new
+  // question's own address, and nothing typed meanwhile could be carried over.
+  const open = editable && !(pending && id == null)
   const touch = (...keys: QuestionField[]) => {
     keys.forEach((k) => changed.current.add(k))
     edits.current += 1
@@ -147,7 +150,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
 
   function remove() {
     attempt(async () => {
-      const res = await deleteQuestion(id!)
+      const res = await deleteQuestion(id!, initial.questionId)
       if (!res.ok) return setError(res.error)
       router.replace('/questions')
       router.refresh()
@@ -170,20 +173,20 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
         )}
         <Card title="Question">
           <div className="flex flex-col gap-4">
-            <Input label="Question id" value={v.questionId} onChange={(e) => set('questionId', e.target.value)} disabled={!editable} placeholder="e.g. kru-a-law-0123" />
+            <Input label="Question id" value={v.questionId} onChange={(e) => set('questionId', e.target.value)} disabled={!open} placeholder="e.g. kru-a-law-0123" />
             <TextArea
               label="Stem"
               rows={4}
               value={v.stem}
               onChange={(e) => set('stem', e.target.value)}
-              disabled={!editable || stemLocked}
+              disabled={!open || stemLocked}
               hint={
                 stemLocked
                   ? 'This stem has formatting the studio cannot edit (for example a list or a link), so it is read-only here. Edit it in the classic panel at /admin.'
                   : 'One paragraph per line. Wrap a key term in **double stars** to make it bold.'
               }
             />
-            <TextArea label="Passage (optional)" rows={3} value={v.passage} onChange={(e) => set('passage', e.target.value)} disabled={!editable} hint="Reading text shown above the question." />
+            <TextArea label="Passage (optional)" rows={3} value={v.passage} onChange={(e) => set('passage', e.target.value)} disabled={!open} hint="Reading text shown above the question." />
           </div>
         </Card>
 
@@ -196,7 +199,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
                     type="radio"
                     name="correct"
                     checked={c.correct}
-                    disabled={!editable}
+                    disabled={!open}
                     onChange={() => set('choices', v.choices.map((x, j) => ({ ...x, correct: j === i })))}
                     className="size-4 accent-[var(--fu-positive)]"
                     aria-label={`Choice ${LETTERS[i]} is correct`}
@@ -205,7 +208,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
                 </label>
                 <input
                   value={c.text}
-                  disabled={!editable}
+                  disabled={!open}
                   onChange={(e) => set('choices', v.choices.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
                   aria-label={`Choice ${LETTERS[i]}`}
                   className="h-9 min-w-0 flex-1 rounded-fu-sm border border-fu-line-strong bg-fu-surface px-2.5 text-sm text-fu-ink outline-none focus:border-fu-accent disabled:bg-transparent disabled:border-transparent"
@@ -228,14 +231,14 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
 
         <Card title="Answer explanation (เฉลย)">
           <div className="flex flex-col gap-4">
-            <TextArea label="Explanation" rows={4} value={v.explanation} onChange={(e) => set('explanation', e.target.value)} disabled={!editable} hint="Required before review. Learners see it after they answer." />
-            <TextArea label="Hint (optional)" rows={2} value={v.hint} onChange={(e) => set('hint', e.target.value)} disabled={!editable} />
+            <TextArea label="Explanation" rows={4} value={v.explanation} onChange={(e) => set('explanation', e.target.value)} disabled={!open} hint="Required before review. Learners see it after they answer." />
+            <TextArea label="Hint (optional)" rows={2} value={v.hint} onChange={(e) => set('hint', e.target.value)} disabled={!open} />
             <TextArea
               label="Table (optional, JSON)"
               rows={3}
               value={v.table}
               onChange={(e) => set('table', e.target.value)}
-              disabled={!editable}
+              disabled={!open}
               inputClassName="font-fu-mono text-[13px]"
               hint='For data questions, e.g. {"headers":["ปี","จำนวน"],"rows":[["2566","120"]]}'
             />
@@ -278,7 +281,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
             <NativeSelect
               label="Exam"
               value={v.exam == null ? '' : String(v.exam)}
-              disabled={!editable}
+              disabled={!open}
               onChange={(e) => {
                 const exam = e.target.value ? Number(e.target.value) : null
                 setV((p) => ({ ...p, exam, subject: null, topic: null }))
@@ -289,7 +292,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
             <NativeSelect
               label="Subject"
               value={v.subject == null ? '' : String(v.subject)}
-              disabled={!editable}
+              disabled={!open}
               onChange={(e) => {
                 const subject = e.target.value ? Number(e.target.value) : null
                 setV((p) => ({ ...p, subject, topic: null }))
@@ -300,33 +303,33 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
             <NativeSelect
               label="Topic"
               value={v.topic == null ? '' : String(v.topic)}
-              disabled={!editable}
+              disabled={!open}
               onChange={(e) => set('topic', e.target.value ? Number(e.target.value) : null)}
               options={[{ value: '', label: 'Choose a topic' }, ...topics.map((x) => ({ value: String(x.id), label: x.label }))]}
             />
             <NativeSelect
               label="Difficulty"
               value={v.difficulty}
-              disabled={!editable}
+              disabled={!open}
               onChange={(e) => set('difficulty', e.target.value as QuestionInput['difficulty'])}
               options={DIFFICULTIES.map((d) => ({ value: d, label: d[0].toUpperCase() + d.slice(1) }))}
             />
             <NativeSelect
               label="Mock exam"
               value={v.mock}
-              disabled={!editable}
+              disabled={!open}
               onChange={(e) => set('mock', e.target.value)}
               options={[{ value: '', label: 'None (practice question)' }, ...catalog.mocks]}
             />
             <Input
               label="Tags"
               value={v.tags}
-              disabled={!editable || tagsLocked}
+              disabled={!open || tagsLocked}
               onChange={(e) => set('tags', e.target.value)}
               hint={tagsLocked ? 'A tag here contains a comma, so tags are read-only in the studio. Edit them in the classic panel at /admin.' : 'Separate with commas.'}
             />
             <label className="flex items-center gap-2 text-[13px] text-fu-body">
-              <input type="checkbox" checked={v.sample} disabled={!editable} onChange={(e) => set('sample', e.target.checked)} className="size-4 accent-[var(--fu-accent)]" />
+              <input type="checkbox" checked={v.sample} disabled={!open} onChange={(e) => set('sample', e.target.checked)} className="size-4 accent-[var(--fu-accent)]" />
               Sample content (not from a real exam)
             </label>
           </div>

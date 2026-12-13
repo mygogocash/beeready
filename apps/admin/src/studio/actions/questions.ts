@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache.js'
 
 import { act, as } from '@/studio/server'
-import { stemFromText } from '@/studio/stem'
+import { stemFromText, stemIsPlain } from '@/studio/stem'
 import { STATUSES, type Status } from '@/studio/questions'
 import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, releaseQuestionLock } from '@/collections/Questions'
 
@@ -72,6 +72,11 @@ export async function saveQuestion(id: number | null, input: QuestionInput, chan
     const keys = changed.filter((k) => FIELDS.has(k))
     const partial = Object.fromEntries(keys.map((k) => [k, data[k]]))
     if (typeof version !== 'string' || !version) throw new Error('Reload the page and try again.')
+    if (keys.includes('stem')) {
+      // The studio cannot show this stem exactly (formatting, or literal **), so it never rewrites it.
+      const stored = await staff.payload.findByID({ collection: 'questions', id, depth: 0, ...as(staff) })
+      if (!stemIsPlain(stored.stem)) throw new Error('Edit this stem in the classic panel (/admin): the studio cannot keep its formatting.')
+    }
     const context: Record<string, unknown> = { [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: version }
     try {
       // The lock is held until after Payload has read the saved question back, so the version
@@ -106,9 +111,12 @@ export async function moveQuestion(id: number, to: Status, version: string) {
   return result
 }
 
-export async function deleteQuestion(id: number) {
+/** Deletes the question on screen: matched by id AND its question id, so a stale page never deletes another. */
+export async function deleteQuestion(id: number, questionId: string) {
   const result = await act(async (staff) => {
-    await staff.payload.delete({ collection: 'questions', id, ...as(staff) })
+    const res = await staff.payload.delete({ collection: 'questions', where: { and: [{ id: { equals: id } }, { questionId: { equals: questionId } }] }, ...as(staff) })
+    if (res.errors.length) throw new Error(String(res.errors[0].message))
+    if (res.docs.length !== 1) throw new Error('This question has changed. Reload the page and try again.')
   }, 'admin')
   revalidatePath('/', 'layout')
   return result

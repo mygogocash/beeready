@@ -39,7 +39,7 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
     const behind = page.current
     const button = menuButton.current
     behind?.setAttribute('inert', '')
-    const focusable = () => Array.from(root?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [])
+    const focusable = () => Array.from(root?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? []).filter((el) => el.tabIndex >= 0)
     focusable()[0]?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return setOpen(false)

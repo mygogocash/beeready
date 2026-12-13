@@ -57,7 +57,10 @@ export default async function OverviewPage() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_1fr]">
-        <Card title="Review queue" action={<Link href="/review" className="text-[13px] font-medium text-fu-accent-text hover:underline">Open queue</Link>}>
+        <Card
+          title="Review queue"
+          action={(staff.role === 'admin' || staff.role === 'reviewer') && <Link href="/review" className="text-[13px] font-medium text-fu-accent-text hover:underline">Open queue</Link>}
+        >
           {queue.docs.length ? (
             <Table head={['Question', 'Subject', 'Waiting since', '']}>
               {queue.docs.map((q) => (

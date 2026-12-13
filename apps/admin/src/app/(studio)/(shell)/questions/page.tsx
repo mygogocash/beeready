@@ -1,4 +1,5 @@
 import Link from 'next/link.js'
+import { redirect } from 'next/navigation.js'
 import type { Where } from 'payload'
 
 import { as, requireStaff } from '@/studio/server'
@@ -42,6 +43,8 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
     staff.payload.find({ collection: 'subjects', pagination: false, depth: 0, sort: 'subjectId', ...as(staff) }),
   ])
   const query = Object.fromEntries(Object.entries(sp).filter(([k, v]) => k !== 'page' && v)) as Record<string, string>
+  // A page past the end (questions moved or deleted since) goes to the last page that has any.
+  if (!result.docs.length && page > 1) redirect(`/questions?${new URLSearchParams(result.totalPages > 1 ? { ...query, page: String(result.totalPages) } : query)}`)
   const canWrite = staff.role === 'admin' || staff.role === 'editor'
 
   return (
@@ -60,7 +63,8 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
           )
         }
       />
-      <form method="get" className="mb-4 flex flex-wrap items-end gap-2 rounded-fu-lg border border-fu-line bg-fu-surface p-3">
+      {/* Keyed by the filters, so Clear (or any new filter set) remounts the fields with their new defaults. */}
+      <form key={new URLSearchParams(query).toString()} method="get" className="mb-4 flex flex-wrap items-end gap-2 rounded-fu-lg border border-fu-line bg-fu-surface p-3">
         <label className="flex h-9 min-w-56 flex-1 items-center gap-2 rounded-fu-sm border border-fu-line-strong bg-fu-surface px-2.5 focus-within:border-fu-accent">
           <Icon name="search" size={16} className="text-fu-muted" />
           <input name="q" defaultValue={sp.q ?? ''} placeholder="Search id, passage or explanation" aria-label="Search" className="w-full bg-transparent text-sm text-fu-ink outline-none placeholder:text-fu-faint" />

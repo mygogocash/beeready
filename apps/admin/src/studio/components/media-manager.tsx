@@ -102,7 +102,7 @@ export function MediaManager({ items, canUpload, canDelete }: { items: Item[]; c
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => window.confirm(`Delete ${m.filename}?`) && run(() => deleteMedia(m.id), 'Image deleted.')}
+                    onClick={() => window.confirm(`Delete ${m.filename}?`) && run(() => deleteMedia(m.id, m.filename), 'Image deleted.')}
                     className="self-start text-[12px] font-medium text-fu-negative-text hover:underline"
                   >
                     Delete

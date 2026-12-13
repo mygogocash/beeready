@@ -114,3 +114,11 @@ describe('Access gate before static files', () => {
     expect(await accessRefusal(new URL('https://admin.example.com/'), new Headers(), {})).toBeNull()
   })
 })
+
+describe('stems with literal ** stay locked', () => {
+  it('locks a stem whose plain text holds ** (it would be read back as bold)', () => {
+    const stem = { root: { children: [{ type: 'paragraph', children: [{ type: 'text', text: '2**3 + 2**4', format: 0 }] }] } }
+    expect(stemIsPlain(stem)).toBe(false)
+    expect(stemIsPlain(stemFromText('Compute **this**'))).toBe(true)
+  })
+})

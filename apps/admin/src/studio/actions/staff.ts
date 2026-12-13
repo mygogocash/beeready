@@ -23,6 +23,7 @@ const CHANGED = 'This account has changed. Reload the page and try again.'
 export async function setStaffRole(id: number, email: string, role: string) {
   const result = await act(async (staff) => {
     if (!isRole(role)) throw new Error('Unknown role.')
+    if (id === staff.user.id) throw new Error('You cannot change your own role.')
     const res = await staff.payload.update({ collection: 'users', where: sameAccount(id, email), data: { role }, ...as(staff) })
     if (res.errors.length) throw new Error(String(res.errors[0].message))
     if (res.docs.length !== 1) throw new Error(CHANGED)
@@ -70,6 +71,9 @@ export async function updateMyAccount(input: { name: string; currentPassword: st
       }
       data.password = input.newPassword
     }
-    await staff.payload.update({ collection: 'users', id: staff.user.id, data, ...as(staff) })
+    // Matched by id AND the session's email, so the update only reaches the account that proved the password.
+    const res = await staff.payload.update({ collection: 'users', where: sameAccount(staff.user.id, staff.user.email), data, ...as(staff) })
+    if (res.errors.length) throw new Error(String(res.errors[0].message))
+    if (res.docs.length !== 1) throw new Error('Your account has changed. Sign in again.')
   })
 }

@@ -34,7 +34,7 @@ type Node = { type?: string; format?: unknown; indent?: unknown; style?: unknown
 
 /**
  * True when the studio's plain-text editor can show this stem exactly: paragraphs of text, plain
- * or bold, with no alignment or indent. Anything else (lists, links, italics, ...) would be lost on save, so the studio leaves
+ * or bold, with no alignment or indent, and no literal `**` (it would be read back as bold markup). Anything else (lists, links, italics, ...) would be lost on save, so the studio leaves
  * such a stem read-only and points to the classic panel.
  */
 export function stemIsPlain(stem: unknown): boolean {
@@ -45,6 +45,6 @@ export function stemIsPlain(stem: unknown): boolean {
       p.type === 'paragraph' &&
       !p.format &&
       !p.indent &&
-      (p.children ?? []).every((t) => t.type === 'linebreak' || (t.type === 'text' && (t.format === 0 || t.format === 1 || t.format == null) && !t.style)),
+      (p.children ?? []).every((t) => t.type === 'linebreak' || (t.type === 'text' && (t.format === 0 || t.format === 1 || t.format == null) && !t.style && !String((t as { text?: unknown }).text ?? '').includes('**'))),
   )
 }

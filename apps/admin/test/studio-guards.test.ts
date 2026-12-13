@@ -133,3 +133,15 @@ describe('studio staff actions target the account the row showed', () => {
     expect(changed.docs.map((d) => d.role)).toEqual(['editor'])
   })
 })
+
+describe('studio deletes target the record the page showed', () => {
+  it('deletes nothing when the id now holds a different question', async () => {
+    const { payload } = local
+    const { docs: [admin] } = await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1, depth: 0 })
+    const { docs: [q] } = await payload.find({ collection: 'questions', limit: 1, depth: 0 })
+    const as = { user: admin, overrideAccess: false as const }
+    const stale = await payload.delete({ collection: 'questions', where: { and: [{ id: { equals: q.id } }, { questionId: { equals: 'not-this-one' } }] }, ...as })
+    expect(stale.docs).toHaveLength(0)
+    expect((await payload.findByID({ collection: 'questions', id: q.id, depth: 0 })).questionId).toBe(q.questionId)
+  })
+})
