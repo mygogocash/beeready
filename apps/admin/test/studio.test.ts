@@ -103,3 +103,14 @@ describe('plain stems keep paragraph layout', () => {
     expect(stemIsPlain({ root: { children: [{ type: 'paragraph', format: '', indent: 1, children: [{ type: 'text', text: 'x', format: 0 }] }] } })).toBe(false)
   })
 })
+
+describe('Access gate before static files', () => {
+  it('refuses a request without a token, and lets loopback and unconfigured requests in', async () => {
+    const { accessRefusal } = await import('../src/lib/access-gate')
+    const env = { CF_ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', CF_ACCESS_AUD: 'aud' }
+    const refused = await accessRefusal(new URL('https://admin.example.com/_next/static/app.js'), new Headers(), env)
+    expect(refused?.status).toBe(403)
+    expect(await accessRefusal(new URL('http://127.0.0.1:8788/_next/static/app.js'), new Headers(), env)).toBeNull()
+    expect(await accessRefusal(new URL('https://admin.example.com/'), new Headers(), {})).toBeNull()
+  })
+})
