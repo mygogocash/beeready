@@ -20,7 +20,8 @@ import { useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
 import { Button, Sheet, T } from '@/components/ui';
-import { fieldErrors, kruApi } from '@/lib/kru-api';
+import { ApiError } from '@/lib/api';
+import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
@@ -191,7 +192,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
       else await kruApi.addMark(body);
       onSaved();
     } catch (e) {
-      setErrors({ form: 'บันทึกไม่สำเร็จ', ...fieldErrors(e) });
+      setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
       setBusy(false);
     }
@@ -199,9 +200,16 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
   const remove = async () => {
     if (!initial.mark) return;
     setBusy(true);
-    await kruApi.deleteMark(initial.mark.id).catch(() => undefined);
-    setBusy(false);
-    onSaved();
+    try {
+      await kruApi.deleteMark(initial.mark.id);
+      onSaved();
+    } catch (e) {
+      // Already gone (another tab): the calendar just needs to reload.
+      if (e instanceof ApiError && e.code === 'not_found') onSaved();
+      else setErrors({ form: errorMessage(e, 'ลบไม่สำเร็จ ลองอีกครั้ง') });
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Sheet visible onClose={onClose} kind="dialog" label="เพิ่มในปฏิทิน" testID="mark-popup">

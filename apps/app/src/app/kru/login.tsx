@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { Button, T } from '@/components/ui';
-import { kruApi } from '@/lib/kru-api';
+import { errorMessage, kruApi } from '@/lib/kru-api';
 import { refreshKruMe } from '@/lib/kru-hooks';
 
 export default function Login() {
@@ -21,8 +21,8 @@ export default function Login() {
       await kruApi.signInEmail({ email: email.trim(), password });
       await refreshKruMe();
       router.replace('/kru');
-    } catch {
-      setError('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+    } catch (e) {
+      setError(errorMessage(e, 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'));
     } finally {
       setBusy(false);
     }

@@ -7,7 +7,8 @@ import { NumberedQuestion } from '@/components/kru/choices';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { Button, ErrorState, Loading, RichText, T } from '@/components/ui';
-import { kruApi, trialEnded } from '@/lib/kru-api';
+import { kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
+import { toastError } from '@/lib/kru-toast';
 import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 
 function Block({ block }: { block: LessonBlock }) {
@@ -69,7 +70,7 @@ function Block({ block }: { block: LessonBlock }) {
  */
 export default function LessonPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const lesson = useKruData(() => kruApi.lesson(id ?? ''), [id]);
+  const lesson = useKruData(() => kruApi.lesson(id ?? ''), [id], { toast: false });
   const me = useKruMe();
   const meFailed = useKruMeFailed();
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -94,7 +95,7 @@ export default function LessonPage() {
   }
   if (lesson.loading || !me) return <KruPage><Loading /></KruPage>;
   if (trialEnded(lesson.error)) return <KruPage><TrialGate /></KruPage>;
-  if (!lesson.data) return <KruPage><ErrorState message="ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ" onRetry={lesson.reload} /></KruPage>;
+  if (!lesson.data) return <KruPage><ErrorState message={loadErrorMessage(lesson.error, 'ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ')} onRetry={lesson.reload} /></KruPage>;
 
   const { info, doc, quiz } = lesson.data;
   const part = KRU_CATALOG.parts.find((p) => p.id === info.partId)!;
@@ -116,7 +117,11 @@ export default function LessonPage() {
     timer.current = setTimeout(() => {
       const batch = [...pending.current];
       pending.current.clear();
-      kruApi.reading(info.id, batch, reader).catch(() => undefined);
+      kruApi.reading(info.id, batch, reader).catch((e) => {
+        // Put the sections back so the next scroll sends them again; say so once per failure.
+        batch.forEach((b) => pending.current.add(b));
+        toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ จะลองใหม่เมื่ออ่านต่อ');
+      });
     }, 1500);
   };
 
@@ -124,6 +129,8 @@ export default function LessonPage() {
     setBusy(true);
     try {
       setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null }))));
+    } catch (e) {
+      toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
     } finally {
       setBusy(false);
     }

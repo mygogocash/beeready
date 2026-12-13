@@ -14,7 +14,8 @@ import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, T } from '@/components/ui';
-import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
+import { ApiError } from '@/lib/api';
+import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 
 /**
@@ -77,8 +78,10 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
       if (userId === null) {
         try {
           userId = (await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password })).user.id;
-        } catch {
-          setErrors({ email: 'สมัครด้วยอีเมลนี้ไม่ได้ อาจมีบัญชีอยู่แล้ว' });
+        } catch (e) {
+          // Better Auth answers a taken email with USER_ALREADY_EXISTS*; anything else is the form's.
+          const taken = e instanceof ApiError && e.code.startsWith('USER_ALREADY_EXISTS');
+          setErrors(taken ? { email: errorMessage(e) } : { form: errorMessage(e, 'สมัครไม่สำเร็จ ลองอีกครั้ง') });
           return;
         }
       }

@@ -2,10 +2,17 @@ import type { KruMeResponse } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
-import { kruApi, needsSignIn } from './kru-api';
+import { ApiError } from './api';
+import { kruApi, needsSignIn, trialEnded } from './kru-api';
+import { toastError } from './kru-toast';
 
 /** Loads `load()` once (and on reload()), sending signed-out visitors to the log-in page. */
-export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = []) {
+/**
+ * Loads page data. A failure the page has no place for (a block of the page, not the whole page)
+ * shows a toast; pass `toast: false` where the page shows its own ErrorState. Sign-in problems go
+ * to log-in, and trial_ended / not_found are the page's to show (plan gate, "not found").
+ */
+export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts: { toast?: boolean } = {}) {
   const [state, setState] = useState<{ data: T | null; error: unknown; loading: boolean }>({ data: null, error: null, loading: true });
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -16,6 +23,9 @@ export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = []) {
       (error) => {
         if (!alive) return;
         if (needsSignIn(error)) router.replace('/kru/login');
+        else if (opts.toast !== false && !trialEnded(error) && !(error instanceof ApiError && error.code === 'not_found')) {
+          toastError(error, 'โหลดข้อมูลบางส่วนไม่สำเร็จ ลองโหลดหน้าใหม่');
+        }
         setState({ data: null, error, loading: false });
       },
     );

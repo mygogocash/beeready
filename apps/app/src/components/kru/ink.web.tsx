@@ -17,6 +17,8 @@ import {
 } from '@beeready/shared';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
+import { showToast } from '@/lib/kru-toast';
+
 /**
  * iPad ink for the lesson page: the whole page is paper. Tools: hand (scroll), pen, highlighter,
  * eraser, 3 colours plus a custom one, undo, and an icon-only export that prints the page with
@@ -44,7 +46,7 @@ function wantsInk(): boolean {
 
 const PRINT_CSS = `
 @media print {
-  [data-ink-toolbar], [data-testid="kru-header"], [data-testid="kru-footer"] { display: none !important; }
+  [data-ink-toolbar], [data-testid="kru-header"], [data-testid="kru-footer"], [data-testid="kru-toast"] { display: none !important; }
   [data-ink-mark] { display: block !important; }
   body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   /* Let the page's scroll view grow so every page prints, not just the first screen. */
@@ -77,6 +79,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   const box = useRef<HTMLDivElement>(null);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const penSeen = useRef(false);
+  const warned = useRef(false);
   const drawing = useRef<{ id: number; stroke: InkStroke } | null>(null);
   const erasing = useRef<{ id: number; start: InkStroke[]; left: InkStroke[] } | null>(null);
 
@@ -93,7 +96,11 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
       if (hist.present.length) localStorage.setItem(storageKey, JSON.stringify({ v: 1, strokes: hist.present }));
       else localStorage.removeItem(storageKey);
     } catch {
-      // Storage full or blocked: the ink still works for this visit.
+      // Storage full or blocked: the ink still works for this visit, but say it won't be kept.
+      if (!warned.current) {
+        warned.current = true;
+        showToast('บันทึกลายมือไว้ในเครื่องนี้ไม่ได้ (พื้นที่เต็มหรือถูกปิดไว้) ลายมือจะหายเมื่อปิดหน้านี้ ส่งออกเป็น PDF เก็บไว้ก่อนได้', 'error');
+      }
     }
   }, [hist.present, storageKey, loadedFor]);
 

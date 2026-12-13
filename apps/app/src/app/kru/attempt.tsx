@@ -19,18 +19,18 @@ import { BackLink, KruPage } from '@/components/kru/page';
 import { QuestionBody } from '@/components/question';
 import { Button, ErrorState, Loading, Sheet, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
-import { kruApi } from '@/lib/kru-api';
+import { errorMessage, kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
 export default function AttemptPage() {
   const { id, view } = useLocalSearchParams<{ id: string; view?: string }>();
-  const attempt = useKruData(() => kruApi.attempt(id ?? ''), [id]);
+  const attempt = useKruData(() => kruApi.attempt(id ?? ''), [id], { toast: false });
   const [result, setResult] = useState<KruResultResponse | null>(null);
   const [celebrate, setCelebrate] = useState(false);
 
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
-  if (!attempt.data) return <KruPage><ErrorState message="ไม่พบชุดนี้" onRetry={attempt.reload} /></KruPage>;
+  if (!attempt.data) return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={attempt.reload} /></KruPage>;
   const shown = result ?? (attempt.data.status === 'finished' ? attempt.data : null);
   if (shown) {
     return (
@@ -129,9 +129,9 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
         open.questions.map((x) => ({ questionId: x.id, choice: state.answers[x.id] ?? null })),
       );
       onFinished(r);
-    } catch {
+    } catch (e) {
       submitted.current = false;
-      setError('ส่งคำตอบไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง');
+      setError(errorMessage(e, 'ส่งคำตอบไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง'));
       // The send cancelled the pending autosave: save the latest answers again in the meantime.
       if (pending.current) {
         setUnsaved(true);

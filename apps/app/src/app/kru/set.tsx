@@ -5,7 +5,7 @@ import { Pressable, Switch, TextInput, View } from 'react-native';
 
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { Button, ErrorState, T } from '@/components/ui';
-import { kruApi, trialEnded } from '@/lib/kru-api';
+import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { useKruMe } from '@/lib/kru-hooks';
 
 /**
@@ -109,7 +109,7 @@ export default function SetIntro() {
               </>
             )}
           </View>
-          {error ? <T className="text-bad-500">เริ่มไม่สำเร็จ ลองอีกครั้ง</T> : null}
+          {error ? <T className="text-bad-500" testID="set-error">{errorMessage(error, 'เริ่มไม่สำเร็จ ลองอีกครั้ง')}</T> : null}
           <View className="flex-row flex-wrap gap-2">
             <Button label="เริ่มทำ" onPress={() => start(false)} busy={busy === 'start'} disabled={timerOn && plan.mode === 'adjustable' && minutes === null} testID="set-start" />
             <Button variant="ghost" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} />

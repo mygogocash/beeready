@@ -16,7 +16,7 @@ import type {
   KruStartRequest,
   MarkInput,
 } from '@beeready/shared';
-import { AUTH_BASE_PATH } from '@beeready/shared';
+import { AUTH_BASE_PATH, kruErrorMessage } from '@beeready/shared';
 
 import { ApiError } from './api';
 import { getApiOrigin } from './config';
@@ -63,11 +63,24 @@ export function needsSignIn(e: unknown): boolean {
  * beside the fields). account_changed: another tab signed in as someone else meanwhile.
  */
 export function formError(e: unknown): string | null {
-  if (e instanceof ApiError && e.code === 'account_changed') {
-    return 'บัญชีที่เข้าสู่ระบบเปลี่ยนไป (อาจมีการเข้าสู่ระบบในแท็บอื่น) ข้อมูลนี้ยังไม่ได้บันทึก โหลดหน้านี้ใหม่หรือเข้าสู่ระบบอีกครั้ง';
-  }
   if (Object.keys(fieldErrors(e)).length) return null;
-  return 'บันทึกไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง';
+  return errorMessage(e, 'บันทึกไม่สำเร็จ ลองอีกครั้ง');
+}
+
+/** For a page that failed to load: its own "not found" text, else why it failed (offline...). */
+export function loadErrorMessage(e: unknown, notFound: string): string {
+  if (!e || (e instanceof ApiError && e.code === 'not_found')) return notFound;
+  return errorMessage(e, notFound);
+}
+
+/**
+ * The learner-facing message for any failure (toasts and form messages): the API's code, else the
+ * status; a fetch that got no answer at all (offline) is a TypeError.
+ */
+export function errorMessage(e: unknown, fallback?: string): string {
+  if (e instanceof ApiError) return kruErrorMessage(e.status, e.code, fallback);
+  if (e instanceof TypeError) return kruErrorMessage(0, null, fallback);
+  return kruErrorMessage(-1, null, fallback);
 }
 
 export function trialEnded(e: unknown): boolean {

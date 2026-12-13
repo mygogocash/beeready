@@ -8,3 +8,4 @@ export * from './profile';
 export * from './trial';
 export * from './api';
 export * from './ink';
+export * from './errors';

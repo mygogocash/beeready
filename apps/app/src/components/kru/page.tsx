@@ -4,8 +4,9 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
 import { T } from '@/components/ui';
-import { kruApi } from '@/lib/kru-api';
+import { errorMessage, kruApi } from '@/lib/kru-api';
 import { setKruMe, useKruMe } from '@/lib/kru-hooks';
+import { hideToast, useKruToast } from '@/lib/kru-toast';
 
 /**
  * Page frame of the ครูผู้ช่วย app: the real header (logo, trial pill, avatar menu) and the footer
@@ -75,7 +76,7 @@ function Header({ auth }: { auth?: 'login' | 'register' }) {
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
 
 function AccountMenu({ name, provider, onClose }: { name: string; provider: keyof typeof PROVIDER_TEXT | null; onClose: () => void }) {
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const go = (href: string) => {
     onClose();
@@ -92,11 +93,11 @@ function AccountMenu({ name, provider, onClose }: { name: string; provider: keyo
         // Leave only once the server ended the session: on a shared device, a sign-out that never
         // arrived would leave the account open. The menu stays open to try again.
         setSigningOut(true);
-        setSignOutFailed(false);
+        setSignOutFailed(null);
         try {
           await kruApi.signOut();
-        } catch {
-          setSignOutFailed(true);
+        } catch (e) {
+          setSignOutFailed(errorMessage(e, 'ออกจากระบบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง'));
           return;
         } finally {
           setSigningOut(false);
@@ -120,7 +121,7 @@ function AccountMenu({ name, provider, onClose }: { name: string; provider: keyo
       ))}
       {signOutFailed ? (
         <T testID="signout-error" className="px-3 pb-2 text-sm text-bad-500">
-          ออกจากระบบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง
+          {signOutFailed}
         </T>
       ) : null}
     </View>
@@ -149,6 +150,28 @@ function Footer() {
   );
 }
 
+/** The page's toast (lib/kru-toast): pinned to the bottom of the screen, above the content. */
+function KruToast() {
+  const t = useKruToast();
+  if (!t) return null;
+  return (
+    <View pointerEvents="box-none" className="absolute inset-x-0 bottom-6 z-50 items-center px-4">
+      <View
+        key={t.id}
+        testID="kru-toast"
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        className={`max-w-[560px] flex-row items-center gap-3 rounded-2xl px-5 py-3 shadow-lg ${t.tone === 'error' ? 'bg-bad-500' : 'bg-navy-900'}`}
+      >
+        <T className="flex-1 font-bold text-white">{t.text}</T>
+        <Pressable accessibilityRole="button" accessibilityLabel="ปิดข้อความ" onPress={hideToast} hitSlop={12}>
+          <T className="text-lg font-bold text-white">×</T>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export function KruPage({
   children,
   auth,
@@ -166,6 +189,7 @@ export function KruPage({
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   return (
+    <View className="flex-1 bg-white">
     <ScrollView
       testID={testID}
       className="flex-1 bg-white"
@@ -177,6 +201,8 @@ export function KruPage({
       <View className="gap-6">{mounted ? children : null}</View>
       <Footer />
     </ScrollView>
+    <KruToast />
+    </View>
   );
 }
 

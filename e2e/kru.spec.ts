@@ -13,10 +13,11 @@ const key = new Map<string, KeyedQuestion>(
   ),
 );
 
-test('a full set shows its score by subject marks on the results screen', async ({ page, baseURL }) => {
+/** A new email learner with a profile (register step 1 done), signed in on this page. */
+async function signUp(page: import('@playwright/test').Page, baseURL: string) {
   await page.goto('/kru/login');
   // Writes from a page carry its Origin (the Worker and Better Auth check it).
-  const headers = { origin: new URL(baseURL!).origin };
+  const headers = { origin: new URL(baseURL).origin };
   const res = await page.request.post('/api/auth/sign-up/email', {
     headers,
     data: { name: 'e2e', email: `kru-e2e-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`, password: 'password123' },
@@ -28,6 +29,11 @@ test('a full set shows its score by subject marks on the results screen', async 
     data: { expectUserId: userId, nickname: 'e2e', fullName: '', birthday: null, avatar: { id: 'bee', color: '#F6B23E' }, notebook: { goal: '', why: '', affirmation: '' } },
   });
   expect(profile.status()).toBe(200);
+  return headers;
+}
+
+test('a full set shows its score by subject marks on the results screen', async ({ page, baseURL }) => {
+  const headers = await signUp(page, baseURL!);
   const open = (await (await page.request.post('/api/kru/sets/a-full-1/start', { headers, data: {} })).json()) as KruOpenAttemptResponse;
   // Analysis (100 marks) all wrong, English and Good teacher (50 + 50) all right: 20 of 30, but 50%.
   const answers = open.questions.map((q) => {
@@ -40,4 +46,14 @@ test('a full set shows its score by subject marks on the results screen', async 
   await expect(page.getByTestId('result-pct')).toHaveText('50%');
   await expect(page.getByTestId('result-score')).toContainText('ถูก 20 จาก 30 ข้อ');
   await expect(page.getByTestId('result-score')).toContainText('ยังไม่ผ่าน');
+});
+
+test('a part of a page that fails to load says why in a toast', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  // The lessons list never answers (offline): the rest of the ภาค page still shows.
+  await page.route('**/api/kru/lessons', (route) => route.abort('internetdisconnected'));
+  await page.goto('/kru/part?id=a');
+  await expect(page.getByTestId('kru-toast')).toContainText('เชื่อมต่ออินเทอร์เน็ตไม่ได้');
+  await page.getByRole('button', { name: 'ปิดข้อความ' }).click();
+  await expect(page.getByTestId('kru-toast')).toHaveCount(0);
 });

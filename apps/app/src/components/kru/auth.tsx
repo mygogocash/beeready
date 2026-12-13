@@ -5,6 +5,7 @@ import { TextInput, View } from 'react-native';
 import { Button, T } from '@/components/ui';
 import { api } from '@/lib/api';
 import { kruApi } from '@/lib/kru-api';
+import { toastError } from '@/lib/kru-toast';
 
 /** Shared by log-in and register step 1: LINE and Google, when the server has them switched on. */
 export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบบ' | 'สมัคร' }) {
@@ -18,8 +19,9 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
     try {
       const { url } = await kruApi.signInSocialUrl(provider, '/kru');
       window.location.assign(url);
-    } catch {
+    } catch (e) {
       setBusy(null);
+      toastError(e, `${verb}ด้วย ${provider === 'line' ? 'LINE' : 'Google'} ไม่สำเร็จ ลองอีกครั้ง`);
     }
   };
   return (

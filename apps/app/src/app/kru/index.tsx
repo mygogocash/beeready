@@ -6,13 +6,13 @@ import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { CalendarBlock } from '@/components/kru/calendar';
 import { KruPage, SectionTitle } from '@/components/kru/page';
 import { ErrorState, Loading, T } from '@/components/ui';
-import { kruApi } from '@/lib/kru-api';
+import { errorMessage, kruApi } from '@/lib/kru-api';
 import { useKruData, useKruMe } from '@/lib/kru-hooks';
 
 /** Home: greeting, focus analysis (all parts vs 60%), the Parts cards and the calendar. */
 export default function KruHome() {
   const me = useKruMe();
-  const analysis = useKruData(() => kruApi.analysis());
+  const analysis = useKruData(() => kruApi.analysis(), [], { toast: false });
   const calendar = useKruData(() => kruApi.calendar());
   const a = analysis.data?.analysis;
   const focusPart = a?.parts.find((p) => p.partId === a.focusPartId);
@@ -31,7 +31,7 @@ export default function KruHome() {
       ) : null}
 
       {analysis.loading && !a ? <Loading /> : null}
-      {analysis.error && !a ? <ErrorState message="โหลดผลวิเคราะห์ไม่สำเร็จ" onRetry={analysis.reload} /> : null}
+      {analysis.error && !a ? <ErrorState message={errorMessage(analysis.error, 'โหลดผลวิเคราะห์ไม่สำเร็จ')} onRetry={analysis.reload} /> : null}
       {a ? (
         <>
           <T className="text-4xl font-bold" testID="focus-headline">

@@ -6,7 +6,7 @@ import { Pressable, View } from 'react-native';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { ErrorState, Loading, T } from '@/components/ui';
-import { kruApi } from '@/lib/kru-api';
+import { errorMessage, kruApi } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
 type Tab = 'passed' | 'below' | 'inProgress';
@@ -16,7 +16,7 @@ export default function History() {
   const params = useLocalSearchParams<{ part?: string; tab?: string }>();
   const part = kruPart(KRU_CATALOG, params.part ?? 'a') ?? kruPart(KRU_CATALOG, 'a')!;
   const [tab, setTab] = useState<Tab>((['passed', 'below', 'inProgress'] as const).find((t) => t === params.tab) ?? 'passed');
-  const h = useKruData(() => kruApi.history(part.id as KruPartId), [part.id]);
+  const h = useKruData(() => kruApi.history(part.id as KruPartId), [part.id], { toast: false });
   const tabs: [Tab, string][] = [
     ['passed', 'ผ่านแล้ว'],
     ['below', `ต่ำกว่า ${KRU_CATALOG.passPct}%`],
@@ -37,7 +37,7 @@ export default function History() {
           </Pressable>
         ))}
       </View>
-      {h.loading ? <Loading /> : h.error ? <ErrorState message="โหลดประวัติไม่สำเร็จ" onRetry={h.reload} /> : null}
+      {h.loading ? <Loading /> : h.error ? <ErrorState message={errorMessage(h.error, 'โหลดประวัติไม่สำเร็จ')} onRetry={h.reload} /> : null}
       {h.data && rows.length === 0 ? <T className="text-ink-500">ยังไม่มีชุดในหมวดนี้</T> : null}
       <View testID="history-rows" className="gap-3">
         {rows.map((r) => (
