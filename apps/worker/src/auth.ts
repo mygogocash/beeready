@@ -1,5 +1,6 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { createAuthMiddleware } from 'better-auth/api';
 import { anonymous } from 'better-auth/plugins';
 import { drizzle } from 'drizzle-orm/d1';
 
@@ -9,6 +10,7 @@ import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env
 import { verificationMail } from './kru/mail';
 import { hashPassword, verifyPassword } from './kru/password';
 import { isUserDeleted, type UserProgress } from './progress-do';
+import { replaceUnverifiedByEmail } from './unverified-cleanup';
 import { retireLinkedGuest } from './user-deletion';
 
 export interface AuthDeps {
@@ -64,6 +66,16 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
           },
         }
       : {}),
+    // Sign-up for an address held by an unverified account replaces that account (see
+    // replaceUnverifiedByEmail): the person who proves the inbox is the one who last chose a password.
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (!verify || ctx.path !== '/sign-up/email') return;
+        const since = Number(env.EMAIL_VERIFY_SINCE);
+        const email = (ctx.body as { email?: unknown } | undefined)?.email;
+        if (typeof email === 'string' && since > 0) await replaceUnverifiedByEmail(deps.db ?? env.DB, email, since);
+      }),
+    },
     plugins: [
       anonymous({
         ...anonymousBase,

@@ -75,3 +75,16 @@ describe("unverified sign-up clean-up", () => {
 		expect(accounts?.n).toBe(0);
 	});
 });
+
+describe("a pre-registered address", () => {
+	it("is taken over by the next sign-up, so the first password never works", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ id: "m" }), { status: 200 }));
+		const live = { ...withMail, EMAIL_VERIFY_SINCE: String(Date.now() - 60_000) };
+		const auth = createAuth(live);
+		const email = `pre-${crypto.randomUUID()}@example.com`;
+		await auth.handler(post("/sign-up/email", { name: "attacker", email, password: "attacker pass 1" }));
+		await auth.handler(post("/sign-up/email", { name: "owner", email, password: "owner pass 22" }));
+		const rows = await env.DB.prepare("SELECT name FROM user WHERE email = ?").bind(email).all<{ name: string }>();
+		expect(rows.results.map((r) => r.name)).toEqual(["owner"]);
+	});
+});

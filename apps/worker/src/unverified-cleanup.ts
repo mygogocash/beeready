@@ -19,6 +19,20 @@ const UNVERIFIED = `
   AND NOT EXISTS (SELECT 1 FROM session s WHERE s.user_id = u.id)
   AND NOT EXISTS (SELECT 1 FROM kru_learner l WHERE l.user_id = u.id)`;
 
+/**
+ * A new sign-up for an address that only has an unverified email account REPLACES that account,
+ * so nobody can park an address with a password of their own: whoever signs up last, and then
+ * proves the inbox, owns it. Only accounts made after `since` that never signed in are touched
+ * (same rules as the clean-up, without the age limit). Returns how many were removed.
+ */
+export async function replaceUnverifiedByEmail(db: D1Database, email: string, since: number): Promise<number> {
+  if (!Number.isFinite(since) || since <= 0) return 0;
+  const r = await db
+    .prepare(`DELETE FROM user WHERE id IN (SELECT u.id FROM user u WHERE lower(u.email) = lower(?) AND ${UNVERIFIED.replace('AND u.created_at < ?', 'AND ? > 0')})`)
+    .bind(email, since, Date.now()).run();
+  return r.meta.changes ?? 0;
+}
+
 /** Deletes up to `limit` email sign-ups left unverified for UNVERIFIED_DAYS; returns how many. */
 export async function cleanupUnverified(db: D1Database, opts: { since: number; now?: number; limit?: number }): Promise<number> {
   if (!Number.isFinite(opts.since) || opts.since <= 0) return 0;
