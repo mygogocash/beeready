@@ -52,11 +52,11 @@ The deployed admin is behind Cloudflare Access. Staff with a `gogocash.co` or `f
 
 | Mode | App | Admin |
 |---|---|---|
-| dev | https://beeready-dev.myinternal.workers.dev/ (also https://dev.beeready.formulal.cc/) | https://beeready-admin-dev.myinternal.workers.dev/ (Cloudflare Access) |
-| staging | https://beeready-staging.myinternal.workers.dev/ (also https://staging.beeready.formulal.cc/) | none |
+| dev | https://beeready-dev.myinternal.workers.dev/ (https://dev.beeready.formulal.cc/ is attached but not usable yet, see below) | https://beeready-admin-dev.myinternal.workers.dev/ (Cloudflare Access) |
+| staging | https://beeready-staging.myinternal.workers.dev/ (https://staging.beeready.formulal.cc/ is attached but not usable yet, see below) | none |
 | production | planned at https://beeready.formulal.cc/ | none |
 
-There is no public production site yet. Sign-in works only on the `workers.dev` addresses until each mode moves to its new host (below).
+There is no public production site yet. Until each mode moves to its new host (below), use the `workers.dev` addresses: on the `*.beeready.formulal.cc` hosts the Worker refuses sign-in, including the automatic guest sign-in, so the app cannot start a session and practice does not work there.
 
 ### Planned domains and email
 
