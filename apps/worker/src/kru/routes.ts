@@ -176,6 +176,7 @@ function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean, pageE
     deadline: a.limitSec === null ? null : a.startedAt + a.limitSec * 1000,
     state: a.state,
     pageEpoch,
+    savedEpoch: a.savedEpoch,
     resumed,
   };
 }

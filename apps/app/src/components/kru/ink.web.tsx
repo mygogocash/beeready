@@ -18,7 +18,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { showToast } from '@/lib/kru-toast';
-import { KRU_INK_PREFIX, wasDeleted } from '@/lib/store';
+import { KRU_INK_PREFIX, kruWritesBlocked } from '@/lib/store';
 
 /**
  * iPad ink for the lesson page: the whole page is paper. Tools: hand (scroll), pen, highlighter,
@@ -94,7 +94,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     // Only into the key these strokes were loaded from (never one learner's ink under another's).
     if (loadedFor !== storageKey) return;
     // An account deleted in this browser (another tab) must not get its handwriting back.
-    if (wasDeleted(userId)) return;
+    if (kruWritesBlocked(userId)) return;
     try {
       if (hist.present.length) localStorage.setItem(storageKey, JSON.stringify({ v: 1, strokes: hist.present }));
       else localStorage.removeItem(storageKey);

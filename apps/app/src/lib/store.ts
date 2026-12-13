@@ -838,6 +838,20 @@ function deletionUnsettled(): boolean {
   return (!!id && wasDeleted(id)) || readPendingDeletions().some((p) => !id || p.userId === id);
 }
 
+/**
+ * For the ครูผู้ช่วย pages, which don't run the sync loop: check the deletion receipts this browser
+ * holds once, so a deletion that finished while no tab heard back still clears its device data.
+ */
+export function settleKruDeletions(): void {
+  if (!readPendingDeletions().length) return;
+  void settleDeletedAccount().catch(() => undefined);
+}
+
+/** ครูผู้ช่วย device writes for `userId` stop once a deletion was asked for, settled or not. */
+export function kruWritesBlocked(userId: string): boolean {
+  return wasDeleted(userId) || readPendingDeletions().some((p) => p.userId === userId);
+}
+
 /** For the exam screen: whether `userId` was deleted in this browser (another tab included). */
 export function accountGone(userId: string): boolean {
   return wasDeleted(userId);
@@ -1094,7 +1108,7 @@ export function readKruUnsaved(userId: string, attemptId: string): KruUnsaved | 
 }
 
 export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved) {
-  if (wasDeleted(userId)) return;
+  if (kruWritesBlocked(userId)) return;
   // A page opened later (in another tab) owns the attempt now: an older page never replaces its copy.
   const kept = readKruUnsaved(userId, attemptId);
   if (kept && kept.epoch > value.epoch) return;

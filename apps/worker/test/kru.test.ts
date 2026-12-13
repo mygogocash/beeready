@@ -200,6 +200,8 @@ describe("kru practice", () => {
 		expect(kept.body.state).toEqual(newer);
 		// The same save again (a retry) is fine; one without page and number is refused once a page runs it.
 		const pageC = kept.body.pageEpoch;
+		// The state is the save of page B: a device copy from B or later is newer than it.
+		expect(kept.body.savedEpoch).toBe(pageB);
 		expect((await client.put(url, { state: newer, epoch: pageC, seq: 1 })).status).toBe(204);
 		expect((await client.put(url, { state: newer, epoch: pageC, seq: 1 })).status).toBe(204);
 		expect((await client.put(url, { state })).body).toEqual({ error: "stale_page" });
