@@ -108,8 +108,14 @@ function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): Kr
   const mine = kept.state as KruAttemptState;
   // The copy's page built on a saved state (base). If another page saved since, only the questions
   // the copy changed from that state are taken; every other answer stays the server's, so an answer
-  // confirmed meanwhile is not lost. (A copy without its base, from an older build, is taken whole.)
-  if (!kept.base || (kept.base.epoch === open.savedEpoch && kept.base.seq === open.savedSeq)) return mine;
+  // confirmed meanwhile is not lost. A copy without its base (an older build) can't be merged: it
+  // is taken only while nothing is saved on the server, never over saved answers.
+  if (!kept.base) {
+    if (open.savedEpoch === 0 && open.savedSeq === 0) return mine;
+    clearKruUnsaved(userId, open.attemptId, { belowEpoch: open.pageEpoch });
+    return null;
+  }
+  if (kept.base.epoch === open.savedEpoch && kept.base.seq === open.savedSeq) return mine;
   return mergeSnapshot((kept.origin ?? null) as KruAttemptState | null, mine, open.state);
 }
 
@@ -201,6 +207,13 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     try {
       await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq, base.current);
       inFlight.current = false;
+      // The server's saved state is now this save: later answers (and their device copies) build
+      // on it, so a change back to an earlier answer still counts as a change on reopen.
+      base.current = { epoch: open.pageEpoch, seq: snapshot.seq };
+      origin.current = snapshot.state;
+      // (pending may have been set again while the save was in flight: TypeScript can't see that.)
+      const later = pending.current as { state: KruAttemptState; seq: number } | null;
+      if (later) keep(later.seq, later.state);
       if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: snapshot.seq });
       if (pending.current) void flush(!alive.current);
       else if (alive.current) setUnsaved(false);
