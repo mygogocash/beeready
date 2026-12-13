@@ -31,6 +31,21 @@ It is planned to run as a LINE MINI App later.
 
 There is no public production site yet.
 
+### Planned domains and email
+
+Decided by the owner on 2026-12-13: BeeReady lives under the `formulal.cc` domain (no separate domain is bought).
+
+| Mode | Planned address | Today |
+| --- | --- | --- |
+| production | https://beeready.formulal.cc/ | not created yet |
+| staging | https://staging.beeready.formulal.cc/ | the `workers.dev` address above |
+| dev | https://dev.beeready.formulal.cc/ | the `workers.dev` address above |
+
+- Email (verification and password reset, through Resend) will send from `noreply@beeready.formulal.cc`. Email stays off until `RESEND_API_KEY` is set as a Worker secret and the domain is verified in Resend.
+- The public contact address is `info@formulal.cc`, the same mailbox as in [LICENSE](LICENSE).
+- A Worker Custom Domain needs the `formulal.cc` zone to be active in the same Cloudflare account as the Workers (see `ACCOUNT_ID` in `apps/worker/cloudflare.config.ts`).
+- When a mode moves to its new address, change its `url` in `apps/worker/cloudflare.config.ts` (it becomes `BETTER_AUTH_URL`, which the origin check also uses), the URLs in `.github/workflows/deploy-app.yml`, and the LINE and Google callback URLs (`/api/auth/callback/line`, `/api/auth/callback/google`).
+
 ## Run it locally
 
 ```sh
