@@ -1,0 +1,209 @@
+import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, KRU_CATALOG, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
+import { Link, useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
+
+import { NumberedQuestion } from '@/components/kru/choices';
+import { LessonInk } from '@/components/kru/ink';
+import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
+import { Button, ErrorState, Loading, RichText, T } from '@/components/ui';
+import { kruApi, trialEnded } from '@/lib/kru-api';
+import { useKruData } from '@/lib/kru-hooks';
+
+function Block({ block }: { block: LessonBlock }) {
+  switch (block.type) {
+    case 'paragraph':
+      return <RichText text={block.text} />;
+    case 'example':
+      return (
+        <View className="gap-1 rounded-2xl bg-ink-100 p-4">
+          {block.label ? <T className="text-xs font-bold">{block.label}</T> : null}
+          <RichText text={block.text} className="text-lg" />
+          {block.gloss ? <T className="text-sm text-ink-700">{block.gloss}</T> : null}
+        </View>
+      );
+    case 'formula':
+      return <T className="self-start rounded-2xl bg-navy-900 px-4 py-3 text-lg font-bold text-white">{block.text}</T>;
+    case 'tip':
+      return (
+        <View className="rounded-2xl border border-dashed border-ink-900 p-4">
+          <RichText text={block.text} />
+        </View>
+      );
+    case 'list':
+      return (
+        <View className="gap-1">
+          {block.items.map((item, i) => (
+            <RichText key={i} text={`• ${item}`} />
+          ))}
+        </View>
+      );
+    case 'table':
+      return (
+        <View className="overflow-hidden rounded-2xl border border-ink-300">
+          <View className="flex-row bg-ink-100">
+            {block.header.map((h) => (
+              <T key={h} className="flex-1 p-2 text-sm font-bold">
+                {h}
+              </T>
+            ))}
+          </View>
+          {block.rows.map((r, i) => (
+            <View key={i} className="flex-row border-t border-ink-100">
+              {r.map((cell, j) => (
+                <T key={j} className="flex-1 p-2 text-sm">
+                  {cell}
+                </T>
+              ))}
+            </View>
+          ))}
+        </View>
+      );
+  }
+}
+
+/**
+ * The lesson (knowledge) page: outline, sections, the 5-question ลองทำ quiz with เฉลย, then the
+ * practice set and the next lesson. Reading progress is saved as sections scroll into view. On iPad
+ * the whole page is paper (LessonInk).
+ */
+export default function LessonPage() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const lesson = useKruData(() => kruApi.lesson(id ?? ''), [id]);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [result, setResult] = useState<KruQuizResponse | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [seen, setSeen] = useState<string[]>([]);
+  const offsets = useRef<Record<string, number>>({});
+  const pending = useRef<Set<string>>(new Set());
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (lesson.data) setSeen(lesson.data.seen);
+  }, [lesson.data]);
+
+  if (lesson.loading) return <KruPage><Loading /></KruPage>;
+  if (trialEnded(lesson.error)) return <KruPage><TrialGate /></KruPage>;
+  if (!lesson.data) return <KruPage><ErrorState message="ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ" onRetry={lesson.reload} /></KruPage>;
+
+  const { info, doc, quiz } = lesson.data;
+  const part = KRU_CATALOG.parts.find((p) => p.id === info.partId)!;
+  const outline = lessonOutline(doc);
+  const progress = readingProgress(doc, seen);
+  const practice = doc.practiceSetId ? kruSet(KRU_CATALOG, doc.practiceSetId) : undefined;
+  const next = doc.nextLessonId ? kruLesson(KRU_CATALOG, doc.nextLessonId) : undefined;
+
+  const onScroll = (y: number, height: number) => {
+    const fresh = Object.entries(offsets.current)
+      .filter(([sid, top]) => top < y + height * 0.8 && !seen.includes(sid))
+      .map(([sid]) => sid);
+    if (!fresh.length) return;
+    setSeen((s) => [...new Set([...s, ...fresh])]);
+    fresh.forEach((f) => pending.current.add(f));
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const batch = [...pending.current];
+      pending.current.clear();
+      kruApi.reading(info.id, batch).catch(() => undefined);
+    }, 1500);
+  };
+
+  const check = async () => {
+    setBusy(true);
+    try {
+      setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null }))));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <KruPage testID="kru-lesson" onScroll={onScroll}>
+      <LessonInk lessonId={info.id}>
+        <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
+        <View className="gap-2">
+          <T className="text-sm text-ink-500">
+            {part.title} · {doc.kicker ?? info.title}
+          </T>
+          <T className="text-4xl font-bold">{doc.title}</T>
+          <T className="text-ink-700">{doc.subtitle}</T>
+        </View>
+        <View className="flex-row flex-wrap gap-8">
+          <View className="w-60 gap-2" testID="lesson-outline">
+            <T className="font-bold">ในบทนี้</T>
+            {outline.map((s, i) => (
+              <T key={s.id} className={`text-sm ${seen.includes(s.id) ? 'font-bold' : 'text-ink-700'}`}>
+                {i + 1} {s.title}
+              </T>
+            ))}
+            <T className="text-sm" testID="reading-progress">
+              อ่านไปแล้ว {progress}%
+            </T>
+            <View className="h-2 overflow-hidden rounded-full bg-ink-100">
+              <View style={{ width: `${progress}%` }} className="h-full bg-navy-900" />
+            </View>
+          </View>
+          <View className="min-w-[300px] flex-1 gap-8">
+            {doc.sections.map((s, i) => (
+              <View key={s.id} className="gap-3" onLayout={(e) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>
+                <T className="text-2xl font-bold">
+                  {i + 1} {s.title}
+                </T>
+                {s.blocks.map((b, j) => (
+                  <Block key={j} block={b} />
+                ))}
+              </View>
+            ))}
+            <View className="gap-4" onLayout={(e) => (offsets.current.quiz = e.nativeEvent.layout.y)} testID="lesson-quiz">
+              <T className="text-2xl font-bold">
+                {doc.sections.length + 1} ลองทำ {LESSON_QUIZ_SIZE} ข้อ
+              </T>
+              {quiz.map((q, i) => {
+                const review = result?.review.find((r) => r.questionId === q.id);
+                return (
+                  <NumberedQuestion
+                    key={q.id}
+                    n={i + 1}
+                    question={q}
+                    choice={answers[q.id]}
+                    onChoose={result ? undefined : (c) => setAnswers((a) => ({ ...a, [q.id]: c }))}
+                    review={review}
+                    showExplanation={!!review && (showAll || !review.correct)}
+                  />
+                );
+              })}
+              {result ? (
+                <View className="flex-row flex-wrap items-center gap-3">
+                  <T className="text-lg font-bold" testID="quiz-score">
+                    ถูก {result.correct} จาก {result.total} ข้อ · ความเข้าใจ {result.pct}%
+                  </T>
+                  <Button variant="ghost" label={showAll ? 'ซ่อนเฉลยข้อที่ถูก' : `ดูเฉลยทั้ง ${LESSON_QUIZ_SIZE} ข้อ`} onPress={() => setShowAll((s) => !s)} />
+                  <Button variant="plain" label="ทำอีกครั้ง" onPress={() => (setResult(null), setAnswers({}), setShowAll(false))} />
+                </View>
+              ) : (
+                <Button label="ตรวจคำตอบ" onPress={check} busy={busy} disabled={Object.keys(answers).length < quiz.length} testID="quiz-check" />
+              )}
+            </View>
+            <View className="gap-3 rounded-3xl bg-navy-900 p-6">
+              <T className="text-2xl font-bold text-white">จบบทนี้แล้ว</T>
+              <T className="text-white">ลองใช้สิ่งที่เรียนกับชุดฝึก {practice?.questionCount ?? ''} ข้อ ทำครบแล้วค่อยดูเฉลย</T>
+              <View className="flex-row flex-wrap gap-2">
+                {practice ? (
+                  <Link href={`/kru/set?id=${practice.id}`} className="rounded-2xl bg-honey-300 px-4 py-2">
+                    <T className="font-bold">ไป{practice.title}</T>
+                  </Link>
+                ) : null}
+                {next ? (
+                  <Link href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} className="rounded-2xl border border-white px-4 py-2">
+                    <T className="text-white">บทถัดไป: {next.title}</T>
+                  </Link>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        </View>
+      </LessonInk>
+    </KruPage>
+  );
+}

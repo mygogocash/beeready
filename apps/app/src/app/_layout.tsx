@@ -18,7 +18,8 @@ export default function RootLayout() {
     // First effect after hydration: React is attached and taps work. Used for TTI measurements.
     if (Platform.OS === 'web') performance.mark('bee:hydrated');
     // Read localStorage, then make sure there is a session (a guest if needed) and sync progress.
-    startSync();
+    // Not on the ครูผู้ช่วย pages (/kru): they start at log-in or register, never as a guest.
+    if (Platform.OS !== 'web' || !window.location.pathname.startsWith('/kru')) startSync();
   }, []);
   // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.
   if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;

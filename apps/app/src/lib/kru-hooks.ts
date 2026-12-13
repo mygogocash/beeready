@@ -1,0 +1,73 @@
+import type { KruMeResponse } from '@beeready/shared';
+import { router } from 'expo-router';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+
+import { kruApi, needsSignIn } from './kru-api';
+
+/** Loads `load()` once (and on reload()), sending signed-out visitors to the log-in page. */
+export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = []) {
+  const [state, setState] = useState<{ data: T | null; error: unknown; loading: boolean }>({ data: null, error: null, loading: true });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setState((s) => ({ ...s, loading: true, error: null }));
+    load().then(
+      (data) => alive && setState({ data, error: null, loading: false }),
+      (error) => {
+        if (!alive) return;
+        if (needsSignIn(error)) router.replace('/kru/login');
+        setState({ data: null, error, loading: false });
+      },
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, ...deps]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { ...state, reload };
+}
+
+// The signed-in learner (header pill, avatar menu, greetings), shared by every page.
+let me: KruMeResponse | null = null;
+let meLoading: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+
+export function setKruMe(value: KruMeResponse | null) {
+  me = value;
+  emit();
+}
+
+export function refreshKruMe(): Promise<void> {
+  meLoading = kruApi.me().then(
+    (value) => setKruMe(value),
+    (e) => {
+      setKruMe(null);
+      throw e;
+    },
+  );
+  return meLoading;
+}
+
+/** The learner, loaded once per page load. `requireProfile` sends sign-ups without one to register step 1. */
+export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean } = { redirect: true, requireProfile: true }) {
+  const value = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => me,
+    () => null,
+  );
+  useEffect(() => {
+    if (me || meLoading) return;
+    refreshKruMe().catch((e) => {
+      if (opts.redirect !== false && needsSignIn(e)) router.replace('/kru/login');
+    });
+  }, [opts.redirect]);
+  useEffect(() => {
+    if (value && !value.profile && opts.requireProfile !== false) router.replace('/kru/register?step=1');
+  }, [value, opts.requireProfile]);
+  return value;
+}
