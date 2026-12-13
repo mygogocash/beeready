@@ -36,6 +36,7 @@ import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { kruRoutes } from './kru/routes';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
+import { withSecurityHeaders } from './security-headers';
 import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
 export { UserProgress } from './progress-do';
@@ -383,16 +384,20 @@ app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL)
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (maintenanceOn(env.MAINTENANCE)) {
+    const closed = maintenanceResponse(request);
+    if (closed) return closed;
+  }
+  const { pathname } = new URL(request.url);
+  // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
+  if (env.ASSETS && pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+  return app.fetch(request, env, ctx);
+}
+
 export default {
   async fetch(request, env, ctx) {
-    if (maintenanceOn(env.MAINTENANCE)) {
-      const closed = maintenanceResponse(request);
-      if (closed) return closed;
-    }
-    const { pathname } = new URL(request.url);
-    // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
-    if (env.ASSETS && pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    return app.fetch(request, env, ctx);
+    return withSecurityHeaders(await route(request, env, ctx));
   },
   /**
    * Cron Triggers (cloudflare.config.ts). Every hour ("47 * * * *"): finish deletions whose erase

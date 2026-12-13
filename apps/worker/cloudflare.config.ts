@@ -76,6 +76,10 @@ const WORKER_EXPORTS = {
 // cap it. 30 a minute leaves room for many devices behind one carrier-grade NAT or school network.
 // Namespace IDs are account-wide integers chosen by us; one per mode keeps the counters apart.
 const GUEST_SIGNUP_LIMIT = { limit: 30, period: 60 } as const;
+// `cf dev` has no cf-connecting-ip, so every local browser shares one key ("local"). The e2e smoke
+// signs up a fresh guest in almost every test, from parallel workers, and went past 30 a minute.
+// Local runs only: deployed modes keep the limit above.
+const LOCAL_GUEST_SIGNUP_LIMIT = { limit: 1000, period: 60 } as const;
 
 // Practice answer checks (GET /api/check) per user. The browser's packs carry no answers, so each
 // check reveals one; 60 a minute is far above a person answering (one every few seconds) and
@@ -213,7 +217,10 @@ export default defineConfig((ctx) => {
 				...googleSecret,
 				DB: bindings.d1(mode.d1),
 				ASSETS: bindings.assets(),
-				GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: mode.rateLimitNamespace, simple: GUEST_SIGNUP_LIMIT }),
+				GUEST_SIGNUP_LIMIT: bindings.rateLimit({
+					namespace: mode.rateLimitNamespace,
+					simple: local ? LOCAL_GUEST_SIGNUP_LIMIT : GUEST_SIGNUP_LIMIT,
+				}),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				EXPORT_LIMIT: bindings.rateLimit({ namespace: mode.exportLimitNamespace, simple: EXPORT_LIMIT }),
 				...maintenance,

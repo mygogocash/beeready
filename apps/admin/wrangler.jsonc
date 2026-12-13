@@ -5,6 +5,8 @@
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "disable_nodejs_console_module"],
+  // No per-version Preview URLs: they are extra hostnames that Cloudflare Access may not cover.
+  "preview_urls": false,
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "d1_databases": [{ "binding": "D1", "database_name": "beeready-admin-dev", "database_id": "3e8063c7-33d0-4ed8-aec4-8dd67fc16252", "remote": true }],
   "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-dev" }],
