@@ -1,3 +1,4 @@
+import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, lockQuestionForDelete, releaseQuestionLock } from '../src/collections/Questions'
@@ -96,7 +97,7 @@ describe('studio write guards on questions', () => {
   it('leaves no lock behind and refuses a write while another holds the lock', async () => {
     const { payload } = local
     const drizzle = (payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<unknown[]> } }).drizzle
-    const { sql } = await import('@payloadcms/db-d1-sqlite/drizzle')
+
     expect(await drizzle.all(sql`SELECT * FROM question_locks`)).toHaveLength(0)
     const editor = (await payload.find({ collection: 'users', where: { email: { equals: 'editor@example.test' } } })).docs[0]
     const { docs: [sample] } = await payload.find({ collection: 'questions', limit: 1, depth: 0, where: { questionId: { not_in: ['guard-1', 'guard-2'] } } })
@@ -122,25 +123,47 @@ describe('studio write guards on questions', () => {
   })
 })
 
-describe('studio staff actions target the account the row showed', () => {
-  it('changes nothing when the id now belongs to a different email', async () => {
-    const { sameAccount } = await import('../src/studio/accounts')
+describe('account lock fences every change of an account', () => {
+  it('refuses other writes while held, lets the holder write, and frees the account afterwards', async () => {
+    const { lockAccount, unlockAccount } = await import('../src/lib/account-lock')
     const { payload } = local
     const admin = await anAdmin()
     const as = { user: admin, overrideAccess: false as const }
     const target = await payload.create({ collection: 'users', data: { email: 'target@example.test', password: 'test password', role: 'reviewer' } })
 
-    const stale = await payload.update({ collection: 'users', where: sameAccount(target.id, 'someone-else@example.test', target.createdAt), data: { role: 'admin' }, ...as })
-    expect(stale.docs).toHaveLength(0)
-    const gone = await payload.delete({ collection: 'users', where: sameAccount(target.id, 'someone-else@example.test', target.createdAt), ...as })
-    expect(gone.docs).toHaveLength(0)
+    const held: Record<string, unknown> = {}
+    await lockAccount(payload, held, target.id)
+    try {
+      // Anyone else (/admin, REST, another studio action): no change, no delete, no second lock.
+      await expect(payload.update({ collection: 'users', id: target.id, data: { email: 'other@example.test' }, ...as })).rejects.toThrow(/changing this account/)
+      await expect(payload.delete({ collection: 'users', id: target.id, ...as })).rejects.toThrow(/changing this account/)
+      await expect(lockAccount(payload, {}, target.id)).rejects.toThrow(/changing this account/)
+      // The holder writes through its own lock.
+      const changed = await payload.update({ collection: 'users', id: target.id, data: { role: 'editor' }, context: held, ...as })
+      expect(changed.role).toBe('editor')
+    } finally {
+      await unlockAccount(payload, held, target.id)
+    }
 
-    // Same id and email, but another account instance (created at a different time): nothing changes.
-    const recreated = await payload.update({ collection: 'users', where: sameAccount(target.id, 'target@example.test', '2000-01-01T00:00:00.000Z'), data: { role: 'admin' }, ...as })
-    expect(recreated.docs).toHaveLength(0)
+    // Released: an ordinary write takes and frees the lock by itself.
+    const after = await payload.update({ collection: 'users', id: target.id, data: { name: 'Target' }, ...as })
+    expect(after.name).toBe('Target')
+    const drizzle = (payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<unknown[]> } }).drizzle
+    expect(await drizzle.all(sql`SELECT * FROM account_locks`)).toHaveLength(0)
+    await payload.delete({ collection: 'users', id: target.id, ...as })
+    expect(await drizzle.all(sql`SELECT * FROM account_locks`)).toHaveLength(0)
+  })
 
-    const changed = await payload.update({ collection: 'users', where: sameAccount(target.id, ' Target@Example.test ', target.createdAt), data: { role: 'editor' }, ...as })
-    expect(changed.docs.map((d) => d.role)).toEqual(['editor'])
+  it('takes over a lock that has expired', async () => {
+    const { lockAccount, unlockAccount } = await import('../src/lib/account-lock')
+    const { payload } = local
+    const user = await payload.create({ collection: 'users', data: { email: 'stale-lock@example.test', password: 'test password', role: 'editor' } })
+    const drizzle = (payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<unknown[]> } }).drizzle
+    await drizzle.all(sql`INSERT INTO account_locks (user_id, token, expires_at) VALUES (${user.id}, 'old', ${Date.now() - 1}) RETURNING token`)
+    const context: Record<string, unknown> = {}
+    await lockAccount(payload, context, user.id)
+    await unlockAccount(payload, context, user.id)
+    expect(await drizzle.all(sql`SELECT * FROM account_locks`)).toHaveLength(0)
   })
 })
 
