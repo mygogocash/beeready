@@ -26,6 +26,9 @@ export const Users: CollectionConfig = {
     read: selfOrAdmin,
     update: selfOrAdmin,
     delete: adminOnly,
+    // Unlocking resets the failed-login counter. Payload's default lets any signed-in user do it,
+    // so an editor could unlock an admin after every few guesses and never hit the lockout.
+    unlock: adminOnly,
   },
   hooks: {
     beforeChange: [

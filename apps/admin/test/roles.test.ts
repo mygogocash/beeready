@@ -135,6 +135,17 @@ describe('users and roles', () => {
     await payload.update({ collection: 'users', id: people.editor2.id, data: { role: 'editor' }, ...as(people.owner) })
   })
 
+  it('lets only admins unlock an account (unlocking resets the failed-login counter)', async () => {
+    for (const key of ['editor', 'reviewer'] as const) {
+      await expect(
+        payload.unlock({ collection: 'users', data: { email: people.owner.email } as never, overrideAccess: false, req: { user: session(people[key]) } }),
+      ).rejects.toThrow()
+    }
+    await expect(
+      payload.unlock({ collection: 'users', data: { email: people.editor.email } as never, overrideAccess: false, req: { user: session(people.owner) } }),
+    ).resolves.toBe(true)
+  })
+
   it('shows admins every user, and editors and reviewers only themselves', async () => {
     expect((await payload.find({ collection: 'users', ...as(people.owner) })).totalDocs).toBe(5)
     for (const key of ['editor', 'reviewer'] as const) {

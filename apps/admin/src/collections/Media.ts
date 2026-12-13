@@ -36,8 +36,13 @@ export const Media: CollectionConfig = {
   },
   hooks: {
     beforeChange: [
-      ({ data, req }) => {
+      ({ data, operation, req }) => {
         if (!req.file) return data
+        // Replacing the file of an existing upload is as destructive as deleting it, which only
+        // admins may do. Editors can still change the alt text, or upload a new image.
+        if (operation === 'update' && !hasRole(req.user, 'admin')) {
+          throw new APIError('Only an admin can replace the file of an existing image: upload a new one instead.', 403, null, true)
+        }
         const problem = mediaUploadProblem(data.mimeType, data.filename)
         if (problem) throw new APIError(problem, 400, null, true)
         return data
