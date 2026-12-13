@@ -1,0 +1,126 @@
+/**
+ * Ink on the lesson page (iPad: the whole page is paper). Pure geometry and state, so the web
+ * layer only handles pointer events and drawing. Points are CSS pixels relative to the page
+ * content box; `w` is that box's width when the stroke was drawn, so strokes can be scaled when
+ * the page is rotated.
+ */
+export type InkTool = 'hand' | 'pen' | 'highlighter' | 'eraser';
+export type InkPoint = [x: number, y: number];
+export interface InkStroke {
+  tool: 'pen' | 'highlighter';
+  color: string;
+  size: number;
+  w: number;
+  points: InkPoint[];
+}
+export interface InkDoc {
+  v: 1;
+  strokes: InkStroke[];
+}
+
+export const INK_COLORS = ['#1F2937', '#2563EB', '#DC2626'] as const;
+export const INK_SIZE = { pen: 2.5, highlighter: 16 } as const;
+export const HIGHLIGHT_OPACITY = 0.35;
+export const ERASER_RADIUS = 12;
+export const INK_HISTORY = 50;
+/** Ignore pointer moves closer than this to the last point (px). */
+export const MIN_STEP = 1.5;
+
+export const EMPTY_INK: InkDoc = { v: 1, strokes: [] };
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** Adds a point unless it is too close to the previous one. Returns the same array when skipped. */
+export function addPoint(points: InkPoint[], p: InkPoint): InkPoint[] {
+  const last = points[points.length - 1];
+  if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < MIN_STEP) return points;
+  return [...points, [round(p[0]), round(p[1])]];
+}
+
+const round = (n: number) => Math.round(n * 10) / 10;
+
+/** Smooth SVG path through the points (quadratic curves through the midpoints). */
+export function strokePath(points: InkPoint[], scale = 1): string {
+  if (points.length === 0) return '';
+  const s = (p: InkPoint) => `${round(p[0] * scale)} ${round(p[1] * scale)}`;
+  if (points.length === 1) {
+    const [x, y] = points[0];
+    return `M${s([x, y])} L${s([x + 0.1, y + 0.1])}`;
+  }
+  let d = `M${s(points[0])}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    d += ` Q${s(a)} ${s([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])}`;
+  }
+  return `${d} L${s(points[points.length - 1])}`;
+}
+
+/** Indexes of strokes the eraser at `p` touches (any point, or any segment, within the radius). */
+export function eraseHits(strokes: InkStroke[], p: InkPoint, radius = ERASER_RADIUS): number[] {
+  const hits: number[] = [];
+  strokes.forEach((st, i) => {
+    const reach = radius + st.size / 2;
+    const pts = st.points;
+    for (let j = 0; j < pts.length; j++) {
+      const a = pts[j];
+      const b = pts[j + 1] ?? a;
+      if (segmentDistance(p, a, b) <= reach) {
+        hits.push(i);
+        return;
+      }
+    }
+  });
+  return hits;
+}
+
+function segmentDistance(p: InkPoint, a: InkPoint, b: InkPoint): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = dx * dx + dy * dy;
+  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+/** Undo history: a capped list of earlier stroke lists. */
+export interface InkHistory {
+  past: InkStroke[][];
+  present: InkStroke[];
+}
+
+export function commit(h: InkHistory, next: InkStroke[]): InkHistory {
+  if (next === h.present) return h;
+  return { past: [...h.past, h.present].slice(-INK_HISTORY), present: next };
+}
+
+export function undo(h: InkHistory): InkHistory {
+  if (h.past.length === 0) return h;
+  return { past: h.past.slice(0, -1), present: h.past[h.past.length - 1] };
+}
+
+/** Reads a saved doc, dropping anything malformed (storage is user-controlled). */
+export function parseInk(raw: unknown): InkDoc {
+  if (!raw || typeof raw !== 'object' || (raw as InkDoc).v !== 1 || !Array.isArray((raw as InkDoc).strokes)) {
+    return EMPTY_INK;
+  }
+  const strokes = (raw as InkDoc).strokes.filter(
+    (s): s is InkStroke =>
+      !!s &&
+      (s.tool === 'pen' || s.tool === 'highlighter') &&
+      typeof s.color === 'string' &&
+      HEX.test(s.color) &&
+      typeof s.size === 'number' &&
+      s.size > 0 &&
+      s.size <= 64 &&
+      typeof s.w === 'number' &&
+      s.w > 0 &&
+      Array.isArray(s.points) &&
+      s.points.length > 0 &&
+      s.points.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n))),
+  );
+  return { v: 1, strokes };
+}
+
+export function isInkColor(c: string): boolean {
+  return HEX.test(c);
+}

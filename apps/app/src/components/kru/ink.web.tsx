@@ -1,0 +1,379 @@
+import {
+  EMPTY_INK,
+  HIGHLIGHT_OPACITY,
+  INK_COLORS,
+  INK_SIZE,
+  type InkHistory,
+  type InkPoint,
+  type InkStroke,
+  type InkTool,
+  addPoint,
+  commit,
+  eraseHits,
+  isInkColor,
+  parseInk,
+  strokePath,
+  undo as undoInk,
+} from '@beeready/shared';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+
+/**
+ * iPad ink for the lesson page: the whole page is paper. Tools: hand (scroll), pen, highlighter,
+ * eraser, 3 colours plus a custom one, undo, and an icon-only export that prints the page with
+ * the handwriting (the browser's "Save as PDF"). With an Apple Pencil, fingers keep scrolling
+ * and only the pencil writes. Ink is kept on this device per lesson (server sync comes later).
+ *
+ * The export leaves out the header and footer. The toolbar shows on tablets (coarse pointer, 700px+ wide) or with ?ink=1; desktop and phones
+ * get the plain page, as designed.
+ */
+const key = (lessonId: string) => `kru-ink:${lessonId}`;
+
+function load(lessonId: string): InkStroke[] {
+  try {
+    return parseInk(JSON.parse(localStorage.getItem(key(lessonId)) ?? 'null')).strokes;
+  } catch {
+    return EMPTY_INK.strokes;
+  }
+}
+
+function wantsInk(): boolean {
+  if (new URLSearchParams(window.location.search).get('ink') === '1') return true;
+  return window.matchMedia('(pointer: coarse) and (min-width: 700px)').matches;
+}
+
+const PRINT_CSS = `
+@media print {
+  [data-ink-toolbar], [data-testid="kru-header"], [data-testid="kru-footer"] { display: none !important; }
+  [data-ink-mark] { display: block !important; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Let the page's scroll view grow so every page prints, not just the first screen. */
+  html, body, #root, div:has([data-testid="ink-page"]) {
+    height: auto !important; max-height: none !important; overflow: visible !important; flex: none !important;
+  }
+}`;
+
+/** A4 printable width in CSS px (210mm minus default margins), for the export scale. */
+const PRINT_WIDTH = 700;
+
+/**
+ * Keeps the page at its on-screen width when printing and scales it down to fit, so the text
+ * does not reflow under the handwriting.
+ */
+const printFit = (w: number) =>
+  w > PRINT_WIDTH
+    ? `@media print { [data-testid="ink-page"] { width: ${w}px !important; zoom: ${(PRINT_WIDTH / w).toFixed(4)}; } }`
+    : '';
+
+export function LessonInk({ lessonId, children }: { lessonId: string; children: ReactNode }) {
+  const [enabled, setEnabled] = useState(false);
+  const [tool, setTool] = useState<InkTool>('hand');
+  const [color, setColor] = useState<string>(INK_COLORS[0]);
+  const [custom, setCustom] = useState<string | null>(null);
+  const [hist, setHist] = useState<InkHistory>({ past: [], present: [] });
+  const [live, setLive] = useState<InkStroke | null>(null);
+  const [width, setWidth] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const penSeen = useRef(false);
+  const drawing = useRef<{ id: number; stroke: InkStroke } | null>(null);
+  const erasing = useRef<{ id: number; start: InkStroke[]; left: InkStroke[] } | null>(null);
+
+  useEffect(() => {
+    setEnabled(wantsInk());
+    setHist({ past: [], present: load(lessonId) });
+  }, [lessonId]);
+
+  useEffect(() => {
+    try {
+      if (hist.present.length) localStorage.setItem(key(lessonId), JSON.stringify({ v: 1, strokes: hist.present }));
+      else localStorage.removeItem(key(lessonId));
+    } catch {
+      // Storage full or blocked: the ink still works for this visit.
+    }
+  }, [hist.present, lessonId]);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const pointAt = (e: React.PointerEvent): InkPoint => {
+    const r = box.current!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+
+  // Fingers scroll once a pencil has been used (palm rejection); otherwise any pointer writes.
+  const writes = (e: React.PointerEvent) => tool !== 'hand' && (e.pointerType === 'pen' || !penSeen.current);
+
+  const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'pen') penSeen.current = true;
+    if (!writes(e) || drawing.current || erasing.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const p = pointAt(e);
+    if (tool === 'eraser') {
+      const hits = new Set(eraseHits(hist.present, p));
+      erasing.current = { id: e.pointerId, start: hist.present, left: hist.present.filter((_, i) => !hits.has(i)) };
+      setHist((h) => ({ ...h, present: erasing.current!.left }));
+      return;
+    }
+    const t = tool as 'pen' | 'highlighter';
+    drawing.current = { id: e.pointerId, stroke: { tool: t, color, size: INK_SIZE[t], w: width || 1, points: [p] } };
+    setLive(drawing.current.stroke);
+  };
+
+  const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const p = pointAt(e);
+    const er = erasing.current;
+    if (er && er.id === e.pointerId) {
+      const hits = new Set(eraseHits(er.left, p));
+      if (hits.size) {
+        er.left = er.left.filter((_, i) => !hits.has(i));
+        setHist((h) => ({ ...h, present: er.left }));
+      }
+      return;
+    }
+    const d = drawing.current;
+    if (!d || d.id !== e.pointerId) return;
+    const events = 'getCoalescedEvents' in e.nativeEvent ? e.nativeEvent.getCoalescedEvents() : [];
+    let pts = d.stroke.points;
+    for (const ce of events.length ? events : [e.nativeEvent]) {
+      const r = box.current!.getBoundingClientRect();
+      pts = addPoint(pts, [ce.clientX - r.left, ce.clientY - r.top]);
+    }
+    if (pts !== d.stroke.points) {
+      d.stroke = { ...d.stroke, points: pts };
+      setLive(d.stroke);
+    }
+  };
+
+  const onUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    const er = erasing.current;
+    if (er && er.id === e.pointerId) {
+      erasing.current = null;
+      // One undo step for the whole eraser drag.
+      setHist((h) => commit({ past: h.past, present: er.start }, er.left === er.start ? er.start : er.left));
+      return;
+    }
+    const d = drawing.current;
+    if (!d || d.id !== e.pointerId) return;
+    drawing.current = null;
+    setLive(null);
+    setHist((h) => commit(h, [...h.present, d.stroke]));
+  };
+
+  const doUndo = useCallback(() => setHist(undoInk), []);
+  const exportPdf = () => window.print();
+
+  const pick = (c: string) => {
+    setColor(c);
+    if (tool === 'hand' || tool === 'eraser') setTool('pen');
+  };
+
+  const active = enabled && tool !== 'hand';
+  const draw = (s: InkStroke, i: number | string) => (
+    <path
+      key={i}
+      d={strokePath(s.points, s.w && width ? width / s.w : 1)}
+      fill="none"
+      stroke={s.color}
+      strokeWidth={s.size}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      opacity={s.tool === 'highlighter' ? HIGHLIGHT_OPACITY : 1}
+      style={s.tool === 'highlighter' ? { mixBlendMode: 'multiply' } : undefined}
+    />
+  );
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <style>{PRINT_CSS + printFit(width)}</style>
+      {enabled ? (
+        <Toolbar
+          tool={tool}
+          setTool={setTool}
+          color={color}
+          pick={pick}
+          custom={custom}
+          setCustom={(c) => {
+            setCustom(c);
+            pick(c);
+          }}
+          canUndo={hist.past.length > 0}
+          undo={doUndo}
+          exportPdf={exportPdf}
+        />
+      ) : null}
+      <div ref={box} data-testid="ink-page" style={{ position: 'relative' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>{children}</div>
+        <svg
+          data-testid="ink-layer"
+          width="100%"
+          height="100%"
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            overflow: 'visible',
+            pointerEvents: active ? 'auto' : 'none',
+            // Pencil only after one is seen, so fingers can still scroll the page.
+            touchAction: active && !penSeen.current ? 'none' : 'pan-y',
+            cursor: active ? (tool === 'eraser' ? 'cell' : 'crosshair') : undefined,
+          }}
+        >
+          {hist.present.map(draw)}
+          {live ? draw(live, 'live') : null}
+        </svg>
+        <div
+          data-ink-mark
+          aria-hidden
+          style={{
+            display: 'none',
+            position: 'fixed',
+            bottom: 8,
+            right: 12,
+            fontSize: 11,
+            color: '#9CA3AF',
+          }}
+        >
+          BeeReady
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const TOOLS: { id: InkTool; label: string; icon: string }[] = [
+  { id: 'hand', label: 'เลื่อนหน้า', icon: '✋' },
+  { id: 'pen', label: 'ปากกา', icon: '✎' },
+  { id: 'highlighter', label: 'ไฮไลต์', icon: '▮' },
+  { id: 'eraser', label: 'ยางลบ', icon: '⌫' },
+];
+
+function Toolbar(props: {
+  tool: InkTool;
+  setTool: (t: InkTool) => void;
+  color: string;
+  pick: (c: string) => void;
+  custom: string | null;
+  setCustom: (c: string) => void;
+  canUndo: boolean;
+  undo: () => void;
+  exportPdf: () => void;
+}) {
+  const btn = (on: boolean): React.CSSProperties => ({
+    minWidth: 44,
+    height: 44,
+    borderRadius: 12,
+    border: '1px solid ' + (on ? '#111827' : '#E5E7EB'),
+    background: on ? '#111827' : '#FFFFFF',
+    color: on ? '#FFFFFF' : '#111827',
+    fontSize: 18,
+    cursor: 'pointer',
+  });
+  const dot = (c: string, on: boolean): React.CSSProperties => ({
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    background: c,
+    border: on ? '3px solid #FFFFFF' : '1px solid #E5E7EB',
+    boxShadow: on ? '0 0 0 2px #111827' : undefined,
+    cursor: 'pointer',
+  });
+  return (
+    <div
+      data-ink-toolbar
+      data-testid="ink-toolbar"
+      role="toolbar"
+      aria-label="เครื่องมือเขียน"
+      style={{
+        position: 'sticky',
+        top: 8,
+        zIndex: 20,
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+        padding: 8,
+        borderRadius: 16,
+        border: '1px solid #E5E7EB',
+        background: '#FFFFFF',
+        alignSelf: 'flex-start',
+      }}
+    >
+      {TOOLS.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          aria-label={t.label}
+          title={t.label}
+          aria-pressed={props.tool === t.id}
+          data-testid={`ink-${t.id}`}
+          onClick={() => props.setTool(t.id)}
+          style={btn(props.tool === t.id)}
+        >
+          {t.icon}
+        </button>
+      ))}
+      <span style={{ width: 1, height: 28, background: '#E5E7EB' }} />
+      {INK_COLORS.map((c) => (
+        <button
+          key={c}
+          type="button"
+          aria-label={`สี ${c}`}
+          data-testid={`ink-color-${c.slice(1)}`}
+          onClick={() => props.pick(c)}
+          style={dot(c, props.color === c)}
+        />
+      ))}
+      <label
+        title="เลือกสีอื่น"
+        style={{
+          ...dot(props.custom ?? '#FFFFFF', props.custom !== null && props.color === props.custom),
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: 18,
+          color: '#111827',
+          position: 'relative',
+        }}
+      >
+        {props.custom ? '' : '+'}
+        <input
+          type="color"
+          aria-label="เลือกสีอื่น"
+          data-testid="ink-color-custom"
+          value={props.custom ?? '#7C3AED'}
+          onChange={(e) => isInkColor(e.target.value) && props.setCustom(e.target.value)}
+          style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }}
+        />
+      </label>
+      <span style={{ width: 1, height: 28, background: '#E5E7EB' }} />
+      <button
+        type="button"
+        aria-label="ย้อนกลับ"
+        title="ย้อนกลับ"
+        data-testid="ink-undo"
+        disabled={!props.canUndo}
+        onClick={props.undo}
+        style={{ ...btn(false), opacity: props.canUndo ? 1 : 0.4 }}
+      >
+        ↶
+      </button>
+      <button
+        type="button"
+        aria-label="ส่งออกเป็น PDF"
+        title="ส่งออกเป็น PDF"
+        data-testid="ink-export"
+        onClick={props.exportPdf}
+        style={btn(false)}
+      >
+        ⤓
+      </button>
+    </div>
+  );
+}

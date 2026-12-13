@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+
+import { type InkStroke, addPoint, commit, eraseHits, parseInk, strokePath, undo } from '../src/kru/ink';
+
+const stroke = (points: [number, number][], tool: 'pen' | 'highlighter' = 'pen'): InkStroke => ({
+  tool,
+  color: '#1F2937',
+  size: tool === 'pen' ? 2.5 : 16,
+  w: 800,
+  points,
+});
+
+describe('ink', () => {
+  it('skips points that are too close', () => {
+    const a = addPoint([], [0, 0]);
+    expect(addPoint(a, [0.5, 0.5])).toBe(a);
+    expect(addPoint(a, [5, 0])).toHaveLength(2);
+  });
+
+  it('builds a smooth path, and a dot for one point', () => {
+    expect(strokePath([[1, 1]])).toBe('M1 1 L1.1 1.1');
+    expect(strokePath([[0, 0], [10, 0], [20, 10]])).toBe('M0 0 Q10 0 15 5 L20 10');
+    expect(strokePath([[0, 0], [10, 0]], 2)).toBe('M0 0 L20 0');
+  });
+
+  it('erases strokes near a point or a segment', () => {
+    const strokes = [stroke([[0, 0], [100, 0]]), stroke([[0, 50], [0, 60]]), stroke([[200, 200]], 'highlighter')];
+    expect(eraseHits(strokes, [50, 5])).toEqual([0]);
+    expect(eraseHits(strokes, [50, 40])).toEqual([]);
+    expect(eraseHits(strokes, [215, 200])).toEqual([2]);
+  });
+
+  it('undo steps back through committed states', () => {
+    let h = { past: [], present: [] as InkStroke[] };
+    const one = [stroke([[0, 0]])];
+    h = commit(h, one);
+    h = commit(h, []);
+    expect(h.present).toEqual([]);
+    h = undo(h);
+    expect(h.present).toBe(one);
+    h = undo(undo(h));
+    expect(h.present).toEqual([]);
+    expect(h.past).toHaveLength(0);
+  });
+
+  it('drops malformed saved strokes', () => {
+    const ok = stroke([[1, 2]]);
+    const doc = parseInk({ v: 1, strokes: [ok, { ...ok, color: 'red' }, { ...ok, points: [[1, 'x']] }, null] });
+    expect(doc.strokes).toEqual([ok]);
+    expect(parseInk('nope').strokes).toEqual([]);
+  });
+});

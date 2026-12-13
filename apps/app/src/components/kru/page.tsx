@@ -31,7 +31,7 @@ function Header({ auth }: { auth?: 'login' | 'register' }) {
   const pill = me ? trialPillText(me.trial) : null;
   const name = me?.profile?.nickname ?? me?.user.name ?? '';
   return (
-    <View className="z-10 flex-row items-center justify-between py-4">
+    <View testID="kru-header" className="z-10 flex-row items-center justify-between py-4">
       <Link href="/kru" accessibilityRole="link">
         <T className="text-xl font-bold">BeeReady</T>
       </Link>
@@ -110,7 +110,7 @@ function AccountMenu({ name, provider, onClose }: { name: string; provider: keyo
 
 function Footer() {
   return (
-    <View className="mt-16 gap-4 rounded-t-3xl bg-navy-900 p-6">
+    <View testID="kru-footer" className="mt-16 gap-4 rounded-t-3xl bg-navy-900 p-6">
       <View className="flex-row flex-wrap items-center gap-4">
         <T className="text-lg font-bold text-white">BeeReady</T>
         <Link href="/kru/about">

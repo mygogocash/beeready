@@ -7,3 +7,4 @@ export * from './practice';
 export * from './profile';
 export * from './trial';
 export * from './api';
+export * from './ink';
