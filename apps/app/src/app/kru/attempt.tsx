@@ -91,7 +91,12 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
         if (e.code === 'stale_page') setTakenOver(true);
         return;
       }
-      if (!alive.current) return; // left the page: a late retry could overwrite a resumed attempt
+      // Left the page: no retry of this snapshot, but newer answers given before leaving still go
+      // once (their higher seq keeps them in order; a page opened since makes the server refuse it).
+      if (!alive.current) {
+        if (pending.current) void flush(true);
+        return;
+      }
       pending.current = pending.current ?? snapshot;
       setUnsaved(true);
       if (save.current) clearTimeout(save.current);
