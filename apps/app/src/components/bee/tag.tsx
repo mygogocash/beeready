@@ -13,7 +13,7 @@ import { Text } from './text';
 export function Pill({ children, tone = 'white', className = '', testID }: { children: ReactNode; tone?: 'white' | 'honey' | 'cream'; className?: string; testID?: string }) {
   const bg = { white: 'bg-white', honey: 'bg-hive-500', cream: 'bg-hive-200' }[tone];
   return (
-    <View testID={testID} className={`flex-row items-center gap-1.5 self-start rounded-full border border-cocoa-900 px-3.5 py-1 ${bg} ${className}`}>
+    <View testID={testID} className={`max-w-full flex-row flex-wrap items-center gap-1.5 self-start rounded-full border border-cocoa-900 px-3.5 py-1 ${bg} ${className}`}>
       {typeof children === 'string' ? <Text variant="small">{children}</Text> : children}
     </View>
   );

@@ -61,7 +61,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
 
   return (
     <View testID="calendar" className="mt-10 flex-row flex-wrap gap-8 rounded-[32px] bg-hive-200 p-4 md:mt-[70px] md:gap-10 md:rounded-[45px] md:p-[60px]">
-      <View className="min-w-full sm:min-w-[300px] flex-[1.6] gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6">
+      <View className="min-w-full lg:min-w-[300px] flex-[1.6] gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6">
         <View className="flex-row items-center justify-between">
           <Text variant="h3">
             {THAI_MONTHS[ym.m - 1]} {ym.y + 543}
@@ -90,7 +90,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
                   ))}
                 </DayCell>
               ) : (
-                <View key={j} className="h-12 flex-1 md:h-[52px]" />
+                <View key={j} className="h-12 min-w-0 flex-1 basis-0 md:h-[52px]" />
               ),
             )}
           </View>
@@ -152,7 +152,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
           ))}
         </View>
       </View>
-      <View className="min-w-full sm:min-w-[240px] flex-1 gap-4">
+      <View className="min-w-full lg:min-w-[240px] flex-1 gap-4">
         <Highlight size="small">นับถอยหลังวันสอบ</Highlight>
         {data.countdown ? (
           <View testID="countdown" className="gap-1">

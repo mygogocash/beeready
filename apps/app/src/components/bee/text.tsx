@@ -91,7 +91,7 @@ export function Highlight({
   const variant: TextVariant = size;
   const heading = size === 'h4' || size === 'h3' || size === 'h2';
   return (
-    <View testID={testID} className={`self-start rounded-[7px] ${heading ? 'px-2' : 'px-1.5'} ${bg} ${className}`}>
+    <View testID={testID} className={`max-w-full self-start rounded-[7px] ${heading ? 'px-2' : 'px-1.5'} ${bg} ${className}`}>
       <Text variant={variant} weight="medium" className={heading ? '' : 'font-head'}>
         {children}
       </Text>

@@ -25,7 +25,7 @@ export default function Contact() {
           <Text variant="lead">อีเมล {LEGAL_CONTACT.email}</Text>
           <Text variant="lead">เวลาทำการ จ.–ศ. 9:00–18:00</Text>
           <Text variant="small" tone="muted">
-            แบบฟอร์มส่งข้อความจะมาพร้อมหน้า Contact ของเว็บไซต์ (PR #9)
+            แบบฟอร์มส่งข้อความกำลังจะเปิดให้ใช้เร็ว ๆ นี้
           </Text>
         </Card>
       </View>

@@ -64,12 +64,12 @@ export function ToastView({ text, tone = 'info', onClose, testID = 'kru-toast' }
 
 /**
  * The dark filter bar (ภาค page: Overall / English / Analysis / Good teacher). Cocoa bar, the
- * picked item is a sky block. Scrolls sideways on phones.
+ * picked item is a sky block. Phones get two rows of two, so no item hides past the edge.
  */
 export function FilterBar<V extends string>({ items, value, onChange, testID }: { items: { id: V; label: string }[]; value: V; onChange: (v: V) => void; testID?: string }) {
   return (
-    <View testID={testID} {...onDarkSurface} className="rounded-[24px] bg-cocoa-900 p-2 md:rounded-[34px]">
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="min-w-full flex-row gap-1">
+    <View testID={testID} accessibilityRole="tablist" {...onDarkSurface} className="rounded-[24px] bg-cocoa-900 p-2 md:rounded-[34px]">
+      <View className="flex-row flex-wrap gap-1">
         {items.map((it) => {
           const on = it.id === value;
           return (
@@ -80,7 +80,7 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
               aria-selected={on}
               onPress={() => onChange(it.id)}
               {...spaceActivates(() => onChange(it.id))}
-              className={`min-h-[48px] flex-1 items-center justify-center rounded-[18px] px-5 md:min-h-[60px] md:rounded-[28px] ${on ? 'bg-sky-500' : 'active:bg-white/10'}`}
+              className={`min-h-[48px] min-w-[45%] flex-1 items-center justify-center rounded-[18px] px-3 sm:min-w-0 sm:px-5 md:min-h-[60px] md:rounded-[28px] ${on ? 'bg-sky-500' : 'active:bg-white/10'}`}
             >
               <Text variant="h4" tone={on ? 'ink' : 'white'} className="whitespace-nowrap">
                 {it.label}
@@ -88,7 +88,7 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
     </View>
   );
 }

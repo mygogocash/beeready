@@ -45,7 +45,7 @@ export function DayCell({
       accessibilityState={{ selected: !!selected }}
       aria-pressed={!!selected}
       onPress={onPress}
-      className={`h-12 flex-1 gap-0.5 rounded-[10px] border p-1 md:h-[52px] md:p-1.5 ${selected ? 'border-cocoa-900 bg-sky-500' : 'border-cocoa-200 bg-white active:bg-hive-200'}`}
+      className={`h-12 min-w-0 flex-1 basis-0 gap-0.5 overflow-hidden rounded-[10px] border p-1 md:h-[52px] md:p-1.5 ${selected ? 'border-cocoa-900 bg-sky-500' : 'border-cocoa-200 bg-white active:bg-hive-200'}`}
     >
       <Text variant="caption" weight={today ? 'bold' : 'regular'} className={today ? 'underline' : ''}>
         {day}
