@@ -150,7 +150,7 @@ function summary(a: StoredAttempt): KruAttempt {
   return rest;
 }
 
-function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean): KruOpenAttemptResponse {
+function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean, pageEpoch = a.pageEpoch): KruOpenAttemptResponse {
   return {
     status: 'open',
     attemptId: a.id,
@@ -160,7 +160,7 @@ function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean): KruO
     limitSec: a.limitSec,
     deadline: a.limitSec === null ? null : a.startedAt + a.limitSec * 1000,
     state: a.state,
-    stateRev: a.stateRev,
+    pageEpoch,
     resumed,
   };
 }
@@ -386,7 +386,10 @@ export function kruRoutes(deps: KruDeps) {
     const a = await w.store.getAttempt(c.req.param('id'));
     const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
-    const body: KruAttemptResponse = a.finishedAt === null ? openResponse(a, set, true) : resultResponse(a, set, await w.store.listAttempts());
+    // Opening an unfinished attempt makes this page the one whose saves count (see openPage).
+    const epoch = a.finishedAt === null ? await w.store.openPage(a.id) : null;
+    const body: KruAttemptResponse =
+      a.finishedAt === null ? openResponse(a, set, true, epoch ?? a.pageEpoch) : resultResponse(a, set, await w.store.listAttempts());
     return c.json(body, 200, noStore);
   });
 
@@ -396,7 +399,7 @@ export function kruRoutes(deps: KruDeps) {
     const a = await w.store.getAttempt(c.req.param('id'));
     if (!a || a.kind !== 'set') return c.json({ error: 'not_found' }, 404, noStore);
     if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
-    const body = await readJson<{ state?: Partial<KruAttemptState>; rev?: unknown }>(c.req.raw);
+    const body = await readJson<{ state?: Partial<KruAttemptState>; epoch?: unknown; seq?: unknown }>(c.req.raw);
     const s = body?.state;
     const ids = new Set(a.questionIds);
     const answers: Record<string, number | null> = {};
@@ -410,8 +413,11 @@ export function kruRoutes(deps: KruDeps) {
     const flagged = ok ? s!.flagged!.filter((f): f is string => typeof f === 'string' && ids.has(f)) : [];
     if (!ok) return c.json({ error: 'invalid_state' }, 400, noStore);
     const current = Math.max(0, Math.min(a.questionIds.length - 1, s!.current!));
-    const rev = typeof body?.rev === 'number' ? body.rev : null;
-    const saved = await w.store.saveState({ id: a.id, state: { answers, flagged, current }, now: Date.now(), rev });
+    const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
+    const saved = await w.store.saveState({ id: a.id, state: { answers, flagged, current }, now: Date.now(), epoch: int(body?.epoch), seq: int(body?.seq) });
+    // A page that is no longer the one running this attempt (opened again elsewhere), or a save
+    // older than one already stored: refused, so it can't put back old answers.
+    if (saved === 'stale') return c.json({ error: 'stale_page' }, 409, noStore);
     if (saved === 'time_up') return c.json({ error: 'time_up' }, 409, noStore);
     if (saved === 'not_found') return c.json({ error: 'already_finished' }, 409, noStore);
     return c.body(null, 204, noStore);

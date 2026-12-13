@@ -62,10 +62,12 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   // Autosave, one request at a time: the newest unsaved state waits while a save is in flight and
   // goes next, so an older save can never land after a newer one. A failed save keeps the state
   // unsaved, says so, and tries again (and when the connection comes back).
-  const pending = useRef<{ state: KruAttemptState; rev: number } | null>(null);
+  const pending = useRef<{ state: KruAttemptState; seq: number } | null>(null);
   const inFlight = useRef(false);
-  // Above the saved state's rev, so this page's saves win over a page that was closed late.
-  const lastRev = useRef(open.stateRev ?? 0);
+  // Saves are numbered within this page (open.pageEpoch, given by the server when it opened the
+  // attempt): a page opened later elsewhere wins, whatever the device clocks say.
+  const seq = useRef(0);
+  const [takenOver, setTakenOver] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
   const alive = useRef(true);
@@ -76,7 +78,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
     pending.current = null;
     inFlight.current = true;
     try {
-      await kruApi.saveState(open.attemptId, snapshot.state, snapshot.rev);
+      await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq);
       inFlight.current = false;
       if (pending.current) void flush(!alive.current);
       else if (alive.current) setUnsaved(false);
@@ -86,6 +88,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
       // saved ones. Say so; nothing more can be saved. (Already sent: nothing to save either.)
       if (e instanceof ApiError && e.status === 409) {
         if (e.code === 'time_up') setTimeUp(true);
+        if (e.code === 'stale_page') setTakenOver(true);
         return;
       }
       if (!alive.current) return; // left the page: a late retry could overwrite a resumed attempt
@@ -94,7 +97,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
       if (save.current) clearTimeout(save.current);
       save.current = setTimeout(() => void flush(), 5000);
     }
-  }, [open.attemptId]);
+  }, [open.attemptId, open.pageEpoch]);
   useEffect(() => {
     const retry = () => void flush();
     window.addEventListener?.('online', retry);
@@ -121,8 +124,8 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   const update = (next: KruAttemptState) => {
     setState(next);
     // Strictly increasing, so two changes in the same millisecond keep their order.
-    pending.current = { state: next, rev: Math.max(Date.now(), lastRev.current + 1) };
-    lastRev.current = pending.current.rev;
+    seq.current += 1;
+    pending.current = { state: next, seq: seq.current };
     if (save.current) clearTimeout(save.current);
     save.current = setTimeout(() => void flush(), 800);
   };
@@ -180,7 +183,13 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
               หมดเวลาแล้ว ระบบจะนับเฉพาะคำตอบที่บันทึกไว้ก่อนหมดเวลา คำตอบที่ยังไม่ได้บันทึก (รวมถึงที่ตอบก่อนหมดเวลาแต่เน็ตหลุด) และคำตอบที่เปลี่ยนหลังหมดเวลาอาจไม่ถูกนับ กดส่งคำตอบได้เลย
             </T>
           ) : null}
-          {unsaved && !timeUp ? (
+          {takenOver ? (
+            <View testID="test-taken-over" className="flex-row flex-wrap items-center gap-2">
+              <T className="text-sm text-bad-500">{errorMessage(new ApiError(409, 'stale_page'))}</T>
+              <Button variant="ghost" label="โหลดหน้าใหม่" onPress={() => window.location.reload()} />
+            </View>
+          ) : null}
+          {unsaved && !timeUp && !takenOver ? (
             <View testID="test-unsaved" className="flex-row flex-wrap items-center gap-2">
               <T className="text-sm text-bad-500">ยังบันทึกคำตอบล่าสุดไม่ได้ (ตรวจอินเทอร์เน็ต) คำตอบยังอยู่ในหน้านี้</T>
               <Button variant="ghost" label="ลองบันทึกอีกครั้ง" onPress={() => void flush()} />

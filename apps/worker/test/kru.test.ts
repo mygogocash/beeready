@@ -186,13 +186,18 @@ describe("kru practice", () => {
 		const open = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
 		expect(open.body.state).toEqual(state);
 
-		// Saves carry when the page made them: one that arrives after a newer one is dropped.
+		// Each page that opens the attempt gets a number from the server; only the newest page's
+		// saves count, in order, whatever the device clocks say.
 		const url = `/api/kru/attempts/${start.body.attemptId}/state`;
+		const pageA = open.body.pageEpoch;
+		const pageB = (await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`)).body.pageEpoch;
+		expect(pageB).toBeGreaterThan(pageA);
 		const newer = { answers: { [ids[0]!]: 2 }, flagged: [], current: 4 };
-		expect((await client.put(url, { state: newer, rev: 2000 })).status).toBe(204);
-		expect((await client.put(url, { state, rev: 1000 })).status).toBe(204);
+		expect((await client.put(url, { state: newer, epoch: pageB, seq: 2 })).status).toBe(204);
+		expect((await client.put(url, { state, epoch: pageB, seq: 1 })).body).toEqual({ error: "stale_page" }); // late, same page
+		expect((await client.put(url, { state, epoch: pageA, seq: 99 })).body).toEqual({ error: "stale_page" }); // the older page
 		const kept = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
-		expect(kept.body).toMatchObject({ state: newer, stateRev: 2000 });
+		expect(kept.body.state).toEqual(newer);
 
 		const history1 = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
 		expect(history1.body.inProgress.map((r) => r.setId)).toEqual(["a-english-1"]);

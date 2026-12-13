@@ -109,8 +109,9 @@ export const kruApi = {
     request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers }),
   startSet: (id: string, body: KruStartRequest) => request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body),
   attempt: (id: string) => request<KruAttemptResponse>('GET', `${K}/attempts/${encodeURIComponent(id)}`),
-  /** rev: when the page made the state (ms); the server drops a save older than the one it has. */
-  saveState: (id: string, state: KruAttemptState, rev: number) => request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, rev }),
+  /** epoch: this page's number (pageEpoch); seq: this save's number on the page, increasing. */
+  saveState: (id: string, state: KruAttemptState, epoch: number, seq: number) =>
+    request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, epoch, seq }),
   submit: (id: string, answers: { questionId: string; choice: number | null }[]) =>
     request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers }),
   history: (part: KruPartId) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`),

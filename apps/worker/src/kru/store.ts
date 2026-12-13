@@ -21,7 +21,7 @@ const SCHEMA = [
      started_at INTEGER NOT NULL, finished_at INTEGER, total INTEGER NOT NULL,
      correct INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0,
      limit_sec INTEGER, used_sec INTEGER NOT NULL DEFAULT 0,
-     question_ids TEXT NOT NULL, state TEXT, result TEXT, pct INTEGER, state_rev INTEGER)`,
+     question_ids TEXT NOT NULL, state TEXT, result TEXT, pct INTEGER, state_rev INTEGER, page_epoch INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS kru_attempts_ref ON kru_attempts (kind, ref_id, started_at)`,
   `CREATE TABLE IF NOT EXISTS kru_answers (
      attempt_id TEXT NOT NULL, question_id TEXT NOT NULL, part_id TEXT NOT NULL, subject_id TEXT NOT NULL,
@@ -48,8 +48,8 @@ export interface ScoredKruAnswer {
 export interface StoredAttempt extends KruAttempt {
   questionIds: string[];
   state: AttemptState | null;
-  /** When the page made the saved state (its rev), or null. */
-  stateRev: number | null;
+  /** The page now running this attempt (see openPage); saves from earlier pages are refused. */
+  pageEpoch: number;
   answers: ScoredKruAnswer[] | null;
 }
 
@@ -69,7 +69,7 @@ type AttemptRow = {
   state: string | null;
   result: string | null;
   pct: number | null;
-  state_rev?: number | null;
+  page_epoch?: number | null;
 };
 
 type MarkRow = {
@@ -103,7 +103,7 @@ function toAttempt(r: AttemptRow): StoredAttempt {
     pct: r.pct,
     questionIds: JSON.parse(r.question_ids) as string[],
     state: r.state ? (JSON.parse(r.state) as AttemptState) : null,
-    stateRev: r.state_rev ?? null,
+    pageEpoch: r.page_epoch ?? 0,
     answers: r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : null,
   };
 }
@@ -130,6 +130,9 @@ export class KruStore {
     }
     if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'state_rev')) {
       sql.exec(`ALTER TABLE kru_attempts ADD COLUMN state_rev INTEGER`);
+    }
+    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'page_epoch')) {
+      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN page_epoch INTEGER NOT NULL DEFAULT 0`);
     }
   }
 
@@ -306,19 +309,43 @@ export class KruStore {
    * Saves the state of an unfinished set. A timed set takes no new answers after its deadline, so
    * the state a late submit falls back to holds only answers given in time.
    */
-  saveState(input: { id: string; state: AttemptState; now: number; rev?: number | null }): 'saved' | 'not_found' | 'time_up' | 'stale' {
+  /**
+   * A page opens this unfinished attempt to run it (start, resume, reload, another device): it
+   * gets the next page number, and from then on only that page's saves count. Ordering comes from
+   * the server, not from device clocks. Returns the page number, or null when not open.
+   */
+  openPage(id: string): number | null {
+    return this.transaction(() => {
+      const a = this.getAttempt(id);
+      if (!a || a.finishedAt !== null) return null;
+      const epoch = a.pageEpoch + 1;
+      this.sql.exec(`UPDATE kru_attempts SET page_epoch = ?, state_rev = 0 WHERE id = ?`, epoch, id);
+      return epoch;
+    });
+  }
+
+  /**
+   * Saves the state of an unfinished set. A timed set takes no new answers after its deadline, so
+   * the state a late submit falls back to holds only answers given in time. With a page (epoch)
+   * and its save number (seq), a save from a page that is no longer the running one, or one that
+   * arrives after a later save of the same page, is refused ('stale') and changes nothing.
+   */
+  saveState(input: { id: string; state: AttemptState; now: number; epoch?: number | null; seq?: number | null }): 'saved' | 'not_found' | 'time_up' | 'stale' {
     return this.transaction(() => {
       const a = this.getAttempt(input.id);
       if (!a || a.finishedAt !== null) return 'not_found';
       if (a.limitSec !== null && input.now > a.startedAt + (a.limitSec + SAVE_SKEW_SEC) * 1000) return 'time_up';
-      // rev: when the page made this state. A save that arrives after a newer one (a page closed
-      // late, while the attempt was resumed elsewhere) is dropped, so it can't put back old answers.
-      const rev = typeof input.rev === 'number' && Number.isFinite(input.rev) ? Math.floor(input.rev) : null;
-      if (rev !== null) {
-        const stored = this.sql.exec<{ state_rev: number | null }>(`SELECT state_rev FROM kru_attempts WHERE id = ?`, input.id).one().state_rev;
-        if (stored !== null && stored >= rev) return 'stale';
+      const ordered = Number.isInteger(input.epoch) && Number.isInteger(input.seq);
+      if (ordered) {
+        const lastSeq = this.sql.exec<{ state_rev: number | null }>(`SELECT state_rev FROM kru_attempts WHERE id = ?`, input.id).one().state_rev ?? 0;
+        if (input.epoch !== a.pageEpoch || input.seq! <= lastSeq) return 'stale';
       }
-      this.sql.exec(`UPDATE kru_attempts SET state = ?, state_rev = COALESCE(?, state_rev) WHERE id = ?`, JSON.stringify(input.state), rev, input.id);
+      this.sql.exec(
+        `UPDATE kru_attempts SET state = ?, state_rev = COALESCE(?, state_rev) WHERE id = ?`,
+        JSON.stringify(input.state),
+        ordered ? input.seq! : null,
+        input.id,
+      );
       return 'saved';
     });
   }
@@ -440,6 +467,7 @@ export const KRU_OPS = [
   'getAttempt',
   'openAttempt',
   'startSet',
+  'openPage',
   'saveState',
   'finishAttempt',
   'listAttempts',
