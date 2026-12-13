@@ -385,7 +385,26 @@ export class KruStore {
     /** The page sending it (sets): refused when another page has opened the attempt since. */
     epoch?: number | null;
   }): StoredAttempt | 'stale' | null {
+    return this.transaction(() => this.finishIn(input));
+  }
+
+  /**
+   * A lesson quiz, made and finished in one transaction (never left unfinished). `id` comes from
+   * the page and stays the same when it sends the same answers again: a retry after a lost answer
+   * returns the attempt already recorded instead of counting the answers twice.
+   */
+  recordQuiz(input: { id: string; refId: string; partId: KruPartId; questionIds: string[]; answers: ScoredKruAnswer[]; now: number; pct: number }): StoredAttempt | null {
     return this.transaction(() => {
+      const existing = this.getAttempt(input.id);
+      if (existing) return existing.kind === 'quiz' && existing.refId === input.refId ? existing : null;
+      this.startAttempt({ id: input.id, kind: 'quiz', refId: input.refId, partId: input.partId, questionIds: input.questionIds, limitSec: null, now: input.now });
+      const done = this.finishIn({ id: input.id, answers: input.answers, partId: input.partId, usedSec: 0, now: input.now, pct: input.pct });
+      return done === 'stale' ? null : done;
+    });
+  }
+
+  private finishIn(input: { id: string; answers: ScoredKruAnswer[]; partId: KruPartId; usedSec: number; now: number; pct: number; epoch?: number | null }): StoredAttempt | 'stale' | null {
+    {
       const current = this.getAttempt(input.id);
       if (!current) return null;
       if (current.finishedAt !== null) return current;
@@ -419,7 +438,7 @@ export class KruStore {
       }
       this.sql.exec(`DELETE FROM kru_answers WHERE at < ?`, input.now - ANSWER_KEEP_MS);
       return this.getAttempt(input.id);
-    });
+    }
   }
 
   /** Every attempt without its per-question detail (history, lesson cards, celebration). */
@@ -507,6 +526,7 @@ export const KRU_OPS = [
   'openPage',
   'saveState',
   'finishAttempt',
+  'recordQuiz',
   'listAttempts',
   'answers',
   'exportAll',

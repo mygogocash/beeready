@@ -75,6 +75,7 @@ export default function LessonPage() {
   const me = useKruMe();
   const meFailed = useKruMeFailed();
   const [answers, setAnswers] = useState<Record<string, number>>({});
+  const submission = useRef<{ key: string; id: string } | null>(null);
   const [result, setResult] = useState<KruQuizResponse | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -160,8 +161,13 @@ export default function LessonPage() {
 
   const check = async () => {
     setBusy(true);
+    // One id per check: a retry of the same answers after a lost reply sends the same id, so the
+    // server records the check once; new answers (or ทำอีกครั้ง) get a new one.
+    const key = JSON.stringify(answers);
+    if (submission.current?.key !== key) submission.current = { key, id: newId() };
     try {
-      setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null }))));
+      setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null })), submission.current.id));
+      submission.current = null;
     } catch (e) {
       toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
     } finally {
@@ -257,4 +263,11 @@ export default function LessonPage() {
       </LessonInk>
     </KruPage>
   );
+}
+
+/** A random id for one quiz check (crypto.randomUUID where the browser has it). */
+function newId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const h = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }

@@ -135,7 +135,7 @@ describe("kru accounts", () => {
 
 describe("kru lessons", () => {
 	it("serves a lesson without answers, records reading and scores the 5-question quiz", async () => {
-		const { client } = await signUp();
+		const { client, userId } = await signUp();
 		const res = await client.get<KruLessonResponse>("/api/kru/lessons/a-en-grammar");
 		expect(res.status).toBe(200);
 		expect(res.body.quiz).toHaveLength(5);
@@ -165,6 +165,17 @@ describe("kru lessons", () => {
 
 		const badQuiz = await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [{ questionId: "kru-en-01", choice: 0 }] });
 		expect(badQuiz.status).toBe(400);
+
+		// A retry of the same check (same submission id) is recorded once, with its first answers.
+		const submissionId = crypto.randomUUID();
+		const allRight = ids.map((id) => ({ questionId: id, choice: right(id) }));
+		const first = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId });
+		const again = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId });
+		expect(again.body).toEqual(first.body);
+		await runInDurableObject(ns.getByName(userId), async (_o, state) => {
+			const rows = state.storage.sql.exec(`SELECT COUNT(*) AS n, SUM(finished_at IS NULL) AS open FROM kru_attempts WHERE id = ?`, submissionId).toArray()[0] as { n: number; open: number };
+			expect(rows).toEqual({ n: 1, open: 0 });
+		});
 	});
 });
 

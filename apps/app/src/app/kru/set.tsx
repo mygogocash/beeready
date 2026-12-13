@@ -22,6 +22,7 @@ export default function SetIntro() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const discardTarget = useRef<string | null>(null);
+  const restartUnsure = useRef(false);
 
   if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
   const part = kruPart(KRU_CATALOG, set.partId)!;
@@ -41,11 +42,16 @@ export default function SetIntro() {
       // "เริ่มใหม่" then drops exactly that try (a newer one, from another tab, is kept).
       // The try to drop is found once: a retry after a lost answer sends the same one again, never
       // a newer try that another tab may have started or resumed meanwhile.
+      // If the lookup itself got no answer, what it found (or made) is unknown: the retry opens the
+      // try it finds instead of dropping it, since it may be a newer one in use in another tab.
       let open;
       if (restart && discardTarget.current) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: discardTarget.current }, owner);
       else {
+        const unsure = restartUnsure.current;
+        restartUnsure.current = restart;
         open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
-        if (restart && open.resumed) {
+        restartUnsure.current = false;
+        if (restart && open.resumed && !unsure) {
           discardTarget.current = open.attemptId;
           open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId }, owner);
         }
