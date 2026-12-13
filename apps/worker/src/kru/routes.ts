@@ -210,9 +210,13 @@ function resultResponse(a: StoredAttempt, set: KruSetInfo, all: KruAttempt[]): K
 export function kruRoutes(deps: KruDeps) {
   const app = new Hono<AppEnv>();
 
-  /** The user and their store, or a response to send instead. */
-  async function who(c: Parameters<KruDeps['user']>[0], opts: { fresh?: boolean; needAccess?: boolean } = {}) {
-    const user = await deps.user(c, { fresh: opts.fresh });
+  /**
+   * The user and their store, or a response to send instead. Always a fresh session check (no
+   * cookie cache), reads included: ครูผู้ช่วย data holds birthdays, notebooks and calendars, which a
+   * revoked session must not read, and some reads write (attempt open, plan anchor).
+   */
+  async function who(c: Parameters<KruDeps['user']>[0], opts: { needAccess?: boolean } = {}) {
+    const user = await deps.user(c, { fresh: true });
     if (!user) return { error: Response.json({ error: 'unauthorized' }, { status: 401, headers: noStore }) };
     if (user.isAnonymous) return { error: Response.json({ error: 'account_required' }, { status: 403, headers: noStore }) };
     // The learner the page was showing when it sent this (every write from the app says so): if
@@ -246,7 +250,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.put('/profile', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -292,7 +296,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.post('/calendar', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -304,7 +308,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.put('/calendar/:id', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -315,7 +319,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.delete('/calendar/:id', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -356,7 +360,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.put('/lessons/:id/reading', async (c) => {
-    const w = await who(c, { fresh: true, needAccess: true });
+    const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -373,7 +377,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.post('/lessons/:id/quiz', async (c) => {
-    const w = await who(c, { fresh: true, needAccess: true });
+    const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
     const limited = await rateLimited(c, w.user.id);
     if (limited) return limited;
@@ -395,7 +399,7 @@ export function kruRoutes(deps: KruDeps) {
   // ---- practice sets ----------------------------------------------------------------------------
 
   app.post('/sets/:id/start', async (c) => {
-    const w = await who(c, { fresh: true, needAccess: true });
+    const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
     const limited = await rateLimited(c, w.user.id);
     if (limited) return limited;
@@ -417,8 +421,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.get('/attempts/:id', async (c) => {
-    // Fresh: opening an unfinished attempt writes the page epoch, so a revoked session must not do it.
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const a = await w.store.getAttempt(c.req.param('id'));
     const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
@@ -435,7 +438,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.put('/attempts/:id/state', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -467,7 +470,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.post('/attempts/:id/submit', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await rateLimited(c, w.user.id);
     if (limited) return limited;

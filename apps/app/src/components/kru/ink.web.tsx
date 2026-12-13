@@ -93,13 +93,26 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   // Bumped after each deletion check, so strokes held back while it was pending are saved once
   // the deletion is ruled out (a confirmed deletion keeps them out).
   const [writeCheck, setWriteCheck] = useState(0);
-  useEffect(() => onKruWritesChange(() => setWriteCheck((n) => n + 1)), []);
+  const withheld = useRef(false);
+  useEffect(
+    () =>
+      onKruWritesChange(() => {
+        // Retry only a save that a pending deletion held back: an idle tab must not rewrite its
+        // older strokes over another tab's.
+        if (withheld.current) setWriteCheck((n) => n + 1);
+      }),
+    [],
+  );
 
   useEffect(() => {
     // Only into the key these strokes were loaded from (never one learner's ink under another's).
     if (loadedFor !== storageKey) return;
     // An account deleted in this browser (another tab) must not get its handwriting back.
-    if (kruWritesBlocked(userId)) return;
+    if (kruWritesBlocked(userId)) {
+      withheld.current = true;
+      return;
+    }
+    withheld.current = false;
     try {
       if (hist.present.length) localStorage.setItem(storageKey, JSON.stringify({ v: 1, strokes: hist.present }));
       else localStorage.removeItem(storageKey);

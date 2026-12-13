@@ -141,6 +141,8 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
           setTakenOver(true);
           return;
         }
+        // Another account signed in on this browser: the copy stays for this learner's return.
+        if (e.code === 'account_changed') return;
         // Refused for good otherwise: drop only this page's copy (a page opened since on this
         // device may have written its own).
         if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: Infinity });
