@@ -1,16 +1,19 @@
-import { type Avatar, type KruProfile, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
+import { DELETE_CONFIRM_WORD, type Avatar, type KruProfile, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Card, Highlight, Loading, Pencil, NotebookPaper, NumberBox, ProgressLine, Text } from '@/components/bee';
+import { Button, Card, Divider, Download, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Popup, ProgressLine, Text, TextField, TextLink } from '@/components/bee';
 
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { ApiError } from '@/lib/api';
 import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
-import { showToast } from '@/lib/kru-toast';
-import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { showToast, toastError } from '@/lib/kru-toast';
+import { saveFile } from '@/lib/save-file';
+import { deleteAccount, exportMyData } from '@/lib/store';
+import { getKruMe, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
 
@@ -146,6 +149,8 @@ export default function Profile() {
             )}
             <Button label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled />
           </Card>
+
+          <MyDataCard userId={me.user.id} provider={me.user.provider} />
         </View>
       </View>
     </KruPage>
@@ -249,5 +254,121 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
         <Button label="บันทึก" busy={busy} disabled={disabled} onPress={submit} testID="info-save" />
       </View>
     </View>
+  );
+}
+
+/**
+ * ข้อมูลของฉันและบัญชี: the learner's PDPA rights in one place. Download my data (sections 30-31)
+ * and delete the account with all its data (section 33, POST /api/account/delete), after a popup
+ * that says what goes and asks them to type "ลบ".
+ */
+function MyDataCard({ userId, provider }: { userId: string; provider: keyof typeof PROVIDER_TEXT | null }) {
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const download = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { blob, fileName } = await exportMyData(userId, { kru: true });
+      if (!saveFile(blob, fileName)) showToast('อุปกรณ์นี้บันทึกไฟล์ไม่ได้ ลองจากคอมพิวเตอร์หรือเบราว์เซอร์อื่น', 'error');
+      else showToast('ดาวน์โหลดข้อมูลของฉันแล้ว');
+    } catch (e) {
+      toastError(e, 'ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card testID="my-data" tone="white" size="card" className="gap-4">
+      <Highlight size="small">ข้อมูลของฉันและบัญชี</Highlight>
+      <Text variant="small" tone="muted">
+        ตามพ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล คุณขอสำเนาข้อมูลหรือลบบัญชีได้เองทุกเมื่อ
+      </Text>
+      <Button variant="outline" icon={<Download size={18} />} label="ดาวน์โหลดข้อมูลของฉัน" onPress={download} busy={busy} testID="download-data" />
+      <Divider />
+      <Button variant="danger" label="ลบบัญชีและข้อมูล" onPress={() => setConfirming(true)} testID="delete-account" />
+      <TextLink href="/kru/privacy" label="อ่านนโยบายความเป็นส่วนตัว" />
+      <DeletePopup visible={confirming} userId={userId} provider={provider} onClose={() => setConfirming(false)} />
+    </Card>
+  );
+}
+
+function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean; userId: string; provider: keyof typeof PROVIDER_TEXT | null; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = typed.normalize('NFC').trim() === DELETE_CONFIRM_WORD;
+  // Every opening starts from an empty box: the word is typed each time.
+  useEffect(() => {
+    if (visible) {
+      setTyped('');
+      setError(null);
+    }
+  }, [visible]);
+  const close = () => {
+    if (!busy) onClose();
+  };
+  const confirm = async () => {
+    if (!ready || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAccount(typed.trim(), userId, { kru: true });
+      setKruMe(null);
+      router.replace('/kru/login?deleted=1');
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.status === 409
+          ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว (อาจเข้าสู่ระบบจากแท็บอื่น) ยังไม่ได้ลบอะไร โหลดหน้าใหม่แล้วลองอีกครั้ง'
+          : e instanceof ApiError && e.status === 401
+            ? 'ไม่พบการเข้าสู่ระบบในเบราว์เซอร์นี้ เข้าสู่ระบบใหม่แล้วลองอีกครั้ง'
+            : 'ลบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง ยังไม่ได้ลบอะไร',
+      );
+      setBusy(false);
+    }
+  };
+  return (
+    <Popup visible={visible} onClose={close} title="ลบบัญชีและข้อมูลถาวร?" testID="delete-popup">
+      <Text>ระบบจะลบทันทีและกู้คืนไม่ได้ สิ่งที่จะถูกลบ:</Text>
+      <View className="gap-1.5">
+        {[
+          provider === 'line' || provider === 'google'
+            ? `บัญชี BeeReady และการเชื่อมกับ ${PROVIDER_TEXT[provider]} (บัญชี ${PROVIDER_TEXT[provider]} ของคุณไม่ถูกลบ)`
+            : 'บัญชี อีเมล และรหัสผ่าน',
+          'โปรไฟล์ วันเกิด รูปโปรไฟล์ และสมุดกำลังใจ',
+          'ความคืบหน้าบทเรียน ชุดฝึก คำตอบ คะแนน และเฉลยที่เคยดู',
+          'ปฏิทินและสิ่งที่บันทึกไว้',
+          'การเข้าสู่ระบบในทุกอุปกรณ์ และข้อมูลในเครื่องนี้ (รวมลายมือบนบทเรียน)',
+        ].map((t) => (
+          <View key={t} className="flex-row gap-2">
+            <Text tone="muted">•</Text>
+            <Text variant="small" className="flex-1">
+              {t}
+            </Text>
+          </View>
+        ))}
+      </View>
+      <Text variant="small" tone="muted">
+        ถ้าระบบขัดข้องระหว่างลบ ส่วนที่ค้างจะลบตามให้อัตโนมัติภายใน 1 ชั่วโมง สำเนาสำรองของระบบหมดอายุภายใน 30 วัน อยากเก็บไว้ดู ดาวน์โหลดข้อมูลของฉันก่อนได้
+      </Text>
+      <TextField
+        label={`พิมพ์คำว่า "${DELETE_CONFIRM_WORD}" เพื่อยืนยัน`}
+        value={typed}
+        onChange={setTyped}
+        placeholder={DELETE_CONFIRM_WORD}
+        editable={!busy}
+        onSubmitEditing={confirm}
+        testID="delete-confirm-input"
+      />
+      {error ? (
+        <Text variant="small" tone="danger" testID="delete-error">
+          {error}
+        </Text>
+      ) : null}
+      <View className="flex-row flex-wrap justify-end gap-2">
+        <Button variant="outline" label="ยกเลิก" onPress={close} disabled={busy} />
+        <Button variant="danger" label="ลบถาวร" onPress={confirm} busy={busy} disabled={!ready} testID="delete-confirm" />
+      </View>
+    </Popup>
   );
 }

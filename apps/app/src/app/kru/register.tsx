@@ -53,6 +53,7 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [consent, setConsent] = useState(false);
+  const [guardian, setGuardian] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -68,7 +69,9 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
       if (!/^\S+@\S+\.\S+$/.test(email.trim())) e.email = 'อีเมลไม่ถูกต้อง';
       if (password.length < 8) e.password = 'รหัสผ่านอย่างน้อย 8 ตัว';
     }
-    if (!consent) e.consent = 'กรุณายอมรับเงื่อนไขการใช้งานและนโยบายความเป็นส่วนตัว';
+    if (!consent) e.consent = 'กรุณายอมรับเงื่อนไขการใช้งานและรับทราบนโยบายความเป็นส่วนตัว';
+    // PDPA section 20: under 20, the person with parental power consents too.
+    if (birthday && isUnder20(birthday) && !guardian) e.guardian = 'อายุต่ำกว่า 20 ปี ต้องให้ผู้ปกครองรับทราบและยินยอมก่อน';
     setErrors(e);
     if (Object.keys(e).length) return;
     setBusy(true);
@@ -135,10 +138,26 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
             <Field label="รหัสผ่าน" value={password} onChange={setPassword} placeholder="อย่างน้อย 8 ตัว" secure error={errors.password} testID="reg-password" />
           </>
         )}
-        <Checkbox checked={consent} onChange={setConsent} label="ยอมรับ เงื่อนไขการใช้งาน และ นโยบายความเป็นส่วนตัว" testID="reg-consent" />
+        <Checkbox checked={consent} onChange={setConsent} label="ฉันยอมรับเงื่อนไขการใช้งาน และรับทราบนโยบายความเป็นส่วนตัว" testID="reg-consent" />
+        {/* New tab, so the form keeps what was typed. */}
+        <View className="-mt-2 flex-row flex-wrap gap-x-4 gap-y-1 pl-9">
+          <LegalLink href="/kru/terms" label="อ่านเงื่อนไขการใช้งาน" />
+          <LegalLink href="/kru/privacy" label="อ่านนโยบายความเป็นส่วนตัว" />
+        </View>
         {errors.consent ? (
           <Text variant="small" tone="danger">
             {errors.consent}
+          </Text>
+        ) : null}
+        {(() => {
+          const b = day && month && year ? birthdayFromThai(Number(day), Number(month), Number(year)) : null;
+          return b && isUnder20(b) ? (
+            <Checkbox checked={guardian} onChange={setGuardian} label="ผู้ปกครองของฉันรับทราบและยินยอมให้สมัครใช้บริการ (อายุต่ำกว่า 20 ปี)" testID="reg-guardian" />
+          ) : null;
+        })()}
+        {errors.guardian ? (
+          <Text variant="small" tone="danger">
+            {errors.guardian}
           </Text>
         ) : null}
         {errors.form ? (
@@ -207,5 +226,23 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
         <Button label="เริ่มทดลองใช้ฟรี 7 วัน" onPress={() => save(true)} busy={busy} testID="reg-finish" />
       </View>
     </View>
+  );
+}
+
+/** Whether someone born on `birthday` (YYYY-MM-DD) is under 20 today (Thai age of majority). */
+function isUnder20(birthday: string): boolean {
+  const [y, m, d] = birthday.split('-').map(Number);
+  if (!y || !m || !d) return false;
+  const now = new Date();
+  const had = now.getMonth() + 1 > m || (now.getMonth() + 1 === m && now.getDate() >= d);
+  return now.getFullYear() - y - (had ? 0 : 1) < 20;
+}
+
+/** A link to a legal page that opens in a new tab on web. */
+function LegalLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Text variant="small" weight="medium" className="underline" accessibilityRole="link" {...({ href, hrefAttrs: { target: '_blank', rel: 'noopener' } } as object)}>
+      {label}
+    </Text>
   );
 }

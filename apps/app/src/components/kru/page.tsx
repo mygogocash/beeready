@@ -31,7 +31,7 @@ export function AvatarBadge({ avatar, size = 36 }: { avatar: Avatar; size?: numb
   return <AvatarCircle id={avatar.id} bg={avatar.color} size={size} />;
 }
 
-function Header({ auth }: { auth?: 'login' | 'register' }) {
+function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
   const me = useKruMe(auth ? { redirect: false, requireProfile: false } : undefined);
   const [open, setOpen] = useState(false);
   const pill = me ? trialPillText(me.trial) : null;
@@ -54,6 +54,8 @@ function Header({ auth }: { auth?: 'login' | 'register' }) {
             </Text>
             <Button href="/kru/login" variant="outline" size="sm" label="เข้าสู่ระบบ" />
           </>
+        ) : auth === 'public' && !me ? (
+          <Button href="/kru/login" variant="outline" size="sm" label="เข้าสู่ระบบ" />
         ) : me ? (
           <View className="flex-row items-center gap-2 md:gap-3">
             {pill ? (
@@ -144,6 +146,8 @@ function Footer() {
         { label: 'เกี่ยวกับเรา', href: '/kru/about' },
         { label: 'คำถามที่พบบ่อย', href: '/kru/faq' },
         { label: 'ติดต่อเรา', href: '/kru/contact' },
+        { label: 'นโยบายความเป็นส่วนตัว', href: '/kru/privacy' },
+        { label: 'เงื่อนไขการใช้งาน', href: '/kru/terms' },
       ]}
       tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
       copyright="© 2026 BeeReady"
@@ -169,8 +173,11 @@ export function KruPage({
   onScroll,
 }: {
   children: ReactNode;
-  /** Log-in and register pages: the header links to the other one instead of the account menu. */
-  auth?: 'login' | 'register';
+  /**
+   * Log-in and register pages: the header links to the other one instead of the account menu.
+   * 'public' (privacy, terms): open without signing in; the account menu when signed in.
+   */
+  auth?: 'login' | 'register' | 'public';
   testID?: string;
   onScroll?: (y: number, height: number) => void;
 }) {

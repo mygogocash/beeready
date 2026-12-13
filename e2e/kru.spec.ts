@@ -75,3 +75,23 @@ test('answers whose save never arrived come back when the test is opened again',
   const res = await page.request.get(`/api/kru/attempts/${open.attemptId}`);
   expect(((await res.json()) as KruOpenAttemptResponse).state?.answers[q.id]).toBe(2);
 });
+
+test('the privacy and terms pages open without signing in', async ({ page }) => {
+  await page.goto('/kru/privacy');
+  await expect(page.getByTestId('privacy-doc')).toContainText('สิทธิของคุณ');
+  await page.goto('/kru/terms');
+  await expect(page.getByTestId('terms-doc')).toContainText('กฎหมายที่ใช้บังคับ');
+  expect(new URL(page.url()).pathname).toBe('/kru/terms');
+});
+
+test('Profile deletes the account and its data after typing the word', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/profile');
+  await page.getByTestId('delete-account').click();
+  await expect(page.getByTestId('delete-confirm')).toBeDisabled();
+  await page.getByTestId('delete-confirm-input').fill('ลบ');
+  await page.getByTestId('delete-confirm').click();
+  await expect(page.getByTestId('account-deleted')).toBeVisible();
+  // The session is gone with the account.
+  expect((await page.request.get('/api/kru/me')).status()).toBe(401);
+});

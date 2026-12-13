@@ -9,7 +9,7 @@ import { errorMessage, kruApi } from '@/lib/kru-api';
 import { refreshKruMe } from '@/lib/kru-hooks';
 
 export default function Login() {
-  const { signin } = useLocalSearchParams<{ signin?: string }>();
+  const { signin, deleted } = useLocalSearchParams<{ signin?: string; deleted?: string }>();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(signin === 'error' ? 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง' : '');
@@ -29,6 +29,12 @@ export default function Login() {
   };
   return (
     <KruPage auth="login" testID="kru-login">
+      {deleted === '1' ? (
+        <Card testID="account-deleted" tone="cream" size="box" outline={false} className="gap-1" accessibilityRole="alert">
+          <Text variant="h4">ลบบัญชีและข้อมูลแล้ว</Text>
+          <Text variant="small">ข้อมูลของคุณถูกลบออกจาก BeeReady และจากเครื่องนี้แล้ว ส่วนที่ค้างในระบบจะลบตามภายใน 1 ชั่วโมง ขอบคุณที่เตรียมสอบกับเรา</Text>
+        </Card>
+      ) : null}
       <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
         <AuthIntro />
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
