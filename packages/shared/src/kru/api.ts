@@ -79,6 +79,8 @@ export interface KruOpenAttemptResponse {
   state: KruAttemptState | null;
   /** This page's number for the attempt: saves send it, and only the newest page's saves count. */
   pageEpoch: number;
+  /** The page whose save the state above is (0: none). A device copy from that page or later is newer. */
+  savedEpoch: number;
   resumed: boolean;
 }
 

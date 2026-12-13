@@ -21,7 +21,7 @@ const SCHEMA = [
      started_at INTEGER NOT NULL, finished_at INTEGER, total INTEGER NOT NULL,
      correct INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0,
      limit_sec INTEGER, used_sec INTEGER NOT NULL DEFAULT 0,
-     question_ids TEXT NOT NULL, state TEXT, result TEXT, pct INTEGER, state_rev INTEGER, page_epoch INTEGER NOT NULL DEFAULT 0)`,
+     question_ids TEXT NOT NULL, state TEXT, result TEXT, pct INTEGER, state_rev INTEGER, page_epoch INTEGER NOT NULL DEFAULT 0, saved_epoch INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS kru_attempts_ref ON kru_attempts (kind, ref_id, started_at)`,
   `CREATE TABLE IF NOT EXISTS kru_answers (
      attempt_id TEXT NOT NULL, question_id TEXT NOT NULL, part_id TEXT NOT NULL, subject_id TEXT NOT NULL,
@@ -50,6 +50,8 @@ export interface StoredAttempt extends KruAttempt {
   state: AttemptState | null;
   /** The page now running this attempt (see openPage); saves from earlier pages are refused. */
   pageEpoch: number;
+  /** The page whose save the stored state is (0: none yet). */
+  savedEpoch: number;
   answers: ScoredKruAnswer[] | null;
 }
 
@@ -70,6 +72,7 @@ type AttemptRow = {
   result: string | null;
   pct: number | null;
   page_epoch?: number | null;
+  saved_epoch?: number | null;
 };
 
 type MarkRow = {
@@ -104,6 +107,7 @@ function toAttempt(r: AttemptRow): StoredAttempt {
     questionIds: JSON.parse(r.question_ids) as string[],
     state: r.state ? (JSON.parse(r.state) as AttemptState) : null,
     pageEpoch: r.page_epoch ?? 0,
+    savedEpoch: r.saved_epoch ?? 0,
     answers: r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : null,
   };
 }
@@ -133,6 +137,9 @@ export class KruStore {
     }
     if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'page_epoch')) {
       sql.exec(`ALTER TABLE kru_attempts ADD COLUMN page_epoch INTEGER NOT NULL DEFAULT 0`);
+    }
+    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'saved_epoch')) {
+      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN saved_epoch INTEGER NOT NULL DEFAULT 0`);
     }
   }
 
@@ -357,9 +364,10 @@ export class KruStore {
         if (input.seq === lastSeq && lastSeq > 0) return 'saved'; // the same save again (a retry): already stored
       }
       this.sql.exec(
-        `UPDATE kru_attempts SET state = ?, state_rev = COALESCE(?, state_rev) WHERE id = ?`,
+        `UPDATE kru_attempts SET state = ?, state_rev = COALESCE(?, state_rev), saved_epoch = COALESCE(?, saved_epoch) WHERE id = ?`,
         JSON.stringify(input.state),
         ordered ? input.seq! : null,
+        ordered ? input.epoch! : null,
         input.id,
       );
       return 'saved';

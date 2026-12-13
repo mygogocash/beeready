@@ -32,6 +32,9 @@ export default function SetIntro() {
   const notebook = me?.profile?.notebook;
 
   const start = async (restart = false) => {
+    // Restart drops a try: only once the page knows whose account it shows, and only that one's.
+    const owner = me?.user.id;
+    if (restart && !owner) return;
     setBusy(restart ? 'restart' : 'start');
     setError(null);
     try {
@@ -40,12 +43,12 @@ export default function SetIntro() {
       // The try to drop is found once: a retry after a lost answer sends the same one again, never
       // a newer try that another tab may have started or resumed meanwhile.
       let open;
-      if (restart && discardTarget.current) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: discardTarget.current });
+      if (restart && discardTarget.current) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: discardTarget.current }, owner);
       else {
-        open = await kruApi.startSet(set.id, { timerOn, minutes });
+        open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
         if (restart && open.resumed) {
           discardTarget.current = open.attemptId;
-          open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId });
+          open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId }, owner);
         }
       }
       discardTarget.current = null;
@@ -134,7 +137,7 @@ export default function SetIntro() {
         </Text>
       ) : null}
       <View className="flex-row flex-wrap items-center gap-3">
-        <Button variant="outline" size="sm" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} />
+        <Button variant="outline" size="sm" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} disabled={!me?.user.id} />
         <Text variant="caption" tone="muted">
           ถ้ามีชุดนี้ที่ทำค้างไว้ "เริ่มทำ" จะพาไปทำต่อจากเดิม
         </Text>

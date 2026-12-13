@@ -75,17 +75,20 @@ export default function AttemptPage() {
 }
 
 /**
- * Answers this device gave on the page just before this one (epoch − 1) that the server never
- * confirmed, e.g. the last save was still on its way when the learner reopened the test. Answers
- * from any older page are dropped: some other page (maybe on another device) came in between.
+ * Answers this device gave on an earlier page that the server never confirmed, e.g. the last save
+ * was still on its way when the learner reopened the test. Dropped once a later page (maybe on
+ * another device) has saved: the server's state is newer then.
  */
 function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): KruAttemptState | null {
   if (!userId) return null;
   const kept = readKruUnsaved(userId, open.attemptId);
   if (!kept) return null;
-  if (kept.epoch !== open.pageEpoch - 1) {
-    // Only an older page's copy is obsolete; a newer page (another tab) keeps its own.
-    if (kept.epoch < open.pageEpoch - 1) clearKruUnsaved(userId, open.attemptId, { epoch: kept.epoch, seq: Infinity });
+  // Newer than what the server holds when no page after it saved anything (pages opened but never
+  // used, e.g. a reopen whose answer was lost, don't count). A copy from this page or a later one
+  // belongs to another tab and stays.
+  if (kept.epoch >= open.pageEpoch) return null;
+  if (kept.epoch < open.savedEpoch) {
+    clearKruUnsaved(userId, open.attemptId, { epoch: kept.epoch, seq: Infinity });
     return null;
   }
   return kept.state as KruAttemptState;
@@ -130,11 +133,19 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       // saved ones. Say so; nothing more can be saved. (Already sent: nothing to save either.)
       if (e instanceof ApiError && e.status === 409) {
         if (e.code === 'time_up') setTimeUp(true);
-        // Refused for good: keep the copy only when this device's next page can still use it
-        // (stale_page after closing = this device opened the test again; see restoreUnsaved).
-        if (e.code === 'stale_page') setTakenOver(true);
-        // Only this page's copy: a page opened since on this device may have written its own.
-        if (userId && (e.code !== 'stale_page' || alive.current)) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: Infinity });
+        // A later page took over: keep the copy. The next open restores it unless a later page has
+        // saved (restoreUnsaved compares with the server's savedEpoch), since the page that took
+        // over may never have received its answer or saved anything.
+        if (e.code === 'stale_page') {
+          setTakenOver(true);
+          return;
+        }
+        // Another account signed in on this browser: the copy stays for this learner's return.
+        // Time up: a submit may still use these answers (and clears the copy once it went through).
+        if (e.code === 'account_changed' || e.code === 'time_up') return;
+        // Refused for good otherwise: drop only this page's copy (a page opened since on this
+        // device may have written its own).
+        if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: Infinity });
         return;
       }
       // Left the page: no retry of this snapshot, but newer answers given before leaving still go

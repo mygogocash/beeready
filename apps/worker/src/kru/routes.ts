@@ -176,6 +176,7 @@ function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean, pageE
     deadline: a.limitSec === null ? null : a.startedAt + a.limitSec * 1000,
     state: a.state,
     pageEpoch,
+    savedEpoch: a.savedEpoch,
     resumed,
   };
 }
@@ -209,9 +210,13 @@ function resultResponse(a: StoredAttempt, set: KruSetInfo, all: KruAttempt[]): K
 export function kruRoutes(deps: KruDeps) {
   const app = new Hono<AppEnv>();
 
-  /** The user and their store, or a response to send instead. */
-  async function who(c: Parameters<KruDeps['user']>[0], opts: { fresh?: boolean; needAccess?: boolean } = {}) {
-    const user = await deps.user(c, { fresh: opts.fresh });
+  /**
+   * The user and their store, or a response to send instead. Always a fresh session check (no
+   * cookie cache), reads included: ครูผู้ช่วย data holds birthdays, notebooks and calendars, which a
+   * revoked session must not read, and some reads write (attempt open, plan anchor).
+   */
+  async function who(c: Parameters<KruDeps['user']>[0], opts: { needAccess?: boolean } = {}) {
+    const user = await deps.user(c, { fresh: true });
     if (!user) return { error: Response.json({ error: 'unauthorized' }, { status: 401, headers: noStore }) };
     if (user.isAnonymous) return { error: Response.json({ error: 'account_required' }, { status: 403, headers: noStore }) };
     // The learner the page was showing when it sent this (every write from the app says so): if
@@ -231,6 +236,10 @@ export function kruRoutes(deps: KruDeps) {
     return { user, trial, store };
   }
 
+  /** An unfinished test is practice too: it can't be opened, saved or sent once the trial ended. */
+  const trialEnded = (w: { trial: { hasAccess: boolean } }) =>
+    w.trial.hasAccess ? null : Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore });
+
   app.get('/me', async (c) => {
     const w = await who(c);
     if ('error' in w) return w.error;
@@ -245,7 +254,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.put('/profile', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -291,7 +300,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.post('/calendar', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -303,7 +312,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.put('/calendar/:id', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -314,7 +323,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.delete('/calendar/:id', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -355,7 +364,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.put('/lessons/:id/reading', async (c) => {
-    const w = await who(c, { fresh: true, needAccess: true });
+    const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
@@ -372,7 +381,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.post('/lessons/:id/quiz', async (c) => {
-    const w = await who(c, { fresh: true, needAccess: true });
+    const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
     const limited = await rateLimited(c, w.user.id);
     if (limited) return limited;
@@ -394,7 +403,7 @@ export function kruRoutes(deps: KruDeps) {
   // ---- practice sets ----------------------------------------------------------------------------
 
   app.post('/sets/:id/start', async (c) => {
-    const w = await who(c, { fresh: true, needAccess: true });
+    const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
     const limited = await rateLimited(c, w.user.id);
     if (limited) return limited;
@@ -421,6 +430,10 @@ export function kruRoutes(deps: KruDeps) {
     const a = await w.store.getAttempt(c.req.param('id'));
     const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    if (a.finishedAt === null) {
+      const ended = trialEnded(w);
+      if (ended) return ended;
+    }
     // Opening an unfinished attempt makes this page the one whose saves count (see openPage).
     // The answers and the page number come from the same transaction, so a save that the previous
     // page made just before is in the answers this page starts from.
@@ -433,13 +446,15 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.put('/attempts/:id/state', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
     const a = await w.store.getAttempt(c.req.param('id'));
     if (!a || a.kind !== 'set') return c.json({ error: 'not_found' }, 404, noStore);
     if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
+    const ended = trialEnded(w);
+    if (ended) return ended;
     const body = await readJson<{ state?: Partial<KruAttemptState>; epoch?: unknown; seq?: unknown }>(c.req.raw);
     const s = body?.state;
     const ids = new Set(a.questionIds);
@@ -465,7 +480,7 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.post('/attempts/:id/submit', async (c) => {
-    const w = await who(c, { fresh: true });
+    const w = await who(c);
     if ('error' in w) return w.error;
     const limited = await rateLimited(c, w.user.id);
     if (limited) return limited;
@@ -474,6 +489,8 @@ export function kruRoutes(deps: KruDeps) {
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
     let finished = a;
     if (a.finishedAt === null) {
+      const ended = trialEnded(w);
+      if (ended) return ended;
       const body = await readJson<{ answers?: unknown; epoch?: unknown }>(c.req.raw);
       const epoch = typeof body?.epoch === 'number' && Number.isInteger(body.epoch) ? body.epoch : null;
       const scored = scoreFor(a.questionIds, body?.answers);
