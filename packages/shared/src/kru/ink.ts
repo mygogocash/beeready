@@ -92,17 +92,34 @@ export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius =
 
 /**
  * The strokes an eraser touches on its way from `from` to `to` (one pointer move), so a fast drag
- * erases everything it crossed, not only what lies under the points the browser reported.
+ * erases everything it crossed, not only what lies under the points the browser reported: the
+ * distance from the drag segment to each drawn segment (a dot is a segment of length 0).
  */
 export function eraseSweep(strokes: InkStroke[], from: InkPoint, to: InkPoint, width = 0, radius = ERASER_RADIUS): number[] {
-  const dist = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const steps = Math.max(1, Math.ceil(dist / radius));
-  const hits = new Set<number>();
-  for (let k = 0; k <= steps; k++) {
-    const t = k / steps;
-    for (const i of eraseHits(strokes, [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t], width, radius)) hits.add(i);
-  }
-  return [...hits].sort((x, y) => x - y);
+  const hits: number[] = [];
+  strokes.forEach((st, i) => {
+    if (!inkFits(st, width)) return;
+    const reach = radius + st.size / 2;
+    const pts = renderedLine(st.points, 1);
+    for (let j = 0; j < pts.length; j++) {
+      if (segmentsDistance(from, to, pts[j]!, pts[j + 1] ?? pts[j]!) <= reach) {
+        hits.push(i);
+        return;
+      }
+    }
+  });
+  return hits;
+}
+
+/** The shortest distance between segments p1-p2 and q1-q2. */
+function segmentsDistance(p1: InkPoint, p2: InkPoint, q1: InkPoint, q2: InkPoint): number {
+  const cross = (o: InkPoint, a: InkPoint, b: InkPoint) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const d1 = cross(q1, q2, p1);
+  const d2 = cross(q1, q2, p2);
+  const d3 = cross(p1, p2, q1);
+  const d4 = cross(p1, p2, q2);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+  return Math.min(segmentDistance(p1, q1, q2), segmentDistance(p2, q1, q2), segmentDistance(q1, p1, p2), segmentDistance(q2, p1, p2));
 }
 
 /** Steps per curve when strokePath's quadratic curves are flattened for hit testing. */

@@ -16,7 +16,7 @@ import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
-import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { kruSignedIn, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 
 /**
  * Register, 2 steps:
@@ -47,19 +47,31 @@ export default function Register() {
 }
 
 /**
- * Step 1, remounted (a fresh form) when the learner changes, except when the change is the account
- * this form itself just made (signed out, then signed in as that new account).
+ * Step 1, remounted (a fresh form) when the learner changes, except once: the change to the account
+ * this form itself just made. Any other change (another learner, or back to the new account later)
+ * gives a fresh form, and the exception is gone with the form it was made for.
  */
 function StepOneFor({ signedInAs, defaultName }: { signedInAs: string | null; defaultName: string }) {
-  const own = useRef<Set<string>>(new Set());
+  const own = useRef<string | null>(null);
   const [formKey, setFormKey] = useState(signedInAs ?? 'visitor');
   const shownFor = useRef(signedInAs);
   useEffect(() => {
     if (signedInAs === shownFor.current) return;
     shownFor.current = signedInAs;
-    if (signedInAs === null || !own.current.has(signedInAs)) setFormKey(signedInAs ?? `visitor-${Date.now()}`);
+    const mine = signedInAs !== null && signedInAs === own.current;
+    own.current = null;
+    if (!mine) setFormKey(signedInAs ?? `visitor-${Date.now()}`);
   }, [signedInAs]);
-  return <StepOne key={formKey} signedInAs={signedInAs} defaultName={defaultName} onCreated={(id) => own.current.add(id)} />;
+  return (
+    <StepOne
+      key={formKey}
+      signedInAs={signedInAs}
+      defaultName={defaultName}
+      onCreated={(id) => {
+        own.current = id;
+      }}
+    />
+  );
 }
 
 function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | null; defaultName: string; onCreated: (userId: string) => void }) {
@@ -102,6 +114,7 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
         try {
           userId = (await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password })).user.id;
           onCreated(userId);
+          kruSignedIn();
           setCreatedUserId(userId);
         } catch (e) {
           // Better Auth answers a taken email with USER_ALREADY_EXISTS*; anything else is the form's.
@@ -113,7 +126,8 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
       const profile: KruProfile = { nickname: nickname.trim(), fullName: '', birthday, avatar: DEFAULT_AVATAR, notebook: EMPTY_NOTEBOOK };
       // Create only: if another tab already joined, its profile (and notebook) stays as it is.
       await kruApi.createProfile(userId, profile);
-      await refreshKruMe();
+      // Saved: go on to step 2 even if loading the account fails now (step 2 offers a retry).
+      await refreshKruMe().catch(() => undefined);
       router.replace('/kru/register?step=2');
     } catch (err) {
       setErrors({ form: formError(err) ?? '', ...fieldErrors(err) });
@@ -208,7 +222,8 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
     try {
       // Only the fields of this step: a name or birthday changed in another tab meanwhile stays.
       await kruApi.patchProfile(userId, withNotebook ? { avatar, notebook } : { avatar });
-      await refreshKruMe();
+      // Saved: Home loads the account again itself (and offers a retry) if this reload fails.
+      await refreshKruMe().catch(() => undefined);
       router.replace('/kru');
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });

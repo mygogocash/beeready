@@ -128,10 +128,11 @@ function HomeBody({ me }: { me: KruMeResponse }) {
       </View>
 
       {shownCalendar ? (
-        <>
+        // One block: the error appearing above it must not remount the calendar (an open editor stays).
+        <View className="gap-6 md:gap-8">
           {calendar.error ? <ErrorState message={loadErrorMessage(calendar.error, 'โหลดปฏิทินล่าสุดไม่สำเร็จ')} onRetry={calendar.reload} /> : null}
           <CalendarBlock data={shownCalendar} onChanged={calendar.reload} />
-        </>
+        </View>
       ) : calendar.loading ? (
         <Loading />
       ) : calendar.error ? (

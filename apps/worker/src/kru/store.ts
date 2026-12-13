@@ -62,6 +62,8 @@ export interface StoredAttempt extends KruAttempt {
    * attempt from before they were kept, which falls back to the current content.
    */
   questions: unknown[] | null;
+  /** The set (or lesson) as it was at the start, so results stay readable once it leaves the catalog. */
+  info: { title?: string } | null;
 }
 
 /** Which saved state a page started from: the page that saved it and that save's number. */
@@ -103,6 +105,7 @@ type AttemptRow = {
   saved_epoch?: number | null;
   state_rev?: number | null;
   questions?: string | null;
+  info?: string | null;
 };
 
 type MarkRow = {
@@ -141,7 +144,16 @@ function toAttempt(r: AttemptRow): StoredAttempt {
     savedSeq: r.state_rev ?? 0,
     answers: r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : null,
     questions: r.questions ? (JSON.parse(r.questions) as unknown[]) : null,
+    ...titleOf(r.info),
+    info: r.info ? (JSON.parse(r.info) as { title?: string }) : null,
   };
+}
+
+/** The title kept at the start, for history rows of a set no longer in the catalog. */
+function titleOf(info: string | null | undefined): { title?: string } {
+  if (!info) return {};
+  const t = (JSON.parse(info) as { title?: unknown }).title;
+  return typeof t === 'string' ? { title: t } : {};
 }
 
 function toMark(r: MarkRow): CalendarMark {
@@ -175,6 +187,9 @@ export class KruStore {
     }
     if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'questions')) {
       sql.exec(`ALTER TABLE kru_attempts ADD COLUMN questions TEXT`);
+    }
+    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'info')) {
+      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN info TEXT`);
     }
   }
 
@@ -329,12 +344,13 @@ export class KruStore {
     partId: KruPartId;
     questionIds: string[];
     questions?: unknown[];
+    info?: unknown;
     limitSec: number | null;
     now: number;
   }): StoredAttempt {
     this.sql.exec(
-      `INSERT INTO kru_attempts (id, kind, ref_id, part_id, started_at, total, limit_sec, question_ids, questions)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO kru_attempts (id, kind, ref_id, part_id, started_at, total, limit_sec, question_ids, questions, info)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       input.id,
       input.kind,
       input.refId,
@@ -344,6 +360,7 @@ export class KruStore {
       input.limitSec,
       JSON.stringify(input.questionIds),
       input.questions ? JSON.stringify(input.questions) : null,
+      input.info ? JSON.stringify(input.info) : null,
     );
     return this.getAttempt(input.id)!;
   }
@@ -376,6 +393,7 @@ export class KruStore {
     partId: KruPartId;
     questionIds: string[];
     questions?: unknown[];
+    info?: unknown;
     limitSec: number | null;
     now: number;
     discardId?: string | null;
@@ -432,7 +450,10 @@ export class KruStore {
       if (!a) return 'not_found';
       if (a.finishedAt !== null) return 'finished';
       if (a.limitSec !== null && input.now > a.startedAt + (a.limitSec + SAVE_SKEW_SEC) * 1000) return 'time_up';
+      // Page and save numbers start at 1 (0 means "nothing saved"): a save numbered 0 could name two
+      // different states, and no page is ever given epoch 0.
       const ordered = Number.isInteger(input.epoch) && Number.isInteger(input.seq);
+      if (ordered && (input.seq! < 1 || input.epoch! < 1)) return 'stale';
       // Once a page owns the attempt, every save must say which page and which save it is.
       if (!ordered && a.pageEpoch > 0) return 'stale';
       if (ordered) {
@@ -520,7 +541,7 @@ export class KruStore {
       // a page loaded before epochs existed, is refused too. Before that, any submit may.
       if (current.pageEpoch > 0) {
         const e = input.epoch;
-        if (typeof e !== 'number' || e > current.pageEpoch || e < current.savedEpoch) return 'stale';
+        if (typeof e !== 'number' || e < 1 || e > current.pageEpoch || e < current.savedEpoch) return 'stale';
         // A newer page sending before its first save takes over too: only from the state it was given.
         if (!input.fromSaved && e > current.savedEpoch && !sameSnapshot(input.base, current.savedEpoch, current.savedSeq)) {
           return { conflict: snapshotOf(current, current.savedSeq) };
@@ -563,11 +584,11 @@ export class KruStore {
     return this.sql
       .exec<AttemptRow>(
         `SELECT id, kind, ref_id, part_id, started_at, finished_at, total, correct, answered, limit_sec, used_sec, pct,
-           '[]' AS question_ids, NULL AS state, NULL AS result FROM kru_attempts ORDER BY started_at`,
+           info, '[]' AS question_ids, NULL AS state, NULL AS result FROM kru_attempts ORDER BY started_at`,
       )
       .toArray()
       .map((r) => {
-        const { questionIds: _q, state: _s, answers: _a, questions: _k, ...summary } = toAttempt(r);
+        const { questionIds: _q, state: _s, answers: _a, questions: _k, info: _i, ...summary } = toAttempt(r);
         return summary;
       });
   }

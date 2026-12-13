@@ -794,6 +794,27 @@ function removeKruInk(userId: string) {
   } catch {
     // storage blocked: nothing to remove
   }
+  removeKruSession(userId);
+}
+
+/** Per-tab ครูผู้ช่วย records in sessionStorage (`${prefix}${userId}.…`), e.g. a pending restart. */
+export const KRU_SESSION_PREFIXES = ['bee.kru-restart.'];
+
+/** Removes `userId`'s records from this tab's sessionStorage (other tabs drop theirs on their own deletion notice). */
+function removeKruSession(userId: string) {
+  try {
+    const ss = typeof sessionStorage === 'undefined' ? null : sessionStorage;
+    if (!ss) return;
+    const own = KRU_SESSION_PREFIXES.map((p) => `${p}${userId}.`);
+    const keys: string[] = [];
+    for (let i = 0; i < ss.length; i++) {
+      const key = ss.key(i);
+      if (key && own.some((o) => key.startsWith(o))) keys.push(key);
+    }
+    for (const key of keys) ss.removeItem(key);
+  } catch {
+    // storage blocked: nothing to remove
+  }
 }
 
 /** The account whose state this browser's storage holds (any tab may have written it last). */
@@ -1178,11 +1199,8 @@ export type KruUnsaved = {
   epoch: number;
   seq: number;
   state: unknown;
-  /** The saved state the page's answers build on, and that state itself (to merge onto a newer one). */
+  /** The saved state the page's answers build on (a takeover is accepted only from it). */
   base?: { epoch: number; seq: number };
-  origin?: unknown;
-  /** This page's saves sent since `base` with no reply yet (the server may hold one of them). */
-  sent?: { seq: number; state: unknown }[];
 };
 
 /**
@@ -1228,19 +1246,19 @@ export function readKruUnsavedAll(userId: string, attemptId: string, beforeEpoch
 }
 
 
-export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved) {
-  if (kruWritesBlocked(userId)) return;
+/** Keeps a page's copy; false when it could not be stored (no storage, full, or writes blocked). */
+export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved): boolean {
+  if (kruWritesBlocked(userId)) return false;
   const key = unsavedKey(userId, attemptId, value.epoch);
   try {
-    storage()?.setItem(key, JSON.stringify(value));
+    const ls = storage();
+    if (!ls) return false;
+    ls.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Storage full or blocked: the page still holds the answers and keeps saving them. Drop this
-    // page's older copy, so a reopen can't restore it over answers the server may hold by then.
-    try {
-      storage()?.removeItem(key);
-    } catch {
-      // blocked: nothing was kept
-    }
+    // Storage full or blocked: the page still holds the answers and keeps saving them. An older
+    // copy of this page stays: its changes carry their times, so it can't undo a later one.
+    return false;
   }
 }
 

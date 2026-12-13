@@ -424,8 +424,14 @@ export class UserProgress extends DurableObject<Env> {
     return this.kruTablesExist() ? this.kruStore().exportAll() : null;
   }
 
+  /** Made once per object instance (its constructor runs the schema checks); dropped on erase. */
+  private kruCache: KruStore | null = null;
+
   private kruStore(): KruStore {
-    return new KruStore(this.sql, (fn) => this.ctx.storage.transactionSync(fn));
+    // this.sql first, every time: it refuses once the object is erased (the tombstone).
+    const sql = this.sql;
+    this.kruCache ??= new KruStore(sql, (fn) => this.ctx.storage.transactionSync(fn));
+    return this.kruCache;
   }
 
   private kruTablesExist(): boolean {
@@ -464,6 +470,7 @@ export class UserProgress extends DurableObject<Env> {
    */
   async eraseDeleted(nowMs: number = Date.now()): Promise<void> {
     if (this.deleted) return;
+    this.kruCache = null;
     await this.ctx.storage.deleteAll();
     this.schemaReady = false;
     const sql = this.ctx.storage.sql;

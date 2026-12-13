@@ -42,6 +42,7 @@ import {
   lessonUnderstanding,
   nextNewSet,
   officialMarks,
+  parseAttemptStamps,
   parseKruProfile,
   parseMarkInput,
   partFocus,
@@ -193,6 +194,11 @@ function snapshotChanged(snap: { epoch: number; seq: number; state: KruAttemptSt
   return Response.json(body, { status: 409, headers: noStore });
 }
 
+/** The set an attempt belongs to: as in the catalog now, or as kept at its start once it left it. */
+function setInfoOf(a: StoredAttempt): KruSetInfo | undefined {
+  return setContent(a.refId)?.info ?? ((a.info as KruSetInfo | null) ?? undefined);
+}
+
 type QuestionBook = ReadonlyMap<string, KeyedQuestion>;
 
 /**
@@ -208,6 +214,17 @@ function bookOf(a: { questionIds: string[]; questions?: unknown[] | null }): Que
   }
   if (a.questionIds.every((id) => pinned.has(id))) return pinned;
   return kruQuestions;
+}
+
+/** A short fingerprint of keyed questions (FNV-1a): changes when any question, choice or answer does. */
+function revisionOf(questions: KeyedQuestion[]): string {
+  const text = JSON.stringify(questions);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
 }
 
 /** The keyed questions to pin on a start, in order. */
@@ -243,7 +260,7 @@ function reviewOf(answers: ScoredKruAnswer[], book: QuestionBook = kruQuestions)
 }
 
 function summary(a: StoredAttempt): KruAttempt {
-  const { questionIds: _q, questions: _k, state: _s, answers: _a, pageEpoch: _p, savedEpoch: _e, savedSeq: _n, ...rest } = a;
+  const { questionIds: _q, questions: _k, info: _i, state: _s, answers: _a, pageEpoch: _p, savedEpoch: _e, savedSeq: _n, ...rest } = a;
   return rest;
 }
 
@@ -261,6 +278,7 @@ function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean, pageE
     savedEpoch: a.savedEpoch,
     savedSeq: a.savedSeq,
     resumed,
+    serverNow: Date.now(),
   };
 }
 
@@ -441,6 +459,7 @@ export function kruRoutes(deps: KruDeps) {
       info: content.info,
       doc: content.doc,
       quiz: content.doc.quiz.map((id) => publicQuestion(kruQuestions.get(id)!)),
+      quizRev: revisionOf(pinOf(content.doc.quiz)),
       seen,
       understanding: lessonUnderstanding(
         attempts.filter((a) => a.kind === 'quiz' && a.refId === content.info.id && a.finishedAt !== null).map((a) => ({ finishedAt: a.finishedAt!, correct: a.correct, total: a.total })),
@@ -473,11 +492,20 @@ export function kruRoutes(deps: KruDeps) {
     if (limited) return limited;
     const content = lessonContent(c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
-    const body = await readJson<{ answers?: unknown; submissionId?: unknown }>(c.req.raw);
-    const scored = scoreFor(content.doc.quiz, body?.answers);
-    if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
+    const body = await readJson<{ answers?: unknown; submissionId?: unknown; quizRev?: unknown }>(c.req.raw);
     // The page's own id for this check, the same on a retry (see recordQuiz); older pages send none.
     const sub = typeof body?.submissionId === 'string' && UUID.test(body.submissionId) ? body.submissionId : null;
+    // A retry of a check already recorded: its result as stored, even if the quiz changed since.
+    const before = sub ? await w.store.getAttempt(sub) : null;
+    if (before && before.kind === 'quiz' && before.refId === content.info.id && before.finishedAt !== null && before.answers) {
+      return c.json({ correct: before.correct, total: before.total, pct: before.pct ?? 0, review: reviewOf(before.answers, bookOf(before)) } satisfies KruQuizResponse, 200, noStore);
+    }
+    // Answers given to an earlier version of the quiz (the page was open across an update) would be
+    // scored against questions the learner never saw: refused, the page reloads the lesson.
+    const rev = revisionOf(pinOf(content.doc.quiz));
+    if (typeof body?.quizRev === 'string' && body.quizRev !== rev) return c.json({ error: 'quiz_changed' }, 409, noStore);
+    const scored = scoreFor(content.doc.quiz, body?.answers);
+    if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
     const correct = scored.filter((a) => a.correct).length;
     const pct = Math.round((correct / scored.length) * 100);
     const done = await w.store.recordQuiz({
@@ -516,6 +544,7 @@ export function kruRoutes(deps: KruDeps) {
       partId: content.info.partId,
       questionIds: content.questionIds,
       questions: pinOf(content.questionIds),
+      info: content.info,
       limitSec: timeLimitSec(content.info, { timerOn: body.timerOn !== false, minutes }),
       now: Date.now(),
       discardId: typeof body.discardId === 'string' ? body.discardId : null,
@@ -529,7 +558,7 @@ export function kruRoutes(deps: KruDeps) {
     const w = await who(c);
     if ('error' in w) return w.error;
     const a = await w.store.getAttempt(c.req.param('id'));
-    const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
+    const set = a && a.kind === 'set' ? setInfoOf(a) : undefined;
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
     if (a.finishedAt === null) return c.json({ error: 'open_required' }, 409, noStore);
     return c.json(resultResponse(a, set, await w.store.listAttempts()) satisfies KruAttemptResponse, 200, noStore);
@@ -539,15 +568,15 @@ export function kruRoutes(deps: KruDeps) {
   app.post('/attempts/:id/open', async (c) => {
     const w = await who(c);
     if ('error' in w) return w.error;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    const set = a && a.kind === 'set' ? setInfoOf(a) : undefined;
+    if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    // A finished one is only read (its results): not charged to the save allowance.
+    if (a.finishedAt !== null) return c.json(resultResponse(a, set, await w.store.listAttempts()), 200, noStore);
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
-    const a = await w.store.getAttempt(c.req.param('id'));
-    const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
-    if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
-    if (a.finishedAt === null) {
-      const ended = trialEnded(w);
-      if (ended) return ended;
-    }
+    const ended = trialEnded(w);
+    if (ended) return ended;
     // Opening an unfinished attempt makes this page the one whose saves count (see openPage).
     // The answers and the page number come from the same transaction, so a save that the previous
     // page made just before is in the answers this page starts from.
@@ -583,12 +612,14 @@ export function kruRoutes(deps: KruDeps) {
       }
     }
     const flagged = ok ? s!.flagged!.filter((f): f is string => typeof f === 'string' && ids.has(f)) : [];
-    if (!ok) return c.json({ error: 'invalid_state' }, 400, noStore);
+    // When each answer and flag changed, so pages merge by the later change (mergeAttemptStates).
+    const at = ok ? parseAttemptStamps(s!.at, ids) : null;
+    if (!ok || !at) return c.json({ error: 'invalid_state' }, 400, noStore);
     const current = Math.max(0, Math.min(a.questionIds.length - 1, s!.current!));
     const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
     const saved = await w.store.saveState({
       id: a.id,
-      state: { answers, flagged, current },
+      state: { answers, flagged, current, at },
       now: Date.now(),
       epoch: int(body?.epoch),
       seq: int(body?.seq),
@@ -610,7 +641,7 @@ export function kruRoutes(deps: KruDeps) {
     const limited = await rateLimited(c, w.user.id);
     if (limited) return limited;
     const a = await w.store.getAttempt(c.req.param('id'));
-    const set = a && a.kind === 'set' ? setContent(a.refId)?.info : undefined;
+    const set = a && a.kind === 'set' ? setInfoOf(a) : undefined;
     if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
     let finished = a;
     if (a.finishedAt === null) {

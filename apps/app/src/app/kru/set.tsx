@@ -1,6 +1,6 @@
 import { KRU_CATALOG, SUGGESTED_MINUTES_PER_QUESTION, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Highlight, TimerRow, ErrorState, StickyNote, Text, TextLink } from '@/components/bee';
@@ -9,6 +9,7 @@ import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { useKruMe } from '@/lib/kru-hooks';
+import { accountGone, kruWritesBlocked, onAccountDeleted } from '@/lib/store';
 
 /**
  * Practice intro: what the set covers, the learner's affirmation (sticky note), and the T3 timer row
@@ -26,6 +27,13 @@ export default function SetIntro() {
   // One start at a time on this screen: Start and Restart never overlap, so a normal start's answer
   // can't clear the restart target that a restart sent meanwhile.
   const inFlight = useRef(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
   const part = kruPart(KRU_CATALOG, set.partId)!;
@@ -93,7 +101,8 @@ export default function SetIntro() {
       // Also after a normal start: whatever a lost restart left unsure is settled by what opened now,
       // but only if no restart recorded a target since this start read it.
       if (restart || sameRestart(readRestart(key), before)) writeRestart(key, null);
-      router.push(`/kru/attempt?id=${open.attemptId}`);
+      // Only while the learner is still on this screen (they may have gone Back meanwhile).
+      if (here.current) router.push(`/kru/attempt?id=${open.attemptId}`);
     } catch (e) {
       setError(e);
     } finally {
@@ -195,6 +204,22 @@ type PendingRestart = { target: string | null; unsure: boolean };
 const restartKey = (key: string) => `bee.kru-restart.${key}`;
 /** Same, in memory, for when sessionStorage is blocked (kept while this tab's page lives). */
 const restartsHere = new Map<string, PendingRestart>();
+/** The learner a record belongs to (its key is `${learnerId}.${setId}`). */
+const ownerOf = (key: string) => key.slice(0, key.lastIndexOf('.'));
+// A deleted learner's records go with their other device data (this tab's memory; the store
+// clears sessionStorage), and none is written for them afterwards (see writeRestart).
+onAccountDeleted(() => {
+  for (const key of [...restartsHere.keys()]) {
+    if (accountGone(ownerOf(key))) {
+      restartsHere.delete(key);
+      try {
+        sessionStorage.removeItem(restartKey(key));
+      } catch {
+        // storage blocked: nothing kept there
+      }
+    }
+  }
+});
 
 /** Shown when a restart can't be remembered on this tab (see restartStorable). */
 const RESTART_BLOCKED = Symbol('restart-blocked');
@@ -228,6 +253,8 @@ function sameRestart(a: PendingRestart, b: PendingRestart): boolean {
 
 /** Records a pending restart; false when sessionStorage refused it (only this page's memory has it). */
 function writeRestart(key: string, v: PendingRestart | null): boolean {
+  // A late answer for a learner deleted meanwhile must not write their record back.
+  if (v && kruWritesBlocked(ownerOf(key))) return false;
   if (v) restartsHere.set(key, v);
   else restartsHere.delete(key);
   try {

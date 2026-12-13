@@ -16,7 +16,8 @@ body.kru [role='radio']:focus-visible,
 body.kru a:focus-visible,
 body.kru input:focus-visible,
 body.kru textarea:focus-visible {
-  outline: 3px solid #3e9bd0;
+  /* Dark navy: at least 3:1 on white, cream and the sky-500 fill of picked and open items. */
+  outline: 3px solid #17405c;
   outline-offset: 2px;
 }
 body.kru [role='button']:not([aria-disabled='true']),

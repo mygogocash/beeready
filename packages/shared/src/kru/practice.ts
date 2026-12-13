@@ -67,6 +67,8 @@ export interface KruAttempt {
    * marks (fullSetPct), so it can differ from correct / total; other attempts use correct / total.
    */
   pct?: number | null;
+  /** The set's title when the attempt started (history shows it once the set leaves the catalog). */
+  title?: string;
 }
 
 /** The attempt's score in percent: the stored score when there is one, else correct / total. */
@@ -129,14 +131,15 @@ export function practiceHistory(catalog: KruCatalog, attempts: KruAttempt[], par
     bySet.set(a.refId, [...(bySet.get(a.refId) ?? []), a]);
   }
   for (const [setId, list] of bySet) {
+    // A set no longer in the catalog keeps its rows (its เฉลย stays viewable) under its old title.
     const set = catalog.sets.find((s) => s.id === setId);
-    if (!set) continue;
     const row = (a: KruAttempt): HistoryRow => ({
       setId,
-      title: set.title,
+      title: set?.title ?? a.title ?? setId,
       attemptId: a.id,
       at: a.finishedAt ?? a.startedAt,
-      questionCount: set.questionCount,
+      // The attempt's own count: the set may have more or fewer questions now.
+      questionCount: a.total,
       correct: a.correct,
       pct: attemptPct(a),
     });

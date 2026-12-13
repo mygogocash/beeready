@@ -94,6 +94,50 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     setLoadedFor(storageKey);
   }, [storageKey]);
 
+  // The tools follow the viewport: a split view widened past 700 px (or narrowed) turns them on
+  // (or off) without a reload; ?ink=1 keeps them on.
+  useEffect(() => {
+    const mq = window.matchMedia('(pointer: coarse) and (min-width: 700px)');
+    const on = () => setEnabled(wantsInk());
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
+
+  // Printing: the paper's width could switch the lesson's own breakpoints (a column stacking under
+  // another), moving the text from under the strokes. Each element keeps its on-screen width and
+  // flex direction while printing, and gets its own style back afterwards.
+  useEffect(() => {
+    let frozen: { el: HTMLElement; style: string | null }[] = [];
+    const before = () => {
+      const root = box.current;
+      if (!root) return;
+      frozen = [];
+      for (const el of [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]) {
+        const cs = getComputedStyle(el);
+        frozen.push({ el, style: el.getAttribute('style') });
+        el.style.width = `${el.getBoundingClientRect().width}px`;
+        el.style.flexShrink = '0';
+        if (cs.display.includes('flex')) {
+          el.style.flexDirection = cs.flexDirection;
+          el.style.flexWrap = cs.flexWrap;
+        }
+      }
+    };
+    const after = () => {
+      for (const { el, style } of frozen) {
+        if (style === null) el.removeAttribute('style');
+        else el.setAttribute('style', style);
+      }
+      frozen = [];
+    };
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
+
   // Bumped after each deletion check, so strokes held back while it was pending are saved once
   // the deletion is ruled out (a confirmed deletion keeps them out).
   const [writeCheck, setWriteCheck] = useState(0);

@@ -41,8 +41,12 @@ export default function Profile() {
     setSaving(true);
     try {
       await kruApi.patchProfile(draftUserId, patch);
-      await refreshKruMe();
-      showToast('บันทึกแล้ว');
+      // Saved: a failed reload afterwards is not a failed save (the edit is not sent again).
+      const fresh = await refreshKruMe().then(
+        () => true,
+        () => false,
+      );
+      showToast(fresh ? 'บันทึกแล้ว' : 'บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด');
     } finally {
       setSaving(false);
     }

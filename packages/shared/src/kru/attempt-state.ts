@@ -1,0 +1,72 @@
+/**
+ * Merging test answers kept on several pages (tabs) or saved by them: per question, the later change
+ * wins, also a change back to an earlier answer. Each answer and flag carries the time it was
+ * changed (`at`), so a merge needs no common origin and gives the same result in any order.
+ */
+import type { KruAttemptState } from './api';
+
+export const EMPTY_ATTEMPT_STATE: KruAttemptState = { answers: {}, flagged: [], current: 0 };
+
+const answerKey = (id: string) => `a:${id}`;
+const flagKey = (id: string) => `f:${id}`;
+
+/** Most stamps a state keeps: two per question, far above any set's size. */
+export const MAX_ATTEMPT_STAMPS = 1000;
+
+/**
+ * `next` with every answer and flag that differs from `prev` stamped `now` (or just after the
+ * newest stamp `prev` holds, so a slow clock can't make a change older than the one before it).
+ */
+export function stampChanges(prev: KruAttemptState, next: KruAttemptState, now: number): KruAttemptState {
+  const at = { ...(prev.at ?? {}), ...(next.at ?? {}) };
+  const newest = Math.max(0, ...Object.values(prev.at ?? {}));
+  const t = Math.max(now, newest + 1);
+  for (const id of new Set([...Object.keys(prev.answers), ...Object.keys(next.answers)])) {
+    if ((prev.answers[id] ?? null) !== (next.answers[id] ?? null)) at[answerKey(id)] = t;
+  }
+  const before = new Set(prev.flagged);
+  const after = new Set(next.flagged);
+  for (const id of new Set([...before, ...after])) {
+    if (before.has(id) !== after.has(id)) at[flagKey(id)] = t;
+  }
+  return { ...next, at };
+}
+
+/**
+ * The two states merged: per answer and per flag, the side changed later (no stamp counts as never
+ * changed, and on a tie `theirs` wins). The question shown is `mine`'s.
+ */
+export function mergeAttemptStates(mine: KruAttemptState, theirs: KruAttemptState | null): KruAttemptState {
+  const other = theirs ?? EMPTY_ATTEMPT_STATE;
+  const ma = mine.at ?? {};
+  const ta = other.at ?? {};
+  const wins = (key: string) => (ma[key] ?? 0) > (ta[key] ?? 0);
+  const answers: Record<string, number | null> = {};
+  const at: Record<string, number> = {};
+  for (const id of new Set([...Object.keys(mine.answers), ...Object.keys(other.answers)])) {
+    const key = answerKey(id);
+    const v = wins(key) ? mine.answers[id] : other.answers[id];
+    if (v !== undefined) answers[id] = v;
+  }
+  const mf = new Set(mine.flagged);
+  const tf = new Set(other.flagged);
+  const flagged = [...new Set([...mf, ...tf])].filter((id) => (wins(flagKey(id)) ? mf : tf).has(id));
+  for (const key of new Set([...Object.keys(ma), ...Object.keys(ta)])) at[key] = Math.max(ma[key] ?? 0, ta[key] ?? 0);
+  return { answers, flagged, current: mine.current, at };
+}
+
+/** Stamps from a request: whole numbers for the attempt's own question keys only, or null if malformed. */
+export function parseAttemptStamps(v: unknown, questionIds: ReadonlySet<string>): Record<string, number> | null {
+  if (v === undefined || v === null) return {};
+  if (typeof v !== 'object' || Array.isArray(v)) return null;
+  const entries = Object.entries(v as Record<string, unknown>);
+  if (entries.length > MAX_ATTEMPT_STAMPS) return null;
+  const out: Record<string, number> = {};
+  for (const [k, t] of entries) {
+    const id = k.slice(2);
+    if (!(k.startsWith('a:') || k.startsWith('f:')) || !questionIds.has(id)) return null;
+    if (typeof t !== 'number' || !Number.isSafeInteger(t) || t < 0) return null;
+    out[k] = t;
+  }
+  return out;
+}

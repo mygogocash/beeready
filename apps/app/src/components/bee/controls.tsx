@@ -78,6 +78,7 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
               accessibilityState={{ selected: on }}
               aria-selected={on}
               onPress={() => onChange(it.id)}
+              {...spaceActivates(() => onChange(it.id))}
               className={`min-h-[48px] flex-1 items-center justify-center rounded-[18px] px-5 md:min-h-[60px] md:rounded-[28px] ${on ? 'bg-sky-500' : 'active:bg-white/10'}`}
             >
               <Text variant="h4" tone={on ? 'ink' : 'white'} className="whitespace-nowrap">
@@ -104,6 +105,7 @@ export function Tabs<V extends string>({ items, value, onChange, testID }: { ite
             accessibilityState={{ selected: on }}
             aria-selected={on}
             onPress={() => onChange(it.id)}
+            {...spaceActivates(() => onChange(it.id))}
             className={`min-h-[44px] flex-row items-center gap-2 rounded-full border border-cocoa-900 px-4 ${on ? 'bg-sky-500' : 'bg-white active:bg-hive-200'}`}
           >
             <Text variant="small" weight="medium">

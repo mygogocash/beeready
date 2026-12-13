@@ -71,6 +71,15 @@ export function setKruMe(value: KruMeResponse | null) {
   applyKruMe(value);
 }
 
+/**
+ * A sign-in or sign-up the server accepted: the learner shown before is dropped, and an earlier
+ * "not signed in" answer no longer counts (a failed reload then shows a retry, not the login page).
+ */
+export function kruSignedIn() {
+  meSignedOut = false;
+  setKruMe(null);
+}
+
 export function refreshKruMe(): Promise<void> {
   const gen = ++meGen;
   const loading: Promise<void> = kruApi

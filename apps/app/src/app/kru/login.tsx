@@ -6,7 +6,7 @@ import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { Button, Card, Text, TextLink } from '@/components/bee';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { refreshKruMe, setKruMe } from '@/lib/kru-hooks';
+import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 
 export default function Login() {
   const { signin, deleted } = useLocalSearchParams<{ signin?: string; deleted?: string }>();
@@ -27,7 +27,7 @@ export default function Login() {
     // Signed in: that answer is the one that counts. Loading the learner is separate: if it fails
     // (offline a moment), Home shows a retry instead of asking to sign in again. The learner shown
     // before (another account) is dropped first.
-    setKruMe(null);
+    kruSignedIn();
     await refreshKruMe().catch(() => undefined);
     setBusy(false);
     router.replace('/kru');

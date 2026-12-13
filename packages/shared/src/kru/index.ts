@@ -7,5 +7,6 @@ export * from './practice';
 export * from './profile';
 export * from './trial';
 export * from './api';
+export * from './attempt-state';
 export * from './ink';
 export * from './errors';

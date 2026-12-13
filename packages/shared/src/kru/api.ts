@@ -32,6 +32,8 @@ export interface KruLessonResponse {
   doc: LessonDoc;
   /** The ลองทำ questions, without answers. */
   quiz: Question[];
+  /** Which version of those questions this is: sent back with the answers, so a changed quiz is never scored. */
+  quizRev: string;
   /** Section ids already read ("อ่านไปแล้ว N%"). */
   seen: string[];
   understanding: number | null;
@@ -64,6 +66,11 @@ export interface KruAttemptState {
   answers: Record<string, number | null>;
   flagged: string[];
   current: number;
+  /**
+   * When each answer (`a:<questionId>`) and flag (`f:<questionId>`) was last changed, in ms on the
+   * device that changed it. Merging two states keeps, per key, the later change (see mergeAttemptStates).
+   */
+  at?: Record<string, number>;
 }
 
 /** An attempt in progress: what the test page needs. */
@@ -84,6 +91,8 @@ export interface KruOpenAttemptResponse {
   /** The save number (seq) of that page's last stored save. */
   savedSeq: number;
   resumed: boolean;
+  /** The Worker's clock when it answered (ms): the countdown runs on it, not on the device's. */
+  serverNow?: number;
 }
 
 export interface KruTopicResult {

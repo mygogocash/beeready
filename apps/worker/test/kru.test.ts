@@ -183,6 +183,12 @@ describe("kru lessons", () => {
 		const first = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId });
 		const again = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, submissionId });
 		expect(again.body).toEqual(first.body);
+		// A retry answers from the record even with answers the quiz would not take now.
+		expect((await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", { answers: [], submissionId })).body).toEqual(first.body);
+		// Answers to an earlier version of the quiz are refused; the current version is scored.
+		expect(res.body.quizRev).toMatch(/^[0-9a-f]{8}$/);
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, quizRev: "00000000" })).body).toEqual({ error: "quiz_changed" });
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: allRight, quizRev: res.body.quizRev })).status).toBe(200);
 		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
 			const rows = state.storage.sql.exec(`SELECT COUNT(*) AS n, SUM(finished_at IS NULL) AS open FROM kru_attempts WHERE id = ?`, submissionId).toArray()[0] as { n: number; open: number };
 			expect(rows).toEqual({ n: 1, open: 0 });
@@ -211,7 +217,7 @@ describe("kru practice", () => {
 		const badChoice = { answers: { [ids[0]!]: 9 }, flagged: [], current: 0 };
 		expect((await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, { state: badChoice })).status).toBe(400);
 		const open = await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {});
-		expect(open.body.state).toEqual(state);
+		expect(open.body.state).toEqual({ ...state, at: {} });
 
 		// Each page that opens the attempt gets a number from the server; only the newest page's
 		// saves count, in order, whatever the device clocks say.
@@ -226,7 +232,10 @@ describe("kru practice", () => {
 		expect((await client.put(url, { state, epoch: pageB, seq: 1 })).body).toEqual({ error: "stale_page" }); // late, same page
 		expect((await client.put(url, { state, epoch: pageA, seq: 99 })).body).toEqual({ error: "stale_page" }); // the older page
 		const kept = await client.post<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}/open`, {});
-		expect(kept.body.state).toEqual(newer);
+		expect(kept.body.state).toEqual({ ...newer, at: {} });
+		// Change times are kept with the answers (pages merge by them); malformed ones are refused.
+		expect((await client.put(url, { state: { ...newer, at: { "a:nope": 1 } }, epoch: kept.body.pageEpoch, seq: 1, base: { epoch: kept.body.savedEpoch, seq: kept.body.savedSeq } })).status).toBe(400);
+		expect((await client.put(url, { state: { ...newer, at: { [`a:${ids[0]}`]: -5 } }, epoch: kept.body.pageEpoch, seq: 1, base: { epoch: kept.body.savedEpoch, seq: kept.body.savedSeq } })).status).toBe(400);
 		// The same save again (a retry) is fine; one without page and number is refused once a page runs it.
 		const pageC = kept.body.pageEpoch;
 		// The state is the save of page B: a device copy from B or later is newer than it.
@@ -260,7 +269,7 @@ describe("kru practice", () => {
 		const fromOpen = { epoch: openE.savedEpoch, seq: openE.savedSeq };
 		const conflict = await client.put(url, { state: newer, epoch: pageE, seq: 1, base: fromOpen });
 		expect(conflict.status).toBe(409);
-		expect(conflict.body).toEqual({ error: "snapshot_changed", epoch: pageC, seq: 2, state: byC });
+		expect(conflict.body).toEqual({ error: "snapshot_changed", epoch: pageC, seq: 2, state: { ...byC, at: {} } });
 		// A submit from E before it merged is refused the same way, and finishes nothing.
 		expect((await client.post(submitUrl, { answers: [], epoch: pageE, base: fromOpen })).body).toMatchObject({ error: "snapshot_changed" });
 		expect((await client.put(url, { state: byC, epoch: pageE, seq: 2, base: { epoch: pageC, seq: 2 } })).status).toBe(204);
@@ -301,11 +310,11 @@ describe("kru practice", () => {
 		const submit = `/api/kru/attempts/${a.body.attemptId}/submit`;
 		const base = { epoch: 0, seq: 0 };
 		// false and "0" are not choice 0.
-		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: false }], epoch: 0, base })).body).toEqual({ error: "invalid_answers" });
-		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: "0" }], epoch: 0, base })).body).toEqual({ error: "invalid_answers" });
-		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: { toString: 1 } }], epoch: 0, base })).body).toEqual({ error: "invalid_answers" });
+		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: false }], epoch: a.body.pageEpoch, base })).body).toEqual({ error: "invalid_answers" });
+		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: "0" }], epoch: a.body.pageEpoch, base })).body).toEqual({ error: "invalid_answers" });
+		expect((await client.post(submit, { answers: [{ questionId: ids[0], choice: { toString: 1 } }], epoch: a.body.pageEpoch, base })).body).toEqual({ error: "invalid_answers" });
 		// An empty submission scores 0 but adds nothing to the analysis (no question was answered).
-		const done = await client.post<KruResultResponse>(submit, { answers: [], epoch: 0, base });
+		const done = await client.post<KruResultResponse>(submit, { answers: [], epoch: a.body.pageEpoch, base });
 		expect(done.body.attempt).toMatchObject({ answered: 0, correct: 0 });
 		expect(done.body.review).toHaveLength(ids.length);
 		expect((await client.get<KruAnalysisResponse>("/api/kru/analysis")).body.empty).toBe(true);
@@ -375,6 +384,24 @@ describe("kru practice", () => {
 		});
 		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers: [], ...page(a.body) });
 		expect(done.body.attempt).toMatchObject({ correct: 2, answered: 2 });
+	});
+
+	it("keeps a finished set's history row and results once the set leaves the catalog", async () => {
+		const { client, userId } = await signUp();
+		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", {});
+		const answers = a.body.questions.map((q) => ({ questionId: q.id, choice: right(q.id) }));
+		expect((await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers, epoch: a.body.pageEpoch, base: { epoch: 0, seq: 0 } })).status).toBe(200);
+		// The set is renamed away (as if removed from the catalog in a later release).
+		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
+			state.storage.sql.exec(`UPDATE kru_attempts SET ref_id = 'a-english-retired' WHERE id = ?`, a.body.attemptId);
+		});
+		const history = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
+		expect(history.body.passed).toEqual([expect.objectContaining({ setId: "a-english-retired", title: "ฝึก English ชุดที่ 1", questionCount: 10 })]);
+		const result = await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`);
+		expect(result.status).toBe(200);
+		expect(result.body.review).toHaveLength(10);
+		// No new try of a set that is not in the catalog.
+		expect((await client.post("/api/kru/sets/a-english-retired/start", {})).status).toBe(404);
 	});
 
 	it("rejects answers to questions outside the set", async () => {

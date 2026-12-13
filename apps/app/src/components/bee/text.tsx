@@ -48,9 +48,10 @@ const TONE: Record<TextTone, string> = {
   honey: 'text-hive-500',
   cocoa: 'text-cocoa-900',
   sky: 'text-sky-700',
-  danger: 'text-danger',
-  success: 'text-success',
-  warning: 'text-warning',
+  // Text needs 4.5:1 on white: darker shades than the status fills and borders use.
+  danger: 'text-[#B42318]',
+  success: 'text-[#2E7D32]',
+  warning: 'text-[#B54708]',
 };
 
 const WEIGHT: Record<TextWeight, string> = { regular: 'font-normal', medium: 'font-medium', bold: 'font-bold' };

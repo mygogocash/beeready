@@ -4,6 +4,7 @@ import { Pressable, View } from 'react-native';
 
 import { Art, type ArtName, BrandMark } from './art';
 import { ChevronDown } from './icons';
+import { spaceActivates } from './keys';
 import { Text } from './text';
 import { hardShadow } from './tokens';
 
@@ -82,7 +83,7 @@ export function MenuPanel({
         ) : null}
       </View>
       {items.map((it) => (
-        <Pressable key={it.label} accessibilityRole="menuitem" onPress={it.onPress} className="min-h-[44px] justify-center rounded-[14px] px-3 active:bg-sky-100">
+        <Pressable key={it.label} accessibilityRole="menuitem" onPress={it.onPress} {...spaceActivates(it.onPress)} className="min-h-[44px] justify-center rounded-[14px] px-3 active:bg-sky-100">
           <Text tone={it.danger ? 'danger' : 'ink'}>{it.label}</Text>
         </Pressable>
       ))}

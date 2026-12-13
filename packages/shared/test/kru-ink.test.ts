@@ -30,6 +30,10 @@ describe('ink', () => {
     expect(eraseHits([line], [200, 5])).toEqual([]);
     expect(eraseSweep([line], [0, 5], [200, 5])).toEqual([0]);
     expect(eraseSweep([line], [0, 50], [200, 50])).toEqual([]);
+    // A dot 13 px from the middle of a drag, within the reach (radius + half its size).
+    const dot: InkStroke = { tool: 'pen', color: '#1F2937', size: 2.5, w: 800, points: [[106, 113]] };
+    expect(eraseSweep([dot], [100, 100], [124, 100])).toEqual([0]);
+    expect(eraseSweep([dot], [100, 80], [124, 80])).toEqual([]);
   });
 
   it('erases strokes near a point or a segment', () => {

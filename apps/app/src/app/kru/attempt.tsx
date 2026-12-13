@@ -1,6 +1,7 @@
 import {
   CELEBRATION_MS,
   KRU_CATALOG,
+  EMPTY_ATTEMPT_STATE,
   type KruAttemptState,
   type KruOpenAttemptResponse,
   type KruSnapshotChanged,
@@ -10,7 +11,9 @@ import {
   attemptPct,
   formatClock,
   kruPart,
+  mergeAttemptStates,
   remainingSeconds,
+  stampChanges,
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -39,7 +42,8 @@ export default function AttemptPage() {
     { toast: false },
   );
   const attempt = { ...loaded, data: loaded.data?.data ?? null, owner: loaded.data?.owner ?? null };
-  const [result, setResult] = useState<KruResultResponse | null>(null);
+  // A result shows only for the learner it was scored for (see below).
+  const [result, setResult] = useState<{ r: KruResultResponse; owner: string } | null>(null);
   const [celebrate, setCelebrate] = useState(false);
   const me = useKruMe();
   const meFailed = useKruMeFailed();
@@ -58,8 +62,19 @@ export default function AttemptPage() {
 
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
   if (!attempt.data && trialEnded(attempt.error)) return <KruPage><TrialGate /></KruPage>;
-  if (!attempt.data) return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={attempt.reload} /></KruPage>;
-  const shown = result ?? (attempt.data.status === 'finished' ? attempt.data : null);
+  if (!attempt.data) {
+    // Another account signed in on this browser: learn which one first, then load for it.
+    const retry = () =>
+      attempt.error instanceof ApiError && attempt.error.code === 'account_changed'
+        ? void refreshKruMe().then(attempt.reload, attempt.reload)
+        : attempt.reload();
+    return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={retry} /></KruPage>;
+  }
+  // Scores and answers are private: shown only while the learner they belong to is signed in here
+  // (signed out, or another learner, and they are gone, also after going Back to this screen).
+  const mine = (owner: string | null) => !!meId && owner === meId;
+  const shown = result && mine(result.owner) ? result.r : attempt.data.status === 'finished' && mine(attempt.owner) ? attempt.data : null;
+  if (!shown && (result || attempt.data.status === 'finished')) return <KruPage><Loading /></KruPage>;
   if (shown) {
     return (
       <>
@@ -79,7 +94,7 @@ export default function AttemptPage() {
       userId={learner}
       open={attempt.data as KruOpenAttemptResponse}
       onFinished={(r) => {
-        setResult(r);
+        setResult({ r, owner: learner });
         setCelebrate(!!r.celebration);
       }}
     />
@@ -87,76 +102,29 @@ export default function AttemptPage() {
 }
 
 /**
- * Answers this device gave on an earlier page that the server never confirmed, e.g. the last save
- * was still on its way when the learner reopened the test. Dropped once a later page (maybe on
- * another device) has saved: the server's state is newer then.
+ * Answers this device gave on earlier pages that the server may not hold, e.g. the last save was
+ * still on its way when the learner reopened the test. Every copy is merged with the server's state
+ * by the later change per question (mergeAttemptStates), so a copy can't undo a newer answer.
+ * Read only: the copies stay until the merged answers are stored again (see TestPage).
  */
-function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): KruAttemptState | null {
-  if (!userId) return null;
+function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): { state: KruAttemptState | null; sources: KruUnsaved[] } {
+  if (!userId) return { state: null, sources: [] };
   // Copies from this page or a later one belong to other tabs and stay.
-  // A copy is newer than what the server holds only when no later page saved anything (pages opened
-  // but never used, e.g. a reopen whose answer was lost, don't count), and, from the page that saved
-  // last, only answers after its last confirmed save.
-  const live = readKruUnsavedAll(userId, open.attemptId, open.pageEpoch).filter(
-    (k) => !(k.epoch < open.savedEpoch || (k.epoch === open.savedEpoch && k.seq <= open.savedSeq)),
-  );
-  // Every copy of an earlier page is folded in here; this page keeps the result as its own copy.
-  const drop = () => clearKruUnsaved(userId, open.attemptId, { belowEpoch: open.pageEpoch });
-  if (!live.length) {
-    drop();
-    return null;
-  }
-  // Oldest page first, each one's own changes applied on top of the server's answers, so a newer
-  // page wins where two changed the same question, and a change only an older page made (its copy
-  // saved after the newer page restored from it) is not lost.
+  const sources = readKruUnsavedAll(userId, open.attemptId, open.pageEpoch);
   let state: KruAttemptState | null = open.state;
-  let used = false;
-  for (const k of live) {
-    const origin = originOf(k, open);
-    if (origin === undefined) continue; // can't be merged (older build) over saved answers
-    state = mergeSnapshot(origin, k.state as KruAttemptState, state);
-    used = true;
-  }
-  drop();
-  return used ? state : null;
+  for (const k of sources) state = mergeAttemptStates(k.state as KruAttemptState, state);
+  const changed = !!state && !sameAnswers(state, open.state);
+  return { state: changed ? state : null, sources };
 }
 
-/**
- * What a device copy's answers were changed from, to merge only its own changes: the server's state
- * when that is still (or became) the copy's base, a save the copy's page sent whose reply was lost
- * but which the server holds, or the base the copy started from. undefined: unknown (a copy from
- * an older build while the server holds saved answers), so the copy can't be merged.
- */
-function originOf(k: KruUnsaved, open: KruOpenAttemptResponse): KruAttemptState | null | undefined {
-  const at = (r: { epoch: number; seq: number } | undefined) => !!r && r.epoch === open.savedEpoch && r.seq === open.savedSeq;
-  if (at(k.base)) return open.state;
-  const sent = k.sent?.find((x) => at({ epoch: k.epoch, seq: x.seq }));
-  if (sent) return sent.state as KruAttemptState;
-  if (k.base) return (k.origin ?? null) as KruAttemptState | null;
-  return open.savedEpoch === 0 && open.savedSeq === 0 ? null : undefined;
-}
-
-/**
- * This page's answers on top of a state another page saved after this one opened: a question this
- * page changed (from the state it started from) keeps this page's answer, every other one takes the
- * saved answer. Flags likewise; the question shown stays this page's.
- */
-function mergeSnapshot(origin: KruAttemptState | null, mine: KruAttemptState, theirs: KruAttemptState | null): KruAttemptState {
-  const from = origin ?? { answers: {}, flagged: [], current: 0 };
-  const saved = theirs ?? { answers: {}, flagged: [], current: 0 };
-  const answers: Record<string, number | null> = { ...saved.answers };
-  for (const id of new Set([...Object.keys(from.answers), ...Object.keys(mine.answers)])) {
-    const was = from.answers[id] ?? null;
-    const now = mine.answers[id] ?? null;
-    if (now !== was) answers[id] = now;
-  }
-  const flagged = new Set(saved.flagged);
-  for (const id of new Set([...from.flagged, ...mine.flagged])) {
-    const was = from.flagged.includes(id);
-    const now = mine.flagged.includes(id);
-    if (now !== was) (now ? flagged.add(id) : flagged.delete(id));
-  }
-  return { answers, flagged: [...flagged], current: mine.current };
+/** Same answers and flags (the question shown aside). */
+function sameAnswers(a: KruAttemptState, b: KruAttemptState | null): boolean {
+  const o = b ?? EMPTY_ATTEMPT_STATE;
+  const ids = new Set([...Object.keys(a.answers), ...Object.keys(o.answers)]);
+  for (const id of ids) if ((a.answers[id] ?? null) !== (o.answers[id] ?? null)) return false;
+  const fa = new Set(a.flagged);
+  const fb = new Set(o.flagged);
+  return fa.size === fb.size && [...fa].every((x) => fb.has(x));
 }
 
 function snapshotOf(e: unknown): KruSnapshotChanged | null {
@@ -166,9 +134,17 @@ function snapshotOf(e: unknown): KruSnapshotChanged | null {
 }
 
 function TestPage({ userId, open, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; onFinished: (r: KruResultResponse) => void }) {
-  const [restored] = useState(() => restoreUnsaved(userId, open));
-  const [state, setStateRaw] = useState<KruAttemptState>(restored ?? open.state ?? { answers: {}, flagged: [], current: 0 });
-  // The latest state, for merging when another page's save is found (see mergeSnapshot).
+  const [recovery] = useState(() => restoreUnsaved(userId, open));
+  const restored = recovery.state;
+  // The earlier pages' copies read above: removed once the merged answers are stored again (this
+  // page's own copy or a save), each only in the version read, so a later change on that page stays.
+  const sources = useRef(recovery.sources);
+  const dropSources = () => {
+    if (userId) for (const k of sources.current) clearKruUnsaved(userId, open.attemptId, { epoch: k.epoch, seq: k.seq });
+    sources.current = [];
+  };
+  const [state, setStateRaw] = useState<KruAttemptState>(restored ?? open.state ?? EMPTY_ATTEMPT_STATE);
+  // The latest state, for merging when another page's save is found (mergeAttemptStates).
   const stateRef = useRef(state);
   const setState = (next: KruAttemptState) => {
     stateRef.current = next;
@@ -177,14 +153,11 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   // The saved state this page's answers build on: what it opened with, or a newer one it merged.
   // A newer page takes over only from it, so answers the page before saved meanwhile are not lost.
   const base = useRef<KruSnapshotRef>({ epoch: open.savedEpoch, seq: open.savedSeq });
-  const origin = useRef<KruAttemptState | null>(open.state);
-  /** The device copy of this page's answers, with the saved state they build on (for restoreUnsaved). */
-  // Saves sent since the base whose reply hasn't come (it may have been lost after the server took
-  // it): kept with the copy, so a reopen can tell which of them the server holds (originOf).
-  const sent = useRef<{ seq: number; state: KruAttemptState }[]>([]);
-  const keep = (n: number, next: KruAttemptState) => {
-    if (userId) writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: n, state: next, base: base.current, origin: origin.current, sent: sent.current });
-  };
+  // Submitted and scored: a save answered late must not write a device copy again.
+  const finished = useRef(false);
+  /** The device copy of this page's answers (for restoreUnsaved); false if it could not be kept. */
+  const keep = (n: number, next: KruAttemptState) =>
+    !!userId && !finished.current && writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: n, state: next, base: base.current });
   const [merged, setMerged] = useState(false);
   // The attempt is gone (a restart in another tab dropped it): nothing more is saved from here.
   const [gone, setGone] = useState(false);
@@ -192,6 +165,8 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   // when the time is up (no automatic send of answers they haven't seen).
   const holdAuto = useRef(false);
   const [now, setNow] = useState(Date.now());
+  // How far the Worker's clock is ahead of this device's (from the open answer; 0 if not sent).
+  const skew = useRef(typeof open.serverNow === 'number' ? open.serverNow - Date.now() : 0);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -224,15 +199,14 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     const snapshot = pending.current;
     pending.current = null;
     inFlight.current = true;
-    sent.current = [...sent.current.filter((x) => x.seq !== snapshot.seq), snapshot].slice(-5);
     try {
       await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq, base.current);
       inFlight.current = false;
       // The server's saved state is now this save: later answers (and their device copies) build
       // on it, so a change back to an earlier answer still counts as a change on reopen.
       base.current = { epoch: open.pageEpoch, seq: snapshot.seq };
-      origin.current = snapshot.state;
-      sent.current = sent.current.filter((x) => x.seq > snapshot.seq);
+      // The server holds the recovered answers now (they are in every later save of this page).
+      dropSources();
       // (pending may have been set again while the save was in flight: TypeScript can't see that.)
       const later = pending.current as { state: KruAttemptState; seq: number } | null;
       if (later) keep(later.seq, later.state);
@@ -296,14 +270,12 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
 
   /** Takes another page's newer saved state as the base and queues this page's answers merged on it. */
   function adopt(snap: KruSnapshotChanged) {
-    const next = mergeSnapshot(origin.current, stateRef.current, snap.state);
-    origin.current = snap.state;
+    const next = mergeAttemptStates(stateRef.current, snap.state);
     base.current = { epoch: snap.epoch, seq: snap.seq };
-    sent.current = []; // refused (the conflict): none of them is on the server
     seq.current += 1;
     pending.current = { state: next, seq: seq.current };
     keep(seq.current, next);
-    // Kept even after the page closed: a later merge compares with it (see mergeSnapshot).
+    // Kept even after the page closed: a later merge builds on it.
     stateRef.current = next;
     if (alive.current) {
       setState(next);
@@ -323,9 +295,10 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     if (restored) {
       seq.current += 1;
       pending.current = { state: restored, seq: seq.current };
-      keep(seq.current, restored);
+      if (keep(seq.current, restored)) dropSources();
       void flushRef.current();
-    }
+    } else dropSources(); // the server holds everything they had
+
     return () => {
       // Leaving the test page sends the latest answers once (also the ones the 800 ms autosave was
       // still waiting on), right away or after the save in flight, and stops every retry: a late
@@ -338,11 +311,15 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   }, []);
   const q = open.questions[state.current]!;
   const answered = open.questions.filter((x) => state.answers[x.id] !== undefined && state.answers[x.id] !== null).length;
-  const left = open.deadline === null ? null : remainingSeconds(open.deadline, now);
+  // The deadline is on the Worker's clock: count down on it (a slow device clock would otherwise
+  // show time left after the Worker has stopped counting answers).
+  const left = open.deadline === null ? null : remainingSeconds(open.deadline, now + skew.current);
 
   const update = (next: KruAttemptState) => {
     // Sent already (a submit in flight): answers are fixed until it fails.
     if (submitted.current) return;
+    // Each changed answer and flag gets the time of this change, for merging pages.
+    next = stampChanges(stateRef.current, next, Date.now());
     setState(next);
     // Strictly increasing, so two changes in the same millisecond keep their order.
     seq.current += 1;
@@ -367,6 +344,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
         open.pageEpoch,
         base.current,
       );
+      finished.current = true;
       if (userId) clearKruUnsaved(userId, open.attemptId);
       onFinished(r);
     } catch (e) {

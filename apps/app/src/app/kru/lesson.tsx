@@ -8,7 +8,7 @@ import { KruRichText, NumberedQuestion } from '@/components/kru/choices';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
-import { kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
+import { kruApi, loadErrorMessage, needsSignIn, trialEnded } from '@/lib/kru-api';
 import { toastError } from '@/lib/kru-toast';
 import { refreshKruMe, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
 
@@ -148,7 +148,7 @@ function LessonView({ id }: { id: string }) {
   if (trialEnded(lesson.error) || trialOver) return <KruPage><TrialGate /></KruPage>;
   if (!lesson.data) return <KruPage><ErrorState message={loadErrorMessage(lesson.error, 'ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ')} onRetry={lesson.reload} /></KruPage>;
 
-  const { info, doc, quiz } = lesson.data;
+  const { info, doc, quiz, quizRev } = lesson.data;
   const part = KRU_CATALOG.parts.find((p) => p.id === info.partId)!;
   const outline = lessonOutline(doc);
   const progress = readingProgress(doc, seen);
@@ -169,6 +169,12 @@ function LessonView({ id }: { id: string }) {
         endTrial();
         return;
       }
+      // Signed out (the session expired): no timed retry, which would fail the same way; the
+      // learner signs in again (the page header and the next request lead there).
+      if (needsSignIn(e)) {
+        if (alive.current) toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ');
+        return;
+      }
       // Put the sections back (for the same learner) so the next scroll sends them again; not
       // when that learner is no longer the one signed in.
       const gone = e instanceof ApiError && e.code === 'account_changed';
@@ -178,7 +184,8 @@ function LessonView({ id }: { id: string }) {
         // Try again later on its own too (the learner may not scroll to anything new).
         if (!timer.current && alive.current) timer.current = setTimeout(sendReading, 15000);
       }
-      toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ จะลองใหม่เมื่ออ่านต่อ');
+      // Only while this lesson is open: a failure after leaving must not show on the next page.
+      if (alive.current) toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ จะลองใหม่เมื่ออ่านต่อ');
     });
   };
 
@@ -221,14 +228,14 @@ function LessonView({ id }: { id: string }) {
     const key = JSON.stringify(answers);
     if (submission.current?.key !== key) submission.current = { key, id: newId() };
     try {
-      setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null })), submission.current.id));
+      setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null })), submission.current.id, quizRev));
       submission.current = null;
     } catch (e) {
       if (trialEnded(e)) {
         endTrial();
         return;
       }
-      toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
+      if (alive.current) toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
     } finally {
       setBusy(false);
     }
