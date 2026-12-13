@@ -291,6 +291,14 @@ describe('media', () => {
     ).rejects.toThrow(/must end in \.png/)
     expect(stored()).toBe(true)
     expect(existsSync(join(process.cwd(), 'media', `roles-test-${mislabelled}`))).toBe(false)
+    // An animated PNG is stored as image/apng, which is not allowed: refused before any file work.
+    const apng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAACGFjVEwAAAABAAAAAAAAAAAAAAALSURBVHjaY2RgAAAABgACMIHQLwAAAABJRU5ErkJggg==', 'base64')
+    const animated = `roles-test-m-${Date.now()}-f.png`
+    await expect(
+      payload.update({ collection: 'media', id: doc.id, data: {}, file: { data: apng, mimetype: 'image/png', name: animated, size: apng.length }, ...as(people.owner) }),
+    ).rejects.toThrow(/image\/apng is not allowed/)
+    expect(stored()).toBe(true)
+    expect(existsSync(join(process.cwd(), 'media', animated))).toBe(false)
     // ...and a real PNG with a generic label is still accepted.
     const generic = await payload.update({ collection: 'media', id: doc.id, data: {}, file: { ...file(`m-${Date.now()}-e.png`), mimetype: 'application/octet-stream' }, ...as(people.owner) })
     expect(generic.mimeType).toBe('image/png')

@@ -1,4 +1,6 @@
+import { fileTypeFromBuffer } from 'file-type'
 import { APIError, type CollectionConfig } from 'payload'
+import { getSanitizedUploadFilename } from 'payload/shared'
 
 import { hasRole } from '../access'
 
@@ -26,19 +28,13 @@ export function mediaUploadProblem(mimeType: unknown, filename: unknown): string
 }
 
 /**
- * The raster type that a file's first bytes show, or null when they show none of them. The type
- * the browser sends is only a label: Payload stores the type it detects from the bytes, so an
- * early check must look at the bytes too.
+ * The type Payload will store for an uploaded file: it detects the type from the bytes with
+ * `file-type`, as here, and keeps the browser's label only when the bytes show no image type.
+ * Every allowed raster type is detectable, so bytes with no detectable type are refused.
  */
-export function sniffRasterType(data: Uint8Array | undefined): string | null {
-  if (!data) return null
-  const ascii = (from: number, to: number) => String.fromCharCode(...data.subarray(from, to))
-  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
-  if (png.every((b, i) => data[i] === b)) return 'image/png'
-  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
-  if (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a') return 'image/gif'
-  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp'
-  return null
+export async function detectedUploadType(data: Uint8Array | undefined): Promise<string | null> {
+  if (!data?.length) return null
+  return (await fileTypeFromBuffer(data))?.mime ?? null
 }
 
 export const Media: CollectionConfig = {
@@ -55,14 +51,15 @@ export const Media: CollectionConfig = {
     // runs (create writes it after), so a refusal there would leave the record pointing at a
     // deleted file. Check a replacement here, before any file is touched.
     beforeOperation: [
-      ({ args, operation, req }) => {
+      async ({ args, operation, req }) => {
         if (operation !== 'update' || !req.file) return args
         if (!hasRole(req.user, 'admin')) {
           throw new APIError('Only an admin can replace the file of an existing image: upload a new one instead.', 403, null, true)
         }
-        const detected = sniffRasterType(req.file.data)
+        // The same type and file name that beforeChange will check, worked out the way Payload does.
+        const detected = await detectedUploadType(req.file.data)
         const problem = detected
-          ? mediaUploadProblem(detected, req.file.name)
+          ? mediaUploadProblem(detected, getSanitizedUploadFilename(req.file.name))
           : 'This file is not a PNG, JPEG, WebP or GIF image.'
         if (problem) throw new APIError(problem, 400, null, true)
         return args

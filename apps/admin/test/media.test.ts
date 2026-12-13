@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { mediaUploadProblem, sniffRasterType } from '../src/collections/Media'
+import { detectedUploadType, mediaUploadProblem } from '../src/collections/Media'
 
 describe('media uploads', () => {
   it('accepts raster images with a matching extension', () => {
@@ -33,19 +33,22 @@ describe('media uploads', () => {
   })
 })
 
-describe('sniffRasterType', () => {
-  const bytes = (...b: (number | string)[]) =>
-    Uint8Array.from(b.flatMap((x) => (typeof x === 'string' ? [...x].map((c) => c.charCodeAt(0)) : [x])))
-  it('reads the type from the first bytes', () => {
-    expect(sniffRasterType(bytes(0x89, 'PNG', 0x0d, 0x0a, 0x1a, 0x0a, 0))).toBe('image/png')
-    expect(sniffRasterType(bytes(0xff, 0xd8, 0xff, 0xe0))).toBe('image/jpeg')
-    expect(sniffRasterType(bytes('GIF89a', 0))).toBe('image/gif')
-    expect(sniffRasterType(bytes('RIFF', 0, 0, 0, 0, 'WEBPVP8 '))).toBe('image/webp')
+describe('detectedUploadType', () => {
+  const b64 = (s: string) => Uint8Array.from(Buffer.from(s, 'base64'))
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  // The same PNG with an acTL chunk: an animated PNG, which Payload stores as image/apng.
+  const apng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAACGFjVEwAAAABAAAAAAAAAAAAAAALSURBVHjaY2RgAAAABgACMIHQLwAAAABJRU5ErkJggg=='
+  it('reads the type from the bytes', async () => {
+    expect(await detectedUploadType(b64(png))).toBe('image/png')
+    expect(await detectedUploadType(b64(apng))).toBe('image/apng')
+    expect(await detectedUploadType(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0]))).toBe('image/jpeg')
   })
-  it('finds no raster type in SVG, HTML, short or missing data', () => {
-    expect(sniffRasterType(bytes('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull()
-    expect(sniffRasterType(bytes('<html>'))).toBeNull()
-    expect(sniffRasterType(bytes(0xff, 0xd8))).toBeNull()
-    expect(sniffRasterType(undefined)).toBeNull()
+  it('finds no type in SVG, empty or missing data', async () => {
+    expect(await detectedUploadType(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull()
+    expect(await detectedUploadType(new Uint8Array())).toBeNull()
+    expect(await detectedUploadType(undefined)).toBeNull()
+  })
+  it('APNG is not an allowed type', () => {
+    expect(mediaUploadProblem('image/apng', 'a.png')).toMatch(/not allowed/)
   })
 })
