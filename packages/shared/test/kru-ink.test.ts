@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type InkStroke, addPoint, commit, eraseHits, parseInk, strokePath, undo } from '../src/kru/ink';
+import { type InkHistory, type InkStroke, addPoint, commit, eraseHits, parseInk, strokePath, undo } from '../src/kru/ink';
 
 const stroke = (points: [number, number][], tool: 'pen' | 'highlighter' = 'pen'): InkStroke => ({
   tool,
@@ -31,7 +31,7 @@ describe('ink', () => {
   });
 
   it('undo steps back through committed states', () => {
-    let h = { past: [], present: [] as InkStroke[] };
+    let h: InkHistory = { past: [], present: [] };
     const one = [stroke([[0, 0]])];
     h = commit(h, one);
     h = commit(h, []);
