@@ -43,6 +43,7 @@ export function DayCell({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: !!selected }}
+      aria-pressed={!!selected}
       onPress={onPress}
       className={`h-12 flex-1 gap-0.5 rounded-[10px] border p-1 md:h-[52px] md:p-1.5 ${selected ? 'border-cocoa-900 bg-sky-500' : 'border-cocoa-200 bg-white active:bg-hive-200'}`}
     >

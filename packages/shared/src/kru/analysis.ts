@@ -82,18 +82,21 @@ export interface KruAnalysis {
   focus: FocusItem[];
 }
 
-function line(correct: number, answered: number, passPct: number): ScoreLine {
-  const pct = answered > 0 ? Math.round((correct / answered) * 100) : null;
+/** A score line from an unrounded share (0-100): only the shown percentage is rounded. */
+function fromExact(exact: number | null, answered: number, passPct: number): ScoreLine {
+  const pct = exact === null ? null : Math.round(exact);
   return { pct, status: scoreStatus(pct, passPct), answered, gap: pct === null ? null : Math.max(0, passPct - pct) };
 }
 
-function weighted(items: { pct: number | null; weight: number; answered: number }[], passPct: number): ScoreLine {
-  const started = items.filter((i) => i.pct !== null && i.weight > 0);
+function exactShare(correct: number, answered: number): number | null {
+  return answered > 0 ? (correct / answered) * 100 : null;
+}
+
+/** Weights unrounded shares (rounding first could lift 59.2% to a passing 60%). */
+function weightedExact(items: { exact: number | null; weight: number }[]): number | null {
+  const started = items.filter((i) => i.exact !== null && i.weight > 0);
   const weight = started.reduce((n, i) => n + i.weight, 0);
-  const answered = items.reduce((n, i) => n + i.answered, 0);
-  if (!weight) return { pct: null, status: 'not-started', answered, gap: null };
-  const pct = Math.round(started.reduce((n, i) => n + (i.pct as number) * i.weight, 0) / weight);
-  return { pct, status: scoreStatus(pct, passPct), answered, gap: Math.max(0, passPct - pct) };
+  return weight ? started.reduce((n, i) => n + (i.exact as number) * i.weight, 0) / weight : null;
 }
 
 export function kruAnalysis(catalog: KruCatalog, answers: AnsweredQuestion[], nowMs: number, windowDays = 7): KruAnalysis {
@@ -113,11 +116,13 @@ export function kruAnalysis(catalog: KruCatalog, answers: AnsweredQuestion[], no
     add(`s:${a.subjectId}`, a.correct);
     add(`t:${a.topicId}`, a.correct);
   }
-  const lineOf = (key: string) => {
+  const exactOf = (key: string) => {
     const t = tally.get(key);
-    return line(t?.c ?? 0, t?.n ?? 0, passPct);
+    return exactShare(t?.c ?? 0, t?.n ?? 0);
   };
+  const lineOf = (key: string) => fromExact(exactOf(key), tally.get(key)?.n ?? 0, passPct);
 
+  const partExact = new Map<KruPartId, number | null>();
   const parts: PartAnalysis[] = catalog.parts.map((p) => {
     const subjects: SubjectAnalysis[] = p.subjects.map((s) => ({
       subjectId: s.id,
@@ -126,17 +131,17 @@ export function kruAnalysis(catalog: KruCatalog, answers: AnsweredQuestion[], no
       ...lineOf(`s:${s.id}`),
       topics: s.topics.map((t) => ({ topicId: t.id, title: t.title, ...lineOf(`t:${t.id}`) })),
     }));
-    const total = weighted(
-      subjects.map((s, i) => ({ pct: s.pct, weight: p.subjects[i]!.fullMarks, answered: s.answered })),
-      passPct,
-    );
+    const exact = weightedExact(p.subjects.map((s) => ({ exact: exactOf(`s:${s.id}`), weight: s.fullMarks })));
+    partExact.set(p.id, exact);
+    const total = fromExact(exact, subjects.reduce((n, s) => n + s.answered, 0), passPct);
     return { partId: p.id, title: p.title, subjects, ...total };
   });
 
   const overallParts = parts.filter((p) => p.pct !== null);
   const overall = {
-    ...weighted(
-      parts.map((p) => ({ pct: p.pct, weight: catalog.parts.find((x) => x.id === p.partId)!.fullMarks, answered: p.answered })),
+    ...fromExact(
+      weightedExact(catalog.parts.map((p) => ({ exact: partExact.get(p.id) ?? null, weight: p.fullMarks }))),
+      parts.reduce((n, p) => n + p.answered, 0),
       passPct,
     ),
     partIds: overallParts.map((p) => p.partId),

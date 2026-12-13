@@ -20,19 +20,20 @@ export function Pill({ children, tone = 'white', className = '', testID }: { chi
 }
 
 export type Status = 'ok' | 'error' | 'warning' | 'focus' | 'neutral';
+// Status colour on the border and a light tint of it behind dark text: white 13 px text on the
+// status colours themselves stays under 4.5:1 contrast (2.9-3.9:1).
 const STATUS_BG: Record<Status, string> = {
-  ok: 'bg-success border-success',
-  error: 'bg-danger border-danger',
-  warning: 'bg-warning border-warning',
+  ok: 'bg-[#D7F0E0] border-success',
+  error: 'bg-[#FBE0E1] border-danger',
+  warning: 'bg-[#FDE6D5] border-warning',
   focus: 'bg-hive-500 border-hive-500',
   neutral: 'bg-white border-cocoa-900',
 };
 
 export function StatusTag({ status, label, testID }: { status: Status; label: string; testID?: string }) {
-  const light = status === 'focus' || status === 'neutral';
   return (
-    <View testID={testID} className={`self-start rounded-full border px-3 py-0.5 ${STATUS_BG[status]}`}>
-      <Text variant="caption" weight="bold" tone={light ? 'ink' : 'white'}>
+    <View testID={testID} className={`self-start rounded-full border-2 px-3 py-0.5 ${STATUS_BG[status]}`}>
+      <Text variant="caption" weight="bold" tone="ink">
         {label}
       </Text>
     </View>

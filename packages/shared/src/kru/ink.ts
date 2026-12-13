@@ -56,12 +56,16 @@ export function strokePath(points: InkPoint[], scale = 1): string {
   return `${d} L${s(points[points.length - 1])}`;
 }
 
-/** Indexes of strokes the eraser at `p` touches (any point, or any segment, within the radius). */
-export function eraseHits(strokes: InkStroke[], p: InkPoint, radius = ERASER_RADIUS): number[] {
+/**
+ * Indexes of strokes the eraser at `p` touches: within the radius of the line as it is drawn
+ * (strokePath's curves, at the scale they are shown for a page `width` px wide; 0: unscaled).
+ */
+export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius = ERASER_RADIUS): number[] {
   const hits: number[] = [];
   strokes.forEach((st, i) => {
     const reach = radius + st.size / 2;
-    const pts = st.points;
+    const scale = width && st.w ? width / st.w : 1;
+    const pts = renderedLine(st.points, scale);
     for (let j = 0; j < pts.length; j++) {
       const a = pts[j];
       const b = pts[j + 1] ?? a;
@@ -72,6 +76,30 @@ export function eraseHits(strokes: InkStroke[], p: InkPoint, radius = ERASER_RAD
     }
   });
   return hits;
+}
+
+/** Steps per curve when strokePath's quadratic curves are flattened for hit testing. */
+const CURVE_STEPS = 8;
+
+/** The polyline strokePath draws through `points` (its curves flattened), scaled. */
+function renderedLine(points: InkPoint[], scale: number): InkPoint[] {
+  const sc = (q: InkPoint): InkPoint => [q[0] * scale, q[1] * scale];
+  if (points.length <= 2) return points.map(sc);
+  const out: InkPoint[] = [sc(points[0])];
+  let from = points[0];
+  for (let i = 1; i < points.length - 1; i++) {
+    const c = points[i];
+    const n = points[i + 1];
+    const to: InkPoint = [(c[0] + n[0]) / 2, (c[1] + n[1]) / 2];
+    for (let k = 1; k <= CURVE_STEPS; k++) {
+      const t = k / CURVE_STEPS;
+      const u = 1 - t;
+      out.push(sc([u * u * from[0] + 2 * u * t * c[0] + t * t * to[0], u * u * from[1] + 2 * u * t * c[1] + t * t * to[1]]));
+    }
+    from = to;
+  }
+  out.push(sc(points[points.length - 1]));
+  return out;
 }
 
 function segmentDistance(p: InkPoint, a: InkPoint, b: InkPoint): number {

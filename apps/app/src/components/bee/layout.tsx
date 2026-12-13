@@ -36,6 +36,7 @@ export function AvatarButton({ avatar, name, open, onPress }: { avatar: ReactNod
       accessibilityRole="button"
       accessibilityLabel="เมนูบัญชี"
       accessibilityState={{ expanded: open }}
+      aria-expanded={open}
       onPress={onPress}
       className="min-h-[44px] flex-row items-center gap-2 rounded-full border border-cocoa-900 bg-white py-1 pl-1 pr-3 active:bg-hive-200"
     >

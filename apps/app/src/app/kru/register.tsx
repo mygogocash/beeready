@@ -56,6 +56,8 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
   const [guardian, setGuardian] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // The account this form made: a retry after a failed profile save skips sign-up (the email is taken by then).
+  const [createdUserId, setCreatedUserId] = useState<string | null>(null);
   useEffect(() => {
     if (defaultName && !nickname) setNickname(defaultName);
   }, [defaultName, nickname]);
@@ -77,10 +79,11 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
     setBusy(true);
     try {
       // The profile goes to the account this form made or was opened for, never another one.
-      let userId = signedInAs;
+      let userId = signedInAs ?? createdUserId;
       if (userId === null) {
         try {
           userId = (await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password })).user.id;
+          setCreatedUserId(userId);
         } catch (e) {
           // Better Auth answers a taken email with USER_ALREADY_EXISTS*; anything else is the form's.
           const taken = e instanceof ApiError && e.code.startsWith('USER_ALREADY_EXISTS');

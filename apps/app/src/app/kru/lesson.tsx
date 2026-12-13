@@ -89,7 +89,20 @@ function Block({ block }: { block: LessonBlock }) {
  */
 export default function LessonPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const lesson = useKruData(() => kruApi.lesson(id ?? ''), [id], { toast: false });
+  const me = useKruMe();
+  // A new lesson (บทถัดไป reuses this route) or another learner starts afresh: its own quiz and
+  // reading. The old one sends its queued reading as it goes (LessonView's cleanup).
+  return <LessonView key={`${id ?? ''}|${me?.user.id ?? ''}`} id={id ?? ''} />;
+}
+
+/** Where a lesson section starts, in the viewport's coordinates (null when not laid out). */
+function viewportTop(node: unknown): number | null {
+  const el = node as { getBoundingClientRect?: () => { top: number } } | null;
+  return el?.getBoundingClientRect ? el.getBoundingClientRect().top : null;
+}
+
+function LessonView({ id }: { id: string }) {
+  const lesson = useKruData(() => kruApi.lesson(id), [id], { toast: false });
   const me = useKruMe();
   const meFailed = useKruMeFailed();
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -98,7 +111,9 @@ export default function LessonPage() {
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [seen, setSeen] = useState<string[]>([]);
-  const offsets = useRef<Record<string, number>>({});
+  // The section views (DOM nodes on web): measured against the viewport when the page scrolls, so
+  // a section counts as read only once it is really on screen.
+  const offsets = useRef<Record<string, unknown>>({});
   const pending = useRef<Set<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingReader = useRef<string | null>(null);
@@ -161,9 +176,13 @@ export default function LessonPage() {
 
   sendRef.current = sendReading;
 
-  const onScroll = (y: number, height: number) => {
+  const onScroll = (_y: number, height: number) => {
+    const view = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : height;
     const fresh = Object.entries(offsets.current)
-      .filter(([sid, top]) => top < y + height * 0.8 && !seen.includes(sid))
+      .filter(([sid, node]) => {
+        const top = viewportTop(node);
+        return top !== null && top < view * 0.8 && !seen.includes(sid);
+      })
       .map(([sid]) => sid);
     if (!fresh.length) return;
     setSeen((s) => [...new Set([...s, ...fresh])]);
@@ -217,7 +236,7 @@ export default function LessonPage() {
           </View>
           <View className="min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12">
             {doc.sections.map((s, i) => (
-              <View key={s.id} className="gap-4" onLayout={(e) => (offsets.current[s.id] = e.nativeEvent.layout.y)}>
+              <View key={s.id} className="gap-4" ref={(n) => void (offsets.current[s.id] = n)}>
                 <View className="flex-row items-center gap-3">
                   <NumberDot n={i + 1} size={30} />
                   <Text variant="h3" className="flex-1">
@@ -229,7 +248,7 @@ export default function LessonPage() {
                 ))}
               </View>
             ))}
-            <View className="gap-5" onLayout={(e) => (offsets.current.quiz = e.nativeEvent.layout.y)} testID="lesson-quiz">
+            <View className="gap-5" ref={(n) => void (offsets.current.quiz = n)} testID="lesson-quiz">
               <View className="flex-row items-center gap-3">
                 <NumberDot n={doc.sections.length + 1} size={30} />
                 <Text variant="h3">ลองทำ {LESSON_QUIZ_SIZE} ข้อ</Text>
@@ -242,7 +261,8 @@ export default function LessonPage() {
                     n={i + 1}
                     question={q}
                     choice={answers[q.id]}
-                    onChoose={result ? undefined : (c) => setAnswers((a) => ({ ...a, [q.id]: c }))}
+                    // Fixed while the check is on its way, so the เฉลย shown matches the answer sent.
+                    onChoose={result || busy ? undefined : (c) => setAnswers((a) => ({ ...a, [q.id]: c }))}
                     review={review}
                     showExplanation={!!review && (showAll || !review.correct)}
                   />

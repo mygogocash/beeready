@@ -150,7 +150,8 @@ export default function Profile() {
             <Button label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled />
           </Card>
 
-          <MyDataCard userId={me.user.id} provider={me.user.provider} />
+          {/* Keyed by learner: another account signing in drops a confirmation typed for this one. */}
+          <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
         </View>
       </View>
     </KruPage>
@@ -322,7 +323,11 @@ function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean;
           ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว (อาจเข้าสู่ระบบจากแท็บอื่น) ยังไม่ได้ลบอะไร โหลดหน้าใหม่แล้วลองอีกครั้ง'
           : e instanceof ApiError && e.status === 401
             ? 'ไม่พบการเข้าสู่ระบบในเบราว์เซอร์นี้ เข้าสู่ระบบใหม่แล้วลองอีกครั้ง'
-            : 'ลบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง ยังไม่ได้ลบอะไร',
+            : e instanceof ApiError && e.status < 500
+              ? 'ลบไม่สำเร็จ ลองอีกครั้ง ยังไม่ได้ลบอะไร'
+              : // No answer (or a server error): the deletion may have gone through. The retry sends
+                // the same request, so its receipt tells the outcome and nothing is deleted twice.
+                'ยังไม่ทราบผลการลบ เพราะไม่ได้รับคำตอบจากระบบ ตรวจอินเทอร์เน็ตแล้วกด "ลบถาวร" อีกครั้งเพื่อตรวจสอบ ระบบจะไม่ลบซ้ำ',
       );
       setBusy(false);
     }

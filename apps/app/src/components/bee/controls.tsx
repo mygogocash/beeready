@@ -74,6 +74,7 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
               key={it.id}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
+              aria-selected={on}
               onPress={() => onChange(it.id)}
               className={`min-h-[48px] flex-1 items-center justify-center rounded-[18px] px-5 md:min-h-[60px] md:rounded-[28px] ${on ? 'bg-sky-500' : 'active:bg-white/10'}`}
             >
@@ -99,6 +100,7 @@ export function Tabs<V extends string>({ items, value, onChange, testID }: { ite
             key={it.id}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
+            aria-selected={on}
             onPress={() => onChange(it.id)}
             className={`min-h-[44px] flex-row items-center gap-2 rounded-full border border-cocoa-900 px-4 ${on ? 'bg-sky-500' : 'bg-white active:bg-hive-200'}`}
           >
@@ -167,7 +169,7 @@ export function NumberedRow({
   }
   return (
     <View testID={testID} style={hardShadow(5)} className={box}>
-      <Pressable accessibilityRole="button" accessibilityState={expandable ? { expanded: !!open } : undefined} onPress={onPress} className="flex-row items-center justify-between gap-4">
+      <Pressable accessibilityRole="button" accessibilityState={expandable ? { expanded: !!open } : undefined} aria-expanded={expandable ? !!open : undefined} onPress={onPress} className="flex-row items-center justify-between gap-4">
         {head}
       </Pressable>
       {expandable && open ? <View className="mt-5 gap-4 border-t border-cocoa-ink pt-5 md:mt-7 md:pt-7">{children}</View> : null}
@@ -179,7 +181,7 @@ export function NumberedRow({
 export function FaqItem({ q, a, open, onPress }: { q: string; a: string; open: boolean; onPress: () => void }) {
   return (
     <View style={hardShadow(5)} className={`rounded-[30px] border border-cocoa-900 px-5 md:px-10 ${open ? 'bg-hive-200' : 'bg-white'}`}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onPress} className="flex-row items-center justify-between gap-4 py-5 md:py-7">
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} className="flex-row items-center justify-between gap-4 py-5 md:py-7">
         <Text variant="h4" className="flex-1">
           {q}
         </Text>

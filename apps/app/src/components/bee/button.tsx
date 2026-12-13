@@ -49,6 +49,7 @@ export function Button({ href, onPress, ...p }: Common & { href?: Href; onPress?
     <Pressable
       accessibilityRole={href ? 'link' : 'button'}
       accessibilityState={{ disabled: !!off, busy: !!p.busy }}
+      aria-busy={!!p.busy}
       accessibilityLabel={p.accessibilityLabel}
       disabled={off}
       onPress={href ? undefined : onPress}
@@ -142,6 +143,7 @@ export function CircleButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={open === undefined ? undefined : { expanded: open }}
+      aria-expanded={open}
       onPress={onPress}
       testID={testID}
       hitSlop={6}

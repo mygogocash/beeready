@@ -94,7 +94,23 @@ async function rateLimited(c: Context<AppEnv, any, any>, userId: string): Promis
  */
 async function writeLimited(c: Context<AppEnv, any, any>, userId: string): Promise<Response | null> {
   const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `kru-write:${userId}` });
-  return success ? null : c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+  await noteLearner(c.env.DB, userId);
+  return null;
+}
+
+/** Learners already listed in kru_learner, as seen by this isolate (saves a D1 write per save). */
+const listedLearners = new Set<string>();
+
+/**
+ * Lists the learner in kru_learner before the first write to their ครูผู้ช่วย object, so the
+ * purge-queue cron can erase that object once the user is gone, whichever Worker deleted them
+ * (user-deletion.ts, eraseOrphanKru).
+ */
+async function noteLearner(db: D1Database, userId: string): Promise<void> {
+  if (listedLearners.has(userId)) return;
+  await db.prepare(`INSERT INTO kru_learner (user_id, added_at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING`).bind(userId, Date.now()).run();
+  listedLearners.add(userId);
 }
 /**
  * Grace after the deadline for a submit in flight (slow network, the auto-submit at 0): its answers
@@ -161,7 +177,7 @@ function reviewOf(answers: ScoredKruAnswer[]): KruReviewItem[] {
 }
 
 function summary(a: StoredAttempt): KruAttempt {
-  const { questionIds: _q, state: _s, answers: _a, ...rest } = a;
+  const { questionIds: _q, state: _s, answers: _a, pageEpoch: _p, savedEpoch: _e, savedSeq: _n, ...rest } = a;
   return rest;
 }
 
@@ -177,6 +193,7 @@ function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean, pageE
     state: a.state,
     pageEpoch,
     savedEpoch: a.savedEpoch,
+    savedSeq: a.savedSeq,
     resumed,
   };
 }
@@ -474,7 +491,9 @@ export function kruRoutes(deps: KruDeps) {
     let ok = !!s && typeof s.answers === 'object' && s.answers !== null && Array.isArray(s.flagged) && Number.isInteger(s.current);
     if (ok) {
       for (const [k, v] of Object.entries(s!.answers!)) {
-        if (!ids.has(k) || !(v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 10))) ok = false;
+        // A choice must exist on that question: a saved state that can't be scored would leave a
+        // late submit (which falls back to it) with no answers at all.
+        if (!ids.has(k) || !(v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) < kruQuestions.get(k)!.choices.length))) ok = false;
         else answers[k] = v;
       }
     }
@@ -541,6 +560,9 @@ export function kruRoutes(deps: KruDeps) {
       partId,
       ...practiceHistory(catalog, attempts, partId),
       nextSet: nextNewSet(setsOf(catalog, partId), attempts),
+      nextBySubject: Object.fromEntries(
+        (catalog.parts.find((p) => p.id === partId)?.subjects ?? []).map((s) => [s.id, nextNewSet(setsOf(catalog, partId, s.id), attempts)]),
+      ),
       latestFull: latestFullSet(catalog, attempts, partId),
     };
     return c.json(body, 200, noStore);

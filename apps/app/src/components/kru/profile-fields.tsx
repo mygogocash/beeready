@@ -13,7 +13,7 @@ export function AvatarPicker({ value, onChange }: { value: Avatar; onChange: (a:
       </Text>
       <View className="flex-row flex-wrap gap-3">
         {AVATAR_IDS.map((id) => (
-          <Pressable key={id} accessibilityRole="radio" accessibilityLabel={`รูป ${id}`} accessibilityState={{ selected: value.id === id }} onPress={() => onChange({ ...value, id })} className={`rounded-full border-[3px] p-0.5 ${value.id === id ? 'border-sky-500' : 'border-transparent'}`}>
+          <Pressable key={id} accessibilityRole="radio" accessibilityLabel={`รูป ${id}`} accessibilityState={{ checked: value.id === id }} aria-checked={value.id === id} onPress={() => onChange({ ...value, id })} className={`rounded-full border-[3px] p-0.5 ${value.id === id ? 'border-sky-500' : 'border-transparent'}`}>
             <AvatarBadge avatar={{ ...value, id }} size={48} />
           </Pressable>
         ))}
@@ -24,7 +24,8 @@ export function AvatarPicker({ value, onChange }: { value: Avatar; onChange: (a:
             key={color}
             accessibilityRole="radio"
             accessibilityLabel={`สีพื้นหลัง ${color}`}
-            accessibilityState={{ selected: value.color === color }}
+            accessibilityState={{ checked: value.color === color }}
+            aria-checked={value.color === color}
             onPress={() => onChange({ ...value, color })}
             style={{ backgroundColor: color }}
             className={`h-9 w-9 rounded-full ${value.color === color ? 'border-[3px] border-sky-500' : 'border border-cocoa-900'}`}

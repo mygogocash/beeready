@@ -29,6 +29,13 @@
       "when": 1797048741059,
       "tag": "0003_account_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797163090266,
+      "tag": "0004_kru_learner",
+      "breakpoints": true
     }
   ]
 }

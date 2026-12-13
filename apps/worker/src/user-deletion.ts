@@ -125,7 +125,11 @@ async function eraseQueued(
     outcomes.forEach((o, j) => (o.status === 'fulfilled' ? done : failedIds).push(chunk[j]!));
   }
   if (done.length > 0) {
-    await db.prepare(`DELETE FROM guest_purge WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)).run();
+    await db.batch([
+      db.prepare(`DELETE FROM guest_purge WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)),
+      // Both objects are erased: nothing is left for the orphan sweep (eraseOrphanKru).
+      db.prepare(`DELETE FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)),
+    ]);
   }
   if (failedIds.length > 0) {
     // To the back of the queue: rows that keep failing never take every slot of the next runs.
@@ -164,9 +168,34 @@ export async function finishPurges(
     total.skipped += r.skipped;
     if (r.erased + r.eraseFailed < batchSize) break; // the queue is drained (failed IDs aside)
   }
+  total.erased += await eraseOrphanKru(db, progress, { limit: batchSize, failed });
   const now = opts.now ?? Date.now();
   await db.prepare(`DELETE FROM account_deletion WHERE created_at < ?`).bind(now - DELETION_RECEIPT_DAYS * DAY_MS).run();
   return total;
+}
+
+/**
+ * Erases the ครูผู้ช่วย object of listed learners whose user no longer exists, then unlists them.
+ * Covers deletions that erased only the ก.พ. object: one made by a Worker from before ครูผู้ช่วย
+ * (after a rollback), or a purge-queue row such a Worker consumed. Returns how many were erased.
+ */
+export async function eraseOrphanKru(
+  db: D1Database,
+  progress: DurableObjectNamespace<UserProgress>,
+  opts: { limit: number; failed: Set<string> },
+): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT user_id FROM kru_learner WHERE user_id NOT IN (SELECT id FROM user) AND user_id NOT IN (SELECT value FROM json_each(?)) ORDER BY added_at LIMIT ?`,
+    )
+    .bind(JSON.stringify([...opts.failed]), opts.limit)
+    .all<{ user_id: string }>();
+  const ids = results.map((r) => r.user_id);
+  const outcomes = await Promise.allSettled(ids.map((id) => progress.getByName(kruObjectName(id)).eraseDeleted()));
+  const done = ids.filter((_, i) => outcomes[i]!.status === 'fulfilled');
+  ids.filter((_, i) => outcomes[i]!.status === 'rejected').forEach((id) => opts.failed.add(id));
+  if (done.length > 0) await db.prepare(`DELETE FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)).run();
+  return done.length;
 }
 
 /** What a retried deletion request learns from its receipt, or null when there is none. */

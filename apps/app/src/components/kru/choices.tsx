@@ -90,7 +90,8 @@ export function ChoiceList({
           <Pressable
             key={i}
             accessibilityRole="radio"
-            accessibilityState={{ selected: picked, disabled: !onChoose }}
+            accessibilityState={{ checked: picked, disabled: !onChoose }}
+            aria-checked={picked}
             disabled={!onChoose}
             onPress={() => onChoose?.(i)}
             testID={`choice-${question.id}-${i}`}

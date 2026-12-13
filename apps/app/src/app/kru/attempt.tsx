@@ -19,31 +19,40 @@ import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
-import { refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { kruMeReady, refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { clearKruUnsaved, readKruUnsaved, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
 export default function AttemptPage() {
   const { id, view } = useLocalSearchParams<{ id: string; view?: string }>();
-  const attempt = useKruData(() => kruApi.attempt(id ?? ''), [id], { toast: false });
+  // Loaded for the learner this tab shows at that moment, and refused by the server if the session
+  // belongs to someone else by then: the test (and its device copy) is bound to that learner.
+  const loaded = useKruData(
+    async () => {
+      // Waits for the learner, so the attempt is opened once, already for the right one.
+      const owner = (await kruMeReady())?.user.id ?? null;
+      return { data: await kruApi.attempt(id ?? '', owner ?? undefined), owner };
+    },
+    [id],
+    { toast: false },
+  );
+  const attempt = { ...loaded, data: loaded.data?.data ?? null, owner: loaded.data?.owner ?? null };
   const [result, setResult] = useState<KruResultResponse | null>(null);
   const [celebrate, setCelebrate] = useState(false);
   const me = useKruMe();
   const meFailed = useKruMeFailed();
   // The learner the test page runs for. Once shown, the test stays mounted when the account fails
   // to refresh (a remount would reuse this page's number and restart its save count). Another
-  // learner signing in loads the attempt again first, which gives a new page number.
+  // learner signing in (or an attempt loaded before the learner was known) loads the attempt again
+  // first, for that learner, which gives a new page number.
   const [learner, setLearner] = useState<string | null>(null);
-  const staleData = useRef<unknown>(null);
   const meId = me?.user.id ?? null;
   useEffect(() => {
-    if (!meId || meId === learner) return;
-    if (learner) {
-      staleData.current = attempt.data;
-      attempt.reload();
-    }
-    setLearner(meId);
+    if (meId && meId !== learner) setLearner(meId);
   }, [meId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (learner && !loaded.loading && loaded.data && loaded.data.owner !== learner) loaded.reload();
+  }, [learner, loaded.loading, loaded.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
   if (!attempt.data && trialEnded(attempt.error)) return <KruPage><TrialGate /></KruPage>;
@@ -58,7 +67,7 @@ export default function AttemptPage() {
     );
   }
   // The test keeps its unsaved answers on this device per learner, so it waits for the learner.
-  if (!learner || (staleData.current !== null && attempt.data === staleData.current)) {
+  if (!learner || attempt.owner !== learner) {
     if (!meFailed || learner) return <KruPage><Loading /></KruPage>;
     return <KruPage><ErrorState message="โหลดข้อมูลบัญชีไม่สำเร็จ ลองอีกครั้ง" onRetry={() => void refreshKruMe().catch(() => undefined)} /></KruPage>;
   }
@@ -82,16 +91,18 @@ export default function AttemptPage() {
  */
 function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): KruAttemptState | null {
   if (!userId) return null;
-  const kept = readKruUnsaved(userId, open.attemptId);
+  // Copies from this page or a later one belong to other tabs and stay.
+  const kept = readKruUnsaved(userId, open.attemptId, open.pageEpoch);
   if (!kept) return null;
-  // Newer than what the server holds when no page after it saved anything (pages opened but never
-  // used, e.g. a reopen whose answer was lost, don't count). A copy from this page or a later one
-  // belongs to another tab and stays.
-  if (kept.epoch >= open.pageEpoch) return null;
-  if (kept.epoch < open.savedEpoch) {
-    clearKruUnsaved(userId, open.attemptId, { epoch: kept.epoch, seq: Infinity });
+  // Newer than what the server holds only when no later page saved anything (pages opened but never
+  // used, e.g. a reopen whose answer was lost, don't count), and, from the page that saved last,
+  // only answers after its last confirmed save.
+  if (kept.epoch < open.savedEpoch || (kept.epoch === open.savedEpoch && kept.seq <= open.savedSeq)) {
+    clearKruUnsaved(userId, open.attemptId, { belowEpoch: open.pageEpoch });
     return null;
   }
+  // Copies from pages before the one kept are older still.
+  clearKruUnsaved(userId, open.attemptId, { belowEpoch: kept.epoch });
   return kept.state as KruAttemptState;
 }
 
@@ -207,6 +218,8 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   const left = open.deadline === null ? null : remainingSeconds(open.deadline, now);
 
   const update = (next: KruAttemptState) => {
+    // Sent already (a submit in flight): answers are fixed until it fails.
+    if (submitted.current) return;
     setState(next);
     // Strictly increasing, so two changes in the same millisecond keep their order.
     seq.current += 1;
@@ -280,7 +293,8 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
             ข้อ {state.current + 1} / {open.questions.length}
           </Text>
           <KruQuestionBody question={q} testID="test-question" />
-          <ChoiceList question={q} choice={state.answers[q.id]} onChoose={(c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
+          {/* Fixed while the submit is on its way: a change then could no longer be sent. */}
+          <ChoiceList question={q} choice={state.answers[q.id]} onChoose={busy ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
           {error ? <Text tone="danger">{error}</Text> : null}
           {timeUp ? (
             <Text testID="test-time-up" variant="small" tone="danger">

@@ -28,6 +28,13 @@ describe('ink', () => {
     expect(eraseHits(strokes, [50, 5])).toEqual([0]);
     expect(eraseHits(strokes, [50, 40])).toEqual([]);
     expect(eraseHits(strokes, [215, 200])).toEqual([2]);
+    // The curve as drawn: [84,18] is on it, though 16 px from the corner's straight segments.
+    const corner: InkStroke = { tool: 'pen', color: '#1F2937', size: 2.5, w: 800, points: [[0, 0], [100, 0], [100, 100]] };
+    expect(eraseHits([corner], [84, 18], 0, 0.5)).toEqual([0]);
+    // Shown at half width: the eraser finds it where it is drawn, not where it was first drawn.
+    const dot: InkStroke = { tool: 'pen', color: '#1F2937', size: 2.5, w: 800, points: [[300, 200]] };
+    expect(eraseHits([dot], [150, 100], 400)).toEqual([0]);
+    expect(eraseHits([dot], [300, 200], 400)).toEqual([]);
   });
 
   it('undo steps back through committed states', () => {

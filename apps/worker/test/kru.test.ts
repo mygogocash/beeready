@@ -11,7 +11,7 @@ import type {
 	KruResultResponse,
 } from "@beeready/shared";
 import { runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import analysisJson from "../../../content/kru/questions/a-analysis.json";
@@ -20,7 +20,8 @@ import teacherJson from "../../../content/kru/questions/a-teacher.json";
 import { validateKruContent } from "../src/kru/content";
 import { kruObjectName, type UserProgress } from "../src/progress-do";
 import { hashPassword, verifyPassword } from "../src/kru/password";
-import { Client, signInGuest } from "./helpers";
+import { finishPurges } from "../src/user-deletion";
+import { Client, inOneRateLimitWindow, signInGuest } from "./helpers";
 
 const key = new Map<string, KeyedQuestion>(
 	([analysisJson, englishJson, teacherJson] as unknown as { questions: KeyedQuestion[] }[]).flatMap((f) =>
@@ -199,6 +200,9 @@ describe("kru practice", () => {
 		const ids = start.body.questions.map((q) => q.id);
 		const state = { answers: { [ids[0]!]: 1 }, flagged: [ids[2]], current: 3 };
 		expect((await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, { state })).status).toBe(204);
+		// A choice the question doesn't have (4 choices: 0-3) is refused.
+		const badChoice = { answers: { [ids[0]!]: 9 }, flagged: [], current: 0 };
+		expect((await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, { state: badChoice })).status).toBe(400);
 		const open = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
 		expect(open.body.state).toEqual(state);
 
@@ -231,9 +235,19 @@ describe("kru practice", () => {
 		const history1 = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
 		expect(history1.body.inProgress.map((r) => r.setId)).toEqual(["a-english-1"]);
 		expect(history1.body.nextSet?.id).toBe("a-full-1");
+		// With one subject picked, the next new set is that subject's.
+		expect(history1.body.nextBySubject["a-analysis"]?.subjectId).toBe("a-analysis");
+
+		// A page that opened but never saved (its open answer lost) doesn't take over: the page
+		// before it can still save and submit, until the newer page saves once.
+		const pageE = (await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`)).body.pageEpoch;
+		expect(pageD.body.savedSeq).toBe(1);
+		expect((await client.put(url, { state: newer, epoch: pageC, seq: 2 })).status).toBe(204);
+		expect((await client.put(url, { state: newer, epoch: pageE, seq: 1 })).status).toBe(204);
+		expect((await client.put(url, { state: newer, epoch: pageC, seq: 3 })).body).toEqual({ error: "stale_page" });
 
 		const answers = ids.map((id, i) => ({ questionId: id, choice: i < 7 ? right(id) : wrong(id) }));
-		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${start.body.attemptId}/submit`, { answers, epoch: pageD.body.pageEpoch });
+		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${start.body.attemptId}/submit`, { answers, epoch: pageE });
 		expect(done.status).toBe(200);
 		expect(done.body).toMatchObject({ status: "finished", passed: true, attempt: { correct: 7, total: 10, answered: 10 } });
 		expect(done.body.celebration?.badges).toContain("first-pass");
@@ -343,10 +357,23 @@ describe("kru practice", () => {
 		expect((await client.get<KruMeResponse>("/api/kru/me")).body.profile?.nickname).toBe(BASIC_PROFILE.nickname);
 	});
 
+	it("erases the ครูผู้ช่วย object of a learner deleted by a Worker that didn't know it", async () => {
+		const { userId } = await signUp();
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM kru_learner WHERE user_id = ?").bind(userId).first("n")).toBe(1);
+		// An older Worker (before ครูผู้ช่วย) deletes the user and erases only the ก.พ. object.
+		await env.DB.batch([env.DB.prepare("DELETE FROM session WHERE user_id = ?").bind(userId), env.DB.prepare("DELETE FROM account WHERE user_id = ?").bind(userId), env.DB.prepare("DELETE FROM user WHERE id = ?").bind(userId)]);
+		await finishPurges(env.DB, ns);
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM kru_learner WHERE user_id = ?").bind(userId).first("n")).toBe(0);
+		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
+			expect(state.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'kru\\_%' ESCAPE '\\'`).toArray()).toEqual([]);
+		});
+	});
+
 	it("account deletion erases the ครูผู้ช่วย object too", async () => {
 		const { client, userId } = await signUp();
 		const res = await client.post("/api/account/delete", { confirm: "ลบ", userId, requestId: crypto.randomUUID() });
 		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM kru_learner WHERE user_id = ?").bind(userId).first("n")).toBe(0);
 		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
 			const tables = state.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'kru\\_%' ESCAPE '\\'`).toArray();
 			expect(tables).toEqual([]);
@@ -365,25 +392,31 @@ describe("kru account guard", () => {
 });
 
 describe("kru rate limit", () => {
+	// The limiter's windows are aligned to the clock: each scenario runs inside one window (and again,
+	// with a fresh learner, if it crossed a boundary).
 	it("caps quiz checks, set starts and submits per learner", async () => {
-		const { client } = await signUp();
-		let status = 200;
-		for (let i = 0; i < 61 && status === 200; i++) status = (await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status;
-		expect(status).toBe(429);
-		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "too_many_requests" });
-		// Another learner has their own count.
-		const other = await signUp();
-		expect((await other.client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
+		await inOneRateLimitWindow(60, async () => {
+			const { client } = await signUp();
+			let status = 200;
+			for (let i = 0; i < 61 && status === 200; i++) status = (await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status;
+			expect(status).toBe(429);
+			expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "too_many_requests" });
+			// Another learner has their own count.
+			const other = await signUp();
+			expect((await other.client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
+		});
 	});
 
 	it("caps saves per learner on their own count", async () => {
-		const { client } = await signUp();
-		let status = 204;
-		for (let i = 0; i < 61 && status < 300; i++) status = (await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: [] })).status;
-		expect(status).toBe(429);
-		expect((await client.post("/api/kru/calendar", {})).body).toEqual({ error: "too_many_requests" });
-		// Quiz checks are counted apart.
-		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
+		await inOneRateLimitWindow(60, async () => {
+			const { client } = await signUp();
+			let status = 204;
+			for (let i = 0; i < 61 && status < 300; i++) status = (await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: [] })).status;
+			expect(status).toBe(429);
+			expect((await client.post("/api/kru/calendar", {})).body).toEqual({ error: "too_many_requests" });
+			// Quiz checks are counted apart.
+			expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).status).toBe(200);
+		});
 	});
 });
 

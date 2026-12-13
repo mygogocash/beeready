@@ -22,3 +22,14 @@ export const accountDeletion = sqliteTable('account_deletion', {
   progressErased: integer('progress_erased').notNull(),
   createdAt: integer('created_at').notNull(),
 });
+
+/**
+ * Learners who have ครูผู้ช่วย data (a UserProgress object of its own, kruObjectName). Added at
+ * the first ครูผู้ช่วย profile save and removed once that object is erased. The purge-queue cron
+ * also erases the object of any row whose user no longer exists, so a deletion that skipped it (an
+ * older Worker without ครูผู้ช่วย, after a rollback) still erases it. No personal data but the ID.
+ */
+export const kruLearner = sqliteTable('kru_learner', {
+  userId: text('user_id').primaryKey(),
+  addedAt: integer('added_at').notNull(),
+});

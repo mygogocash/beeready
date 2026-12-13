@@ -52,6 +52,8 @@ export interface StoredAttempt extends KruAttempt {
   pageEpoch: number;
   /** The page whose save the stored state is (0: none yet). */
   savedEpoch: number;
+  /** The save number of that page's last stored save. */
+  savedSeq: number;
   answers: ScoredKruAnswer[] | null;
 }
 
@@ -73,6 +75,7 @@ type AttemptRow = {
   pct: number | null;
   page_epoch?: number | null;
   saved_epoch?: number | null;
+  state_rev?: number | null;
 };
 
 type MarkRow = {
@@ -108,6 +111,7 @@ function toAttempt(r: AttemptRow): StoredAttempt {
     state: r.state ? (JSON.parse(r.state) as AttemptState) : null,
     pageEpoch: r.page_epoch ?? 0,
     savedEpoch: r.saved_epoch ?? 0,
+    savedSeq: r.state_rev ?? 0,
     answers: r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : null,
   };
 }
@@ -347,7 +351,8 @@ export class KruStore {
       const a = this.getAttempt(id);
       if (!a || a.finishedAt !== null) return null;
       const epoch = a.pageEpoch + 1;
-      this.sql.exec(`UPDATE kru_attempts SET page_epoch = ?, state_rev = 0 WHERE id = ?`, epoch, id);
+      // state_rev stays the save number of the page that saved last (saved_epoch).
+      this.sql.exec(`UPDATE kru_attempts SET page_epoch = ? WHERE id = ?`, epoch, id);
       return { attempt: { ...a, pageEpoch: epoch }, epoch };
     });
   }
@@ -355,8 +360,10 @@ export class KruStore {
   /**
    * Saves the state of an unfinished set. A timed set takes no new answers after its deadline, so
    * the state a late submit falls back to holds only answers given in time. With a page (epoch)
-   * and its save number (seq), a save from a page that is no longer the running one, or one that
+   * and its save number (seq), a save from a page older than the last page that saved, or one that
    * arrives after a later save of the same page, is refused ('stale') and changes nothing.
+   * A newer page takes over at its first save, not when it opens: if its open answer was lost (it
+   * never got the attempt), the page before it can still save and submit.
    */
   saveState(input: { id: string; state: AttemptState; now: number; epoch?: number | null; seq?: number | null }): 'saved' | 'not_found' | 'time_up' | 'stale' {
     return this.transaction(() => {
@@ -368,8 +375,11 @@ export class KruStore {
       if (!ordered && a.pageEpoch > 0) return 'stale';
       if (ordered) {
         const lastSeq = this.sql.exec<{ state_rev: number | null }>(`SELECT state_rev FROM kru_attempts WHERE id = ?`, input.id).one().state_rev ?? 0;
-        if (input.epoch !== a.pageEpoch || input.seq! < lastSeq) return 'stale';
-        if (input.seq === lastSeq && lastSeq > 0) return 'saved'; // the same save again (a retry): already stored
+        if (input.epoch! > a.pageEpoch || input.epoch! < a.savedEpoch) return 'stale';
+        if (input.epoch === a.savedEpoch) {
+          if (input.seq! < lastSeq) return 'stale';
+          if (input.seq === lastSeq && lastSeq > 0) return 'saved'; // the same save again (a retry): already stored
+        }
       }
       this.sql.exec(
         `UPDATE kru_attempts SET state = ?, state_rev = COALESCE(?, state_rev), saved_epoch = COALESCE(?, saved_epoch) WHERE id = ?`,
@@ -416,9 +426,13 @@ export class KruStore {
       const current = this.getAttempt(input.id);
       if (!current) return null;
       if (current.finishedAt !== null) return current;
-      // Once a page has opened the attempt, only that page may finish it (a submit without an epoch,
-      // e.g. from a page loaded before epochs existed, is refused too). Before that, any submit may.
-      if (current.pageEpoch > 0 ? input.epoch !== current.pageEpoch : typeof input.epoch === 'number' && input.epoch !== 0) return 'stale';
+      // Once a page has opened the attempt, only a page no older than the last one that saved may
+      // finish it (a newer page takes over at its first save). A submit without an epoch, e.g. from
+      // a page loaded before epochs existed, is refused too. Before that, any submit may.
+      if (current.pageEpoch > 0) {
+        const e = input.epoch;
+        if (typeof e !== 'number' || e > current.pageEpoch || e < current.savedEpoch) return 'stale';
+      } else if (typeof input.epoch === 'number' && input.epoch !== 0) return 'stale';
       const correct = input.answers.filter((a) => a.correct).length;
       const answered = input.answers.filter((a) => a.choice !== null).length;
       this.sql.exec(

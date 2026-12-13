@@ -154,13 +154,22 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   // Fingers scroll once a pencil has been used (palm rejection); otherwise any pointer writes.
   const writes = (e: React.PointerEvent) => tool !== 'hand' && (e.pointerType === 'pen' || !penSeen.current);
 
+  // A finger after a pencil: the layer keeps touch-action none (so the browser never turns a
+  // pencil stroke into a page scroll), and the finger scrolls the page here instead.
+  const panning = useRef<{ id: number; y: number; scroller: Element } | null>(null);
+
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.pointerType === 'pen') penSeen.current = true;
+    if (e.pointerType === 'touch' && penSeen.current && !panning.current) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      panning.current = { id: e.pointerId, y: e.clientY, scroller: scrollerOf(e.currentTarget) };
+      return;
+    }
     if (!writes(e) || drawing.current || erasing.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = pointAt(e);
     if (tool === 'eraser') {
-      const hits = new Set(eraseHits(hist.present, p));
+      const hits = new Set(eraseHits(hist.present, p, width));
       erasing.current = { id: e.pointerId, start: hist.present, left: hist.present.filter((_, i) => !hits.has(i)) };
       setHist((h) => ({ ...h, present: erasing.current!.left }));
       return;
@@ -171,10 +180,16 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   };
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const pan = panning.current;
+    if (pan && pan.id === e.pointerId) {
+      pan.scroller.scrollBy(0, pan.y - e.clientY);
+      pan.y = e.clientY;
+      return;
+    }
     const p = pointAt(e);
     const er = erasing.current;
     if (er && er.id === e.pointerId) {
-      const hits = new Set(eraseHits(er.left, p));
+      const hits = new Set(eraseHits(er.left, p, width));
       if (hits.size) {
         er.left = er.left.filter((_, i) => !hits.has(i));
         setHist((h) => ({ ...h, present: er.left }));
@@ -196,6 +211,10 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   };
 
   const onUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (panning.current?.id === e.pointerId) {
+      panning.current = null;
+      return;
+    }
     const er = erasing.current;
     if (er && er.id === e.pointerId) {
       erasing.current = null;
@@ -267,8 +286,9 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
             inset: 0,
             overflow: 'visible',
             pointerEvents: active ? 'auto' : 'none',
-            // Pencil only after one is seen, so fingers can still scroll the page.
-            touchAction: active && !penSeen.current ? 'none' : 'pan-y',
+            // No browser panning on the layer while writing: after a pencil is seen, fingers scroll
+            // the page through onMove (touch-action can't tell a pencil from a finger).
+            touchAction: active ? 'none' : 'pan-y',
             cursor: active ? (tool === 'eraser' ? 'cell' : 'crosshair') : undefined,
           }}
         >
@@ -423,4 +443,13 @@ function Toolbar(props: {
       </button>
     </div>
   );
+}
+
+/** The element that scrolls the page around `el`: the nearest scrollable ancestor, else the document. */
+function scrollerOf(el: Element): Element {
+  for (let n = el.parentElement; n; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return n;
+  }
+  return document.scrollingElement ?? document.documentElement;
 }

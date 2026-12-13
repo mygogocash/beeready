@@ -1162,12 +1162,17 @@ export function startSync() {
 /** Answers of a test page that the server has not confirmed yet: `epoch` is the page that gave them. */
 export type KruUnsaved = { epoch: number; seq: number; state: unknown };
 
-const unsavedKey = (userId: string, attemptId: string) => `${KRU_UNSAVED_PREFIX}${userId}.${attemptId}`;
+/**
+ * One key per page (epoch): a page only ever writes and removes its own copy, so two tabs never
+ * race on one key (localStorage has no compare-and-delete), and a page's late completion can't
+ * remove the copy of a page opened after it.
+ */
+const unsavedBase = (userId: string, attemptId: string) => `${KRU_UNSAVED_PREFIX}${userId}.${attemptId}.`;
+const unsavedKey = (userId: string, attemptId: string, epoch: number) => `${unsavedBase(userId, attemptId)}${epoch}`;
 
-export function readKruUnsaved(userId: string, attemptId: string): KruUnsaved | null {
+function parseUnsaved(raw: string | null): KruUnsaved | null {
+  if (!raw) return null;
   try {
-    const raw = storage()?.getItem(unsavedKey(userId, attemptId));
-    if (!raw) return null;
     const v = JSON.parse(raw) as KruUnsaved;
     return typeof v?.epoch === 'number' && typeof v.seq === 'number' && v.state && typeof v.state === 'object' ? v : null;
   } catch {
@@ -1175,26 +1180,64 @@ export function readKruUnsaved(userId: string, attemptId: string): KruUnsaved | 
   }
 }
 
+/** Every page copy of this attempt on this device, oldest page first. */
+function unsavedCopies(userId: string, attemptId: string): KruUnsaved[] {
+  const ls = storage();
+  if (!ls) return [];
+  const base = unsavedBase(userId, attemptId);
+  const out: KruUnsaved[] = [];
+  try {
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i);
+      if (!key?.startsWith(base)) continue;
+      const v = parseUnsaved(ls.getItem(key));
+      if (v && key === base + v.epoch) out.push(v);
+    }
+  } catch {
+    // storage blocked: nothing kept
+  }
+  return out.sort((a, b) => a.epoch - b.epoch);
+}
+
+/** The newest copy from a page before `beforeEpoch` (pages from it on belong to other tabs). */
+export function readKruUnsaved(userId: string, attemptId: string, beforeEpoch = Infinity): KruUnsaved | null {
+  return unsavedCopies(userId, attemptId).filter((v) => v.epoch < beforeEpoch).pop() ?? null;
+}
+
 export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved) {
   if (kruWritesBlocked(userId)) return;
-  // A page opened later (in another tab) owns the attempt now: an older page never replaces its copy.
-  const kept = readKruUnsaved(userId, attemptId);
-  if (kept && kept.epoch > value.epoch) return;
+  const key = unsavedKey(userId, attemptId, value.epoch);
   try {
-    storage()?.setItem(unsavedKey(userId, attemptId), JSON.stringify(value));
+    storage()?.setItem(key, JSON.stringify(value));
   } catch {
-    // storage full or blocked: the page still holds the answers and keeps saving them
+    // Storage full or blocked: the page still holds the answers and keeps saving them. Drop this
+    // page's older copy, so a reopen can't restore it over answers the server may hold by then.
+    try {
+      storage()?.removeItem(key);
+    } catch {
+      // blocked: nothing was kept
+    }
   }
 }
 
-/** Forgets the unsaved answers; with `upTo`, only when the server confirmed them (same page, that seq or later). */
-export function clearKruUnsaved(userId: string, attemptId: string, upTo?: { epoch: number; seq: number }) {
+/**
+ * Forgets unsaved answers. With `upTo`, only that page's copy, and only when the server confirmed
+ * it (that seq or later); `belowEpoch` drops every copy from pages before it. Without either, all.
+ */
+export function clearKruUnsaved(userId: string, attemptId: string, upTo?: { epoch: number; seq: number } | { belowEpoch: number }) {
   try {
-    if (upTo) {
-      const v = readKruUnsaved(userId, attemptId);
-      if (v && (v.epoch !== upTo.epoch || v.seq > upTo.seq)) return;
+    const ls = storage();
+    if (!ls) return;
+    if (upTo && 'epoch' in upTo) {
+      const key = unsavedKey(userId, attemptId, upTo.epoch);
+      const v = parseUnsaved(ls.getItem(key));
+      if (v && v.seq > upTo.seq) return;
+      ls.removeItem(key);
+      return;
     }
-    storage()?.removeItem(unsavedKey(userId, attemptId));
+    for (const v of unsavedCopies(userId, attemptId)) {
+      if (!upTo || v.epoch < upTo.belowEpoch) ls.removeItem(unsavedKey(userId, attemptId, v.epoch));
+    }
   } catch {
     // storage blocked: nothing was kept
   }

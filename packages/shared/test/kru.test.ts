@@ -155,6 +155,12 @@ describe('analysis', () => {
     expect(partFocus(partA)[0]).toMatchObject({ label: 'English · Reading', pct: 40 });
     expect(a.windowDays).toBe(7);
   });
+  it('weights unrounded shares, so a score just under the line never shows as passed', () => {
+    // 17/30, 17/30, 20/30 weighted 100/50/50 = 59.17%: rounding each subject first gave 60%.
+    const a = kruAnalysis(C, [...ans('a-analysis', 'a-analysis-series', 17, 13), ...ans('a-english', 'a-english-reading', 17, 13), ...ans('a-teacher', 'a-teacher-law', 20, 10)], NOW);
+    expect(a.parts[0]).toMatchObject({ pct: 59, status: 'near' });
+    expect(a.overall.pct).toBe(59);
+  });
   it('falls back to all answers when the window is empty', () => {
     const a = kruAnalysis(C, ans('a-english', 'a-english-grammar', 1, 1, NOW - 30 * DAY), NOW);
     expect(a.windowDays).toBeNull();

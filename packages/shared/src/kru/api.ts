@@ -81,6 +81,8 @@ export interface KruOpenAttemptResponse {
   pageEpoch: number;
   /** The page whose save the state above is (0: none). A device copy from that page or later is newer. */
   savedEpoch: number;
+  /** The save number (seq) of that page's last stored save. */
+  savedSeq: number;
   resumed: boolean;
 }
 
@@ -110,16 +112,23 @@ export type KruAttemptResponse = KruOpenAttemptResponse | KruResultResponse;
 
 export interface KruSaveStateRequest {
   state: KruAttemptState;
+  /** The page sending it (its pageEpoch) and this save's number on that page, increasing. */
+  epoch: number;
+  seq: number;
 }
 
 export interface KruSubmitRequest {
   answers: { questionId: string; choice: number | null }[];
+  /** The page sending it (its pageEpoch). */
+  epoch: number;
 }
 
 export interface KruHistoryResponse extends PracticeHistory {
   partId: KruPartId;
-  /** The "ชุดใหม่" card. */
+  /** The "ชุดใหม่" card (Overall: the whole part, full sets first). */
   nextSet: KruSetInfo | null;
+  /** The same card when one subject is picked on the ภาค page: that subject's next new set. */
+  nextBySubject: Record<string, KruSetInfo | null>;
   latestFull: KruAttempt | null;
 }
 

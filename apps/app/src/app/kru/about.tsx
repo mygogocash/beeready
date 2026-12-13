@@ -12,7 +12,7 @@ const POINTS = [
 /** About us (placeholder copy from the design). */
 export default function About() {
   return (
-    <KruPage testID="kru-about">
+    <KruPage auth="public" testID="kru-about">
       <InfoHero title="เกี่ยวกับ BeeReady" subtitle="เราอยากให้การเตรียมสอบครูผู้ช่วยง่ายขึ้น เรียนทีละนิด ฝึกให้สม่ำเสมอ และรู้ว่าต้องเน้นตรงไหน" art="about" />
       <View className="flex-col gap-6 md:flex-row md:gap-8">
         {POINTS.map(([title, text], i) => (

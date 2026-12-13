@@ -34,6 +34,8 @@ export default function PartPage() {
   const latest = analysis.data?.latestFull[part.id] ?? null;
   const list = lessonsOf(KRU_CATALOG, part.id, filter === 'overall' ? undefined : filter);
   const h = history.data;
+  // The next new set of what the filter shows: the whole part, or the picked subject.
+  const nextSet = h ? (filter === 'overall' ? h.nextSet : (h.nextBySubject[filter] ?? null)) : null;
 
   return (
     <KruPage testID="kru-part">
@@ -97,11 +99,11 @@ export default function PartPage() {
           {h ? (
             <View testID="practice-summary" className="gap-6 md:gap-[30px]">
               <NumberedRow n="01" title="ชุดใหม่" open={openRow} onPress={() => setOpenRow((o) => !o)}>
-                {h.nextSet ? (
+                {nextSet ? (
                   <>
-                    <Text variant="h4">{h.nextSet.title}</Text>
-                    <Text>{h.nextSet.questionCount} ข้อ · ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย</Text>
-                    <Button href={`/kru/set?id=${h.nextSet.id}`} label="Start practice" testID="start-new-set" />
+                    <Text variant="h4">{nextSet.title}</Text>
+                    <Text>{nextSet.questionCount} ข้อ · ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย</Text>
+                    <Button href={`/kru/set?id=${nextSet.id}`} label="Start practice" testID="start-new-set" />
                   </>
                 ) : (
                   <Text>ทำครบทุกชุดแล้ว เลือกชุดเดิมเพื่อฝึกซ้ำได้จากประวัติ</Text>

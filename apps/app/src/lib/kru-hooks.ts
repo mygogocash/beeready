@@ -51,23 +51,35 @@ export function getKruMe(): KruMeResponse | null {
   return me;
 }
 
-export function setKruMe(value: KruMeResponse | null) {
+/** Bumped by every load and every direct set: only the latest one may publish the learner. */
+let meGen = 0;
+
+function applyKruMe(value: KruMeResponse | null) {
   me = value;
   setKruExpectedUser(value?.user.id ?? null);
   emit();
 }
 
+export function setKruMe(value: KruMeResponse | null) {
+  meGen += 1;
+  applyKruMe(value);
+}
+
 export function refreshKruMe(): Promise<void> {
+  const gen = ++meGen;
   const loading: Promise<void> = kruApi
     .me()
     .then(
       (value) => {
+        // An older load answering late (say the header's, after a sign-in's newer one) changes nothing.
+        if (gen !== meGen) return;
         meFailed = false;
-        setKruMe(value);
+        applyKruMe(value);
       },
       (e) => {
+        if (gen !== meGen) throw e;
         meFailed = !needsSignIn(e);
-        setKruMe(null);
+        applyKruMe(null);
         throw e;
       },
     )
@@ -77,6 +89,14 @@ export function refreshKruMe(): Promise<void> {
     });
   meLoading = loading;
   return loading;
+}
+
+/** The learner once loaded (starting the load if none runs); null if it failed. */
+export async function kruMeReady(): Promise<KruMeResponse | null> {
+  if (me) return me;
+  if (!meLoading) refreshKruMe().catch(() => undefined);
+  await meLoading?.catch(() => undefined);
+  return me;
 }
 
 /** True when loading the learner failed (offline, server error): show a retry with refreshKruMe(). */
