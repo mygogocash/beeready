@@ -31,6 +31,25 @@ It is planned to run as a LINE MINI App later.
 
 There is no public production site yet.
 
+### Planned domains and email
+
+Decided by the owner on 2026-12-13: BeeReady lives under the `formulal.cc` domain (no separate domain is bought).
+
+| Mode | Planned address | Today |
+| --- | --- | --- |
+| production | https://beeready.formulal.cc/ | not created yet |
+| staging | https://staging.beeready.formulal.cc/ | the `workers.dev` address above |
+| dev | https://dev.beeready.formulal.cc/ | the `workers.dev` address above |
+
+- Email (verification and password reset, through Resend) will send from `noreply@beeready.formulal.cc`. It is not built yet: the Worker has no Resend integration or email callbacks in `apps/worker/src/auth.ts`. Turning it on needs that code, the domain verified in Resend, and `RESEND_API_KEY` set as a Worker secret.
+- The public contact address is `info@formulal.cc`, the same mailbox as in [LICENSE](LICENSE).
+- A Worker Custom Domain needs the `formulal.cc` zone to be active in the same Cloudflare account as the Workers (see `ACCOUNT_ID` in `apps/worker/cloudflare.config.ts`).
+- Moving a mode to its new address, in this order:
+  1. Attach the hostname to that mode's Worker as a Custom Domain (Cloudflare: Workers > the Worker > Settings > Domains & Routes) and check that `https://<host>/api/health` answers. Changing the URLs first would leave the new host unavailable while POSTs from the old host fail the origin check.
+  2. Change its `url` in `apps/worker/cloudflare.config.ts` (it becomes `BETTER_AUTH_URL`, which the origin check also uses), the URLs in `.github/workflows/deploy-app.yml`, the LINE and Google callback URLs (`/api/auth/callback/line`, `/api/auth/callback/google`), the links under "Environments" above, and the web addresses in `REPORT.md`.
+  3. The `workers.dev` address stays on (`workersDev: true`) for health checks, but from then on sign-in works only on the new host, because the origin check compares against `BETTER_AUTH_URL`. It is not redirected. Turn it off with `workersDev: false` once nothing uses it.
+  4. Guest progress does not move: the guest session cookie belongs to the old host, so a guest on the new host starts fresh, and the old guest is deleted by the 90-day inactive-guest clean-up. On dev and staging this only affects test accounts and is accepted. Production starts on the new host, so it is not affected.
+
 ## Run it locally
 
 ```sh
