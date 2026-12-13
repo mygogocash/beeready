@@ -62,8 +62,10 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
   // Autosave, one request at a time: the newest unsaved state waits while a save is in flight and
   // goes next, so an older save can never land after a newer one. A failed save keeps the state
   // unsaved, says so, and tries again (and when the connection comes back).
-  const pending = useRef<KruAttemptState | null>(null);
+  const pending = useRef<{ state: KruAttemptState; rev: number } | null>(null);
   const inFlight = useRef(false);
+  // Above the saved state's rev, so this page's saves win over a page that was closed late.
+  const lastRev = useRef(open.stateRev ?? 0);
   const [unsaved, setUnsaved] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
   const alive = useRef(true);
@@ -74,7 +76,7 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
     pending.current = null;
     inFlight.current = true;
     try {
-      await kruApi.saveState(open.attemptId, snapshot);
+      await kruApi.saveState(open.attemptId, snapshot.state, snapshot.rev);
       inFlight.current = false;
       if (pending.current) void flush(!alive.current);
       else if (alive.current) setUnsaved(false);
@@ -118,7 +120,9 @@ function TestPage({ open, onFinished }: { open: KruOpenAttemptResponse; onFinish
 
   const update = (next: KruAttemptState) => {
     setState(next);
-    pending.current = next;
+    // Strictly increasing, so two changes in the same millisecond keep their order.
+    pending.current = { state: next, rev: Math.max(Date.now(), lastRev.current + 1) };
+    lastRev.current = pending.current.rev;
     if (save.current) clearTimeout(save.current);
     save.current = setTimeout(() => void flush(), 800);
   };

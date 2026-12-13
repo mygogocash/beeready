@@ -160,6 +160,7 @@ function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean): KruO
     limitSec: a.limitSec,
     deadline: a.limitSec === null ? null : a.startedAt + a.limitSec * 1000,
     state: a.state,
+    stateRev: a.stateRev,
     resumed,
   };
 }
@@ -395,7 +396,7 @@ export function kruRoutes(deps: KruDeps) {
     const a = await w.store.getAttempt(c.req.param('id'));
     if (!a || a.kind !== 'set') return c.json({ error: 'not_found' }, 404, noStore);
     if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
-    const body = await readJson<{ state?: Partial<KruAttemptState> }>(c.req.raw);
+    const body = await readJson<{ state?: Partial<KruAttemptState>; rev?: unknown }>(c.req.raw);
     const s = body?.state;
     const ids = new Set(a.questionIds);
     const answers: Record<string, number | null> = {};
@@ -409,7 +410,8 @@ export function kruRoutes(deps: KruDeps) {
     const flagged = ok ? s!.flagged!.filter((f): f is string => typeof f === 'string' && ids.has(f)) : [];
     if (!ok) return c.json({ error: 'invalid_state' }, 400, noStore);
     const current = Math.max(0, Math.min(a.questionIds.length - 1, s!.current!));
-    const saved = await w.store.saveState({ id: a.id, state: { answers, flagged, current }, now: Date.now() });
+    const rev = typeof body?.rev === 'number' ? body.rev : null;
+    const saved = await w.store.saveState({ id: a.id, state: { answers, flagged, current }, now: Date.now(), rev });
     if (saved === 'time_up') return c.json({ error: 'time_up' }, 409, noStore);
     if (saved === 'not_found') return c.json({ error: 'already_finished' }, 409, noStore);
     return c.body(null, 204, noStore);

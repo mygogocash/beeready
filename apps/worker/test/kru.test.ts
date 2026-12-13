@@ -186,6 +186,14 @@ describe("kru practice", () => {
 		const open = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
 		expect(open.body.state).toEqual(state);
 
+		// Saves carry when the page made them: one that arrives after a newer one is dropped.
+		const url = `/api/kru/attempts/${start.body.attemptId}/state`;
+		const newer = { answers: { [ids[0]!]: 2 }, flagged: [], current: 4 };
+		expect((await client.put(url, { state: newer, rev: 2000 })).status).toBe(204);
+		expect((await client.put(url, { state, rev: 1000 })).status).toBe(204);
+		const kept = await client.get<KruOpenAttemptResponse>(`/api/kru/attempts/${start.body.attemptId}`);
+		expect(kept.body).toMatchObject({ state: newer, stateRev: 2000 });
+
 		const history1 = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
 		expect(history1.body.inProgress.map((r) => r.setId)).toEqual(["a-english-1"]);
 		expect(history1.body.nextSet?.id).toBe("a-full-1");
