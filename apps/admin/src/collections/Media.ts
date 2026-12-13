@@ -19,6 +19,9 @@ export const Media: CollectionConfig = {
     },
   ],
   upload: {
+    // Raster images only. Files are served from the admin's own origin, so an uploaded SVG or HTML
+    // file could run script there with the viewer's admin session (stored XSS).
+    mimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
     skipSafeFetch: true,
     // These are not supported on Workers yet due to lack of sharp
     crop: false,
