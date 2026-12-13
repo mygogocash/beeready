@@ -25,7 +25,7 @@ import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { kruMeReady, refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
-import { type KruUnsaved, clearKruUnsaved, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
+import { clearKruUnsaved, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
 export default function AttemptPage() {
@@ -105,16 +105,19 @@ export default function AttemptPage() {
  * Answers this device gave on earlier pages that the server may not hold, e.g. the last save was
  * still on its way when the learner reopened the test. Every copy is merged with the server's state
  * by the later change per question (mergeAttemptStates), so a copy can't undo a newer answer.
- * Read only: the copies stay until the merged answers are stored again (see TestPage).
+ * Read only, and the copies are never removed on recovery: an older tab may still be open and
+ * write a later version of its copy at any moment, and localStorage has no locking across tabs, so
+ * a read-then-remove could lose it. Merging a copy again is harmless (every change carries its
+ * time); all copies go when the attempt is submitted or finished.
  */
-function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): { state: KruAttemptState | null; sources: KruUnsaved[] } {
-  if (!userId) return { state: null, sources: [] };
+function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): KruAttemptState | null {
+  if (!userId) return null;
   // Copies from this page or a later one belong to other tabs and stay.
   const sources = readKruUnsavedAll(userId, open.attemptId, open.pageEpoch);
   let state: KruAttemptState | null = open.state;
   for (const k of sources) state = mergeAttemptStates(k.state as KruAttemptState, state);
   const changed = !!state && !sameAnswers(state, open.state);
-  return { state: changed ? state : null, sources };
+  return changed ? state : null;
 }
 
 /** Same answers and flags (the question shown aside). */
@@ -134,15 +137,7 @@ function snapshotOf(e: unknown): KruSnapshotChanged | null {
 }
 
 function TestPage({ userId, open, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; onFinished: (r: KruResultResponse) => void }) {
-  const [recovery] = useState(() => restoreUnsaved(userId, open));
-  const restored = recovery.state;
-  // The earlier pages' copies read above: removed once the merged answers are stored again (this
-  // page's own copy or a save), each only in the version read, so a later change on that page stays.
-  const sources = useRef(recovery.sources);
-  const dropSources = () => {
-    if (userId) for (const k of sources.current) clearKruUnsaved(userId, open.attemptId, { epoch: k.epoch, seq: k.seq });
-    sources.current = [];
-  };
+  const [restored] = useState(() => restoreUnsaved(userId, open));
   const [state, setStateRaw] = useState<KruAttemptState>(restored ?? open.state ?? EMPTY_ATTEMPT_STATE);
   // The latest state, for merging when another page's save is found (mergeAttemptStates).
   const stateRef = useRef(state);
@@ -205,8 +200,6 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
       // The server's saved state is now this save: later answers (and their device copies) build
       // on it, so a change back to an earlier answer still counts as a change on reopen.
       base.current = { epoch: open.pageEpoch, seq: snapshot.seq };
-      // The server holds the recovered answers now (they are in every later save of this page).
-      dropSources();
       // (pending may have been set again while the save was in flight: TypeScript can't see that.)
       const later = pending.current as { state: KruAttemptState; seq: number } | null;
       if (later) keep(later.seq, later.state);
@@ -295,9 +288,9 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     if (restored) {
       seq.current += 1;
       pending.current = { state: restored, seq: seq.current };
-      if (keep(seq.current, restored)) dropSources();
+      keep(seq.current, restored);
       void flushRef.current();
-    } else dropSources(); // the server holds everything they had
+    }
 
     return () => {
       // Leaving the test page sends the latest answers once (also the ones the 800 ms autosave was
