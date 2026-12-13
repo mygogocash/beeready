@@ -26,6 +26,7 @@ import {
   InfoHero,
   LessonBanner,
   Loading,
+  EmptyState,
   MarkSwatch,
   MenuPanel,
   MeterBar,
@@ -365,6 +366,9 @@ export default function UiKit() {
         </View>
         <ToastView text="เชื่อมต่ออินเทอร์เน็ตไม่ได้" tone="error" onClose={() => undefined} testID="toast-sample-error" />
         <Loading />
+        <EmptyState art={<Bee width={72} />} title="ยังไม่มีชุดที่ผ่าน" description="ชุดที่ได้ 60% ขึ้นไปจะมาอยู่ที่นี่ พร้อมเฉลยให้ดูซ้ำได้ตลอด" action={<Button variant="honey" label="ไปเลือกชุดฝึก" />} />
+        <EmptyState kind="no-results" title="ไม่พบบทเรียนในตัวกรองนี้" description="ลองเลือก All เพื่อดูบทเรียนทั้งหมด" action={<Button variant="outline" size="sm" label="ล้างตัวกรอง" />} />
+        <TextField label="รหัสผ่าน" value="honey123" onChange={() => undefined} secure />
       </Section>
 
       <Section title="Banners and blocks">

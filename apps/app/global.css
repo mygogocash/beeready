@@ -1,3 +1,41 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Only on /kru pages (body.kru, set by app/kru/_layout). Keyboard focus for every pressable
+ * thing: a sky ring that shows only for keyboard focus (not taps), so tab order is visible. Pressables also get a pointer cursor and a
+ * small press-down.
+ */
+body.kru [role='button']:focus-visible,
+body.kru [role='link']:focus-visible,
+body.kru [role='tab']:focus-visible,
+body.kru [role='switch']:focus-visible,
+body.kru [role='checkbox']:focus-visible,
+body.kru [role='radio']:focus-visible,
+body.kru a:focus-visible,
+body.kru input:focus-visible,
+body.kru textarea:focus-visible {
+  outline: 3px solid #3e9bd0;
+  outline-offset: 2px;
+}
+body.kru [role='button']:not([aria-disabled='true']),
+body.kru [role='tab'],
+body.kru [role='switch'],
+body.kru [role='checkbox'],
+body.kru [role='radio'],
+body.kru a[href] {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  body.kru [role='button']:not([aria-disabled='true']):hover,
+  body.kru a[href]:hover {
+    filter: brightness(0.97);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.kru [role='button']:not([aria-disabled='true']):active,
+  body.kru a[href]:active {
+    transform: translateY(1px);
+  }
+}

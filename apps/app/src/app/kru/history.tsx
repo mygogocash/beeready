@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Tabs, Button, Card, Pill, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
+import { Bee, Tabs, Button, Card, EmptyState, Pill, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
 
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
@@ -11,6 +11,12 @@ import { errorMessage, kruApi } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
 type Tab = 'passed' | 'below' | 'inProgress';
+
+const EMPTY_TEXT: Record<Tab, { title: string; description: string }> = {
+  passed: { title: 'ยังไม่มีชุดที่ผ่าน', description: `ชุดที่ได้ ${KRU_CATALOG.passPct}% ขึ้นไปจะมาอยู่ที่นี่ พร้อมเฉลยให้ดูซ้ำได้ตลอด` },
+  below: { title: `ยังไม่มีชุดที่ต่ำกว่า ${KRU_CATALOG.passPct}%`, description: 'ชุดที่ยังไม่ถึงเกณฑ์จะมาอยู่ที่นี่ ให้กลับมาทำอีกครั้งได้' },
+  inProgress: { title: 'ไม่มีชุดที่ทำค้างไว้', description: 'ชุดที่เริ่มแล้วแต่ยังไม่ส่งจะมาอยู่ที่นี่ ให้ทำต่อจากเดิม' },
+};
 
 /** Practice history of a part: passed, below 60%, in progress. The เฉลย of a finished set is always one tap away. */
 export default function History() {
@@ -32,9 +38,13 @@ export default function History() {
       <Tabs testID="history-tabs" items={tabs.map(([t, label]) => ({ id: t, label, count: h.data ? h.data[t].length : '' }))} value={tab} onChange={setTab} />
       {h.loading ? <Loading /> : h.error ? <ErrorState message={errorMessage(h.error, 'โหลดประวัติไม่สำเร็จ')} onRetry={h.reload} /> : null}
       {h.data && rows.length === 0 ? (
-        <Card tone="white" size="card">
-          <Text tone="muted">ยังไม่มีชุดในหมวดนี้</Text>
-        </Card>
+        <EmptyState
+          testID="history-empty"
+          art={<Bee width={72} />}
+          title={EMPTY_TEXT[tab].title}
+          description={EMPTY_TEXT[tab].description}
+          action={<Button href={`/kru/part?id=${part.id}`} variant="honey" label="ไปเลือกชุดฝึก" />}
+        />
       ) : null}
       <View testID="history-rows" className="gap-3">
         {rows.map((r) => (

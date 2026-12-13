@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Pressable, TextInput, type TextInputProps, View } from 'react-native';
 
 import { Check } from './icons';
@@ -32,6 +32,8 @@ export function TextField({
   className?: string;
   inputClassName?: string;
 }) {
+  // A password field gets a show/hide switch, so a typo can be checked before submitting.
+  const [shown, setShown] = useState(false);
   return (
     <View className={`gap-1.5 ${className}`}>
       {label ? (
@@ -39,18 +41,35 @@ export function TextField({
           {label}
         </Text>
       ) : null}
-      <TextInput
-        {...input}
-        testID={testID}
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        placeholderTextColor="#A8998E"
-        secureTextEntry={secure}
-        autoCapitalize="none"
-        aria-invalid={!!error}
-        className={`${FIELD} ${error ? 'border-danger' : 'border-cocoa-900'} focus:border-sky-700 ${inputClassName}`}
-      />
+      <View className="relative">
+        <TextInput
+          {...input}
+          testID={testID}
+          value={value}
+          onChangeText={onChange}
+          placeholder={placeholder}
+          placeholderTextColor="#A8998E"
+          secureTextEntry={secure && !shown}
+          autoCapitalize="none"
+          aria-invalid={!!error}
+          className={`${FIELD} ${error ? 'border-danger' : 'border-cocoa-900'} focus:border-sky-700 ${secure ? 'pr-20' : ''} ${inputClassName}`}
+        />
+        {secure ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={shown ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+            accessibilityState={{ checked: shown }}
+            onPress={() => setShown((v) => !v)}
+            testID={testID ? `${testID}-reveal` : undefined}
+            className="absolute right-2 h-11 justify-center rounded-[10px] px-3"
+            style={{ top: 4 }}
+          >
+            <Text variant="small" weight="medium" tone="cocoa">
+              {shown ? 'ซ่อน' : 'แสดง'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
       {error ? (
         <Text variant="small" tone="danger">
           {error}

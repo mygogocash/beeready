@@ -1,7 +1,7 @@
 import { type Avatar, trialPillText } from '@beeready/shared';
 import { type Href, router } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import {
   AvatarButton,
@@ -64,12 +64,27 @@ function Header({ auth }: { auth?: 'login' | 'register' }) {
             <View>
               <AvatarButton avatar={me.profile ? <AvatarBadge avatar={me.profile.avatar} size={34} /> : null} name={name} open={open} onPress={() => setOpen((o) => !o)} />
               {open ? <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} /> : null}
+              {open ? <MenuDismiss onClose={() => setOpen(false)} /> : null}
             </View>
           </View>
         ) : null
       }
     />
   );
+}
+
+/** Closes the open account menu on Escape or on a tap anywhere outside it. */
+function MenuDismiss({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener?.('keydown', onKey);
+    return () => window.removeEventListener?.('keydown', onKey);
+  }, [onClose]);
+  // A clear layer under the menu (fixed to the screen on web): a tap on it closes the menu.
+  return <Pressable accessible={false} onPress={onClose} style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40 }} />;
 }
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;

@@ -64,7 +64,7 @@ export function MenuPanel({
   footer?: ReactNode;
 }) {
   return (
-    <View testID="account-menu" style={hardShadow(5)} className="absolute right-0 top-14 z-20 w-64 rounded-[24px] border border-cocoa-900 bg-white p-2">
+    <View testID="account-menu" style={hardShadow(5)} className="absolute right-0 top-14 z-50 w-64 rounded-[24px] border border-cocoa-900 bg-white p-2">
       <View className="border-b border-cocoa-200 px-3 pb-2 pt-1">
         <Text weight="bold">{title}</Text>
         {subtitle ? (

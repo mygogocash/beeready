@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { useEffect } from 'react';
 
 import { useKruFonts } from '@/lib/fonts';
 
@@ -8,5 +9,11 @@ import { useKruFonts } from '@/lib/fonts';
  */
 export default function KruLayout() {
   useKruFonts();
+  // global.css scopes the kit's focus ring, hover and press styles to body.kru (web only).
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.body.classList.add('kru');
+    return () => document.body.classList.remove('kru');
+  }, []);
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FFFFFF' } }} />;
 }

@@ -12,7 +12,7 @@ import {
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
 
 import { PassBar, Button, Card, color, Flag, Highlight, Loading, Popup, ProgressLine, ErrorState, Text } from '@/components/bee';
 import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
@@ -339,7 +339,16 @@ const CONFETTI = Array.from({ length: 28 }, (_, i) => ({
 function Coin({ delay }: { delay: number }) {
   const y = useRef(new Animated.Value(-320)).current;
   useEffect(() => {
-    Animated.sequence([Animated.delay(delay), Animated.timing(y, { toValue: 0, duration: 420, easing: Easing.bounce, useNativeDriver: true })]).start();
+    let stopped = false;
+    // Reduced motion: the coins are simply there, no slam.
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (stopped) return;
+      if (reduce) y.setValue(0);
+      else Animated.sequence([Animated.delay(delay), Animated.timing(y, { toValue: 0, duration: 420, easing: Easing.bounce, useNativeDriver: true })]).start();
+    });
+    return () => {
+      stopped = true;
+    };
   }, [delay, y]);
   return (
     <Animated.View style={{ transform: [{ translateY: y }], boxShadow: `0px 6px 0px ${color.cocoa}` }} className="h-20 w-20 items-center justify-center rounded-full border-2 border-cocoa-900 bg-hive-500 md:h-24 md:w-24">
@@ -356,7 +365,15 @@ function Coin({ delay }: { delay: number }) {
 function Celebration({ result, onDone }: { result: KruResultResponse; onDone: () => void }) {
   useEffect(() => {
     const t = setTimeout(onDone, CELEBRATION_MS);
-    return () => clearTimeout(t);
+    // Escape skips it too (keyboard users).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onDone();
+    };
+    if (typeof window !== 'undefined') window.addEventListener?.('keydown', onKey);
+    return () => {
+      clearTimeout(t);
+      if (typeof window !== 'undefined') window.removeEventListener?.('keydown', onKey);
+    };
   }, [onDone]);
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="แตะเพื่อข้าม" onPress={onDone} testID="celebration" style={{ backgroundColor: color.backdrop }} className="absolute inset-0 items-center justify-center gap-6 overflow-hidden p-6">

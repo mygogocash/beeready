@@ -353,3 +353,39 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
     </View>
   );
 }
+
+/**
+ * An empty list: a small picture, a heading that names what's missing, a line on what goes here,
+ * and the next step. `kind="no-results"` is for a filter that matched nothing (no picture, and the
+ * action usually clears the filter); a load failure uses ErrorState instead.
+ */
+export function EmptyState({
+  title,
+  description,
+  action,
+  art,
+  kind = 'empty',
+  testID,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  art?: ReactNode;
+  kind?: 'empty' | 'no-results';
+  testID?: string;
+}) {
+  return (
+    <View testID={testID} className="items-center gap-3 rounded-[24px] border border-dashed border-cocoa-200 bg-white px-6 py-10">
+      {kind === 'empty' && art ? <View className="mb-1">{art}</View> : null}
+      <Text variant="h4" className="text-center">
+        {title}
+      </Text>
+      {description ? (
+        <Text tone="muted" className="max-w-[460px] text-center">
+          {description}
+        </Text>
+      ) : null}
+      {action ? <View className="mt-2">{action}</View> : null}
+    </View>
+  );
+}
