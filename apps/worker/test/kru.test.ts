@@ -346,6 +346,22 @@ describe("kru practice", () => {
 		expect(history.body.below.map((r) => r.pct)).toEqual([50]);
 	});
 
+	it("scores a full set with the subject marks kept at its start", async () => {
+		const { client, userId } = await signUp();
+		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", {});
+		// As if the attempt had started under other marks (English 100, Analysis and Good teacher 50).
+		await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
+			const row = state.storage.sql.exec(`SELECT info FROM kru_attempts WHERE id = ?`, a.body.attemptId).toArray()[0] as { info: string };
+			const info = JSON.parse(row.info) as { subjectMarks: Record<string, number> };
+			expect(info.subjectMarks).toEqual({ "a-analysis": 100, "a-english": 50, "a-teacher": 50 });
+			info.subjectMarks = { "a-analysis": 50, "a-english": 100, "a-teacher": 50 };
+			state.storage.sql.exec(`UPDATE kru_attempts SET info = ? WHERE id = ?`, JSON.stringify(info), a.body.attemptId);
+		});
+		const answers = a.body.questions.map((q) => ({ questionId: q.id, choice: q.subjectId === "a-analysis" ? wrong(q.id) : right(q.id) }));
+		const done = await client.post<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers, ...page(a.body) });
+		expect(done.body.attempt).toMatchObject({ correct: 20, total: 30, pct: 75 });
+	});
+
 	it("takes no new answers for a timed set after its time is up", async () => {
 		const { client, userId } = await signUp();
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: true, minutes: 1 });
@@ -418,6 +434,14 @@ describe("kru practice", () => {
 		const ids = a.body.questions.map((q) => q.id);
 		await client.post(`/api/kru/attempts/${a.body.attemptId}/submit`, { answers: ids.map((id) => ({ questionId: id, choice: right(id) })), ...page(a.body) });
 		const open = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
+		// A lesson check recorded before the trial ended (its answer lost on the way).
+		const lesson = await client.get<KruLessonResponse>("/api/kru/lessons/a-en-grammar");
+		const submissionId = crypto.randomUUID();
+		const checked = await client.post<KruQuizResponse>("/api/kru/lessons/a-en-grammar/quiz", {
+			answers: lesson.body.quiz.map((q) => ({ questionId: q.id, choice: right(q.id) })),
+			submissionId,
+		});
+		expect(checked.status).toBe(200);
 		// The trial counts from joining (first profile save), not from when the account was made.
 		await joinedDaysAgo(userId, 8);
 		// An unfinished test can't be continued, saved or sent after the trial either.
@@ -430,6 +454,8 @@ describe("kru practice", () => {
 		expect((await client.post(`/api/kru/attempts/${openId}/submit`, { answers: [] })).body).toEqual({ error: "trial_ended" });
 		expect((await client.post("/api/kru/sets/a-english-1/start", {})).body).toEqual({ error: "trial_ended" });
 		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] })).body).toEqual({ error: "trial_ended" });
+		// A retry of the check recorded before still gets its result.
+		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [], submissionId })).body).toEqual(checked.body);
 		expect((await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`)).body.status).toBe("finished");
 
 		// The ก.พ. app's "reset progress" leaves ครูผู้ช่วย data alone: profile, history and the joining
@@ -501,6 +527,17 @@ describe("kru account guard", () => {
 		expect((await client.post("/api/kru/calendar", mark, { headers: { "x-kru-user": "someone-else" } })).body).toEqual({ error: "account_changed" });
 		expect((await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: [] }, { headers: { "x-kru-user": "someone-else" } })).status).toBe(409);
 		expect((await client.post("/api/kru/calendar", mark, { headers: { "x-kru-user": userId } })).status).toBe(201);
+	});
+
+	it("adds a calendar mark once when a lost answer is retried with the same id", async () => {
+		const { client } = await signUp();
+		const clientId = crypto.randomUUID();
+		const mark = { day: "2027-01-03", type: "todo", note: "once", repeat: "none", clientId };
+		const first = await client.post<{ mark: { id: string } }>("/api/kru/calendar", mark);
+		const again = await client.post<{ mark: { id: string } }>("/api/kru/calendar", mark);
+		expect(again.body.mark.id).toBe(first.body.mark.id);
+		const cal = await client.get<{ marks: { note?: string }[] }>("/api/kru/calendar");
+		expect(cal.body.marks.filter((m) => m.note === "once")).toHaveLength(1);
 	});
 });
 

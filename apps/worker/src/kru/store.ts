@@ -269,6 +269,9 @@ export class KruStore {
   }
 
   addMark(input: { id: string; mark: MarkInput; now: number }): CalendarMark | 'too_many' {
+    // A retry of an add already stored (its answer lost): that mark, not a second one.
+    const known = this.getMark(input.id);
+    if (known) return known;
     const count = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM kru_marks`).one().n;
     if (count >= MAX_USER_MARKS) return 'too_many';
     const m = input.mark;

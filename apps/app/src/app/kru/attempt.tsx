@@ -20,13 +20,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
 
-import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Text } from '@/components/bee';
+import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
 import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { kruMeReady, refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
-import { clearKruUnsaved, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
+import { clearKruUnsaved, kruWritesBlocked, onKruWritesChange, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
 export default function AttemptPage() {
@@ -37,12 +37,14 @@ export default function AttemptPage() {
     async () => {
       // Waits for the learner, so the attempt is opened once, already for the right one.
       const owner = (await kruMeReady())?.user.id ?? null;
-      return { data: await kruApi.openAttempt(id ?? '', owner ?? undefined), owner };
+      // When the request left: the Worker's clock reading (serverNow) was taken after it.
+      const sentAt = Date.now();
+      return { data: await kruApi.openAttempt(id ?? '', owner ?? undefined), owner, sentAt };
     },
     [id],
     { toast: false },
   );
-  const attempt = { ...loaded, data: loaded.data?.data ?? null, owner: loaded.data?.owner ?? null };
+  const attempt = { ...loaded, data: loaded.data?.data ?? null, owner: loaded.data?.owner ?? null, sentAt: loaded.data?.sentAt ?? Date.now() };
   // A result shows only for the learner it was scored for (see below).
   const [result, setResult] = useState<{ r: KruResultResponse; owner: string } | null>(null);
   const [celebrate, setCelebrate] = useState(false);
@@ -94,6 +96,7 @@ export default function AttemptPage() {
       key={learner}
       userId={learner}
       open={attempt.data as KruOpenAttemptResponse}
+      sentAt={attempt.sentAt}
       onFinished={(r) => {
         setResult({ r, owner: learner });
         setCelebrate(!!r.celebration);
@@ -117,7 +120,14 @@ function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): Kr
   const sources = readKruUnsavedAll(userId, open.attemptId, open.pageEpoch);
   let state: KruAttemptState | null = open.state;
   for (const k of sources) state = mergeAttemptStates(k.state as KruAttemptState, state);
-  const changed = !!state && holdsNewer(state, open.state);
+  if (!state) return null;
+  // The question shown: from the newest copy made on top of what the server holds now (it moved on
+  // after that save), else the server's. An older copy kept from before can't move it back.
+  const onTop = [...sources].reverse().find((k) => k.base?.epoch === open.savedEpoch && k.base?.seq === open.savedSeq);
+  const saved = open.state ?? EMPTY_ATTEMPT_STATE;
+  const current = onTop ? (onTop.state as KruAttemptState).current : saved.current;
+  state = { ...state, current };
+  const changed = holdsNewer(state, open.state) || current !== saved.current;
   return changed ? state : null;
 }
 
@@ -127,7 +137,7 @@ function snapshotOf(e: unknown): KruSnapshotChanged | null {
   return b && Number.isInteger(b.epoch) && Number.isInteger(b.seq) ? b : null;
 }
 
-function TestPage({ userId, open, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; onFinished: (r: KruResultResponse) => void }) {
+function TestPage({ userId, open, sentAt, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; sentAt: number; onFinished: (r: KruResultResponse) => void }) {
   const [restored] = useState(() => restoreUnsaved(userId, open));
   const [state, setStateRaw] = useState<KruAttemptState>(restored ?? open.state ?? EMPTY_ATTEMPT_STATE);
   // The latest state, for merging when another page's save is found (mergeAttemptStates).
@@ -151,8 +161,12 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
   // when the time is up (no automatic send of answers they haven't seen).
   const holdAuto = useRef(false);
   const [now, setNow] = useState(Date.now());
-  // How far the Worker's clock is ahead of this device's (from the open answer; 0 if not sent).
-  const skew = useRef(typeof open.serverNow === 'number' ? open.serverNow - Date.now() : 0);
+  // How far the Worker's clock is ahead of this device's (from the open answer; 0 if not sent). The
+  // reading was taken somewhere between the request leaving (sentAt) and now, so it is matched to
+  // sentAt: the estimate is never behind the Worker, and the countdown never shows more time than
+  // is left, however slow the answer was (the Worker's own cutoff still decides). Change times use
+  // the same clock, so two devices order their edits by the Worker's time, not their own.
+  const skew = useRef(typeof open.serverNow === 'number' ? open.serverNow - sentAt : 0);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -186,7 +200,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     pending.current = null;
     inFlight.current = true;
     try {
-      await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq, base.current);
+      await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq, base.current, userId ?? undefined);
       inFlight.current = false;
       // The server's saved state is now this save: later answers (and their device copies) build
       // on it, so a change back to an earlier answer still counts as a change on reopen.
@@ -271,6 +285,16 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     window.addEventListener?.('online', retry);
     return () => window.removeEventListener?.('online', retry);
   }, [flush]);
+  // A device copy held back while a deletion of this account was unsettled: once that check clears
+  // it, the answers the server hasn't confirmed are kept again (the newest, under the newest number).
+  useEffect(
+    () =>
+      onKruWritesChange(() => {
+        if (!userId || kruWritesBlocked(userId) || ended.current || submitted.current) return;
+        if (pending.current || inFlight.current) keep(seq.current, stateRef.current);
+      }),
+    [userId], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const flushRef = useRef(flush);
   flushRef.current = flush;
   useEffect(() => {
@@ -303,7 +327,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
     // Sent already (a submit in flight): answers are fixed until it fails.
     if (submitted.current) return;
     // Each changed answer and flag gets the time of this change, for merging pages.
-    next = stampChanges(stateRef.current, next, Date.now());
+    next = stampChanges(stateRef.current, next, Date.now() + skew.current);
     setState(next);
     // Strictly increasing, so two changes in the same millisecond keep their order.
     seq.current += 1;
@@ -327,6 +351,7 @@ function TestPage({ userId, open, onFinished }: { userId: string | null; open: K
         open.questions.map((x) => ({ questionId: x.id, choice: state.answers[x.id] ?? null })),
         open.pageEpoch,
         base.current,
+        userId ?? undefined,
       );
       finished.current = true;
       if (userId) clearKruUnsaved(userId, open.attemptId);
@@ -596,7 +621,7 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
           {result.set.title}
         </Text>
       </View>
-      <View testID="result-score" className="flex-row flex-wrap gap-10 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
+      <View testID="result-score" {...onDarkSurface} className="flex-row flex-wrap gap-10 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
         <View className="min-w-full sm:min-w-[220px] flex-1 gap-3">
           <Highlight size="small">คะแนน</Highlight>
           <Text variant="display" tone="honey" testID="result-pct">

@@ -122,11 +122,11 @@ export default function AllLessons() {
           <View className="gap-6">
             <View className="gap-2">
               <Text weight="bold">วิชา</Text>
-              <ChoiceChips options={subjects.map((s) => s.id)} value={popup.subject} label={(id) => subjects.find((s) => s.id === id)!.label} onChange={(s) => setPopup({ ...popup, subject: s })} testIDPrefix="filter-subject" />
+              <ChoiceChips groupLabel="วิชา" options={subjects.map((s) => s.id)} value={popup.subject} label={(id) => subjects.find((s) => s.id === id)!.label} onChange={(s) => setPopup({ ...popup, subject: s })} testIDPrefix="filter-subject" />
             </View>
             <View className="gap-2">
               <Text weight="bold">ความเข้าใจ</Text>
-              <ChoiceChips options={STATUSES} value={popup.status} label={(s) => STATUS_TEXT[s]} onChange={(s) => setPopup({ ...popup, status: s })} testIDPrefix="filter-status" />
+              <ChoiceChips groupLabel="ความเข้าใจ" options={STATUSES} value={popup.status} label={(s) => STATUS_TEXT[s]} onChange={(s) => setPopup({ ...popup, status: s })} testIDPrefix="filter-status" />
             </View>
             <View className="flex-row flex-wrap items-center justify-between gap-3 border-t border-cocoa-200 pt-4">
               <TextLink label="ล้างทั้งหมด" onPress={() => setPopup({ subject: 'all', status: 'any' })} />

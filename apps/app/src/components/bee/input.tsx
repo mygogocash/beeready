@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Pressable, TextInput, type TextInputProps, View } from 'react-native';
 
 import { Check } from './icons';
@@ -35,6 +35,11 @@ export function TextField({
 }) {
   // A password field gets a show/hide switch, so a typo can be checked before submitting.
   const [shown, setShown] = useState(false);
+  // The error or hint under the field describes it (aria-describedby), after any the caller gives.
+  const descId = `${useId().replace(/:/g, '')}-desc`;
+  const own = error || hint ? descId : undefined;
+  const given = (input as { 'aria-describedby'?: string })['aria-describedby'];
+  const describedBy = [given, own].filter(Boolean).join(' ') || undefined;
   return (
     <View className={`gap-1.5 ${className}`}>
       {label ? (
@@ -55,6 +60,7 @@ export function TextField({
           secureTextEntry={secure && !shown}
           autoCapitalize="none"
           aria-invalid={!!error}
+          aria-describedby={describedBy}
           className={`${FIELD} ${error ? 'border-danger' : 'border-cocoa-900'} focus:border-sky-700 ${secure ? 'pr-20' : ''} ${inputClassName}`}
         />
         {secure ? (
@@ -74,11 +80,11 @@ export function TextField({
         ) : null}
       </View>
       {error ? (
-        <Text variant="small" tone="danger">
+        <Text variant="small" tone="danger" nativeID={descId}>
           {error}
         </Text>
       ) : hint ? (
-        <Text variant="caption" tone="muted">
+        <Text variant="caption" tone="muted" nativeID={descId}>
           {hint}
         </Text>
       ) : null}
@@ -144,6 +150,7 @@ export function ChoiceChips<V extends string>({
   onChange,
   swatch,
   testIDPrefix,
+  groupLabel,
 }: {
   options: readonly V[];
   value?: V;
@@ -151,9 +158,11 @@ export function ChoiceChips<V extends string>({
   onChange: (v: V) => void;
   swatch?: (v: V) => ReactNode;
   testIDPrefix?: string;
+  /** The group's accessible name (its visible heading), so each radio says which choice it changes. */
+  groupLabel: string;
 }) {
   return (
-    <View className="flex-row flex-wrap gap-2">
+    <View accessibilityRole="radiogroup" accessibilityLabel={groupLabel} aria-label={groupLabel} className="flex-row flex-wrap gap-2">
       {options.map((o) => {
         const on = o === value;
         return (

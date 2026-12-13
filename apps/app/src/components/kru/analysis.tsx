@@ -2,7 +2,7 @@ import { type FocusItem, SCORE_STATUS_TEXT, type ScoreLine } from '@beeready/sha
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { type ColumnStatus, Highlight, NumberChip, PassBar as KitPassBar, ScoreColumns, Text } from '@/components/bee';
+import { type ColumnStatus, Highlight, NumberChip, PassBar as KitPassBar, ScoreColumns, Text, onDarkSurface } from '@/components/bee';
 
 /**
  * The focus analysis block (Home and each ภาค page, design option 2): a cocoa block with the big
@@ -28,7 +28,7 @@ export function AnalysisBlock({
   empty?: ReactNode;
 }) {
   return (
-    <View testID="analysis" className="flex-row flex-wrap items-center justify-between gap-8 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
+    <View testID="analysis" {...onDarkSurface} className="flex-row flex-wrap items-center justify-between gap-8 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
       <View className="min-w-full sm:min-w-[220px] flex-1 gap-3">
         <Highlight size="small">{kicker}</Highlight>
         <Text variant="display" tone="honey">

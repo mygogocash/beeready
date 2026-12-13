@@ -38,6 +38,7 @@ import {
   fullSetPct,
   isPass,
   kruAnalysis,
+  kruPart,
   latestFullSet,
   lessonUnderstanding,
   nextNewSet,
@@ -197,6 +198,19 @@ function snapshotChanged(snap: { epoch: number; seq: number; state: KruAttemptSt
 /** The set an attempt belongs to: as in the catalog now, or as kept at its start once it left it. */
 function setInfoOf(a: StoredAttempt): KruSetInfo | undefined {
   return setContent(a.refId)?.info ?? ((a.info as KruSetInfo | null) ?? undefined);
+}
+
+/** Each subject's full marks in a part, as the catalog has them now. */
+function subjectMarksOf(partId: string): Record<string, number> {
+  return Object.fromEntries((kruPart(catalog, partId as KruPartId)?.subjects ?? []).map((s) => [s.id, s.fullMarks]));
+}
+
+/** The subject marks a full-set attempt kept at its start (none for older attempts: the catalog's). */
+function pinnedMarksOf(a: StoredAttempt): Record<string, number> | undefined {
+  const m = (a.info as { subjectMarks?: unknown } | null)?.subjectMarks;
+  if (!m || typeof m !== 'object') return undefined;
+  const ok = Object.values(m).every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0);
+  return ok ? (m as Record<string, number>) : undefined;
 }
 
 type QuestionBook = ReadonlyMap<string, KeyedQuestion>;
@@ -408,9 +422,12 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
-    const parsed = parseMarkInput(await readJson(c.req.raw), catalog);
+    const body = await readJson<{ clientId?: unknown }>(c.req.raw);
+    const parsed = parseMarkInput(body, catalog);
     if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
-    const mark = await w.store.addMark({ id: crypto.randomUUID(), mark: parsed.mark, now: Date.now() });
+    // The popup's own id for this new mark, the same on a retry: stored once (see addMark).
+    const id = typeof body?.clientId === 'string' && UUID.test(body.clientId) ? body.clientId.toLowerCase() : crypto.randomUUID();
+    const mark = await w.store.addMark({ id, mark: parsed.mark, now: Date.now() });
     if (mark === 'too_many') return c.json({ error: 'too_many_marks' }, 409, noStore);
     return c.json({ mark }, 201, noStore);
   });
@@ -486,20 +503,24 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   app.post('/lessons/:id/quiz', async (c) => {
-    const w = await who(c, { needAccess: true });
-    if ('error' in w) return w.error;
-    const limited = await rateLimited(c, w.user.id);
+    // Signed in is enough to replay a check already recorded (its answer may have been lost, and the
+    // trial may have ended since); a new check needs access (below).
+    const signedIn = await who(c);
+    if ('error' in signedIn) return signedIn.error;
+    const limited = await rateLimited(c, signedIn.user.id);
     if (limited) return limited;
-    const content = lessonContent(c.req.param('id'));
-    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
     const body = await readJson<{ answers?: unknown; submissionId?: unknown; quizRev?: unknown }>(c.req.raw);
     // The page's own id for this check, the same on a retry (see recordQuiz); older pages send none.
     const sub = typeof body?.submissionId === 'string' && UUID.test(body.submissionId) ? body.submissionId : null;
     // A retry of a check already recorded: its result as stored, even if the quiz changed since.
-    const before = sub ? await w.store.getAttempt(sub) : null;
-    if (before && before.kind === 'quiz' && before.refId === content.info.id && before.finishedAt !== null && before.answers) {
+    const before = sub ? await signedIn.store.getAttempt(sub) : null;
+    if (before && before.kind === 'quiz' && before.refId === c.req.param('id') && before.finishedAt !== null && before.answers) {
       return c.json({ correct: before.correct, total: before.total, pct: before.pct ?? 0, review: reviewOf(before.answers, bookOf(before)) } satisfies KruQuizResponse, 200, noStore);
     }
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    const content = lessonContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
     // Answers given to an earlier version of the quiz (the page was open across an update) would be
     // scored against questions the learner never saw: refused, the page reloads the lesson.
     const rev = revisionOf(pinOf(content.doc.quiz));
@@ -544,7 +565,8 @@ export function kruRoutes(deps: KruDeps) {
       partId: content.info.partId,
       questionIds: content.questionIds,
       questions: pinOf(content.questionIds),
-      info: content.info,
+      // A full set also keeps each subject's marks, so a later catalog change can't rescore it.
+      info: content.info.kind === 'full' ? { ...content.info, subjectMarks: subjectMarksOf(content.info.partId) } : content.info,
       limitSec: timeLimitSec(content.info, { timerOn: body.timerOn !== false, minutes }),
       now: Date.now(),
       discardId: typeof body.discardId === 'string' ? body.discardId : null,
@@ -669,7 +691,7 @@ export function kruRoutes(deps: KruDeps) {
           fallback = { epoch: latest.savedEpoch, seq: latest.savedSeq };
         }
         const correct = scored.filter((x) => x.correct).length;
-        const pct = set.kind === 'full' ? fullSetPct(catalog, a.partId, scored) : Math.round((correct / scored.length) * 100);
+        const pct = set.kind === 'full' ? fullSetPct(catalog, a.partId, scored, pinnedMarksOf(a)) : Math.round((correct / scored.length) * 100);
         done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct, epoch, base: snapshotRef(body?.base), fallback });
       }
       if (done === 'changed') return c.json({ error: 'busy' }, 503, noStore);

@@ -36,6 +36,21 @@ export default function PartPage() {
   const h = history.data;
   // The next new set of what the filter shows: the whole part, or the picked subject.
   const nextSet = h ? (filter === 'overall' ? h.nextSet : (h.nextBySubject[filter] ?? null)) : null;
+  // Every set of what the filter shows (from the catalog, so it needs no history).
+  const allSets = (
+    <View className="gap-2" testID="all-sets">
+      <Text variant="small" weight="bold">
+        ชุดฝึกทั้งหมด
+      </Text>
+      <View className="flex-row flex-wrap gap-2">
+        {KRU_CATALOG.sets
+          .filter((x) => x.partId === part.id && (filter === 'overall' || x.subjectId === filter))
+          .map((x) => (
+            <Button key={x.id} href={`/kru/set?id=${x.id}`} variant="outline" size="sm" label={x.title} />
+          ))}
+      </View>
+    </View>
+  );
 
   return (
     <KruPage testID="kru-part">
@@ -108,18 +123,7 @@ export default function PartPage() {
                 ) : (
                   <Text>ไม่มีชุดที่ยังไม่ได้เริ่มแล้ว ทำชุดที่ค้างไว้ต่อได้ที่ “ทำค้างไว้” หรือเลือกชุดที่ทำแล้วเพื่อฝึกซ้ำจากประวัติ</Text>
                 )}
-                <View className="gap-2">
-                  <Text variant="small" weight="bold">
-                    ชุดฝึกทั้งหมด
-                  </Text>
-                  <View className="flex-row flex-wrap gap-2">
-                    {KRU_CATALOG.sets
-                      .filter((x) => x.partId === part.id && (filter === 'overall' || x.subjectId === filter))
-                      .map((x) => (
-                        <Button key={x.id} href={`/kru/set?id=${x.id}`} variant="outline" size="sm" label={x.title} />
-                      ))}
-                  </View>
-                </View>
+                {allSets}
               </NumberedRow>
               {(
                 [
@@ -134,7 +138,11 @@ export default function PartPage() {
           ) : history.loading ? (
             <Loading />
           ) : history.error ? (
-            <ErrorState message={loadErrorMessage(history.error, 'โหลดชุดฝึกไม่สำเร็จ')} onRetry={history.reload} />
+            // The sets come from the catalog: still offered while the history can't be loaded.
+            <View className="gap-4">
+              <ErrorState message={loadErrorMessage(history.error, 'โหลดประวัติชุดฝึกไม่สำเร็จ')} onRetry={history.reload} />
+              {allSets}
+            </View>
           ) : null}
         </>
       ) : null}

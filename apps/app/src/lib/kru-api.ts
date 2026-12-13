@@ -67,6 +67,13 @@ async function request<T>(method: string, path: string, body?: unknown, asUser?:
   return data as T;
 }
 
+/** A random id for one request that may be retried (crypto.randomUUID where the browser has it). */
+export function newClientId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const h = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 /** Field messages from a 400 (profile, calendar mark), keyed by field. */
 export function fieldErrors(e: unknown): Record<string, string> {
   return (e as { fields?: Record<string, string> })?.fields ?? {};
@@ -120,7 +127,8 @@ export const kruApi = {
   analysis: (owner?: string) => request<KruAnalysisResponse>('GET', `${K}/analysis`, undefined, owner),
   calendar: (owner?: string) => request<KruCalendarResponse>('GET', `${K}/calendar`, undefined, owner),
   // `owner`: the learner whose calendar the popup was opened on (a write for anyone else is refused).
-  addMark: (m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, m, owner),
+  /** clientId: one id per new mark, the same on a retry, so a lost answer never adds it twice. */
+  addMark: (m: MarkInput, owner: string, clientId?: string) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, { ...m, clientId }, owner),
   updateMark: (id: string, m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('PUT', `${K}/calendar/${encodeURIComponent(id)}`, m, owner),
   deleteMark: (id: string, owner: string) => request<null>('DELETE', `${K}/calendar/${encodeURIComponent(id)}`, undefined, owner),
   lessons: (owner?: string) => request<KruLessonsResponse>('GET', `${K}/lessons`, undefined, owner),
@@ -142,11 +150,12 @@ export const kruApi = {
    * epoch: this page's number (pageEpoch); seq: this save's number on the page, increasing; base:
    * the saved state the answers build on. A 409 snapshot_changed carries the state to merge into.
    */
-  saveState: (id: string, state: KruAttemptState, epoch: number, seq: number, base: KruSnapshotRef) =>
-    request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, epoch, seq, base } satisfies KruSaveStateRequest),
+  /** owner: the learner the test page runs for (refused with account_changed if the session is someone else's). */
+  saveState: (id: string, state: KruAttemptState, epoch: number, seq: number, base: KruSnapshotRef, owner?: string) =>
+    request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, epoch, seq, base } satisfies KruSaveStateRequest, owner),
   /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
-  submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef) =>
-    request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest),
+  submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef, owner?: string) =>
+    request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner),
   history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner),
 
   signUpEmail: (b: { name: string; email: string; password: string }) =>

@@ -6,7 +6,7 @@ import { Art, type ArtName, BrandMark } from './art';
 import { ChevronDown } from './icons';
 import { spaceActivates } from './keys';
 import { Text } from './text';
-import { hardShadow } from './tokens';
+import { hardShadow, onDarkSurface } from './tokens';
 
 /**
  * Page-level pieces: header bar, avatar menu, footer, section heading, the ภาค banner, the lesson
@@ -94,7 +94,7 @@ export function MenuPanel({
 
 export function FooterBar({ links, lineLabel = 'แอดไลน์ @beeready', tagline, copyright }: { links: { label: string; href: Href }[]; lineLabel?: string; tagline: string; copyright: string }) {
   return (
-    <View testID="kru-footer" className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
+    <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
       <View className="flex-row flex-wrap items-center justify-between gap-6">
         <View className="min-w-0 flex-shrink flex-row flex-wrap items-center gap-x-8 gap-y-3">
           <BrandMark onDark />
@@ -165,7 +165,7 @@ export function PartBannerCard({ kicker, title, subtitle, children, art = 'banne
 /** The lesson study-page banner (dark, no time): kicker, headline, sub-title, small art. */
 export function LessonBanner({ kicker, title, subtitle }: { kicker: string; title: string; subtitle?: string }) {
   return (
-    <View testID="lesson-banner" className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
+    <View testID="lesson-banner" {...onDarkSurface} className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
       <View className="min-w-full sm:min-w-[260px] max-w-[680px] flex-1 gap-3">
         <Text variant="small" tone="honey">
           {kicker}
@@ -200,7 +200,7 @@ export function InfoHero({ title, subtitle, art }: { title: string; subtitle: st
 /** The cocoa call-to-action strip ("พร้อมเริ่มเตรียมสอบแล้วหรือยัง"). */
 export function DarkStrip({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <View className="flex-row flex-wrap items-center justify-between gap-5 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-11">
+    <View {...onDarkSurface} className="flex-row flex-wrap items-center justify-between gap-5 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-11">
       <Text variant="h3" tone="white" className="flex-1">
         {title}
       </Text>

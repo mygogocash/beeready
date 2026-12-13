@@ -292,6 +292,9 @@ describe('full set score', () => {
     expect(fullSetPct(KRU_CATALOG, 'a', [...ans('a-analysis', 0, 10), ...ans('a-english', 10, 10), ...ans('a-teacher', 10, 10)])).toBe(50);
     expect(fullSetPct(KRU_CATALOG, 'a', [...ans('a-analysis', 10, 10), ...ans('a-english', 0, 10), ...ans('a-teacher', 0, 10)])).toBe(50);
     expect(fullSetPct(KRU_CATALOG, 'a', [])).toBe(0);
+    // Marks kept at the attempt's start win over the catalog's.
+    const kept = { 'a-analysis': 50, 'a-english': 100, 'a-teacher': 50 };
+    expect(fullSetPct(KRU_CATALOG, 'a', [...ans('a-analysis', 0, 10), ...ans('a-english', 10, 10), ...ans('a-teacher', 10, 10)], kept)).toBe(75);
     expect(attemptPct({ correct: 20, total: 30, pct: 50 })).toBe(50);
     expect(attemptPct({ correct: 20, total: 30 })).toBe(67);
   });

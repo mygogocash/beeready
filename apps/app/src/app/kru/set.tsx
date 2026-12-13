@@ -73,9 +73,13 @@ export default function SetIntro() {
       if (restart && pendingRestart.target) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: pendingRestart.target }, owner);
       else {
         const unsure = pendingRestart.unsure;
+        // This restart's own mark: a newer restart (also from a later visit to this screen) writes
+        // its own, and this lookup's late answer then changes nothing and drops nothing.
+        const op = restart ? newOp() : undefined;
+        const current = () => readRestart(key).op === op;
         // The "unsure" mark must be stored before the lookup: without it, a lost answer would let
         // the next restart drop what it finds, which may be a newer try from another tab.
-        if (restart && !writeRestart(key, { target: null, unsure: true })) {
+        if (restart && !writeRestart(key, { target: null, unsure: true, op })) {
           restartsHere.delete(key);
           throw RESTART_BLOCKED;
         }
@@ -84,9 +88,11 @@ export default function SetIntro() {
         } catch (e) {
           // Refused before anything was written (4xx, e.g. too many requests): nothing new is
           // unknown, so the next restart may drop what it finds, as before.
-          if (restart && e instanceof ApiError && e.status >= 400 && e.status < 500) writeRestart(key, unsure ? { target: null, unsure } : null);
+          if (restart && current() && e instanceof ApiError && e.status >= 400 && e.status < 500) writeRestart(key, unsure ? { target: null, unsure } : null);
           throw e;
         }
+        // Superseded by a newer restart while the lookup was on its way: that one decides.
+        if (restart && !current()) return;
         if (restart) writeRestart(key, null);
         if (restart && open.resumed && !unsure) {
           // The discard goes only once its target is stored: a retry after a lost answer (also
@@ -200,7 +206,9 @@ export default function SetIntro() {
 }
 
 /** A restart in progress on this tab: the try it is dropping, or that its lookup got no answer. */
-type PendingRestart = { target: string | null; unsure: boolean };
+type PendingRestart = { target: string | null; unsure: boolean; op?: string };
+/** A mark for one restart's lookup (see start). */
+const newOp = () => `${Date.now().toString(36)}.${Math.random().toString(36).slice(2)}`;
 const restartKey = (key: string) => `bee.kru-restart.${key}`;
 /** Same, in memory, for when sessionStorage is blocked (kept while this tab's page lives). */
 const restartsHere = new Map<string, PendingRestart>();
@@ -241,14 +249,14 @@ function readRestart(key: string): PendingRestart {
   if (here) return here;
   try {
     const v = JSON.parse(sessionStorage.getItem(restartKey(key)) ?? 'null') as Partial<PendingRestart> | null;
-    return { target: typeof v?.target === 'string' ? v.target : null, unsure: v?.unsure === true };
+    return { target: typeof v?.target === 'string' ? v.target : null, unsure: v?.unsure === true, op: typeof v?.op === 'string' ? v.op : undefined };
   } catch {
     return { target: null, unsure: false };
   }
 }
 
 function sameRestart(a: PendingRestart, b: PendingRestart): boolean {
-  return a.target === b.target && a.unsure === b.unsure;
+  return a.target === b.target && a.unsure === b.unsure && a.op === b.op;
 }
 
 /** Records a pending restart; false when sessionStorage refused it (only this page's memory has it). */

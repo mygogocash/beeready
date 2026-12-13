@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, View, type ViewProps } from 'react-native';
 
 import { webTransition } from './motion';
-import { hardShadow } from './tokens';
+import { hardShadow, onDarkSurface } from './tokens';
 
 /**
  * Cards and panels. "Same card type = same design everywhere": pick the tone by what the card IS,
@@ -49,6 +49,7 @@ export function Card({
 }) {
   return (
     <View
+      {...(tone === 'cocoa' ? onDarkSurface : null)}
       {...rest}
       style={[shadow ? hardShadow(size === 'box' ? 4 : 5) : null, rest.style]}
       className={`${TONE[tone]} ${RADIUS[size]} ${padded ? PAD[size] : ''} ${outline ? 'border border-cocoa-900' : ''} ${className}`}
