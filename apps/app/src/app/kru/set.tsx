@@ -65,7 +65,8 @@ export default function SetIntro() {
           open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId }, owner);
         }
       }
-      if (restart) writeRestart(key, null);
+      // Also after a normal start: whatever a lost restart left unsure is settled by what opened now.
+      writeRestart(key, null);
       router.push(`/kru/attempt?id=${open.attemptId}`);
     } catch (e) {
       setError(e);

@@ -150,7 +150,8 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
   const save = async (withNotebook: boolean) => {
     setBusy(true);
     try {
-      await kruApi.saveProfile(userId, { ...profile, avatar, notebook: withNotebook ? notebook : profile.notebook });
+      // Only the fields of this step: a name or birthday changed in another tab meanwhile stays.
+      await kruApi.patchProfile(userId, withNotebook ? { avatar, notebook } : { avatar });
       await refreshKruMe();
       router.replace('/kru');
     } catch (e) {

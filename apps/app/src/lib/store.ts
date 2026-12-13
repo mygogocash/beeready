@@ -843,6 +843,7 @@ function deletionUnsettled(): boolean {
  * holds once, so a deletion that finished while no tab heard back still clears its device data.
  */
 export function settleKruDeletions(): void {
+  kruWatching = true;
   if (kruSettleTimer || !readPendingDeletions().length) return;
   // Load the saved account first, so a confirmed deletion of it wipes this device as on other pages.
   hydrate();
@@ -1020,8 +1021,12 @@ function notifyDeleted() {
 if (typeof window !== 'undefined') {
   window.addEventListener?.('storage', (e: StorageEvent) => {
     if (e.key === DELETED_KEY) notifyDeleted();
+    // A deletion started in another tab: an open ครูผู้ช่วย page checks its receipt too, in case
+    // that tab closes before it hears back (settleKruDeletions does nothing when none is pending).
+    if (kruWatching && e.key?.startsWith(PENDING_DELETION_PREFIX) && e.newValue) settleKruDeletions();
   });
 }
+let kruWatching = false;
 
 /** For open ครูผู้ช่วย pages: call `fn` when a deletion becomes known, to drop what they show. */
 export function onAccountDeleted(fn: () => void): () => void {
