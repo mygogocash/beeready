@@ -111,14 +111,14 @@ export async function moveQuestion(id: number, to: Status, version: string) {
   return result
 }
 
-/** Deletes the question on screen: matched by id AND its question id, so a stale page never deletes another. */
-export async function deleteQuestion(id: number, questionId: string) {
+/** Deletes the question on screen: matched by id, question id AND the version shown, so a stale page never deletes another (or a newer revision). */
+export async function deleteQuestion(id: number, questionId: string, version: string) {
   const result = await act(async (staff) => {
     // Holds the question's lock, so no studio save or move on it is between its check and its write.
     const context: Record<string, unknown> = {}
     try {
       await lockQuestionForDelete(staff.payload, context, id)
-      const res = await staff.payload.delete({ collection: 'questions', where: { and: [{ id: { equals: id } }, { questionId: { equals: questionId } }] }, ...as(staff) })
+      const res = await staff.payload.delete({ collection: 'questions', where: { and: [{ id: { equals: id } }, { questionId: { equals: questionId } }, { updatedAt: { equals: version } }] }, ...as(staff) })
       if (res.errors.length) throw new Error(String(res.errors[0].message))
       if (res.docs.length !== 1) throw new Error('This question has changed. Reload the page and try again.')
     } finally {

@@ -25,6 +25,7 @@ export default async function StaffPage() {
           role: u.role ?? 'editor',
           locked: Boolean(u.lockUntil && new Date(u.lockUntil).getTime() > now),
           created: formatDate(u.createdAt),
+          createdAt: u.createdAt,
         }))}
       />
     </>

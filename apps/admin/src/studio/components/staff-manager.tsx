@@ -9,7 +9,7 @@ import { Badge } from '@/studio/ui/badge'
 import { Button } from '@/studio/ui/button'
 import { Input } from '@/studio/ui/input'
 
-type Row = { id: number; email: string; name: string; role: string; locked: boolean; created: string }
+type Row = { id: number; email: string; name: string; role: string; locked: boolean; created: string; createdAt: string }
 const ROLE_OPTIONS = [
   { value: 'admin', label: 'Admin' },
   { value: 'editor', label: 'Editor' },
@@ -64,7 +64,7 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       <Table head={['Name', 'Email', 'Role', 'Added', '']}>
         {rows.map((r) => (
-          <tr key={r.id} className="border-t border-fu-line">
+          <tr key={`${r.id}:${r.createdAt}`} className="border-t border-fu-line">
             <td className="py-3 pl-4 font-medium text-fu-ink">
               {r.name || '—'} {r.id === meId && <Badge className="ml-1">You</Badge>} {r.locked && <Badge tone="negative" className="ml-1">Locked</Badge>}
             </td>
@@ -77,7 +77,7 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
                 onChange={(e) => {
                   const role = e.target.value
                   setPicked((prev) => ({ ...prev, [r.id]: role }))
-                  run(() => setStaffRole(r.id, r.email, role), `Role of ${r.email} changed.`, () => forget(r.id), () => forget(r.id))
+                  run(() => setStaffRole(r.id, r.email, r.createdAt, role), `Role of ${r.email} changed.`, () => forget(r.id), () => forget(r.id))
                 }}
                 options={ROLE_OPTIONS}
               />
@@ -86,7 +86,7 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
             <td className="py-3 pr-4 text-right">
               <div className="flex justify-end gap-1">
                 {r.locked && (
-                  <Button size="sm" variant="secondary" disabled={pending} onClick={() => run(() => unlockStaff(r.id, r.email), `${r.email} unlocked.`)}>
+                  <Button size="sm" variant="secondary" disabled={pending} onClick={() => run(() => unlockStaff(r.id, r.email, r.createdAt), `${r.email} unlocked.`)}>
                     Unlock
                   </Button>
                 )}
@@ -97,7 +97,7 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
                     className="text-fu-negative-text"
                     disabled={pending}
                     onClick={() => {
-                      if (window.confirm(`Remove ${r.email}? They will no longer be able to sign in.`)) run(() => removeStaff(r.id, r.email), `${r.email} removed.`)
+                      if (window.confirm(`Remove ${r.email}? They will no longer be able to sign in.`)) run(() => removeStaff(r.id, r.email, r.createdAt), `${r.email} removed.`)
                     }}
                   >
                     Remove

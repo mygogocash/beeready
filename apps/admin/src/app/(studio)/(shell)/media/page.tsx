@@ -23,7 +23,7 @@ export default async function MediaPage({ searchParams }: { searchParams: Promis
       <MediaManager
         canUpload={staff.role === 'admin' || staff.role === 'editor'}
         canDelete={staff.role === 'admin'}
-        items={media.docs.map((m) => ({ id: m.id, url: m.url ?? '', alt: m.alt, filename: m.filename ?? '', size: size(m.filesize) }))}
+        items={media.docs.map((m) => ({ id: m.id, url: m.url ?? '', alt: m.alt, filename: m.filename ?? '', size: size(m.filesize), createdAt: m.createdAt }))}
       />
       <Pager page={media.page ?? 1} totalPages={media.totalPages} query={{}} />
     </>

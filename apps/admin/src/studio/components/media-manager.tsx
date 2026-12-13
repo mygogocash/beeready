@@ -9,7 +9,7 @@ import { EmptyState } from '@/studio/ui/empty-state'
 import { Icon } from '@/studio/ui/icons'
 import { Input } from '@/studio/ui/input'
 
-type Item = { id: number; url: string; alt: string; filename: string; size: string }
+type Item = { id: number; url: string; alt: string; filename: string; size: string; createdAt: string }
 
 /**
  * Uploads go to Payload's REST endpoint (POST /api/media), so the raster-only checks of the Media
@@ -84,7 +84,7 @@ export function MediaManager({ items, canUpload, canDelete }: { items: Item[]; c
       {items.length ? (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {items.map((m) => (
-            <li key={m.id} className="flex flex-col overflow-hidden rounded-fu-lg border border-fu-line bg-fu-surface shadow-fu-card">
+            <li key={`${m.id}:${m.createdAt}`} className="flex flex-col overflow-hidden rounded-fu-lg border border-fu-line bg-fu-surface shadow-fu-card">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={m.url} alt={m.alt} loading="lazy" className="aspect-[4/3] w-full bg-fu-sunken object-contain" />
               <div className="flex flex-col gap-2 p-2.5">
@@ -95,14 +95,14 @@ export function MediaManager({ items, canUpload, canDelete }: { items: Item[]; c
                   defaultValue={m.alt}
                   aria-label={`Alt text of ${m.filename}`}
                   disabled={!canUpload || pending}
-                  onBlur={(e) => e.target.value.trim() !== m.alt && run(() => updateAlt(m.id, m.filename, e.target.value), 'Alt text saved.')}
+                  onBlur={(e) => e.target.value.trim() !== m.alt && run(() => updateAlt(m.id, m.filename, m.createdAt, e.target.value), 'Alt text saved.')}
                   className="h-8 rounded-fu-sm border border-fu-line bg-fu-surface px-2 text-[13px] text-fu-ink outline-none focus:border-fu-accent disabled:bg-transparent"
                 />
                 {canDelete && (
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => window.confirm(`Delete ${m.filename}?`) && run(() => deleteMedia(m.id, m.filename), 'Image deleted.')}
+                    onClick={() => window.confirm(`Delete ${m.filename}?`) && run(() => deleteMedia(m.id, m.filename, m.createdAt), 'Image deleted.')}
                     className="self-start text-[12px] font-medium text-fu-negative-text hover:underline"
                   >
                     Delete

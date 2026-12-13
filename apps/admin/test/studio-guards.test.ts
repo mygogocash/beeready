@@ -130,12 +130,16 @@ describe('studio staff actions target the account the row showed', () => {
     const as = { user: admin, overrideAccess: false as const }
     const target = await payload.create({ collection: 'users', data: { email: 'target@example.test', password: 'test password', role: 'reviewer' } })
 
-    const stale = await payload.update({ collection: 'users', where: sameAccount(target.id, 'someone-else@example.test'), data: { role: 'admin' }, ...as })
+    const stale = await payload.update({ collection: 'users', where: sameAccount(target.id, 'someone-else@example.test', target.createdAt), data: { role: 'admin' }, ...as })
     expect(stale.docs).toHaveLength(0)
-    const gone = await payload.delete({ collection: 'users', where: sameAccount(target.id, 'someone-else@example.test'), ...as })
+    const gone = await payload.delete({ collection: 'users', where: sameAccount(target.id, 'someone-else@example.test', target.createdAt), ...as })
     expect(gone.docs).toHaveLength(0)
 
-    const changed = await payload.update({ collection: 'users', where: sameAccount(target.id, ' Target@Example.test '), data: { role: 'editor' }, ...as })
+    // Same id and email, but another account instance (created at a different time): nothing changes.
+    const recreated = await payload.update({ collection: 'users', where: sameAccount(target.id, 'target@example.test', '2000-01-01T00:00:00.000Z'), data: { role: 'admin' }, ...as })
+    expect(recreated.docs).toHaveLength(0)
+
+    const changed = await payload.update({ collection: 'users', where: sameAccount(target.id, ' Target@Example.test ', target.createdAt), data: { role: 'editor' }, ...as })
     expect(changed.docs.map((d) => d.role)).toEqual(['editor'])
   })
 })
