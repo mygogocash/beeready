@@ -25,10 +25,13 @@ export function Donut({ data = DEFAULT, caption = "Total visits" }: { data?: Don
   const gapDeg = 6;
   let start = -90;
   const arcs = data.map((d, i) => {
-    const sweep = (d.value / total) * 360 - gapDeg;
-    const a0 = ((start + gapDeg / 2) * Math.PI) / 180;
-    const a1 = ((start + gapDeg / 2 + sweep) * Math.PI) / 180;
-    start += (d.value / total) * 360;
+    const share = (d.value / total) * 360;
+    // The gap never takes more than half of a slice, so a small count still draws a short arc.
+    const gap = Math.min(gapDeg, share / 2);
+    const sweep = Math.min(share - gap, 359.99);
+    const a0 = ((start + gap / 2) * Math.PI) / 180;
+    const a1 = ((start + gap / 2 + sweep) * Math.PI) / 180;
+    start += share;
     const p = (a: number) => (90 + R * Math.cos(a)).toFixed(2) + " " + (90 + R * Math.sin(a)).toFixed(2);
     return { d: "M" + p(a0) + " A" + R + " " + R + " 0 " + (sweep > 180 ? 1 : 0) + " 1 " + p(a1), color: d.color, i };
   });

@@ -19,6 +19,7 @@ export default async function NewQuestionPage() {
         authorLabel={staff.user.name || staff.user.email}
         reported={0}
         catalog={catalog}
+        version={null}
         initial={{
           questionId: '',
           stem: '',

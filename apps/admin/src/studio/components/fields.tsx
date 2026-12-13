@@ -1,4 +1,4 @@
-import type { ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import { type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, useId } from 'react'
 
 import { cx } from '@/studio/ui/cx'
 import { Icon } from '@/studio/ui/icons'
@@ -32,7 +32,9 @@ export function NativeSelect({ label, options, className, ...rest }: SelectHTMLA
   )
 }
 
-export function TextArea({ label, hint, error, className, inputClassName, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: ReactNode; error?: string; inputClassName?: string }) {
+export function TextArea({ label, hint, error, className, inputClassName, 'aria-describedby': describedBy, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: ReactNode; error?: string; inputClassName?: string }) {
+  const noteId = useId()
+  const note = error ?? hint
   return (
     <label className={cx('flex flex-col gap-1.5', className)}>
       <span className="text-[13px] font-medium text-fu-ink">{label}</span>
@@ -42,9 +44,15 @@ export function TextArea({ label, hint, error, className, inputClassName, ...res
           error ? 'border-fu-negative' : 'border-fu-line-strong focus:border-fu-accent',
           inputClassName,
         )}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[describedBy, note ? noteId : null].filter(Boolean).join(' ') || undefined}
         {...rest}
       />
-      {(error || hint) && <span className={cx('text-xs', error ? 'text-fu-negative-text' : 'text-fu-muted')}>{error ?? hint}</span>}
+      {note && (
+        <span id={noteId} className={cx('text-xs', error ? 'text-fu-negative-text' : 'text-fu-muted')}>
+          {note}
+        </span>
+      )}
     </label>
   )
 }

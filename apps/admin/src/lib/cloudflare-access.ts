@@ -25,7 +25,12 @@ export function accessToken(headers: Headers): string | null {
   if (header) return header
   const cookie = headers.get('cookie') ?? ''
   const match = /(?:^|;\s*)CF_Authorization=([^;]+)/.exec(cookie)
-  return match ? decodeURIComponent(match[1]) : null
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
 }
 
 const keySets = new Map<string, JWTVerifyGetKey>()

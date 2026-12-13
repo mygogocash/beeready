@@ -31,6 +31,7 @@ export function MediaManager({ items, canUpload, canDelete }: { items: Item[]; c
     const body = new FormData()
     body.append('file', file)
     body.append('_payload', JSON.stringify({ alt }))
+    setMsg(null)
     start(async () => {
       const res = await fetch('/api/media', { method: 'POST', body, credentials: 'same-origin' }).catch((): null => null)
       if (!res?.ok) {
@@ -43,12 +44,19 @@ export function MediaManager({ items, canUpload, canDelete }: { items: Item[]; c
     })
   }
 
-  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, done: string) =>
+  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+    setMsg(null)
     start(async () => {
-      const res = await fn()
+      let res: { ok: boolean; error?: string }
+      try {
+        res = await fn()
+      } catch {
+        res = { ok: false, error: 'The request did not reach the server. Check your connection and try again.' }
+      }
       setMsg(res.ok ? { tone: 'positive', text: done } : { tone: 'negative', text: res.error ?? 'Failed.' })
       if (res.ok) router.refresh()
     })
+  }
 
   return (
     <div className="flex flex-col gap-4">

@@ -40,6 +40,16 @@ const MOVES: Record<string, readonly ('admin' | 'editor' | 'reviewer')[]> = {
  */
 export const IMPORT_PACKS_CONTEXT = 'importPublishedPacks'
 
+/**
+ * Studio guards, set only through the local API (`context` cannot come from a request).
+ * EXPECT_VERSION: the `updatedAt` the user was looking at; the write is refused if the question
+ * changed since (so an approval applies to the revision the reviewer saw).
+ * REQUIRE_DRAFT: a content save; refused once the question has left draft, instead of field
+ * access silently keeping the stored content.
+ */
+export const EXPECT_VERSION_CONTEXT = 'studioExpectVersion'
+export const REQUIRE_DRAFT_CONTEXT = 'studioRequireDraft'
+
 /** The catalog's mock exams: a question that names one is exported to that mock's pack. */
 export const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((exam) =>
   (exam.mocks ?? []).map((mock) => ({ label: `${mock.title} (${mock.id})`, value: mock.id })),
@@ -63,6 +73,15 @@ export const Questions: CollectionConfig = {
         const role = roleOf(req.user)
         const prev: Status = operation === 'create' ? 'draft' : (originalDoc?.status ?? 'draft')
         const next: Status = data.status ?? prev
+        if (operation === 'update') {
+          const expected = context[EXPECT_VERSION_CONTEXT]
+          if (typeof expected === 'string' && new Date(originalDoc?.updatedAt ?? 0).getTime() !== new Date(expected).getTime()) {
+            throw new APIError('This question changed after you opened it. Reload the page to see the latest version.', 409, null, true)
+          }
+          if (context[REQUIRE_DRAFT_CONTEXT] === true && prev !== 'draft') {
+            throw new APIError('This question is no longer a draft, so your changes were not saved. Reload the page to see it.', 409, null, true)
+          }
+        }
         if (operation === 'create') data.createdBy = req.user?.id ?? null
         const imported = operation === 'create' && next === 'published' && !req.user && context[IMPORT_PACKS_CONTEXT] === true
         if (operation === 'create' && next === 'published' && !imported) throw new APIError('A new question starts as a draft.', 400, null, true)

@@ -1,14 +1,18 @@
 import { as, requireStaff } from '@/studio/server'
 import { PageHeader } from '@/studio/components/page'
 import { MediaManager } from '@/studio/components/media-manager'
+import { Pager } from '@/studio/components/question-table'
 
 export const metadata = { title: 'Media' }
 
 const size = (bytes?: number | null) => (bytes ? (bytes > 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.round(bytes / 1000)} KB`) : '')
 
-export default async function MediaPage() {
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)
+
+export default async function MediaPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
   const staff = await requireStaff()
-  const media = await staff.payload.find({ collection: 'media', sort: '-createdAt', limit: 200, depth: 0, ...as(staff) })
+  const page = Math.max(1, Number(one((await searchParams).page)) || 1)
+  const media = await staff.payload.find({ collection: 'media', sort: '-createdAt', page, limit: 60, depth: 0, ...as(staff) })
   return (
     <>
       <PageHeader title="Media" description="Images for lessons and questions." />
@@ -17,6 +21,7 @@ export default async function MediaPage() {
         canDelete={staff.role === 'admin'}
         items={media.docs.map((m) => ({ id: m.id, url: m.url ?? '', alt: m.alt, filename: m.filename ?? '', size: size(m.filesize) }))}
       />
+      <Pager page={media.page ?? 1} totalPages={media.totalPages} query={{}} />
     </>
   )
 }

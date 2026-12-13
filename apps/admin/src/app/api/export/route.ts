@@ -17,7 +17,7 @@ export const GET = async (request: Request) => {
   if (!user) return Response.json({ error: 'Authentication required' }, { status: 401 })
   if (!hasRole(user, 'admin')) return Response.json({ error: 'Admin access required' }, { status: 403 })
   try {
-    return Response.json(await exportPreview(payload, new URL(request.url).searchParams.get('subject')))
+    return Response.json(await exportPreview(payload, user, new URL(request.url).searchParams.get('subject')))
   } catch (error) {
     if (error instanceof ExportError) return Response.json({ error: error.message }, { status: 422 })
     throw error

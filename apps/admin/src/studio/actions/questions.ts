@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache.js'
 import { act, as } from '@/studio/server'
 import { stemFromText } from '@/studio/stem'
 import { STATUSES, type Status } from '@/studio/questions'
+import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT } from '@/collections/Questions'
 
 export type QuestionInput = {
   questionId: string
@@ -21,6 +22,9 @@ export type QuestionInput = {
   tags: string
   sample: boolean
 }
+
+export type QuestionField = keyof QuestionInput
+const FIELDS = new Set<string>(['questionId', 'stem', 'passage', 'table', 'choices', 'explanation', 'hint', 'difficulty', 'exam', 'subject', 'topic', 'mock', 'tags', 'sample'])
 
 function toData(input: QuestionInput) {
   let table: unknown = null
@@ -53,24 +57,36 @@ function toData(input: QuestionInput) {
   }
 }
 
-/** Creates a draft, or saves a draft's content. Field access refuses content edits outside drafts. */
-export async function saveQuestion(id: number | null, input: QuestionInput) {
+/**
+ * Creates a draft, or saves a draft's content. An update writes only the fields the user changed
+ * (`changed`), so a stem or tags the studio cannot show exactly are left as stored, and it is
+ * refused when the question is no longer a draft.
+ */
+export async function saveQuestion(id: number | null, input: QuestionInput, changed: QuestionField[] = []) {
   const result = await act(async (staff) => {
     const data = toData(input)
-    const doc = id == null
-      ? await staff.payload.create({ collection: 'questions', data: { ...data, status: 'draft' } as never, ...as(staff) })
-      : await staff.payload.update({ collection: 'questions', id, data: data as never, ...as(staff) })
-    return { id: doc.id }
+    if (id == null) {
+      const doc = await staff.payload.create({ collection: 'questions', data: { ...data, status: 'draft' } as never, ...as(staff) })
+      return { id: doc.id, version: doc.updatedAt }
+    }
+    const keys = changed.filter((k) => FIELDS.has(k))
+    const partial = Object.fromEntries(keys.map((k) => [k, data[k]]))
+    const doc = await staff.payload.update({ collection: 'questions', id, data: partial as never, context: { [REQUIRE_DRAFT_CONTEXT]: true }, ...as(staff) })
+    return { id: doc.id, version: doc.updatedAt }
   }, 'admin', 'editor')
   revalidatePath('/', 'layout')
   return result
 }
 
-/** A status move: send for review, approve, send back, unpublish. The collection hook decides. */
-export async function moveQuestion(id: number, to: Status) {
+/**
+ * A status move: send for review, approve, send back, unpublish. The collection hook decides who
+ * may, and refuses it when the question changed after `version` (the revision on the user's screen).
+ */
+export async function moveQuestion(id: number, to: Status, version: string) {
   if (!STATUSES.includes(to)) return { ok: false, error: 'Unknown status.' }
+  if (!version) return { ok: false, error: 'Reload the page and try again.' }
   const result = await act(async (staff) => {
-    await staff.payload.update({ collection: 'questions', id, data: { status: to }, ...as(staff) })
+    await staff.payload.update({ collection: 'questions', id, data: { status: to }, context: { [EXPECT_VERSION_CONTEXT]: version }, ...as(staff) })
   })
   revalidatePath('/', 'layout')
   return result

@@ -5,7 +5,7 @@ import { loadCatalog } from '@/studio/catalog'
 import { PageHeader } from '@/studio/components/page'
 import { QuestionForm } from '@/studio/components/question-form'
 import { idOf, type Status } from '@/studio/questions'
-import { textFromStem } from '@/studio/stem'
+import { stemIsPlain, textFromStem } from '@/studio/stem'
 
 export const metadata = { title: 'Question' }
 
@@ -29,6 +29,9 @@ export default async function QuestionPage({ params }: { params: Promise<{ id: s
         authorLabel={author ? author.name || author.email : authorId != null ? 'Another staff member' : null}
         reported={q.reportedByUsers ?? 0}
         catalog={catalog}
+        version={q.updatedAt}
+        stemLocked={!stemIsPlain(q.stem)}
+        tagsLocked={(q.tags ?? []).some((t) => t.tag?.includes(','))}
         initial={{
           questionId: q.questionId,
           stem: textFromStem(q.stem),

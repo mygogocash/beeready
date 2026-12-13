@@ -35,10 +35,16 @@ export async function removeStaff(id: number) {
   return result
 }
 
-/** Unlocks an account after too many failed sign-ins. Admin-only (Users access.unlock). */
-export async function unlockStaff(email: string) {
+/**
+ * Unlocks an account after too many failed sign-ins. Admin-only (Users access.unlock). Payload
+ * unlocks by email, so the row's account is checked first: a stale row whose account was removed
+ * (and whose address now belongs to someone else) is refused.
+ */
+export async function unlockStaff(id: number, email: string) {
   const result = await act(async (staff) => {
-    await staff.payload.unlock({ collection: 'users', data: { email } as never, ...as(staff) })
+    const user = await staff.payload.findByID({ collection: 'users', id, depth: 0, disableErrors: true, ...as(staff) })
+    if (!user || user.email.toLowerCase() !== email.trim().toLowerCase()) throw new Error('This account has changed. Reload the page and try again.')
+    await staff.payload.unlock({ collection: 'users', data: { email: user.email } as never, ...as(staff) })
   }, 'admin')
   revalidatePath('/users')
   return result

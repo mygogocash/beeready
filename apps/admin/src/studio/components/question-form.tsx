@@ -1,9 +1,9 @@
 'use client'
 import Link from 'next/link.js'
 import { useRouter } from 'next/navigation.js'
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useRef, useState, useTransition } from 'react'
 
-import { deleteQuestion, moveQuestion, saveQuestion, type QuestionInput } from '@/studio/actions/questions'
+import { deleteQuestion, moveQuestion, saveQuestion, type QuestionField, type QuestionInput } from '@/studio/actions/questions'
 import { NativeSelect, TextArea } from '@/studio/components/fields'
 import { Card, Notice } from '@/studio/components/page'
 import { StatusBadge } from '@/studio/components/status-badge'
@@ -31,22 +31,38 @@ export type QuestionFormProps = {
   reported: number
   initial: QuestionInput
   catalog: Catalog
+  /** The stored `updatedAt`: moves are refused if the question changed after this. */
+  version: string | null
+  /** The stored stem or tags cannot be shown exactly here, so they stay read-only. */
+  stemLocked?: boolean
+  tagsLocked?: boolean
 }
+
+const OFFLINE = 'The request did not reach the server. Check your connection and try again; your changes are still here.'
 
 const LETTERS = 'ABCDEFGH'
 
-export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported, initial, catalog }: QuestionFormProps) {
+export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported, initial, catalog, version, stemLocked, tagsLocked }: QuestionFormProps) {
   const router = useRouter()
   const [v, setV] = useState<QuestionInput>(initial)
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [pending, start] = useTransition()
+  // Fields changed since the last save, and a counter of edits: a save only counts as complete
+  // for the edits it actually sent, so typing while it runs keeps the form unsaved.
+  const changed = useRef(new Set<QuestionField>())
+  const edits = useRef(0)
   const editable = canEditContent(role, status)
-  const set = <K extends keyof QuestionInput>(key: K, value: QuestionInput[K]) => {
-    setV((prev) => ({ ...prev, [key]: value }))
+  const touch = (...keys: QuestionField[]) => {
+    keys.forEach((k) => changed.current.add(k))
+    edits.current += 1
     setDirty(true)
     setSaved(null)
+  }
+  const set = <K extends QuestionField>(key: K, value: QuestionInput[K]) => {
+    setV((prev) => ({ ...prev, [key]: value }))
+    touch(key)
   }
 
   const subjects = useMemo(() => catalog.subjects.filter((s) => v.exam == null || s.exam === v.exam), [catalog.subjects, v.exam])
@@ -69,18 +85,38 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
     return null
   }
 
-  function save(then?: (newId: number) => Promise<void>) {
+  /** Runs a server action; a request that never completes shows an error and keeps the input. */
+  const attempt = (work: () => Promise<void>) => {
+    setError(null)
+    setSaved(null)
+    start(async () => {
+      try {
+        await work()
+      } catch {
+        setError(OFFLINE)
+      }
+    })
+  }
+
+  function save(then?: (newId: number, newVersion: string) => Promise<void>) {
     const problem = localProblem()
     if (problem) return setError(problem)
-    setError(null)
-    start(async () => {
-      const res = await saveQuestion(id, v)
+    attempt(async () => {
+      const sentAt = edits.current
+      const sent = [...changed.current]
+      const res = await saveQuestion(id, v, sent)
       if (!res.ok) return setError(res.error)
-      setDirty(false)
       const newId = res.data!.id as number
-      if (then) await then(newId)
-      else {
-        setSaved('Saved.')
+      const stillCurrent = edits.current === sentAt
+      if (stillCurrent) {
+        changed.current.clear()
+        setDirty(false)
+      }
+      if (then) {
+        if (!stillCurrent) return setError('You changed the question while it was saving. Save it again first.')
+        await then(newId, res.data!.version as string)
+      } else {
+        setSaved(stillCurrent ? 'Saved.' : 'Saved, but your newest changes are not saved yet.')
         if (id == null) router.replace(`/questions/${newId}`)
         else router.refresh()
       }
@@ -88,19 +124,18 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
   }
 
   function move(to: Status) {
-    setError(null)
-    const go = async (qid: number) => {
-      const res = await moveQuestion(qid, to)
+    const go = async (qid: number, at: string) => {
+      const res = await moveQuestion(qid, to, at)
       if (!res.ok) return setError(res.error)
       setSaved(to === 'in-review' ? 'Sent for review.' : to === 'published' ? 'Published.' : 'Moved back to draft.')
       router.refresh()
     }
     if (editable && (dirty || id == null)) return save(go)
-    start(() => go(id!))
+    attempt(() => go(id!, version ?? ''))
   }
 
   function remove() {
-    start(async () => {
+    attempt(async () => {
       const res = await deleteQuestion(id!)
       if (!res.ok) return setError(res.error)
       router.replace('/questions')
@@ -130,8 +165,12 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
               rows={4}
               value={v.stem}
               onChange={(e) => set('stem', e.target.value)}
-              disabled={!editable}
-              hint="One paragraph per line. Wrap a key term in **double stars** to make it bold."
+              disabled={!editable || stemLocked}
+              hint={
+                stemLocked
+                  ? 'This stem has formatting the studio cannot edit (for example a list or a link), so it is read-only here. Edit it in the classic panel at /admin.'
+                  : 'One paragraph per line. Wrap a key term in **double stars** to make it bold.'
+              }
             />
             <TextArea label="Passage (optional)" rows={3} value={v.passage} onChange={(e) => set('passage', e.target.value)} disabled={!editable} hint="Reading text shown above the question." />
           </div>
@@ -232,7 +271,7 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
               onChange={(e) => {
                 const exam = e.target.value ? Number(e.target.value) : null
                 setV((p) => ({ ...p, exam, subject: null, topic: null }))
-                setDirty(true)
+                touch('exam', 'subject', 'topic')
               }}
               options={[{ value: '', label: 'Choose an exam' }, ...catalog.exams.map((x) => ({ value: String(x.id), label: x.label }))]}
             />
@@ -243,7 +282,7 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
               onChange={(e) => {
                 const subject = e.target.value ? Number(e.target.value) : null
                 setV((p) => ({ ...p, subject, topic: null }))
-                setDirty(true)
+                touch('subject', 'topic')
               }}
               options={[{ value: '', label: 'Choose a subject' }, ...subjects.map((x) => ({ value: String(x.id), label: x.label }))]}
             />
@@ -268,7 +307,13 @@ export function QuestionForm({ id, status, role, isAuthor, authorLabel, reported
               onChange={(e) => set('mock', e.target.value)}
               options={[{ value: '', label: 'None (practice question)' }, ...catalog.mocks]}
             />
-            <Input label="Tags" value={v.tags} disabled={!editable} onChange={(e) => set('tags', e.target.value)} hint="Separate with commas." />
+            <Input
+              label="Tags"
+              value={v.tags}
+              disabled={!editable || tagsLocked}
+              onChange={(e) => set('tags', e.target.value)}
+              hint={tagsLocked ? 'A tag here contains a comma, so tags are read-only in the studio. Edit them in the classic panel at /admin.' : 'Separate with commas.'}
+            />
             <label className="flex items-center gap-2 text-[13px] text-fu-body">
               <input type="checkbox" checked={v.sample} disabled={!editable} onChange={(e) => set('sample', e.target.checked)} className="size-4 accent-[var(--fu-accent)]" />
               Sample content (not from a real exam)

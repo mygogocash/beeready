@@ -11,11 +11,23 @@ import { Icon } from '@/studio/ui/icons'
 
 export const metadata = { title: 'Questions' }
 
-type Search = { status?: string; subject?: string; difficulty?: string; mine?: string; reported?: string; q?: string; page?: string }
+const KEYS = ['status', 'subject', 'difficulty', 'mine', 'reported', 'q', 'page'] as const
+type Search = Partial<Record<(typeof KEYS)[number], string>>
 
-export default async function QuestionsPage({ searchParams }: { searchParams: Promise<Search> }) {
+/** One string per known key: a repeated key (?q=a&q=b) arrives as an array, so take the first. */
+function readSearch(raw: Record<string, string | string[] | undefined>): Search {
+  const out: Search = {}
+  for (const key of KEYS) {
+    const v = raw[key]
+    const first = Array.isArray(v) ? v[0] : v
+    if (typeof first === 'string') out[key] = first
+  }
+  return out
+}
+
+export default async function QuestionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const staff = await requireStaff()
-  const sp = await searchParams
+  const sp = readSearch(await searchParams)
   const page = Math.max(1, Number(sp.page) || 1)
   const and: Where[] = []
   if (sp.status && (STATUSES as string[]).includes(sp.status)) and.push({ status: { equals: sp.status } })

@@ -7,7 +7,8 @@ export const metadata = { title: 'Staff' }
 
 export default async function StaffPage() {
   const staff = await requireStaff('admin')
-  const users = await staff.payload.find({ collection: 'users', pagination: false, sort: 'email', depth: 0, ...as(staff) })
+  // lockUntil is a hidden auth field: ask for it here (admins only), and pass only the row fields below to the client.
+  const users = await staff.payload.find({ collection: 'users', pagination: false, sort: 'email', depth: 0, showHiddenFields: true, ...as(staff) })
   const now = Date.now()
   return (
     <>

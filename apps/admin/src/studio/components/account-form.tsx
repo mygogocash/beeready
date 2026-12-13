@@ -18,9 +18,15 @@ export function AccountForm({ name, email, role }: { name: string; email: string
     const f = new FormData(form)
     const newPassword = String(f.get('newPassword') ?? '')
     if (newPassword && newPassword !== String(f.get('confirm') ?? '')) return setMsg({ tone: 'negative', text: 'The new passwords do not match.' })
+    setMsg(null)
     start(async () => {
-      const res = await updateMyAccount({ name: String(f.get('name') ?? ''), currentPassword: String(f.get('currentPassword') ?? ''), newPassword })
-      if (!res.ok) return setMsg({ tone: 'negative', text: res.error })
+      let res: { ok: boolean; error?: string }
+      try {
+        res = await updateMyAccount({ name: String(f.get('name') ?? ''), currentPassword: String(f.get('currentPassword') ?? ''), newPassword })
+      } catch {
+        res = { ok: false, error: 'The request did not reach the server. Check your connection and try again.' }
+      }
+      if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'Failed.' })
       setMsg({ tone: 'positive', text: newPassword ? 'Saved, and your password is changed.' : 'Saved.' })
       ;(form.elements.namedItem('currentPassword') as HTMLInputElement).value = ''
       ;(form.elements.namedItem('newPassword') as HTMLInputElement).value = ''

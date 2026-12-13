@@ -20,14 +20,32 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState<{ tone: 'negative' | 'positive'; text: string } | null>(null)
+  // A role picked in the table, shown until the saved role comes back; dropped when the change fails.
+  const [picked, setPicked] = useState<Record<number, string>>({})
 
-  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, done: string, after?: () => void) =>
+  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, done: string, after?: () => void, failed?: () => void) => {
+    setMsg(null)
     start(async () => {
-      const res = await fn()
-      if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'Failed.' })
+      let res: { ok: boolean; error?: string }
+      try {
+        res = await fn()
+      } catch {
+        res = { ok: false, error: 'The request did not reach the server. Check your connection and try again.' }
+      }
+      if (!res.ok) {
+        failed?.()
+        return setMsg({ tone: 'negative', text: res.error ?? 'Failed.' })
+      }
       setMsg({ tone: 'positive', text: done })
       after?.()
       router.refresh()
+    })
+  }
+  const forget = (id: number) =>
+    setPicked((prev) => {
+      const next = { ...prev }
+      delete next[id]
+      return next
     })
 
   function onAdd(e: FormEvent<HTMLFormElement>) {
@@ -54,9 +72,13 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
             <td className="py-3">
               <NativeSelect
                 aria-label={`Role of ${r.email}`}
-                defaultValue={r.role}
+                value={picked[r.id] ?? r.role}
                 disabled={pending}
-                onChange={(e) => run(() => setStaffRole(r.id, e.target.value), `Role of ${r.email} changed.`)}
+                onChange={(e) => {
+                  const role = e.target.value
+                  setPicked((prev) => ({ ...prev, [r.id]: role }))
+                  run(() => setStaffRole(r.id, role), `Role of ${r.email} changed.`, () => forget(r.id), () => forget(r.id))
+                }}
                 options={ROLE_OPTIONS}
               />
             </td>
@@ -64,7 +86,7 @@ export function StaffManager({ rows, meId }: { rows: Row[]; meId: number }) {
             <td className="py-3 pr-4 text-right">
               <div className="flex justify-end gap-1">
                 {r.locked && (
-                  <Button size="sm" variant="secondary" disabled={pending} onClick={() => run(() => unlockStaff(r.email), `${r.email} unlocked.`)}>
+                  <Button size="sm" variant="secondary" disabled={pending} onClick={() => run(() => unlockStaff(r.id, r.email), `${r.email} unlocked.`)}>
                     Unlock
                   </Button>
                 )}

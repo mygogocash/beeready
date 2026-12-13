@@ -8,11 +8,13 @@ export function textFromStem(stem: unknown): string {
   return lexicalText(stem).replace(/\n+$/, '')
 }
 
+const isBold = (part: string) => part.length > 4 && part.startsWith('**') && part.endsWith('**')
+
 const textNodes = (line: string) =>
   line
     .split(/(\*\*.+?\*\*)/g)
     .filter(Boolean)
-    .map((part) => ({ type: 'text', version: 1, text: part.replaceAll('**', ''), format: part.startsWith('**') && part.endsWith('**') ? 1 : 0, detail: 0, mode: 'normal', style: '' }))
+    .map((part) => ({ type: 'text', version: 1, text: isBold(part) ? part.slice(2, -2) : part, format: isBold(part) ? 1 : 0, detail: 0, mode: 'normal', style: '' }))
 
 export function stemFromText(text: string) {
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
@@ -26,4 +28,21 @@ export function stemFromText(text: string) {
       children: lines.map((line) => ({ type: 'paragraph', version: 1, direction: 'ltr', format: '', indent: 0, textFormat: 0, textStyle: '', children: textNodes(line) })),
     },
   }
+}
+
+type Node = { type?: string; format?: unknown; style?: unknown; children?: Node[] }
+
+/**
+ * True when the studio's plain-text editor can show this stem exactly: paragraphs of text, plain
+ * or bold. Anything else (lists, links, italics, ...) would be lost on save, so the studio leaves
+ * such a stem read-only and points to the classic panel.
+ */
+export function stemIsPlain(stem: unknown): boolean {
+  const root = (stem as { root?: Node } | null)?.root
+  if (!root) return true
+  return (root.children ?? []).every(
+    (p) =>
+      p.type === 'paragraph' &&
+      (p.children ?? []).every((t) => t.type === 'linebreak' || (t.type === 'text' && (t.format === 0 || t.format === 1 || t.format == null) && !t.style)),
+  )
 }

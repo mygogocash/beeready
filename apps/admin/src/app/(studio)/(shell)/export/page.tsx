@@ -13,7 +13,7 @@ export default async function ExportPage() {
   let preview: Awaited<ReturnType<typeof exportPreview>> | null = null
   let problem: string | null = null
   try {
-    preview = await exportPreview(staff.payload)
+    preview = await exportPreview(staff.payload, staff.user)
   } catch (error) {
     if (!(error instanceof ExportError)) throw error
     problem = error.message
@@ -51,7 +51,7 @@ export default async function ExportPage() {
                 ))}
               </Table>
             ) : (
-              <p className="text-[13px] text-fu-muted">Every pack already matches the published questions.</p>
+              <p className="text-[13px] text-fu-muted">{preview.published ? 'No pack changes are planned.' : 'No published questions to compare yet.'}</p>
             )}
           </Card>
           <Card title={`Unchanged (${preview.unchanged.length})`}>

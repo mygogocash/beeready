@@ -1,11 +1,12 @@
 'use client'
 import { useRouter } from 'next/navigation.js'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { DropdownMenu } from '@/studio/ui/dropdown-menu'
 import { Icon } from '@/studio/ui/icons'
 import { IconButton } from '@/studio/ui/icon-button'
 import { Brand } from './brand'
+import { Notice } from './page'
 import { type NavGroup, Sidebar } from './sidebar'
 
 type Me = { name: string; email: string; role: string }
@@ -15,12 +16,43 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [dark, setDark] = useState(false)
+  const [signOutError, setSignOutError] = useState(false)
+  const drawer = useRef<HTMLDivElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const page = useRef<HTMLDivElement>(null)
   useEffect(() => setDark(document.documentElement.classList.contains('dark')), [])
+
+  // The narrow-screen drawer is a modal: focus moves into it, Tab stays inside, the page behind is
+  // inert, and Escape or closing puts focus back on the menu button.
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    const root = drawer.current
+    const behind = page.current
+    const button = menuButton.current
+    behind?.setAttribute('inert', '')
+    const focusable = () => Array.from(root?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [])
+    focusable()[0]?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return setOpen(false)
+      if (e.key !== 'Tab') return
+      const items = focusable()
+      if (!items.length) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      behind?.removeAttribute('inert')
+      button?.focus()
+    }
   }, [open])
 
   function toggleTheme() {
@@ -32,8 +64,11 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
     } catch {}
   }
 
+  /** Leaves only once Payload confirms the session ended; otherwise says so and stays. */
   async function signOut() {
-    await fetch('/api/users/logout', { method: 'POST', credentials: 'same-origin' }).catch((): null => null)
+    setSignOutError(false)
+    const res = await fetch('/api/users/logout', { method: 'POST', credentials: 'same-origin' }).catch((): null => null)
+    if (!res?.ok) return setSignOutError(true)
     router.replace('/sign-in')
     router.refresh()
   }
@@ -46,15 +81,16 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
         <Sidebar groups={groups} />
       </aside>
       {open && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <button aria-label="Close menu" className="absolute inset-0 bg-fu-scrim" onClick={() => setOpen(false)} />
+        <div ref={drawer} role="dialog" aria-modal="true" aria-label="Menu" className="fixed inset-0 z-40 lg:hidden">
+          <button aria-label="Close menu" tabIndex={-1} className="absolute inset-0 bg-fu-scrim" onClick={() => setOpen(false)} />
           <aside className="absolute inset-y-0 left-0 w-72 border-r border-fu-line bg-fu-page shadow-fu-overlay">
             <Sidebar groups={groups} onNavigate={() => setOpen(false)} />
           </aside>
         </div>
       )}
+      <div ref={page}>
       <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-fu-line bg-fu-page/90 px-4 backdrop-blur sm:px-6">
-        <IconButton icon="menu" label="Open menu" size="sm" className="lg:hidden" onClick={() => setOpen(true)} />
+        <IconButton ref={menuButton} icon="menu" label="Open menu" size="sm" className="lg:hidden" aria-expanded={open} onClick={() => setOpen(true)} />
         <div className="lg:hidden">
           <Brand />
         </div>
@@ -76,7 +112,15 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
           ]}
         />
       </header>
-      <main className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+      <main className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8">
+        {signOutError && (
+          <div className="mb-4">
+            <Notice tone="negative">Sign-out did not go through, so you are still signed in. Check your connection and choose Sign out again.</Notice>
+          </div>
+        )}
+        {children}
+      </main>
+      </div>
     </div>
   )
 }

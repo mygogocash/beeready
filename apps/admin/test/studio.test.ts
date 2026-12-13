@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { accessConfig, accessToken, verifyAccessToken } from '../src/lib/cloudflare-access'
 import { lexicalText } from '../src/lib/packs'
 import { MOVES, canEditContent } from '../src/studio/questions'
-import { stemFromText, textFromStem } from '../src/studio/stem'
+import { stemFromText, stemIsPlain, textFromStem } from '../src/studio/stem'
 
 const config = { teamDomain: 'team.cloudflareaccess.com', aud: 'app-aud' }
 
@@ -73,5 +73,26 @@ describe('studio status buttons mirror the collection rules', () => {
     expect(who('in-review', 'published')).toEqual(['admin', 'reviewer'])
     expect(who('in-review', 'draft')).toEqual(['admin', 'reviewer'])
     expect(who('published', 'draft')).toEqual(['admin'])
+  })
+})
+
+describe('studio review fixes', () => {
+  it('keeps unmatched double stars as typed', () => {
+    const stem = stemFromText('Use ** twice and **bold** here')
+    expect(lexicalText(stem).trim()).toBe('Use ** twice and **bold** here')
+    expect(textFromStem(stemFromText('a ** b'))).toBe('a ** b')
+  })
+
+  it('knows which stems the plain editor can show exactly', () => {
+    expect(stemIsPlain(stemFromText('one\n**two**'))).toBe(true)
+    expect(stemIsPlain(null)).toBe(true)
+    expect(stemIsPlain({ root: { children: [{ type: 'list', children: [] }] } })).toBe(false)
+    expect(stemIsPlain({ root: { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'x', format: 2 }] }] } })).toBe(false)
+    expect(stemIsPlain({ root: { children: [{ type: 'paragraph', children: [{ type: 'link', children: [] }] }] } })).toBe(false)
+  })
+
+  it('treats a badly encoded Access cookie as no token', () => {
+    expect(accessToken(new Headers({ cookie: 'CF_Authorization=%' }))).toBeNull()
+    expect(accessToken(new Headers({ cookie: 'CF_Authorization=a%2Eb' }))).toBe('a.b')
   })
 })
