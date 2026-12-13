@@ -12,8 +12,8 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *   cf deploy --mode staging   -> beeready-staging.myinternal.workers.dev
  *   Planned custom domains (README.md, "Planned domains and email"): production
  *   beeready.formulal.cc, staging.beeready.formulal.cc, dev.beeready.formulal.cc.
- *   Email will send from noreply@beeready.formulal.cc. Not built yet: it needs the Resend
- *   integration and email callbacks in src/auth.ts, plus the RESEND_API_KEY secret.
+ *   Email will send from noreply@formulal.cc (verified in Resend). RESEND_API_KEY is set as an
+ *   undeclared secret on dev and staging; the Resend integration in src/auth.ts is not built yet.
  *   vitest (mode "test")       -> API tests in the Workers runtime, fixed test values
  *
  * Static assets: with the Vite bundler there is no assets.directory field.

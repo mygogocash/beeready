@@ -38,10 +38,10 @@ Decided by the owner on 2026-12-13: BeeReady lives under the `formulal.cc` domai
 | Mode | Planned address | Today |
 | --- | --- | --- |
 | production | https://beeready.formulal.cc/ | not created yet |
-| staging | https://staging.beeready.formulal.cc/ | the `workers.dev` address above |
-| dev | https://dev.beeready.formulal.cc/ | the `workers.dev` address above |
+| staging | https://staging.beeready.formulal.cc/ | attached and serving; sign-in still uses the `workers.dev` address above |
+| dev | https://dev.beeready.formulal.cc/ | attached and serving; sign-in still uses the `workers.dev` address above |
 
-- Email (verification and password reset, through Resend) will send from `noreply@beeready.formulal.cc`. It is not built yet: the Worker has no Resend integration or email callbacks in `apps/worker/src/auth.ts`. Turning it on needs that code, the domain verified in Resend, and `RESEND_API_KEY` set as a Worker secret.
+- Email (verification and password reset, through Resend) will send from `noreply@formulal.cc`. The `formulal.cc` domain is verified in Resend (region Tokyo, `ap-northeast-1`), and a send-only key for that domain is set as the `RESEND_API_KEY` secret on `beeready-dev` and `beeready-staging` (undeclared in `cloudflare.config.ts`, so deploys keep it). The sending code is not built yet: the Worker has no Resend integration or email callbacks in `apps/worker/src/auth.ts`.
 - The public contact address is `info@formulal.cc`, the same mailbox as in [LICENSE](LICENSE).
 - A Worker Custom Domain needs the `formulal.cc` zone to be active in the same Cloudflare account as the Workers (see `ACCOUNT_ID` in `apps/worker/cloudflare.config.ts`).
 - Moving a mode to its new address, in this order:
