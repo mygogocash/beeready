@@ -1,12 +1,69 @@
-import type { KruReviewItem, Question } from '@beeready/shared';
-import { Pressable, View } from 'react-native';
+import { type KruReviewItem, type Question, splitHighlights } from '@beeready/shared';
+import { Text as RNText, Pressable, View } from 'react-native';
 
-import { CHOICE_LETTERS, QuestionBody } from '@/components/question';
-import { RichText, T } from '@/components/ui';
+import { Card, Highlight, StatusTag, Text, type TextVariant, color } from '@/components/bee';
+import { CHOICE_LETTERS } from '@/components/question';
+
+/** Text with **key term** markup: the term is bold on a honey highlight (same size as the text). */
+export function KruRichText({ text, variant = 'body', className = '', testID }: { text: string; variant?: TextVariant; className?: string; testID?: string }) {
+  return (
+    <Text variant={variant} className={className} testID={testID}>
+      {splitHighlights(text).map((run, i) =>
+        run.highlight ? (
+          <RNText key={i} className="rounded bg-hive-500 px-1 font-bold">
+            {run.text}
+          </RNText>
+        ) : (
+          run.text
+        ),
+      )}
+    </Text>
+  );
+}
+
+/** The question: passage, table, then the prompt (bold key words). */
+export function KruQuestionBody({ question, testID = 'question' }: { question: Question; testID?: string }) {
+  return (
+    <View className="gap-4" testID={testID}>
+      {question.passage ? (
+        <View className="rounded-[18px] border border-cocoa-200 bg-white p-4">
+          <Text variant="body">{question.passage}</Text>
+        </View>
+      ) : null}
+      {question.table ? (
+        <View className="overflow-hidden rounded-[18px] border border-cocoa-900 bg-white">
+          {question.table.caption ? (
+            <Text variant="small" weight="bold" className="bg-hive-200 px-3 py-2">
+              {question.table.caption}
+            </Text>
+          ) : null}
+          <View className="flex-row border-b border-cocoa-900 bg-hive-200">
+            {question.table.header.map((h, i) => (
+              <Text key={i} variant="small" weight="bold" className="flex-1 px-2 py-2 text-center">
+                {h}
+              </Text>
+            ))}
+          </View>
+          {question.table.rows.map((row, r) => (
+            <View key={r} className="flex-row border-t border-cocoa-200">
+              {row.map((cell, c) => (
+                <Text key={c} variant="small" className="flex-1 px-2 py-2 text-center">
+                  {cell}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <KruRichText text={question.prompt} variant="lead" testID={`${testID}-prompt`} />
+    </View>
+  );
+}
 
 /**
- * Text-only choices (test design 5): the picked one gets a tag. After scoring, the right choice and
- * the learner's wrong one are marked, and the เฉลย sits under them.
+ * Text-only choices (test design 5): Thai letter, then the words; the picked one gets a sky tag.
+ * After scoring, the right choice is green and the learner's wrong one red and struck through, and
+ * the เฉลย sits under them.
  */
 export function ChoiceList({
   question,
@@ -22,11 +79,12 @@ export function ChoiceList({
   showExplanation?: boolean;
 }) {
   return (
-    <View className="gap-2">
+    <View className="gap-1">
       {question.choices.map((c, i) => {
         const picked = choice === i;
         const right = review && review.answerIndex === i;
         const wrongPick = review && picked && !review.correct;
+        const bg = !review && picked ? color.sky : right ? '#D7F0E0' : wrongPick ? '#FBE0E1' : 'transparent';
         return (
           <Pressable
             key={i}
@@ -35,38 +93,53 @@ export function ChoiceList({
             disabled={!onChoose}
             onPress={() => onChoose?.(i)}
             testID={`choice-${question.id}-${i}`}
-            className="flex-row items-center gap-3 rounded-xl px-2 py-2 active:bg-navy-50"
+            className="min-h-[48px] flex-row items-center gap-4 rounded-[12px] px-2 active:bg-hive-200"
           >
-            <T className={`${picked ? 'font-bold' : ''} ${wrongPick ? 'text-bad-500 line-through' : ''}`}>
-              {CHOICE_LETTERS[i]}. {c}
-            </T>
-            {picked && !review ? <T className="rounded bg-ok-500 px-2 text-xs text-white">เลือกแล้ว</T> : null}
-            {right ? <T className="rounded bg-ok-500 px-2 text-xs text-white">คำตอบที่ถูก</T> : null}
-            {wrongPick ? <T className="rounded bg-bad-500 px-2 text-xs text-white">ผิด</T> : null}
+            <Text variant="body" weight="bold" className="w-6">
+              {CHOICE_LETTERS[i]}
+            </Text>
+            <View style={{ backgroundColor: bg }} className="flex-shrink rounded-[8px] px-2 py-0.5">
+              <Text variant="lead" weight={picked || right ? 'medium' : 'regular'} className={wrongPick ? 'line-through' : ''}>
+                {c}
+              </Text>
+            </View>
+            {right ? <StatusTag status="ok" label="คำตอบที่ถูก" /> : null}
+            {wrongPick ? <StatusTag status="error" label="ผิด" /> : null}
           </Pressable>
         );
       })}
-      {review && showExplanation ? (
-        <View className="flex-row gap-2 border-t border-ink-300 pt-2">
-          <T className="self-start rounded bg-honey-200 px-2 text-sm font-bold">เฉลย</T>
-          <RichText className="flex-1 text-sm" text={`${CHOICE_LETTERS[review.answerIndex]}. ${question.choices[review.answerIndex]} — ${review.explanation}`} />
-        </View>
-      ) : null}
+      {review && showExplanation ? <Explanation question={question} review={review} /> : null}
     </View>
   );
 }
 
-/** A question with its number and choices (lesson quiz, results review). */
-export function NumberedQuestion(props: Parameters<typeof ChoiceList>[0] & { n: number }) {
+function Explanation({ question, review }: { question: Question; review: KruReviewItem }) {
   return (
-    <View className="gap-3 rounded-3xl border border-ink-900 p-5" testID={`q-${props.question.id}`}>
-      <View className="flex-row gap-3">
-        <T className="text-2xl font-bold">{String(props.n).padStart(2, '0')}</T>
-        <View className="flex-1">
-          <QuestionBody question={props.question} testID={`qb-${props.question.id}`} />
-        </View>
-      </View>
-      <ChoiceList {...props} />
+    <View className="mt-3 flex-row gap-3 border-t border-cocoa-900 pt-3">
+      <Highlight size="small">เฉลย</Highlight>
+      <KruRichText className="flex-1" variant="small" text={`${CHOICE_LETTERS[review.answerIndex]}. ${question.choices[review.answerIndex]} — ${review.explanation}`} />
     </View>
   );
 }
+
+/** A question card with its number and choices (lesson ลองทำ quiz, results review). */
+export function NumberedQuestion(props: Parameters<typeof ChoiceList>[0] & { n: number }) {
+  const r = props.review;
+  return (
+    <Card tone={r ? 'cream' : 'white'} size="card" className="gap-4" testID={`q-${props.question.id}`}>
+      <View className="flex-row gap-4">
+        <Text variant="h3" className="w-12">
+          {String(props.n).padStart(2, '0')}
+        </Text>
+        <View className="flex-1">
+          <KruQuestionBody question={props.question} testID={`qb-${props.question.id}`} />
+        </View>
+        {r ? <StatusTag status={r.correct ? 'ok' : 'error'} label={r.correct ? 'ถูก' : 'ผิด'} /> : null}
+      </View>
+      <View className="md:pl-16">
+        <ChoiceList {...props} />
+      </View>
+    </Card>
+  );
+}
+

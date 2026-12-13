@@ -1,8 +1,7 @@
-import { Link } from 'expo-router';
 import { View } from 'react-native';
 
+import { Button, Card, DarkStrip, Highlight, InfoHero, Text } from '@/components/bee';
 import { KruPage } from '@/components/kru/page';
-import { T } from '@/components/ui';
 
 const POINTS = [
   ['เรียนสั้น ๆ', 'บทเรียนสั้น อ่านจบได้ในไม่กี่นาที เขียนจดบน iPad ได้เหมือนกระดาษ'],
@@ -14,22 +13,18 @@ const POINTS = [
 export default function About() {
   return (
     <KruPage testID="kru-about">
-      <T className="text-4xl font-bold">เกี่ยวกับ BeeReady</T>
-      <T className="text-lg text-ink-700">เราอยากให้การเตรียมสอบครูผู้ช่วยง่ายขึ้น เรียนทีละนิด ฝึกให้สม่ำเสมอ และรู้ว่าต้องเน้นตรงไหน</T>
-      <View className="flex-row flex-wrap gap-4">
-        {POINTS.map(([title, text]) => (
-          <View key={title} className="min-w-[240px] flex-1 gap-2 rounded-3xl border border-ink-900 p-6">
-            <T className="text-xl font-bold">{title}</T>
-            <T>{text}</T>
-          </View>
+      <InfoHero title="เกี่ยวกับ BeeReady" subtitle="เราอยากให้การเตรียมสอบครูผู้ช่วยง่ายขึ้น เรียนทีละนิด ฝึกให้สม่ำเสมอ และรู้ว่าต้องเน้นตรงไหน" art="about" />
+      <View className="flex-col gap-6 md:flex-row md:gap-8">
+        {POINTS.map(([title, text], i) => (
+          <Card key={title} tone={i === 1 ? 'honey' : 'white'} size="card" className="gap-3 md:flex-1">
+            <Highlight size="h4" tone={i === 1 ? 'white' : 'honey'}>
+              {title}
+            </Highlight>
+            <Text variant="lead">{text}</Text>
+          </Card>
         ))}
       </View>
-      <View className="items-center gap-3 rounded-[40px] bg-navy-900 p-8">
-        <T className="text-2xl font-bold text-white">พร้อมเริ่มเตรียมสอบแล้วหรือยัง</T>
-        <Link href="/kru/register" className="rounded-2xl bg-honey-300 px-5 py-3">
-          <T className="font-bold">สมัครเพื่อทดลองใช้ฟรี 7 วัน</T>
-        </Link>
-      </View>
+      <DarkStrip title="พร้อมเริ่มเตรียมสอบแล้วหรือยัง" action={<Button href="/kru/register" variant="honey" size="lg" label="สมัครเพื่อทดลองใช้ฟรี 7 วัน" />} />
     </KruPage>
   );
 }

@@ -6,14 +6,14 @@ import {
   type Notebook,
   birthdayFromThai,
 } from '@beeready/shared';
-import { Link, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { View } from 'react-native';
 
 import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
-import { Button, T } from '@/components/ui';
+import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
@@ -97,27 +97,37 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
   };
 
   return (
-    <View className="flex-row flex-wrap gap-10 py-8">
+    <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
       <AuthIntro />
-      <View className="min-w-[300px] flex-1 gap-4 rounded-3xl border border-ink-300 p-6">
-        <T className="text-sm text-ink-500">ขั้นที่ 1 จาก 2 · บัญชี</T>
-        <T className="text-2xl font-bold">สมัครเพื่อทดลองใช้ฟรี 7 วัน</T>
-        <T className="text-ink-700">ใช้ได้ทุกบทเรียนและชุดฝึก ครบ 7 วัน</T>
+      <Card tone="white" size="card" className="min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
+        <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
+        <Text variant="h3">สมัครเพื่อทดลองใช้ฟรี 7 วัน</Text>
+        <Text variant="small" tone="muted">
+          ใช้ได้ทุกบทเรียนและชุดฝึก ครบ 7 วัน
+        </Text>
         {signedIn ? null : (
           <>
             <SocialButtons verb="สมัคร" />
-            <T className="text-center text-sm text-ink-500">หรือใช้อีเมล</T>
+            <Text variant="small" tone="muted" className="text-center">
+              หรือใช้อีเมล
+            </Text>
           </>
         )}
         <Field label="ชื่อเล่น" value={nickname} onChange={setNickname} placeholder="เช่น มายด์" error={errors.nickname} testID="reg-nickname" />
-        <View className="gap-1">
-          <T className="text-sm text-ink-700">วันเกิด</T>
+        <View className="gap-1.5">
+          <Text variant="small" weight="medium">
+            วันเกิด
+          </Text>
           <View className="flex-row gap-2">
-            <TextInput value={day} onChangeText={setDay} placeholder="วัน" keyboardType="number-pad" className="w-16 rounded-xl border border-ink-300 px-3 py-3 font-thai" testID="reg-bday-d" />
-            <TextInput value={month} onChangeText={setMonth} placeholder="เดือน" keyboardType="number-pad" className="w-20 rounded-xl border border-ink-300 px-3 py-3 font-thai" testID="reg-bday-m" />
-            <TextInput value={year} onChangeText={setYear} placeholder="ปี (พ.ศ.)" keyboardType="number-pad" className="w-28 rounded-xl border border-ink-300 px-3 py-3 font-thai" testID="reg-bday-y" />
+            <NumberBox value={day} onChange={setDay} placeholder="วัน" width={72} accessibilityLabel="วัน" testID="reg-bday-d" />
+            <NumberBox value={month} onChange={setMonth} placeholder="เดือน" width={88} accessibilityLabel="เดือน" testID="reg-bday-m" />
+            <NumberBox value={year} onChange={setYear} placeholder="ปี พ.ศ." width={120} accessibilityLabel="ปี พ.ศ." testID="reg-bday-y" />
           </View>
-          {errors.birthday ? <T className="text-sm text-bad-500">{errors.birthday}</T> : null}
+          {errors.birthday ? (
+            <Text variant="small" tone="danger">
+              {errors.birthday}
+            </Text>
+          ) : null}
         </View>
         {signedIn ? null : (
           <>
@@ -125,19 +135,23 @@ function StepOne({ signedInAs, defaultName }: { signedInAs: string | null; defau
             <Field label="รหัสผ่าน" value={password} onChange={setPassword} placeholder="อย่างน้อย 8 ตัว" secure error={errors.password} testID="reg-password" />
           </>
         )}
-        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent }} onPress={() => setConsent((c) => !c)} className="flex-row items-center gap-2" testID="reg-consent">
-          <View className={`h-5 w-5 rounded border border-ink-700 ${consent ? 'bg-navy-900' : ''}`} />
-          <T className="text-sm">ยอมรับ เงื่อนไขการใช้งาน และ นโยบายความเป็นส่วนตัว</T>
-        </Pressable>
-        {errors.consent ? <T className="text-sm text-bad-500">{errors.consent}</T> : null}
-        {errors.form ? <T className="text-sm text-bad-500">{errors.form}</T> : null}
-        <Button label="ถัดไป" onPress={submit} busy={busy} testID="reg-next" />
-        <Link href="/kru/login" className="self-center">
-          <T className="text-sm">
-            มีบัญชีแล้ว? <T className="font-bold underline">เข้าสู่ระบบ</T>
-          </T>
-        </Link>
-      </View>
+        <Checkbox checked={consent} onChange={setConsent} label="ยอมรับ เงื่อนไขการใช้งาน และ นโยบายความเป็นส่วนตัว" testID="reg-consent" />
+        {errors.consent ? (
+          <Text variant="small" tone="danger">
+            {errors.consent}
+          </Text>
+        ) : null}
+        {errors.form ? (
+          <Text variant="small" tone="danger">
+            {errors.form}
+          </Text>
+        ) : null}
+        <Button block size="lg" variant="honey" label="ถัดไป" onPress={submit} busy={busy} testID="reg-next" />
+        <View className="flex-row items-center justify-center gap-1">
+          <Text variant="small">มีบัญชีแล้ว?</Text>
+          <TextLink href="/kru/login" label="เข้าสู่ระบบ" />
+        </View>
+      </Card>
     </View>
   );
 }
@@ -160,20 +174,36 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
     }
   };
   return (
-    <View className="mx-auto w-full max-w-[640px] gap-5 py-8">
-      <T className="text-sm text-ink-500">ขั้นที่ 2 จาก 2 · สมุดกำลังใจ</T>
-      <T className="text-3xl font-bold">เกือบเสร็จแล้ว {profile.nickname}!</T>
-      <T className="text-ink-700">เขียนเป้าหมายและคำกำลังใจไว้ เราจะนำไปแสดงก่อนเริ่มฝึกทุกครั้ง</T>
-      <T className="font-bold">รูปโปรไฟล์</T>
-      <AvatarPicker value={avatar} onChange={setAvatar} />
-      <View className="gap-2 rounded-3xl border border-ink-300 p-5">
-        <T className="text-xl font-bold">สมุดกำลังใจ</T>
-        <T className="text-sm text-ink-500">ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง</T>
-        <NotebookFields value={notebook} onChange={setNotebook} errors={errors} />
+    <View className="mx-auto w-full max-w-[1100px] gap-8 py-4 md:py-10">
+      <View className="gap-2">
+        <Pill>ขั้นที่ 2 จาก 2 · สมุดกำลังใจ</Pill>
+        <Text variant="h2">เกือบเสร็จแล้ว {profile.nickname}!</Text>
+        <Text tone="muted">เขียนเป้าหมายและคำกำลังใจไว้ เราจะนำไปแสดงก่อนเริ่มฝึกทุกครั้ง</Text>
       </View>
-      {errors.form ? <T className="text-sm text-bad-500" testID="reg-form-error">{errors.form}</T> : null}
-      <View className="flex-row justify-end gap-2">
-        <Button variant="ghost" label="ข้ามไปก่อน" onPress={() => save(false)} disabled={busy} testID="reg-skip" />
+      <View className="flex-row flex-wrap items-start gap-10">
+        <View className="min-w-[300px] flex-[1.15]">
+          <NotebookPaper>
+            <Text variant="h3" weight="bold">
+              สมุดกำลังใจ
+            </Text>
+            <Text variant="small" tone="muted" className="mb-3">
+              ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง
+            </Text>
+            <NotebookFields value={notebook} onChange={setNotebook} errors={errors} />
+          </NotebookPaper>
+        </View>
+        <Card tone="white" size="card" className="min-w-[280px] flex-1 gap-4">
+          <Highlight size="small">รูปโปรไฟล์</Highlight>
+          <AvatarPicker value={avatar} onChange={setAvatar} />
+        </Card>
+      </View>
+      {errors.form ? (
+        <Text variant="small" tone="danger" testID="reg-form-error">
+          {errors.form}
+        </Text>
+      ) : null}
+      <View className="flex-row flex-wrap items-center justify-end gap-3">
+        <Button variant="outline" label="ข้ามไปก่อน" onPress={() => save(false)} disabled={busy} testID="reg-skip" />
         <Button label="เริ่มทดลองใช้ฟรี 7 วัน" onPress={() => save(true)} busy={busy} testID="reg-finish" />
       </View>
     </View>

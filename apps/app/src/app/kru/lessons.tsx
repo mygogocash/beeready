@@ -1,12 +1,13 @@
 import { KRU_CATALOG, type KruPartId, attemptPct, kruPart, lessonsOf } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+
+import { Tabs } from '@/components/bee';
 
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
-import { T } from '@/components/ui';
 import { kruApi } from '@/lib/kru-api';
 import { useKruData } from '@/lib/kru-hooks';
 
@@ -24,19 +25,16 @@ export default function AllLessons() {
     <KruPage testID="kru-lessons">
       <BackLink href={`/kru/part?id=${part.id}`} label="Back" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
-      <SectionTitle title="All Lessons" />
-      <View className="flex-row flex-wrap gap-2">
-        {[{ id: 'all', shortTitle: 'All' }, ...part.subjects].map((s) => (
-          <Pressable key={s.id} accessibilityRole="tab" accessibilityState={{ selected: filter === s.id }} onPress={() => setFilter(s.id)} className={`rounded-xl border px-4 py-2 ${filter === s.id ? 'border-navy-900 bg-navy-900' : 'border-ink-300'}`}>
-            <T className={filter === s.id ? 'text-white' : ''}>
-              {s.shortTitle} {s.id === 'all' ? all.length : all.filter((l) => l.subjectId === s.id).length}
-            </T>
-          </Pressable>
-        ))}
-      </View>
-      <View className="flex-row flex-wrap gap-4">
+      <SectionTitle title="All Lessons" sub={`บทเรียนทั้งหมดของ ${part.title}`} />
+      <Tabs
+        testID="lesson-tabs"
+        items={[{ id: 'all', label: 'All', count: all.length }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle, count: all.filter((l) => l.subjectId === x.id).length }))]}
+        value={filter}
+        onChange={setFilter}
+      />
+      <View className="flex-row flex-wrap gap-5 md:gap-6">
         {shown.map((l) => (
-          <LessonCard key={l.id} lesson={l} understanding={lessons.data?.understanding[l.id] ?? null} />
+          <LessonCard key={l.id} wide lesson={l} understanding={lessons.data?.understanding[l.id] ?? null} />
         ))}
       </View>
     </KruPage>

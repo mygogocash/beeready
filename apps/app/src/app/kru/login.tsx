@@ -1,10 +1,10 @@
-import { Link, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
-import { Button, T } from '@/components/ui';
+import { Button, Card, Text, TextLink } from '@/components/bee';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { refreshKruMe } from '@/lib/kru-hooks';
 
@@ -29,20 +29,26 @@ export default function Login() {
   };
   return (
     <KruPage auth="login" testID="kru-login">
-      <View className="flex-row flex-wrap gap-10 py-8">
+      <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
         <AuthIntro />
-        <View className="min-w-[300px] flex-1 gap-4 rounded-3xl border border-ink-300 p-6">
-          <T className="text-2xl font-bold">เข้าสู่ระบบ</T>
+        <Card tone="white" size="card" className="min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
+          <Text variant="h3">เข้าสู่ระบบ</Text>
           <SocialButtons verb="เข้าสู่ระบบ" />
-          <T className="text-center text-sm text-ink-500">หรือ</T>
+          <Text variant="small" tone="muted" className="text-center">
+            หรือ
+          </Text>
           <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
           <Field label="รหัสผ่าน" value={password} onChange={setPassword} secure testID="login-password" />
-          {error ? <T className="text-sm text-bad-500">{error}</T> : null}
-          <Button label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
-          <Link href="/kru/register" className="self-center">
-            <T className="font-bold underline">สมัครเพื่อทดลองใช้ฟรี 7 วัน</T>
-          </Link>
-        </View>
+          {error ? (
+            <Text variant="small" tone="danger">
+              {error}
+            </Text>
+          ) : null}
+          <Button block size="lg" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
+          <View className="items-center">
+            <TextLink href="/kru/register" label="สมัครเพื่อทดลองใช้ฟรี 7 วัน" size="body" />
+          </View>
+        </Card>
       </View>
     </KruPage>
   );

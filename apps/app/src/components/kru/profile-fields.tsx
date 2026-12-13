@@ -1,15 +1,19 @@
 import { AVATAR_COLORS, AVATAR_IDS, type Avatar, type Notebook } from '@beeready/shared';
 import { Pressable, View } from 'react-native';
 
+import { Text } from '@/components/bee';
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge } from '@/components/kru/page';
 
 export function AvatarPicker({ value, onChange }: { value: Avatar; onChange: (a: Avatar) => void }) {
   return (
     <View testID="avatar-picker" className="gap-3">
+      <Text variant="caption" tone="muted">
+        รูปการ์ตูนชุดจริงกำลังวาด ตอนนี้เป็นรูปตัวอย่าง
+      </Text>
       <View className="flex-row flex-wrap gap-3">
         {AVATAR_IDS.map((id) => (
-          <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected: value.id === id }} onPress={() => onChange({ ...value, id })} className={`rounded-full p-1 ${value.id === id ? 'border-2 border-navy-900' : ''}`}>
+          <Pressable key={id} accessibilityRole="radio" accessibilityLabel={`รูป ${id}`} accessibilityState={{ selected: value.id === id }} onPress={() => onChange({ ...value, id })} className={`rounded-full border-[3px] p-0.5 ${value.id === id ? 'border-sky-500' : 'border-transparent'}`}>
             <AvatarBadge avatar={{ ...value, id }} size={48} />
           </Pressable>
         ))}
@@ -23,7 +27,7 @@ export function AvatarPicker({ value, onChange }: { value: Avatar; onChange: (a:
             accessibilityState={{ selected: value.color === color }}
             onPress={() => onChange({ ...value, color })}
             style={{ backgroundColor: color }}
-            className={`h-8 w-8 rounded-full ${value.color === color ? 'border-2 border-navy-900' : ''}`}
+            className={`h-9 w-9 rounded-full ${value.color === color ? 'border-[3px] border-sky-500' : 'border border-cocoa-900'}`}
           />
         ))}
       </View>

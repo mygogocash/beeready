@@ -1,8 +1,8 @@
 import type { FeaturesResponse } from '@beeready/shared';
 import { useEffect, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Button, T } from '@/components/ui';
+import { Art, Button, Highlight, Text, TextField } from '@/components/bee';
 import { api } from '@/lib/api';
 import { kruApi } from '@/lib/kru-api';
 import { toastError } from '@/lib/kru-toast';
@@ -27,6 +27,8 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
   return (
     <View className="gap-2">
       <Button
+        block
+        size="lg"
         label={`${verb}ด้วย LINE${features?.line ? '' : ' (เร็ว ๆ นี้)'}`}
         disabled={!features?.line}
         busy={busy === 'line'}
@@ -34,7 +36,9 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
         testID="signin-line"
       />
       <Button
-        variant="google"
+        block
+        size="lg"
+        variant="outline"
         label={`${verb}ด้วย Google${features?.google ? '' : ' (เร็ว ๆ นี้)'}`}
         disabled={!features?.google}
         busy={busy === 'google'}
@@ -62,30 +66,19 @@ export function Field({
   secure?: boolean;
   testID?: string;
 }) {
-  return (
-    <View className="gap-1">
-      <T className="text-sm text-ink-700">{label}</T>
-      <TextInput
-        testID={testID}
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        secureTextEntry={secure}
-        autoCapitalize="none"
-        className="rounded-xl border border-ink-300 px-3 py-3 font-thai text-base"
-      />
-      {error ? <T className="text-sm text-bad-500">{error}</T> : null}
-    </View>
-  );
+  return <TextField label={label} value={value} onChange={onChange} placeholder={placeholder} error={error} secure={secure} testID={testID} />;
 }
 
+/** Left side of log-in and register: name tag, headline, one line, the login art (L: keep for now). */
 export function AuthIntro() {
   return (
-    <View className="min-w-[280px] flex-1 gap-3">
-      <T className="text-4xl font-bold">BeeReady</T>
-      <T className="text-2xl font-bold">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว</T>
-      <T className="text-ink-700">เรียนสั้น ๆ ฝึกทำโจทย์ แล้วดูว่าต้องเน้นตรงไหน ครบทั้งภาค ก ข และ ค ในที่เดียว</T>
+    <View className="min-w-[280px] flex-1 justify-center gap-4">
+      <Highlight size="h2">BeeReady</Highlight>
+      <Text variant="h3">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว</Text>
+      <Text>เรียนสั้น ๆ ฝึกทำโจทย์ แล้วดูว่าต้องเน้นตรงไหน ครบทั้งภาค ก ข และ ค ในที่เดียว</Text>
+      <View className="hidden md:flex">
+        <Art name="login" width={560} />
+      </View>
     </View>
   );
 }
-

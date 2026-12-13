@@ -1,11 +1,12 @@
 import { type Avatar, type KruProfile, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
 import { useEffect, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
+
+import { Button, Card, Highlight, Loading, Pencil, NotebookPaper, NumberBox, ProgressLine, Text } from '@/components/bee';
 
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
-import { Button, Loading, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
@@ -45,73 +46,104 @@ export default function Profile() {
   return (
     <KruPage testID="kru-profile">
       <BackLink href="/kru" label="กลับหน้าแรก" />
-      <View className="flex-row items-center gap-4">
-        <AvatarBadge avatar={p.avatar} size={72} />
-        <View>
-          <T className="text-3xl font-bold">{p.fullName || p.nickname}</T>
-          <T className="text-sm text-ink-500">
+      <Card tone="cream" size="panel" outline={false} className="flex-row flex-wrap items-center gap-5">
+        <AvatarBadge avatar={p.avatar} size={84} />
+        <View className="flex-1">
+          <Text variant="h2">{p.fullName || p.nickname}</Text>
+          <Text variant="small" tone="muted">
             {me.user.provider ? `เข้าสู่ระบบด้วย ${PROVIDER_TEXT[me.user.provider]} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
-          </T>
+          </Text>
         </View>
-      </View>
+      </Card>
 
-      <View testID="notebook" className={`gap-3 rounded-3xl border border-ink-900 p-6 ${empty || editNotebook ? 'bg-white' : 'bg-honey-50'}`}>
-        <T className="text-xl font-bold">สมุดกำลังใจ</T>
-        {empty || editNotebook ? (
-          <NotebookEditor key={me.user.id} initial={p.notebook} disabled={saving} onSave={async (notebook) => (await save(me.user.id, { notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
-        ) : (
-          <>
-            {(
-              [
-                ['เป้าหมายของฉัน', p.notebook.goal],
-                ['ทำไมฉันอยากเป็นครู', p.notebook.why],
-                ['คำที่อยากบอกตัวเอง', p.notebook.affirmation],
-              ] as const
-            ).map(([label, text]) =>
-              text ? (
-                <View key={label}>
-                  <T className="text-sm text-ink-500">{label}</T>
-                  <T className="text-lg">{text}</T>
-                </View>
-              ) : null,
+      <View className="flex-row flex-wrap items-start gap-8 md:gap-10">
+        <View className="min-w-[300px] flex-[1.15]">
+          <NotebookPaper filled={!(empty || editNotebook)} testID="notebook">
+            <Text variant="h3" weight="bold" className="mb-2">
+              สมุดกำลังใจ
+            </Text>
+            {empty || editNotebook ? (
+              <NotebookEditor key={me.user.id} initial={p.notebook} disabled={saving} onSave={async (notebook) => (await save(me.user.id, { notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
+            ) : (
+              <View className="gap-3">
+                {(
+                  [
+                    ['เป้าหมายของฉัน', p.notebook.goal],
+                    ['ทำไมฉันอยากเป็นครู', p.notebook.why],
+                    ['คำที่อยากบอกตัวเอง', p.notebook.affirmation],
+                  ] as const
+                ).map(([label, text]) =>
+                  text ? (
+                    <View key={label}>
+                      <Text variant="caption" tone="muted">
+                        {label}
+                      </Text>
+                      <Text variant="h4">{text}</Text>
+                    </View>
+                  ) : null,
+                )}
+                <Button variant="outline" size="sm" icon={<Pencil size={16} />} label="แก้ไข" onPress={() => setEditNotebook(true)} />
+              </View>
             )}
-            <Button variant="ghost" label="แก้ไข" onPress={() => setEditNotebook(true)} className="self-start" />
-          </>
-        )}
-      </View>
+          </NotebookPaper>
+        </View>
 
-      <View testID="my-info" className="gap-3 rounded-3xl border border-ink-900 p-6">
-        <T className="text-xl font-bold">ข้อมูลของฉัน</T>
-        {editInfo ? (
-          <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async ({ nickname, fullName, birthday, avatar }) => (await save(me.user.id, { nickname, fullName, birthday, avatar }), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
-        ) : (
-          <>
-            <T>ชื่อ {p.fullName || '–'}</T>
-            <T>ชื่อเล่น {p.nickname}</T>
-            <T>วันเกิด {p.birthday ? formatThaiDate(p.birthday) : '–'}</T>
-            <T>อีเมล {me.user.email ?? '–'}</T>
-            <View className="flex-row items-center gap-2">
-              <T>รูปโปรไฟล์</T>
-              <AvatarBadge avatar={p.avatar} />
-            </View>
-            <Button variant="ghost" label="แก้ไขข้อมูล" onPress={() => setEditInfo(true)} className="self-start" testID="edit-info" />
-          </>
-        )}
-      </View>
+        <View className="min-w-[280px] flex-1 gap-8">
+          <Card testID="my-info" tone="white" size="card" className="gap-3">
+            <Highlight size="small">ข้อมูลของฉัน</Highlight>
+            {editInfo ? (
+              <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async ({ nickname, fullName, birthday, avatar }) => (await save(me.user.id, { nickname, fullName, birthday, avatar }), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
+            ) : (
+              <>
+                {(
+                  [
+                    ['ชื่อ', p.fullName || '–'],
+                    ['ชื่อเล่น', p.nickname],
+                    ['วันเกิด', p.birthday ? formatThaiDate(p.birthday) : '–'],
+                    ['อีเมล', me.user.email ?? '–'],
+                    ['เข้าสู่ระบบด้วย', me.user.provider ? PROVIDER_TEXT[me.user.provider] : '–'],
+                  ] as const
+                ).map(([k, v]) => (
+                  <View key={k} className="flex-row gap-3">
+                    <Text variant="small" tone="muted" className="w-32">
+                      {k}
+                    </Text>
+                    <Text variant="small" weight="medium" className="flex-1">
+                      {v}
+                    </Text>
+                  </View>
+                ))}
+                <View className="flex-row items-center gap-3">
+                  <Text variant="small" tone="muted" className="w-32">
+                    รูปโปรไฟล์
+                  </Text>
+                  <AvatarBadge avatar={p.avatar} />
+                </View>
+                <Button variant="outline" size="sm" label="แก้ไขข้อมูล" onPress={() => setEditInfo(true)} testID="edit-info" />
+              </>
+            )}
+          </Card>
 
-      <View testID="my-plan" className="gap-2 rounded-3xl border border-ink-900 p-6">
-        <T className="text-xl font-bold">แผนของฉัน</T>
-        {me.trial.state === 'paid' ? (
-          <T>สมาชิก</T>
-        ) : (
-          <>
-            <T className="text-lg font-bold">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</T>
-            <T>
-              เหลือ {me.trial.daysLeft} จาก {me.trial.totalDays} วัน · หมดวันที่ {formatThaiDate(me.trial.lastDay)}
-            </T>
-          </>
-        )}
-        <Button variant="ghost" label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled className="self-start" />
+          <Card testID="my-plan" tone="honey" size="card" className="gap-3">
+            <Highlight size="small" tone="white">
+              แผนของฉัน
+            </Highlight>
+            {me.trial.state === 'paid' ? (
+              <Text variant="h2">สมาชิก</Text>
+            ) : (
+              <>
+                <Text variant="h2">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</Text>
+                <Text variant="small">
+                  เหลือ {me.trial.daysLeft} จาก {me.trial.totalDays} วัน · หมดวันที่ {formatThaiDate(me.trial.lastDay)}
+                </Text>
+                <View className="rounded-full border border-cocoa-900 bg-white p-0.5">
+                  <ProgressLine pct={Math.round(((me.trial.totalDays - me.trial.daysLeft) / Math.max(1, me.trial.totalDays)) * 100)} />
+                </View>
+              </>
+            )}
+            <Button label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled />
+          </Card>
+        </View>
       </View>
     </KruPage>
   );
@@ -123,11 +155,17 @@ function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Note
   const [busy, setBusy] = useState(false);
   return (
     <View className="gap-3">
-      <T className="text-sm text-ink-500">ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง</T>
+      <Text variant="small" tone="muted">
+        ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง
+      </Text>
       <NotebookFields value={n} onChange={setN} errors={errors} />
-      {errors.form ? <T className="text-sm text-bad-500" testID="notebook-form-error">{errors.form}</T> : null}
+      {errors.form ? (
+        <Text variant="small" tone="danger" testID="notebook-form-error">
+          {errors.form}
+        </Text>
+      ) : null}
       <View className="flex-row gap-2">
-        {onCancel ? <Button variant="ghost" label="ยกเลิก" onPress={onCancel} /> : null}
+        {onCancel ? <Button variant="outline" label="ยกเลิก" onPress={onCancel} /> : null}
         <Button
           label="บันทึก"
           busy={busy}
@@ -179,20 +217,32 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     <View className="gap-3">
       <Field label="ชื่อ" value={fullName} onChange={setFullName} error={errors.fullName} />
       <Field label="ชื่อเล่น" value={nickname} onChange={setNickname} error={errors.nickname} />
-      <View className="gap-1">
-        <T className="text-sm text-ink-700">วันเกิด (วัน เดือน ปี พ.ศ.)</T>
+      <View className="gap-1.5">
+        <Text variant="small" weight="medium">
+          วันเกิด (วัน เดือน ปี พ.ศ.)
+        </Text>
         <View className="flex-row gap-2">
           {(['d', 'm', 'y'] as const).map((k) => (
-            <TextInput key={k} value={bd[k]} onChangeText={(v) => setBd((o) => ({ ...o, [k]: v }))} keyboardType="number-pad" className="w-24 rounded-xl border border-ink-300 px-3 py-2 font-thai" />
+            <NumberBox key={k} value={bd[k]} onChange={(v) => setBd((o) => ({ ...o, [k]: v }))} width={k === 'y' ? 110 : 80} accessibilityLabel={{ d: 'วัน', m: 'เดือน', y: 'ปี พ.ศ.' }[k]} />
           ))}
         </View>
-        {errors.birthday ? <T className="text-sm text-bad-500">{errors.birthday}</T> : null}
+        {errors.birthday ? (
+          <Text variant="small" tone="danger">
+            {errors.birthday}
+          </Text>
+        ) : null}
       </View>
-      <T className="text-sm text-ink-700">รูปโปรไฟล์</T>
+      <Text variant="small" weight="medium">
+        รูปโปรไฟล์
+      </Text>
       <AvatarPicker value={avatar} onChange={setAvatar} />
-      {errors.form ? <T className="text-sm text-bad-500" testID="info-form-error">{errors.form}</T> : null}
+      {errors.form ? (
+        <Text variant="small" tone="danger" testID="info-form-error">
+          {errors.form}
+        </Text>
+      ) : null}
       <View className="flex-row gap-2">
-        <Button variant="ghost" label="ยกเลิก" onPress={onCancel} />
+        <Button variant="outline" label="ยกเลิก" onPress={onCancel} />
         <Button label="บันทึก" busy={busy} disabled={disabled} onPress={submit} testID="info-save" />
       </View>
     </View>
