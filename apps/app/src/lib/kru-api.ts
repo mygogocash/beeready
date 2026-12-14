@@ -160,7 +160,7 @@ export const kruApi = {
    * then on), a finished one gives its results. With `owner`, refused (409 account_changed) unless
    * the session is still that learner's.
    */
-  openAttempt: (id: string, owner?: string) => request<KruAttemptResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/open`, {}, owner),
+  openAttempt: (id: string, owner?: string) => request<KruAttemptResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/open`, {}, owner, WRITE_DEADLINE_MS),
   /**
    * epoch: this page's number (pageEpoch); seq: this save's number on the page, increasing; base:
    * the saved state the answers build on. A 409 snapshot_changed carries the state to merge into.
@@ -178,7 +178,7 @@ export const kruApi = {
    * in). The answer is the same for an address that already has an account, by design.
    */
   signUpEmail: (b: { name: string; email: string; password: string; callbackURL?: string }) =>
-    request<{ token: string | null; user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-up/email`, b),
+    request<{ token: string | null; user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-up/email`, b, undefined, WRITE_DEADLINE_MS),
   signInEmail: (b: { email: string; password: string }) => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/email`, b, undefined, WRITE_DEADLINE_MS),
   signInSocialUrl: (provider: 'google' | 'line', callbackURL: string) =>
     request<{ url: string; redirect: boolean }>('POST', `${AUTH_BASE_PATH}/sign-in/social`, {
