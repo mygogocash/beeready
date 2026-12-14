@@ -170,13 +170,25 @@ export async function createPortal(env: Env, userId: string): Promise<{ url: str
  */
 export async function cancelForDeletion(env: Env, userId: string): Promise<void> {
   const row = await drizzle(env.DB).select().from(billing).where(eq(billing.userId, userId)).get();
-  if (!row) return;
+  if (!row && !env.STRIPE_SECRET_KEY) return; // billing never configured: nothing can exist at Stripe
   if (!env.STRIPE_SECRET_KEY) throw new Error('billing: user has a Stripe customer but the key is missing');
   const stripe = stripeFor(env);
+  let customerId = row?.stripeCustomerId;
+  if (!customerId) {
+    // No row: a Checkout attempt may have created the customer and stopped before saving the mapping. Find it by metadata.
+    // Best effort: a learner who never started billing has nothing there, so a Stripe outage must not block their deletion.
+    try {
+      const found = await stripe.customers.search({ query: `metadata['user_id']:'${userId.replace(/['\\]/g, '')}'`, limit: 1 });
+      customerId = found.data[0]?.id;
+    } catch (e) {
+      console.warn(JSON.stringify({ event: 'account_delete_customer_search_failed', error: String(e) }));
+    }
+    if (!customerId) return;
+  }
   // No status filter: Stripe then lists every subscription that is not already cancelled. Read all pages.
   let startingAfter: string | undefined;
   for (;;) {
-    const page = await stripe.subscriptions.list({ customer: row.stripeCustomerId, limit: 100, ...(startingAfter ? { starting_after: startingAfter } : {}) });
+    const page = await stripe.subscriptions.list({ customer: customerId, limit: 100, ...(startingAfter ? { starting_after: startingAfter } : {}) });
     for (const sub of page.data) {
       if (sub.status === 'canceled' || sub.status === 'incomplete_expired') continue;
       try {
@@ -191,7 +203,7 @@ export async function cancelForDeletion(env: Env, userId: string): Promise<void>
   }
   // Erase the processor-side copy too (email, name, user ID on the Stripe customer). Stripe keeps invoices/tax records it must.
   try {
-    await stripe.customers.del(row.stripeCustomerId);
+    await stripe.customers.del(customerId);
   } catch (e) {
     if ((e as { code?: string }).code !== 'resource_missing') throw e;
   }

@@ -26,6 +26,7 @@ const state = {
 	checkoutKeys: [] as string[],
 	cancelled: [] as string[],
 	customersDeleted: [] as string[],
+	orphanCustomer: null as string | null,
 	cancelFails: false,
 };
 
@@ -33,6 +34,7 @@ function installFakeStripe() {
 	const fake = Object.create(real) as Stripe;
 	const loose = fake as any;
 	loose.customers = {
+		search: async () => ({ data: state.orphanCustomer ? [{ id: state.orphanCustomer }] : [] }),
 		del: async (id: string) => {
 			state.customersDeleted.push(id);
 			return { id, deleted: true };
@@ -89,6 +91,7 @@ beforeEach(() => {
 	state.checkoutKeys = [];
 	state.cancelled = [];
 	state.customersDeleted = [];
+	state.orphanCustomer = null;
 	state.cancelFails = false;
 	resetPriceCache();
 	installFakeStripe();
@@ -265,6 +268,13 @@ describe("billing", () => {
 		const statuses: number[] = [];
 		for (let i = 0; i < 12; i++) statuses.push((await client.post("/api/billing/portal")).status);
 		expect(statuses).toContain(429);
+	});
+
+	it("deletes a Stripe customer that was created before the mapping was saved", async () => {
+		const { client, id } = await signedInUser("orph");
+		state.orphanCustomer = "cus_orphan";
+		expect((await client.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() })).status).toBe(200);
+		expect(state.customersDeleted).toEqual(["cus_orphan"]);
 	});
 
 	it("cancels every live subscription across Stripe pages at deletion", async () => {
