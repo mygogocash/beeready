@@ -5,9 +5,10 @@ import type { BillingUser } from './billing';
 import type { Env } from './env';
 
 /**
- * Launch promo: the first PROMO_SPOTS sign-ups get full access free for PROMO_DAYS days (no card).
- * After that, a claim gives the plain 7-day no-card trial. One claim per user, taken in one D1
- * statement so two people cannot take the last spot. `ref` is the QR / link source tag
+ * Launch promo: the first PROMO_SPOTS sign-ups get full access free for PROMO_DAYS days (no card),
+ * counted from their sign-up. After that, new sign-ups get the plain 7-day no-card trial. The claim
+ * is made by the first visit of a signed-in account (GET /api/promo or /api/access), once per user,
+ * in one D1 statement so two people cannot take the last spot. `ref` is the QR / link source tag
  * (https://beeready.formulal.cc/?ref=poster1) stored with the claim so scans can be counted.
  * Counts: SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind.
  */
@@ -32,7 +33,7 @@ export function cleanRef(ref: unknown): string | null {
 
 type ClaimRow = { kind: PromoKind; expires_at: number };
 
-async function build(env: Env, userId: string | null, now: number): Promise<PromoResponse> {
+export async function build(env: Env, userId: string | null, now: number): Promise<PromoResponse> {
   const { spots, days } = promoConfig(env);
   const taken = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM promo_claim WHERE kind = 'promo'`).first<{ n: number }>())?.n ?? 0;
   const mine = userId ? await env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(userId).first<ClaimRow>() : null;
@@ -45,6 +46,31 @@ async function build(env: Env, userId: string | null, now: number): Promise<Prom
   };
 }
 
+/**
+ * The user's free period, created on first sight: a promo spot if any is left, else the 7-day trial.
+ * Only for a signed-in account that still exists (a claim racing an account deletion adds nothing).
+ */
+export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<void> {
+  const { spots, days } = promoConfig(env);
+  const promo = await env.DB.prepare(
+    `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
+     SELECT ?1, 'promo', ?2, ?3, ?4
+     WHERE (SELECT COUNT(*) FROM promo_claim WHERE kind = 'promo') < ?5
+       AND EXISTS (SELECT 1 FROM user WHERE id = ?1)
+     ON CONFLICT (user_id) DO NOTHING`,
+  )
+    .bind(userId, ref, now, now + days * DAY_MS, spots)
+    .run();
+  if ((promo.meta.changes ?? 0) === 0) {
+    await env.DB.prepare(
+      `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
+       SELECT ?1, 'trial', ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1) ON CONFLICT (user_id) DO NOTHING`,
+    )
+      .bind(userId, ref, now, now + TRIAL_DAYS_AFTER_PROMO * DAY_MS)
+      .run();
+  }
+}
+
 export function promoRoutes<E extends { Bindings: Env }>(
   app: Hono<E>,
   requireUser: (c: Context<E>, opts?: { fresh?: boolean }) => Promise<BillingUser | null>,
@@ -53,42 +79,13 @@ export function promoRoutes<E extends { Bindings: Env }>(
 
   app.get('/promo', async (c) => {
     const user = await requireUser(c);
-    // The page says which account it shows; if the session is another one, return nothing private.
+    // The page says which account it shows (or `guest=1` for a signed-out view); another session shows nothing private.
     const shown = c.req.query('userId');
-    const guestView = c.req.query('guest') === '1'; // a signed-out page shows availability only
+    const guestView = c.req.query('guest') === '1';
     const mismatch = (!!user && !!shown && shown !== user.id) || guestView;
-    return c.json(await build(c.env, user && !user.isAnonymous && !mismatch ? user.id : null, Date.now()), 200, noStore);
-  });
-
-  app.post('/promo/claim', async (c) => {
-    const user = await requireUser(c, { fresh: true });
-    if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-    if (user.isAnonymous) return c.json({ error: 'account_required' }, 400, noStore);
-    if (!(await c.env.BILLING_LIMIT.limit({ key: user.id })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
-    const body = (await c.req.json().catch(() => null)) as { ref?: unknown; userId?: unknown } | null;
-    if (typeof body?.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
-    const ref = cleanRef(body?.ref);
-    const { spots, days } = promoConfig(c.env);
+    const signedIn = user && !user.isAnonymous && !mismatch ? user.id : null;
     const now = Date.now();
-    // One statement: a promo spot if any is left, else nothing (then the 7-day trial below).
-    const promo = await c.env.DB.prepare(
-      `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
-       SELECT ?1, 'promo', ?2, ?3, ?4
-       WHERE (SELECT COUNT(*) FROM promo_claim WHERE kind = 'promo') < ?5
-         AND EXISTS (SELECT 1 FROM user WHERE id = ?1)
-       ON CONFLICT (user_id) DO NOTHING`,
-    )
-      .bind(user.id, ref, now, now + days * DAY_MS, spots)
-      .run();
-    if ((promo.meta.changes ?? 0) === 0) {
-      await c.env.DB.prepare(
-        // Only for a user that still exists: a claim racing an account deletion must not leave an orphan row.
-        `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
-         SELECT ?1, 'trial', ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1) ON CONFLICT (user_id) DO NOTHING`,
-      )
-        .bind(user.id, ref, now, now + TRIAL_DAYS_AFTER_PROMO * DAY_MS)
-        .run();
-    }
-    return c.json(await build(c.env, user.id, now), 200, noStore);
+    if (signedIn) await ensureClaim(c.env, signedIn, cleanRef(c.req.query('ref')), now);
+    return c.json(await build(c.env, signedIn, now), 200, noStore);
   });
 }

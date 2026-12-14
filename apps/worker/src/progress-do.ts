@@ -398,6 +398,12 @@ export class UserProgress extends DurableObject<Env> {
     return { attemptsAdded: added };
   }
 
+  /** Questions answered on a Bangkok day, not counting the placement test (the free daily limit, access.ts). */
+  questionsOn(day: string): number {
+    const row = this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(total), 0) AS n FROM attempts WHERE day = ? AND kind != 'placement'`, day).toArray()[0];
+    return row?.n ?? 0;
+  }
+
   /** Erases everything but keeps the user ("reset progress"): the tables come back empty. */
   async erase(): Promise<void> {
     if (this.deleted) throw new Error(USER_DELETED);

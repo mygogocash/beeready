@@ -31,9 +31,9 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only. Every
  * hour, the purge queue finishes deletions whose erase failed (src/user-deletion.ts).
  *
- * Stripe billing (src/billing.ts): STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_MONTHLY and
- * STRIPE_PRICE_YEARLY are undeclared secrets too; billing stays off (503) until all four are set
- * (README.md, "Payments (Stripe)"). Locally, put them in .dev.vars.
+ * Stripe billing (src/billing.ts): STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are undeclared
+ * secrets too; buying stays off (503) until both are set (README.md, "Payments (Stripe)").
+ * Locally, put them in .dev.vars. PAYWALL ("off" by default) switches the free-tier limits on.
  *
  * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
  * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it
@@ -186,8 +186,7 @@ export default defineConfig((ctx) => {
 					// Fixed fake Stripe values; the tests replace the Stripe client (test/billing.test.ts).
 					STRIPE_SECRET_KEY: bindings.text("sk_test_beeready_fake"),
 					STRIPE_WEBHOOK_SECRET: bindings.text("whsec_beeready_test"),
-					STRIPE_PRICE_MONTHLY: bindings.text("price_monthly_test"),
-					STRIPE_PRICE_YEARLY: bindings.text("price_yearly_test"),
+					PAYWALL: bindings.text("off"),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -216,7 +215,7 @@ export default defineConfig((ctx) => {
 	const maintenance = local && devVars.MAINTENANCE ? { MAINTENANCE: bindings.secret() } : {};
 	// Same for Stripe: local only, and only the names .dev.vars has (src/billing.ts).
 	const stripeLocal = Object.fromEntries(
-		["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_MONTHLY", "STRIPE_PRICE_YEARLY"]
+		["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
 			.filter((k) => local && devVars[k])
 			.map((k) => [k, bindings.secret()]),
 	);
@@ -258,6 +257,8 @@ export default defineConfig((ctx) => {
 				// Launch promo (src/promo.ts): first N sign-ups free for D days, then a 7-day trial.
 				PROMO_SPOTS: bindings.text("1000"),
 				PROMO_DAYS: bindings.text("60"),
+				// Free-tier limits (10 questions a day, mocks and analysis locked): "on" switches them on.
+				PAYWALL: bindings.text("off"),
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},
 			exports: WORKER_EXPORTS,

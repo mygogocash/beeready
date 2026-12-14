@@ -85,15 +85,8 @@ export interface ExportedAccount {
   updatedAt: string;
   /** Sign-in methods linked to the account (e.g. Google), without any token. */
   signInMethods: { provider: string; accountId: string; createdAt: string }[];
-  /** Stripe billing record, when the learner started a subscription (no card data is kept here). */
-  billing: {
-    stripeCustomerId: string;
-    stripeSubscriptionId: string | null;
-    status: string | null;
-    trialEnd: string | null;
-    currentPeriodEnd: string | null;
-    cancelAtPeriodEnd: boolean;
-  } | null;
+  /** Passes the learner bought (no card data is kept here; Stripe holds the payment record). */
+  passes: { plan: string; amountThb: number; purchasedAt: string; expiresAt: string }[];
   /** Launch promo or trial claim, with the link source tag (`ref`) it came from. */
   promo: { kind: string; ref: string | null; claimedAt: string; expiresAt: string } | null;
   /** Signed-in devices, without the session token. */

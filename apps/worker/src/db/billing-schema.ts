@@ -1,31 +1,31 @@
-import { integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
- * One row per paying (or once-paying) user: their Stripe customer and the latest synced state of
- * their subscription. Written only by the Stripe webhook (billing.ts), from a subscription that was
- * just retrieved from Stripe, never from an event payload.
+ * One row per paid pass (billing.ts). `id` is the Stripe Checkout session ID, so a redelivered
+ * webhook cannot grant a pass twice. Passes stack: a new one starts when the user's last one ends.
  */
-export const billing = sqliteTable(
-  'billing',
+export const pass = sqliteTable(
+  'pass',
   {
-    userId: text('user_id').primaryKey(),
-    stripeCustomerId: text('stripe_customer_id').notNull(),
-    stripeSubscriptionId: text('stripe_subscription_id'),
-    status: text('status'),
-    priceId: text('price_id'),
-    /** Unix seconds, as Stripe sends them. */
-    trialEnd: integer('trial_end'),
-    currentPeriodEnd: integer('current_period_end'),
-    cancelAtPeriodEnd: integer('cancel_at_period_end').notNull().default(0),
-    updatedAt: integer('updated_at').notNull(),
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    /** 'month' | 'year'. */
+    plan: text('plan').notNull(),
+    /** Whole baht actually charged. */
+    amountThb: integer('amount_thb').notNull(),
+    createdAt: integer('created_at').notNull(),
+    startsAt: integer('starts_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
   },
-  (t) => [uniqueIndex('billing_stripe_customer_id_unique').on(t.stripeCustomerId)],
+  (t) => [index('pass_user_id_idx').on(t.userId), index('pass_plan_idx').on(t.plan)],
 );
 
-/** Stripe event IDs already applied, so a redelivered webhook is a no-op. */
-export const stripeEvent = sqliteTable('stripe_event', {
+/** Anonymous sales ledger (no user ID): the seat counters read it, and it survives account deletion. */
+export const passSale = sqliteTable('pass_sale', {
   id: text('id').primaryKey(),
-  processedAt: integer('processed_at').notNull(),
+  plan: text('plan').notNull(),
+  amountThb: integer('amount_thb').notNull(),
+  createdAt: integer('created_at').notNull(),
 });
 
 /**

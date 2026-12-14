@@ -38,7 +38,7 @@ const DAY_MS = 86_400_000;
  * rows in the same transaction as the user. Rows are matched on `column` = the user ID.
  */
 export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
-  { table: 'billing', column: 'user_id' },
+  { table: 'pass', column: 'user_id' },
   { table: 'promo_claim', column: 'user_id' },
 ];
 

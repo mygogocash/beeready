@@ -22,7 +22,7 @@ const D1_NOT_PER_USER: Record<string, string> = {
 	verification: "Better Auth: short-lived OAuth state keyed by the state value, expires within minutes",
 	guest_purge: "the purge queue: a row lives only until the user's progress object is erased",
 	account_deletion: "deletion receipts: a random request ID and a flag, no user ID; kept 7 days",
-	stripe_event: "processed Stripe webhook event IDs (evt_...): no user ID or personal data",
+	pass_sale: "anonymous sales ledger (session ID, plan, amount): no user ID or personal data",
 };
 
 /** Durable Object classes the Worker exports, and how account deletion and the export cover them. */

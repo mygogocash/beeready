@@ -43,6 +43,13 @@
       "when": 1797214905513,
       "tag": "0005_promo",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797232506477,
+      "tag": "0006_passes",
+      "breakpoints": true
     }
   ]
 }

@@ -23,7 +23,9 @@ export interface Env {
   /** Launch promo size and length (src/promo.ts); defaults 1000 spots, 60 days. */
   PROMO_SPOTS?: string;
   PROMO_DAYS?: string;
-  /** Rate limiter for POST /api/billing/checkout and /portal (each reaches Stripe), keyed by user ID. */
+  /** "on": learners without a pass or free period get the free tier only (src/access.ts). Anything else: no limits. */
+  PAYWALL?: string;
+  /** Rate limiter for POST /api/billing/checkout (it reaches Stripe), keyed by user ID. */
   BILLING_LIMIT: RateLimit;
   /** Rate limiter for GET /api/account/export (download my data), keyed by user ID. */
   EXPORT_LIMIT: RateLimit;
@@ -33,14 +35,12 @@ export interface Env {
    */
   MAINTENANCE?: string;
   /**
-   * Stripe billing (src/billing.ts). All four are undeclared Worker secrets (like MAINTENANCE), so a
-   * deploy needs none of them; without all four, billing is off and /api/billing/* answers 503.
+   * Stripe billing (src/billing.ts). Both are undeclared Worker secrets (like MAINTENANCE), so a
+   * deploy needs none of them; without both, buying is off and /api/billing/* answers 503.
    * Set with `cf workers secrets update`. Use a restricted key (rk_...), not a full-access one.
    */
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
-  STRIPE_PRICE_MONTHLY?: string;
-  STRIPE_PRICE_YEARLY?: string;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';
