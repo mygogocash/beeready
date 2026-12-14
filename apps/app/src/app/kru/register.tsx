@@ -106,6 +106,8 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
     if (!consent) e.consent = 'กรุณายอมรับเงื่อนไขการใช้งานและรับทราบนโยบายความเป็นส่วนตัว';
     // PDPA section 20: under 20, the person with parental power consents too.
     if (birthday && isUnder20(birthday) && !guardian) e.guardian = 'อายุต่ำกว่า 20 ปี ต้องให้ผู้ปกครองรับทราบและยินยอมก่อน';
+    // No birthday given: age is unknown, so the learner confirms being 20 or older (or a guardian's consent).
+    if (!birthday && !(day || month || year) && !guardian) e.guardian = 'ถ้าไม่ระบุวันเกิด กรุณายืนยันว่าคุณอายุ 20 ปีขึ้นไป หรือผู้ปกครองยินยอมแล้ว';
     setErrors(e);
     if (Object.keys(e).length) return;
     setBusy(true);
@@ -231,9 +233,9 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
         ) : null}
         {(() => {
           const b = day && month && year ? birthdayFromThai(Number(day), Number(month), Number(year)) : null;
-          return b && isUnder20(b) ? (
-            <Checkbox checked={guardian} onChange={setGuardian} label="ผู้ปกครองของฉันรับทราบและยินยอมให้สมัครใช้บริการ (อายุต่ำกว่า 20 ปี)" testID="reg-guardian" />
-          ) : null;
+          if (b && isUnder20(b)) return <Checkbox checked={guardian} onChange={setGuardian} label="ผู้ปกครองของฉันรับทราบและยินยอมให้สมัครใช้บริการ (อายุต่ำกว่า 20 ปี)" testID="reg-guardian" />;
+          if (!b && !(day || month || year)) return <Checkbox checked={guardian} onChange={setGuardian} label="ฉันอายุ 20 ปีขึ้นไป หรือผู้ปกครองรับทราบและยินยอมให้สมัครใช้บริการแล้ว" testID="reg-guardian" />;
+          return null;
         })()}
         {errors.guardian ? (
           <Text variant="small" tone="danger">
@@ -295,12 +297,12 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
             <Text variant="small" tone="muted" className="mb-3">
               ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง
             </Text>
-            <NotebookFields value={notebook} onChange={setNotebook} errors={errors} />
+            <NotebookFields value={notebook} onChange={(n) => { if (!busy) setNotebook(n); }} errors={errors} />
           </NotebookPaper>
         </View>
         <Card tone="white" size="card" className="min-w-full sm:min-w-[280px] flex-1 gap-4">
           <Highlight size="small">รูปโปรไฟล์</Highlight>
-          <AvatarPicker value={avatar} onChange={setAvatar} />
+          <AvatarPicker value={avatar} onChange={(a) => { if (!busy) setAvatar(a); }} />
         </Card>
       </View>
       {errors.form ? (

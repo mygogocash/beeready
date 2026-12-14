@@ -82,6 +82,8 @@ export default function SetIntro() {
       };
       // The try a restart dropped: its device copy of answers goes too (no open page is left to).
       let dropped: string | null = null;
+      // The record this restart wrote for its own discard: only it may clear that record afterwards.
+      let mine: ReturnType<typeof readRestart> | null = null;
       if (restart && pendingRestart.target) {
         open = await startSet({ timerOn, minutes, discardId: pendingRestart.target }, owner);
         dropped = pendingRestart.target;
@@ -123,6 +125,7 @@ export default function SetIntro() {
             throw RESTART_BLOCKED;
           }
           const target = open.attemptId;
+          mine = readRestart(key);
           open = await startSet({ timerOn, minutes, discardId: target }, owner);
           dropped = target;
         }
@@ -135,7 +138,9 @@ export default function SetIntro() {
       // A restart that dropped a known try clears the record only while it is still the one that
       // restart started from: a newer restart's record (unsure, or another target) is not its to clear.
       const knownRestart = restart && !!pendingRestart.target;
-      if (knownRestart ? sameRestart(readRestart(key), before) : restart || (!before.target && sameRestart(readRestart(key), before))) writeRestart(key, null);
+      if (mine) {
+        if (sameRestart(readRestart(key), mine)) writeRestart(key, null);
+      } else if (knownRestart ? sameRestart(readRestart(key), before) : restart || (!before.target && sameRestart(readRestart(key), before))) writeRestart(key, null);
       // Only while the learner is still on this screen (they may have gone Back meanwhile).
       if (here.current) {
         holdStarted(open, owner ?? null, sentAt, receivedAt);

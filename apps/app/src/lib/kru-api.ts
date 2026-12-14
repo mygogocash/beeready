@@ -127,6 +127,8 @@ export function trialEnded(e: unknown): boolean {
 const K = '/api/kru';
 /** A test's save or submit that has not been answered by then counts as a lost reply (retried as such). */
 const WRITE_DEADLINE_MS = 25_000;
+/** A read that must settle into the page's retry state instead of loading forever. */
+const READ_DEADLINE_MS = 20_000;
 
 export const kruApi = {
   // A deadline: a stalled answer ends as a failed load (Home then offers the retry) instead of waiting forever.
@@ -139,8 +141,8 @@ export const kruApi = {
   patchProfile: (userId: string, patch: Partial<KruProfile>) =>
     request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...patch, partial: true, expectUserId: userId }),
   // `owner`: the learner the page shows; refused (409 account_changed) if the session is someone else's.
-  analysis: (owner?: string) => request<KruAnalysisResponse>('GET', `${K}/analysis`, undefined, owner),
-  calendar: (owner?: string) => request<KruCalendarResponse>('GET', `${K}/calendar`, undefined, owner),
+  analysis: (owner?: string) => request<KruAnalysisResponse>('GET', `${K}/analysis`, undefined, owner, READ_DEADLINE_MS),
+  calendar: (owner?: string) => request<KruCalendarResponse>('GET', `${K}/calendar`, undefined, owner, READ_DEADLINE_MS),
   // `owner`: the learner whose calendar the popup was opened on (a write for anyone else is refused).
   /** clientId: one id per new mark, the same on a retry, so a lost answer never adds it twice. */
   addMark: (m: MarkInput, owner: string, clientId?: string) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, { ...m, clientId }, owner),
@@ -171,7 +173,7 @@ export const kruApi = {
   /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
   submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef, owner?: string) =>
     request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner, WRITE_DEADLINE_MS),
-  history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner),
+  history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner, READ_DEADLINE_MS),
 
   /**
    * token null: the address must be verified first (a link was mailed; it opens callbackURL signed

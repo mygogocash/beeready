@@ -254,6 +254,8 @@ function LessonView({ id }: { id: string }) {
       }
       if (!alive.current) return;
       if (e instanceof ApiError && e.code === 'quiz_changed') setOutdated(true);
+      // An expired or changed session: learn who is signed in now (the retry id stays for the same answers).
+      if (needsSignIn(e) || (e instanceof ApiError && e.code === 'account_changed')) refreshKruMe().catch(() => undefined);
       toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
     } finally {
       setBusy(false);

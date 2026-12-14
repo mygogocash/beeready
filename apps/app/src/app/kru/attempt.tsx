@@ -208,6 +208,8 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     setTrialOver(true);
   };
   const [unsaved, setUnsaved] = useState(false);
+  // The latest answers are in memory only: the device copy could not be written (storage full or blocked).
+  const [memoryOnly, setMemoryOnly] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
   // Scored already (see loadResult): the test is replaced by the result, or by a retry while it can't load.
   const [finishedState, setFinishedState] = useState<'loading' | 'failed' | null>(null);
@@ -229,7 +231,10 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       if (later) keep(later.seq, later.state);
       if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: snapshot.seq });
       if (pending.current) void flush(!alive.current);
-      else if (alive.current) setUnsaved(false);
+      else if (alive.current) {
+        setUnsaved(false);
+        setMemoryOnly(false);
+      }
     } catch (e) {
       inFlight.current = false;
       if (trialEnded(e)) {
@@ -325,7 +330,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     base.current = { epoch: snap.epoch, seq: snap.seq };
     seq.current += 1;
     pending.current = { state: next, seq: seq.current };
-    keep(seq.current, next);
+    setMemoryOnly(!keep(seq.current, next));
     // Kept even after the page closed: a later merge builds on it.
     stateRef.current = next;
     if (alive.current) {
@@ -356,7 +361,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     if (restored) {
       seq.current += 1;
       pending.current = { state: restored, seq: seq.current };
-      keep(seq.current, restored);
+      setMemoryOnly(!keep(seq.current, restored));
       void flushRef.current();
     }
 
@@ -388,7 +393,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     seq.current += 1;
     pending.current = { state: next, seq: seq.current };
     // Also kept on this device until the server confirms it, for a reopen that beats the last save.
-    keep(seq.current, next);
+    setMemoryOnly(!keep(seq.current, next));
     if (save.current) clearTimeout(save.current);
     save.current = setTimeout(() => void flush(), 800);
   };
@@ -437,6 +442,9 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
         setError('มีคำตอบที่บันทึกจากอีกหน้าหลังจากเปิดหน้านี้ รวมเข้ามาแล้ว ตรวจแล้วกดส่งคำตอบอีกครั้ง');
         return;
       }
+      // The session is gone or someone else's: learn who is signed in now. The draft stays under its
+      // own learner (never replayed under the new session).
+      if (e instanceof ApiError && (e.status === 401 || e.code === 'account_changed')) void refreshKruMe().catch(() => undefined);
       setError(errorMessage(e, 'ส่งคำตอบไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง'));
       // The send cancelled the pending autosave: save the latest answers again in the meantime.
       if (pending.current) {
@@ -521,6 +529,11 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
           {merged && !error ? (
             <Text testID="test-merged" variant="small" tone="muted">
               รวมคำตอบที่บันทึกจากอีกหน้าเข้ามาแล้ว ข้อที่ตอบในหน้านี้ใช้คำตอบของหน้านี้
+            </Text>
+          ) : null}
+          {memoryOnly && !unsaved && !timeUp && !takenOver && !gone ? (
+            <Text variant="small" tone="warning" testID="test-memory-only">
+              เครื่องนี้เก็บสำเนาคำตอบไม่ได้ (พื้นที่เต็มหรือถูกบล็อก) ถ้าปิดหน้านี้ก่อนบันทึกสำเร็จ คำตอบล่าสุดอาจหาย
             </Text>
           ) : null}
           {unsaved && !timeUp && !takenOver && !gone ? (

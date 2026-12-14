@@ -234,7 +234,11 @@ export class KruStore {
     | { ok: false; errors: Partial<Record<ProfileField, string>> } {
     return this.transaction(() => {
       const stored = this.getProfile();
-      const parsed = parseKruProfile({ ...(stored ?? {}), ...input.patch }, input.today);
+      // A notebook patch changes only the fields it names: the others keep the stored text.
+      const merged: Record<string, unknown> = { ...(stored ?? {}), ...input.patch };
+      const nb = input.patch.notebook;
+      if (nb && typeof nb === 'object' && !Array.isArray(nb)) merged.notebook = { ...(stored?.notebook ?? {}), ...(nb as Record<string, unknown>) };
+      const parsed = parseKruProfile(merged, input.today);
       if (!parsed.ok) return parsed;
       this.join(input.now, input.today);
       this.setMeta('profile', JSON.stringify(parsed.profile));
@@ -539,12 +543,12 @@ export class KruStore {
       const current = this.getAttempt(input.id);
       if (!current) return null;
       if (current.finishedAt !== null) return current;
-      // Once a page has opened the attempt, only a page no older than the last one that saved may
-      // finish it (a newer page takes over at its first save). A submit without an epoch, e.g. from
+      // Once a page has opened the attempt, only the newest page that opened it may finish it (an
+      // older page is refused as soon as a newer one opens, before that one's first save). A submit without an epoch, e.g. from
       // a page loaded before epochs existed, is refused too. Before that, any submit may.
       if (current.pageEpoch > 0) {
         const e = input.epoch;
-        if (typeof e !== 'number' || e < 1 || e > current.pageEpoch || e < current.savedEpoch) return 'stale';
+        if (typeof e !== 'number' || e < 1 || e > current.pageEpoch || e < current.pageEpoch) return 'stale';
         // A newer page sending before its first save takes over too: only from the state it was given.
         if (!input.fromSaved && e > current.savedEpoch && !sameSnapshot(input.base, current.savedEpoch, current.savedSeq)) {
           return { conflict: snapshotOf(current, current.savedSeq) };

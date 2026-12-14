@@ -76,7 +76,12 @@ export default function Profile() {
               สมุดกำลังใจ
             </Text>
             {empty || editNotebook ? (
-              <NotebookEditor key={me.user.id} initial={p.notebook} disabled={saving} onSave={async (notebook) => (await save(me.user.id, { notebook }), setEditNotebook(false))} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
+              <NotebookEditor key={me.user.id} initial={p.notebook} disabled={saving} onSave={async (notebook, base) => {
+                const changed: Partial<Notebook> = {};
+                for (const k of ['goal', 'why', 'affirmation'] as const) if (notebook[k] !== base[k]) changed[k] = notebook[k];
+                if (Object.keys(changed).length) await save(me.user.id, { notebook: changed as Notebook });
+                setEditNotebook(false);
+              }} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
             ) : (
               <View className="gap-3">
                 {(
@@ -105,14 +110,14 @@ export default function Profile() {
           <Card testID="my-info" tone="white" size="card" className="gap-3">
             <Highlight size="small">ข้อมูลของฉัน</Highlight>
             {editInfo ? (
-              <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async (n) => {
+              <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async (n, b) => {
                 // Only what this editor changed: another tab's newer value of a field left alone
                 // is never sent back (birthday: null stays "cleared").
                 const patch: Partial<KruProfile> = {};
-                if (n.nickname !== p.nickname) patch.nickname = n.nickname;
-                if (n.fullName !== p.fullName) patch.fullName = n.fullName;
-                if (n.birthday !== p.birthday) patch.birthday = n.birthday;
-                if (JSON.stringify(n.avatar) !== JSON.stringify(p.avatar)) patch.avatar = n.avatar;
+                if (n.nickname !== b.nickname) patch.nickname = n.nickname;
+                if (n.fullName !== b.fullName) patch.fullName = n.fullName;
+                if (n.birthday !== b.birthday) patch.birthday = n.birthday;
+                if (JSON.stringify(n.avatar) !== JSON.stringify(b.avatar)) patch.avatar = n.avatar;
                 if (Object.keys(patch).length) await save(me.user.id, patch);
                 setEditInfo(false);
               }} onCancel={() => setEditInfo(false)} />
@@ -176,8 +181,10 @@ export default function Profile() {
   );
 }
 
-function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Notebook; onSave: (n: Notebook) => Promise<void>; onCancel?: () => void; disabled: boolean }) {
+function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Notebook; onSave: (n: Notebook, base: Notebook) => Promise<void>; onCancel?: () => void; disabled: boolean }) {
   const [n, setN] = useState(initial);
+  // What the editor opened with: only fields changed from it are sent (another tab's newer values stay).
+  const base = useRef(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // Fixed while its save is on its way: an edit then would be lost when the save closes the editor.
@@ -203,7 +210,7 @@ function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Note
           onPress={async () => {
             setBusy(true);
             try {
-              await onSave(n);
+              await onSave(n, base.current);
             } catch (e) {
               setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
             } finally {
@@ -216,30 +223,30 @@ function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Note
   );
 }
 
-function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfile; onSave: (p: KruProfile) => Promise<void>; onCancel: () => void; disabled: boolean }) {
+function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfile; onSave: (p: KruProfile, base: KruProfile) => Promise<void>; onCancel: () => void; disabled: boolean }) {
+  // What the editor opened with: only fields changed from it are sent.
+  const base = useRef(profile);
   const [nickname, setNickname] = useState(profile.nickname);
   const [fullName, setFullName] = useState(profile.fullName);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
-  const [bd, setBd] = useState({ d: '', m: '', y: '' });
+  const [bd, setBd] = useState(() => {
+    if (!profile.birthday) return { d: '', m: '', y: '' };
+    const [y, m, d] = profile.birthday.split('-').map(Number) as [number, number, number];
+    return { d: String(d), m: String(m), y: String(y + 543) };
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // Fixed while its save is on its way: an edit then would be lost when the save closes the editor.
   const when = <T,>(f: (v: T) => void) => (v: T) => {
     if (!busy) f(v);
   };
-  useEffect(() => {
-    if (profile.birthday) {
-      const [y, m, d] = profile.birthday.split('-').map(Number) as [number, number, number];
-      setBd({ d: String(d), m: String(m), y: String(y + 543) });
-    }
-  }, [profile.birthday]);
   const submit = async () => {
     const any = bd.d || bd.m || bd.y;
     const birthday = any ? birthdayFromThai(Number(bd.d), Number(bd.m), Number(bd.y)) : null;
     if (any && !birthday) return setErrors({ birthday: 'วันเกิดไม่ถูกต้อง' });
     setBusy(true);
     try {
-      await onSave({ ...profile, nickname, fullName, birthday, avatar });
+      await onSave({ ...profile, nickname, fullName, birthday, avatar }, base.current);
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
