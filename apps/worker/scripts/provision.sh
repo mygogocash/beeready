@@ -43,6 +43,10 @@ if [[ -z "$DB_ID" ]]; then
   DB_ID="$(find_db)"
 fi
 [[ -n "$DB_ID" ]] || { echo "could not determine the D1 ID for $DB_NAME" >&2; exit 1; }
+if [[ "$MODE" == prod ]]; then
+  COMMITTED_ID="$(grep -oE 'name: "beeready-prod", id: "[^"]*"' cloudflare.config.ts | grep -oE '[0-9a-f-]{36}' || true)"
+  [[ "$COMMITTED_ID" == "$DB_ID" ]] || { echo "production D1 id $DB_ID differs from the committed $COMMITTED_ID: fix cloudflare.config.ts via a reviewed PR first" >&2; exit 1; }
+fi
 python3 - "$DB_NAME" "$DB_ID" <<'PY'
 import re, sys
 name, db_id = sys.argv[1], sys.argv[2]
