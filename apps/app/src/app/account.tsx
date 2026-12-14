@@ -60,7 +60,7 @@ function AccountContent({ onDeleted }: { onDeleted: (r: { progressErased: boolea
         {signedIn ? `บัญชี Google: ${user.name || 'ผู้ใช้ Google'}` : 'บัญชีผู้เยี่ยมชม (เก็บไว้ในเบราว์เซอร์นี้)'}
       </T>
 
-      <PromoCard signedIn={signedIn} />
+      <PromoCard signedIn={signedIn} userId={signedIn ? user.id : null} />
 
       {signedIn ? <PlanCard userId={user.id} /> : null}
 

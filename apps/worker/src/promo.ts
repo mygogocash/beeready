@@ -70,13 +70,16 @@ export function promoRoutes<E extends { Bindings: Env }>(
       `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
        SELECT ?1, 'promo', ?2, ?3, ?4
        WHERE (SELECT COUNT(*) FROM promo_claim WHERE kind = 'promo') < ?5
+         AND EXISTS (SELECT 1 FROM user WHERE id = ?1)
        ON CONFLICT (user_id) DO NOTHING`,
     )
       .bind(user.id, ref, now, now + days * DAY_MS, spots)
       .run();
     if ((promo.meta.changes ?? 0) === 0) {
       await c.env.DB.prepare(
-        `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at) VALUES (?, 'trial', ?, ?, ?) ON CONFLICT (user_id) DO NOTHING`,
+        // Only for a user that still exists: a claim racing an account deletion must not leave an orphan row.
+        `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
+         SELECT ?1, 'trial', ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1) ON CONFLICT (user_id) DO NOTHING`,
       )
         .bind(user.id, ref, now, now + TRIAL_DAYS_AFTER_PROMO * DAY_MS)
         .run();

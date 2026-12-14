@@ -1,5 +1,5 @@
 import type { PromoResponse } from '@beeready/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button, Card, T } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -12,13 +12,19 @@ const day = (ms: number) => new Date(ms).toLocaleDateString('th-TH', { day: 'num
  * gives the 7-day trial. Shows the live "เหลืออีก X ที่" counter, and the learner's own claim.
  * `signedIn` false: shows the counter only (the sign-up page can reuse this card).
  */
-export function PromoCard({ signedIn }: { signedIn: boolean }) {
+export function PromoCard({ signedIn, userId = null }: { signedIn: boolean; userId?: string | null }) {
   const [promo, setPromo] = useState<PromoResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const activeUser = useRef(userId);
+  activeUser.current = userId;
 
   useEffect(() => {
     let alive = true;
+    // Another account (or sign-out) must never see the previous account's claim.
+    setPromo(null);
+    setError(false);
+    setBusy(false);
     api
       .promo()
       .then((p) => alive && setPromo(p))
@@ -26,19 +32,21 @@ export function PromoCard({ signedIn }: { signedIn: boolean }) {
     return () => {
       alive = false;
     };
-  }, [signedIn]);
+  }, [signedIn, userId]);
 
   if (!promo) return null;
 
   async function claim() {
+    const forUser = userId;
     setBusy(true);
     setError(false);
     try {
-      setPromo(await api.promoClaim(storedRef()));
+      const next = await api.promoClaim(storedRef());
+      if (activeUser.current === forUser) setPromo(next);
     } catch {
-      setError(true);
+      if (activeUser.current === forUser) setError(true);
     } finally {
-      setBusy(false);
+      if (activeUser.current === forUser) setBusy(false);
     }
   }
 
