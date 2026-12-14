@@ -89,7 +89,8 @@ export function ScoreColumns({ columns, passPct = PASS_PCT_DEFAULT }: { columns:
           return (
             <View key={c.label} testID={c.testID} className="min-w-0 flex-1 items-center gap-1 md:max-w-[140px]">
               <View style={{ height: COLUMN_H }} className="w-12 justify-end overflow-hidden rounded-[12px] border border-white/70 md:w-14">
-                <Animated.View style={{ height: grow.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${fill}%`] }) }} className={focus ? 'bg-hive-500' : 'bg-white'} />
+                {/* Animated.View takes no className (NativeWind doesn't wrap it), so the colour goes in style. */}
+                <Animated.View style={{ height: grow.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${fill}%`] }), backgroundColor: focus ? color.honey : color.white }} />
               </View>
               <Text variant="h3" tone="white" className="mt-2">
                 {c.pct === null ? '–' : `${c.pct}%`}

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, type ImageSourcePropType, Platform, useWindowDimensions, View } from 'react-native';
 
 import { useReducedMotion } from './motion';
@@ -116,7 +116,11 @@ export function Bee({ width = 120, flip, tilt = 0 }: { width?: number; flip?: bo
 /** The logo: the bee in a honey circle, then "BeeReady". */
 export function BrandMark({ onDark, size = 46 }: { onDark?: boolean; size?: number }) {
   // Very narrow screens (foldable cover screens): the bee circle alone, so header actions fit.
-  const tiny = useWindowDimensions().width < 340;
+  // Only after mount: the static HTML has no width, and a different first render breaks hydration.
+  const width = useWindowDimensions().width;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const tiny = mounted && width < 340;
   return (
     <View className="flex-row items-center gap-2.5" accessibilityRole="header" accessibilityLabel="BeeReady">
       <View style={[{ width: size, height: size }, hardShadow(2, color.ink)]} className="items-center justify-center overflow-hidden rounded-full border border-cocoa-ink bg-hive-500">

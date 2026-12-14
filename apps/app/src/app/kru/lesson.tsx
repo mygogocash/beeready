@@ -3,8 +3,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Highlight, LessonBanner, Loading, NumberDot, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
-import { KruRichText, NumberedQuestion } from '@/components/kru/choices';
+import { Button, Card, Highlight, LessonBanner, Loading, NumberDot, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
+import { KruRichText, QuizRow } from '@/components/kru/choices';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
@@ -265,7 +265,7 @@ function LessonView({ id }: { id: string }) {
       <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id}>
         <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
         <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} />
-        <View className="flex-row flex-wrap gap-10">
+        <View className="flex-row flex-wrap gap-10 md:mt-6">
           <View className="w-full gap-1 md:w-60" testID="lesson-outline">
             <Text variant="h4" className="mb-2">
               ในบทนี้
@@ -301,21 +301,24 @@ function LessonView({ id }: { id: string }) {
                 <NumberDot n={doc.sections.length + 1} size={30} />
                 <Text variant="h3">ลองทำ {LESSON_QUIZ_SIZE} ข้อ</Text>
               </View>
-              {quiz.map((q, i) => {
-                const review = result?.review.find((r) => r.questionId === q.id);
-                return (
-                  <NumberedQuestion
-                    key={q.id}
-                    n={i + 1}
-                    question={q}
-                    choice={answers[q.id]}
-                    // Fixed while the check is on its way, so the เฉลย shown matches the answer sent.
-                    onChoose={result || busy ? undefined : (c) => setAnswers((a) => ({ ...a, [q.id]: c }))}
-                    review={review}
-                    showExplanation={!!review && (showAll || !review.correct)}
-                  />
-                );
-              })}
+              <Card tone="white" size="card" shadow={false} testID="lesson-quiz-card">
+                {quiz.map((q, i) => {
+                  const review = result?.review.find((r) => r.questionId === q.id);
+                  return (
+                    <QuizRow
+                      key={q.id}
+                      n={i + 1}
+                      last={i === quiz.length - 1}
+                      question={q}
+                      choice={answers[q.id]}
+                      // Fixed while the check is on its way, so the เฉลย shown matches the answer sent.
+                      onChoose={result || busy ? undefined : (c) => setAnswers((a) => ({ ...a, [q.id]: c }))}
+                      review={review}
+                      showExplanation={!!review && (showAll || !review.correct)}
+                    />
+                  );
+                })}
+              </Card>
               {result ? (
                 <View className="flex-row flex-wrap items-center gap-3">
                   <Text variant="h4" testID="quiz-score">

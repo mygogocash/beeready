@@ -95,14 +95,14 @@ function HomeBody({ me }: { me: KruMeResponse }) {
       ) : null}
 
       <SectionTitle title="Parts" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
-      <View className="flex-col gap-6 md:flex-row md:gap-10">
+      <View className="flex-col gap-6 lg:flex-row lg:gap-10">
         {KRU_CATALOG.parts.map((p) => {
           const look = PART_LOOK[p.id];
           const dark = look.tone === 'cocoa';
           return (
             <Link key={p.id} href={`/kru/part?id=${p.id}`} asChild>
-              <Pressable accessibilityRole="link" accessibilityLabel={p.title} testID={`part-card-${p.id}`} className="md:flex-1">
-                <Card tone={look.tone} size="panel" shadow className="min-h-[440px] justify-between gap-4 md:min-h-[515px]" outline>
+              <Pressable accessibilityRole="link" accessibilityLabel={p.title} testID={`part-card-${p.id}`} className="lg:flex-1">
+                <Card tone={look.tone} size="panel" shadow className="min-h-[440px] justify-between gap-4 lg:min-h-[515px]" outline>
                   <View className="gap-1">
                     <Highlight size="h3" tone={look.tone === 'cream' ? 'honey' : 'white'}>
                       {p.title}

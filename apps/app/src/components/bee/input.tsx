@@ -123,7 +123,8 @@ export function NumberBox({
       placeholderTextColor="#A8998E"
       accessibilityLabel={accessibilityLabel}
       aria-invalid={!!invalid}
-      style={{ width }}
+      // `width` is the size it wants; in a row on a narrow phone it shrinks rather than overflow.
+      style={{ width, flexShrink: 1, minWidth: 0 }}
       className={`h-[52px] rounded-[14px] border bg-white text-center font-head text-[22px] text-cocoa-ink ${invalid ? 'border-danger' : 'border-cocoa-900'} ${
         disabled ? 'opacity-40' : ''
       }`}

@@ -128,7 +128,7 @@ export function FooterBar({ links, lineLabel = 'แอดไลน์ @beeready'
 export function SectionHeading({ title, sub, right, testID }: { title: string; sub?: string; right?: ReactNode; testID?: string }) {
   return (
     <View testID={testID} className="mt-10 flex-row flex-wrap items-center justify-between gap-4 md:mt-[70px]">
-      <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-10 gap-y-3">
+      <View className="min-w-full flex-1 flex-row flex-wrap items-center gap-x-10 gap-y-3 sm:min-w-0">
         <View className="rounded-[7px] bg-hive-500 px-2">
           <Text variant="h2">{title}</Text>
         </View>
