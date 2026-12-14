@@ -13,11 +13,11 @@ Worker `beeready-prod`, D1 `beeready-prod` (APAC, created empty), one SQLite Dur
 - [ ] PR 16 (features + email verification) merged; PR 28 (billing) merged, billing OFF (no Stripe secrets)
 - [ ] Migrations on main apply cleanly to a copy: `bun run db:migrate:staging` already ran in staging
 - [ ] Deploy staging from main; verify sign-up, email verification mail, password reset, a practice run, export/delete account
-- [ ] `RESEND_API_KEY` set on prod; `MAINTENANCE` secret deleted (`cf workers secrets delete MAINTENANCE --worker beeready-prod --mode prod`) only after `RESEND_API_KEY` is set and the manual checks pass. The deploy workflow's smoke check needs maintenance OFF, so later releases run only after that
+- [ ] `RESEND_API_KEY` set on prod; `MAINTENANCE` secret deleted (`cf workers secrets delete MAINTENANCE --worker beeready-prod --mode prod`) once `RESEND_API_KEY` is set. This opens the site, so do it only after staging is verified. Maintenance returns 503, so the smoke check and the manual registration check below need it OFF; if they fail, set `MAINTENANCE=true` again
 - [ ] Run **Deploy production** on the same commit; approve in GitHub
 - [ ] Smoke: `apps/worker/scripts/smoke.sh https://beeready.formulal.cc` (the workflow does this)
 - [ ] Manual: register with a real inbox, verify email, log in, practice, log out; check headers (`curl -I`) and `/api/health` shows `beeready.formulal.cc`
-- [ ] Turn maintenance off; set the GitHub repo homepage to https://beeready.formulal.cc
+- [ ] Set the GitHub repo homepage to https://beeready.formulal.cc
 - [ ] Later: live Stripe keys, Google OAuth client, prod admin, Cloudflare Access on prod admin
 
 ## Rollback
