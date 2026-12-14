@@ -20,6 +20,9 @@ export interface Env {
   ANSWER_CHECK_LIMIT: RateLimit;
   /** "false": the guest clean-up cron deletes. Anything else (or unset): it only logs counts. */
   GUEST_CLEANUP_DRY_RUN?: string;
+  /** Launch promo size and length (src/promo.ts); defaults 1000 spots, 60 days. */
+  PROMO_SPOTS?: string;
+  PROMO_DAYS?: string;
   /** Rate limiter for POST /api/billing/checkout and /portal (each reaches Stripe), keyed by user ID. */
   BILLING_LIMIT: RateLimit;
   /** Rate limiter for GET /api/account/export (download my data), keyed by user ID. */

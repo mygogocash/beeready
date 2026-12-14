@@ -27,3 +27,15 @@ export const stripeEvent = sqliteTable('stripe_event', {
   id: text('id').primaryKey(),
   processedAt: integer('processed_at').notNull(),
 });
+
+/**
+ * Launch promo / no-card trial claims (promo.ts): one per user. kind 'promo' = free access for the
+ * first N sign-ups, 'trial' = the 7-day trial after they are gone. `ref` is the QR / link source tag.
+ */
+export const promoClaim = sqliteTable('promo_claim', {
+  userId: text('user_id').primaryKey(),
+  kind: text('kind').notNull(),
+  ref: text('ref'),
+  claimedAt: integer('claimed_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+});

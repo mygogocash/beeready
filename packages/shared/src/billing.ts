@@ -16,3 +16,17 @@ export interface BillingStatus {
   /** Whole baht per period, read from the Stripe prices; null when unknown. */
   prices: { monthly: number | null; yearly: number | null };
 }
+
+export type PromoKind = 'promo' | 'trial';
+
+/** GET /api/promo and POST /api/promo/claim */
+export interface PromoResponse {
+  /** Free spots in the launch promo, and how many are left. */
+  spots: number;
+  left: number;
+  /** Days of free access a promo spot gives, and the no-card trial length once the spots are gone. */
+  days: number;
+  trialDays: number;
+  /** This user's claim, if signed in and claimed. Times are Unix milliseconds. */
+  mine: { kind: PromoKind; expiresAt: number; active: boolean } | null;
+}

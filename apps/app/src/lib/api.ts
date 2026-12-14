@@ -6,6 +6,7 @@ import type {
   DeleteAccountRequest,
   DeleteAccountResponse,
   FeaturesResponse,
+  PromoResponse,
   MeResponse,
   Profile,
   ProgressSummary,
@@ -104,6 +105,8 @@ export const api = {
       callbackURL,
       errorCallbackURL: `${callbackURL}${callbackURL.includes('?') ? '&' : '?'}signin=error`,
     }),
+  promo: () => request<PromoResponse>('GET', '/api/promo'),
+  promoClaim: (ref: string | null) => request<PromoResponse>('POST', '/api/promo/claim', { ref }),
   billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
   /** Stripe Checkout URL for a plan: the app sends the browser there. */
   billingCheckout: (plan: BillingPlan, userId: string) => request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId }),

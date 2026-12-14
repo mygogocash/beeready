@@ -30,6 +30,7 @@ import { HTTPException } from 'hono/http-exception';
 
 import { createAuth } from './auth';
 import { billingRoutes, cancelForDeletion } from './billing';
+import { promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
@@ -126,6 +127,8 @@ billingRoutes(app, async (c, opts) => {
   const user = await requireUser(c, opts);
   return user as { id: string; email: string; name?: string | null; isAnonymous?: boolean | null } | null;
 });
+
+promoRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
 
 app.on(['GET', 'POST'], '/auth/*', (c) => authFor(c).handler(c.req.raw));
 
@@ -436,7 +439,7 @@ const PLACEHOLDER_EMAIL = /@[a-z0-9.-]+\.beeready\.invalid$/i;
 
 /** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
 async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
-  const [users, accounts, sessions, billingRows] = await db.batch([
+  const [users, accounts, sessions, billingRows, promoRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
@@ -445,7 +448,9 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     db
       .prepare(`SELECT stripe_customer_id, stripe_subscription_id, status, trial_end, current_period_end, cancel_at_period_end FROM billing WHERE user_id = ?`)
       .bind(userId),
+    db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(userId),
   ]);
+  const pr = (promoRows!.results as { kind: string; ref: string | null; claimed_at: number; expires_at: number }[])[0];
   type BillingRow = { stripe_customer_id: string; stripe_subscription_id: string | null; status: string | null; trial_end: number | null; current_period_end: number | null; cancel_at_period_end: number };
   const b = (billingRows!.results as BillingRow[])[0];
   type UserRow = { id: string; name: string; email: string; image: string | null; created_at: number; updated_at: number; is_anonymous: number | null };
@@ -470,6 +475,7 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
           cancelAtPeriodEnd: !!b.cancel_at_period_end,
         }
       : null,
+    promo: pr ? { kind: pr.kind, ref: pr.ref, claimedAt: new Date(pr.claimed_at).toISOString(), expiresAt: new Date(pr.expires_at).toISOString() } : null,
     signInMethods: (accounts!.results as { provider_id: string; account_id: string; created_at: number }[]).map((a) => ({
       provider: a.provider_id,
       accountId: a.account_id,

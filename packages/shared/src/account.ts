@@ -94,6 +94,8 @@ export interface ExportedAccount {
     currentPeriodEnd: string | null;
     cancelAtPeriodEnd: boolean;
   } | null;
+  /** Launch promo or trial claim, with the link source tag (`ref`) it came from. */
+  promo: { kind: string; ref: string | null; claimedAt: string; expiresAt: string } | null;
   /** Signed-in devices, without the session token. */
   sessions: {
     createdAt: string;

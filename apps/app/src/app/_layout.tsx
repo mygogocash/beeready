@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAppFonts } from '@/lib/fonts';
+import { captureRef } from '@/lib/ref';
 import { startSync } from '@/lib/store';
 
 // LINE: src/lib/liff*.ts and use-line-session.ts are kept but not imported, so LIFF stays inactive
@@ -18,6 +19,7 @@ export default function RootLayout() {
     // First effect after hydration: React is attached and taps work. Used for TTI measurements.
     if (Platform.OS === 'web') performance.mark('bee:hydrated');
     // Read localStorage, then make sure there is a session (a guest if needed) and sync progress.
+    captureRef(); // ?ref= from a QR / link, kept for the promo claim
     startSync();
   }, []);
   // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.

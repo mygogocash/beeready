@@ -181,6 +181,8 @@ export default defineConfig((ctx) => {
 					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
 					BILLING_LIMIT: bindings.rateLimit({ namespace: "7133", simple: BILLING_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
+					PROMO_SPOTS: bindings.text("3"),
+					PROMO_DAYS: bindings.text("60"),
 					// Fixed fake Stripe values; the tests replace the Stripe client (test/billing.test.ts).
 					STRIPE_SECRET_KEY: bindings.text("sk_test_beeready_fake"),
 					STRIPE_WEBHOOK_SECRET: bindings.text("whsec_beeready_test"),
@@ -253,6 +255,9 @@ export default defineConfig((ctx) => {
 				...maintenance,
 				...stripeLocal,
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
+				// Launch promo (src/promo.ts): first N sign-ups free for D days, then a 7-day trial.
+				PROMO_SPOTS: bindings.text("1000"),
+				PROMO_DAYS: bindings.text("60"),
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},
 			exports: WORKER_EXPORTS,
