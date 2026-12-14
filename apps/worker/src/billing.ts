@@ -169,15 +169,21 @@ export async function cancelForDeletion(env: Env, userId: string): Promise<void>
   if (!row) return;
   if (!env.STRIPE_SECRET_KEY) throw new Error('billing: user has a Stripe customer but the key is missing');
   const stripe = stripeFor(env);
-  const subs = await stripe.subscriptions.list({ customer: row.stripeCustomerId, status: 'all', limit: 100 });
-  for (const sub of subs.data) {
-    if (sub.status === 'canceled' || sub.status === 'incomplete_expired') continue;
-    try {
-      await stripe.subscriptions.cancel(sub.id);
-    } catch (e) {
-      // Already cancelled on Stripe's side is fine; anything else must stop the deletion.
-      if ((e as { code?: string }).code !== 'resource_missing') throw e;
+  // No status filter: Stripe then lists every subscription that is not already cancelled. Read all pages.
+  let startingAfter: string | undefined;
+  for (;;) {
+    const page = await stripe.subscriptions.list({ customer: row.stripeCustomerId, limit: 100, ...(startingAfter ? { starting_after: startingAfter } : {}) });
+    for (const sub of page.data) {
+      if (sub.status === 'canceled' || sub.status === 'incomplete_expired') continue;
+      try {
+        await stripe.subscriptions.cancel(sub.id);
+      } catch (e) {
+        // Already cancelled on Stripe's side is fine; anything else must stop the deletion.
+        if ((e as { code?: string }).code !== 'resource_missing') throw e;
+      }
     }
+    if (!page.has_more || page.data.length === 0) break;
+    startingAfter = page.data[page.data.length - 1]!.id;
   }
 }
 
@@ -274,6 +280,7 @@ export function billingRoutes<E extends { Bindings: Env }>(
     if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
     const user = await requireUser(c, { fresh: true });
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    if (!(await c.env.BILLING_LIMIT.limit({ key: user.id })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
     const body = (await c.req.json().catch(() => null)) as { plan?: unknown; userId?: unknown } | null;
     if (body?.plan !== 'monthly' && body?.plan !== 'yearly') return c.json({ error: 'invalid_plan' }, 400, noStore);
     // The page names the account it is showing; if the browser's session is another one by now, stop.
@@ -287,6 +294,7 @@ export function billingRoutes<E extends { Bindings: Env }>(
     if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
     const user = await requireUser(c, { fresh: true });
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    if (!(await c.env.BILLING_LIMIT.limit({ key: user.id })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
     const body = (await c.req.json().catch(() => null)) as { userId?: unknown } | null;
     if (typeof body?.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     const result = await createPortal(c.env, user.id);

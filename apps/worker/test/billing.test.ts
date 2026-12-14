@@ -50,7 +50,12 @@ function installFakeStripe() {
 	loose.billingPortal = { sessions: { create: async () => ({ url: "https://billing.stripe.test/p/1" }) } };
 	loose.subscriptions = {
 		retrieve: async (id: string) => state.subs.get(id)!,
-		list: async (p: { customer: string }) => ({ data: [...state.subs.values()].filter((x) => x.customer === p.customer && !state.cancelled.includes(x.id)) }),
+		list: async (p: { customer: string; starting_after?: string }) => {
+			const all = [...state.subs.values()].filter((x) => x.customer === p.customer && !state.cancelled.includes(x.id));
+			// Pages of one, to prove the Worker reads every page.
+			const start = p.starting_after ? all.findIndex((x) => x.id === p.starting_after) + 1 : 0;
+			return { data: all.slice(start, start + 1), has_more: start + 1 < all.length };
+		},
 		cancel: async (id: string) => {
 			if (state.cancelFails) throw new Error("stripe down");
 			state.cancelled.push(id);
@@ -235,6 +240,22 @@ describe("billing", () => {
 		const res = await client.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() });
 		expect(res.status).toBe(200);
 		expect(state.cancelled).toEqual(["sub_unsaved"]);
+	});
+
+	it("limits Checkout and portal creation per user", async () => {
+		const { client } = await signedInUser("rl1");
+		const statuses: number[] = [];
+		for (let i = 0; i < 12; i++) statuses.push((await client.post("/api/billing/portal")).status);
+		expect(statuses).toContain(429);
+	});
+
+	it("cancels every live subscription across Stripe pages at deletion", async () => {
+		const { client, id } = await signedInUser("del3");
+		await client.post("/api/billing/checkout", { plan: "monthly" });
+		const cust = (await env.DB.prepare("SELECT stripe_customer_id AS c FROM billing WHERE user_id = ?").bind(id).first<{ c: string }>())!.c;
+		for (const n of ["p1", "p2", "p3"]) state.subs.set(`sub_${n}`, sub(`sub_${n}`, cust, id));
+		expect((await client.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() })).status).toBe(200);
+		expect(state.cancelled.sort()).toEqual(["sub_p1", "sub_p2", "sub_p3"]);
 	});
 
 	it("cancels the subscription before deleting the account, and keeps the account if Stripe fails", async () => {

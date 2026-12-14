@@ -60,6 +60,7 @@ const MODES = {
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
 		exportLimitNamespace: "7121",
+		billingLimitNamespace: "7131",
 		// "false" = the guest clean-up deletes; anything else only logs counts.
 		guestCleanupDryRun: "false" as string,
 	},
@@ -72,6 +73,7 @@ const MODES = {
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
 		exportLimitNamespace: "7122",
+		billingLimitNamespace: "7132",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
@@ -97,6 +99,10 @@ const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
 // "Download my data" (GET /api/account/export) per user: each export reads the user's whole history.
 // A person needs one; a few a minute covers a retry. The Vitest mode uses the same limit.
 const EXPORT_LIMIT = { limit: 3, period: 60 } as const;
+
+// Checkout and portal creation (POST /api/billing/*) per user: each call creates a Stripe object, so
+// cap it. A person clicks once; ten a minute covers retries and a double click.
+const BILLING_LIMIT = { limit: 10, period: 60 } as const;
 
 // 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
 // many cron jobs that start at :00. A short purge-queue pass, then the guest clean-up.
@@ -173,6 +179,7 @@ export default defineConfig((ctx) => {
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
+					BILLING_LIMIT: bindings.rateLimit({ namespace: "7133", simple: BILLING_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
 					// Fixed fake Stripe values; the tests replace the Stripe client (test/billing.test.ts).
 					STRIPE_SECRET_KEY: bindings.text("sk_test_beeready_fake"),
@@ -242,6 +249,7 @@ export default defineConfig((ctx) => {
 				}),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				EXPORT_LIMIT: bindings.rateLimit({ namespace: mode.exportLimitNamespace, simple: EXPORT_LIMIT }),
+				BILLING_LIMIT: bindings.rateLimit({ namespace: mode.billingLimitNamespace, simple: BILLING_LIMIT }),
 				...maintenance,
 				...stripeLocal,
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.

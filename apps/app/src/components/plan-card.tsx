@@ -30,6 +30,17 @@ export function PlanCard({ userId }: { userId: string }) {
     };
   }, [userId]);
 
+  // Back from Stripe: the browser may restore this page from its back/forward cache with the
+  // button still busy, so clear it when the page is shown again.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(null);
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
+
   if (!status?.enabled) return null;
 
   async function go(kind: BillingPlan | 'portal') {
