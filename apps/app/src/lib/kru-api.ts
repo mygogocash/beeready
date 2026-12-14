@@ -154,7 +154,7 @@ export const kruApi = {
     request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers, submissionId, quizRev } satisfies Partial<KruQuizRequest>, undefined, WRITE_DEADLINE_MS),
   /** owner: the learner the page shows (a restart must only drop that learner's unfinished try). */
   startSet: (id: string, body: KruStartRequest, owner?: string) =>
-    request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body, owner),
+    request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body, owner, WRITE_DEADLINE_MS),
   /**
    * Opens an attempt on this page: an unfinished one gets a new page number (its saves count from
    * then on), a finished one gives its results. With `owner`, refused (409 account_changed) unless
