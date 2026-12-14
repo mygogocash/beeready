@@ -29,6 +29,13 @@ describe("launch promo", () => {
 		expect(res.body).toMatchObject({ spots: 3, left: 3, days: 60, trialDays: 7, mine: null });
 	});
 
+	it("refuses a claim made for another account and hides claims from a mismatched page", async () => {
+		const c = await user("m");
+		expect((await c.post("/api/promo/claim", { ref: null, userId: "someone-else" })).status).toBe(409);
+		expect((await c.post("/api/promo/claim", { ref: null })).status).toBe(200);
+		expect(((await c.get("/api/promo?userId=someone-else")).body as { mine: unknown }).mine).toBeNull();
+	});
+
 	it("gives the first spots 60 free days, then the 7-day trial, once per user", async () => {
 		const clients = [await user("a"), await user("b"), await user("c"), await user("d")];
 		const day = 86_400_000;

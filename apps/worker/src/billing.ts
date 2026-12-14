@@ -189,6 +189,12 @@ export async function cancelForDeletion(env: Env, userId: string): Promise<void>
     if (!page.has_more || page.data.length === 0) break;
     startingAfter = page.data[page.data.length - 1]!.id;
   }
+  // Erase the processor-side copy too (email, name, user ID on the Stripe customer). Stripe keeps invoices/tax records it must.
+  try {
+    await stripe.customers.del(row.stripeCustomerId);
+  } catch (e) {
+    if ((e as { code?: string }).code !== 'resource_missing') throw e;
+  }
 }
 
 /** The subscription ID an event is about, or null if it is about none. */

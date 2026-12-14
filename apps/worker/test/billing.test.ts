@@ -25,6 +25,7 @@ const state = {
 	checkoutParams: [] as any[],
 	checkoutKeys: [] as string[],
 	cancelled: [] as string[],
+	customersDeleted: [] as string[],
 	cancelFails: false,
 };
 
@@ -32,6 +33,10 @@ function installFakeStripe() {
 	const fake = Object.create(real) as Stripe;
 	const loose = fake as any;
 	loose.customers = {
+		del: async (id: string) => {
+			state.customersDeleted.push(id);
+			return { id, deleted: true };
+		},
 		create: async (_p: unknown, o: { idempotencyKey: string }) => {
 			state.customersCreated++;
 			return { id: `cus_${o.idempotencyKey.slice(-8)}` };
@@ -83,6 +88,7 @@ beforeEach(() => {
 	state.checkoutParams = [];
 	state.checkoutKeys = [];
 	state.cancelled = [];
+	state.customersDeleted = [];
 	state.cancelFails = false;
 	resetPriceCache();
 	installFakeStripe();
@@ -268,6 +274,7 @@ describe("billing", () => {
 		for (const n of ["p1", "p2", "p3"]) state.subs.set(`sub_${n}`, sub(`sub_${n}`, cust, id));
 		expect((await client.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() })).status).toBe(200);
 		expect(state.cancelled.sort()).toEqual(["sub_p1", "sub_p2", "sub_p3"]);
+		expect(state.customersDeleted).toEqual([cust]);
 	});
 
 	it("cancels the subscription before deleting the account, and keeps the account if Stripe fails", async () => {

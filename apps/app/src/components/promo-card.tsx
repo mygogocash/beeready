@@ -26,7 +26,7 @@ export function PromoCard({ signedIn, userId = null }: { signedIn: boolean; user
     setError(false);
     setBusy(false);
     api
-      .promo()
+      .promo(userId)
       .then((p) => alive && setPromo(p))
       .catch(() => alive && setPromo(null));
     return () => {
@@ -41,7 +41,7 @@ export function PromoCard({ signedIn, userId = null }: { signedIn: boolean; user
     setBusy(true);
     setError(false);
     try {
-      const next = await api.promoClaim(storedRef());
+      const next = await api.promoClaim(storedRef(), forUser);
       if (activeUser.current === forUser) setPromo(next);
     } catch {
       if (activeUser.current === forUser) setError(true);

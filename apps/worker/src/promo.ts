@@ -53,7 +53,10 @@ export function promoRoutes<E extends { Bindings: Env }>(
 
   app.get('/promo', async (c) => {
     const user = await requireUser(c);
-    return c.json(await build(c.env, user && !user.isAnonymous ? user.id : null, Date.now()), 200, noStore);
+    // The page says which account it shows; if the session is another one, return nothing private.
+    const shown = c.req.query('userId');
+    const mismatch = !!user && !!shown && shown !== user.id;
+    return c.json(await build(c.env, user && !user.isAnonymous && !mismatch ? user.id : null, Date.now()), 200, noStore);
   });
 
   app.post('/promo/claim', async (c) => {
@@ -61,7 +64,8 @@ export function promoRoutes<E extends { Bindings: Env }>(
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
     if (user.isAnonymous) return c.json({ error: 'account_required' }, 400, noStore);
     if (!(await c.env.BILLING_LIMIT.limit({ key: user.id })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
-    const body = (await c.req.json().catch(() => null)) as { ref?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { ref?: unknown; userId?: unknown } | null;
+    if (typeof body?.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     const ref = cleanRef(body?.ref);
     const { spots, days } = promoConfig(c.env);
     const now = Date.now();
