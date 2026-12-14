@@ -23,6 +23,7 @@ const state = {
 	subs: new Map<string, FakeSub>(),
 	customersCreated: 0,
 	checkoutParams: [] as any[],
+	checkoutKeys: [] as string[],
 	cancelled: [] as string[],
 	cancelFails: false,
 };
@@ -38,8 +39,9 @@ function installFakeStripe() {
 	};
 	loose.checkout = {
 		sessions: {
-			create: async (p: unknown) => {
+			create: async (p: unknown, o?: { idempotencyKey?: string }) => {
 				state.checkoutParams.push(p);
+				state.checkoutKeys.push(o?.idempotencyKey ?? "");
 				return { id: "cs_test_1", url: "https://checkout.stripe.test/c/cs_test_1" };
 			},
 		},
@@ -79,6 +81,7 @@ beforeEach(() => {
 	state.subs.clear();
 	state.customersCreated = 0;
 	state.checkoutParams = [];
+	state.checkoutKeys = [];
 	state.cancelled = [];
 	state.cancelFails = false;
 	resetPriceCache();
@@ -240,6 +243,15 @@ describe("billing", () => {
 		const res = await client.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() });
 		expect(res.status).toBe(200);
 		expect(state.cancelled).toEqual(["sub_unsaved"]);
+	});
+
+	it("sends the same idempotency key and parameters for a repeated Checkout, so Stripe returns one session", async () => {
+		const { client } = await signedInUser("idem1");
+		await client.post("/api/billing/checkout", { plan: "monthly" });
+		await client.post("/api/billing/checkout", { plan: "monthly" });
+		expect(state.checkoutKeys[0]).toBe(state.checkoutKeys[1]);
+		expect(state.checkoutKeys[0]).toMatch(/^beeready-checkout-.+-monthly-\d+$/);
+		expect(state.checkoutParams[0]).toEqual(state.checkoutParams[1]);
 	});
 
 	it("limits Checkout and portal creation per user", async () => {

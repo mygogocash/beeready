@@ -64,9 +64,10 @@ export function statusOf(env: Env, row: Row | undefined | null, prices: BillingS
   };
 }
 
-function randomLetters(n: number): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(n));
-  return Array.from(bytes, (b) => String.fromCharCode(97 + (b % 26))).join('');
+/** 8 lowercase letters derived from a key: stable for retries (Stripe needs identical parameters), random-looking. */
+async function lettersFor(key: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)));
+  return Array.from(digest.slice(0, 8), (b) => String.fromCharCode(97 + (b % 26))).join('');
 }
 
 /** Stripe customer for this user: reuse the stored one, else create one (idempotent per user). */
@@ -133,6 +134,7 @@ export async function createCheckout(env: Env, user: BillingUser, plan: Plan): P
   if (row?.status && LIVE.has(row.status)) return { error: 'already_subscribed', status: 409 };
   const origin = new URL(env.BETTER_AUTH_URL).origin;
   const price = plan === 'yearly' ? env.STRIPE_PRICE_YEARLY! : env.STRIPE_PRICE_MONTHLY!;
+  const idempotencyKey = `beeready-checkout-${user.id}-${plan}-${Math.floor(Date.now() / 1_800_000)}`;
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
@@ -142,8 +144,10 @@ export async function createCheckout(env: Env, user: BillingUser, plan: Plan): P
     subscription_data: { trial_period_days: TRIAL_DAYS, metadata: { user_id: user.id } },
     success_url: `${origin}/account?checkout=success`,
     cancel_url: `${origin}/account?checkout=cancel`,
-    integration_identifier: `beeready_web_${randomLetters(8)}`,
-  } as Stripe.Checkout.SessionCreateParams);
+    integration_identifier: `beeready_web_${await lettersFor(idempotencyKey)}`,
+    // Same user, plan and half hour: Stripe returns the same session, so a double click or two tabs
+    // cannot start two subscriptions (different plans in the same half hour are caught by the webhook).
+  } as Stripe.Checkout.SessionCreateParams, { idempotencyKey });
   if (!session.url) return { error: 'no_checkout_url', status: 502 };
   return { url: session.url };
 }
@@ -230,34 +234,50 @@ async function applyEvent(env: Env, stripe: Stripe, event: Stripe.Event): Promis
     await markEvent.run();
     return 'ignored';
   }
-  // The time this state was read: a handler that read Stripe earlier never overwrites one that read later.
-  const fetchedAt = Date.now();
-  const sub = await stripe.subscriptions.retrieve(subId);
-  const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
-  const row = await drizzle(env.DB).select().from(billing).where(eq(billing.stripeCustomerId, customerId)).get();
-  if (!row) throw new Error('billing: unknown Stripe customer');
-  const claimed = sub.metadata?.user_id;
-  if (claimed && claimed !== row.userId) throw new Error('billing: subscription user mismatch');
-  const storedLive = !!row.stripeSubscriptionId && !!row.status && LIVE.has(row.status);
-  const same = row.stripeSubscriptionId === sub.id;
-  const incomingLive = LIVE.has(sub.status);
-  if (!same && storedLive) {
-    // A second Checkout (two tabs) made another subscription while one is live. Keep the first and
-    // end the extra one, which is still in its free trial, so the person is never billed twice.
-    if (incomingLive) {
-      await stripe.subscriptions.cancel(sub.id).catch((e: unknown) => {
-        if ((e as { code?: string }).code !== 'resource_missing') throw e;
-      });
-    }
-    await markEvent.run();
-    return 'ignored';
+  // Which customer? The event object names it; if not, ask Stripe once.
+  const obj = event.data.object as unknown as { customer?: unknown };
+  let customerId = typeof obj.customer === 'string' ? obj.customer : ((obj.customer as { id?: string } | null)?.id ?? null);
+  if (!customerId) {
+    const first = await stripe.subscriptions.retrieve(subId);
+    customerId = typeof first.customer === 'string' ? first.customer : first.customer.id;
   }
-  const priceId = sub.items?.data?.[0]?.price?.id ?? null;
-  const update = env.DB.prepare(
-    `UPDATE billing SET stripe_subscription_id = ?, status = ?, price_id = ?, trial_end = ?, current_period_end = ?, cancel_at_period_end = ?, updated_at = ? WHERE user_id = ? AND updated_at <= ?`,
-  ).bind(sub.id, sub.status, priceId, sub.trial_end ?? null, periodEndOf(sub), sub.cancel_at_period_end ? 1 : 0, fetchedAt, row.userId, fetchedAt);
-  await env.DB.batch([update, markEvent]);
-  return 'applied';
+  // Compare-and-set on the row's version (updated_at): read the row, THEN read Stripe, then write only
+  // if nobody changed the row in between; if someone did, read both again. So a handler that read
+  // Stripe earlier can never overwrite one that read later, and the duplicate-subscription check below
+  // always sees the row it writes against. Gives up (500, so Stripe retries) after a few conflicts.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const row = await drizzle(env.DB).select().from(billing).where(eq(billing.stripeCustomerId, customerId)).get();
+    if (!row) throw new Error('billing: unknown Stripe customer');
+    const sub = await stripe.subscriptions.retrieve(subId);
+    const subCustomer = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
+    if (subCustomer !== customerId) throw new Error('billing: subscription customer mismatch');
+    const claimed = sub.metadata?.user_id;
+    if (claimed && claimed !== row.userId) throw new Error('billing: subscription user mismatch');
+    const storedLive = !!row.stripeSubscriptionId && !!row.status && LIVE.has(row.status);
+    const same = row.stripeSubscriptionId === sub.id;
+    if (!same && storedLive) {
+      // A second Checkout (two tabs) made another subscription while one is live. Keep the first and
+      // end the extra one, which is still in its free trial, so the person is never billed twice.
+      if (LIVE.has(sub.status)) {
+        await stripe.subscriptions.cancel(sub.id).catch((e: unknown) => {
+          if ((e as { code?: string }).code !== 'resource_missing') throw e;
+        });
+      }
+      await markEvent.run();
+      return 'ignored';
+    }
+    const priceId = sub.items?.data?.[0]?.price?.id ?? null;
+    const version = Math.max(Date.now(), row.updatedAt + 1);
+    const update = env.DB.prepare(
+      `UPDATE billing SET stripe_subscription_id = ?, status = ?, price_id = ?, trial_end = ?, current_period_end = ?, cancel_at_period_end = ?, updated_at = ? WHERE user_id = ? AND updated_at = ?`,
+    ).bind(sub.id, sub.status, priceId, sub.trial_end ?? null, periodEndOf(sub), sub.cancel_at_period_end ? 1 : 0, version, row.userId, row.updatedAt);
+    const result = await update.run();
+    if ((result.meta.changes ?? 0) === 1) {
+      await markEvent.run();
+      return 'applied';
+    }
+  }
+  throw new Error('billing: row kept changing, retry');
 }
 
 export function billingRoutes<E extends { Bindings: Env }>(
