@@ -2,6 +2,7 @@ import {
   CELEBRATION_MS,
   KRU_CATALOG,
   EMPTY_ATTEMPT_STATE,
+  type KruAttemptResponse,
   type KruAttemptState,
   type KruOpenAttemptResponse,
   type KruSnapshotChanged,
@@ -25,6 +26,7 @@ import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
+import { takeStarted } from '@/lib/kru-handoff';
 import { kruMeReady, refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { clearKruUnsaved, kruWritesBlocked, onKruWritesChange, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
 
@@ -37,14 +39,18 @@ export default function AttemptPage() {
     async () => {
       // Waits for the learner, so the attempt is opened once, already for the right one.
       const owner = (await kruMeReady())?.user.id ?? null;
+      // Just started on the set screen: its answer is already this page's opening (no second request).
+      const started = takeStarted(id ?? '', owner);
+      if (started) return { data: started.open as KruAttemptResponse, owner, sentAt: started.sentAt, receivedAt: started.receivedAt };
       // When the request left: the Worker's clock reading (serverNow) was taken after it.
       const sentAt = Date.now();
-      return { data: await kruApi.openAttempt(id ?? '', owner ?? undefined), owner, sentAt };
+      const data = await kruApi.openAttempt(id ?? '', owner ?? undefined);
+      return { data, owner, sentAt, receivedAt: Date.now() };
     },
     [id],
     { toast: false },
   );
-  const attempt = { ...loaded, data: loaded.data?.data ?? null, owner: loaded.data?.owner ?? null, sentAt: loaded.data?.sentAt ?? Date.now() };
+  const attempt = { ...loaded, data: loaded.data?.data ?? null, owner: loaded.data?.owner ?? null, sentAt: loaded.data?.sentAt ?? Date.now(), receivedAt: loaded.data?.receivedAt ?? Date.now() };
   // A result shows only for the learner it was scored for (see below).
   const [result, setResult] = useState<{ r: KruResultResponse; owner: string } | null>(null);
   const [celebrate, setCelebrate] = useState(false);
@@ -86,6 +92,9 @@ export default function AttemptPage() {
       </>
     );
   }
+  // Signed out here (the account did not just fail to refresh): the previous learner's unfinished
+  // test and answers are not shown, also after going Back to this screen.
+  if (learner && !meId && !meFailed) return <KruPage><Loading /></KruPage>;
   // The test keeps its unsaved answers on this device per learner, so it waits for the learner.
   if (!learner || attempt.owner !== learner) {
     if (!meFailed || learner) return <KruPage><Loading /></KruPage>;
@@ -97,6 +106,7 @@ export default function AttemptPage() {
       userId={learner}
       open={attempt.data as KruOpenAttemptResponse}
       sentAt={attempt.sentAt}
+      receivedAt={attempt.receivedAt}
       onFinished={(r) => {
         setResult({ r, owner: learner });
         setCelebrate(!!r.celebration);
@@ -137,7 +147,7 @@ function snapshotOf(e: unknown): KruSnapshotChanged | null {
   return b && Number.isInteger(b.epoch) && Number.isInteger(b.seq) ? b : null;
 }
 
-function TestPage({ userId, open, sentAt, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; sentAt: number; onFinished: (r: KruResultResponse) => void }) {
+function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; sentAt: number; receivedAt: number; onFinished: (r: KruResultResponse) => void }) {
   const [restored] = useState(() => restoreUnsaved(userId, open));
   const [state, setStateRaw] = useState<KruAttemptState>(restored ?? open.state ?? EMPTY_ATTEMPT_STATE);
   // The latest state, for merging when another page's save is found (mergeAttemptStates).
@@ -167,6 +177,13 @@ function TestPage({ userId, open, sentAt, onFinished }: { userId: string | null;
   // is left, however slow the answer was (the Worker's own cutoff still decides). Change times use
   // the same clock, so two devices order their edits by the Worker's time, not their own.
   const skew = useRef(typeof open.serverNow === 'number' ? open.serverNow - sentAt : 0);
+  // For ordering edits across devices: the Worker's reading matched to when its answer arrived, so
+  // the open request's outbound delay is not added to this device's edit times.
+  const editSkew = useRef(typeof open.serverNow === 'number' ? open.serverNow - receivedAt : 0);
+  // This device's clock, advanced by elapsed time that a wall-clock change (a timezone or manual
+  // adjustment) can't move, for the countdown and for edit times.
+  const clock = useRef({ wall: Date.now(), mono: typeof performance !== 'undefined' ? performance.now() : 0 });
+  const nowMs = () => (typeof performance !== 'undefined' ? clock.current.wall + (performance.now() - clock.current.mono) : Date.now());
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -234,6 +251,32 @@ function TestPage({ userId, open, sentAt, onFinished }: { userId: string | null;
         if (save.current) clearTimeout(save.current);
         if (userId) clearKruUnsaved(userId, open.attemptId);
         if (alive.current) setGone(true);
+        return;
+      }
+      // Signed out or another account here: no retry loop. The device copy stays under this learner,
+      // and the account is checked (this page leaves when the learner is no longer the same).
+      if (e instanceof ApiError && (e.status === 401 || e.code === 'account_changed')) {
+        if (save.current) clearTimeout(save.current);
+        pending.current = pending.current ?? snapshot;
+        if (alive.current) setUnsaved(true);
+        void refreshKruMe().catch(() => undefined);
+        return;
+      }
+      // Already scored (a send whose answer was lost went through): nothing more is saved; show
+      // the stored result for this learner.
+      if (e instanceof ApiError && e.code === 'already_finished') {
+        ended.current = true;
+        if (save.current) clearTimeout(save.current);
+        if (userId) clearKruUnsaved(userId, open.attemptId);
+        void kruApi.openAttempt(open.attemptId, userId ?? undefined).then(
+          (r) => {
+            if (r.status === 'finished' && alive.current) {
+              finished.current = true;
+              onFinished(r as KruResultResponse);
+            }
+          },
+          () => undefined,
+        );
         return;
       }
       if (e instanceof ApiError && e.status === 409) {
@@ -325,9 +368,11 @@ function TestPage({ userId, open, sentAt, onFinished }: { userId: string | null;
 
   const update = (next: KruAttemptState) => {
     // Sent already (a submit in flight): answers are fixed until it fails.
-    if (submitted.current) return;
+    if (submitted.current || gone) return;
+    // Time is up: the answers are fixed as they were (a failed automatic send retries with them).
+    if (open.deadline !== null && remainingSeconds(open.deadline, nowMs() + skew.current) === 0) return;
     // Each changed answer and flag gets the time of this change, for merging pages.
-    next = stampChanges(stateRef.current, next, Date.now() + skew.current);
+    next = stampChanges(stateRef.current, next, Math.round(nowMs() + editSkew.current));
     setState(next);
     // Strictly increasing, so two changes in the same millisecond keep their order.
     seq.current += 1;
@@ -395,7 +440,7 @@ function TestPage({ userId, open, sentAt, onFinished }: { userId: string | null;
 
   useEffect(() => {
     if (open.deadline === null) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    const t = setInterval(() => setNow(nowMs()), 1000);
     return () => clearInterval(t);
   }, [open.deadline]);
   useEffect(() => {
@@ -421,7 +466,7 @@ function TestPage({ userId, open, sentAt, onFinished }: { userId: string | null;
           </Text>
           <KruQuestionBody question={q} testID="test-question" />
           {/* Fixed while the submit is on its way: a change then could no longer be sent. */}
-          <ChoiceList question={q} choice={state.answers[q.id]} onChoose={busy ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
+          <ChoiceList question={q} choice={state.answers[q.id]} onChoose={busy || gone || left === 0 ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
           {error ? <Text tone="danger">{error}</Text> : null}
           {timeUp ? (
             <Text testID="test-time-up" variant="small" tone="danger">

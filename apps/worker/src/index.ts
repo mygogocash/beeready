@@ -433,7 +433,9 @@ export default {
         // Only accounts made after verification went live (EMAIL_VERIFY_SINCE): earlier ones signed in at once.
         const verifySince = Number(env.EMAIL_VERIFY_SINCE);
         if (emailVerificationOn(env) && verifySince > 0 && !isDryRun(env.GUEST_CLEANUP_DRY_RUN)) {
+          // A failure still fails the invocation (so it shows in the Cron history), as the purge's does.
           const unverified = await cleanupUnverified(env.DB, { since: verifySince }).catch((e: unknown) => {
+            purgeError = purgeError ?? e;
             console.error(JSON.stringify({ event: 'unverified_cleanup_failed', error: String(e) }));
             return 0;
           });

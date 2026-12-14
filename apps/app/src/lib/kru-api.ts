@@ -11,6 +11,7 @@ import type {
   KruOpenAttemptResponse,
   KruPartId,
   KruProfile,
+  KruQuizRequest,
   KruQuizResponse,
   KruResultResponse,
   KruSaveStateRequest,
@@ -36,7 +37,7 @@ export function setKruExpectedUser(id: string | null) {
   expectedUser = id;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, asUser?: string): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, asUser?: string, timeoutMs?: number): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // A write made from this tab's view of one learner is refused (409 account_changed) if another
@@ -44,13 +45,24 @@ async function request<T>(method: string, path: string, body?: unknown, asUser?:
   const writer = asUser ?? expectedUser;
   // A read sends it only when asked (asUser): the answer is then known to be that learner's.
   if ((method !== 'GET' || asUser) && writer && path.startsWith(K)) headers['X-Kru-User'] = writer;
-  const res = await fetch(getApiOrigin() + path, {
-    method,
-    credentials: 'include',
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
+  // A deadline only where asked (a stalled answer must reach the page's retry state); it ends as a
+  // network failure, like a dropped connection.
+  const ctl = timeoutMs && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(getApiOrigin() + path, {
+      method,
+      credentials: 'include',
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ctl?.signal,
+    });
+    text = await res.text();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;
@@ -104,7 +116,7 @@ export function loadErrorMessage(e: unknown, notFound: string): string {
  */
 export function errorMessage(e: unknown, fallback?: string): string {
   if (e instanceof ApiError) return kruErrorMessage(e.status, e.code, fallback);
-  if (e instanceof TypeError) return kruErrorMessage(0, null, fallback);
+  if (e instanceof TypeError || (e instanceof Error && e.name === 'AbortError')) return kruErrorMessage(0, null, fallback);
   return kruErrorMessage(-1, null, fallback);
 }
 
@@ -115,7 +127,8 @@ export function trialEnded(e: unknown): boolean {
 const K = '/api/kru';
 
 export const kruApi = {
-  me: () => request<KruMeResponse>('GET', `${K}/me`),
+  // A deadline: a stalled answer ends as a failed load (Home then offers the retry) instead of waiting forever.
+  me: () => request<KruMeResponse>('GET', `${K}/me`, undefined, undefined, 15_000),
   /** `userId`: the account the form was filled for; the server refuses a save into another one. */
   /** Register step 1: creates the profile only if none exists yet (else the stored one comes back). */
   createProfile: (userId: string, p: KruProfile) =>
@@ -135,8 +148,8 @@ export const kruApi = {
   lesson: (id: string, owner?: string) => request<KruLessonResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}`, undefined, owner),
   reading: (id: string, seen: string[], expectUserId: string) =>
     request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen, expectUserId }),
-  quiz: (id: string, answers: { questionId: string; choice: number | null }[], submissionId?: string, quizRev?: string) =>
-    request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers, submissionId, quizRev }),
+  quiz: (id: string, answers: KruQuizRequest['answers'], submissionId?: string, quizRev?: string) =>
+    request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers, submissionId, quizRev } satisfies Partial<KruQuizRequest>),
   /** owner: the learner the page shows (a restart must only drop that learner's unfinished try). */
   startSet: (id: string, body: KruStartRequest, owner?: string) =>
     request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body, owner),

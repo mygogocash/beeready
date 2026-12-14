@@ -23,7 +23,11 @@ async function signUp(page: import('@playwright/test').Page, baseURL: string) {
     data: { name: 'e2e', email: `kru-e2e-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`, password: 'password123' },
   });
   expect(res.status(), await res.text()).toBe(200);
-  const userId = ((await res.json()) as { user: { id: string } }).user.id;
+  const body = (await res.json()) as { token: string | null; user: { id: string } };
+  // Where sign-up needs a verified email (the deployed Workers send mail), it issues no session:
+  // these tests need one, so they run on a Worker without a mail sender (local, CI) only.
+  test.skip(body.token === null, 'email verification is on: sign-up gives no session here');
+  const userId = body.user.id;
   const profile = await page.request.put('/api/kru/profile', {
     headers,
     data: { expectUserId: userId, nickname: 'e2e', fullName: '', birthday: null, avatar: { id: 'bee', color: '#F6B23E' }, notebook: { goal: '', why: '', affirmation: '' } },

@@ -17,6 +17,7 @@ import {
   kruLesson,
   kruSet,
   kruSubject,
+  validateLesson,
 } from '@beeready/shared';
 
 import analysisJson from '../../../../content/kru/questions/a-analysis.json';
@@ -99,6 +100,7 @@ export function validateKruContent(): string[] {
     const doc = LESSONS[lesson.id];
     if (lesson.ready !== !!doc) errors.push(`${lesson.id}: ready is ${lesson.ready} but text ${doc ? 'exists' : 'is missing'}`);
     if (!doc) continue;
+    for (const e of validateLesson(doc)) errors.push(`${lesson.id}: ${e}`);
     for (const id of doc.quiz) {
       const q = kruQuestions.get(id);
       if (!q) errors.push(`${lesson.id}: unknown quiz question ${id}`);

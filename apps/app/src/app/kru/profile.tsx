@@ -105,7 +105,17 @@ export default function Profile() {
           <Card testID="my-info" tone="white" size="card" className="gap-3">
             <Highlight size="small">ข้อมูลของฉัน</Highlight>
             {editInfo ? (
-              <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async ({ nickname, fullName, birthday, avatar }) => (await save(me.user.id, { nickname, fullName, birthday, avatar }), setEditInfo(false))} onCancel={() => setEditInfo(false)} />
+              <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async (n) => {
+                // Only what this editor changed: another tab's newer value of a field left alone
+                // is never sent back (birthday: null stays "cleared").
+                const patch: Partial<KruProfile> = {};
+                if (n.nickname !== p.nickname) patch.nickname = n.nickname;
+                if (n.fullName !== p.fullName) patch.fullName = n.fullName;
+                if (n.birthday !== p.birthday) patch.birthday = n.birthday;
+                if (JSON.stringify(n.avatar) !== JSON.stringify(p.avatar)) patch.avatar = n.avatar;
+                if (Object.keys(patch).length) await save(me.user.id, patch);
+                setEditInfo(false);
+              }} onCancel={() => setEditInfo(false)} />
             ) : (
               <>
                 {(
@@ -170,19 +180,21 @@ function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Note
   const [n, setN] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // Fixed while its save is on its way: an edit then would be lost when the save closes the editor.
+  const locked = busy || disabled;
   return (
     <View className="gap-3">
       <Text variant="small" tone="muted">
         ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง
       </Text>
-      <NotebookFields value={n} onChange={setN} errors={errors} />
+      <NotebookFields value={n} onChange={(v) => (locked ? undefined : setN(v))} errors={errors} />
       {errors.form ? (
         <Text variant="small" tone="danger" testID="notebook-form-error">
           {errors.form}
         </Text>
       ) : null}
       <View className="flex-row gap-2">
-        {onCancel ? <Button variant="outline" label="ยกเลิก" onPress={onCancel} /> : null}
+        {onCancel ? <Button variant="outline" label="ยกเลิก" onPress={onCancel} disabled={busy} /> : null}
         <Button
           label="บันทึก"
           busy={busy}
@@ -211,6 +223,10 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   const [bd, setBd] = useState({ d: '', m: '', y: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // Fixed while its save is on its way: an edit then would be lost when the save closes the editor.
+  const when = <T,>(f: (v: T) => void) => (v: T) => {
+    if (!busy) f(v);
+  };
   useEffect(() => {
     if (profile.birthday) {
       const [y, m, d] = profile.birthday.split('-').map(Number) as [number, number, number];
@@ -232,15 +248,15 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   };
   return (
     <View className="gap-3">
-      <Field label="ชื่อ" value={fullName} onChange={setFullName} error={errors.fullName} />
-      <Field label="ชื่อเล่น" value={nickname} onChange={setNickname} error={errors.nickname} />
+      <Field label="ชื่อ" value={fullName} onChange={when(setFullName)} error={errors.fullName} />
+      <Field label="ชื่อเล่น" value={nickname} onChange={when(setNickname)} error={errors.nickname} />
       <View className="gap-1.5">
         <Text variant="small" weight="medium">
           วันเกิด (วัน เดือน ปี พ.ศ.)
         </Text>
         <View className="flex-row gap-2">
           {(['d', 'm', 'y'] as const).map((k) => (
-            <NumberBox key={k} value={bd[k]} onChange={(v) => setBd((o) => ({ ...o, [k]: v }))} width={k === 'y' ? 110 : 80} accessibilityLabel={{ d: 'วัน', m: 'เดือน', y: 'ปี พ.ศ.' }[k]} />
+            <NumberBox key={k} value={bd[k]} onChange={when((v: string) => setBd((o) => ({ ...o, [k]: v })))} width={k === 'y' ? 110 : 80} accessibilityLabel={{ d: 'วัน', m: 'เดือน', y: 'ปี พ.ศ.' }[k]} />
           ))}
         </View>
         {errors.birthday ? (
@@ -252,14 +268,14 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
       <Text variant="small" weight="medium">
         รูปโปรไฟล์
       </Text>
-      <AvatarPicker value={avatar} onChange={setAvatar} />
+      <AvatarPicker value={avatar} onChange={when(setAvatar)} />
       {errors.form ? (
         <Text variant="small" tone="danger" testID="info-form-error">
           {errors.form}
         </Text>
       ) : null}
       <View className="flex-row gap-2">
-        <Button variant="outline" label="ยกเลิก" onPress={onCancel} />
+        <Button variant="outline" label="ยกเลิก" onPress={onCancel} disabled={busy} />
         <Button label="บันทึก" busy={busy} disabled={disabled} onPress={submit} testID="info-save" />
       </View>
     </View>

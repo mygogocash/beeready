@@ -1047,7 +1047,7 @@ function deletedMarks(): { id: string; at: number }[] {
 const deletedHere = new Set<string>();
 const deletedChannel: BroadcastChannel | null = (() => {
   try {
-    if (typeof BroadcastChannel === 'undefined') return null;
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
     const ch = new BroadcastChannel('bee.deleted');
     ch.onmessage = (e: MessageEvent) => {
       if (typeof e.data === 'string') deletedHere.add(e.data);
@@ -1184,7 +1184,11 @@ export async function exportMyData(userId: string, opts?: { kru?: boolean }): Pr
 }
 
 /** Starts syncing in the background and again when the tab comes back or the network returns. */
+let syncStarted = false;
+/** Idempotent: the ก.พ. home calls it too, for a visitor who got there from a /kru* page. */
 export function startSync() {
+  if (syncStarted) return;
+  syncStarted = true;
   hydrate();
   void sync();
   if (typeof window === 'undefined') return;

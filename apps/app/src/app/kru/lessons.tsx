@@ -107,6 +107,8 @@ export default function AllLessons() {
               <LessonCard key={l.id} wide lesson={l} understanding={understanding(l.id)} />
             ))}
           </View>
+        ) : all.length === 0 ? (
+          <EmptyState kind="no-results" testID="lessons-none" title="ภาคนี้ยังไม่มีบทเรียน" description="เรากำลังเตรียมเนื้อหาของภาคนี้ แวะกลับมาดูใหม่ได้เร็ว ๆ นี้" />
         ) : (
           <EmptyState
             kind="no-results"

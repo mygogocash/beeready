@@ -207,7 +207,10 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
   // One id for the mark this popup adds, kept across retries of Save (a new popup, a new mark).
   const [clientId] = useState(newClientId);
   const noOwner = { form: 'ยังโหลดข้อมูลบัญชีไม่เสร็จ ปิดหน้าต่างนี้แล้วเปิดใหม่อีกครั้ง' };
-  const set = (p: Partial<MarkInput>) => setV((o) => ({ ...o, ...p }));
+  // Fixed while Save is on its way: an edit then would be lost when the save closes the popup.
+  const set = (p: Partial<MarkInput>) => {
+    if (!busy) setV((o) => ({ ...o, ...p }));
+  };
   const lessons = KRU_CATALOG.lessons.filter((l) => l.ready);
   const save = async () => {
     const who = ownerNow();
@@ -216,7 +219,13 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
     try {
       const body = { ...v, repeat: (v.repeat ?? 'none') as Repeat } as MarkInput;
       if (initial.mark) await kruApi.updateMark(initial.mark.id, body, who);
-      else await kruApi.addMark(body, who, clientId);
+      else {
+        const { mark } = await kruApi.addMark(body, who, clientId);
+        // A retry of an add that had committed (its answer was lost) gets the stored mark back, as
+        // first sent: apply what the form says now before closing.
+        const differs = Object.keys(body).some((k) => JSON.stringify((mark as unknown as Record<string, unknown>)[k] ?? null) !== JSON.stringify((body as unknown as Record<string, unknown>)[k] ?? null));
+        if (differs) await kruApi.updateMark(mark.id, body, who);
+      }
       onSaved();
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });

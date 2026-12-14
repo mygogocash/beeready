@@ -209,7 +209,7 @@ export function FaqItem({ q, a, open, onPress }: { q: string; a: string; open: b
  */
 export function Popup({ visible, onClose, title, children, testID, width = 560 }: { visible: boolean; onClose: () => void; title: string; children: ReactNode; testID?: string; width?: number }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} accessibilityLabel={title}>
       <View className="flex-1 items-center justify-center p-4">
         <Pressable accessibilityLabel="ปิด" onPress={onClose} style={{ backgroundColor: color.backdrop }} className="absolute inset-0" />
         <View

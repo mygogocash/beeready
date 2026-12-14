@@ -13,9 +13,24 @@ import { PASS_PCT_DEFAULT, color } from './tokens';
  */
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 
+/**
+ * What a progressbar needs on the web and on native: a role, a name, and the value (the aria-value*
+ * props are the ones react-native-web passes on; an unassessed score has no value, not zero).
+ */
+function barProps(pct: number | null, label: string) {
+  return {
+    accessibilityRole: 'progressbar' as const,
+    accessibilityLabel: label,
+    accessibilityValue: pct === null ? { min: 0, max: 100 } : { min: 0, max: 100, now: pct },
+    'aria-valuemin': 0,
+    'aria-valuemax': 100,
+    'aria-valuenow': pct ?? undefined,
+  };
+}
+
 export function MeterBar({ pct, label = 'ความเข้าใจ', emptyText = 'ยังไม่ประเมิน' }: { pct: number | null; label?: string; emptyText?: string }) {
   return (
-    <View className="gap-1.5" accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: pct ?? 0 }}>
+    <View className="gap-1.5" {...barProps(pct, label)}>
       <View className="flex-row items-center justify-between gap-2">
         <Text variant="caption">{label}</Text>
         <Text variant="caption" weight="bold">
@@ -36,6 +51,7 @@ export function PassBar({
   fill,
   width,
   showLabel = true,
+  label = 'คะแนนเทียบเกณฑ์ผ่าน',
 }: {
   pct: number | null;
   passPct?: number;
@@ -45,11 +61,13 @@ export function PassBar({
   fill?: string;
   width?: number;
   showLabel?: boolean;
+  /** The accessible name: what is measured (the threshold text beside it is not the score). */
+  label?: string;
 }) {
   const below = pct !== null && pct < passPct;
   const barFill = fill ?? (tone === 'dark' ? (below ? color.honey : color.white) : color.cocoa);
   return (
-    <View style={width ? { width: '100%', maxWidth: width } : undefined} className="gap-1" accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct ?? 0 }}>
+    <View style={width ? { width: '100%', maxWidth: width } : undefined} className="gap-1" {...barProps(pct, label)}>
       <View className={`h-3 rounded-full border ${tone === 'dark' ? 'border-white/60 bg-transparent' : 'border-cocoa-900 bg-white'}`}>
         <View style={[{ width: `${clamp(pct ?? 0)}%`, backgroundColor: barFill }, webTransition('width', 500)]} className="h-full rounded-full" />
         <View style={{ left: `${passPct}%`, backgroundColor: color.sky }} className="absolute -bottom-1.5 -top-1.5 w-[3px] rounded" />
@@ -63,9 +81,9 @@ export function PassBar({
   );
 }
 
-export function ProgressLine({ pct, tone = 'cocoa', testID }: { pct: number; tone?: 'cocoa' | 'sky'; testID?: string }) {
+export function ProgressLine({ pct, tone = 'cocoa', testID, label = 'ความคืบหน้า' }: { pct: number; tone?: 'cocoa' | 'sky'; testID?: string; label?: string }) {
   return (
-    <View testID={testID} className="h-1.5 overflow-hidden rounded-full bg-cocoa-200" accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct }}>
+    <View testID={testID} className="h-1.5 overflow-hidden rounded-full bg-cocoa-200" {...barProps(pct, label)}>
       <View style={[{ width: `${clamp(pct)}%` }, webTransition('width', 400)]} className={`h-full rounded-full ${tone === 'sky' ? 'bg-sky-500' : 'bg-cocoa-900'}`} />
     </View>
   );

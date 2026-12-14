@@ -9,7 +9,7 @@ import { errorMessage, kruApi } from '@/lib/kru-api';
 import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 
 export default function Login() {
-  const { signin, deleted } = useLocalSearchParams<{ signin?: string; deleted?: string }>();
+  const { signin, deleted, verified } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string }>();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(signin === 'error' ? 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง' : '');
@@ -34,6 +34,12 @@ export default function Login() {
   };
   return (
     <KruPage auth="login" testID="kru-login">
+      {verified === '1' ? (
+        <Card testID="email-verified" tone="cream" size="box" outline={false} className="gap-1" accessibilityRole="alert">
+          <Text variant="h4">ยืนยันอีเมลแล้ว</Text>
+          <Text variant="small">เข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ตั้งไว้ แล้วเราจะพาไปทำขั้นต่อไป</Text>
+        </Card>
+      ) : null}
       {deleted === '1' ? (
         <Card testID="account-deleted" tone="cream" size="box" outline={false} className="gap-1" accessibilityRole="alert">
           <Text variant="h4">ลบบัญชีและข้อมูลแล้ว</Text>

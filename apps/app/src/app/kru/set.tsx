@@ -8,8 +8,9 @@ import { Button, Highlight, TimerRow, ErrorState, StickyNote, Text, TextLink } f
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
+import { holdStarted } from '@/lib/kru-handoff';
 import { useKruMe } from '@/lib/kru-hooks';
-import { accountGone, kruWritesBlocked, onAccountDeleted } from '@/lib/store';
+import { accountGone, clearKruUnsaved, kruWritesBlocked, onAccountDeleted } from '@/lib/store';
 
 /**
  * Practice intro: what the set covers, the learner's affirmation (sticky note), and the T3 timer row
@@ -70,7 +71,21 @@ export default function SetIntro() {
       const before = readRestart(key);
       const pendingRestart = restart ? before : { target: null, unsure: false };
       let open;
-      if (restart && pendingRestart.target) open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: pendingRestart.target }, owner);
+      // When the start request that gave `open` left and its answer came (for the attempt screen).
+      let sentAt = Date.now();
+      let receivedAt = sentAt;
+      const startSet = async (body: Parameters<typeof kruApi.startSet>[1], who?: string) => {
+        sentAt = Date.now();
+        const r = await kruApi.startSet(set.id, body, who);
+        receivedAt = Date.now();
+        return r;
+      };
+      // The try a restart dropped: its device copy of answers goes too (no open page is left to).
+      let dropped: string | null = null;
+      if (restart && pendingRestart.target) {
+        open = await startSet({ timerOn, minutes, discardId: pendingRestart.target }, owner);
+        dropped = pendingRestart.target;
+      }
       else {
         const unsure = pendingRestart.unsure;
         // This restart's own mark: a newer restart (also from a later visit to this screen) writes
@@ -84,7 +99,7 @@ export default function SetIntro() {
           throw RESTART_BLOCKED;
         }
         try {
-          open = await kruApi.startSet(set.id, { timerOn, minutes }, restart ? owner : undefined);
+          open = await startSet({ timerOn, minutes }, restart ? owner : undefined);
         } catch (e) {
           // Refused before anything was written (4xx, e.g. too many requests): nothing new is
           // unknown, so the next restart may drop what it finds, as before.
@@ -93,6 +108,12 @@ export default function SetIntro() {
         }
         // Superseded by a newer restart while the lookup was on its way: that one decides.
         if (restart && !current()) return;
+        // The learner left this screen meanwhile: nothing is dropped on a stale answer (another tab
+        // may have resumed that try). The lookup's mark is settled, as for a refused request.
+        if (restart && !here.current) {
+          writeRestart(key, unsure ? { target: null, unsure } : null);
+          return;
+        }
         if (restart) writeRestart(key, null);
         if (restart && open.resumed && !unsure) {
           // The discard goes only once its target is stored: a retry after a lost answer (also
@@ -101,14 +122,22 @@ export default function SetIntro() {
             restartsHere.delete(key);
             throw RESTART_BLOCKED;
           }
-          open = await kruApi.startSet(set.id, { timerOn, minutes, discardId: open.attemptId }, owner);
+          const target = open.attemptId;
+          open = await startSet({ timerOn, minutes, discardId: target }, owner);
+          dropped = target;
         }
       }
       // Also after a normal start: whatever a lost restart left unsure is settled by what opened now,
       // but only if no restart recorded a target since this start read it.
-      if (restart || sameRestart(readRestart(key), before)) writeRestart(key, null);
+      if (owner && dropped && dropped !== open.attemptId) clearKruUnsaved(owner, dropped);
+      // A normal start keeps a record that names a try to drop (a lost restart answer): that
+      // retry must still name it. It settles only what was merely unsure.
+      if (restart || (!before.target && sameRestart(readRestart(key), before))) writeRestart(key, null);
       // Only while the learner is still on this screen (they may have gone Back meanwhile).
-      if (here.current) router.push(`/kru/attempt?id=${open.attemptId}`);
+      if (here.current) {
+        holdStarted(open, owner ?? null, sentAt, receivedAt);
+        router.push(`/kru/attempt?id=${open.attemptId}`);
+      }
     } catch (e) {
       setError(e);
     } finally {

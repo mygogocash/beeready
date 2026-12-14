@@ -114,8 +114,9 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
       let userId = signedInAs ?? createdUserId;
       if (userId === null) {
         try {
-          const made = await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password, callbackURL: '/kru/register' });
-          // The address must be verified first: the mailed link signs in and opens this page.
+          const made = await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password, callbackURL: '/kru/login?verified=1' });
+          // The address must be verified first: the mailed link only verifies it (it signs nobody in);
+          // the learner then signs in, and the missing-profile step resumes registration.
           if (made.token === null) {
             setMailedTo(email.trim());
             return;
@@ -164,7 +165,7 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
           <Text variant="h3">ตรวจอีเมลของคุณ</Text>
           {/* The same words whether or not the address already had an account (no enumeration). */}
           <Text>
-            ถ้าอีเมล {mailedTo} ยังไม่มีบัญชี เราส่งลิงก์ยืนยันไปให้แล้ว กดลิงก์ในอีเมลภายใน 24 ชั่วโมง ระบบจะพากลับมาที่หน้านี้เพื่อทำต่อ
+            ถ้าอีเมล {mailedTo} ยังไม่มีบัญชี เราส่งลิงก์ยืนยันไปให้แล้ว กดลิงก์ในอีเมลภายใน 24 ชั่วโมง ลิงก์จะยืนยันอีเมลของคุณ แล้วให้เข้าสู่ระบบด้วยรหัสผ่านที่ตั้งไว้เพื่อทำต่อ
           </Text>
           <Text variant="small" tone="muted">
             ไม่เห็นอีเมล ลองดูในโฟลเดอร์สแปม ถ้ามีบัญชีอยู่แล้ว เข้าสู่ระบบได้เลย

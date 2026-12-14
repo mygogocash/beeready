@@ -46,6 +46,10 @@ export interface KruLessonsResponse {
 
 export interface KruQuizRequest {
   answers: { questionId: string; choice: number | null }[];
+  /** The quiz revision the page was built from (KruLessonResponse.quizRev): a new submission needs it. */
+  quizRev: string;
+  /** One per submission that may be retried: a retry of a scored one gets its stored result. */
+  submissionId?: string;
 }
 
 export interface KruQuizResponse {

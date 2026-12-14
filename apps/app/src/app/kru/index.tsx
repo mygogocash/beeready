@@ -1,6 +1,6 @@
 import { KRU_CATALOG, type KruMeResponse, type KruPartId, gapText, greeting } from '@beeready/shared';
-import { Link } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { Link, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
@@ -31,6 +31,16 @@ export default function KruHome() {
 function HomeBody({ me }: { me: KruMeResponse }) {
   const owner = me.user.id;
   const analysis = useKruData(() => kruApi.analysis(owner), [], { toast: false });
+  // Home stays mounted under the screens opened from it: coming back (a set finished meanwhile)
+  // loads the analysis again, so it never shows the first-set prompt over a finished one.
+  const seen = useRef(false);
+  const reloadAnalysis = analysis.reload;
+  useFocusEffect(
+    useCallback(() => {
+      if (seen.current) reloadAnalysis();
+      seen.current = true;
+    }, [reloadAnalysis]),
+  );
   const calendar = useKruData(() => kruApi.calendar(owner), [], { toast: false });
   // A failed reload (after a save) keeps the calendar shown, with an open popup and its draft; the
   // error shows beside it. This body is this learner's only (keyed), so nothing crosses accounts.
