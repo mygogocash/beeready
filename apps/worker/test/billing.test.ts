@@ -282,7 +282,8 @@ describe("billing", () => {
 		const old = (await env.DB.prepare("SELECT stripe_customer_id AS c FROM billing WHERE user_id = ?").bind(id).first<{ c: string }>())!.c;
 		state.goneCustomers.push(old);
 		expect((await client.post("/api/billing/portal", {})).status).toBe(404);
-		expect((await client.post("/api/billing/checkout", { plan: "yearly" })).status).toBe(200);
+		expect((await client.post("/api/billing/checkout", { plan: "monthly" })).status).toBe(200);
+		expect(new Set(state.checkoutKeys).size).toBe(state.checkoutKeys.length); // the replacement customer gets its own key
 		const now = (await env.DB.prepare("SELECT stripe_customer_id AS c FROM billing WHERE user_id = ?").bind(id).first<{ c: string }>())!.c;
 		expect(now).not.toBe(old);
 	});

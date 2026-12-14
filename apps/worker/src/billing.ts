@@ -152,7 +152,7 @@ export async function createCheckout(env: Env, user: BillingUser, plan: Plan): P
   if (row?.status && LIVE.has(row.status)) return { error: 'already_subscribed', status: 409 };
   const origin = new URL(env.BETTER_AUTH_URL).origin;
   const price = plan === 'yearly' ? env.STRIPE_PRICE_YEARLY! : env.STRIPE_PRICE_MONTHLY!;
-  const idempotencyKey = `beeready-checkout-${user.id}-${plan}-${Math.floor(Date.now() / 1_800_000)}`;
+  const idempotencyKey = `beeready-checkout-${user.id}-${customerId}-${plan}-${Math.floor(Date.now() / 1_800_000)}`;
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
