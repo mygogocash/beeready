@@ -287,7 +287,8 @@ export function billingRoutes<E extends { Bindings: Env }>(
   const noStore = { 'Cache-Control': 'private, no-store' };
 
   app.get('/billing/status', async (c) => {
-    const user = await requireUser(c);
+    // Fresh: this shows billing dates, so a revoked session must not read them from its cached cookie.
+    const user = await requireUser(c, { fresh: true });
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
     if (!billingEnabled(c.env)) {
       const off: BillingStatus = { enabled: false, entitled: false, status: null, plan: null, trialEnd: null, currentPeriodEnd: null, cancelAtPeriodEnd: false, prices: { monthly: null, yearly: null } };

@@ -18,9 +18,9 @@ export function PlanCard({ userId }: { userId: string }) {
   const [busy, setBusy] = useState<BillingPlan | 'portal' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let alive = true;
-    setStatus(null);
     api
       .billingStatus()
       .then((s) => alive && setStatus(s))
@@ -28,14 +28,18 @@ export function PlanCard({ userId }: { userId: string }) {
     return () => {
       alive = false;
     };
-  }, [userId]);
+  }, [userId, reload]);
+  // A different account: forget the old one's plan at once.
+  useEffect(() => setStatus(null), [userId]);
 
   // Back from Stripe: the browser may restore this page from its back/forward cache with the
   // button still busy, so clear it when the page is shown again.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted) setBusy(null);
+      if (!e.persisted) return;
+      setBusy(null);
+      setReload((n) => n + 1); // the portal may have changed the plan: read it again
     };
     window.addEventListener('pageshow', onShow);
     return () => window.removeEventListener('pageshow', onShow);
