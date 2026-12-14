@@ -151,7 +151,7 @@ export const kruApi = {
   reading: (id: string, seen: string[], expectUserId: string) =>
     request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen, expectUserId }),
   quiz: (id: string, answers: KruQuizRequest['answers'], submissionId?: string, quizRev?: string) =>
-    request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers, submissionId, quizRev } satisfies Partial<KruQuizRequest>),
+    request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers, submissionId, quizRev } satisfies Partial<KruQuizRequest>, undefined, WRITE_DEADLINE_MS),
   /** owner: the learner the page shows (a restart must only drop that learner's unfinished try). */
   startSet: (id: string, body: KruStartRequest, owner?: string) =>
     request<KruOpenAttemptResponse>('POST', `${K}/sets/${encodeURIComponent(id)}/start`, body, owner),
@@ -179,7 +179,7 @@ export const kruApi = {
    */
   signUpEmail: (b: { name: string; email: string; password: string; callbackURL?: string }) =>
     request<{ token: string | null; user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-up/email`, b),
-  signInEmail: (b: { email: string; password: string }) => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/email`, b),
+  signInEmail: (b: { email: string; password: string }) => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/email`, b, undefined, WRITE_DEADLINE_MS),
   signInSocialUrl: (provider: 'google' | 'line', callbackURL: string) =>
     request<{ url: string; redirect: boolean }>('POST', `${AUTH_BASE_PATH}/sign-in/social`, {
       provider,

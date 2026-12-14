@@ -46,7 +46,7 @@ export default function SetIntro() {
   const start = async (restart = false) => {
     // Restart drops a try: only once the page knows whose account it shows, and only that one's.
     const owner = me?.user.id;
-    if (restart && !owner) return;
+    if (!owner) return;
     // The same timer check for both buttons: no request with minutes the page shows as invalid.
     if (timerOn && plan?.mode === 'adjustable' && minutes === null) return;
     if (inFlight.current) return;
@@ -99,7 +99,7 @@ export default function SetIntro() {
           throw RESTART_BLOCKED;
         }
         try {
-          open = await startSet({ timerOn, minutes }, restart ? owner : undefined);
+          open = await startSet({ timerOn, minutes }, owner);
         } catch (e) {
           // Refused before anything was written (4xx, e.g. too many requests): nothing new is
           // unknown, so the next restart may drop what it finds, as before.
@@ -218,7 +218,7 @@ export default function SetIntro() {
             </View>
           ) : undefined
         }
-        action={<Button label="เริ่มทำ" onPress={() => start(false)} busy={busy === 'start'} disabled={busy !== null || (timerOn && plan.mode === 'adjustable' && minutes === null)} testID="set-start" />}
+        action={<Button label="เริ่มทำ" onPress={() => start(false)} busy={busy === 'start'} disabled={busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null)} testID="set-start" />}
       />
       {error ? (
         <Text tone="danger" testID="set-error">

@@ -83,6 +83,16 @@ export function kruSignedIn() {
   setKruMe(null);
 }
 
+// Another tab may have signed out or in as someone else: a tab coming back to the front reloads the
+// learner, so the cached profile is not shown for an account that is no longer the session's.
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  const revalidate = () => {
+    if (document.visibilityState === 'visible' && me) refreshKruMe().catch(() => undefined);
+  };
+  document.addEventListener('visibilitychange', revalidate);
+  window.addEventListener('focus', revalidate);
+}
+
 export function refreshKruMe(): Promise<void> {
   const gen = ++meGen;
   const loading: Promise<void> = kruApi
