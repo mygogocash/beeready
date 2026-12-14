@@ -70,15 +70,33 @@ async function lettersFor(key: string): Promise<string> {
   return Array.from(digest.slice(0, 8), (b) => String.fromCharCode(97 + (b % 26))).join('');
 }
 
+/** True if Stripe no longer has this customer (deleted, or never existed). */
+async function customerGone(stripe: Stripe, id: string): Promise<boolean> {
+  try {
+    const c = await stripe.customers.retrieve(id);
+    return !!(c as { deleted?: boolean }).deleted;
+  } catch (e) {
+    if ((e as { code?: string }).code === 'resource_missing') return true;
+    throw e;
+  }
+}
+
 /** Stripe customer for this user: reuse the stored one, else create one (idempotent per user). */
 async function ensureCustomer(env: Env, stripe: Stripe, user: { id: string; email: string; name?: string | null }): Promise<string> {
   const db = drizzle(env.DB);
   const existing = await db.select().from(billing).where(eq(billing.userId, user.id)).get();
-  if (existing) return existing.stripeCustomerId;
+  if (existing && !(await customerGone(stripe, existing.stripeCustomerId))) return existing.stripeCustomerId;
+  // No customer yet, or the stored one was erased at Stripe (an interrupted account deletion): make a fresh one.
   const customer = await stripe.customers.create(
     { email: user.email, name: user.name || undefined, metadata: { user_id: user.id } },
-    { idempotencyKey: `beeready-customer-${user.id}` },
+    { idempotencyKey: existing ? `beeready-customer-${user.id}-after-${existing.stripeCustomerId}` : `beeready-customer-${user.id}` },
   );
+  if (existing) {
+    await env.DB.prepare('UPDATE billing SET stripe_customer_id = ?, stripe_subscription_id = NULL, status = NULL, price_id = NULL, trial_end = NULL, current_period_end = NULL, cancel_at_period_end = 0, updated_at = ? WHERE user_id = ? AND stripe_customer_id = ?')
+      .bind(customer.id, Date.now(), user.id, existing.stripeCustomerId)
+      .run();
+    return (await db.select().from(billing).where(eq(billing.userId, user.id)).get())!.stripeCustomerId;
+  }
   await env.DB.prepare('INSERT INTO billing (user_id, stripe_customer_id, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING')
     .bind(user.id, customer.id, Date.now())
     .run();
@@ -155,7 +173,9 @@ export async function createCheckout(env: Env, user: BillingUser, plan: Plan): P
 export async function createPortal(env: Env, userId: string): Promise<{ url: string } | { error: string; status: 404 }> {
   const row = await drizzle(env.DB).select().from(billing).where(eq(billing.userId, userId)).get();
   if (!row) return { error: 'no_customer', status: 404 };
-  const session = await stripeFor(env).billingPortal.sessions.create({
+  const stripe = stripeFor(env);
+  if (await customerGone(stripe, row.stripeCustomerId)) return { error: 'no_customer', status: 404 };
+  const session = await stripe.billingPortal.sessions.create({
     customer: row.stripeCustomerId,
     return_url: `${new URL(env.BETTER_AUTH_URL).origin}/account`,
   });

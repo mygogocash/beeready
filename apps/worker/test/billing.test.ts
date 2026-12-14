@@ -27,6 +27,7 @@ const state = {
 	cancelled: [] as string[],
 	customersDeleted: [] as string[],
 	orphanCustomer: null as string | null,
+	goneCustomers: [] as string[],
 	cancelFails: false,
 };
 
@@ -34,6 +35,10 @@ function installFakeStripe() {
 	const fake = Object.create(real) as Stripe;
 	const loose = fake as any;
 	loose.customers = {
+		retrieve: async (id: string) => {
+			if (state.goneCustomers.includes(id)) return { id, deleted: true };
+			return { id };
+		},
 		search: async () => ({ data: state.orphanCustomer ? [{ id: state.orphanCustomer }] : [] }),
 		del: async (id: string) => {
 			state.customersDeleted.push(id);
@@ -41,7 +46,7 @@ function installFakeStripe() {
 		},
 		create: async (_p: unknown, o: { idempotencyKey: string }) => {
 			state.customersCreated++;
-			return { id: `cus_${o.idempotencyKey.slice(-8)}` };
+			return { id: `cus_${o.idempotencyKey.length}${o.idempotencyKey.slice(-8)}` };
 		},
 	};
 	loose.checkout = {
@@ -92,6 +97,7 @@ beforeEach(() => {
 	state.cancelled = [];
 	state.customersDeleted = [];
 	state.orphanCustomer = null;
+	state.goneCustomers = [];
 	state.cancelFails = false;
 	resetPriceCache();
 	installFakeStripe();
@@ -268,6 +274,17 @@ describe("billing", () => {
 		const statuses: number[] = [];
 		for (let i = 0; i < 12; i++) statuses.push((await client.post("/api/billing/portal")).status);
 		expect(statuses).toContain(429);
+	});
+
+	it("makes a new Stripe customer when the stored one was erased at Stripe", async () => {
+		const { client, id } = await signedInUser("gone");
+		await client.post("/api/billing/checkout", { plan: "monthly" });
+		const old = (await env.DB.prepare("SELECT stripe_customer_id AS c FROM billing WHERE user_id = ?").bind(id).first<{ c: string }>())!.c;
+		state.goneCustomers.push(old);
+		expect((await client.post("/api/billing/portal", {})).status).toBe(404);
+		expect((await client.post("/api/billing/checkout", { plan: "yearly" })).status).toBe(200);
+		const now = (await env.DB.prepare("SELECT stripe_customer_id AS c FROM billing WHERE user_id = ?").bind(id).first<{ c: string }>())!.c;
+		expect(now).not.toBe(old);
 	});
 
 	it("deletes a Stripe customer that was created before the mapping was saved", async () => {
