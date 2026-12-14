@@ -10,7 +10,7 @@ Worker `beeready-prod`, D1 `beeready-prod` (APAC, created empty), one SQLite Dur
 5. Admin (Payload) has no production yet: it is dev-only (`beeready-admin-dev` behind Cloudflare Access). Production content comes from the packs in the app build until a prod admin is provisioned.
 
 ## Go-live checklist
-Order matters: staging verified and `RESEND_API_KEY` ready **before** the first `provision.sh prod`. Running it is the owner's go-live approval; it starts in maintenance mode only as a safety net, and the site is opened in the same session.
+Run `provision.sh prod` only from a clean checkout of the `main` commit that passed CI and was deployed to staging (`git status` clean, `git rev-parse HEAD` = that SHA). Order matters: staging verified and `RESEND_API_KEY` ready **before** the first `provision.sh prod`. Running it is the owner's go-live approval; it starts in maintenance mode only as a safety net, and the site is opened in the same session.
 
 - [ ] PR 16 (features + email verification) merged; PR 28 (billing) merged, billing OFF (no Stripe secrets)
 - [ ] Migrations on main apply cleanly to a copy: `bun run db:migrate:staging` already ran in staging
@@ -23,7 +23,7 @@ Order matters: staging verified and `RESEND_API_KEY` ready **before** the first 
 - [ ] Later: live Stripe keys, Google OAuth client, prod admin, Cloudflare Access on prod admin
 
 ## Rollback
-Workers dashboard "Deployments" to the previous version; D1 migrations are forward-only and must stay backward compatible, so rolling the Worker back is safe. Switch on `MAINTENANCE=true` first if needed (README "Maintenance mode").
+Workers dashboard "Deployments": pick the last known-good version by its ID/time (record the ID of each good release; the previous list entry may be the same bad code after a secret change), then roll back to it; D1 migrations are forward-only and must stay backward compatible, so rolling the Worker back is safe. Switch on `MAINTENANCE=true` first if needed (README "Maintenance mode").
 
 ## Needs the owner (L)
 Resend API key for prod (or reuse the existing send-only key), the GitHub `production` environment and token (above), a decision on prices/live Stripe keys, Google OAuth client if wanted, and the go-ahead after staging is verified.
