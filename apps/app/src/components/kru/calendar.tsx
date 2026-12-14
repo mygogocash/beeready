@@ -158,6 +158,12 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
           <View testID="countdown" className="gap-1">
             <Text variant="num">{data.countdown.days} วัน</Text>
             <Text variant="small">สอบวันที่ {formatThaiDate(data.countdown.day)}</Text>
+            {/* An exam date still waiting for the official announcement says so, as the list rows do. */}
+            {data.countdown.note ? (
+              <Text variant="small" tone="muted" testID="countdown-note">
+                {data.countdown.note}
+              </Text>
+            ) : null}
           </View>
         ) : (
           <Text tone="muted">ยังไม่มีวันสอบ</Text>

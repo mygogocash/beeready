@@ -68,6 +68,9 @@ function applyKruMe(value: KruMeResponse | null) {
 export function setKruMe(value: KruMeResponse | null) {
   meGen += 1;
   if (value) meSignedOut = false;
+  // No learner set on purpose (signed out, or about to load the new one): an earlier failed load
+  // says nothing about it, and must not keep pages that wait for a learner showing the old one.
+  else meFailed = false;
   applyKruMe(value);
 }
 

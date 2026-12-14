@@ -12,6 +12,8 @@ export interface InkStroke {
   color: string;
   size: number;
   w: number;
+  /** The page content's height when drawn (absent on older strokes): see inkFits. */
+  h?: number;
   points: InkPoint[];
 }
 export interface InkDoc {
@@ -59,23 +61,29 @@ export function strokePath(points: InkPoint[], scale = 1): string {
 
 /** Widths this close (px) count as the same page layout (rounding, a scrollbar). */
 export const INK_WIDTH_TOLERANCE = 2;
+/** Heights this close (px) count as the same content layout. */
+export const INK_HEIGHT_TOLERANCE = 6;
 
 /**
  * The stroke sits on the text it was drawn over only at the page width it was drawn at: the text
  * reflows at any other width, so it is not shown then (width 0: not measured yet, all shown).
  */
-export function inkFits(stroke: InkStroke, width: number): boolean {
-  return !width || !stroke.w || Math.abs(stroke.w - width) <= INK_WIDTH_TOLERANCE;
+export function inkFits(stroke: InkStroke, width: number, height = 0): boolean {
+  if (width && stroke.w && Math.abs(stroke.w - width) > INK_WIDTH_TOLERANCE) return false;
+  // The content grew or shrank since (quiz explanations opened above a question): what it was
+  // drawn over has moved, so it is kept but not shown until the content is that tall again.
+  if (height && typeof stroke.h === 'number' && stroke.h > 0 && Math.abs(stroke.h - height) > INK_HEIGHT_TOLERANCE) return false;
+  return true;
 }
 
 /**
  * Indexes of strokes the eraser at `p` touches: within the radius of the line as it is drawn
  * (strokePath's curves). Strokes not shown at this page `width` (inkFits) are never touched.
  */
-export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius = ERASER_RADIUS): number[] {
+export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius = ERASER_RADIUS, height = 0): number[] {
   const hits: number[] = [];
   strokes.forEach((st, i) => {
-    if (!inkFits(st, width)) return;
+    if (!inkFits(st, width, height)) return;
     const reach = radius + st.size / 2;
     const pts = renderedLine(st.points, 1);
     for (let j = 0; j < pts.length; j++) {
@@ -95,10 +103,10 @@ export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius =
  * erases everything it crossed, not only what lies under the points the browser reported: the
  * distance from the drag segment to each drawn segment (a dot is a segment of length 0).
  */
-export function eraseSweep(strokes: InkStroke[], from: InkPoint, to: InkPoint, width = 0, radius = ERASER_RADIUS): number[] {
+export function eraseSweep(strokes: InkStroke[], from: InkPoint, to: InkPoint, width = 0, radius = ERASER_RADIUS, height = 0): number[] {
   const hits: number[] = [];
   strokes.forEach((st, i) => {
-    if (!inkFits(st, width)) return;
+    if (!inkFits(st, width, height)) return;
     const reach = radius + st.size / 2;
     const pts = renderedLine(st.points, 1);
     for (let j = 0; j < pts.length; j++) {

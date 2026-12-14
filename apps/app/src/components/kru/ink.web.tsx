@@ -81,6 +81,8 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   const [hist, setHist] = useState<InkHistory>({ past: [], present: [] });
   const [live, setLive] = useState<InkStroke | null>(null);
   const [width, setWidth] = useState(0);
+  // The content's height: strokes drawn at another height are not shown (see inkFits).
+  const [height, setHeight] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const penSeen = useRef(false);
@@ -189,7 +191,10 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const ro = new ResizeObserver(() => {
+      setWidth(el.clientWidth);
+      setHeight(el.clientHeight);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -217,20 +222,20 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = pointAt(e);
     if (tool === 'eraser') {
-      const hits = new Set(eraseHits(hist.present, p, width));
+      const hits = new Set(eraseHits(hist.present, p, width, undefined, height));
       // No hit: the same array, so a drag that erases nothing adds no undo step.
       erasing.current = { id: e.pointerId, last: p, start: hist.present, left: hits.size ? hist.present.filter((_, i) => !hits.has(i)) : hist.present };
       setHist((h) => ({ ...h, present: erasing.current!.left }));
       return;
     }
     const t = tool as 'pen' | 'highlighter';
-    drawing.current = { id: e.pointerId, stroke: { tool: t, color, size: INK_SIZE[t], w: width || 1, points: [p] } };
+    drawing.current = { id: e.pointerId, stroke: { tool: t, color, size: INK_SIZE[t], w: width || 1, ...(height ? { h: height } : {}), points: [p] } };
     setLive(drawing.current.stroke);
   };
 
   // Erases what the eraser crossed since its last point (fast drags skip over strokes otherwise).
   const sweep = (er: NonNullable<typeof erasing.current>, p: InkPoint) => {
-    const hits = new Set(eraseSweep(er.left, er.last, p, width));
+    const hits = new Set(eraseSweep(er.left, er.last, p, width, undefined, height));
     er.last = p;
     if (hits.size) {
       er.left = er.left.filter((_, i) => !hits.has(i));
@@ -315,13 +320,13 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     />
   );
 
-  const hidden = hist.present.filter((s) => !inkFits(s, width)).length;
+  const hidden = hist.present.filter((s) => !inkFits(s, width, height)).length;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <style>{PRINT_CSS + printFit(width)}</style>
       {hidden ? (
         <div data-testid="ink-hidden" role="status" style={{ fontSize: 14, color: '#6B7280' }}>
-          มีลายมือ {hidden} เส้นที่เขียนตอนหน้าจอกว้างต่างจากนี้ (เช่น ตอนหมุนเครื่องอีกแนว) หมุนเครื่องกลับเพื่อดูหรือแก้ไข
+          มีลายมือ {hidden} เส้นที่เขียนตอนหน้าจอหรือเนื้อหาต่างจากนี้ (เช่น ตอนหมุนเครื่องอีกแนว หรือก่อนเปิดเฉลยในแบบทดสอบ) ทำให้หน้าเหมือนตอนเขียนเพื่อดูหรือแก้ไข
         </div>
       ) : null}
       {enabled ? (
@@ -363,7 +368,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
         >
           {/* Only strokes drawn at this page width sit on their text (see inkFits); the others come
               back when the page is that wide again, e.g. the tablet turned back. */}
-          {hist.present.map((s, i) => (inkFits(s, width) ? draw(s, i) : null))}
+          {hist.present.map((s, i) => (inkFits(s, width, height) ? draw(s, i) : null))}
           {live ? draw(live, 'live') : null}
         </svg>
         <div

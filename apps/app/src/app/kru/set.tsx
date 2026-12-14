@@ -132,7 +132,10 @@ export default function SetIntro() {
       if (owner && dropped && dropped !== open.attemptId) clearKruUnsaved(owner, dropped);
       // A normal start keeps a record that names a try to drop (a lost restart answer): that
       // retry must still name it. It settles only what was merely unsure.
-      if (restart || (!before.target && sameRestart(readRestart(key), before))) writeRestart(key, null);
+      // A restart that dropped a known try clears the record only while it is still the one that
+      // restart started from: a newer restart's record (unsure, or another target) is not its to clear.
+      const knownRestart = restart && !!pendingRestart.target;
+      if (knownRestart ? sameRestart(readRestart(key), before) : restart || (!before.target && sameRestart(readRestart(key), before))) writeRestart(key, null);
       // Only while the learner is still on this screen (they may have gone Back meanwhile).
       if (here.current) {
         holdStarted(open, owner ?? null, sentAt, receivedAt);

@@ -57,6 +57,15 @@ describe('ink', () => {
     expect([777, 1100].map((w) => inkFits(s, w))).toEqual([false, false]);
   });
 
+  it('hides a stroke while the content is another height (quiz explanations moved the text)', () => {
+    const s: InkStroke = { tool: 'pen', color: '#1F2937', size: 2.5, w: 780, h: 2000, points: [[1, 1]] };
+    expect([0, 1996, 2000, 2006].map((h) => inkFits(s, 780, h))).toEqual([true, true, true, true]);
+    expect([1900, 2200].map((h) => inkFits(s, 780, h))).toEqual([false, false]);
+    // Older strokes carry no height: always shown at their width.
+    expect(inkFits({ ...s, h: undefined }, 780, 2200)).toBe(true);
+    expect(eraseHits([s], [1, 1], 780, undefined, 2200)).toEqual([]);
+  });
+
   it('undo steps back through committed states', () => {
     let h: InkHistory = { past: [], present: [] };
     const one = [stroke([[0, 0]])];

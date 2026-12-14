@@ -209,6 +209,8 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   };
   const [unsaved, setUnsaved] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
+  // Scored already (see loadResult): the test is replaced by the result, or by a retry while it can't load.
+  const [finishedState, setFinishedState] = useState<'loading' | 'failed' | null>(null);
   const alive = useRef(true);
   // final: one last send after the page closed (no retries then, see below).
   const flush = useCallback(async (final = false) => {
@@ -268,15 +270,8 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
         ended.current = true;
         if (save.current) clearTimeout(save.current);
         if (userId) clearKruUnsaved(userId, open.attemptId);
-        void kruApi.openAttempt(open.attemptId, userId ?? undefined).then(
-          (r) => {
-            if (r.status === 'finished' && alive.current) {
-              finished.current = true;
-              onFinished(r as KruResultResponse);
-            }
-          },
-          () => undefined,
-        );
+        if (alive.current) setFinishedState('loading');
+        loadResult();
         return;
       }
       if (e instanceof ApiError && e.status === 409) {
@@ -308,6 +303,21 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       save.current = setTimeout(() => void flush(), 5000);
     }
   }, [open.attemptId, open.pageEpoch, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The stored result of an attempt scored elsewhere (a send whose answer was lost): retried on failure. */
+  function loadResult() {
+    void kruApi.openAttempt(open.attemptId, userId ?? undefined).then(
+      (r) => {
+        if (r.status === 'finished' && alive.current) {
+          finished.current = true;
+          onFinished(r as KruResultResponse);
+        } else if (alive.current) setFinishedState('failed');
+      },
+      () => {
+        if (alive.current) setFinishedState('failed');
+      },
+    );
+  }
 
   /** Takes another page's newer saved state as the base and queues this page's answers merged on it. */
   function adopt(snap: KruSnapshotChanged) {
@@ -447,10 +457,33 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     if (left === 0 && !holdAuto.current) void submit(); // time is up: send what was answered
   }, [left, submit]);
 
-  const go = (i: number) => update({ ...state, current: Math.max(0, Math.min(open.questions.length - 1, i)) });
+  const go = (i: number) => {
+    const current = Math.max(0, Math.min(open.questions.length - 1, i));
+    // After the deadline (or once the attempt is gone) the learner may still look at other questions,
+    // e.g. the answers a send merged in: moving changes no answer or flag and saves nothing.
+    if (gone || (open.deadline !== null && remainingSeconds(open.deadline, nowMs() + skew.current) === 0)) {
+      setState({ ...stateRef.current, current });
+      return;
+    }
+    update({ ...state, current });
+  };
   const flagged = state.flagged.includes(q.id);
 
   if (trialOver) return <KruPage><TrialGate /></KruPage>;
+  if (finishedState === 'loading') return <KruPage><Loading /></KruPage>;
+  if (finishedState === 'failed') {
+    return (
+      <KruPage>
+        <ErrorState
+          message="ชุดนี้ส่งคำตอบและได้คะแนนแล้ว แต่โหลดผลไม่สำเร็จ ลองอีกครั้ง"
+          onRetry={() => {
+            setFinishedState('loading');
+            loadResult();
+          }}
+        />
+      </KruPage>
+    );
+  }
   return (
     <KruPage testID="kru-test">
       <View className="flex-row flex-wrap items-start gap-10">

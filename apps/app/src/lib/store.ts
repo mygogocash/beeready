@@ -673,7 +673,14 @@ async function runDeletion(confirm: string, userId: string, kru: boolean): Promi
       res = await send();
     } catch (e) {
       if (e instanceof ApiError) throw e;
-      res = await send(); // no answer at all: once more, with the same request ID
+      try {
+        res = await send(); // no answer at all: once more, with the same request ID
+      } catch (e2) {
+        // The first send may have gone through: a refusal of this retry (say account_changed, if
+        // another account is active by now) does not say nothing was deleted. The outcome is
+        // unknown until the receipt check settles it, so it is not reported as a refusal.
+        throw e2 instanceof ApiError && e2.status < 500 ? new Error('deletion_outcome_unknown') : e2;
+      }
     }
     finishDeletion(userId, at);
     done = true;

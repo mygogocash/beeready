@@ -125,6 +125,8 @@ export function trialEnded(e: unknown): boolean {
 }
 
 const K = '/api/kru';
+/** A test's save or submit that has not been answered by then counts as a lost reply (retried as such). */
+const WRITE_DEADLINE_MS = 25_000;
 
 export const kruApi = {
   // A deadline: a stalled answer ends as a failed load (Home then offers the retry) instead of waiting forever.
@@ -165,10 +167,10 @@ export const kruApi = {
    */
   /** owner: the learner the test page runs for (refused with account_changed if the session is someone else's). */
   saveState: (id: string, state: KruAttemptState, epoch: number, seq: number, base: KruSnapshotRef, owner?: string) =>
-    request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, epoch, seq, base } satisfies KruSaveStateRequest, owner),
+    request<null>('PUT', `${K}/attempts/${encodeURIComponent(id)}/state`, { state, epoch, seq, base } satisfies KruSaveStateRequest, owner, WRITE_DEADLINE_MS),
   /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
   submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef, owner?: string) =>
-    request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner),
+    request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner, WRITE_DEADLINE_MS),
   history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner),
 
   /**
