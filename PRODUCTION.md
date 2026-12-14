@@ -10,6 +10,8 @@ Worker `beeready-prod`, D1 `beeready-prod` (APAC, created empty), one SQLite Dur
 5. Admin (Payload) has no production yet: it is dev-only (`beeready-admin-dev` behind Cloudflare Access). Production content comes from the packs in the app build until a prod admin is provisioned.
 
 ## Go-live checklist
+Order matters: staging verified and `RESEND_API_KEY` ready **before** the first `provision.sh prod`. Running it is the owner's go-live approval; it starts in maintenance mode only as a safety net, and the site is opened in the same session.
+
 - [ ] PR 16 (features + email verification) merged; PR 28 (billing) merged, billing OFF (no Stripe secrets)
 - [ ] Migrations on main apply cleanly to a copy: `bun run db:migrate:staging` already ran in staging
 - [ ] Deploy staging from main; verify sign-up, email verification mail, password reset, a practice run, export/delete account
@@ -25,3 +27,6 @@ Workers dashboard "Deployments" to the previous version; D1 migrations are forwa
 
 ## Needs the owner (L)
 Resend API key for prod (or reuse the existing send-only key), the GitHub `production` environment and token (above), a decision on prices/live Stripe keys, Google OAuth client if wanted, and the go-ahead after staging is verified.
+
+## Accepted risk: shared token
+The Cloudflare token has account-wide Workers/D1 edit rights, so the `production` environment reviewer gates the workflow, not the token itself (same tradeoff as dev/staging in CONTRIBUTING.md). Only a separate Cloudflare account would remove it; `dev`/`staging` jobs run only on `main` through reviewed PRs. `provision.sh prod` never uploads LINE or Google secrets from `.dev.vars`.

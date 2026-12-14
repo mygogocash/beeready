@@ -75,7 +75,7 @@ else
   echo "   BETTER_AUTH_SECRET: kept"
 fi
 LINE_SECRET="$(grep -E '^LINE_CHANNEL_SECRET=' .dev.vars 2>/dev/null | head -1 | cut -d= -f2- || true)"
-if [[ -n "$LINE_SECRET" && "$LINE_SECRET" != "local-placeholder" ]]; then
+if [[ "$MODE" != prod && -n "$LINE_SECRET" && "$LINE_SECRET" != "local-placeholder" ]]; then
   printf 'LINE_CHANNEL_SECRET=%s\n' "$LINE_SECRET" >>"$SECRETS_FILE"
   echo "   LINE_CHANNEL_SECRET: uploaded from .dev.vars"
 else
@@ -87,7 +87,7 @@ GOOGLE_ID="$(python3 -c '
 import re, sys
 m = re.search(r"name: \"beeready-%s\"[\s\S]*?googleClientId: \"([^\"]*)\"" % sys.argv[1], open("cloudflare.config.ts").read())
 print(m.group(1) if m else "")' "$MODE")"
-if [[ -n "$GOOGLE_SECRET" && -n "$GOOGLE_ID" ]]; then
+if [[ "$MODE" != prod && -n "$GOOGLE_SECRET" && -n "$GOOGLE_ID" ]]; then
   printf 'GOOGLE_CLIENT_SECRET=%s\n' "$GOOGLE_SECRET" >>"$SECRETS_FILE"
   echo "   GOOGLE_CLIENT_SECRET: uploaded from .dev.vars"
 else
