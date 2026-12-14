@@ -56,10 +56,10 @@ export function accessRoutes<E extends { Bindings: Env }>(
     const noStore = { 'Cache-Control': 'private, no-store' };
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
     const now = Date.now();
-    // Opening the app signed in starts the free period (once), tagged with the link it came from.
-    if (!user.isAnonymous) await ensureClaim(c.env, user.id, cleanRef(c.req.query('ref')), now);
     const shown = c.req.query('userId');
     if (shown && shown !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
+    // Opening the app signed in starts the free period (once), tagged with the link it came from.
+    if (!user.isAnonymous) await ensureClaim(c.env, user.id, cleanRef(c.req.query('ref')), now);
     return c.json(await accessOf({ env: c.env, user, now, usedToday: () => usedTodayOf(c, user.id, bangkokDay(now)) }), 200, noStore);
   });
 }

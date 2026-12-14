@@ -87,7 +87,7 @@ export async function createCheckout(env: Env, user: BillingUser, plan: PassPlan
   const price = plan === 'year' ? currentYearPrice(await yearSold(env)) : MONTH_LAUNCH_PRICE;
   const origin = new URL(env.BETTER_AUTH_URL).origin;
   // Same user, plan, price and ten minutes: Stripe returns the same session, so a double click makes one.
-  const idempotencyKey = `beeready-pass-${user.id}-${plan}-${price}-${Math.floor(Date.now() / 600_000)}`;
+  const idempotencyKey = `beeready-pass-${user.id}-${plan}-${price}-${Math.floor(Date.now() / 60_000)}`;
   const metadata = { user_id: user.id, plan };
   const session = await stripeFor(env).checkout.sessions.create(
     {

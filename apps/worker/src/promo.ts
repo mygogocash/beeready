@@ -47,19 +47,19 @@ export async function build(env: Env, userId: string | null, now: number): Promi
 }
 
 /**
- * The user's free period, created on first sight: a promo spot if any is left, else the 7-day trial.
+ * The user's free period, created on first sight: a promo spot if any is left (60 days counted from sign-up; an account older than that gets the trial), else the 7-day trial.
  * Only for a signed-in account that still exists (a claim racing an account deletion adds nothing).
  */
 export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<void> {
   const { spots, days } = promoConfig(env);
   const promo = await env.DB.prepare(
     `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
-     SELECT ?1, 'promo', ?2, ?3, ?4
+     SELECT ?1, 'promo', ?2, ?3, (SELECT created_at FROM user WHERE id = ?1) + ?4
      WHERE (SELECT COUNT(*) FROM promo_claim WHERE kind = 'promo') < ?5
-       AND EXISTS (SELECT 1 FROM user WHERE id = ?1)
+       AND (SELECT created_at FROM user WHERE id = ?1) + ?4 > ?3
      ON CONFLICT (user_id) DO NOTHING`,
   )
-    .bind(userId, ref, now, now + days * DAY_MS, spots)
+    .bind(userId, ref, now, days * DAY_MS, spots)
     .run();
   if ((promo.meta.changes ?? 0) === 0) {
     await env.DB.prepare(

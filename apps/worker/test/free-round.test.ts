@@ -48,7 +48,8 @@ describe("free round", () => {
 		const client = new Client();
 		const { current } = (await client.get<FreeRoundResponse>("/api/free-round")).body;
 		const q = current.questions[0]!;
-		const outside = roundIds(current.round + 50)[0]!;
+		const inRound = new Set(current.questions.map((x) => x.id));
+		const outside = roundIds(current.round + 50).find((id) => !inRound.has(id))!;
 		expect((await client.post("/api/free-round/check", { round: current.round, questionId: outside, choice: 0 })).status).toBe(404);
 		expect((await client.post("/api/free-round/check", { round: current.round + 50, questionId: q.id, choice: 0 })).status).toBe(404);
 		expect((await client.post("/api/free-round/check", { round: current.round, questionId: q.id, choice: 99 })).status).toBe(400);
