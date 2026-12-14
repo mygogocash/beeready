@@ -1,5 +1,7 @@
 import type {
   AttemptRequest,
+  BillingPlan,
+  BillingStatus,
   CheckResponse,
   DeleteAccountRequest,
   DeleteAccountResponse,
@@ -102,5 +104,10 @@ export const api = {
       callbackURL,
       errorCallbackURL: `${callbackURL}${callbackURL.includes('?') ? '&' : '?'}signin=error`,
     }),
+  billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
+  /** Stripe Checkout URL for a plan: the app sends the browser there. */
+  billingCheckout: (plan: BillingPlan) => request<{ url: string }>('POST', '/api/billing/checkout', { plan }),
+  /** Stripe customer portal URL (cancel, card, invoices). */
+  billingPortal: () => request<{ url: string }>('POST', '/api/billing/portal', {}),
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
 };

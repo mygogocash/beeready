@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 
-import { stripeFactory } from "../src/billing";
+import { resetPriceCache, stripeFactory } from "../src/billing";
 import { type FakeGoogle, createFakeGoogle, mockGoogleCerts, signGoogleIdToken } from "./google";
 import { Client, signInGuest } from "./helpers";
 
@@ -44,6 +44,9 @@ function installFakeStripe() {
 			},
 		},
 	};
+	loose.prices = {
+		retrieve: async (id: string) => ({ unit_amount: id === "price_yearly_test" ? 149000 : 19900, currency: "thb" }),
+	};
 	loose.billingPortal = { sessions: { create: async () => ({ url: "https://billing.stripe.test/p/1" }) } };
 	loose.subscriptions = {
 		retrieve: async (id: string) => state.subs.get(id)!,
@@ -72,6 +75,7 @@ beforeEach(() => {
 	state.checkoutParams = [];
 	state.cancelled = [];
 	state.cancelFails = false;
+	resetPriceCache();
 	installFakeStripe();
 });
 afterEach(() => vi.restoreAllMocks());
@@ -122,6 +126,12 @@ describe("billing", () => {
 		expect(p.integration_identifier).toMatch(/^beeready_web_[a-z]{8}$/);
 		await client.post("/api/billing/checkout", { plan: "monthly" });
 		expect(state.customersCreated).toBe(1);
+	});
+
+	it("reports whole-baht prices read from Stripe in the status", async () => {
+		const { client } = await signedInUser("pr1");
+		const status = (await client.get("/api/billing/status")).body;
+		expect(status).toMatchObject({ enabled: true, entitled: false, prices: { monthly: 199, yearly: 1490 } });
 	});
 
 	it("rejects a webhook with a bad or missing signature", async () => {

@@ -1,3 +1,4 @@
+import type { BillingPlan, BillingStatus } from '@beeready/shared';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
@@ -18,23 +19,11 @@ import type { Env } from './env';
  */
 
 export const TRIAL_DAYS = 7;
-export type Plan = 'monthly' | 'yearly';
+export type Plan = BillingPlan;
 /** Subscription statuses that grant access (past_due keeps it while Stripe retries the card). */
 const ENTITLED = new Set(['trialing', 'active', 'past_due']);
 /** Statuses where a new Checkout must not start: the user already has a subscription to manage. */
 const LIVE = new Set(['trialing', 'active', 'past_due', 'unpaid', 'incomplete']);
-
-export interface BillingStatus {
-  enabled: boolean;
-  /** True when the user has paid access now (trial, active, or retrying a failed renewal). */
-  entitled: boolean;
-  status: string | null;
-  plan: Plan | null;
-  /** Unix seconds. */
-  trialEnd: number | null;
-  currentPeriodEnd: number | null;
-  cancelAtPeriodEnd: boolean;
-}
 
 export function billingEnabled(env: Env): boolean {
   return !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_MONTHLY && env.STRIPE_PRICE_YEARLY);
@@ -58,7 +47,7 @@ function planOf(env: Env, priceId: string | null | undefined): Plan | null {
 
 type Row = typeof billing.$inferSelect;
 
-export function statusOf(env: Env, row: Row | undefined | null, now = Date.now()): BillingStatus {
+export function statusOf(env: Env, row: Row | undefined | null, prices: BillingStatus['prices'], now = Date.now()): BillingStatus {
   const status = row?.status ?? null;
   const periodEnd = row?.currentPeriodEnd ?? null;
   // A trial or paid period that has run out with no renewal event yet is not access.
@@ -71,6 +60,7 @@ export function statusOf(env: Env, row: Row | undefined | null, now = Date.now()
     trialEnd: row?.trialEnd ?? null,
     currentPeriodEnd: periodEnd,
     cancelAtPeriodEnd: !!row?.cancelAtPeriodEnd,
+    prices,
   };
 }
 
@@ -102,9 +92,37 @@ export interface BillingUser {
   isAnonymous?: boolean | null;
 }
 
+/** Prices change rarely: keep what Stripe said for 10 minutes in this isolate. */
+const priceCache = new Map<string, { at: number; amount: number | null }>();
+const PRICE_TTL_MS = 600_000;
+
+async function amountOf(env: Env, priceId: string): Promise<number | null> {
+  const hit = priceCache.get(priceId);
+  if (hit && Date.now() - hit.at < PRICE_TTL_MS) return hit.amount;
+  let amount: number | null = null;
+  try {
+    const price = await stripeFor(env).prices.retrieve(priceId);
+    // THB has two decimals in Stripe (satang); the app shows whole baht.
+    amount = price.unit_amount === null || price.currency !== 'thb' ? null : Math.round(price.unit_amount / 100);
+  } catch (e) {
+    console.warn(JSON.stringify({ event: 'billing_price_failed', error: String(e) }));
+    return null;
+  }
+  priceCache.set(priceId, { at: Date.now(), amount });
+  return amount;
+}
+
+export function resetPriceCache(): void {
+  priceCache.clear();
+}
+
 export async function getStatus(env: Env, userId: string): Promise<BillingStatus> {
-  const row = await drizzle(env.DB).select().from(billing).where(eq(billing.userId, userId)).get();
-  return statusOf(env, row);
+  const [row, monthly, yearly] = await Promise.all([
+    drizzle(env.DB).select().from(billing).where(eq(billing.userId, userId)).get(),
+    amountOf(env, env.STRIPE_PRICE_MONTHLY!),
+    amountOf(env, env.STRIPE_PRICE_YEARLY!),
+  ]);
+  return statusOf(env, row, { monthly, yearly });
 }
 
 export async function createCheckout(env: Env, user: BillingUser, plan: Plan): Promise<{ url: string } | { error: string; status: 400 | 409 | 502 }> {
@@ -230,7 +248,7 @@ export function billingRoutes<E extends { Bindings: Env }>(
     const user = await requireUser(c);
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
     if (!billingEnabled(c.env)) {
-      const off: BillingStatus = { enabled: false, entitled: false, status: null, plan: null, trialEnd: null, currentPeriodEnd: null, cancelAtPeriodEnd: false };
+      const off: BillingStatus = { enabled: false, entitled: false, status: null, plan: null, trialEnd: null, currentPeriodEnd: null, cancelAtPeriodEnd: false, prices: { monthly: null, yearly: null } };
       return c.json(off, 200, noStore);
     }
     return c.json(await getStatus(c.env, user.id), 200, noStore);
