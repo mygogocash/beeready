@@ -85,6 +85,15 @@ export interface ExportedAccount {
   updatedAt: string;
   /** Sign-in methods linked to the account (e.g. Google), without any token. */
   signInMethods: { provider: string; accountId: string; createdAt: string }[];
+  /** Stripe billing record, when the learner started a subscription (no card data is kept here). */
+  billing: {
+    stripeCustomerId: string;
+    stripeSubscriptionId: string | null;
+    status: string | null;
+    trialEnd: string | null;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+  } | null;
   /** Signed-in devices, without the session token. */
   sessions: {
     createdAt: string;

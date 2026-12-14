@@ -436,13 +436,18 @@ const PLACEHOLDER_EMAIL = /@[a-z0-9.-]+\.beeready\.invalid$/i;
 
 /** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
 async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
-  const [users, accounts, sessions] = await db.batch([
+  const [users, accounts, sessions, billingRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
       .prepare(`SELECT id, created_at, updated_at, expires_at, ip_address, user_agent FROM session WHERE user_id = ? ORDER BY created_at`)
       .bind(userId),
+    db
+      .prepare(`SELECT stripe_customer_id, stripe_subscription_id, status, trial_end, current_period_end, cancel_at_period_end FROM billing WHERE user_id = ?`)
+      .bind(userId),
   ]);
+  type BillingRow = { stripe_customer_id: string; stripe_subscription_id: string | null; status: string | null; trial_end: number | null; current_period_end: number | null; cancel_at_period_end: number };
+  const b = (billingRows!.results as BillingRow[])[0];
   type UserRow = { id: string; name: string; email: string; image: string | null; created_at: number; updated_at: number; is_anonymous: number | null };
   const u = (users!.results as UserRow[])[0];
   if (!u) return null;
@@ -455,6 +460,16 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     image: u.image,
     createdAt: iso(u.created_at),
     updatedAt: iso(u.updated_at),
+    billing: b
+      ? {
+          stripeCustomerId: b.stripe_customer_id,
+          stripeSubscriptionId: b.stripe_subscription_id,
+          status: b.status,
+          trialEnd: b.trial_end === null ? null : new Date(b.trial_end * 1000).toISOString(),
+          currentPeriodEnd: b.current_period_end === null ? null : new Date(b.current_period_end * 1000).toISOString(),
+          cancelAtPeriodEnd: !!b.cancel_at_period_end,
+        }
+      : null,
     signInMethods: (accounts!.results as { provider_id: string; account_id: string; created_at: number }[]).map((a) => ({
       provider: a.provider_id,
       accountId: a.account_id,

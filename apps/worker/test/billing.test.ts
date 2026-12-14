@@ -199,6 +199,15 @@ describe("billing", () => {
 		expect(res.body.url).toBe("https://billing.stripe.test/p/1");
 	});
 
+	it("includes the billing record, without secrets, in the data export", async () => {
+		const { client, id } = await signedInUser("ex1");
+		expect((await client.get(`/api/account/export?userId=${id}`)).body.account.billing).toBeNull();
+		await client.post("/api/billing/checkout", { plan: "monthly" });
+		const exported = (await client.get(`/api/account/export?userId=${id}`)).body.account.billing;
+		expect(exported).toMatchObject({ stripeSubscriptionId: null, status: null, cancelAtPeriodEnd: false });
+		expect(exported.stripeCustomerId).toMatch(/^cus_/);
+	});
+
 	it("refuses Checkout or portal when the page's account is not the session's", async () => {
 		const { client } = await signedInUser("ac1");
 		expect((await client.post("/api/billing/checkout", { plan: "monthly", userId: "someone-else" })).status).toBe(409);
