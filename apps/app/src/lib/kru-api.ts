@@ -136,22 +136,22 @@ export const kruApi = {
   /** `userId`: the account the form was filled for; the server refuses a save into another one. */
   /** Register step 1: creates the profile only if none exists yet (else the stored one comes back). */
   createProfile: (userId: string, p: KruProfile) =>
-    request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...p, ifAbsent: true, expectUserId: userId }),
+    request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...p, ifAbsent: true, expectUserId: userId }, undefined, WRITE_DEADLINE_MS),
   /** Changes only the given fields, on top of the stored profile (other tabs' edits are kept). */
   patchProfile: (userId: string, patch: Partial<KruProfile>) =>
-    request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...patch, partial: true, expectUserId: userId }),
+    request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...patch, partial: true, expectUserId: userId }, undefined, WRITE_DEADLINE_MS),
   // `owner`: the learner the page shows; refused (409 account_changed) if the session is someone else's.
   analysis: (owner?: string) => request<KruAnalysisResponse>('GET', `${K}/analysis`, undefined, owner, READ_DEADLINE_MS),
   calendar: (owner?: string) => request<KruCalendarResponse>('GET', `${K}/calendar`, undefined, owner, READ_DEADLINE_MS),
   // `owner`: the learner whose calendar the popup was opened on (a write for anyone else is refused).
   /** clientId: one id per new mark, the same on a retry, so a lost answer never adds it twice. */
-  addMark: (m: MarkInput, owner: string, clientId?: string) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, { ...m, clientId }, owner),
-  updateMark: (id: string, m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('PUT', `${K}/calendar/${encodeURIComponent(id)}`, m, owner),
-  deleteMark: (id: string, owner: string) => request<null>('DELETE', `${K}/calendar/${encodeURIComponent(id)}`, undefined, owner),
-  lessons: (owner?: string) => request<KruLessonsResponse>('GET', `${K}/lessons`, undefined, owner),
-  lesson: (id: string, owner?: string) => request<KruLessonResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}`, undefined, owner),
+  addMark: (m: MarkInput, owner: string, clientId?: string) => request<{ mark: CalendarMark }>('POST', `${K}/calendar`, { ...m, clientId }, owner, WRITE_DEADLINE_MS),
+  updateMark: (id: string, m: MarkInput, owner: string) => request<{ mark: CalendarMark }>('PUT', `${K}/calendar/${encodeURIComponent(id)}`, m, owner, WRITE_DEADLINE_MS),
+  deleteMark: (id: string, owner: string) => request<null>('DELETE', `${K}/calendar/${encodeURIComponent(id)}`, undefined, owner, WRITE_DEADLINE_MS),
+  lessons: (owner?: string) => request<KruLessonsResponse>('GET', `${K}/lessons`, undefined, owner, READ_DEADLINE_MS),
+  lesson: (id: string, owner?: string) => request<KruLessonResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}`, undefined, owner, READ_DEADLINE_MS),
   reading: (id: string, seen: string[], expectUserId: string) =>
-    request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen, expectUserId }),
+    request<{ seen: string[] }>('PUT', `${K}/lessons/${encodeURIComponent(id)}/reading`, { seen, expectUserId }, undefined, WRITE_DEADLINE_MS),
   quiz: (id: string, answers: KruQuizRequest['answers'], submissionId?: string, quizRev?: string) =>
     request<KruQuizResponse>('POST', `${K}/lessons/${encodeURIComponent(id)}/quiz`, { answers, submissionId, quizRev } satisfies Partial<KruQuizRequest>, undefined, WRITE_DEADLINE_MS),
   /** owner: the learner the page shows (a restart must only drop that learner's unfinished try). */
@@ -187,6 +187,6 @@ export const kruApi = {
       provider,
       callbackURL,
       errorCallbackURL: `/kru/login?signin=error`,
-    }),
-  signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
+    }, undefined, WRITE_DEADLINE_MS),
+  signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}, undefined, WRITE_DEADLINE_MS),
 };

@@ -44,7 +44,10 @@ export default function AttemptPage() {
       if (started) return { data: started.open as KruAttemptResponse, owner, sentAt: started.sentAt, receivedAt: started.receivedAt };
       // When the request left: the Worker's clock reading (serverNow) was taken after it.
       const sentAt = Date.now();
-      const data = await kruApi.openAttempt(id ?? '', owner ?? undefined);
+      // No learner known (the account lookup failed): nothing is opened, since the opening would
+      // advance this attempt's page number without a page to use it. It loads again once known.
+      if (!owner) throw new Error('me_unavailable');
+      const data = await kruApi.openAttempt(id ?? '', owner);
       return { data, owner, sentAt, receivedAt: Date.now() };
     },
     [id],
@@ -68,6 +71,10 @@ export default function AttemptPage() {
   useEffect(() => {
     if (learner && !loaded.loading && loaded.data && loaded.data.owner !== learner) loaded.reload();
   }, [learner, loaded.loading, loaded.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (learner && (loaded.error as Error | null)?.message === 'me_unavailable') loaded.reload();
+  }, [learner, loaded.error]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
   if (!attempt.data && trialEnded(attempt.error)) return <KruPage><TrialGate /></KruPage>;

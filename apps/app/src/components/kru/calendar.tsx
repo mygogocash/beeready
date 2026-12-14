@@ -270,7 +270,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
         <Text variant="small" weight="medium">
           ประเภท
         </Text>
-        <ChoiceChips groupLabel="ประเภท" options={MARK_TYPES} value={v.type} label={(t) => MARK_TYPE_TEXT[t]} swatch={(t) => <MarkSwatch kind={t} size={11} />} onChange={(type) => set({ type, lessonId: undefined, setId: undefined, note: undefined })} />
+        <ChoiceChips groupLabel="ประเภท" options={MARK_TYPES} value={v.type} label={(t) => MARK_TYPE_TEXT[t]} swatch={(t) => <MarkSwatch kind={t} size={11} />} onChange={(type) => (type === v.type ? undefined : set({ type, lessonId: undefined, setId: undefined, note: undefined }))} />
       </View>
       {v.type === 'study' ? (
         <View className="gap-2">

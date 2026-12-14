@@ -100,7 +100,12 @@ export function fullSetPct(
     earned += (full * mine.filter((a) => a.correct).length) / mine.length;
     total += full;
   }
-  return total > 0 ? Math.round((earned / total) * 100) : 0;
+  if (total <= 0) return 0;
+  const exact = (earned / total) * 100;
+  const pct = Math.round(exact);
+  // 59.72 shows as 60 but is below the pass line, as analysis also treats it: never round up onto it.
+  const line = catalog.passPct;
+  return exact < line && pct >= line ? line - 1 : pct;
 }
 
 export function isPass(a: Pick<KruAttempt, 'correct' | 'total'> & { pct?: number | null }, passPct: number): boolean {

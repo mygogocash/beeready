@@ -258,6 +258,7 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
 }
 
 function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
+  const base = useRef(profile);
   const [notebook, setNotebook] = useState<Notebook>(profile.notebook);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -266,7 +267,15 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
     setBusy(true);
     try {
       // Only the fields of this step: a name or birthday changed in another tab meanwhile stays.
-      await kruApi.patchProfile(userId, withNotebook ? { avatar, notebook } : { avatar });
+      // Only what changed from the values it opened with (another tab's newer ones stay); none: no request.
+      const patch: Partial<KruProfile> = {};
+      if (JSON.stringify(avatar) !== JSON.stringify(base.current.avatar)) patch.avatar = avatar;
+      if (withNotebook) {
+        const nb: Partial<Notebook> = {};
+        for (const k of ['goal', 'why', 'affirmation'] as const) if (notebook[k] !== base.current.notebook[k]) nb[k] = notebook[k];
+        if (Object.keys(nb).length) patch.notebook = nb as Notebook;
+      }
+      if (Object.keys(patch).length) await kruApi.patchProfile(userId, patch);
       // Saved: Home loads the account again itself (and offers a retry) if this reload fails.
       await refreshKruMe().catch(() => undefined);
       router.replace('/kru');

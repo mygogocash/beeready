@@ -54,7 +54,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   useEffect(() => {
     if (changed) refreshKruMe().catch(() => undefined);
   }, [changed]);
-  const a = analysis.data?.analysis;
+  // A session mismatch seen by either read hides both private widgets until the learner is confirmed.
+  const a = changed ? undefined : analysis.data?.analysis;
   const focusPart = a?.parts.find((p) => p.partId === a.focusPartId);
   const g = me.profile ? greeting(me.profile) : null;
 
