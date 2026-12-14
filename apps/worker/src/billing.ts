@@ -1,0 +1,284 @@
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+import { Hono } from 'hono';
+import Stripe from 'stripe';
+
+import { billing } from './db/schema';
+import type { Env } from './env';
+
+/**
+ * Stripe billing: hosted Checkout in subscription mode (monthly or yearly plan, 7-day trial with a
+ * card on file), the customer portal for cancel / card / invoices, and a webhook that keeps the
+ * `billing` table in step. Following Stripe's integration plan for this app:
+ * - the Worker never trusts an event payload: it retrieves the subscription from Stripe by ID and
+ *   stores that, so late, duplicate or out-of-order events cannot leave stale state;
+ * - each event ID is recorded in the same D1 batch that applies it;
+ * - the Stripe customer is created with an idempotency key per user, so a retry cannot make two.
+ * Billing is off (503) until all four secrets in env.ts exist. Test with a Stripe sandbox key.
+ */
+
+export const TRIAL_DAYS = 7;
+export type Plan = 'monthly' | 'yearly';
+/** Subscription statuses that grant access (past_due keeps it while Stripe retries the card). */
+const ENTITLED = new Set(['trialing', 'active', 'past_due']);
+/** Statuses where a new Checkout must not start: the user already has a subscription to manage. */
+const LIVE = new Set(['trialing', 'active', 'past_due', 'unpaid', 'incomplete']);
+
+export interface BillingStatus {
+  enabled: boolean;
+  /** True when the user has paid access now (trial, active, or retrying a failed renewal). */
+  entitled: boolean;
+  status: string | null;
+  plan: Plan | null;
+  /** Unix seconds. */
+  trialEnd: number | null;
+  currentPeriodEnd: number | null;
+  cancelAtPeriodEnd: boolean;
+}
+
+export function billingEnabled(env: Env): boolean {
+  return !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_MONTHLY && env.STRIPE_PRICE_YEARLY);
+}
+
+/** Overridable in tests (the Workers test runtime cannot reach api.stripe.com). */
+export const stripeFactory: { make: (key: string) => Stripe } = {
+  make: (key) => new Stripe(key, { httpClient: Stripe.createFetchHttpClient(), maxNetworkRetries: 2 }),
+};
+
+function stripeFor(env: Env): Stripe {
+  return stripeFactory.make(env.STRIPE_SECRET_KEY!);
+}
+
+function planOf(env: Env, priceId: string | null | undefined): Plan | null {
+  if (!priceId) return null;
+  if (priceId === env.STRIPE_PRICE_MONTHLY) return 'monthly';
+  if (priceId === env.STRIPE_PRICE_YEARLY) return 'yearly';
+  return null;
+}
+
+type Row = typeof billing.$inferSelect;
+
+export function statusOf(env: Env, row: Row | undefined | null, now = Date.now()): BillingStatus {
+  const status = row?.status ?? null;
+  const periodEnd = row?.currentPeriodEnd ?? null;
+  // A trial or paid period that has run out with no renewal event yet is not access.
+  const live = !!status && ENTITLED.has(status) && (periodEnd === null || periodEnd * 1000 > now - 3 * 86_400_000);
+  return {
+    enabled: true,
+    entitled: live,
+    status,
+    plan: planOf(env, row?.priceId),
+    trialEnd: row?.trialEnd ?? null,
+    currentPeriodEnd: periodEnd,
+    cancelAtPeriodEnd: !!row?.cancelAtPeriodEnd,
+  };
+}
+
+function randomLetters(n: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  return Array.from(bytes, (b) => String.fromCharCode(97 + (b % 26))).join('');
+}
+
+/** Stripe customer for this user: reuse the stored one, else create one (idempotent per user). */
+async function ensureCustomer(env: Env, stripe: Stripe, user: { id: string; email: string; name?: string | null }): Promise<string> {
+  const db = drizzle(env.DB);
+  const existing = await db.select().from(billing).where(eq(billing.userId, user.id)).get();
+  if (existing) return existing.stripeCustomerId;
+  const customer = await stripe.customers.create(
+    { email: user.email, name: user.name || undefined, metadata: { user_id: user.id } },
+    { idempotencyKey: `beeready-customer-${user.id}` },
+  );
+  await env.DB.prepare('INSERT INTO billing (user_id, stripe_customer_id, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING')
+    .bind(user.id, customer.id, Date.now())
+    .run();
+  const row = await db.select().from(billing).where(eq(billing.userId, user.id)).get();
+  return row!.stripeCustomerId;
+}
+
+export interface BillingUser {
+  id: string;
+  email: string;
+  name?: string | null;
+  isAnonymous?: boolean | null;
+}
+
+export async function getStatus(env: Env, userId: string): Promise<BillingStatus> {
+  const row = await drizzle(env.DB).select().from(billing).where(eq(billing.userId, userId)).get();
+  return statusOf(env, row);
+}
+
+export async function createCheckout(env: Env, user: BillingUser, plan: Plan): Promise<{ url: string } | { error: string; status: 400 | 409 | 502 }> {
+  if (user.isAnonymous || !user.email) return { error: 'account_required', status: 400 };
+  const stripe = stripeFor(env);
+  const customerId = await ensureCustomer(env, stripe, user);
+  const row = await drizzle(env.DB).select().from(billing).where(eq(billing.userId, user.id)).get();
+  if (row?.status && LIVE.has(row.status)) return { error: 'already_subscribed', status: 409 };
+  const origin = new URL(env.BETTER_AUTH_URL).origin;
+  const price = plan === 'yearly' ? env.STRIPE_PRICE_YEARLY! : env.STRIPE_PRICE_MONTHLY!;
+  const session = await stripe.checkout.sessions.create({
+    mode: 'subscription',
+    customer: customerId,
+    client_reference_id: user.id,
+    line_items: [{ price, quantity: 1 }],
+    // Card on file, then 7 days free; Stripe converts to paid at the end unless cancelled.
+    subscription_data: { trial_period_days: TRIAL_DAYS, metadata: { user_id: user.id } },
+    success_url: `${origin}/account?checkout=success`,
+    cancel_url: `${origin}/account?checkout=cancel`,
+    integration_identifier: `beeready_web_${randomLetters(8)}`,
+  } as Stripe.Checkout.SessionCreateParams);
+  if (!session.url) return { error: 'no_checkout_url', status: 502 };
+  return { url: session.url };
+}
+
+export async function createPortal(env: Env, userId: string): Promise<{ url: string } | { error: string; status: 404 }> {
+  const row = await drizzle(env.DB).select().from(billing).where(eq(billing.userId, userId)).get();
+  if (!row) return { error: 'no_customer', status: 404 };
+  const session = await stripeFor(env).billingPortal.sessions.create({
+    customer: row.stripeCustomerId,
+    return_url: `${new URL(env.BETTER_AUTH_URL).origin}/account`,
+  });
+  return { url: session.url };
+}
+
+/** Before an account is deleted: end any live subscription so the person is not billed afterwards. */
+export async function cancelForDeletion(env: Env, userId: string): Promise<void> {
+  if (!billingEnabled(env)) return;
+  const row = await drizzle(env.DB).select().from(billing).where(eq(billing.userId, userId)).get();
+  if (!row?.stripeSubscriptionId) return;
+  try {
+    await stripeFor(env).subscriptions.cancel(row.stripeSubscriptionId);
+  } catch (e) {
+    // Already cancelled on Stripe's side is fine; anything else must stop the deletion.
+    if ((e as { code?: string }).code === 'resource_missing') return;
+    throw e;
+  }
+}
+
+/** The subscription ID an event is about, or null if it is about none. */
+function subscriptionIdOf(event: Stripe.Event): string | null {
+  const obj = event.data.object as unknown as Record<string, unknown>;
+  switch (event.type) {
+    case 'checkout.session.completed': {
+      const sub = obj.subscription;
+      return typeof sub === 'string' ? sub : ((sub as { id?: string } | null)?.id ?? null);
+    }
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated':
+    case 'customer.subscription.deleted':
+      return typeof obj.id === 'string' ? obj.id : null;
+    case 'invoice.paid':
+    case 'invoice.payment_failed': {
+      const parent = obj.parent as { subscription_details?: { subscription?: unknown } } | null | undefined;
+      const sub = parent?.subscription_details?.subscription ?? obj.subscription;
+      return typeof sub === 'string' ? sub : ((sub as { id?: string } | null)?.id ?? null);
+    }
+    default:
+      return null;
+  }
+}
+
+/** Latest period end across items (newer API versions keep it per item). */
+function periodEndOf(sub: Stripe.Subscription): number | null {
+  const ends = (sub.items?.data ?? []).map((i) => (i as unknown as { current_period_end?: number }).current_period_end).filter((n): n is number => typeof n === 'number');
+  if (ends.length) return Math.max(...ends);
+  const legacy = (sub as unknown as { current_period_end?: number }).current_period_end;
+  return typeof legacy === 'number' ? legacy : null;
+}
+
+/**
+ * Retrieves the subscription from Stripe and stores it, with the event ID, in one D1 batch. The
+ * user is found by the Stripe customer we created (not by anything in the event), and the
+ * subscription's own metadata must agree. Throws (so Stripe retries) if the customer is unknown.
+ */
+async function applyEvent(env: Env, stripe: Stripe, event: Stripe.Event): Promise<'applied' | 'ignored'> {
+  const markEvent = env.DB.prepare('INSERT INTO stripe_event (id, processed_at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING').bind(event.id, Date.now());
+  const subId = subscriptionIdOf(event);
+  if (!subId) {
+    await markEvent.run();
+    return 'ignored';
+  }
+  const sub = await stripe.subscriptions.retrieve(subId);
+  const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
+  const row = await drizzle(env.DB).select().from(billing).where(eq(billing.stripeCustomerId, customerId)).get();
+  if (!row) throw new Error('billing: unknown Stripe customer');
+  const claimed = sub.metadata?.user_id;
+  if (claimed && claimed !== row.userId) throw new Error('billing: subscription user mismatch');
+  // A subscription older than the stored one (e.g. a cancelled earlier plan arriving late) must not
+  // replace a newer live one: only replace when it is the same subscription, or the stored one is gone/dead.
+  const storedDead = !row.stripeSubscriptionId || !row.status || !LIVE.has(row.status);
+  const same = row.stripeSubscriptionId === sub.id;
+  const incomingLive = LIVE.has(sub.status);
+  if (!same && !storedDead && !incomingLive) {
+    await markEvent.run();
+    return 'ignored';
+  }
+  const priceId = sub.items?.data?.[0]?.price?.id ?? null;
+  const update = env.DB.prepare(
+    `UPDATE billing SET stripe_subscription_id = ?, status = ?, price_id = ?, trial_end = ?, current_period_end = ?, cancel_at_period_end = ?, updated_at = ? WHERE user_id = ?`,
+  ).bind(sub.id, sub.status, priceId, sub.trial_end ?? null, periodEndOf(sub), sub.cancel_at_period_end ? 1 : 0, Date.now(), row.userId);
+  await env.DB.batch([update, markEvent]);
+  return 'applied';
+}
+
+export function billingRoutes<E extends { Bindings: Env }>(
+  app: Hono<E>,
+  requireUser: (c: import('hono').Context<E>, opts?: { fresh?: boolean }) => Promise<BillingUser | null>,
+) {
+  const noStore = { 'Cache-Control': 'private, no-store' };
+
+  app.get('/billing/status', async (c) => {
+    const user = await requireUser(c);
+    if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    if (!billingEnabled(c.env)) {
+      const off: BillingStatus = { enabled: false, entitled: false, status: null, plan: null, trialEnd: null, currentPeriodEnd: null, cancelAtPeriodEnd: false };
+      return c.json(off, 200, noStore);
+    }
+    return c.json(await getStatus(c.env, user.id), 200, noStore);
+  });
+
+  app.post('/billing/checkout', async (c) => {
+    if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
+    const user = await requireUser(c, { fresh: true });
+    if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    const body = (await c.req.json().catch(() => null)) as { plan?: unknown } | null;
+    if (body?.plan !== 'monthly' && body?.plan !== 'yearly') return c.json({ error: 'invalid_plan' }, 400, noStore);
+    const result = await createCheckout(c.env, user, body.plan);
+    if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
+    return c.json(result, 200, noStore);
+  });
+
+  app.post('/billing/portal', async (c) => {
+    if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
+    const user = await requireUser(c, { fresh: true });
+    if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    const result = await createPortal(c.env, user.id);
+    if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
+    return c.json(result, 200, noStore);
+  });
+
+  // Stripe calls this, not a browser: no cookies, signature instead (and so no Origin check, see index.ts).
+  app.post('/billing/webhook', async (c) => {
+    if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
+    const signature = c.req.header('stripe-signature');
+    if (!signature) return c.json({ error: 'bad_signature' }, 400, noStore);
+    const raw = await c.req.text();
+    const stripe = stripeFor(c.env);
+    let event: Stripe.Event;
+    try {
+      event = await stripe.webhooks.constructEventAsync(raw, signature, c.env.STRIPE_WEBHOOK_SECRET!, undefined, Stripe.createSubtleCryptoProvider());
+    } catch {
+      return c.json({ error: 'bad_signature' }, 400, noStore);
+    }
+    const seen = await c.env.DB.prepare('SELECT 1 AS x FROM stripe_event WHERE id = ?').bind(event.id).first();
+    if (seen) return c.json({ received: true, duplicate: true }, 200, noStore);
+    try {
+      const outcome = await applyEvent(c.env, stripe, event);
+      console.log(JSON.stringify({ event: 'stripe_webhook', type: event.type, outcome }));
+    } catch (e) {
+      // 500 makes Stripe retry later (e.g. the checkout.session.completed that beat our own save).
+      console.error(JSON.stringify({ event: 'stripe_webhook_failed', type: event.type, error: String(e) }));
+      return c.json({ error: 'retry' }, 500, noStore);
+    }
+    return c.json({ received: true }, 200, noStore);
+  });
+}

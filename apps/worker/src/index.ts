@@ -29,6 +29,7 @@ import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
 import { createAuth } from './auth';
+import { billingRoutes, cancelForDeletion } from './billing';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, googleEnabled, lineEnabled } from './env';
@@ -104,7 +105,7 @@ const checkCache = { 'Cache-Control': 'private, max-age=3600' };
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
 app.use('*', async (c, next) => {
-  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.path !== '/api/billing/webhook') {
     const origin = c.req.header('origin');
     if (origin && origin !== new URL(c.env.BETTER_AUTH_URL).origin) {
       return c.json({ error: 'invalid_origin' }, 403);
@@ -119,6 +120,11 @@ app.post('/auth/sign-in/anonymous', async (c, next) => {
   const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key });
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
+});
+
+billingRoutes(app, async (c, opts) => {
+  const user = await requireUser(c, opts);
+  return user as { id: string; email: string; name?: string | null; isAnonymous?: boolean | null } | null;
 });
 
 app.on(['GET', 'POST'], '/auth/*', (c) => authFor(c).handler(c.req.raw));
@@ -276,6 +282,14 @@ app.post('/account/delete', async (c) => {
   if (user.id !== userId) return c.json({ error: 'account_changed' }, 409, noStore);
 
   const guest = !!(user as { isAnonymous?: boolean | null }).isAnonymous;
+  // End any paid subscription first, so nobody is billed after their account is gone. If Stripe
+  // fails, stop: the person can retry, and nothing has been deleted yet.
+  try {
+    await cancelForDeletion(c.env, user.id);
+  } catch (e) {
+    console.error(JSON.stringify({ event: 'account_delete_cancel_failed', error: String(e) }));
+    return c.json({ error: 'billing_unavailable' }, 502, noStore);
+  }
   const { usersDeleted, progressErased } = await deleteAccount(c.env.DB, progressNs(c), user.id, requestId);
   // Counts only: no user ID or email in the logs.
   console.log(JSON.stringify({ event: 'account_deleted', guest, usersDeleted, progressErased }));

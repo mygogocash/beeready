@@ -99,6 +99,8 @@ interface RequestOptions {
 	origin?: string | null;
 	/** Raw body (sent as-is instead of JSON). */
 	raw?: string;
+	/** Extra request headers. */
+	headers?: Record<string, string>;
 }
 
 /** One browser: keeps the cookies the Worker sets and sends them back. */
@@ -109,6 +111,7 @@ export class Client {
 		const headers = new Headers();
 		if (body !== undefined || opts.raw !== undefined) headers.set("content-type", "application/json");
 		if (this.cookies.size > 0) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
+		for (const [k, v] of Object.entries(opts.headers ?? {})) headers.set(k, v);
 		// Like a browser's fetch(): Origin on everything but GET, unless the test sets one.
 		const origin = opts.origin !== undefined ? opts.origin : method === "GET" ? null : ORIGIN;
 		if (origin) headers.set("origin", origin);

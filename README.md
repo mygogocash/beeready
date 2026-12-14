@@ -101,6 +101,18 @@ Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker &
 
 Code lands through a pull request to `main`: CI must pass and CodeRabbit must approve, then the PR is squash-merged (auto-merge is used, so a clean PR merges itself). After that, dev deploys itself through GitHub Actions; staging deploys only on demand. [CONTRIBUTING.md](CONTRIBUTING.md) describes the flow, the checks, the deploys, and the GitHub secrets and who manages them.
 
+## Payments (Stripe)
+
+Subscriptions use Stripe hosted Checkout (monthly or yearly plan, 7-day trial with a card on file), the Stripe customer portal for cancel / card / invoices, and a webhook in the Worker (`apps/worker/src/billing.ts`). Entitlement is read from the `billing` table, which only the webhook writes, from a subscription it just retrieved from Stripe. Billing is **off** (`/api/billing/*` answers 503, `/api/billing/status` says `enabled: false`) until all four Worker secrets exist:
+
+| Secret | What |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | A restricted key (`rk_...`) from a **sandbox** first: Checkout Sessions, Customers, Subscriptions, Customer portal write; nothing else |
+| `STRIPE_WEBHOOK_SECRET` | `whsec_...` of the endpoint `https://<host>/api/billing/webhook` |
+| `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY` | `price_...` IDs of the two recurring THB prices |
+
+Set them like the other undeclared secrets (`cf workers secrets update`); locally put them in `apps/worker/.dev.vars`. Webhook events to subscribe: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`. Never commit keys: this repo is public. Account deletion cancels a live subscription first and stops if Stripe cannot be reached. Card testing: use Stripe's test cards (e.g. `4242 4242 4242 4242`) in a sandbox. PromptPay cannot be used for recurring subscriptions, so plans are card-only.
+
 ## Maintenance mode
 
 With the Worker secret `MAINTENANCE` set to `true`, app pages answer with a Thai "ปิดปรับปรุงชั่วคราว" page (HTTP 503, `Retry-After: 600`) and `/api/*` answers `{"error":"maintenance","retryAfter":600}` (503). `/api/health` keeps working and reports `"maintenance": true`. Static files (the app bundle, packs, icons) are still served. Learners' progress is kept, and the daily guest clean-up is skipped while maintenance is on, because guests cannot renew their session then. The first clean-up afterwards uses the usual 90-day cutoff, so a guest who could only come back during the outage, on their last days, can be deleted then: keep maintenance short. The hourly purge of already-deleted accounts still runs.

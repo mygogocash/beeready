@@ -2,3 +2,4 @@
 // `bun run auth:schema` (Better Auth CLI); do not edit it by hand. cleanup-schema.ts is BeeReady's.
 export * from './auth-schema';
 export * from './cleanup-schema';
+export * from './billing-schema';

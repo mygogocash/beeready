@@ -31,6 +31,10 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only. Every
  * hour, the purge queue finishes deletions whose erase failed (src/user-deletion.ts).
  *
+ * Stripe billing (src/billing.ts): STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_MONTHLY and
+ * STRIPE_PRICE_YEARLY are undeclared secrets too; billing stays off (503) until all four are set
+ * (README.md, "Payments (Stripe)"). Locally, put them in .dev.vars.
+ *
  * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
  * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it
  * (see README.md, "Maintenance mode"). Locally, put MAINTENANCE=true in .dev.vars.
@@ -170,6 +174,11 @@ export default defineConfig((ctx) => {
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
+					// Fixed fake Stripe values; the tests replace the Stripe client (test/billing.test.ts).
+					STRIPE_SECRET_KEY: bindings.text("sk_test_beeready_fake"),
+					STRIPE_WEBHOOK_SECRET: bindings.text("whsec_beeready_test"),
+					STRIPE_PRICE_MONTHLY: bindings.text("price_monthly_test"),
+					STRIPE_PRICE_YEARLY: bindings.text("price_yearly_test"),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -196,6 +205,12 @@ export default defineConfig((ctx) => {
 	// Local only, and only when .dev.vars has it: deployed Workers get MAINTENANCE as an undeclared
 	// secret (a declared one would have to be set before every deploy).
 	const maintenance = local && devVars.MAINTENANCE ? { MAINTENANCE: bindings.secret() } : {};
+	// Same for Stripe: local only, and only the names .dev.vars has (src/billing.ts).
+	const stripeLocal = Object.fromEntries(
+		["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_MONTHLY", "STRIPE_PRICE_YEARLY"]
+			.filter((k) => local && devVars[k])
+			.map((k) => [k, bindings.secret()]),
+	);
 	return {
 		accountId: ACCOUNT_ID,
 		worker: {
@@ -228,6 +243,7 @@ export default defineConfig((ctx) => {
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				EXPORT_LIMIT: bindings.rateLimit({ namespace: mode.exportLimitNamespace, simple: EXPORT_LIMIT }),
 				...maintenance,
+				...stripeLocal,
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},

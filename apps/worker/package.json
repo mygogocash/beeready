@@ -25,7 +25,8 @@
     "@beeready/shared": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.1"
+    "hono": "^5.0.1",
+    "stripe": "^23.3.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",

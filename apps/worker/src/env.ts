@@ -27,6 +27,15 @@ export interface Env {
    * and removed with `cf workers secrets`, not declared in cloudflare.config.ts (see maintenance.ts).
    */
   MAINTENANCE?: string;
+  /**
+   * Stripe billing (src/billing.ts). All four are undeclared Worker secrets (like MAINTENANCE), so a
+   * deploy needs none of them; without all four, billing is off and /api/billing/* answers 503.
+   * Set with `cf workers secrets update`. Use a restricted key (rk_...), not a full-access one.
+   */
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_PRICE_MONTHLY?: string;
+  STRIPE_PRICE_YEARLY?: string;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';
