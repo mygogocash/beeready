@@ -69,7 +69,7 @@ if ! printf '%s' "$EXISTING" | grep -q '"BETTER_AUTH_SECRET"'; then
   printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$SECRETS_FILE"
   # A brand-new production Worker starts in maintenance mode, so no visitor reaches it before the
   # owner has set RESEND_API_KEY and checked it. Turn it off: PRODUCTION.md, "Go-live checklist".
-  [[ "$MODE" == prod ]] && { printf 'MAINTENANCE=true\n' >>"$SECRETS_FILE"; echo "   MAINTENANCE: on (new production Worker)"; }
+  NEW_PROD=""; [[ "$MODE" == prod ]] && NEW_PROD=1  # maintenance is switched on right after the deploy
   echo "   BETTER_AUTH_SECRET: new value generated"
 else
   echo "   BETTER_AUTH_SECRET: kept"
@@ -100,12 +100,22 @@ DEPLOY=("${CF[@]}" deploy --mode "$MODE")
 [[ -s "$SECRETS_FILE" ]] && DEPLOY+=(--secrets-file "$SECRETS_FILE")
 "${DEPLOY[@]}"
 
+if [[ -n "${NEW_PROD:-}" ]]; then
+  # MAINTENANCE is undeclared, so --secrets-file cannot carry it: set it right after the first deploy.
+  echo "==> Maintenance mode on (new production Worker)"
+  "${CF[@]}" workers secrets update MAINTENANCE --text true --worker "$WORKER_NAME" --mode "$MODE"
+fi
+
 echo "==> Smoke test (a new route can take a few seconds to appear)"
 PUBLIC_URL="https://$WORKER_NAME.myinternal.workers.dev"
 [[ "$MODE" == prod ]] && PUBLIC_URL="https://beeready.formulal.cc"
 ok=""
 for _ in $(seq 1 15); do
-  if curl -fsS "$PUBLIC_URL/api/health"; then echo; ok=1; break; fi
+  if h="$(curl -fsS "$PUBLIC_URL/api/health")"; then
+    echo "$h"
+    if [[ -n "${NEW_PROD:-}" && "$h" != *'"maintenance":true'* ]]; then sleep 2; continue; fi
+    ok=1; break
+  fi
   sleep 2
 done
 [[ -n "$ok" ]] || { echo "health check failed: $PUBLIC_URL" >&2; exit 1; }
