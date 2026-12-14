@@ -88,7 +88,7 @@ export const api = {
   /** Whether a deletion whose answer was lost went through: its outcome, or null if it did not. */
   deletionStatus: async (requestId: string) => {
     try {
-      const result = await request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`);
+      const result = await request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`, undefined, 30_000);
       if (result?.ok !== true || typeof result.progressErased !== 'boolean') throw new Error('invalid_deletion_receipt');
       return result;
     } catch (e) {
