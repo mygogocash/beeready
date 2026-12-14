@@ -8,6 +8,7 @@ import { CardsSkeleton } from '@/components/home/skeleton';
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Button, Screen, T } from '@/components/ui';
+import { useAccess } from '@/lib/access';
 import { findMock, getExam } from '@/lib/content';
 import { useStore } from '@/lib/store';
 
@@ -49,6 +50,9 @@ function PracticeContent() {
   const exam = getExam(profile?.examId);
   const weak = weakestTopics(summary.topics, 3);
   const mocks = exam.mocks ?? [];
+  const access = useAccess();
+  const locked = access?.mocksLocked ?? false;
+  const freeLimit = access && !access.entitled ? access : null;
 
   return (
     <View className="gap-4 pt-4">
@@ -59,6 +63,16 @@ function PracticeContent() {
         </View>
         <Bee mood="happy" size={64} />
       </View>
+
+      {freeLimit ? (
+        <Link href="/account" asChild>
+          <Pressable testID="free-limit" accessibilityRole="link" className="mx-1 rounded-2xl bg-honey-100 px-4 py-3">
+            <T className="text-sm text-navy-900">
+              ฟรีวันนี้ {Math.min(freeLimit.usedToday, freeLimit.dailyLimit)}/{freeLimit.dailyLimit} ข้อ · ปลดล็อกข้อสอบจำลองเต็มชุดและการวิเคราะห์ด้วยแพ็กเกจ
+            </T>
+          </Pressable>
+        </Link>
+      ) : null}
 
       <View className="-mx-2 flex-row flex-wrap">
         <Cell>
@@ -118,8 +132,13 @@ function PracticeContent() {
                 <Bullet>ผ่านเมื่อได้ถึงเกณฑ์ทุกวิชา</Bullet>
               </View>
               <View className="flex-1" />
-              <Link href={`/exam?id=${m.id}`} asChild>
-                <Button testID={`mock-start-${m.id}`} variant="honey" label="เริ่มทำข้อสอบ" icon={<Icon name="play" size={18} color="#0C1633" />} />
+              <Link href={locked ? '/account' : `/exam?id=${m.id}`} asChild>
+                <Button
+                  testID={`mock-start-${m.id}`}
+                  variant="honey"
+                  label={locked ? 'ปลดล็อกด้วยแพ็กเกจ' : 'เริ่มทำข้อสอบ'}
+                  icon={<Icon name={locked ? 'lock' : 'play'} size={18} color="#0C1633" />}
+                />
               </Link>
             </View>
           </Cell>

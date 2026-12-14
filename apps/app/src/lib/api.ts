@@ -1,11 +1,14 @@
 import type {
+  AccessResponse,
   AttemptRequest,
-  BillingPlan,
   BillingStatus,
   CheckResponse,
   DeleteAccountRequest,
   DeleteAccountResponse,
   FeaturesResponse,
+  FreeRoundCheckResponse,
+  FreeRoundResponse,
+  PassPlan,
   PromoResponse,
   MeResponse,
   Profile,
@@ -105,12 +108,24 @@ export const api = {
       callbackURL,
       errorCallbackURL: `${callbackURL}${callbackURL.includes('?') ? '&' : '?'}signin=error`,
     }),
-  promo: (userId?: string | null) => request<PromoResponse>('GET', userId ? `/api/promo?userId=${encodeURIComponent(userId)}` : '/api/promo?guest=1'),
-  promoClaim: (ref: string | null, userId: string | null) => request<PromoResponse>('POST', '/api/promo/claim', { ref, userId }),
+  /** The free-period counter and (signed in) the user's own free period; `ref` tags a first visit. */
+  promo: (userId?: string | null, ref?: string | null) => {
+    const q = new URLSearchParams(userId ? { userId } : { guest: '1' });
+    if (userId && ref) q.set('ref', ref);
+    return request<PromoResponse>('GET', `/api/promo?${q}`);
+  },
+  /** Full access now, or the free tier limits. */
+  access: (userId: string, ref?: string | null) => {
+    const q = new URLSearchParams({ userId });
+    if (ref) q.set('ref', ref);
+    return request<AccessResponse>('GET', `/api/access?${q}`);
+  },
   billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
-  /** Stripe Checkout URL for a plan: the app sends the browser there. */
-  billingCheckout: (plan: BillingPlan, userId: string) => request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId }),
-  /** Stripe customer portal URL (cancel, card, invoices). */
-  billingPortal: (userId: string) => request<{ url: string }>('POST', '/api/billing/portal', { userId }),
+  /** Stripe Checkout URL for a one-time pass: the app sends the browser there. */
+  billingCheckout: (plan: PassPlan, userId: string) => request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId }),
+  /** The public free round: no sign-in. */
+  freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
+  freeRoundCheck: (round: number, questionId: string, choice: number) =>
+    request<FreeRoundCheckResponse>('POST', '/api/free-round/check', { round, questionId, choice }),
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
 };
