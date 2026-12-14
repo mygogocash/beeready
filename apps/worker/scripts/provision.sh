@@ -100,6 +100,7 @@ DEPLOY=("${CF[@]}" deploy --mode "$MODE")
 [[ -s "$SECRETS_FILE" ]] && DEPLOY+=(--secrets-file "$SECRETS_FILE")
 "${DEPLOY[@]}"
 
+[[ "$MODE" == prod && "${BOOTSTRAP:-}" == 1 ]] && NEW_PROD=1   # resume an interrupted first deploy: BOOTSTRAP=1 ./scripts/provision.sh prod
 if [[ -n "${NEW_PROD:-}" ]]; then
   # MAINTENANCE is undeclared, so --secrets-file cannot carry it: set it right after the first deploy.
   echo "==> Maintenance mode on (new production Worker)"
