@@ -34,6 +34,7 @@ describe("launch promo", () => {
 		expect((await c.post("/api/promo/claim", { ref: null, userId: "someone-else" })).status).toBe(409);
 		expect((await c.post("/api/promo/claim", { ref: null })).status).toBe(200);
 		expect(((await c.get("/api/promo?userId=someone-else")).body as { mine: unknown }).mine).toBeNull();
+		expect(((await c.get("/api/promo?guest=1")).body as { mine: unknown }).mine).toBeNull();
 	});
 
 	it("gives the first spots 60 free days, then the 7-day trial, once per user", async () => {

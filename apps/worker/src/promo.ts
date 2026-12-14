@@ -55,7 +55,8 @@ export function promoRoutes<E extends { Bindings: Env }>(
     const user = await requireUser(c);
     // The page says which account it shows; if the session is another one, return nothing private.
     const shown = c.req.query('userId');
-    const mismatch = !!user && !!shown && shown !== user.id;
+    const guestView = c.req.query('guest') === '1'; // a signed-out page shows availability only
+    const mismatch = (!!user && !!shown && shown !== user.id) || guestView;
     return c.json(await build(c.env, user && !user.isAnonymous && !mismatch ? user.id : null, Date.now()), 200, noStore);
   });
 

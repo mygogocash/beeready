@@ -105,7 +105,7 @@ export const api = {
       callbackURL,
       errorCallbackURL: `${callbackURL}${callbackURL.includes('?') ? '&' : '?'}signin=error`,
     }),
-  promo: (userId?: string | null) => request<PromoResponse>('GET', userId ? `/api/promo?userId=${encodeURIComponent(userId)}` : '/api/promo'),
+  promo: (userId?: string | null) => request<PromoResponse>('GET', userId ? `/api/promo?userId=${encodeURIComponent(userId)}` : '/api/promo?guest=1'),
   promoClaim: (ref: string | null, userId: string | null) => request<PromoResponse>('POST', '/api/promo/claim', { ref, userId }),
   billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
   /** Stripe Checkout URL for a plan: the app sends the browser there. */
