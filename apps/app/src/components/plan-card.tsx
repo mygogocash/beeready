@@ -36,19 +36,22 @@ export function PlanCard({ userId }: { userId: string }) {
     setBusy(kind);
     setError(null);
     try {
-      const { url } = kind === 'portal' ? await api.billingPortal() : await api.billingCheckout(kind);
+      const { url } = kind === 'portal' ? await api.billingPortal(userId) : await api.billingCheckout(kind, userId);
       window.location.assign(url); // leaves the page: busy stays on until the browser goes
     } catch (e) {
       setBusy(null);
       setError(
         e instanceof ApiError && e.code === 'already_subscribed'
           ? 'คุณมีแพ็กเกจอยู่แล้ว จัดการได้ที่ปุ่ม “จัดการแพ็กเกจ”'
-          : 'เปิดหน้าชำระเงินไม่สำเร็จ ลองอีกครั้ง',
+          : e instanceof ApiError && e.code === 'account_changed'
+            ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว โหลดหน้านี้ใหม่แล้วลองอีกครั้ง'
+            : 'เปิดหน้าชำระเงินไม่สำเร็จ ลองอีกครั้ง',
       );
     }
   }
 
-  const subscribed = status.status === 'trialing' || status.status === 'active' || status.status === 'past_due';
+  // Any subscription Stripe still holds is managed in the portal (Checkout would be refused).
+  const subscribed = ['trialing', 'active', 'past_due', 'unpaid', 'incomplete'].includes(status.status ?? '');
   const price = (p: BillingPlan) => (status.prices[p] === null ? null : baht(status.prices[p]!));
 
   return (
@@ -61,7 +64,9 @@ export function PlanCard({ userId }: { userId: string }) {
               ? `ทดลองใช้ฟรีถึง ${day(status.trialEnd)}`
               : status.status === 'past_due'
                 ? 'ชำระเงินรอบล่าสุดไม่สำเร็จ อัปเดตบัตรเพื่อใช้งานต่อ'
-                : `แพ็กเกจ${status.plan === 'yearly' ? 'รายปี' : 'รายเดือน'} ใช้งานอยู่`}
+                : status.status === 'unpaid' || status.status === 'incomplete'
+                  ? 'การชำระเงินยังไม่สำเร็จ เปิดจัดการแพ็กเกจเพื่อชำระหรืออัปเดตบัตร'
+                  : `แพ็กเกจ${status.plan === 'yearly' ? 'รายปี' : 'รายเดือน'} ใช้งานอยู่`}
           </T>
           {status.currentPeriodEnd ? (
             <T className="text-sm text-ink-500">

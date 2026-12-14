@@ -50,6 +50,7 @@ function installFakeStripe() {
 	loose.billingPortal = { sessions: { create: async () => ({ url: "https://billing.stripe.test/p/1" }) } };
 	loose.subscriptions = {
 		retrieve: async (id: string) => state.subs.get(id)!,
+		list: async (p: { customer: string }) => ({ data: [...state.subs.values()].filter((x) => x.customer === p.customer && !state.cancelled.includes(x.id)) }),
 		cancel: async (id: string) => {
 			if (state.cancelFails) throw new Error("stripe down");
 			state.cancelled.push(id);
@@ -196,6 +197,35 @@ describe("billing", () => {
 		await client.post("/api/billing/checkout", { plan: "monthly" });
 		const res = await client.post("/api/billing/portal");
 		expect(res.body.url).toBe("https://billing.stripe.test/p/1");
+	});
+
+	it("refuses Checkout or portal when the page's account is not the session's", async () => {
+		const { client } = await signedInUser("ac1");
+		expect((await client.post("/api/billing/checkout", { plan: "monthly", userId: "someone-else" })).status).toBe(409);
+		expect((await client.post("/api/billing/portal", { userId: "someone-else" })).status).toBe(409);
+	});
+
+	it("ends a second live subscription from a double Checkout and keeps the first", async () => {
+		const { client, id } = await signedInUser("dup1");
+		await client.post("/api/billing/checkout", { plan: "monthly" });
+		const cust = (await env.DB.prepare("SELECT stripe_customer_id AS c FROM billing WHERE user_id = ?").bind(id).first<{ c: string }>())!.c;
+		state.subs.set("sub_a", sub("sub_a", cust, id));
+		await sendEvent(client, "customer.subscription.created", { id: "sub_a" });
+		state.subs.set("sub_b", sub("sub_b", cust, id));
+		await sendEvent(client, "customer.subscription.created", { id: "sub_b" });
+		expect(state.cancelled).toEqual(["sub_b"]);
+		const row = await env.DB.prepare("SELECT stripe_subscription_id AS s FROM billing WHERE user_id = ?").bind(id).first<{ s: string }>();
+		expect(row!.s).toBe("sub_a");
+	});
+
+	it("cancels a live Stripe subscription at deletion even if the webhook never saved its ID", async () => {
+		const { client, id } = await signedInUser("del2");
+		await client.post("/api/billing/checkout", { plan: "monthly" });
+		const cust = (await env.DB.prepare("SELECT stripe_customer_id AS c FROM billing WHERE user_id = ?").bind(id).first<{ c: string }>())!.c;
+		state.subs.set("sub_unsaved", sub("sub_unsaved", cust, id));
+		const res = await client.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() });
+		expect(res.status).toBe(200);
+		expect(state.cancelled).toEqual(["sub_unsaved"]);
 	});
 
 	it("cancels the subscription before deleting the account, and keeps the account if Stripe fails", async () => {

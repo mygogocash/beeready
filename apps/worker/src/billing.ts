@@ -158,17 +158,26 @@ export async function createPortal(env: Env, userId: string): Promise<{ url: str
   return { url: session.url };
 }
 
-/** Before an account is deleted: end any live subscription so the person is not billed afterwards. */
+/**
+ * Before an account is deleted: end every live subscription of the user's Stripe customer, so
+ * nobody is billed afterwards. It asks Stripe (not only the stored subscription ID, which a webhook
+ * may not have saved yet) and does not depend on the price secrets, only on the key. Throws if it
+ * cannot be sure, which stops the deletion.
+ */
 export async function cancelForDeletion(env: Env, userId: string): Promise<void> {
-  if (!billingEnabled(env)) return;
   const row = await drizzle(env.DB).select().from(billing).where(eq(billing.userId, userId)).get();
-  if (!row?.stripeSubscriptionId) return;
-  try {
-    await stripeFor(env).subscriptions.cancel(row.stripeSubscriptionId);
-  } catch (e) {
-    // Already cancelled on Stripe's side is fine; anything else must stop the deletion.
-    if ((e as { code?: string }).code === 'resource_missing') return;
-    throw e;
+  if (!row) return;
+  if (!env.STRIPE_SECRET_KEY) throw new Error('billing: user has a Stripe customer but the key is missing');
+  const stripe = stripeFor(env);
+  const subs = await stripe.subscriptions.list({ customer: row.stripeCustomerId, status: 'all', limit: 100 });
+  for (const sub of subs.data) {
+    if (sub.status === 'canceled' || sub.status === 'incomplete_expired') continue;
+    try {
+      await stripe.subscriptions.cancel(sub.id);
+    } catch (e) {
+      // Already cancelled on Stripe's side is fine; anything else must stop the deletion.
+      if ((e as { code?: string }).code !== 'resource_missing') throw e;
+    }
   }
 }
 
@@ -215,25 +224,32 @@ async function applyEvent(env: Env, stripe: Stripe, event: Stripe.Event): Promis
     await markEvent.run();
     return 'ignored';
   }
+  // The time this state was read: a handler that read Stripe earlier never overwrites one that read later.
+  const fetchedAt = Date.now();
   const sub = await stripe.subscriptions.retrieve(subId);
   const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
   const row = await drizzle(env.DB).select().from(billing).where(eq(billing.stripeCustomerId, customerId)).get();
   if (!row) throw new Error('billing: unknown Stripe customer');
   const claimed = sub.metadata?.user_id;
   if (claimed && claimed !== row.userId) throw new Error('billing: subscription user mismatch');
-  // A subscription older than the stored one (e.g. a cancelled earlier plan arriving late) must not
-  // replace a newer live one: only replace when it is the same subscription, or the stored one is gone/dead.
-  const storedDead = !row.stripeSubscriptionId || !row.status || !LIVE.has(row.status);
+  const storedLive = !!row.stripeSubscriptionId && !!row.status && LIVE.has(row.status);
   const same = row.stripeSubscriptionId === sub.id;
   const incomingLive = LIVE.has(sub.status);
-  if (!same && !storedDead && !incomingLive) {
+  if (!same && storedLive) {
+    // A second Checkout (two tabs) made another subscription while one is live. Keep the first and
+    // end the extra one, which is still in its free trial, so the person is never billed twice.
+    if (incomingLive) {
+      await stripe.subscriptions.cancel(sub.id).catch((e: unknown) => {
+        if ((e as { code?: string }).code !== 'resource_missing') throw e;
+      });
+    }
     await markEvent.run();
     return 'ignored';
   }
   const priceId = sub.items?.data?.[0]?.price?.id ?? null;
   const update = env.DB.prepare(
-    `UPDATE billing SET stripe_subscription_id = ?, status = ?, price_id = ?, trial_end = ?, current_period_end = ?, cancel_at_period_end = ?, updated_at = ? WHERE user_id = ?`,
-  ).bind(sub.id, sub.status, priceId, sub.trial_end ?? null, periodEndOf(sub), sub.cancel_at_period_end ? 1 : 0, Date.now(), row.userId);
+    `UPDATE billing SET stripe_subscription_id = ?, status = ?, price_id = ?, trial_end = ?, current_period_end = ?, cancel_at_period_end = ?, updated_at = ? WHERE user_id = ? AND updated_at <= ?`,
+  ).bind(sub.id, sub.status, priceId, sub.trial_end ?? null, periodEndOf(sub), sub.cancel_at_period_end ? 1 : 0, fetchedAt, row.userId, fetchedAt);
   await env.DB.batch([update, markEvent]);
   return 'applied';
 }
@@ -258,8 +274,10 @@ export function billingRoutes<E extends { Bindings: Env }>(
     if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
     const user = await requireUser(c, { fresh: true });
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-    const body = (await c.req.json().catch(() => null)) as { plan?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { plan?: unknown; userId?: unknown } | null;
     if (body?.plan !== 'monthly' && body?.plan !== 'yearly') return c.json({ error: 'invalid_plan' }, 400, noStore);
+    // The page names the account it is showing; if the browser's session is another one by now, stop.
+    if (typeof body.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     const result = await createCheckout(c.env, user, body.plan);
     if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
     return c.json(result, 200, noStore);
@@ -269,6 +287,8 @@ export function billingRoutes<E extends { Bindings: Env }>(
     if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
     const user = await requireUser(c, { fresh: true });
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    const body = (await c.req.json().catch(() => null)) as { userId?: unknown } | null;
+    if (typeof body?.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     const result = await createPortal(c.env, user.id);
     if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
     return c.json(result, 200, noStore);

@@ -107,7 +107,7 @@ Subscriptions use Stripe hosted Checkout (monthly or yearly plan, 7-day trial wi
 
 | Secret | What |
 | --- | --- |
-| `STRIPE_SECRET_KEY` | A restricted key (`rk_...`) from a **sandbox** first: Checkout Sessions, Customers, Subscriptions, Customer portal write; nothing else |
+| `STRIPE_SECRET_KEY` | A restricted key (`rk_...`) from a **sandbox** first: Checkout Sessions, Customers, Subscriptions, Customer portal write, Prices read; nothing else |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...` of the endpoint `https://<host>/api/billing/webhook` |
 | `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY` | `price_...` IDs of the two recurring THB prices |
 

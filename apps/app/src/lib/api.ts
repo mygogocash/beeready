@@ -106,8 +106,8 @@ export const api = {
     }),
   billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
   /** Stripe Checkout URL for a plan: the app sends the browser there. */
-  billingCheckout: (plan: BillingPlan) => request<{ url: string }>('POST', '/api/billing/checkout', { plan }),
+  billingCheckout: (plan: BillingPlan, userId: string) => request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId }),
   /** Stripe customer portal URL (cancel, card, invoices). */
-  billingPortal: () => request<{ url: string }>('POST', '/api/billing/portal', {}),
+  billingPortal: (userId: string) => request<{ url: string }>('POST', '/api/billing/portal', { userId }),
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
 };

@@ -10,8 +10,7 @@ CREATE TABLE `billing` (
 	`updated_at` integer NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `billing_stripe_customer_id_unique` ON `billing` (`stripe_customer_id`);
---> statement-breakpoint
+CREATE UNIQUE INDEX `billing_stripe_customer_id_unique` ON `billing` (`stripe_customer_id`);--> statement-breakpoint
 CREATE TABLE `stripe_event` (
 	`id` text PRIMARY KEY NOT NULL,
 	`processed_at` integer NOT NULL
