@@ -67,6 +67,9 @@ trap 'rm -f "$SECRETS_FILE"' EXIT
 EXISTING="$("${CF[@]}" workers secrets list --worker "$WORKER_NAME" --mode "$MODE" 2>/dev/null || echo '[]')"
 if ! printf '%s' "$EXISTING" | grep -q '"BETTER_AUTH_SECRET"'; then
   printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$SECRETS_FILE"
+  # A brand-new production Worker starts in maintenance mode, so no visitor reaches it before the
+  # owner has set RESEND_API_KEY and checked it. Turn it off: PRODUCTION.md, "Go-live checklist".
+  [[ "$MODE" == prod ]] && { printf 'MAINTENANCE=true\n' >>"$SECRETS_FILE"; echo "   MAINTENANCE: on (new production Worker)"; }
   echo "   BETTER_AUTH_SECRET: new value generated"
 else
   echo "   BETTER_AUTH_SECRET: kept"
@@ -100,8 +103,10 @@ DEPLOY=("${CF[@]}" deploy --mode "$MODE")
 echo "==> Smoke test (a new route can take a few seconds to appear)"
 PUBLIC_URL="https://$WORKER_NAME.myinternal.workers.dev"
 [[ "$MODE" == prod ]] && PUBLIC_URL="https://beeready.formulal.cc"
+ok=""
 for _ in $(seq 1 15); do
-  if curl -fsS "$PUBLIC_URL/api/health"; then echo; break; fi
+  if curl -fsS "$PUBLIC_URL/api/health"; then echo; ok=1; break; fi
   sleep 2
 done
+[[ -n "$ok" ]] || { echo "health check failed: $PUBLIC_URL" >&2; exit 1; }
 echo "Done: $PUBLIC_URL/"

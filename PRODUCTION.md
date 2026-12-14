@@ -4,7 +4,7 @@ Worker `beeready-prod`, D1 `beeready-prod` (APAC, created empty), one SQLite Dur
 
 ## One-time setup (before the first deploy)
 1. **GitHub environment `production`** (Settings > Environments): deployment branches `main` only; required reviewer = owner; secret `CLOUDFLARE_API_TOKEN` (same token scope as dev/staging; also needs Workers Routes/Custom Domains edit for the `formulal.cc` zone, and Zone: Read) and variable `CLOUDFLARE_ACCOUNT_ID` = `187ab61ed9dbc6e616cb23e6b95aa8f1`.
-2. **First deploy by hand** (needs `BETTER_AUTH_SECRET`, which `cf deploy` demands): `cd apps/worker && ./scripts/provision.sh prod` from a machine signed in with `bunx cf auth login`. It migrates the D1, generates `BETTER_AUTH_SECRET`, deploys and attaches the custom domain. After that, use the workflow.
+2. **First deploy by hand** (needs `BETTER_AUTH_SECRET`, which `cf deploy` demands): `cd apps/worker && ./scripts/provision.sh prod` from a machine signed in with `bunx cf auth login`. It migrates the D1, generates `BETTER_AUTH_SECRET`, starts the Worker in **maintenance mode** (`MAINTENANCE=true`, so nobody sees it yet), deploys and attaches the custom domain. After that, use the workflow.
 3. **Runtime secrets** (`cf workers secrets update --worker beeready-prod --mode prod`): `RESEND_API_KEY` (send-only, domain formulal.cc). Optional later: `STRIPE_*` (4 secrets, see README "Payments"), `GOOGLE_CLIENT_SECRET` (plus client ID in config). Leave `STRIPE_*` unset = billing off.
 4. **Email DNS**: formulal.cc is already verified in Resend with DKIM/SPF and DMARC; nothing new for the subdomain.
 5. Admin (Payload) has no production yet: it is dev-only (`beeready-admin-dev` behind Cloudflare Access). Production content comes from the packs in the app build until a prod admin is provisioned.
@@ -13,7 +13,7 @@ Worker `beeready-prod`, D1 `beeready-prod` (APAC, created empty), one SQLite Dur
 - [ ] PR 16 (features + email verification) merged; PR 28 (billing) merged, billing OFF (no Stripe secrets)
 - [ ] Migrations on main apply cleanly to a copy: `bun run db:migrate:staging` already ran in staging
 - [ ] Deploy staging from main; verify sign-up, email verification mail, password reset, a practice run, export/delete account
-- [ ] `RESEND_API_KEY` set on prod; `MAINTENANCE=true` secret set on prod while verifying (optional)
+- [ ] `RESEND_API_KEY` set on prod; `MAINTENANCE` secret deleted (`cf workers secrets delete MAINTENANCE --worker beeready-prod --mode prod`) only after `RESEND_API_KEY` is set and the manual checks pass. The deploy workflow's smoke check needs maintenance OFF, so later releases run only after that
 - [ ] Run **Deploy production** on the same commit; approve in GitHub
 - [ ] Smoke: `apps/worker/scripts/smoke.sh https://beeready.formulal.cc` (the workflow does this)
 - [ ] Manual: register with a real inbox, verify email, log in, practice, log out; check headers (`curl -I`) and `/api/health` shows `beeready.formulal.cc`
@@ -21,7 +21,7 @@ Worker `beeready-prod`, D1 `beeready-prod` (APAC, created empty), one SQLite Dur
 - [ ] Later: live Stripe keys, Google OAuth client, prod admin, Cloudflare Access on prod admin
 
 ## Rollback
-`cf rollback`/Workers dashboard "Deployments" to the previous version; D1 migrations are forward-only and must stay backward compatible, so rolling the Worker back is safe. Switch on `MAINTENANCE=true` first if needed (README "Maintenance mode").
+Workers dashboard "Deployments" to the previous version; D1 migrations are forward-only and must stay backward compatible, so rolling the Worker back is safe. Switch on `MAINTENANCE=true` first if needed (README "Maintenance mode").
 
 ## Needs the owner (L)
 Resend API key for prod (or reuse the existing send-only key), the GitHub `production` environment and token (above), a decision on prices/live Stripe keys, Google OAuth client if wanted, and the go-ahead after staging is verified.
