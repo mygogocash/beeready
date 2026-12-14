@@ -10,6 +10,7 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *   cf dev                     -> local (reads .dev.vars)
  *   cf deploy --mode dev       -> beeready-dev.myinternal.workers.dev
  *   cf deploy --mode staging   -> beeready-staging.myinternal.workers.dev
+ *   cf deploy --mode prod      -> https://beeready.formulal.cc (Worker beeready-prod, D1 beeready-prod)
  *   Planned custom domains (README.md, "Planned domains and email"): production
  *   beeready.formulal.cc, staging.beeready.formulal.cc, dev.beeready.formulal.cc.
  *   Email will send from noreply@formulal.cc (verified in Resend). RESEND_API_KEY is set as an
@@ -68,6 +69,19 @@ const MODES = {
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
 		exportLimitNamespace: "7122",
+		guestCleanupDryRun: "false" as string,
+	},
+	// Production. The mode key is "prod", not "production": cf's default mode is "production", and
+	// a bare `cf deploy` must never reach the live site. Served only on its custom domain.
+	prod: {
+		name: "beeready-prod",
+		url: "https://beeready.formulal.cc",
+		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
+		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
+		googleClientId: "" as string,
+		rateLimitNamespace: "7104",
+		checkLimitNamespace: "7114",
+		exportLimitNamespace: "7124",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
@@ -180,7 +194,7 @@ export default defineConfig((ctx) => {
 	const mode = MODES[(local ? "dev" : ctx.mode) as keyof typeof MODES];
 	if (!mode) {
 		throw new Error(
-			`Unknown mode "${ctx.mode}". Pass --mode dev or --mode staging.`,
+			`Unknown mode "${ctx.mode}". Pass --mode dev, staging or prod.`,
 		);
 	}
 	const devVars = local ? readDevVars() : {};
@@ -202,7 +216,10 @@ export default defineConfig((ctx) => {
 			name: mode.name,
 			...COMPAT,
 			entrypoint: "src/index.ts",
-			workersDev: true,
+			// Production answers on its custom domain only (the auth origin check would refuse
+			// workers.dev anyway). The zone formulal.cc is in the same account.
+			workersDev: ctx.mode !== "prod",
+			...(ctx.mode === "prod" ? { domains: [new URL(mode.url).hostname] } : {}),
 			previewUrls: false,
 			observability: { enabled: true },
 			assets: {

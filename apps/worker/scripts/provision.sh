@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provision and deploy one mode (dev or staging) on Cloudflare with the cf CLI. Idempotent.
+# Provision and deploy one mode (dev, staging or prod) on Cloudflare with the cf CLI. Idempotent.
 #
 #   bunx cf auth login                      # once, as a user of the GoGoCash account
 #   ./scripts/provision.sh dev              # from apps/worker
@@ -12,8 +12,8 @@
 # that is deleted on exit. Secret values are never printed or committed.
 set -euo pipefail
 
-MODE="${1:?usage: provision.sh dev|staging}"
-case "$MODE" in dev | staging) ;; *) echo "mode must be dev or staging" >&2; exit 1 ;; esac
+MODE="${1:?usage: provision.sh dev|staging|prod}"
+case "$MODE" in dev | staging | prod) ;; *) echo "mode must be dev, staging or prod" >&2; exit 1 ;; esac
 ACCOUNT_ID="187ab61ed9dbc6e616cb23e6b95aa8f1" # GoGoCash; also accountId in cloudflare.config.ts
 DB_NAME="beeready-$MODE"
 WORKER_NAME="beeready-$MODE"
@@ -97,9 +97,11 @@ DEPLOY=("${CF[@]}" deploy --mode "$MODE")
 [[ -s "$SECRETS_FILE" ]] && DEPLOY+=(--secrets-file "$SECRETS_FILE")
 "${DEPLOY[@]}"
 
-echo "==> Smoke test (a new workers.dev route can take a few seconds to appear)"
+echo "==> Smoke test (a new route can take a few seconds to appear)"
+PUBLIC_URL="https://$WORKER_NAME.myinternal.workers.dev"
+[[ "$MODE" == prod ]] && PUBLIC_URL="https://beeready.formulal.cc"
 for _ in $(seq 1 15); do
-  if curl -fsS "https://$WORKER_NAME.myinternal.workers.dev/api/health"; then echo; break; fi
+  if curl -fsS "$PUBLIC_URL/api/health"; then echo; break; fi
   sleep 2
 done
-echo "Done: https://$WORKER_NAME.myinternal.workers.dev/"
+echo "Done: $PUBLIC_URL/"
