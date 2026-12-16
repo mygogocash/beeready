@@ -1,0 +1,755 @@
+/**
+ * /api/kru/*: the ครูผู้ช่วย app (the approved designs).
+ *
+ * Every route needs a signed-in account; guests (the ก.พ. v1's anonymous sessions) get 403
+ * account_required, because the new flow starts at log-in or register. Lessons, quizzes and
+ * starting a set also need the free trial (or a plan): 403 trial_ended after it. Profile, calendar,
+ * history and finished results stay open.
+ *
+ * Answers never leave the server before a quiz or set is submitted: questions go out through
+ * publicQuestion(), and scoring happens here.
+ */
+import {
+  type AnsweredQuestion,
+  type CalendarMark,
+  type KruAnalysisResponse,
+  type KruAttempt,
+  type KruAttemptResponse,
+  type KruAttemptState,
+  type KruSnapshotChanged,
+  type KruCalendarResponse,
+  type KruHistoryResponse,
+  type KruLessonResponse,
+  type KruLessonsResponse,
+  type KruMeResponse,
+  type KruOpenAttemptResponse,
+  type KruPartId,
+  type KruProfile,
+  type KruQuizResponse,
+  type KruResultResponse,
+  type KeyedQuestion,
+  type KruReviewItem,
+  type KruSetInfo,
+  OFFICIAL_DATES,
+  type SignInProvider,
+  bangkokDay,
+  celebration,
+  examCountdown,
+  fullSetPct,
+  isPass,
+  kruAnalysis,
+  kruPart,
+  latestFullSet,
+  lessonUnderstanding,
+  nextNewSet,
+  officialMarks,
+  parseAttemptStamps,
+  parseKruProfile,
+  parseMarkInput,
+  partFocus,
+  practiceHistory,
+  setsOf,
+  suggestPlan,
+  timeLimitSec,
+  trialStatus,
+} from '@beeready/shared';
+import { type Context, Hono } from 'hono';
+
+import type { Env } from '../env';
+import { kruObjectName, type UserProgress } from '../progress-do';
+import { catalog, kruQuestions, lessonContent, publicQuestion, setContent } from './content';
+import type { KruOp, KruStore, ScoredKruAnswer, SnapshotRef, StoredAttempt } from './store';
+
+export type AppEnv = { Bindings: Env };
+
+interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: Date | string | number;
+  isAnonymous?: boolean | null;
+}
+
+export interface KruDeps {
+  /** The signed-in user (fresh = skip the session cookie cache; every write uses it). */
+  // biome-ignore lint/suspicious/noExplicitAny: any route of this app
+  user(c: Context<AppEnv, any, any>, opts?: { fresh?: boolean }): Promise<SessionUser | null>;
+  progress(ctx: ExecutionContext): DurableObjectNamespace<UserProgress>;
+}
+
+const noStore = { 'Cache-Control': 'private, no-store' };
+
+const PROFILE_KEYS = ['nickname', 'fullName', 'birthday', 'avatar', 'notebook'] as const;
+
+/**
+ * Writes that create attempts or reveal answers (lesson quiz, set start, submit) share the
+ * per-user answer-check limit (60 a minute, far above a person), under a kru: key so the ก.พ.
+ * checks keep their own count. Returns the 429 to send, or null.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: any route of this app
+async function rateLimited(c: Context<AppEnv, any, any>, userId: string): Promise<Response | null> {
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `kru:${userId}` });
+  return success ? null : c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+}
+/**
+ * Saves (profile, calendar, reading, test autosave) per learner: 60 a minute on their own key, far
+ * above a person (the test autosaves at most one change in flight at a time); a refused autosave
+ * is kept on the page and sent again.
+ */
+async function writeLimited(c: Context<AppEnv, any, any>, userId: string): Promise<Response | null> {
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `kru-write:${userId}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+  await noteLearner(c.env.DB, userId);
+  return null;
+}
+
+/** Learners already listed in kru_learner, as seen by this isolate (saves a D1 write per save). */
+const listedLearners = new Set<string>();
+
+/**
+ * Lists the learner in kru_learner before the first write to their ครูผู้ช่วย object, so the
+ * purge-queue cron can erase that object once the user is gone, whichever Worker deleted them
+ * (user-deletion.ts, eraseOrphanKru).
+ */
+async function noteLearner(db: D1Database, userId: string): Promise<void> {
+  if (listedLearners.has(userId)) return;
+  await db.prepare(`INSERT INTO kru_learner (user_id, added_at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING`).bind(userId, Date.now()).run();
+  listedLearners.add(userId);
+}
+/**
+ * Grace after the deadline for a submit in flight (slow network, the auto-submit at 0): its answers
+ * count. Kept short, as answers in it are not proven to be from before the deadline, and above
+ * the autosave cut-off (store.ts, 5 s) so that no save can land once the fallback below applies.
+ */
+const SUBMIT_GRACE_SEC = 15;
+const MAX_BODY_ANSWERS = 300;
+
+type Store = { [K in KruOp]: (input?: Parameters<KruStore[K]>[0]) => Promise<ReturnType<KruStore[K]>> };
+
+function storeFor(ns: DurableObjectNamespace<UserProgress>, userId: string): Store {
+  const stub = ns.getByName(kruObjectName(userId));
+  return new Proxy({} as Store, {
+    get: (_t, op: string) => (input?: unknown) => (stub.kru as (op: string, input?: unknown) => Promise<unknown>)(op, input),
+  });
+}
+
+function createdMs(u: SessionUser): number {
+  const v = u.createdAt;
+  return v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(v);
+}
+
+async function providerOf(db: D1Database, userId: string): Promise<SignInProvider | null> {
+  const rows = await db.prepare(`SELECT provider_id FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId).all<{ provider_id: string }>();
+  const p = rows.results[0]?.provider_id;
+  return p === 'credential' ? 'email' : p === 'line' || p === 'google' ? p : null;
+}
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+/**
+ * The request body as JSON, or null when it is not JSON or is over 64 KiB. The body is read only
+ * up to that size (a larger one is cancelled, not buffered). With `emptyAs`, an absent or empty
+ * body gives that value instead of null.
+ */
+async function readJson<T>(req: Request, emptyAs?: T): Promise<T | null> {
+  const declared = Number(req.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return null;
+  if (!req.body) return emptyAs ?? null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
+  const text = new TextDecoder().decode(bytes);
+  if (text.trim() === '') return emptyAs ?? null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** A saved-state reference from a body ({ epoch, seq }, whole numbers), or null. */
+function snapshotRef(v: unknown): { epoch: number; seq: number } | null {
+  const o = v as { epoch?: unknown; seq?: unknown } | null;
+  return o && Number.isInteger(o.epoch) && Number.isInteger(o.seq) ? { epoch: o.epoch as number, seq: o.seq as number } : null;
+}
+
+/** 409 snapshot_changed: the page before saved after this one opened; merge into this state. */
+function snapshotChanged(snap: { epoch: number; seq: number; state: KruAttemptState | null }): Response {
+  const body: KruSnapshotChanged = { error: 'snapshot_changed', epoch: snap.epoch, seq: snap.seq, state: snap.state };
+  return Response.json(body, { status: 409, headers: noStore });
+}
+
+/** The set an attempt belongs to: as in the catalog now, or as kept at its start once it left it. */
+function setInfoOf(a: StoredAttempt): KruSetInfo | undefined {
+  return setContent(a.refId)?.info ?? ((a.info as KruSetInfo | null) ?? undefined);
+}
+
+/** Each subject's full marks in a part, as the catalog has them now. */
+function subjectMarksOf(partId: string): Record<string, number> {
+  return Object.fromEntries((kruPart(catalog, partId as KruPartId)?.subjects ?? []).map((s) => [s.id, s.fullMarks]));
+}
+
+/** The subject marks a full-set attempt kept at its start (none for older attempts: the catalog's). */
+function pinnedMarksOf(a: StoredAttempt): Record<string, number> | undefined {
+  const m = (a.info as { subjectMarks?: unknown } | null)?.subjectMarks;
+  if (!m || typeof m !== 'object') return undefined;
+  const ok = Object.values(m).every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0);
+  return ok ? (m as Record<string, number>) : undefined;
+}
+
+type QuestionBook = ReadonlyMap<string, KeyedQuestion>;
+
+/**
+ * The questions an attempt was started with. A content update between start and submit must not
+ * change what a learner was shown, how their answers are scored or the เฉลย they see, so starts pin
+ * the keyed questions; attempts from before pinning read today's content.
+ */
+function bookOf(a: { questionIds: string[]; questions?: unknown[] | null }): QuestionBook {
+  const pinned = new Map<string, KeyedQuestion>();
+  for (const q of a.questions ?? []) {
+    const k = q as KeyedQuestion;
+    if (k && typeof k.id === 'string' && Array.isArray(k.choices) && Number.isInteger(k.answerIndex)) pinned.set(k.id, k);
+  }
+  if (a.questionIds.every((id) => pinned.has(id))) return pinned;
+  return kruQuestions;
+}
+
+/** A short fingerprint of keyed questions (FNV-1a): changes when any question, choice or answer does. */
+function revisionOf(questions: KeyedQuestion[]): string {
+  const text = JSON.stringify(questions);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** The keyed questions to pin on a start, in order. */
+function pinOf(ids: string[]): KeyedQuestion[] {
+  return ids.map((id) => kruQuestions.get(id)!);
+}
+
+/** The revision of a lesson's quiz as served now (the lesson GET's quizRev); undefined if none. */
+export function quizRevisionOf(lessonId: string): string | undefined {
+  const content = lessonContent(lessonId);
+  return content ? revisionOf(pinOf(content.doc.quiz)) : undefined;
+}
+
+/** Scores answers against the attempt's questions. Unknown or repeated ids make it invalid. */
+function scoreFor(questionIds: string[], input: unknown, book: QuestionBook = kruQuestions): ScoredKruAnswer[] | null {
+  if (!Array.isArray(input) || input.length > MAX_BODY_ANSWERS) return null;
+  const allowed = new Set(questionIds);
+  const choices = new Map<string, number | null>();
+  for (const a of input as { questionId?: unknown; choice?: unknown }[]) {
+    if (typeof a?.questionId !== 'string' || !allowed.has(a.questionId) || choices.has(a.questionId)) return null;
+    const q = book.get(a.questionId)!;
+    // Whole numbers only, never coerced (false or "1" are not choices); null or absent = skipped.
+    const choice = a.choice === null || a.choice === undefined ? null : a.choice;
+    if (choice !== null && !(typeof choice === 'number' && Number.isInteger(choice) && choice >= 0 && choice < q.choices.length)) return null;
+    choices.set(a.questionId, choice);
+  }
+  return questionIds.map((id) => {
+    const q = book.get(id)!;
+    const choice = choices.get(id) ?? null;
+    return { questionId: id, subjectId: q.subjectId, topicId: q.topicId, choice, correct: choice === q.answerIndex };
+  });
+}
+
+function reviewOf(answers: ScoredKruAnswer[], book: QuestionBook = kruQuestions): KruReviewItem[] {
+  return answers.map((a) => {
+    const q = book.get(a.questionId)!;
+    return { questionId: a.questionId, choice: a.choice, answerIndex: q.answerIndex, explanation: q.explanation, correct: a.correct };
+  });
+}
+
+function summary(a: StoredAttempt): KruAttempt {
+  const { questionIds: _q, questions: _k, info: _i, state: _s, answers: _a, pageEpoch: _p, savedEpoch: _e, savedSeq: _n, ...rest } = a;
+  return rest;
+}
+
+function openResponse(a: StoredAttempt, set: KruSetInfo, resumed: boolean, pageEpoch = a.pageEpoch): KruOpenAttemptResponse {
+  return {
+    status: 'open',
+    attemptId: a.id,
+    set,
+    questions: a.questionIds.map((id) => publicQuestion(bookOf(a).get(id)!)),
+    startedAt: a.startedAt,
+    limitSec: a.limitSec,
+    deadline: a.limitSec === null ? null : a.startedAt + a.limitSec * 1000,
+    state: a.state,
+    pageEpoch,
+    savedEpoch: a.savedEpoch,
+    savedSeq: a.savedSeq,
+    resumed,
+    serverNow: Date.now(),
+  };
+}
+
+function resultResponse(a: StoredAttempt, set: KruSetInfo, all: KruAttempt[]): KruResultResponse {
+  const answers = a.answers ?? [];
+  const topics = new Map<string, { correct: number; total: number }>();
+  for (const x of answers) {
+    const t = topics.get(x.topicId) ?? { correct: 0, total: 0 };
+    t.total += 1;
+    if (x.correct) t.correct += 1;
+    topics.set(x.topicId, t);
+  }
+  const titleOf = (topicId: string) =>
+    catalog.parts.flatMap((p) => p.subjects.flatMap((s) => s.topics)).find((t) => t.id === topicId)?.title ?? topicId;
+  const attempt = summary(a);
+  const earlier = all.filter((x) => x.kind === 'set' && x.refId === a.refId && x.id !== a.id && x.finishedAt !== null && x.finishedAt <= (a.finishedAt ?? 0));
+  return {
+    status: 'finished',
+    attempt,
+    set,
+    passPct: catalog.passPct,
+    passed: isPass(attempt, catalog.passPct),
+    byTopic: [...topics].map(([topicId, t]) => ({ topicId, title: titleOf(topicId), ...t, pct: Math.round((t.correct / t.total) * 100) })),
+    questions: a.questionIds.map((id) => publicQuestion(bookOf(a).get(id)!)),
+    review: reviewOf(answers, bookOf(a)),
+    celebration: celebration(attempt, earlier, set, catalog.passPct),
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function kruRoutes(deps: KruDeps) {
+  const app = new Hono<AppEnv>();
+
+  /**
+   * The user and their store, or a response to send instead. Always a fresh session check (no
+   * cookie cache), reads included: ครูผู้ช่วย data holds birthdays, notebooks and calendars, which a
+   * revoked session must not read, and some reads write (attempt open, plan anchor).
+   */
+  async function who(c: Parameters<KruDeps['user']>[0], opts: { needAccess?: boolean } = {}) {
+    const user = await deps.user(c, { fresh: true });
+    if (!user) return { error: Response.json({ error: 'unauthorized' }, { status: 401, headers: noStore }) };
+    if (user.isAnonymous) return { error: Response.json({ error: 'account_required' }, { status: 403, headers: noStore }) };
+    // The learner the page was showing when it sent this (every write from the app says so): if
+    // another tab signed in as someone else meanwhile, a draft (calendar mark, quiz answers, a test)
+    // must not land in that other account.
+    const expected = c.req.header('x-kru-user');
+    if (expected && expected !== user.id) return { error: Response.json({ error: 'account_changed' }, { status: 409, headers: noStore }) };
+    const store = storeFor(deps.progress(c.executionCtx as ExecutionContext), user.id);
+    // The trial counts from joining ครูผู้ช่วย (the first profile save), not from when the account
+    // was made: an older BeeReady account that joins now still gets its 7 days.
+    const now = Date.now();
+    const enrolledAt = await store.enrolledAt();
+    // Lessons and practice need the profile first (register step 1): it starts the trial clock.
+    if (opts.needAccess && enrolledAt === null) return { error: Response.json({ error: 'profile_required' }, { status: 403, headers: noStore }) };
+    const trial = trialStatus(enrolledAt ?? now, now);
+    if (opts.needAccess && !trial.hasAccess) return { error: Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore }) };
+    return { user, trial, store };
+  }
+
+  /** An unfinished test is practice too: it can't be opened, saved or sent once the trial ended. */
+  const trialEnded = (w: { trial: { hasAccess: boolean } }) =>
+    w.trial.hasAccess ? null : Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore });
+
+  app.get('/me', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const [profile, provider] = await Promise.all([w.store.getProfile(), providerOf(c.env.DB, w.user.id)]);
+    const isPlaceholder = /\.invalid$/.test(w.user.email);
+    const body: KruMeResponse = {
+      user: { id: w.user.id, name: w.user.name, email: isPlaceholder ? null : w.user.email, createdAt: createdMs(w.user), provider },
+      trial: w.trial,
+      profile,
+    };
+    return c.json(body, 200, noStore);
+  });
+
+  app.put('/profile', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const body = await readJson<{ expectUserId?: unknown; partial?: unknown; ifAbsent?: unknown } & Record<string, unknown>>(c.req.raw);
+    // The account the form was filled for: if another tab signed in as someone else meanwhile,
+    // saving would write this learner's details (birthday, notebook) into the other account.
+    if (typeof body?.expectUserId !== 'string') return c.json({ error: 'invalid_request' }, 400, noStore);
+    if (body.expectUserId !== w.user.id) return c.json({ error: 'account_changed' }, 409, noStore);
+    // partial: only the fields sent change (the profile page saves one editor at a time), on top of
+    // the stored profile, so a save from another tab's older copy can't put back other fields.
+    // Read, merge, check and write happen in one transaction (patchProfile), so two partial saves
+    // at the same time both keep their fields.
+    if (body.partial === true) {
+      const patch = Object.fromEntries(PROFILE_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
+      const r = await w.store.patchProfile({ patch, now: Date.now(), today: bangkokDay(Date.now()) });
+      if (!r.ok) return c.json({ error: 'invalid_profile', fields: r.errors }, 400, noStore);
+      return c.json({ profile: r.profile }, 200, noStore);
+    }
+    const parsed = parseKruProfile(body, bangkokDay(Date.now()));
+    if (!parsed.ok) return c.json({ error: 'invalid_profile', fields: parsed.errors }, 400, noStore);
+    // ifAbsent: create only (register step 1); an existing profile is kept and sent back.
+    const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now(), today: bangkokDay(Date.now()), ifAbsent: body.ifAbsent === true });
+    return c.json({ profile }, 200, noStore);
+  });
+
+  // ---- calendar ---------------------------------------------------------------------------------
+
+  app.get('/calendar', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const today = bangkokDay(Date.now());
+    const official = officialMarks();
+    const exam = examCountdown(official, today);
+    const [user, start] = await Promise.all([w.store.listMarks(), w.store.planStart(today)]);
+    const plan = exam ? suggestPlan(catalog, ['a'], start, exam.day) : [];
+    const marks: CalendarMark[] = [...official, ...plan, ...user];
+    const body: KruCalendarResponse = {
+      today,
+      marks,
+      countdown: examCountdown([...official, ...user], today),
+      officialConfirmed: OFFICIAL_DATES.every((d) => d.confirmed),
+    };
+    return c.json(body, 200, noStore);
+  });
+
+  app.post('/calendar', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const body = await readJson<{ clientId?: unknown }>(c.req.raw);
+    const parsed = parseMarkInput(body, catalog);
+    if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
+    // The popup's own id for this new mark, the same on a retry: stored once (see addMark).
+    const id = typeof body?.clientId === 'string' && UUID.test(body.clientId) ? body.clientId.toLowerCase() : crypto.randomUUID();
+    const mark = await w.store.addMark({ id, mark: parsed.mark, now: Date.now() });
+    if (mark === 'too_many') return c.json({ error: 'too_many_marks' }, 409, noStore);
+    return c.json({ mark }, 201, noStore);
+  });
+
+  app.put('/calendar/:id', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const parsed = parseMarkInput(await readJson(c.req.raw), catalog);
+    if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
+    const mark = await w.store.updateMark({ id: c.req.param('id'), mark: parsed.mark });
+    return mark ? c.json({ mark }, 200, noStore) : c.json({ error: 'not_found' }, 404, noStore);
+  });
+
+  app.delete('/calendar/:id', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    return (await w.store.deleteMark(c.req.param('id'))) ? c.body(null, 204, noStore) : c.json({ error: 'not_found' }, 404, noStore);
+  });
+
+  // ---- lessons ----------------------------------------------------------------------------------
+
+  app.get('/lessons', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const attempts = await w.store.listAttempts();
+    const understanding: KruLessonsResponse['understanding'] = {};
+    for (const l of catalog.lessons) {
+      understanding[l.id] = lessonUnderstanding(
+        attempts.filter((a) => a.kind === 'quiz' && a.refId === l.id && a.finishedAt !== null).map((a) => ({ finishedAt: a.finishedAt!, correct: a.correct, total: a.total })),
+      );
+    }
+    return c.json({ understanding } satisfies KruLessonsResponse, 200, noStore);
+  });
+
+  app.get('/lessons/:id', async (c) => {
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    const content = lessonContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const [seen, attempts] = await Promise.all([w.store.getReading(content.info.id), w.store.listAttempts()]);
+    const body: KruLessonResponse = {
+      info: content.info,
+      doc: content.doc,
+      quiz: content.doc.quiz.map((id) => publicQuestion(kruQuestions.get(id)!)),
+      quizRev: revisionOf(pinOf(content.doc.quiz)),
+      seen,
+      understanding: lessonUnderstanding(
+        attempts.filter((a) => a.kind === 'quiz' && a.refId === content.info.id && a.finishedAt !== null).map((a) => ({ finishedAt: a.finishedAt!, correct: a.correct, total: a.total })),
+      ),
+    };
+    return c.json(body, 200, noStore);
+  });
+
+  app.put('/lessons/:id/reading', async (c) => {
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const content = lessonContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const body = await readJson<{ seen?: unknown; expectUserId?: unknown }>(c.req.raw);
+    // Reading queued in a tab for one learner must not land in another account signed in meanwhile.
+    if (typeof body?.expectUserId === 'string' && body.expectUserId !== w.user.id) return c.json({ error: 'account_changed' }, 409, noStore);
+    const valid = new Set([...content.doc.sections.map((s) => s.id), 'quiz']);
+    const seenIn = Array.isArray(body?.seen) ? body.seen.filter((s): s is string => typeof s === 'string' && valid.has(s)) : null;
+    if (!seenIn) return c.json({ error: 'invalid_request' }, 400, noStore);
+    const seen = await w.store.addReading({ lessonId: content.info.id, seen: seenIn, now: Date.now() });
+    return c.json({ seen }, 200, noStore);
+  });
+
+  app.post('/lessons/:id/quiz', async (c) => {
+    // Signed in is enough to replay a check already recorded (its answer may have been lost, and the
+    // trial may have ended since); a new check needs access (below).
+    const signedIn = await who(c);
+    if ('error' in signedIn) return signedIn.error;
+    const limited = await rateLimited(c, signedIn.user.id);
+    if (limited) return limited;
+    const body = await readJson<{ answers?: unknown; submissionId?: unknown; quizRev?: unknown }>(c.req.raw);
+    // The page's own id for this check, the same on a retry (see recordQuiz); older pages send none.
+    const sub = typeof body?.submissionId === 'string' && UUID.test(body.submissionId) ? body.submissionId : null;
+    // A retry of a check already recorded: its result as stored, even if the quiz changed since.
+    const before = sub ? await signedIn.store.getAttempt(sub) : null;
+    if (before && before.kind === 'quiz' && before.refId === c.req.param('id') && before.finishedAt !== null && before.answers) {
+      return c.json({ correct: before.correct, total: before.total, pct: before.pct ?? 0, review: reviewOf(before.answers, bookOf(before)) } satisfies KruQuizResponse, 200, noStore);
+    }
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    const content = lessonContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    // Answers given to an earlier version of the quiz (the page was open across an update) would be
+    // scored against questions the learner never saw: refused, the page reloads the lesson. A check
+    // with no revision at all (a page from before revisions) can't show which version it answered,
+    // so it is refused the same way.
+    const rev = revisionOf(pinOf(content.doc.quiz));
+    if (body?.quizRev !== rev) return c.json({ error: 'quiz_changed' }, 409, noStore);
+    const scored = scoreFor(content.doc.quiz, body?.answers);
+    if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
+    const correct = scored.filter((a) => a.correct).length;
+    const pct = Math.round((correct / scored.length) * 100);
+    const done = await w.store.recordQuiz({
+      id: sub ?? crypto.randomUUID(),
+      refId: content.info.id,
+      partId: content.info.partId,
+      questionIds: content.doc.quiz,
+      questions: pinOf(content.doc.quiz),
+      answers: scored,
+      now: Date.now(),
+      pct,
+    });
+    if (!done) return c.json({ error: 'invalid_request' }, 400, noStore);
+    const kept = done.answers ?? scored;
+    const res: KruQuizResponse = { correct: done.correct, total: done.total, pct: done.pct ?? pct, review: reviewOf(kept, bookOf(done)) };
+    return c.json(res, 200, noStore);
+  });
+
+  // ---- practice sets ----------------------------------------------------------------------------
+
+  app.post('/sets/:id/start', async (c) => {
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    const limited = await rateLimited(c, w.user.id);
+    if (limited) return limited;
+    const content = setContent(c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    // discardId: "เริ่มใหม่" over the unfinished attempt the learner saw (only that one is dropped).
+    // No body means the defaults; a body that is not JSON (or too large) is refused, not guessed.
+    const body = await readJson<{ timerOn?: unknown; minutes?: unknown; discardId?: unknown }>(c.req.raw, {});
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ error: 'invalid_request' }, 400, noStore);
+    const minutes = typeof body.minutes === 'number' ? body.minutes : null;
+    const { attempt, resumed } = await w.store.startSet({
+      id: crypto.randomUUID(),
+      refId: content.info.id,
+      partId: content.info.partId,
+      questionIds: content.questionIds,
+      questions: pinOf(content.questionIds),
+      // A full set also keeps each subject's marks, so a later catalog change can't rescore it.
+      info: content.info.kind === 'full' ? { ...content.info, subjectMarks: subjectMarksOf(content.info.partId) } : content.info,
+      limitSec: timeLimitSec(content.info, { timerOn: body.timerOn !== false, minutes }),
+      now: Date.now(),
+      discardId: typeof body.discardId === 'string' ? body.discardId : null,
+    });
+    return c.json(openResponse(attempt, content.info, resumed), resumed ? 200 : 201, noStore);
+  });
+
+  // A read: the results of a finished attempt. An unfinished one is opened with POST .../open (it
+  // changes which page runs it), so this answers 409 open_required for it and changes nothing.
+  app.get('/attempts/:id', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    const set = a && a.kind === 'set' ? setInfoOf(a) : undefined;
+    if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    if (a.finishedAt === null) return c.json({ error: 'open_required' }, 409, noStore);
+    return c.json(resultResponse(a, set, await w.store.listAttempts()) satisfies KruAttemptResponse, 200, noStore);
+  });
+
+  // Opens an attempt to run it on this page (unfinished), or gives its results (finished).
+  app.post('/attempts/:id/open', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    const set = a && a.kind === 'set' ? setInfoOf(a) : undefined;
+    if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    // A finished one is only read (its results): not charged to the save allowance.
+    if (a.finishedAt !== null) return c.json(resultResponse(a, set, await w.store.listAttempts()), 200, noStore);
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const ended = trialEnded(w);
+    if (ended) return ended;
+    // Opening an unfinished attempt makes this page the one whose saves count (see openPage).
+    // The answers and the page number come from the same transaction, so a save that the previous
+    // page made just before is in the answers this page starts from.
+    const opened = a.finishedAt === null ? await w.store.openPage(a.id) : null;
+    if (opened) return c.json(openResponse(opened.attempt, set, true, opened.epoch) satisfies KruAttemptResponse, 200, noStore);
+    // Finished (or gone: a restart elsewhere may have removed it meanwhile): only a finished one has results.
+    const done = await w.store.getAttempt(a.id);
+    if (!done || done.finishedAt === null) return c.json({ error: 'not_found' }, 404, noStore);
+    return c.json(resultResponse(done, set, await w.store.listAttempts()), 200, noStore);
+  });
+
+  app.put('/attempts/:id/state', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    if (!a || a.kind !== 'set') return c.json({ error: 'not_found' }, 404, noStore);
+    if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
+    const ended = trialEnded(w);
+    if (ended) return ended;
+    const body = await readJson<{ state?: Partial<KruAttemptState>; epoch?: unknown; seq?: unknown; base?: unknown }>(c.req.raw);
+    const s = body?.state;
+    const ids = new Set(a.questionIds);
+    const answers: Record<string, number | null> = {};
+    let ok = !!s && typeof s.answers === 'object' && s.answers !== null && Array.isArray(s.flagged) && Number.isInteger(s.current);
+    if (ok) {
+      for (const [k, v] of Object.entries(s!.answers!)) {
+        // A choice must exist on that question: a saved state that can't be scored would leave a
+        // late submit (which falls back to it) with no answers at all.
+        if (!ids.has(k) || !(v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) < bookOf(a).get(k)!.choices.length))) ok = false;
+        else answers[k] = v;
+      }
+    }
+    const flagged = ok ? s!.flagged!.filter((f): f is string => typeof f === 'string' && ids.has(f)) : [];
+    // When each answer and flag changed, so pages merge by the later change (mergeAttemptStates).
+    const at = ok ? parseAttemptStamps(s!.at, ids) : null;
+    if (!ok || !at) return c.json({ error: 'invalid_state' }, 400, noStore);
+    const current = Math.max(0, Math.min(a.questionIds.length - 1, s!.current!));
+    const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
+    const saved = await w.store.saveState({
+      id: a.id,
+      state: { answers, flagged, current, at },
+      now: Date.now(),
+      epoch: int(body?.epoch),
+      seq: int(body?.seq),
+      base: snapshotRef(body?.base),
+    });
+    if (typeof saved === 'object') return snapshotChanged(saved.conflict);
+    // A page that is no longer the one running this attempt (opened again elsewhere), or a save
+    // older than one already stored: refused, so it can't put back old answers.
+    if (saved === 'stale') return c.json({ error: 'stale_page' }, 409, noStore);
+    if (saved === 'time_up') return c.json({ error: 'time_up' }, 409, noStore);
+    if (saved === 'finished') return c.json({ error: 'already_finished' }, 409, noStore);
+    if (saved === 'not_found') return c.json({ error: 'not_found' }, 404, noStore);
+    return c.body(null, 204, noStore);
+  });
+
+  app.post('/attempts/:id/submit', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await rateLimited(c, w.user.id);
+    if (limited) return limited;
+    const a = await w.store.getAttempt(c.req.param('id'));
+    const set = a && a.kind === 'set' ? setInfoOf(a) : undefined;
+    if (!a || !set) return c.json({ error: 'not_found' }, 404, noStore);
+    let finished = a;
+    if (a.finishedAt === null) {
+      const ended = trialEnded(w);
+      if (ended) return ended;
+      const body = await readJson<{ answers?: unknown; epoch?: unknown; base?: unknown }>(c.req.raw);
+      const epoch = typeof body?.epoch === 'number' && Number.isInteger(body.epoch) ? body.epoch : null;
+      const book = bookOf(a);
+      const scored = scoreFor(a.questionIds, body?.answers, book);
+      if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
+      const now = Date.now();
+      const elapsed = Math.max(0, Math.round((now - a.startedAt) / 1000));
+      const late = a.limitSec !== null && elapsed > a.limitSec + SUBMIT_GRACE_SEC;
+      const usedSec = a.limitSec === null ? elapsed : Math.min(a.limitSec, elapsed);
+      let done: Awaited<ReturnType<typeof w.store.finishAttempt>> = 'changed';
+      // Too late to count the answers sent now: score what was saved before the time ran out, read
+      // again now. A save accepted meanwhile (one sent in time but slow to arrive) makes the store
+      // refuse that reading ('changed'): read and score again, so it is counted.
+      for (let tries = 0; done === 'changed' && tries < 3; tries++) {
+        let fallback: SnapshotRef | null = null;
+        if (late) {
+          const latest = (await w.store.getAttempt(a.id)) ?? a;
+          const saved = Object.entries(latest.state?.answers ?? {}).map(([questionId, choice]) => ({ questionId, choice }));
+          scored.splice(0, scored.length, ...(scoreFor(a.questionIds, saved, book) ?? []));
+          fallback = { epoch: latest.savedEpoch, seq: latest.savedSeq };
+        }
+        const correct = scored.filter((x) => x.correct).length;
+        const pct = set.kind === 'full' ? fullSetPct(catalog, a.partId, scored, pinnedMarksOf(a)) : Math.round((correct / scored.length) * 100);
+        done = await w.store.finishAttempt({ id: a.id, answers: scored, partId: a.partId, usedSec, now, pct, epoch, base: snapshotRef(body?.base), fallback });
+      }
+      if (done === 'changed') return c.json({ error: 'busy' }, 503, noStore);
+      // Dropped meanwhile ("เริ่มใหม่" in another tab).
+      if (!done) return c.json({ error: 'not_found' }, 404, noStore);
+      // Another page runs this attempt now (opened again elsewhere): its answers are the ones that count.
+      if (done === 'stale') return c.json({ error: 'stale_page' }, 409, noStore);
+      // The page before saved after this one opened: merge those answers first, then send again.
+      if ('conflict' in done) return snapshotChanged(done.conflict);
+      finished = done;
+    }
+    return c.json(resultResponse(finished, set, await w.store.listAttempts()), 200, noStore);
+  });
+
+  // ---- history and analysis ---------------------------------------------------------------------
+
+  app.get('/history', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const partId = (c.req.query('part') ?? 'a') as KruPartId;
+    if (!catalog.parts.some((p) => p.id === partId)) return c.json({ error: 'not_found' }, 404, noStore);
+    const attempts = await w.store.listAttempts();
+    const body: KruHistoryResponse = {
+      partId,
+      ...practiceHistory(catalog, attempts, partId),
+      nextSet: nextNewSet(setsOf(catalog, partId), attempts),
+      nextBySubject: Object.fromEntries(
+        (catalog.parts.find((p) => p.id === partId)?.subjects ?? []).map((s) => [s.id, nextNewSet(setsOf(catalog, partId, s.id), attempts)]),
+      ),
+      latestFull: latestFullSet(catalog, attempts, partId),
+    };
+    return c.json(body, 200, noStore);
+  });
+
+  app.get('/analysis', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const now = Date.now();
+    const [answers, attempts] = await Promise.all([w.store.answers({ since: 0 }), w.store.listAttempts()]);
+    const analysis = kruAnalysis(catalog, answers as AnsweredQuestion[], now);
+    const partFocusMap = {} as KruAnalysisResponse['partFocus'];
+    const latestFull = {} as KruAnalysisResponse['latestFull'];
+    for (const p of analysis.parts) {
+      partFocusMap[p.partId] = partFocus(p);
+      latestFull[p.partId] = latestFullSet(catalog, attempts, p.partId);
+    }
+    const body: KruAnalysisResponse = { analysis, partFocus: partFocusMap, latestFull, empty: answers.length === 0 };
+    return c.json(body, 200, noStore);
+  });
+
+  return app;
+}
+

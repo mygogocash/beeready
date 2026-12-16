@@ -47,14 +47,25 @@ function errorOf(res: Response, data: unknown): ApiError {
   return new ApiError(res.status, String(code));
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(getApiOrigin() + path, {
-    method,
-    credentials: 'include',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = parse(await res.text());
+async function request<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  // A deadline only where asked: a stalled answer ends like a dropped connection (no answer at all).
+  const ctl = timeoutMs && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(getApiOrigin() + path, {
+      method,
+      credentials: 'include',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ctl?.signal,
+    });
+    text = await res.text();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  const data = parse(text);
   if (!res.ok) throw errorOf(res, data);
   return data as T;
 }
@@ -79,11 +90,11 @@ export const api = {
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
   /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
-  deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body),
+  deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body, 30_000),
   /** Whether a deletion whose answer was lost went through: its outcome, or null if it did not. */
   deletionStatus: async (requestId: string) => {
     try {
-      const result = await request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`);
+      const result = await request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`, undefined, 30_000);
       if (result?.ok !== true || typeof result.progressErased !== 'boolean') throw new Error('invalid_deletion_receipt');
       return result;
     } catch (e) {

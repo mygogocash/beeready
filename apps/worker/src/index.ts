@@ -35,10 +35,12 @@ import { freeRoundRoutes } from './free-round';
 import { promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
-import { type Env, googleEnabled, lineEnabled } from './env';
+import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
+import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
+import { kruRoutes } from './kru/routes';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
-import { type ScoredAttempt, type UserProgress, isUserDeleted } from './progress-do';
+import { type ScoredAttempt, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
 import { withSecurityHeaders } from './security-headers';
 import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
@@ -140,7 +142,29 @@ accessRoutes(
 
 freeRoundRoutes(app);
 
+// Email sign-up and sign-in (the ครูผู้ช่วย register page): each sign-up creates a D1 user and each
+// sign-in costs a password hash, so both share the per-IP limit of guest sign-up.
+app.post('/auth/sign-up/email', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+app.post('/auth/sign-in/email', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+
 app.on(['GET', 'POST'], '/auth/*', (c) => authFor(c).handler(c.req.raw));
+
+// The ครูผู้ช่วย app (src/kru/routes.ts).
+app.route(
+  '/kru',
+  kruRoutes({
+    user: (c, opts) => requireUser(c, opts),
+    progress: progressOf,
+  }),
+);
 
 app.get('/features', (c) => {
   const body: FeaturesResponse = {
@@ -368,9 +392,10 @@ app.get('/account/export', async (c) => {
   if (!success) return c.json({ error: 'too_many_exports' }, 429, { ...noStore, 'Retry-After': '60' });
 
   const now = Date.now();
-  const [account, progress] = await Promise.all([
+  const [account, progress, kru] = await Promise.all([
     exportAccount(c.env.DB, user.id, session.session.id),
     progressNs(c).getByName(user.id).exportForLearner(now),
+    progressNs(c).getByName(kruObjectName(user.id)).exportKru(),
   ]);
   if (!account) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body: DataExport = {
@@ -380,6 +405,7 @@ app.get('/account/export', async (c) => {
     about: EXPORT_ABOUT,
     account,
     ...progress,
+    kru,
   };
   return c.body(JSON.stringify(body, null, 2), 200, {
     ...noStore,
@@ -437,6 +463,18 @@ export default {
       } else {
         const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
         console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+        // Email sign-ups never verified (they can't sign in, so hold no data): free the address.
+        // Only accounts made after verification went live (EMAIL_VERIFY_SINCE): earlier ones signed in at once.
+        const verifySince = Number(env.EMAIL_VERIFY_SINCE);
+        if (emailVerificationOn(env) && verifySince > 0 && !isDryRun(env.GUEST_CLEANUP_DRY_RUN)) {
+          // A failure still fails the invocation (so it shows in the Cron history), as the purge's does.
+          const unverified = await cleanupUnverified(env.DB, { since: verifySince }).catch((e: unknown) => {
+            purgeError = purgeError ?? e;
+            console.error(JSON.stringify({ event: 'unverified_cleanup_failed', error: String(e) }));
+            return 0;
+          });
+          if (unverified) console.log(JSON.stringify({ event: 'unverified_cleanup', deleted: unverified, days: UNVERIFIED_DAYS }));
+        }
       }
     }
     if (purgeError) throw purgeError;

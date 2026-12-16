@@ -41,6 +41,25 @@ export interface Env {
    */
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  /**
+   * Resend API key (send-only), an undeclared Worker secret like MAINTENANCE. Set: email sign-ups
+   * must verify their address before they can sign in (see auth.ts). Unset (local, tests): no mail
+   * is sent and sign-up signs in at once.
+   */
+  RESEND_API_KEY?: string;
+  /**
+   * Epoch ms (digits) when email verification went live on this Worker: set it with RESEND_API_KEY.
+   * Only email sign-ups created after it are ever cleaned up as "unverified"; accounts made before
+   * (when sign-up signed in at once) are never touched. Unset: no clean-up runs.
+   */
+  EMAIL_VERIFY_SINCE?: string;
+  /** Sender for account mail; default noreply@formulal.cc. */
+  MAIL_FROM?: string;
+}
+
+/** Email sign-ups verify their address (a mail sender is configured). */
+export function emailVerificationOn(env: Env): boolean {
+  return !!env.RESEND_API_KEY;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';

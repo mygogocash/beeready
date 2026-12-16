@@ -621,20 +621,29 @@ export async function resetProgress(): Promise<void> {
  * - One request ID per account until a definite answer, kept in localStorage: a retry (the
  *   automatic one after a dropped connection, the learner pressing again, or after a reload) is
  *   answered from the first request's receipt if that one went through.
+ * - `kru`: called from the ครูผู้ช่วย Profile, where the account is the /kru session (useKruMe).
  * Returns whether the server erased the progress store at once (otherwise its hourly job does).
  */
-export function deleteAccount(confirm: string, userId: string): Promise<{ progressErased: boolean }> {
-  // One deletion at a time: a second call while one is in flight gets the same answer.
-  deletionInFlight ??= runDeletion(confirm, userId).finally(() => {
-    deletionInFlight = null;
-  });
-  return deletionInFlight;
+export function deleteAccount(confirm: string, userId: string, opts?: { kru?: boolean }): Promise<{ progressErased: boolean }> {
+  // One deletion at a time: a second call for the same account while one is in flight gets the
+  // same answer. One for another account (signed in since) is refused: it may try again once the
+  // first one settles, and never gets the first account's answer.
+  if (deletionInFlight && deletionInFlight.userId !== userId) return Promise.reject(new ApiError(409, 'account_changed'));
+  if (!deletionInFlight) {
+    const promise = runDeletion(confirm, userId, !!opts?.kru).finally(() => {
+      if (deletionInFlight?.promise === promise) deletionInFlight = null;
+    });
+    deletionInFlight = { userId, promise };
+  }
+  return deletionInFlight.promise;
 }
 
-let deletionInFlight: Promise<{ progressErased: boolean }> | null = null;
+let deletionInFlight: { userId: string; promise: Promise<{ progressErased: boolean }> } | null = null;
 
-async function runDeletion(confirm: string, userId: string): Promise<{ progressErased: boolean }> {
-  if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+async function runDeletion(confirm: string, userId: string, kru: boolean): Promise<{ progressErased: boolean }> {
+  // The /kru pages don't run this store's sync (their account comes from useKruMe), so there the
+  // check is the server's alone: it refuses when the browser's session is not `userId`.
+  if (!kru && state.user?.id !== userId) throw new ApiError(409, 'account_changed');
   syncPaused = true;
   deleting = true;
   let done = false;
@@ -652,7 +661,10 @@ async function runDeletion(confirm: string, userId: string): Promise<{ progressE
         // A refusal of this send (including account_changed) says nothing about an earlier
         // send with this request ID. Keep it until receipt settlement.
         touchPendingDeletion(requestId);
-        retrySyncLater();
+        // The ครูผู้ช่วย pages check the receipt on their own (no guest session, ever); other
+        // pages leave it to the sync loop.
+        if (kru) settleKruDeletions();
+        else retrySyncLater();
         throw e;
       }
     };
@@ -661,7 +673,14 @@ async function runDeletion(confirm: string, userId: string): Promise<{ progressE
       res = await send();
     } catch (e) {
       if (e instanceof ApiError) throw e;
-      res = await send(); // no answer at all: once more, with the same request ID
+      try {
+        res = await send(); // no answer at all: once more, with the same request ID
+      } catch (e2) {
+        // The first send may have gone through: a refusal of this retry (say account_changed, if
+        // another account is active by now) does not say nothing was deleted. The outcome is
+        // unknown until the receipt check settles it, so it is not reported as a refusal.
+        throw e2 instanceof ApiError && e2.status < 500 ? new Error('deletion_outcome_unknown') : e2;
+      }
     }
     finishDeletion(userId, at);
     done = true;
@@ -689,14 +708,54 @@ function finishDeletion(userId: string, at: number) {
 function dropAccount(userId: string) {
   epoch += 1;
   markDeleted(userId);
-  if (persistedUserId() && persistedUserId() !== userId) {
+  // The whole device is wiped only when the account stored here is the one deleted. Otherwise
+  // (another account's state is stored, or none, e.g. a ครูผู้ช่วย deletion on a browser whose
+  // ก.พ. learner signed out) only what is this account's goes: another learner's mock draft or
+  // handwriting stays, since this deletion has no say over it.
+  // (Storage blocked: the account this tab holds in memory decides.)
+  if ((persistedUserId() ?? state.user?.id) !== userId) {
     removeExamDrafts(userId);
-    loadFromStorage();
+    removeKruInk(userId);
+    if (persistedUserId()) loadFromStorage();
   } else {
     clearLocal();
-    wipeDeviceData();
+    wipeDeviceData(userId);
   }
-  removePendingDeletionsOf(userId);
+  // With storage full, the first mark may not have been written: try again now that the wipe made
+  // room, so open lesson tabs (ink.web.tsx checks wasDeleted) stop writing this learner's ink.
+  if (!markStored(userId)) markDeleted(userId);
+  // Retire the request only once the mark is stored; otherwise the next settle check (which also
+  // finds this account deleted) cleans up and tries the mark again.
+  if (markStored(userId)) removePendingDeletionsOf(userId);
+  else retryMarkLater(userId);
+}
+
+/**
+ * Last resort when storage holds neither the mark nor the request (full, nothing left to free):
+ * this tab keeps trying to store the mark while it stays open, so other tabs learn of it as soon as
+ * there is room, even without BroadcastChannel.
+ */
+const markRetries = new Set<string>();
+let markTimer: ReturnType<typeof setInterval> | null = null;
+function retryMarkLater(userId: string) {
+  markRetries.add(userId);
+  if (markTimer || typeof setInterval === 'undefined') return;
+  markTimer = setInterval(() => {
+    for (const id of markRetries) {
+      markDeleted(id);
+      if (markStored(id)) {
+        markRetries.delete(id);
+        // Anything an open tab wrote for this learner before the mark landed goes too.
+        removeExamDrafts(id);
+        removeKruInk(id);
+        removePendingDeletionsOf(id);
+      }
+    }
+    if (!markRetries.size && markTimer) {
+      clearInterval(markTimer);
+      markTimer = null;
+    }
+  }, 10_000);
 }
 
 /**
@@ -715,6 +774,51 @@ function removeExamDrafts(userId: string) {
       if (!owner || owner === userId) keys.push(key);
     }
     for (const key of keys) ls.removeItem(key);
+  } catch {
+    // storage blocked: nothing to remove
+  }
+}
+
+/** Where the lesson handwriting of the ครูผู้ช่วย pages is kept (components/kru/ink.web.tsx). */
+export const KRU_INK_PREFIX = 'bee.kru-ink.';
+/** Test answers not yet confirmed by the server, per learner and attempt (see kru/attempt.tsx). */
+export const KRU_UNSAVED_PREFIX = 'bee.kru-unsaved.';
+/** Device-only ครูผู้ช่วย data kept per learner: `${prefix}${userId}.…`. */
+const KRU_USER_PREFIXES = [KRU_INK_PREFIX, KRU_UNSAVED_PREFIX];
+
+/** Removes `userId`'s ครูผู้ช่วย handwriting and unsaved answers from this browser and keeps other learners'. */
+function removeKruInk(userId: string) {
+  const ls = storage();
+  if (!ls) return;
+  try {
+    const own = KRU_USER_PREFIXES.map((p) => `${p}${userId}.`);
+    const keys: string[] = [];
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i);
+      if (key && own.some((o) => key.startsWith(o))) keys.push(key);
+    }
+    for (const key of keys) ls.removeItem(key);
+  } catch {
+    // storage blocked: nothing to remove
+  }
+  removeKruSession(userId);
+}
+
+/** Per-tab ครูผู้ช่วย records in sessionStorage (`${prefix}${userId}.…`), e.g. a pending restart. */
+export const KRU_SESSION_PREFIXES = ['bee.kru-restart.'];
+
+/** Removes `userId`'s records from this tab's sessionStorage (other tabs drop theirs on their own deletion notice). */
+function removeKruSession(userId: string) {
+  try {
+    const ss = typeof sessionStorage === 'undefined' ? null : sessionStorage;
+    if (!ss) return;
+    const own = KRU_SESSION_PREFIXES.map((p) => `${p}${userId}.`);
+    const keys: string[] = [];
+    for (let i = 0; i < ss.length; i++) {
+      const key = ss.key(i);
+      if (key && own.some((o) => key.startsWith(o))) keys.push(key);
+    }
+    for (const key of keys) ss.removeItem(key);
   } catch {
     // storage blocked: nothing to remove
   }
@@ -756,7 +860,12 @@ async function settleDeletedAccount(): Promise<boolean> {
       else {
         markDeleted(saved.userId);
         removeExamDrafts(saved.userId);
-        removePendingDeletion(saved, true);
+        removeKruInk(saved.userId);
+        // With storage full the first mark may not have stuck: try again now that the clean-up made
+        // room, and keep the receipt (for the next check) until it does, so open tabs stop writing.
+        if (!markStored(saved.userId)) markDeleted(saved.userId);
+        if (markStored(saved.userId)) removePendingDeletion(saved, true);
+        else retryMarkLater(saved.userId);
       }
       continue;
     }
@@ -772,6 +881,54 @@ async function settleDeletedAccount(): Promise<boolean> {
 function deletionUnsettled(): boolean {
   const id = state.user?.id;
   return (!!id && wasDeleted(id)) || readPendingDeletions().some((p) => !id || p.userId === id);
+}
+
+/**
+ * For the ครูผู้ช่วย pages, which don't run the sync loop: check the deletion receipts this browser
+ * holds once, so a deletion that finished while no tab heard back still clears its device data.
+ */
+export function settleKruDeletions(): void {
+  kruWatching = true;
+  if (kruSettleTimer) return;
+  if (!readPendingDeletions().length) {
+    // Nothing pending (any more, e.g. another tab retired the receipt): held-back writes may go ahead.
+    notifyKruWrites();
+    return;
+  }
+  // Load the saved account first, so a confirmed deletion of it wipes this device as on other pages.
+  hydrate();
+  void settleDeletedAccount()
+    .catch(() => undefined)
+    .finally(() => {
+      // Writes held back while the outcome was unknown may go ahead now (or stay blocked for good).
+      notifyKruWrites();
+      // A receipt not yet final (inside the grace window) or a failed check: ask again later, so
+      // the page does not stay blocked for the rest of the visit. Never starts the guest sync loop.
+      if (readPendingDeletions().length && typeof setTimeout !== 'undefined') {
+        kruSettleTimer = setTimeout(() => {
+          kruSettleTimer = null;
+          settleKruDeletions();
+        }, 30_000);
+      }
+    });
+}
+let kruSettleTimer: ReturnType<typeof setTimeout> | null = null;
+const kruWriteListeners = new Set<() => void>();
+function notifyKruWrites() {
+  for (const fn of kruWriteListeners) fn();
+}
+
+/** Calls `fn` after each deletion check of the ครูผู้ช่วย pages, so held-back writes can resume. */
+export function onKruWritesChange(fn: () => void): () => void {
+  kruWriteListeners.add(fn);
+  return () => {
+    kruWriteListeners.delete(fn);
+  };
+}
+
+/** ครูผู้ช่วย device writes for `userId` stop once a deletion was asked for, settled or not. */
+export function kruWritesBlocked(userId: string): boolean {
+  return wasDeleted(userId) || readPendingDeletions().some((p) => p.userId === userId);
 }
 
 /** For the exam screen: whether `userId` was deleted in this browser (another tab included). */
@@ -890,8 +1047,62 @@ function deletedMarks(): { id: string; at: number }[] {
   return Array.isArray(marks) ? marks.filter((m) => typeof m?.id === 'string' && typeof m.at === 'number' && m.at > since) : [];
 }
 
+/**
+ * Deletions this tab knows of, also told to the browser's other open tabs right away: with
+ * storage full the stored mark below can fail, and a tab still open must stop writing anyway.
+ */
+const deletedHere = new Set<string>();
+const deletedChannel: BroadcastChannel | null = (() => {
+  try {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
+    const ch = new BroadcastChannel('bee.deleted');
+    ch.onmessage = (e: MessageEvent) => {
+      if (typeof e.data === 'string') deletedHere.add(e.data);
+      notifyDeleted();
+    };
+    return ch;
+  } catch {
+    return null;
+  }
+})();
+
+/** Told whenever this browser learns of a deletion (this tab, another tab, or stored marks). */
+const deletionListeners = new Set<() => void>();
+function notifyDeleted() {
+  for (const fn of deletionListeners) fn();
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('storage', (e: StorageEvent) => {
+    if (e.key === DELETED_KEY) notifyDeleted();
+    // A deletion started in another tab: an open ครูผู้ช่วย page checks its receipt too, in case
+    // that tab closes before it hears back (settleKruDeletions does nothing when none is pending).
+    // A receipt removed elsewhere (settled or retired): writes held for it are re-checked; each
+    // listener still asks kruWritesBlocked, so a confirmed deletion keeps blocking.
+    if (kruWatching && e.key?.startsWith(PENDING_DELETION_PREFIX)) {
+      if (e.newValue) settleKruDeletions();
+      else notifyKruWrites();
+    }
+  });
+}
+let kruWatching = false;
+
+/** For open ครูผู้ช่วย pages: call `fn` when a deletion becomes known, to drop what they show. */
+export function onAccountDeleted(fn: () => void): () => void {
+  deletionListeners.add(fn);
+  return () => {
+    deletionListeners.delete(fn);
+  };
+}
+
 function markDeleted(userId: string) {
   const id = fingerprint(userId);
+  deletedHere.add(id);
+  notifyDeleted();
+  try {
+    deletedChannel?.postMessage(id);
+  } catch {
+    // no channel: the stored mark is the only signal
+  }
   const marks = [...deletedMarks().filter((m) => m.id !== id), { id, at: Date.now() }].slice(-20);
   try {
     storage()?.setItem(DELETED_KEY, JSON.stringify(marks));
@@ -900,9 +1111,16 @@ function markDeleted(userId: string) {
   }
 }
 
-function wasDeleted(userId: string): boolean {
+/** The deletion mark of `userId` is in storage (every tab, now and after a reload, can read it). */
+function markStored(userId: string): boolean {
   const id = fingerprint(userId);
   return deletedMarks().some((m) => m.id === id);
+}
+
+/** True when this browser saw `userId`'s account deleted (any tab): its data must not be written again. */
+export function wasDeleted(userId: string): boolean {
+  const id = fingerprint(userId);
+  return deletedHere.has(id) || deletedMarks().some((m) => m.id === id);
 }
 
 /** A short, one-way fingerprint (cyrb53) of an account ID: enough to recognise it, not to recover it. */
@@ -941,13 +1159,16 @@ export function resumeSync() {
  * hints. The marks of deleted accounts stay (they hold no account data), and so do delete requests
  * still waiting for an answer (dropAccount retires this account's own).
  */
-function wipeDeviceData() {
+function wipeDeviceData(userId: string) {
   const ls = storage();
   if (!ls) return;
   try {
     const keys: string[] = [];
     for (let i = 0; i < ls.length; i++) {
       const key = ls.key(i);
+      // ครูผู้ช่วย handwriting is kept per learner (bee.kru-ink.<userId>.<lesson>): other learners'
+      // stays, since it may be their only copy.
+      if (key && KRU_USER_PREFIXES.some((p) => key.startsWith(p) && !key.startsWith(`${p}${userId}.`))) continue;
       if (key?.startsWith('bee.') && key !== DELETED_KEY && key !== LEGACY_PENDING_DELETION_KEY && !key.startsWith(PENDING_DELETION_PREFIX)) {
         keys.push(key);
       }
@@ -963,13 +1184,18 @@ function wipeDeviceData() {
  * answers 409 if the browser's session is someone else's, and 401 without a session. It never
  * makes a new guest to export instead. Throws ApiError or a network error.
  */
-export async function exportMyData(userId: string): Promise<{ blob: Blob; fileName: string }> {
-  if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+export async function exportMyData(userId: string, opts?: { kru?: boolean }): Promise<{ blob: Blob; fileName: string }> {
+  // /kru: the server checks the session is `userId` (this store isn't synced there).
+  if (!opts?.kru && state.user?.id !== userId) throw new ApiError(409, 'account_changed');
   return api.exportData(userId);
 }
 
 /** Starts syncing in the background and again when the tab comes back or the network returns. */
+let syncStarted = false;
+/** Idempotent: the ก.พ. home calls it too, for a visitor who got there from a /kru* page. */
 export function startSync() {
+  if (syncStarted) return;
+  syncStarted = true;
   hydrate();
   void sync();
   if (typeof window === 'undefined') return;
@@ -977,4 +1203,95 @@ export function startSync() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void sync();
   });
+}
+
+/** Answers of a test page that the server has not confirmed yet: `epoch` is the page that gave them. */
+export type KruUnsaved = {
+  epoch: number;
+  seq: number;
+  state: unknown;
+  /** The saved state the page's answers build on (a takeover is accepted only from it). */
+  base?: { epoch: number; seq: number };
+};
+
+/**
+ * One key per page (epoch): a page only ever writes and removes its own copy, so two tabs never
+ * race on one key (localStorage has no compare-and-delete), and a page's late completion can't
+ * remove the copy of a page opened after it.
+ */
+const unsavedBase = (userId: string, attemptId: string) => `${KRU_UNSAVED_PREFIX}${userId}.${attemptId}.`;
+const unsavedKey = (userId: string, attemptId: string, epoch: number) => `${unsavedBase(userId, attemptId)}${epoch}`;
+
+function parseUnsaved(raw: string | null): KruUnsaved | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as KruUnsaved;
+    return typeof v?.epoch === 'number' && typeof v.seq === 'number' && v.state && typeof v.state === 'object' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every page copy of this attempt on this device, oldest page first. */
+function unsavedCopies(userId: string, attemptId: string): KruUnsaved[] {
+  const ls = storage();
+  if (!ls) return [];
+  const base = unsavedBase(userId, attemptId);
+  const out: KruUnsaved[] = [];
+  try {
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i);
+      if (!key?.startsWith(base)) continue;
+      const v = parseUnsaved(ls.getItem(key));
+      if (v && key === base + v.epoch) out.push(v);
+    }
+  } catch {
+    // storage blocked: nothing kept
+  }
+  return out.sort((a, b) => a.epoch - b.epoch);
+}
+
+/** Every copy from a page before `beforeEpoch`, oldest page first (later pages belong to other tabs). */
+export function readKruUnsavedAll(userId: string, attemptId: string, beforeEpoch = Infinity): KruUnsaved[] {
+  return unsavedCopies(userId, attemptId).filter((v) => v.epoch < beforeEpoch);
+}
+
+
+/** Keeps a page's copy; false when it could not be stored (no storage, full, or writes blocked). */
+export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved): boolean {
+  if (kruWritesBlocked(userId)) return false;
+  const key = unsavedKey(userId, attemptId, value.epoch);
+  try {
+    const ls = storage();
+    if (!ls) return false;
+    ls.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    // Storage full or blocked: the page still holds the answers and keeps saving them. An older
+    // copy of this page stays: its changes carry their times, so it can't undo a later one.
+    return false;
+  }
+}
+
+/**
+ * Forgets unsaved answers. With `upTo`, only that page's copy, and only when the server confirmed
+ * it (that seq or later); `belowEpoch` drops every copy from pages before it. Without either, all.
+ */
+export function clearKruUnsaved(userId: string, attemptId: string, upTo?: { epoch: number; seq: number } | { belowEpoch: number }) {
+  try {
+    const ls = storage();
+    if (!ls) return;
+    if (upTo && 'epoch' in upTo) {
+      const key = unsavedKey(userId, attemptId, upTo.epoch);
+      const v = parseUnsaved(ls.getItem(key));
+      if (v && v.seq > upTo.seq) return;
+      ls.removeItem(key);
+      return;
+    }
+    for (const v of unsavedCopies(userId, attemptId)) {
+      if (!upTo || v.epoch < upTo.belowEpoch) ls.removeItem(unsavedKey(userId, attemptId, v.epoch));
+    }
+  } catch {
+    // storage blocked: nothing was kept
+  }
 }

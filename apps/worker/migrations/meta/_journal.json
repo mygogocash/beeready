@@ -33,22 +33,29 @@
     {
       "idx": 4,
       "version": "6",
-      "when": 1797213060591,
-      "tag": "0004_billing",
+      "when": 1797168446533,
+      "tag": "0004_kru_learner",
       "breakpoints": true
     },
     {
       "idx": 5,
       "version": "6",
-      "when": 1797214905513,
-      "tag": "0005_promo",
+      "when": 1797213060591,
+      "tag": "0005_billing",
       "breakpoints": true
     },
     {
       "idx": 6,
       "version": "6",
+      "when": 1797214905513,
+      "tag": "0006_promo",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
       "when": 1797232506477,
-      "tag": "0006_passes",
+      "tag": "0007_passes",
       "breakpoints": true
     }
   ]
