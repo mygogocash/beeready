@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provision and deploy one mode (dev or staging) on Cloudflare with the cf CLI. Idempotent.
+# Provision and deploy one mode (dev, staging or prod) on Cloudflare with the cf CLI. Idempotent.
 #
 #   bunx cf auth login                      # once, as a user of the GoGoCash account
 #   ./scripts/provision.sh dev              # from apps/worker
@@ -12,8 +12,8 @@
 # that is deleted on exit. Secret values are never printed or committed.
 set -euo pipefail
 
-MODE="${1:?usage: provision.sh dev|staging}"
-case "$MODE" in dev | staging) ;; *) echo "mode must be dev or staging" >&2; exit 1 ;; esac
+MODE="${1:?usage: provision.sh dev|staging|prod}"
+case "$MODE" in dev | staging | prod) ;; *) echo "mode must be dev, staging or prod" >&2; exit 1 ;; esac
 ACCOUNT_ID="187ab61ed9dbc6e616cb23e6b95aa8f1" # GoGoCash; also accountId in cloudflare.config.ts
 DB_NAME="beeready-$MODE"
 WORKER_NAME="beeready-$MODE"
@@ -43,6 +43,10 @@ if [[ -z "$DB_ID" ]]; then
   DB_ID="$(find_db)"
 fi
 [[ -n "$DB_ID" ]] || { echo "could not determine the D1 ID for $DB_NAME" >&2; exit 1; }
+if [[ "$MODE" == prod ]]; then
+  COMMITTED_ID="$(grep -oE 'name: "beeready-prod", id: "[^"]*"' cloudflare.config.ts | grep -oE '[0-9a-f-]{36}' || true)"
+  [[ "$COMMITTED_ID" == "$DB_ID" ]] || { echo "production D1 id $DB_ID differs from the committed $COMMITTED_ID: fix cloudflare.config.ts via a reviewed PR first" >&2; exit 1; }
+fi
 python3 - "$DB_NAME" "$DB_ID" <<'PY'
 import re, sys
 name, db_id = sys.argv[1], sys.argv[2]
@@ -67,12 +71,15 @@ trap 'rm -f "$SECRETS_FILE"' EXIT
 EXISTING="$("${CF[@]}" workers secrets list --worker "$WORKER_NAME" --mode "$MODE" 2>/dev/null || echo '[]')"
 if ! printf '%s' "$EXISTING" | grep -q '"BETTER_AUTH_SECRET"'; then
   printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$SECRETS_FILE"
+  # A brand-new production Worker starts in maintenance mode, so no visitor reaches it before the
+  # owner has set RESEND_API_KEY and checked it. Turn it off: PRODUCTION.md, "Go-live checklist".
+  NEW_PROD=""; [[ "$MODE" == prod ]] && NEW_PROD=1  # maintenance is switched on right after the deploy
   echo "   BETTER_AUTH_SECRET: new value generated"
 else
   echo "   BETTER_AUTH_SECRET: kept"
 fi
 LINE_SECRET="$(grep -E '^LINE_CHANNEL_SECRET=' .dev.vars 2>/dev/null | head -1 | cut -d= -f2- || true)"
-if [[ -n "$LINE_SECRET" && "$LINE_SECRET" != "local-placeholder" ]]; then
+if [[ "$MODE" != prod && -n "$LINE_SECRET" && "$LINE_SECRET" != "local-placeholder" ]]; then
   printf 'LINE_CHANNEL_SECRET=%s\n' "$LINE_SECRET" >>"$SECRETS_FILE"
   echo "   LINE_CHANNEL_SECRET: uploaded from .dev.vars"
 else
@@ -84,7 +91,7 @@ GOOGLE_ID="$(python3 -c '
 import re, sys
 m = re.search(r"name: \"beeready-%s\"[\s\S]*?googleClientId: \"([^\"]*)\"" % sys.argv[1], open("cloudflare.config.ts").read())
 print(m.group(1) if m else "")' "$MODE")"
-if [[ -n "$GOOGLE_SECRET" && -n "$GOOGLE_ID" ]]; then
+if [[ "$MODE" != prod && -n "$GOOGLE_SECRET" && -n "$GOOGLE_ID" ]]; then
   printf 'GOOGLE_CLIENT_SECRET=%s\n' "$GOOGLE_SECRET" >>"$SECRETS_FILE"
   echo "   GOOGLE_CLIENT_SECRET: uploaded from .dev.vars"
 else
@@ -97,9 +104,24 @@ DEPLOY=("${CF[@]}" deploy --mode "$MODE")
 [[ -s "$SECRETS_FILE" ]] && DEPLOY+=(--secrets-file "$SECRETS_FILE")
 "${DEPLOY[@]}"
 
-echo "==> Smoke test (a new workers.dev route can take a few seconds to appear)"
+[[ "$MODE" == prod && "${BOOTSTRAP:-}" == 1 ]] && NEW_PROD=1   # resume an interrupted first deploy: BOOTSTRAP=1 ./scripts/provision.sh prod
+if [[ -n "${NEW_PROD:-}" ]]; then
+  # MAINTENANCE is undeclared, so --secrets-file cannot carry it: set it right after the first deploy.
+  echo "==> Maintenance mode on (new production Worker)"
+  "${CF[@]}" workers secrets update MAINTENANCE --text true --worker "$WORKER_NAME" --mode "$MODE"
+fi
+
+echo "==> Smoke test (a new route can take a few seconds to appear)"
+PUBLIC_URL="https://$WORKER_NAME.myinternal.workers.dev"
+[[ "$MODE" == prod ]] && PUBLIC_URL="https://beeready.formulal.cc"
+ok=""
 for _ in $(seq 1 15); do
-  if curl -fsS "https://$WORKER_NAME.myinternal.workers.dev/api/health"; then echo; break; fi
+  if h="$(curl -fsS "$PUBLIC_URL/api/health")"; then
+    echo "$h"
+    if [[ -n "${NEW_PROD:-}" && "$h" != *'"maintenance":true'* ]]; then sleep 2; continue; fi
+    ok=1; break
+  fi
   sleep 2
 done
-echo "Done: https://$WORKER_NAME.myinternal.workers.dev/"
+[[ -n "$ok" ]] || { echo "health check failed: $PUBLIC_URL" >&2; exit 1; }
+echo "Done: $PUBLIC_URL/"
