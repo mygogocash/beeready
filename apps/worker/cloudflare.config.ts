@@ -105,6 +105,7 @@ const RUN_WORKER_FIRST = [
 	"!/_expo/*",
 	"!/assets/*",
 	"!/packs/*",
+	"!/print/*",
 	"!/icons/*",
 	"!/favicon.ico",
 	"!/manifest.webmanifest",

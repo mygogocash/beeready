@@ -1,0 +1,60 @@
+/**
+ * Opens the printable A4 pages of one lesson (or every lesson, paid plans) in a new tab and starts
+ * the print dialog, where the learner prints or saves a PDF. The pages themselves come from
+ * renderPrintHtml (packages/shared/src/kru/print.ts); this file only fetches the data and writes
+ * the document. Web only: the app is a web export.
+ *
+ * The tab is opened at once, inside the tap, so a popup blocker lets it through; it shows a short
+ * "กำลังเตรียม…" note until the lesson arrives.
+ */
+import { type KruPrintResponse, PRINT_BEES, type PrintAssets, type PrintBee, type PrintMode, renderPrintHtml } from '@beeready/shared';
+
+import { ApiError } from './api';
+import { kruApi, loadErrorMessage } from './kru-api';
+
+/** Static files served from apps/app/public/print/ (fonts, colour logo, bee stickers). */
+export function printAssets(origin: string = window.location.origin): PrintAssets {
+  const u = (f: string) => `${origin}/print/${f}`;
+  return {
+    logo: u('logo.svg'),
+    fonts: { sarabun400: u('Sarabun_400Regular.ttf'), sarabun700: u('Sarabun_700Bold.ttf'), grotesk700: u('SpaceGrotesk_700Bold.ttf') },
+    bees: Object.fromEntries(PRINT_BEES.map((b) => [b, u(`bee-${b}.webp`)])) as Record<PrintBee, string>,
+  };
+}
+
+const WAIT_HTML =
+  '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>BeeReady</title></head><body style="font:16px sans-serif;color:#3E2415;display:flex;align-items:center;justify-content:center;height:90vh">กำลังเตรียมหน้าพิมพ์…</body></html>';
+
+function writeDoc(w: Window, html: string) {
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
+export type PrintTarget = { lessonId: string } | { all: true };
+
+/**
+ * Prints `target` in `mode`. Returns an error message for the page to show (popup blocked, no
+ * access, paid only), or null when the print tab opened.
+ */
+export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: string): Promise<string | null> {
+  if (typeof window === 'undefined') return 'พิมพ์ได้บนเว็บเท่านั้น';
+  const w = window.open('', '_blank');
+  if (!w) return 'เบราว์เซอร์บล็อกหน้าต่างใหม่ อนุญาตป๊อปอัปแล้วลองอีกครั้ง';
+  try {
+    w.opener = null;
+  } catch {
+    // Some browsers refuse; the tab only shows our own document anyway.
+  }
+  writeDoc(w, WAIT_HTML);
+  let data: KruPrintResponse;
+  try {
+    data = 'all' in target ? await kruApi.printAll(owner) : await kruApi.printLesson(target.lessonId, owner);
+  } catch (e) {
+    w.close();
+    if (e instanceof ApiError && e.code === 'paid_only') return 'พิมพ์ทั้งชุดได้เฉพาะแพ็กเกจแบบชำระเงิน';
+    return loadErrorMessage(e, 'เปิดหน้าพิมพ์ไม่สำเร็จ ลองอีกครั้ง');
+  }
+  writeDoc(w, renderPrintHtml(data.lessons, { mode, userName: data.userName, assets: printAssets() }));
+  return null;
+}

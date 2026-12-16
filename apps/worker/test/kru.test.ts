@@ -5,6 +5,7 @@ import type {
 	KruCalendarResponse,
 	KruHistoryResponse,
 	KruLessonResponse,
+	KruPrintResponse,
 	KruMeResponse,
 	KruOpenAttemptResponse,
 	KruQuizResponse,
@@ -201,6 +202,31 @@ describe("kru lessons", () => {
 			const rows = state.storage.sql.exec(`SELECT COUNT(*) AS n, SUM(finished_at IS NULL) AS open FROM kru_attempts WHERE id = ?`, submissionId).toArray()[0] as { n: number; open: number };
 			expect(rows).toEqual({ n: 1, open: 0 });
 		});
+	});
+});
+
+describe("kru print", () => {
+	it("gives one lesson with its answers, and the whole set only to paid plans", async () => {
+		const { client } = await signUp();
+		const res = await client.get<KruPrintResponse>("/api/kru/lessons/a-en-grammar/print");
+		expect(res.status).toBe(200);
+		expect(res.body.lessons).toHaveLength(1);
+		const [lesson] = res.body.lessons;
+		expect(lesson!.doc.id).toBe("a-en-grammar");
+		expect(lesson!.questions.map((q) => q.id)).toEqual(lesson!.doc.quiz);
+		for (const q of lesson!.questions) {
+			expect(Number.isInteger(q.answerIndex)).toBe(true);
+			expect(q.explanation).toBeTruthy();
+		}
+		expect(typeof res.body.userName).toBe("string");
+		expect((await client.get("/api/kru/lessons/nope/print")).status).toBe(404);
+		// A trial learner can print one lesson, not the whole set.
+		expect((await client.get("/api/kru/print/all")).body).toEqual({ error: "paid_only" });
+	});
+
+	it("needs the profile, like the lesson itself", async () => {
+		const { client } = await signUp({ profile: false });
+		expect((await client.get("/api/kru/lessons/a-en-grammar/print")).body).toEqual({ error: "profile_required" });
 	});
 });
 

@@ -9,7 +9,9 @@ import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
-import { useKruOwnedData } from '@/lib/kru-hooks';
+import { useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
+import { openPrint } from '@/lib/kru-print';
+import { showToast } from '@/lib/kru-toast';
 
 /**
  * All lessons of a part. Search and filters follow the picked "Airbnb" option: a search box, subject
@@ -70,6 +72,7 @@ export default function AllLessons() {
       <BackLink href={`/kru/part?id=${part.id}`} label="Back" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
       <SectionTitle title="All Lessons" sub={`บทเรียนทั้งหมดของ ${part.title}`} />
+      <PrintAllRow />
       {/* One block, so the sticky bar has the whole list to stick across. */}
       <View className="gap-5">
         <TextField value={query} onChange={setQuery} placeholder="ค้นหาชื่อบท หรือคำสำคัญ" accessibilityLabel="ค้นหาบทเรียน" testID="lesson-search" className="max-w-[520px]" />
@@ -146,5 +149,37 @@ export default function AllLessons() {
         ) : null}
       </Popup>
     </KruPage>
+  );
+}
+
+/**
+ * "พิมพ์ทั้งชุด": every lesson in one printable file (save as PDF from the print dialog). Paid plans
+ * only (L, 2026-12-15); trial learners see why it is locked. Single lessons print from the lesson page.
+ */
+function PrintAllRow() {
+  const me = useKruMe({ redirect: false, requireProfile: false });
+  const [busy, setBusy] = useState<'color' | 'bw' | null>(null);
+  if (!me) return null;
+  const paid = me.trial.state === 'paid';
+  const print = (mode: 'color' | 'bw') => {
+    setBusy(mode);
+    openPrint({ all: true }, mode, me.user.id)
+      .then((err) => {
+        if (err) showToast(err, 'error');
+      })
+      .finally(() => setBusy(null));
+  };
+  return (
+    <View className="flex-row flex-wrap items-center gap-2" testID="print-all">
+      <Text variant="small" tone="muted">
+        {paid ? 'พิมพ์ทั้งชุด (PDF ทุกบท)' : 'พิมพ์ทั้งชุด (PDF ทุกบท) สำหรับแพ็กเกจแบบชำระเงิน'}
+      </Text>
+      {paid ? (
+        <>
+          <Button variant="outline" size="sm" label="ฉบับสี" busy={busy === 'color'} onPress={() => print('color')} testID="print-all-color" />
+          <Button variant="outline" size="sm" label="ฉบับขาวดำ" busy={busy === 'bw'} onPress={() => print('bw')} testID="print-all-bw" />
+        </>
+      ) : null}
+    </View>
   );
 }
