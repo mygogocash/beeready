@@ -28,7 +28,7 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
     <View className="gap-2">
       <Button
         block
-        size="lg"
+        size="md"
         label={`${verb}ด้วย LINE${features?.line ? '' : ' (เร็ว ๆ นี้)'}`}
         disabled={!features?.line}
         busy={busy === 'line'}
@@ -37,7 +37,7 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
       />
       <Button
         block
-        size="lg"
+        size="md"
         variant="outline"
         label={`${verb}ด้วย Google${features?.google ? '' : ' (เร็ว ๆ นี้)'}`}
         disabled={!features?.google}

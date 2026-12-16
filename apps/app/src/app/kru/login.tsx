@@ -46,10 +46,10 @@ export default function Login() {
           <Text variant="small">ข้อมูลของคุณถูกลบออกจาก BeeReady และจากเครื่องนี้แล้ว ส่วนที่ค้างในระบบ ระบบจะลองลบซ้ำทุกชั่วโมงจนกว่าจะลบเสร็จ ขอบคุณที่เตรียมสอบกับเรา</Text>
         </Card>
       ) : null}
-      <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
+      <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-6">
         <AuthIntro />
-        <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
-          <Text variant="h3">เข้าสู่ระบบ</Text>
+        <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
+          <Text variant="h4">เข้าสู่ระบบ</Text>
           <SocialButtons verb="เข้าสู่ระบบ" />
           <Text variant="small" tone="muted" className="text-center">
             หรือ
@@ -61,7 +61,7 @@ export default function Login() {
               {error}
             </Text>
           ) : null}
-          <Button block size="lg" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
+          <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
           <View className="items-center">
             <TextLink href="/kru/register" label="สมัครเพื่อทดลองใช้ฟรี 7 วัน" size="body" />
           </View>
