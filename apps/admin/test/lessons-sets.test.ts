@@ -75,7 +75,8 @@ describe('practice sets', () => {
 
 describe('content/kru import and export', () => {
   it('copies the app lessons and sets once, and previews them back as the same files', async () => {
-    const { importKruContent, kruExportPreview } = await import('../src/lib/kru-content')
+    const { importKruContent } = await import('../src/lib/kru-import')
+    const { kruExportPreview } = await import('../src/lib/kru-content')
     const { payload } = local
     const first = await importKruContent(payload)
     expect(first.lessons).toBe(3)
