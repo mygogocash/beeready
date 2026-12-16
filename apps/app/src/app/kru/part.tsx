@@ -1,5 +1,5 @@
 import { type KruPartId, KRU_CATALOG, attemptPct, gapText, kruPart, lessonsOf } from '@beeready/shared';
-import { useLocalSearchParams } from 'expo-router';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
@@ -30,6 +30,8 @@ export default function PartPage() {
   const [openRow, setOpenRow] = useState<boolean>(true);
 
   if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" /></KruPage>;
+  // ภาค ค is the portfolio guide, not lessons and practice sets.
+  if (part.format === 'portfolio') return <Redirect href="/kru/portfolio" />;
   const pa = analysis.data?.analysis.parts.find((p) => p.partId === part.id);
   const latest = analysis.data?.latestFull[part.id] ?? null;
   const list = lessonsOf(KRU_CATALOG, part.id, filter === 'overall' ? undefined : filter);
@@ -58,7 +60,7 @@ export default function PartPage() {
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
       {!part.contentReady ? (
         <Card tone="white" size="card">
-          <Text variant="lead">{part.format === 'portfolio' ? 'ภาค ค: แฟ้มสะสมงานและคำถามสัมภาษณ์ กำลังเตรียมเนื้อหา' : 'เนื้อหาภาคนี้กำลังเตรียม เร็ว ๆ นี้'}</Text>
+          <Text variant="lead">เนื้อหาภาคนี้กำลังเตรียม เร็ว ๆ นี้</Text>
         </Card>
       ) : null}
 

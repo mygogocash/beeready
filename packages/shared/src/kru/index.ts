@@ -10,3 +10,4 @@ export * from './api';
 export * from './attempt-state';
 export * from './ink';
 export * from './errors';
+export * from './portfolio';
