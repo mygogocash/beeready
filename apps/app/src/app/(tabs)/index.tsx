@@ -1,6 +1,6 @@
 import { pathStates } from '@beeready/shared';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { Bar } from '@/components/home/bar';
@@ -14,11 +14,15 @@ import { Icon } from '@/components/icons';
 import { IconButton, Screen, Sheet, T } from '@/components/ui';
 import { findMock, getExam, subjectsOf } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
-import { useStore } from '@/lib/store';
+import { startSync, useStore } from '@/lib/store';
 
 /** Home (tab เรียน): stats, daily goal, the learning path of one subject, unit details, the mock exam. */
 export default function Home() {
   const hydrated = useStore((s) => s.hydrated);
+  // The root layout skips this on /kru pages: a visitor who comes here from one starts it now.
+  useEffect(() => {
+    startSync();
+  }, []);
   return (
     <Screen inTabs width="wide" testID="home">
       {hydrated ? <HomeContent /> : <HomeSkeleton />}

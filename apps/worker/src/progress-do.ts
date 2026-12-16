@@ -34,6 +34,7 @@ import { DurableObject } from 'cloudflare:workers';
 
 import { getExam } from './content';
 import type { Env } from './env';
+import { KRU_OPS, KruStore, type KruOp } from './kru/store';
 
 /** A set scored by the Worker, ready to store. */
 export interface ScoredAttempt {
@@ -142,6 +143,16 @@ type TotalsRow = {
   mocks: number;
   longest_streak: number;
 };
+
+/**
+ * The name of a learner's ครูผู้ช่วย object: a UserProgress of its own, apart from the ก.พ. object
+ * (named by the user ID). A Worker without ครูผู้ช่วย (say a rollback to before it) never opens it,
+ * so its "reset progress", which deletes all of the ก.พ. object's storage, can't touch this data.
+ * Account deletion and the purge queue erase both objects (user-deletion.ts).
+ */
+export function kruObjectName(userId: string): string {
+  return `kru:${userId}`;
+}
 
 /** The error message of every call to a deleted user's object (see eraseDeleted). */
 export const USER_DELETED = 'user_deleted';
@@ -398,12 +409,52 @@ export class UserProgress extends DurableObject<Env> {
     return { attemptsAdded: added };
   }
 
-  /** Erases everything but keeps the user ("reset progress"): the tables come back empty. */
+  /**
+   * ครูผู้ช่วย data (src/kru/store.ts), called only on the learner's ครูผู้ช่วย object
+   * (kruObjectName). Deletion erases that object too, and its tombstone then blocks every op.
+   */
+  kru(op: KruOp, input?: unknown): unknown {
+    if (!KRU_OPS.includes(op)) throw new Error(`unknown kru op: ${String(op)}`);
+    const store = this.kruStore();
+    return (store[op] as (input: unknown) => unknown).call(store, input);
+  }
+
+  /** The ครูผู้ช่วย part of the data export (on the ครูผู้ช่วย object), or null before any. */
+  exportKru(): DataExport['kru'] {
+    return this.kruTablesExist() ? this.kruStore().exportAll() : null;
+  }
+
+  /** Made once per object instance (its constructor runs the schema checks); dropped on erase. */
+  private kruCache: KruStore | null = null;
+
+  private kruStore(): KruStore {
+    // this.sql first, every time: it refuses once the object is erased (the tombstone).
+    const sql = this.sql;
+    this.kruCache ??= new KruStore(sql, (fn) => this.ctx.storage.transactionSync(fn));
+    return this.kruCache;
+  }
+
+  private kruTablesExist(): boolean {
+    return this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
+  }
+
+  /**
+   * "Reset progress" of the ก.พ. app: erases its tables but keeps the user. ครูผู้ช่วย data (kru_*
+   * tables: profile, notebook, calendar, attempts, and when the free trial began) is not part of
+   * that reset, so a reset can neither wipe it nor start a new free trial. Only account deletion
+   * (eraseDeleted) erases it.
+   */
   async erase(): Promise<void> {
     if (this.deleted) throw new Error(USER_DELETED);
-    await this.ctx.storage.deleteAll();
-    // deleteAll() also drops the SQL tables, but this instance stays alive: recreate them on the
-    // next call.
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      const tables = sql
+        .exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'kru\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`)
+        .toArray()
+        .map((t) => t.name);
+      for (const t of tables) sql.exec(`DROP TABLE "${t.replace(/"/g, '""')}"`);
+    });
+    // The ก.พ. tables come back empty on the next call.
     this.schemaReady = false;
   }
 
@@ -419,6 +470,7 @@ export class UserProgress extends DurableObject<Env> {
    */
   async eraseDeleted(nowMs: number = Date.now()): Promise<void> {
     if (this.deleted) return;
+    this.kruCache = null;
     await this.ctx.storage.deleteAll();
     this.schemaReady = false;
     const sql = this.ctx.storage.sql;

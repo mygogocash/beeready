@@ -1,0 +1,435 @@
+import { DELETE_CONFIRM_WORD, type Avatar, type KruProfile, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
+import { router } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
+
+import { Button, Card, Divider, Download, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Popup, ProgressLine, Text, TextField, TextLink } from '@/components/bee';
+
+import { Field } from '@/components/kru/auth';
+import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
+import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
+import { ApiError } from '@/lib/api';
+import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
+import { showToast, toastError } from '@/lib/kru-toast';
+import { saveFile } from '@/lib/save-file';
+import { deleteAccount, exportMyData } from '@/lib/store';
+import { getKruMe, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
+
+const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
+
+/** Profile: the notebook (cream when written, white form when empty), my info, the avatar and the plan. */
+export default function Profile() {
+  const me = useKruMe();
+  const [editInfo, setEditInfo] = useState(false);
+  const [editNotebook, setEditNotebook] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // A sign-in as someone else (another tab) closes open editors, so one account's draft is never
+  // shown to, or saved onto, the other.
+  const userId = me?.user.id;
+  useEffect(() => {
+    setEditInfo(false);
+    setEditNotebook(false);
+  }, [userId]);
+  if (!me?.profile) return <KruPage><Loading /></KruPage>;
+  const p = me.profile;
+  // Each editor saves only its own fields, on top of the newest profile, one save at a time (both
+  // Save buttons wait), so saving the notebook never puts back an old nickname or the other way.
+  // draftUserId is the account the editor was opened for; the server rejects it too (account_changed).
+  const save = async (draftUserId: string, patch: Partial<KruProfile>) => {
+    const latest = getKruMe() ?? me;
+    if (latest.user.id !== draftUserId) throw new ApiError(409, 'account_changed');
+    setSaving(true);
+    try {
+      const { profile } = await kruApi.patchProfile(draftUserId, patch);
+      // The saved profile goes into the learner right away (still the same one), so the next editor
+      // opens on it even if the reload below fails, and can't send the old fields back.
+      const cur = getKruMe();
+      if (cur && cur.user.id === draftUserId && profile) setKruMe({ ...cur, profile });
+      // Saved: a failed reload afterwards is not a failed save (the edit is not sent again).
+      const fresh = await refreshKruMe().then(
+        () => true,
+        () => false,
+      );
+      showToast(fresh ? 'บันทึกแล้ว' : 'บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const empty = isNotebookEmpty(p.notebook);
+  return (
+    <KruPage testID="kru-profile">
+      <BackLink href="/kru" label="กลับหน้าแรก" />
+      <Card tone="cream" size="panel" outline={false} className="flex-row flex-wrap items-center gap-5">
+        <AvatarBadge avatar={p.avatar} size={84} />
+        <View className="flex-1">
+          <Text variant="h2">{p.fullName || p.nickname}</Text>
+          <Text variant="small" tone="muted">
+            {me.user.provider ? `เข้าสู่ระบบด้วย ${PROVIDER_TEXT[me.user.provider]} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
+          </Text>
+        </View>
+      </Card>
+
+      <View className="flex-row flex-wrap items-start gap-8 md:gap-10">
+        <View className="min-w-full sm:min-w-[300px] flex-[1.15]">
+          <NotebookPaper filled={!(empty || editNotebook)} testID="notebook">
+            <Text variant="h3" weight="bold" className="mb-2">
+              สมุดกำลังใจ
+            </Text>
+            {empty || editNotebook ? (
+              <NotebookEditor key={me.user.id} initial={p.notebook} disabled={saving} onSave={async (notebook, base) => {
+                const changed: Partial<Notebook> = {};
+                for (const k of ['goal', 'why', 'affirmation'] as const) if (notebook[k] !== base[k]) changed[k] = notebook[k];
+                if (Object.keys(changed).length) await save(me.user.id, { notebook: changed as Notebook });
+                setEditNotebook(false);
+              }} onCancel={editNotebook ? () => setEditNotebook(false) : undefined} />
+            ) : (
+              <View className="gap-3">
+                {(
+                  [
+                    ['เป้าหมายของฉัน', p.notebook.goal],
+                    ['ทำไมฉันอยากเป็นครู', p.notebook.why],
+                    ['คำที่อยากบอกตัวเอง', p.notebook.affirmation],
+                  ] as const
+                ).map(([label, text]) =>
+                  text ? (
+                    <View key={label}>
+                      <Text variant="caption" tone="muted">
+                        {label}
+                      </Text>
+                      <Text variant="h4">{text}</Text>
+                    </View>
+                  ) : null,
+                )}
+                <Button variant="outline" size="sm" icon={<Pencil size={16} />} label="แก้ไข" onPress={() => setEditNotebook(true)} />
+              </View>
+            )}
+          </NotebookPaper>
+        </View>
+
+        <View className="min-w-full sm:min-w-[280px] flex-1 gap-8">
+          <Card testID="my-info" tone="white" size="card" className="gap-3">
+            <Highlight size="small">ข้อมูลของฉัน</Highlight>
+            {editInfo ? (
+              <InfoEditor key={me.user.id} profile={p} disabled={saving} onSave={async (n, b) => {
+                // Only what this editor changed: another tab's newer value of a field left alone
+                // is never sent back (birthday: null stays "cleared").
+                const patch: Partial<KruProfile> = {};
+                if (n.nickname !== b.nickname) patch.nickname = n.nickname;
+                if (n.fullName !== b.fullName) patch.fullName = n.fullName;
+                if (n.birthday !== b.birthday) patch.birthday = n.birthday;
+                if (JSON.stringify(n.avatar) !== JSON.stringify(b.avatar)) patch.avatar = n.avatar;
+                if (Object.keys(patch).length) await save(me.user.id, patch);
+                setEditInfo(false);
+              }} onCancel={() => setEditInfo(false)} />
+            ) : (
+              <>
+                {(
+                  [
+                    ['ชื่อ', p.fullName || '–'],
+                    ['ชื่อเล่น', p.nickname],
+                    ['วันเกิด', p.birthday ? formatThaiDate(p.birthday) : '–'],
+                    ['อีเมล', me.user.email ?? '–'],
+                    ['เข้าสู่ระบบด้วย', me.user.provider ? PROVIDER_TEXT[me.user.provider] : '–'],
+                  ] as const
+                ).map(([k, v]) => (
+                  <View key={k} className="flex-row gap-3">
+                    <Text variant="small" tone="muted" className="w-32">
+                      {k}
+                    </Text>
+                    {/* A long email breaks anywhere instead of pushing past a narrow screen. */}
+                    <Text variant="small" weight="medium" className="flex-1" style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}>
+                      {v}
+                    </Text>
+                  </View>
+                ))}
+                <View className="flex-row items-center gap-3">
+                  <Text variant="small" tone="muted" className="w-32">
+                    รูปโปรไฟล์
+                  </Text>
+                  <AvatarBadge avatar={p.avatar} />
+                </View>
+                <Button variant="outline" size="sm" label="แก้ไขข้อมูล" onPress={() => setEditInfo(true)} testID="edit-info" />
+              </>
+            )}
+          </Card>
+
+          <Card testID="my-plan" tone="honey" size="card" className="gap-3">
+            <Highlight size="small" tone="white">
+              แผนของฉัน
+            </Highlight>
+            {me.trial.state === 'paid' ? (
+              <Text variant="h2">สมาชิก</Text>
+            ) : (
+              <>
+                <Text variant="h2">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</Text>
+                <Text variant="small">
+                  เหลือ {me.trial.daysLeft} จาก {me.trial.totalDays} วัน · หมดวันที่ {formatThaiDate(me.trial.lastDay)}
+                </Text>
+                <View className="rounded-full border border-cocoa-900 bg-white p-0.5">
+                  <ProgressLine pct={Math.round(((me.trial.totalDays - me.trial.daysLeft) / Math.max(1, me.trial.totalDays)) * 100)} />
+                </View>
+              </>
+            )}
+            <Button label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled />
+          </Card>
+
+          {/* Keyed by learner: another account signing in drops a confirmation typed for this one. */}
+          <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
+        </View>
+      </View>
+    </KruPage>
+  );
+}
+
+function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Notebook; onSave: (n: Notebook, base: Notebook) => Promise<void>; onCancel?: () => void; disabled: boolean }) {
+  const [n, setN] = useState(initial);
+  // What the editor opened with: only fields changed from it are sent (another tab's newer values stay).
+  const base = useRef(initial);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  // Fixed while its save is on its way: an edit then would be lost when the save closes the editor.
+  const locked = busy || disabled;
+  return (
+    <View className="gap-3">
+      <Text variant="small" tone="muted">
+        ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง
+      </Text>
+      <NotebookFields value={n} onChange={(v) => (locked ? undefined : setN(v))} errors={errors} />
+      {errors.form ? (
+        <Text variant="small" tone="danger" testID="notebook-form-error">
+          {errors.form}
+        </Text>
+      ) : null}
+      <View className="flex-row gap-2">
+        {onCancel ? <Button variant="outline" label="ยกเลิก" onPress={onCancel} disabled={busy} /> : null}
+        <Button
+          label="บันทึก"
+          busy={busy}
+          disabled={disabled}
+          testID="notebook-save"
+          onPress={async () => {
+            setBusy(true);
+            try {
+              await onSave(n, base.current);
+            } catch (e) {
+              setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfile; onSave: (p: KruProfile, base: KruProfile) => Promise<void>; onCancel: () => void; disabled: boolean }) {
+  // What the editor opened with: only fields changed from it are sent.
+  const base = useRef(profile);
+  const [nickname, setNickname] = useState(profile.nickname);
+  const [fullName, setFullName] = useState(profile.fullName);
+  const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
+  const [bd, setBd] = useState(() => {
+    if (!profile.birthday) return { d: '', m: '', y: '' };
+    const [y, m, d] = profile.birthday.split('-').map(Number) as [number, number, number];
+    return { d: String(d), m: String(m), y: String(y + 543) };
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  // Fixed while its save is on its way: an edit then would be lost when the save closes the editor.
+  const when = <T,>(f: (v: T) => void) => (v: T) => {
+    if (!busy) f(v);
+  };
+  const submit = async () => {
+    const any = bd.d || bd.m || bd.y;
+    const birthday = any ? birthdayFromThai(Number(bd.d), Number(bd.m), Number(bd.y)) : null;
+    if (any && !birthday) return setErrors({ birthday: 'วันเกิดไม่ถูกต้อง' });
+    setBusy(true);
+    try {
+      await onSave({ ...profile, nickname, fullName, birthday, avatar }, base.current);
+    } catch (e) {
+      setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View className="gap-3">
+      <Field label="ชื่อ" value={fullName} onChange={when(setFullName)} error={errors.fullName} />
+      <Field label="ชื่อเล่น" value={nickname} onChange={when(setNickname)} error={errors.nickname} />
+      <View className="gap-1.5">
+        <Text variant="small" weight="medium">
+          วันเกิด (วัน เดือน ปี พ.ศ.)
+        </Text>
+        <View className="flex-row gap-2">
+          {(['d', 'm', 'y'] as const).map((k) => (
+            <NumberBox key={k} value={bd[k]} onChange={when((v: string) => setBd((o) => ({ ...o, [k]: v })))} width={k === 'y' ? 110 : 80} accessibilityLabel={{ d: 'วัน', m: 'เดือน', y: 'ปี พ.ศ.' }[k]} />
+          ))}
+        </View>
+        {errors.birthday ? (
+          <Text variant="small" tone="danger">
+            {errors.birthday}
+          </Text>
+        ) : null}
+      </View>
+      <Text variant="small" weight="medium">
+        รูปโปรไฟล์
+      </Text>
+      <AvatarPicker value={avatar} onChange={when(setAvatar)} />
+      {errors.form ? (
+        <Text variant="small" tone="danger" testID="info-form-error">
+          {errors.form}
+        </Text>
+      ) : null}
+      <View className="flex-row gap-2">
+        <Button variant="outline" label="ยกเลิก" onPress={onCancel} disabled={busy} />
+        <Button label="บันทึก" busy={busy} disabled={disabled} onPress={submit} testID="info-save" />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * ข้อมูลของฉันและบัญชี: the learner's PDPA rights in one place. Download my data (sections 30-31)
+ * and delete the account with all its data (section 33, POST /api/account/delete), after a popup
+ * that says what goes and asks them to type "ลบ".
+ */
+function MyDataCard({ userId, provider }: { userId: string; provider: keyof typeof PROVIDER_TEXT | null }) {
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  // A download answers only while this card (and so this learner, see its key) is on screen: one
+  // that finishes after a sign-out or another learner's sign-in is dropped, never saved.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const download = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { blob, fileName } = await exportMyData(userId, { kru: true });
+      if (!alive.current || getKruMe()?.user.id !== userId) return;
+      if (!saveFile(blob, fileName)) showToast('อุปกรณ์นี้บันทึกไฟล์ไม่ได้ ลองจากคอมพิวเตอร์หรือเบราว์เซอร์อื่น', 'error');
+      else showToast('ดาวน์โหลดข้อมูลของฉันแล้ว');
+    } catch (e) {
+      if (alive.current) toastError(e, 'ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง');
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  return (
+    <Card testID="my-data" tone="white" size="card" className="gap-4">
+      <Highlight size="small">ข้อมูลของฉันและบัญชี</Highlight>
+      <Text variant="small" tone="muted">
+        ตามพ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล คุณขอสำเนาข้อมูลหรือลบบัญชีได้เองทุกเมื่อ
+      </Text>
+      <Button variant="outline" icon={<Download size={18} />} label="ดาวน์โหลดข้อมูลของฉัน" onPress={download} busy={busy} testID="download-data" />
+      <Divider />
+      <Button variant="danger" label="ลบบัญชีและข้อมูล" onPress={() => setConfirming(true)} testID="delete-account" />
+      <TextLink href="/kru/privacy" label="อ่านนโยบายความเป็นส่วนตัว" />
+      <DeletePopup visible={confirming} userId={userId} provider={provider} onClose={() => setConfirming(false)} />
+    </Card>
+  );
+}
+
+function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean; userId: string; provider: keyof typeof PROVIDER_TEXT | null; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = typed.normalize('NFC').trim() === DELETE_CONFIRM_WORD;
+  // Every opening starts from an empty box: the word is typed each time.
+  useEffect(() => {
+    if (visible) {
+      setTyped('');
+      setError(null);
+    }
+  }, [visible]);
+  // An answer that comes after the learner left this page, or after another account signed in here,
+  // changes nothing on screen: the request deleted `userId`, not whoever is shown now.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const stillHere = () => {
+    const shown = getKruMe();
+    return alive.current && (!shown || shown.user.id === userId);
+  };
+  const close = () => {
+    if (!busy) onClose();
+  };
+  const confirm = async () => {
+    if (!ready || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAccount(typed.trim(), userId, { kru: true });
+      if (!stillHere()) return;
+      setKruMe(null);
+      router.replace('/kru/login?deleted=1');
+    } catch (e) {
+      if (!stillHere()) return;
+      setError(
+        e instanceof ApiError && e.status === 409
+          ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว (อาจเข้าสู่ระบบจากแท็บอื่น) ยังไม่ได้ลบอะไร โหลดหน้าใหม่แล้วลองอีกครั้ง'
+          : e instanceof ApiError && e.status === 401
+            ? 'ไม่พบการเข้าสู่ระบบในเบราว์เซอร์นี้ เข้าสู่ระบบใหม่แล้วลองอีกครั้ง'
+            : e instanceof ApiError && e.status < 500
+              ? 'ลบไม่สำเร็จ ลองอีกครั้ง ยังไม่ได้ลบอะไร'
+              : // No answer (or a server error): the deletion may have gone through. The retry sends
+                // the same request, so its receipt tells the outcome and nothing is deleted twice.
+                'ยังไม่ทราบผลการลบ เพราะไม่ได้รับคำตอบจากระบบ ตรวจอินเทอร์เน็ตแล้วกด "ลบถาวร" อีกครั้งเพื่อตรวจสอบ ระบบจะไม่ลบซ้ำ',
+      );
+      setBusy(false);
+    }
+  };
+  return (
+    <Popup visible={visible} onClose={close} title="ลบบัญชีและข้อมูลถาวร?" testID="delete-popup">
+      <Text>ระบบจะลบทันทีและกู้คืนไม่ได้ สิ่งที่จะถูกลบ:</Text>
+      <View className="gap-1.5">
+        {[
+          provider === 'line' || provider === 'google'
+            ? `บัญชี BeeReady และการเชื่อมกับ ${PROVIDER_TEXT[provider]} (บัญชี ${PROVIDER_TEXT[provider]} ของคุณไม่ถูกลบ)`
+            : 'บัญชี อีเมล และรหัสผ่าน',
+          'โปรไฟล์ วันเกิด รูปโปรไฟล์ และสมุดกำลังใจ',
+          'ความคืบหน้าบทเรียน ชุดฝึก คำตอบ คะแนน และเฉลยที่เคยดู',
+          'ปฏิทินและสิ่งที่บันทึกไว้',
+          'การเข้าสู่ระบบในทุกอุปกรณ์ และข้อมูลในเครื่องนี้ (รวมลายมือบนบทเรียน)',
+        ].map((t) => (
+          <View key={t} className="flex-row gap-2">
+            <Text tone="muted">•</Text>
+            <Text variant="small" className="flex-1">
+              {t}
+            </Text>
+          </View>
+        ))}
+      </View>
+      <Text variant="small" tone="muted">
+        ถ้าระบบขัดข้องระหว่างลบ ระบบจะลองลบส่วนที่ค้างซ้ำทุกชั่วโมงจนกว่าจะลบเสร็จ สำเนาสำรองของระบบหมดอายุภายใน 30 วัน อยากเก็บไว้ดู ดาวน์โหลดข้อมูลของฉันก่อนได้
+      </Text>
+      <TextField
+        label={`พิมพ์คำว่า "${DELETE_CONFIRM_WORD}" เพื่อยืนยัน`}
+        value={typed}
+        onChange={setTyped}
+        placeholder={DELETE_CONFIRM_WORD}
+        editable={!busy}
+        onSubmitEditing={confirm}
+        testID="delete-confirm-input"
+      />
+      {error ? (
+        <Text variant="small" tone="danger" testID="delete-error">
+          {error}
+        </Text>
+      ) : null}
+      <View className="flex-row flex-wrap justify-end gap-2">
+        <Button variant="outline" label="ยกเลิก" onPress={close} disabled={busy} />
+        <Button variant="danger" label="ลบถาวร" onPress={confirm} busy={busy} disabled={!ready} testID="delete-confirm" />
+      </View>
+    </Popup>
+  );
+}

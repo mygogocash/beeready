@@ -31,6 +31,12 @@ const PATHS: Record<Exclude<IconName, 'google'>, string> = {
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
   phone: 'M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18.5h2',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  'arrow-left': 'M20 12H4M10 6l-6 6 6 6',
+  'arrow-right': 'M4 12h16M14 6l6 6-6 6',
+  'arrow-up-right': 'M7 17L17 7M8 7h9v9',
+  'chevron-down': 'M5 9l7 7 7-7',
+  pencil: 'M4 20l4-1 11-11-3-3L5 16zM14 6l3 3',
+  plus: 'M12 5v14M5 12h14',
 };
 
 const FILLED: ReadonlySet<IconName> = new Set(['flame', 'star', 'bolt', 'play']);

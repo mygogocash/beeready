@@ -1,0 +1,207 @@
+import type { KruAnalysis, FocusItem } from './analysis';
+import type { CalendarMark } from './calendar';
+import type { KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
+import type { LessonDoc } from './lesson';
+import type { KruAttempt, PassBadge, PracticeHistory } from './practice';
+import type { KruProfile } from './profile';
+import type { TrialStatus } from './trial';
+import type { Question } from '../content';
+
+/** Response and request shapes of /api/kru/*. */
+
+export type SignInProvider = 'email' | 'line' | 'google';
+
+export interface KruMeResponse {
+  user: { id: string; name: string; email: string | null; createdAt: number; provider: SignInProvider | null };
+  trial: TrialStatus;
+  /** null until register step 1 is saved (a LINE or Google sign-up still fills it in). */
+  profile: KruProfile | null;
+}
+
+/** One question after it was scored: the learner's choice, the answer and why. */
+export interface KruReviewItem {
+  questionId: string;
+  choice: number | null;
+  answerIndex: number;
+  explanation: string;
+  correct: boolean;
+}
+
+export interface KruLessonResponse {
+  info: KruLessonInfo;
+  doc: LessonDoc;
+  /** The ลองทำ questions, without answers. */
+  quiz: Question[];
+  /** Which version of those questions this is: sent back with the answers, so a changed quiz is never scored. */
+  quizRev: string;
+  /** Section ids already read ("อ่านไปแล้ว N%"). */
+  seen: string[];
+  understanding: number | null;
+}
+
+/** GET /api/kru/lessons: "ความเข้าใจ" for every lesson card. */
+export interface KruLessonsResponse {
+  understanding: Record<string, number | null>;
+}
+
+export interface KruQuizRequest {
+  answers: { questionId: string; choice: number | null }[];
+  /** The quiz revision the page was built from (KruLessonResponse.quizRev): a new submission needs it. */
+  quizRev: string;
+  /** One per submission that may be retried: a retry of a scored one gets its stored result. */
+  submissionId?: string;
+}
+
+export interface KruQuizResponse {
+  correct: number;
+  total: number;
+  pct: number;
+  review: KruReviewItem[];
+}
+
+export interface KruStartRequest {
+  timerOn: boolean;
+  minutes?: number | null;
+  /** "เริ่มใหม่": the id of the unfinished try to throw away (only that one; a newer one is resumed). */
+  discardId?: string | null;
+}
+
+export interface KruAttemptState {
+  answers: Record<string, number | null>;
+  flagged: string[];
+  current: number;
+  /**
+   * When each answer (`a:<questionId>`) and flag (`f:<questionId>`) was last changed, in ms on the
+   * device that changed it. Merging two states keeps, per key, the later change (see mergeAttemptStates).
+   */
+  at?: Record<string, number>;
+}
+
+/** An attempt in progress: what the test page needs. */
+export interface KruOpenAttemptResponse {
+  status: 'open';
+  attemptId: string;
+  set: KruSetInfo;
+  questions: Question[];
+  startedAt: number;
+  limitSec: number | null;
+  /** Epoch ms when the time runs out, or null with no timer. The server's clock. */
+  deadline: number | null;
+  state: KruAttemptState | null;
+  /** This page's number for the attempt: saves send it, and only the newest page's saves count. */
+  pageEpoch: number;
+  /** The page whose save the state above is (0: none). A device copy from that page or later is newer. */
+  savedEpoch: number;
+  /** The save number (seq) of that page's last stored save. */
+  savedSeq: number;
+  resumed: boolean;
+  /** The Worker's clock when it answered (ms): the countdown runs on it, not on the device's. */
+  serverNow?: number;
+}
+
+export interface KruTopicResult {
+  topicId: string;
+  title: string;
+  correct: number;
+  total: number;
+  pct: number;
+}
+
+/** A finished attempt: the results page. The เฉลย stays viewable at any time later. */
+export interface KruResultResponse {
+  status: 'finished';
+  attempt: KruAttempt;
+  set: KruSetInfo;
+  passPct: number;
+  passed: boolean;
+  byTopic: KruTopicResult[];
+  questions: Question[];
+  review: KruReviewItem[];
+  /** The ~3 s celebration, only when passed. */
+  celebration: { badges: PassBadge[]; pct: number } | null;
+}
+
+export type KruAttemptResponse = KruOpenAttemptResponse | KruResultResponse;
+
+/** A saved state of an unfinished attempt: the page that saved it (epoch) and that save's number. */
+export interface KruSnapshotRef {
+  epoch: number;
+  seq: number;
+}
+
+export interface KruSaveStateRequest {
+  state: KruAttemptState;
+  /** The page sending it (its pageEpoch) and this save's number on that page, increasing. */
+  epoch: number;
+  seq: number;
+  /**
+   * The saved state the page's answers build on (savedEpoch and savedSeq when it opened, or the
+   * snapshot of a 409 snapshot_changed it merged). A newer page takes over only from that state.
+   */
+  base: KruSnapshotRef;
+}
+
+export interface KruSubmitRequest {
+  answers: { questionId: string; choice: number | null }[];
+  /** The page sending it (its pageEpoch). */
+  epoch: number;
+  base: KruSnapshotRef;
+}
+
+/** The body of a 409 snapshot_changed: the state the page before saved after this page opened. */
+export interface KruSnapshotChanged extends KruSnapshotRef {
+  error: 'snapshot_changed';
+  state: KruAttemptState | null;
+}
+
+export interface KruHistoryResponse extends PracticeHistory {
+  partId: KruPartId;
+  /** The "ชุดใหม่" card (Overall: the whole part, full sets first). */
+  nextSet: KruSetInfo | null;
+  /** The same card when one subject is picked on the ภาค page: that subject's next new set. */
+  nextBySubject: Record<string, KruSetInfo | null>;
+  latestFull: KruAttempt | null;
+}
+
+export interface KruAnalysisResponse {
+  analysis: KruAnalysis;
+  /** Weakest topics per part (the ภาค page chips). */
+  partFocus: Record<KruPartId, FocusItem[]>;
+  /** Latest finished full set per part (the ภาค banner). */
+  latestFull: Record<KruPartId, KruAttempt | null>;
+  /** true before the first answered question (the first-visit Home). */
+  empty: boolean;
+}
+
+export interface KruCalendarResponse {
+  today: string;
+  /** Official, plan and user marks; expand them with expandMarks(). */
+  marks: CalendarMark[];
+  countdown: { day: string; days: number; note?: string } | null;
+  /** false while the official dates are placeholders ("รอประกาศ"). */
+  officialConfirmed: boolean;
+}
+
+/** The ครูผู้ช่วย part of the learner's data download (GET /api/account/export). No answer key. */
+export interface KruDataExport {
+  profile: import('./profile').KruProfile | null;
+  /** When the learner joined (first profile save), ISO 8601. */
+  enrolledAt: string | null;
+  calendar: import('./calendar').CalendarMark[];
+  reading: { lessonId: string; seen: string[]; updatedAt: string | null }[];
+  attempts: {
+    id: string;
+    kind: 'set' | 'quiz';
+    refId: string;
+    startedAt: string | null;
+    finishedAt: string | null;
+    total: number;
+    correct: number;
+    answered: number;
+    pct: number | null;
+    limitSec: number | null;
+    usedSec: number;
+    answers: { questionId: string; choice: number | null; correct: boolean }[];
+    inProgress: { answers: Record<string, number | null>; flagged: string[] } | null;
+  }[];
+}
