@@ -110,9 +110,12 @@ export interface FreeRoundResponse {
   now: number;
 }
 
-/** POST /api/free-round/check */
-export interface FreeRoundCheckResponse {
-  correct: boolean;
-  answerIndex: number;
-  explanation: string;
+/** POST /api/free-round/grade: the whole set at once; the reasons (เฉลย) are for signed-up learners. */
+export interface FreeRoundGradeRequest {
+  round: number;
+  /** One choice index per question, in order; null = skipped. */
+  answers: (number | null)[];
+}
+export interface FreeRoundGradeResponse {
+  results: { questionId: string; correct: boolean; answerIndex: number }[];
 }

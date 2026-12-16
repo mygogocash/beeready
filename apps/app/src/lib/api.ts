@@ -6,7 +6,7 @@ import type {
   DeleteAccountRequest,
   DeleteAccountResponse,
   FeaturesResponse,
-  FreeRoundCheckResponse,
+  FreeRoundGradeResponse,
   FreeRoundResponse,
   PassPlan,
   PromoResponse,
@@ -136,7 +136,7 @@ export const api = {
   billingCheckout: (plan: PassPlan, userId: string) => request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId }),
   /** The public free round: no sign-in. */
   freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
-  freeRoundCheck: (round: number, questionId: string, choice: number) =>
-    request<FreeRoundCheckResponse>('POST', '/api/free-round/check', { round, questionId, choice }),
+  freeRoundGrade: (round: number, answers: (number | null)[]) =>
+    request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers }),
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
 };
