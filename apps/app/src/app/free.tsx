@@ -313,7 +313,7 @@ function SignupBox({ title, sub, button }: { title: string; sub: string; button:
           <T className="text-xl font-bold" style={{ color: C.cocoa }}>{title}</T>
           <T className="text-sm" style={{ color: '#6a5646' }}>{sub}</T>
         </View>
-        <Link href="/welcome" asChild>
+        <Link href="/kru/register" asChild>
           <FreeButton label={button} variant="honey" testID="free-round-signup" className="md:min-w-[180px]" />
         </Link>
       </View>
@@ -353,7 +353,7 @@ function Plans({ promo }: { promo: PromoResponse | null }) {
           </View>
         ))}
       </View>
-      <Link href="/welcome" asChild>
+      <Link href="/kru/register" asChild>
         <FreeButton label={`สมัครรับสิทธิ์ ${promo?.days ?? 60} วันฟรี`} testID="free-round-plans-signup" className="self-stretch md:self-start" />
       </Link>
     </View>
