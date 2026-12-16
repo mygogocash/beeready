@@ -72,3 +72,27 @@ describe('practice sets', () => {
     expect(ok.status).toBe('published')
   })
 })
+
+describe('content/kru import and export', () => {
+  it('copies the app lessons and sets once, and previews them back as the same files', async () => {
+    const { importKruContent, kruExportPreview } = await import('../src/lib/kru-content')
+    const { payload } = local
+    const first = await importKruContent(payload)
+    expect(first.lessons).toBe(3)
+    expect(first.sets).toBeGreaterThan(0)
+    const again = await importKruContent(payload)
+    expect(again.lessons + again.sets).toBe(0)
+
+    const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
+    const preview = await kruExportPreview(payload, admin)
+    const { readFileSync } = await import('node:fs')
+    const { REPO_ROOT } = await import('../src/lib/pack-files')
+    expect(preview.lessons.length).toBeGreaterThanOrEqual(3)
+    for (const l of preview.lessons.filter((x) => x.doc.id.startsWith('a-'))) {
+      expect(l.doc).toEqual(JSON.parse(readFileSync(`${REPO_ROOT}/${l.path}`, 'utf8')))
+    }
+    // Other tests in this file published a set of their own: every set of the app's file is there, unchanged.
+    const file = JSON.parse(readFileSync(`${REPO_ROOT}/${preview.sets.path}`, 'utf8')) as { sets: Record<string, string[]> }
+    for (const [id, ids] of Object.entries(file.sets)) expect(preview.sets.file.sets[id]).toEqual(ids)
+  })
+})

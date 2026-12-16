@@ -1,6 +1,7 @@
 import { APIError, type CollectionConfig } from 'payload'
 
 import { hasRole, anyRole } from '../access'
+import { IMPORT_KRU_CONTEXT } from '../lib/kru-flags'
 
 /** Problems in a practice set's question list (empty when fine). */
 export function setProblems(questionIds: unknown): string[] {
@@ -30,11 +31,12 @@ export const PracticeSets: CollectionConfig = {
   },
   hooks: {
     beforeChange: [
-      async ({ data, originalDoc, operation, req }) => {
+      async ({ data, originalDoc, operation, req, context }) => {
         const next = { ...originalDoc, ...data }
         const problems = setProblems(next.questionIds)
         if (problems.length) throw new APIError(problems.join('; ') + '.', 400, null, true)
         if (next.status === 'published') {
+          if (context[IMPORT_KRU_CONTEXT] === true) return data
           if ((operation === 'create' || originalDoc?.status !== 'published') && !hasRole(req.user, 'admin', 'reviewer')) {
             throw new APIError('Only an admin or reviewer can publish a set.', 403, null, true)
           }

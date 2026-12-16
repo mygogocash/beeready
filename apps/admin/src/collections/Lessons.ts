@@ -3,6 +3,7 @@ import { APIError, type CollectionConfig } from 'payload'
 import { type LessonDoc, validateLesson } from '@beeready/shared'
 
 import { hasRole, anyRole } from '../access'
+import { IMPORT_KRU_CONTEXT } from '../lib/kru-flags'
 
 /** Parses and checks the lesson text (the same rules the app uses); returns the problems, if any. */
 export function lessonProblems(lessonId: unknown, doc: unknown): string[] {
@@ -34,7 +35,9 @@ export const Lessons: CollectionConfig = {
   },
   hooks: {
     beforeChange: [
-      ({ data, originalDoc, operation, req }) => {
+      ({ data, originalDoc, operation, req, context }) => {
+        // The import copies the app's own lessons, which are already live.
+        if (context[IMPORT_KRU_CONTEXT] === true) return data
         const next = { ...originalDoc, ...data }
         // Publishing is for admins and reviewers; an editor's lesson stays a draft.
         if (next.status === 'published' && (operation === 'create' || originalDoc?.status !== 'published') && !hasRole(req.user, 'admin', 'reviewer')) {
