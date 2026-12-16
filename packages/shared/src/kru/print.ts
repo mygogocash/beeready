@@ -64,6 +64,23 @@ export interface PrintOptions {
   autoPrint?: boolean;
 }
 
+/**
+ * An asset URL that is safe inside url("…") in the page's style sheet and in attributes: only
+ * http(s) or same-origin paths, with no quotes, brackets, angle brackets, spaces or backslashes.
+ */
+export function safeAssetUrl(u: string): string {
+  if (!/^(https?:\/\/|\/)[^"'()<>\s\\]*$/.test(u)) throw new Error(`unsafe print asset url: ${u}`);
+  return u;
+}
+
+function safeAssets(a: PrintAssets): PrintAssets {
+  return {
+    logo: safeAssetUrl(a.logo),
+    fonts: { sarabun400: safeAssetUrl(a.fonts.sarabun400), sarabun700: safeAssetUrl(a.fonts.sarabun700), grotesk700: safeAssetUrl(a.fonts.grotesk700) },
+    bees: Object.fromEntries(PRINT_BEES.map((b) => [b, safeAssetUrl(a.bees[b])])) as Record<PrintBee, string>,
+  };
+}
+
 const CHOICE_LABELS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ'];
 
 export function escapeHtml(s: string): string {
@@ -326,19 +343,19 @@ const STRIPS: Record<Group, { bee: PrintBee; more: string; end: string | null }>
 const PAGINATE_SCRIPT = `
 (function(){
   var src=document.getElementById('src');var out=document.getElementById('pages');
-  var tpl=document.getElementById('pgtpl').innerHTML;
-  function mkPage(meta){var w=document.createElement('div');w.innerHTML=tpl;var p=w.firstElementChild;p.querySelector('.meta').innerHTML=meta;p.querySelector('.fm0').innerHTML='BeeReady · '+meta;out.appendChild(p);return p;}
-  function stripHtml(g,label){return '<div class="next"><img src="'+g.getAttribute('data-bee')+'" alt=""><span>'+label+'</span><em>พลิกหน้า →</em></div>';}
+  var tpl=document.getElementById('pgtpl').content.firstElementChild;
+  function mkPage(meta){var p=tpl.cloneNode(true);p.querySelector('.meta').textContent=meta;p.querySelector('.fm0').textContent='BeeReady · '+meta;out.appendChild(p);return p;}
+  function strip(g,label){var d=document.createElement('div');d.className='next';var im=document.createElement('img');im.src=g.getAttribute('data-bee');im.alt='';var sp=document.createElement('span');sp.textContent=label;var em=document.createElement('em');em.textContent='พลิกหน้า →';d.appendChild(im);d.appendChild(sp);d.appendChild(em);return d;}
   var groups=src.querySelectorAll('.grp');
   for(var gi=0;gi<groups.length;gi++){
     var g=groups[gi];var meta=g.getAttribute('data-meta');var more=g.getAttribute('data-more');var end=g.getAttribute('data-end');
     var units=[];var kids=g.children;for(var k=0;k<kids.length;k++)units.push(kids[k]);
     var page=mkPage(meta);var main=page.querySelector('.main');
-    var stripH=0;(function(){main.insertAdjacentHTML('beforeend',stripHtml(g,'x'));var s=main.lastElementChild;stripH=s.getBoundingClientRect().height+14;main.removeChild(s);})();
+    var stripH=0;(function(){var s=main.appendChild(strip(g,'x'));stripH=s.getBoundingClientRect().height+14;main.removeChild(s);})();
     var avail=main.getBoundingClientRect().height;
     function used(){var last=main.lastElementChild;if(!last)return 0;return last.getBoundingClientRect().bottom-main.getBoundingClientRect().top;}
     function fits(el,reserve){main.appendChild(el);var ok=used()<=avail-reserve+0.5;return ok;}
-    function newPage(){main.insertAdjacentHTML('beforeend',stripHtml(g,more));page=mkPage(meta);main=page.querySelector('.main');}
+    function newPage(){main.appendChild(strip(g,more));page=mkPage(meta);main=page.querySelector('.main');}
     var queue=units.slice();
     while(queue.length){
       var u=queue.shift();u.classList.add('u');
@@ -364,7 +381,7 @@ const PAGINATE_SCRIPT = `
       if(main.children.length===0){main.appendChild(u);continue;} /* taller than a page: keep it, nothing better */
       newPage();queue.unshift(u);
     }
-    if(end)main.insertAdjacentHTML('beforeend',stripHtml(g,end));
+    if(end)main.appendChild(strip(g,end));
   }
   var pages=out.querySelectorAll('.pg');
   for(var i=0;i<pages.length;i++){var n=pages[i].querySelector('.pn');if(n)n.textContent='หน้า '+(i+1);}
@@ -389,7 +406,7 @@ function bootScript(autoPrint: boolean): string {
 
 /** The whole printable document for one or more lessons (the whole set prints every lesson in order). */
 export function renderPrintHtml(lessons: PrintLesson[], o: PrintOptions): string {
-  const a = o.assets;
+  const a = safeAssets(o.assets);
   const name = escapeHtml(o.userName.trim() || 'ผู้ใช้ BeeReady');
   const title = escapeHtml(o.title ?? (lessons.length === 1 ? `BeeReady · ${lessons[0]!.doc.title}` : 'BeeReady · บทเรียนทั้งชุด'));
   const groups: string[] = [];

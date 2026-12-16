@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type PrintAssets, type PrintLesson, PRINT_BEES, escapeHtml, renderPrintHtml, richText } from '../src/kru/print';
+import { type PrintAssets, type PrintLesson, PRINT_BEES, escapeHtml, renderPrintHtml, richText, safeAssetUrl } from '../src/kru/print';
 
 const assets: PrintAssets = {
   logo: '/print/logo.svg',
@@ -35,6 +35,14 @@ describe('print pages', () => {
   it('escapes text and turns **bold** into the given tag', () => {
     expect(escapeHtml('<a href="x">&\'')).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
     expect(richText('a **b** <c>', 'u')).toBe('a <u>b</u> &lt;c&gt;');
+  });
+
+  it('refuses asset urls that could break out of the style sheet or an attribute', () => {
+    expect(safeAssetUrl('https://x.dev/print/a.ttf')).toBe('https://x.dev/print/a.ttf');
+    expect(safeAssetUrl('/print/a.webp')).toBe('/print/a.webp');
+    for (const bad of ['javascript:alert(1)', '/a.ttf")}</style><script>', "/a'b", 'data:text/html,x', '/a b'])
+      expect(() => safeAssetUrl(bad)).toThrow();
+    expect(() => renderPrintHtml([lesson], { mode: 'bw', userName: '', assets: { ...assets, logo: '"><script>' } })).toThrow();
   });
 
   it('renders the three groups with the locked strips, the answers and the footer name', () => {
