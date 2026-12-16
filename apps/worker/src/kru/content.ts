@@ -20,6 +20,7 @@ import {
   validateLesson,
 } from '@beeready/shared';
 
+import { withSetting } from './settings';
 import analysisJson from '../../../../content/kru/questions/a-analysis.json';
 import englishJson from '../../../../content/kru/questions/a-english.json';
 import teacherJson from '../../../../content/kru/questions/a-teacher.json';
@@ -67,7 +68,7 @@ export function lessonContent(lessonId: string): { info: KruLessonInfo; doc: Les
 export function setContent(setId: string): { info: KruSetInfo; questionIds: string[] } | undefined {
   const info = kruSet(catalog, setId);
   const questionIds = SETS[setId];
-  return info && questionIds ? { info, questionIds } : undefined;
+  return info && questionIds ? { info: withSetting(info), questionIds } : undefined;
 }
 
 /** Problems in the bundled content (empty when fine). Checked by the tests. */

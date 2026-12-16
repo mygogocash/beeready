@@ -1,6 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache.js'
 
+import { pushSetting } from '@/lib/settings-push'
 import { act, as } from '@/studio/server'
 
 const CHANGED = 'This was changed by someone else after you opened it. Reload the page to see the latest version.'
@@ -84,5 +85,7 @@ export async function saveSetting(key: string, version: string | null, value: un
     return { version: updated.updatedAt }
   }, 'admin')
   revalidatePath('/settings')
-  return result
+  // A saved setting goes on to the app, which serves it to learners. The save stands either way.
+  const pushed = result.ok ? await pushSetting(process.env as Record<string, string | undefined>, key, value) : null
+  return { ...result, pushed }
 }
