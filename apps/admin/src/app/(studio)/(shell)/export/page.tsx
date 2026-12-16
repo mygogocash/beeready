@@ -70,6 +70,7 @@ export default async function ExportPage() {
                 <li key={l.path}>{l.path}</li>
               ))}
               <li>{kru.sets.path}</li>
+              <li>{kru.settings.path}</li>
             </ul>
           </Card>
         </div>

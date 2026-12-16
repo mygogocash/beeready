@@ -10,6 +10,7 @@ import type { LessonDoc } from '@beeready/shared'
 import type { Payload, PayloadRequest } from 'payload'
 
 import { IMPORT_KRU_CONTEXT } from './kru-flags'
+import { SETTING_KEYS, defaultSetting } from './kru-settings'
 import { REPO_ROOT } from './pack-files'
 
 const KRU_DIR = path.join(REPO_ROOT, 'content', 'kru')
@@ -45,12 +46,19 @@ export async function importKruContent(payload: Payload) {
 
 /** The files the published lessons and sets would write to content/kru. Writes nothing. */
 export async function kruExportPreview(payload: Payload, user: PayloadRequest['user']) {
-  const [lessons, sets] = await Promise.all([
+  const [lessons, sets, settings] = await Promise.all([
     payload.find({ collection: 'lessons', where: { status: { equals: 'published' } }, sort: 'lessonId', pagination: false, depth: 0, user, overrideAccess: false }),
     payload.find({ collection: 'practice-sets', where: { status: { equals: 'published' } }, sort: 'setId', pagination: false, depth: 0, user, overrideAccess: false }),
+    payload.find({ collection: 'kru-settings', pagination: false, depth: 0, user, overrideAccess: false }),
   ])
+  const saved = new Map(settings.docs.map((r) => [r.key, r.value]))
   return {
     lessons: lessons.docs.map((l) => ({ path: `content/kru/lessons/${l.lessonId}.json`, doc: l.doc as unknown as LessonDoc })),
+    /** Official dates and full-set times (the built-in values for a setting nobody has saved). */
+    settings: {
+      path: 'content/kru/settings.json',
+      file: { version: 1, ...Object.fromEntries(SETTING_KEYS.map((k) => [k === 'official-dates' ? 'officialDates' : 'fullSets', saved.get(k) ?? defaultSetting(k)])) },
+    },
     sets: {
       path: 'content/kru/sets.json',
       file: { version: 1, sets: Object.fromEntries(sets.docs.map((s) => [s.setId, s.questionIds as string[]])) } satisfies SetsFile,

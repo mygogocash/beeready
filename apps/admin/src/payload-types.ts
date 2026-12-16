@@ -74,6 +74,7 @@ export interface Config {
     questions: Question;
     lessons: Lesson;
     'practice-sets': PracticeSet;
+    'kru-settings': KruSetting;
     media: Media;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -89,6 +90,7 @@ export interface Config {
     questions: QuestionsSelect<false> | QuestionsSelect<true>;
     lessons: LessonsSelect<false> | LessonsSelect<true>;
     'practice-sets': PracticeSetsSelect<false> | PracticeSetsSelect<true>;
+    'kru-settings': KruSettingsSelect<false> | KruSettingsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -319,6 +321,25 @@ export interface PracticeSet {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "kru-settings".
+ */
+export interface KruSetting {
+  id: number;
+  key: 'official-dates' | 'full-sets';
+  value:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "media".
  */
 export interface Media {
@@ -386,6 +407,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'practice-sets';
         value: number | PracticeSet;
+      } | null)
+    | ({
+        relationTo: 'kru-settings';
+        value: number | KruSetting;
       } | null)
     | ({
         relationTo: 'media';
@@ -555,6 +580,16 @@ export interface PracticeSetsSelect<T extends boolean = true> {
   title?: T;
   status?: T;
   questionIds?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "kru-settings_select".
+ */
+export interface KruSettingsSelect<T extends boolean = true> {
+  key?: T;
+  value?: T;
   updatedAt?: T;
   createdAt?: T;
 }

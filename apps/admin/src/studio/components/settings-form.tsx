@@ -1,0 +1,89 @@
+'use client'
+import { useRouter } from 'next/navigation.js'
+import { useState, useTransition } from 'react'
+
+import type { OfficialDate } from '@beeready/shared'
+
+import type { FullSetTime } from '@/lib/kru-settings'
+import { saveSetting } from '@/studio/actions/content'
+import { Card, Notice } from '@/studio/components/page'
+import { Button } from '@/studio/ui/button'
+import { Input } from '@/studio/ui/input'
+
+type Block<T> = { value: T[]; version: string | null; saved: boolean }
+
+/** The official dates and full-set times: one card each, saved on its own. */
+export function SettingsForm({ canEdit, dates, sets }: { canEdit: boolean; dates: Block<OfficialDate>; sets: Block<FullSetTime> }) {
+  const router = useRouter()
+  const [pending, start] = useTransition()
+  const [msg, setMsg] = useState<{ tone: 'negative' | 'positive'; text: string } | null>(null)
+  const [d, setD] = useState(dates.value)
+  const [s, setS] = useState(sets.value)
+
+  function save(key: 'official-dates' | 'full-sets', version: string | null, value: unknown, label: string) {
+    setMsg(null)
+    start(async () => {
+      let res
+      try {
+        res = await saveSetting(key, version, value)
+      } catch {
+        res = { ok: false as const, error: 'The request did not reach the server. Check your connection and try again.', data: undefined }
+      }
+      if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'Failed.' })
+      setMsg({ tone: 'positive', text: `${label} saved.` })
+      router.refresh()
+    })
+  }
+
+  const patchD = (i: number, p: Partial<OfficialDate>) => setD((rows) => rows.map((r, j) => (j === i ? { ...r, ...p } : r)))
+  const patchS = (i: number, p: Partial<FullSetTime>) => setS((rows) => rows.map((r, j) => (j === i ? { ...r, ...p } : r)))
+
+  return (
+    <div className="grid max-w-4xl gap-4">
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      {!canEdit && <Notice tone="warning">Only an admin can change these settings.</Notice>}
+      <Card title="Official dates" action={!dates.saved && <span className="text-xs text-fu-muted">Not saved yet: showing the app&apos;s built-in dates</span>}>
+        <fieldset disabled={!canEdit || pending} className="grid gap-3">
+          {d.map((row, i) => (
+            <div key={i} className="grid gap-2 rounded-fu-sm border border-fu-line p-3 sm:grid-cols-6">
+              <Input label="Id" value={row.id} onChange={(e) => patchD(i, { id: e.target.value })} />
+              <label className="flex flex-col gap-1.5 text-[13px] font-medium text-fu-ink">
+                Type
+                <select className="h-9 rounded-fu-sm border border-fu-line-strong bg-fu-surface px-2" value={row.type} onChange={(e) => patchD(i, { type: e.target.value as OfficialDate['type'] })}>
+                  <option value="apply">Application</option>
+                  <option value="exam">Exam</option>
+                </select>
+              </label>
+              <Input label="First day" type="date" value={row.day} onChange={(e) => patchD(i, { day: e.target.value })} />
+              <Input label="Last day" type="date" value={row.until ?? ''} onChange={(e) => patchD(i, { until: e.target.value || undefined })} />
+              <Input label="Note" className="sm:col-span-2" value={row.note} onChange={(e) => patchD(i, { note: e.target.value })} />
+              <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={row.confirmed} onChange={(e) => patchD(i, { confirmed: e.target.checked })} /> Confirmed from the announcement</label>
+              <Input label="Source" className="sm:col-span-4" value={row.source ?? ''} onChange={(e) => patchD(i, { source: e.target.value || undefined })} />
+              <div className="flex items-end justify-end"><Button type="button" variant="ghost" onClick={() => setD((rows) => rows.filter((_, j) => j !== i))}>Remove</Button></div>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" onClick={() => setD((rows) => [...rows, { id: '', type: 'exam', day: '', note: '', confirmed: false }])}>Add a date</Button>
+            <Button type="button" variant="accent" disabled={!canEdit || pending} onClick={() => save('official-dates', dates.version, d, 'Official dates')}>{pending ? 'Saving…' : 'Save dates'}</Button>
+          </div>
+        </fieldset>
+      </Card>
+      <Card title="Full-set times" action={!sets.saved && <span className="text-xs text-fu-muted">Not saved yet</span>}>
+        <fieldset disabled={!canEdit || pending} className="grid gap-3">
+          {s.map((row, i) => (
+            <div key={i} className="grid items-end gap-2 sm:grid-cols-4">
+              <Input label="Set id" value={row.setId} onChange={(e) => patchS(i, { setId: e.target.value })} />
+              <Input label="Minutes" type="number" min={1} value={row.minutes || ''} onChange={(e) => patchS(i, { minutes: Number(e.target.value) })} />
+              <label className="flex h-9 items-center gap-2 text-[13px]"><input type="checkbox" checked={row.confirmed} onChange={(e) => patchS(i, { confirmed: e.target.checked })} /> Confirmed</label>
+              <Button type="button" variant="ghost" onClick={() => setS((rows) => rows.filter((_, j) => j !== i))}>Remove</Button>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" onClick={() => setS((rows) => [...rows, { setId: '', minutes: 180, confirmed: false }])}>Add a set</Button>
+            <Button type="button" variant="accent" disabled={!canEdit || pending} onClick={() => save('full-sets', sets.version, s, 'Full-set times')}>{pending ? 'Saving…' : 'Save times'}</Button>
+          </div>
+        </fieldset>
+      </Card>
+    </div>
+  )
+}

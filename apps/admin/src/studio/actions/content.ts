@@ -68,3 +68,21 @@ export async function deleteSet(id: number, version: string) {
   revalidatePath('/sets')
   return result
 }
+
+/** Saves one exam setting (admins only; the collection checks the list). */
+export async function saveSetting(key: string, version: string | null, value: unknown) {
+  const result = await act(async (staff) => {
+    if (key !== 'official-dates' && key !== 'full-sets') throw new Error('Unknown setting.')
+    const found = await staff.payload.find({ collection: 'kru-settings', where: { key: { equals: key } }, limit: 1, depth: 0, ...as(staff) })
+    const stored = found.docs[0]
+    if (!stored) {
+      const created = await staff.payload.create({ collection: 'kru-settings', data: { key, value: value as never }, ...as(staff) })
+      return { version: created.updatedAt }
+    }
+    if (stored.updatedAt !== version) throw new Error(CHANGED)
+    const updated = await staff.payload.update({ collection: 'kru-settings', id: stored.id, data: { value: value as never }, ...as(staff) })
+    return { version: updated.updatedAt }
+  }, 'admin')
+  revalidatePath('/settings')
+  return result
+}

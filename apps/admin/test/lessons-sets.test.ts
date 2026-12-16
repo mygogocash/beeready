@@ -96,3 +96,26 @@ describe('content/kru import and export', () => {
     for (const [id, ids] of Object.entries(file.sets)) expect(preview.sets.file.sets[id]).toEqual(ids)
   })
 })
+
+describe('exam settings', () => {
+  it('lets only an admin save checked official dates and full-set times, and previews them as settings.json', async () => {
+    const { payload } = local
+    const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
+    const editor = (await payload.find({ collection: 'users', where: { role: { equals: 'editor' } }, limit: 1 })).docs[0]
+    const as = (user: typeof admin) => ({ user, overrideAccess: false as const })
+    const good = [{ id: 'kru-2570-apply', type: 'apply', day: '2027-01-05', until: '2027-01-11', note: 'รับสมัคร', confirmed: true }]
+
+    await expect(payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: good }, ...as(editor) })).rejects.toThrow()
+    await expect(payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: [{ ...good[0], day: '2027-02-31' }] }, ...as(admin) })).rejects.toThrow(/real date/)
+    await expect(payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: [{ ...good[0], until: '2027-01-01' }] }, ...as(admin) })).rejects.toThrow(/until is before/)
+    await expect(payload.create({ collection: 'kru-settings', data: { key: 'full-sets', value: [{ setId: 'a-full-1', minutes: 0, confirmed: true }] }, ...as(admin) })).rejects.toThrow(/whole number from 1 to/)
+
+    await payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: good }, ...as(admin) })
+    await payload.create({ collection: 'kru-settings', data: { key: 'full-sets', value: [{ setId: 'a-full-1', minutes: 150, confirmed: true }] }, ...as(admin) })
+
+    const { kruExportPreview } = await import('../src/lib/kru-content')
+    const preview = await kruExportPreview(payload, editor)
+    expect(preview.settings.path).toBe('content/kru/settings.json')
+    expect(preview.settings.file).toEqual({ version: 1, officialDates: good, fullSets: [{ setId: 'a-full-1', minutes: 150, confirmed: true }] })
+  })
+})

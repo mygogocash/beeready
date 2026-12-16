@@ -35,6 +35,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
               { href: '/export', label: 'Export packs', icon: 'download' as const },
             ]
           : []),
+        { href: '/settings', label: 'Exam settings', icon: 'sliders' },
         { href: '/account', label: 'My account', icon: 'user' },
       ],
     },

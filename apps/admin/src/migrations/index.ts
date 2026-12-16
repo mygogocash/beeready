@@ -4,6 +4,7 @@ import * as migration_20261212_024414_question_mock from './20261212_024414_ques
 import * as migration_20261213_120000_question_locks from './20261213_120000_question_locks';
 import * as migration_20261213_160000_write_locks from './20261213_160000_write_locks';
 import * as migration_20261216_040000_lessons_sets from './20261216_040000_lessons_sets';
+import * as migration_20261216_050000_kru_settings from './20261216_050000_kru_settings';
 
 export const migrations = [
   {
@@ -35,5 +36,10 @@ export const migrations = [
     up: migration_20261216_040000_lessons_sets.up,
     down: migration_20261216_040000_lessons_sets.down,
     name: '20261216_040000_lessons_sets',
+  },
+  {
+    up: migration_20261216_050000_kru_settings.up,
+    down: migration_20261216_050000_kru_settings.down,
+    name: '20261216_050000_kru_settings',
   },
 ];
