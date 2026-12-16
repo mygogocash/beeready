@@ -88,6 +88,7 @@ const MODES = {
 		rateLimitNamespace: "7104",
 		checkLimitNamespace: "7114",
 		exportLimitNamespace: "7124",
+		billingLimitNamespace: "7134",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
