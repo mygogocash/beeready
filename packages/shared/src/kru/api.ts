@@ -2,6 +2,7 @@ import type { KruAnalysis, FocusItem } from './analysis';
 import type { CalendarMark } from './calendar';
 import type { KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
 import type { LessonDoc } from './lesson';
+import type { PrintLesson } from './print';
 import type { KruAttempt, PassBadge, PracticeHistory } from './practice';
 import type { KruProfile } from './profile';
 import type { TrialStatus } from './trial';
@@ -204,4 +205,15 @@ export interface KruDataExport {
     answers: { questionId: string; choice: number | null; correct: boolean }[];
     inProgress: { answers: Record<string, number | null>; flagged: string[] } | null;
   }[];
+}
+
+/**
+ * GET /api/kru/lessons/:id/print and GET /api/kru/print/all: the lesson(s) with the quiz answers,
+ * for the printable A4 pages (เฉลย pages need them). One lesson: anyone with access. The whole
+ * set: paid plans only (403 paid_only otherwise).
+ */
+export interface KruPrintResponse {
+  lessons: PrintLesson[];
+  /** For the footer: "ใช้ส่วนตัวสำหรับ <name>". */
+  userName: string;
 }

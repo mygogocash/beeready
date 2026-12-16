@@ -101,6 +101,29 @@ Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker &
 
 Code lands through a pull request to `main`: CI must pass and CodeRabbit must approve, then the PR is squash-merged (auto-merge is used, so a clean PR merges itself). After that, dev deploys itself through GitHub Actions; staging deploys only on demand. [CONTRIBUTING.md](CONTRIBUTING.md) describes the flow, the checks, the deploys, and the GitHub secrets and who manages them.
 
+## Payments (Stripe)
+
+BeeReady sells two **one-time passes** (no auto-renew, no subscription): **month** (30 days, list 129 THB, launch price 49) and **year** (365 days, list 588 THB; 149 for the first 50 buyers, 299 for the next 150, then 588). Checkout is Stripe hosted Checkout in `mode: payment` with inline `price_data` (THB), so there are no Stripe products or prices to create. Card and PromptPay are both offered: turn PromptPay on in the Stripe Dashboard (Settings, Payment methods; it needs THB), the code never passes `payment_method_types`. The price is always computed on the server from `pass_sale`, an anonymous sales ledger (no user id, so deleting an account does not give its launch seat back). A pass is granted by the webhook (`apps/worker/src/billing.ts`) only for a paid `payment` session in THB; PromptPay pays later, so `checkout.session.async_payment_succeeded` grants it too. Passes stack (a new one starts when the last one ends); the Stripe session id is the pass id, so a resent event does nothing. The year-tier counters on `/account` are live from `GET /api/billing/status`.
+
+Billing is **off** (`/api/billing/*` answers 503, status says `enabled: false`) until two Worker secrets exist:
+
+| Secret | What |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | A restricted key (`rk_...`) from a **sandbox** first: Checkout Sessions write; nothing else |
+| `STRIPE_WEBHOOK_SECRET` | `whsec_...` of the endpoint `https://<host>/api/billing/webhook`, subscribed to `checkout.session.completed` and `checkout.session.async_payment_succeeded` |
+
+Set them like the other undeclared secrets (`cf workers secrets update`); locally put them in `apps/worker/.dev.vars`. Never commit keys: this repo is public. Test with Stripe's test cards (e.g. `4242 4242 4242 4242`) in a sandbox. Stripe, not BeeReady, holds the buyer's email and payment record (no Stripe customer is created, so account deletion has nothing to erase there). Refunds are manual in the Dashboard; a paid session for an account that no longer exists is logged for a manual refund.
+
+**Access limits.** `PAYWALL` (a text binding, `"off"` by default in every config) turns enforcement on when set to `"on"`. While off, everyone has full access. When on, a learner without a pass or free period gets 10 questions a day (Bangkok day; the placement quiz is not counted), no full mock exams (`POST /api/attempts` answers 402 `locked` / `daily_limit`) and no analysis numbers. Order of entitlement: pass, then promo or trial, then the free tier. `GET /api/access` tells the app which applies. Known gap: the one-by-one practice feedback (`/api/check`) is not counted against the daily limit.
+
+**If billing is down:** nothing renews on its own, so there is nothing to cancel; passes already bought keep working. Webhook events Stripe could not deliver are retried by Stripe, and can be resent from the Dashboard (a resent event is harmless).
+
+## Launch promo, free round and QR tracking
+
+The first `PROMO_SPOTS` (1,000) accounts get full access free for `PROMO_DAYS` (60) days from sign-up; after that a new account gets a 7-day no-card trial. It starts by itself on the first signed-in visit (`GET /api/promo` or `/api/access`), there is no button. Both numbers are text bindings in `apps/worker/cloudflare.config.ts`; `GET /api/promo` returns the live "เหลืออีก X ที่" count. Put `?ref=<tag>` on any link or QR code (for example `https://beeready.formulal.cc/?ref=poster1`): the app keeps the first tag it sees and stores it with the claim. Sign-ups per source: `SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind` (run with `cf d1 execute`).
+
+**Free round (`/free`).** One permanent link or QR code, no sign-in: 5 questions that renew every 2 days (the epoch and length are `ROUND_EPOCH` and `ROUND_MS` in `apps/worker/src/free-round.ts`), a countdown, the previous round, then a sign-up button. The questions come from the practice pool by a seeded shuffle, so every visitor sees the same five. Answers are checked on the server (`POST /api/free-round/check`, rate-limited per IP) and the key never reaches the browser early. Use `?ref=<tag>` per channel (for example `/free?ref=fbgroup1`); the tag follows the visitor into sign-up.
+
 ## Maintenance mode
 
 With the Worker secret `MAINTENANCE` set to `true`, app pages answer with a Thai "ปิดปรับปรุงชั่วคราว" page (HTTP 503, `Retry-After: 600`) and `/api/*` answers `{"error":"maintenance","retryAfter":600}` (503). `/api/health` keeps working and reports `"maintenance": true`. Static files (the app bundle, packs, icons) are still served. Learners' progress is kept, and the daily guest clean-up is skipped while maintenance is on, because guests cannot renew their session then. The first clean-up afterwards uses the usual 90-day cutoff, so a guest who could only come back during the outage, on their last days, can be deleted then: keep maintenance short. The hourly purge of already-deleted accounts still runs.

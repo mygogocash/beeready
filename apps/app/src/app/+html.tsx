@@ -18,7 +18,7 @@ import { type PropsWithChildren } from 'react';
  * no service worker: the app already copes with being offline, and a cached app shell would outlive
  * deploys (see REPORT.md on pack versions).
  */
-const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
+const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;try{var r0=new URLSearchParams(q).get('ref');if(r0&&!localStorage.getItem('beeready.ref')){var r=r0.trim().toLowerCase();if(/^[a-z0-9_-]{1,40}$/.test(r))localStorage.setItem('beeready.ref',r)}}catch(e){}var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
 
 const INSTALL_SCRIPT = `(function(){try{window.__beeInstall=null;var n=function(){dispatchEvent(new Event('bee:install'))};addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__beeInstall=e;n()});addEventListener('appinstalled',function(){window.__beeInstall=null;n()})}catch(e){}})();`;
 

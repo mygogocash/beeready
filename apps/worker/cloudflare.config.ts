@@ -32,6 +32,10 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only. Every
  * hour, the purge queue finishes deletions whose erase failed (src/user-deletion.ts).
  *
+ * Stripe billing (src/billing.ts): STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are undeclared
+ * secrets too; buying stays off (503) until both are set (README.md, "Payments (Stripe)").
+ * Locally, put them in .dev.vars. PAYWALL ("off" by default) switches the free-tier limits on.
+ *
  * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
  * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it
  * (see README.md, "Maintenance mode"). Locally, put MAINTENANCE=true in .dev.vars.
@@ -57,6 +61,7 @@ const MODES = {
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
 		exportLimitNamespace: "7121",
+		billingLimitNamespace: "7131",
 		// "false" = the guest clean-up deletes; anything else only logs counts.
 		guestCleanupDryRun: "false" as string,
 	},
@@ -69,6 +74,7 @@ const MODES = {
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
 		exportLimitNamespace: "7122",
+		billingLimitNamespace: "7132",
 		guestCleanupDryRun: "false" as string,
 	},
 	// Production. The mode key is "prod", not "production": cf's default mode is "production", and
@@ -82,6 +88,7 @@ const MODES = {
 		rateLimitNamespace: "7104",
 		checkLimitNamespace: "7114",
 		exportLimitNamespace: "7124",
+		billingLimitNamespace: "7134",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
@@ -108,6 +115,10 @@ const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
 // A person needs one; a few a minute covers a retry. The Vitest mode uses the same limit.
 const EXPORT_LIMIT = { limit: 3, period: 60 } as const;
 
+// Checkout and portal creation (POST /api/billing/*) per user: each call creates a Stripe object, so
+// cap it. A person clicks once; ten a minute covers retries and a double click.
+const BILLING_LIMIT = { limit: 10, period: 60 } as const;
+
 // 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
 // many cron jobs that start at :00. A short purge-queue pass, then the guest clean-up.
 const GUEST_CLEANUP_CRON = "17 20 * * *";
@@ -123,6 +134,7 @@ const RUN_WORKER_FIRST = [
 	"!/_expo/*",
 	"!/assets/*",
 	"!/packs/*",
+	"!/print/*",
 	"!/icons/*",
 	"!/favicon.ico",
 	"!/manifest.webmanifest",
@@ -183,7 +195,14 @@ export default defineConfig((ctx) => {
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
+					BILLING_LIMIT: bindings.rateLimit({ namespace: "7133", simple: BILLING_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
+					PROMO_SPOTS: bindings.text("3"),
+					PROMO_DAYS: bindings.text("60"),
+					// Fixed fake Stripe values; the tests replace the Stripe client (test/billing.test.ts).
+					STRIPE_SECRET_KEY: bindings.text("sk_test_beeready_fake"),
+					STRIPE_WEBHOOK_SECRET: bindings.text("whsec_beeready_test"),
+					PAYWALL: bindings.text("off"),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -210,6 +229,12 @@ export default defineConfig((ctx) => {
 	// Local only, and only when .dev.vars has it: deployed Workers get MAINTENANCE as an undeclared
 	// secret (a declared one would have to be set before every deploy).
 	const maintenance = local && devVars.MAINTENANCE ? { MAINTENANCE: bindings.secret() } : {};
+	// Same for Stripe: local only, and only the names .dev.vars has (src/billing.ts).
+	const stripeLocal = Object.fromEntries(
+		["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+			.filter((k) => local && devVars[k])
+			.map((k) => [k, bindings.secret()]),
+	);
 	return {
 		accountId: ACCOUNT_ID,
 		worker: {
@@ -244,8 +269,15 @@ export default defineConfig((ctx) => {
 				}),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				EXPORT_LIMIT: bindings.rateLimit({ namespace: mode.exportLimitNamespace, simple: EXPORT_LIMIT }),
+				BILLING_LIMIT: bindings.rateLimit({ namespace: mode.billingLimitNamespace, simple: BILLING_LIMIT }),
 				...maintenance,
+				...stripeLocal,
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
+				// Launch promo (src/promo.ts): first N sign-ups free for D days, then a 7-day trial.
+				PROMO_SPOTS: bindings.text("1000"),
+				PROMO_DAYS: bindings.text("60"),
+				// Free-tier limits (10 questions a day, mocks and analysis locked): "on" switches them on.
+				PAYWALL: bindings.text("off"),
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},
 			exports: WORKER_EXPORTS,

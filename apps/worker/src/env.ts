@@ -20,6 +20,13 @@ export interface Env {
   ANSWER_CHECK_LIMIT: RateLimit;
   /** "false": the guest clean-up cron deletes. Anything else (or unset): it only logs counts. */
   GUEST_CLEANUP_DRY_RUN?: string;
+  /** Launch promo size and length (src/promo.ts); defaults 1000 spots, 60 days. */
+  PROMO_SPOTS?: string;
+  PROMO_DAYS?: string;
+  /** "on": learners without a pass or free period get the free tier only (src/access.ts). Anything else: no limits. */
+  PAYWALL?: string;
+  /** Rate limiter for POST /api/billing/checkout (it reaches Stripe), keyed by user ID. */
+  BILLING_LIMIT: RateLimit;
   /** Rate limiter for GET /api/account/export (download my data), keyed by user ID. */
   EXPORT_LIMIT: RateLimit;
   /**
@@ -27,6 +34,13 @@ export interface Env {
    * and removed with `cf workers secrets`, not declared in cloudflare.config.ts (see maintenance.ts).
    */
   MAINTENANCE?: string;
+  /**
+   * Stripe billing (src/billing.ts). Both are undeclared Worker secrets (like MAINTENANCE), so a
+   * deploy needs none of them; without both, buying is off and /api/billing/* answers 503.
+   * Set with `cf workers secrets update`. Use a restricted key (rk_...), not a full-access one.
+   */
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
   /**
    * Resend API key (send-only), an undeclared Worker secret like MAINTENANCE. Set: email sign-ups
    * must verify their address before they can sign in (see auth.ts). Unset (local, tests): no mail

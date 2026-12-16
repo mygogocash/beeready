@@ -1,9 +1,15 @@
 import type {
+  AccessResponse,
   AttemptRequest,
+  BillingStatus,
   CheckResponse,
   DeleteAccountRequest,
   DeleteAccountResponse,
   FeaturesResponse,
+  FreeRoundGradeResponse,
+  FreeRoundResponse,
+  PassPlan,
+  PromoResponse,
   MeResponse,
   Profile,
   ProgressSummary,
@@ -113,5 +119,24 @@ export const api = {
       callbackURL,
       errorCallbackURL: `${callbackURL}${callbackURL.includes('?') ? '&' : '?'}signin=error`,
     }),
+  /** The free-period counter and (signed in) the user's own free period; `ref` tags a first visit. */
+  promo: (userId?: string | null, ref?: string | null) => {
+    const q = new URLSearchParams(userId ? { userId } : { guest: '1' });
+    if (userId && ref) q.set('ref', ref);
+    return request<PromoResponse>('GET', `/api/promo?${q}`);
+  },
+  /** Full access now, or the free tier limits. */
+  access: (userId: string, ref?: string | null) => {
+    const q = new URLSearchParams({ userId });
+    if (ref) q.set('ref', ref);
+    return request<AccessResponse>('GET', `/api/access?${q}`);
+  },
+  billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
+  /** Stripe Checkout URL for a one-time pass: the app sends the browser there. */
+  billingCheckout: (plan: PassPlan, userId: string) => request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId }),
+  /** The public free round: no sign-in. */
+  freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
+  freeRoundGrade: (round: number, answers: (number | null)[]) =>
+    request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers }),
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
 };

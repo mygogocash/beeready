@@ -40,8 +40,29 @@
     {
       "idx": 5,
       "version": "6",
+      "when": 1797213060591,
+      "tag": "0005_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797214905513,
+      "tag": "0006_promo",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797232506477,
+      "tag": "0007_passes",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
       "when": 1797400000000,
-      "tag": "0005_question_reports",
+      "tag": "0008_question_reports",
       "breakpoints": true
     }
   ]
