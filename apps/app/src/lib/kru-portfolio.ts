@@ -1,7 +1,7 @@
 import { type PortfolioProgress, emptyPortfolioProgress, sanitizePortfolioProgress } from '@beeready/shared';
 import { useCallback, useEffect, useState } from 'react';
 
-import { useKruMe } from '@/lib/kru-hooks';
+import { useKruMe } from './kru-hooks';
 
 /**
  * The learner's portfolio checklist (ticks and notes). Kept in this browser only, per account (a
