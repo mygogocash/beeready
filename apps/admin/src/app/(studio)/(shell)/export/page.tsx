@@ -1,4 +1,5 @@
 import { exportPreview } from '@/lib/export-preview'
+import { kruExportPreview } from '@/lib/kru-content'
 import { ExportError } from '@/lib/packs'
 import { requireStaff } from '@/studio/server'
 import { Card, Notice, PageHeader, Table } from '@/studio/components/page'
@@ -18,6 +19,7 @@ export default async function ExportPage() {
     if (!(error instanceof ExportError)) throw error
     problem = error.message
   }
+  const kru = await kruExportPreview(staff.payload, staff.user)
   return (
     <>
       <PageHeader
@@ -59,6 +61,16 @@ export default async function ExportPage() {
               {preview.unchanged.map((p) => (
                 <li key={p}>{p}</li>
               ))}
+            </ul>
+          </Card>
+          <Card title={`Lessons and sets (${kru.lessons.length} lessons, ${Object.keys(kru.sets.file.sets).length} sets)`}>
+            <p className="mb-2 text-[13px] text-fu-muted">Published lessons and practice sets, written to these files by the same export.</p>
+            <ul className="grid gap-1 font-fu-mono text-xs text-fu-muted sm:grid-cols-2">
+              {kru.lessons.map((l) => (
+                <li key={l.path}>{l.path}</li>
+              ))}
+              <li>{kru.sets.path}</li>
+              <li>{kru.settings.path}</li>
             </ul>
           </Card>
         </div>

@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+
+import { fetchReports, groupReports } from '../src/lib/reports-feed'
+
+const r = (id: string, questionId: string, reason: string, note: string | null, createdAt: number) => ({ id, questionId, reason, note, createdAt })
+
+describe('reports feed', () => {
+  it('groups by question, most reported first, with the newest notes first', () => {
+    const groups = groupReports([r('1', 'q-a', 'typo', 'old', 1), r('2', 'q-b', 'unclear', null, 5), r('3', 'q-a', 'typo', ' new ', 9), r('4', 'q-a', 'wrong-answer', '', 3)])
+    expect(groups.map((g) => g.questionId)).toEqual(['q-a', 'q-b'])
+    expect(groups[0]).toMatchObject({ count: 3, latest: 9, reasons: { typo: 2, 'wrong-answer': 1 } })
+    expect(groups[0].notes.map((n) => n.note)).toEqual(['new', 'old'])
+  })
+
+  it('is off without a URL and a token, and sends the token as a bearer', async () => {
+    expect(await fetchReports({})).toEqual({ state: 'off' })
+    expect(await fetchReports({ REPORTS_FEED_URL: 'https://x.test/feed' })).toEqual({ state: 'off' })
+    let seen: { url: string; auth: string | null } | null = null
+    const fake = (async (url: string, init: RequestInit) => {
+      seen = { url, auth: new Headers(init.headers).get('authorization') }
+      return new Response(JSON.stringify({ reports: [r('1', 'q-a', 'typo', null, 1)] }))
+    }) as unknown as typeof fetch
+    const out = await fetchReports({ REPORTS_FEED_URL: 'https://x.test/feed', REPORTS_READ_TOKEN: 'tok' }, fake)
+    expect(out).toEqual({ state: 'ok', reports: [r('1', 'q-a', 'typo', null, 1)] })
+    expect(seen).toEqual({ url: 'https://x.test/feed', auth: 'Bearer tok' })
+  })
+
+  it('reports an error instead of throwing', async () => {
+    const env = { REPORTS_FEED_URL: 'https://x.test/feed', REPORTS_READ_TOKEN: 'tok' }
+    expect(await fetchReports(env, (async () => new Response('no', { status: 401 })) as unknown as typeof fetch)).toEqual({ state: 'error', message: 'The app answered 401.' })
+    expect(await fetchReports(env, (async () => { throw new Error('down') }) as unknown as typeof fetch)).toMatchObject({ state: 'error' })
+  })
+})

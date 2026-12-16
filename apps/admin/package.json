@@ -11,6 +11,8 @@
     "payload:importmap": "payload generate:importmap",
     "import:packs": "bun run scripts/import-packs.ts",
     "import:packs:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/import-packs.ts",
+    "import:kru": "bun run scripts/import-kru.ts",
+    "import:kru:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/import-kru.ts",
     "export:packs": "bun run scripts/export-packs.ts",
     "export:packs:preview:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/export-packs.ts preview",
     "test": "vitest run",

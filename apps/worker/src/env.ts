@@ -53,6 +53,11 @@ export interface Env {
    * (when sign-up signed in at once) are never touched. Unset: no clean-up runs.
    */
   EMAIL_VERIFY_SINCE?: string;
+  /**
+   * Bearer token the admin studio uses to read GET /api/admin/reports (an undeclared Worker secret
+   * like MAINTENANCE). Unset: that route answers 404, as if it did not exist.
+   */
+  REPORTS_READ_TOKEN?: string;
   /** Sender for account mail; default noreply@formulal.cc. */
   MAIL_FROM?: string;
 }

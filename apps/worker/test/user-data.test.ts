@@ -24,6 +24,7 @@ const D1_NOT_PER_USER: Record<string, string> = {
 	account_deletion: "deletion receipts: a random request ID and a flag, no user ID; kept 7 days",
 	pass_sale: "anonymous sales ledger (session ID, plan, amount): no user ID or personal data",
 	kru_learner: "the ครูผู้ช่วย object list: a row lives only until that object is erased (also after the user is gone)",
+	question_report: "copy of a learner report for the admin inbox: no user ID, 180-day retention (src/reports.ts)",
 };
 
 /** Durable Object classes the Worker exports, and how account deletion and the export cover them. */

@@ -20,6 +20,9 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         { href: '/', label: 'Overview', icon: 'home' },
         { href: '/questions', label: 'Questions', icon: 'invoice', badge: role === 'editor' ? myDrafts : undefined },
         ...(role !== 'editor' ? [{ href: '/review', label: 'Review queue', icon: 'user-check' as const, badge: inReview }] : []),
+        { href: '/lessons', label: 'Lessons', icon: 'book' },
+        { href: '/sets', label: 'Practice sets', icon: 'invoice' },
+        { href: '/reports', label: 'Reports', icon: 'bell' },
         { href: '/catalog', label: 'Catalog', icon: 'book' },
         { href: '/media', label: 'Media', icon: 'image' },
       ],
@@ -33,6 +36,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
               { href: '/export', label: 'Export packs', icon: 'download' as const },
             ]
           : []),
+        { href: '/settings', label: 'Exam settings', icon: 'sliders' },
         { href: '/account', label: 'My account', icon: 'user' },
       ],
     },
