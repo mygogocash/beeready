@@ -16,3 +16,7 @@
 
 /icons/*
   Cache-Control: public, max-age=86400
+
+# Print pages: fonts, logo and bee stickers loaded by the printable lesson tab (not hashed).
+/print/*
+  Cache-Control: public, max-age=86400

@@ -9,6 +9,7 @@ import type {
   KruLessonsResponse,
   KruMeResponse,
   KruOpenAttemptResponse,
+  KruPrintResponse,
   KruPartId,
   KruProfile,
   KruQuizRequest,
@@ -173,6 +174,10 @@ export const kruApi = {
   /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
   submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef, owner?: string) =>
     request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner, WRITE_DEADLINE_MS),
+  /** The lesson with its quiz answers, for the printable A4 pages (lib/kru-print.ts). */
+  printLesson: (id: string, owner?: string) => request<KruPrintResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}/print`, undefined, owner, READ_DEADLINE_MS),
+  /** Every lesson in one printable file: paid plans only (403 paid_only otherwise). */
+  printAll: (owner?: string) => request<KruPrintResponse>('GET', `${K}/print/all`, undefined, owner, 40_000),
   history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner, READ_DEADLINE_MS),
 
   /**

@@ -20,6 +20,8 @@ import {
   type KruCalendarResponse,
   type KruHistoryResponse,
   type KruLessonResponse,
+  type KruPrintResponse,
+  type PrintLesson,
   type KruLessonsResponse,
   type KruMeResponse,
   type KruOpenAttemptResponse,
@@ -489,6 +491,42 @@ export function kruRoutes(deps: KruDeps) {
       ),
     };
     return c.json(body, 200, noStore);
+  });
+
+  // ---- print (A4 lesson pages, see packages/shared/src/kru/print.ts) --------------------------
+
+  /** The lesson's doc with its quiz answers, for the printed เฉลย pages. */
+  const printLesson = (id: string): PrintLesson | null => {
+    const content = lessonContent(id);
+    if (!content) return null;
+    return {
+      doc: content.doc,
+      questions: content.doc.quiz.map((qid) => {
+        const q = kruQuestions.get(qid)!;
+        return { id: q.id, prompt: q.prompt, choices: q.choices, answerIndex: q.answerIndex, explanation: q.explanation };
+      }),
+    };
+  };
+  const printName = async (w: { user: { name?: string | null }; store: { getProfile(): Promise<{ fullName?: string; nickname?: string } | null> } }) => {
+    const p = await w.store.getProfile();
+    return (p?.fullName?.trim() || p?.nickname?.trim() || w.user.name?.trim() || '').slice(0, 80);
+  };
+
+  app.get('/lessons/:id/print', async (c) => {
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    const lesson = printLesson(c.req.param('id'));
+    if (!lesson) return c.json({ error: 'not_found' }, 404, noStore);
+    return c.json({ lessons: [lesson], userName: await printName(w) } satisfies KruPrintResponse, 200, noStore);
+  });
+
+  // The whole set in one file is for paid plans only (L, 2026-12-15); single lessons print for everyone.
+  app.get('/print/all', async (c) => {
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    if (w.trial.state !== 'paid') return c.json({ error: 'paid_only' }, 403, noStore);
+    const lessons = [...catalog.lessons].sort((a, b) => (a.partId === b.partId ? a.order - b.order : a.partId < b.partId ? -1 : 1)).map((l) => printLesson(l.id)).filter((l): l is PrintLesson => l !== null);
+    return c.json({ lessons, userName: await printName(w) } satisfies KruPrintResponse, 200, noStore);
   });
 
   app.put('/lessons/:id/reading', async (c) => {

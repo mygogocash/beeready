@@ -9,7 +9,8 @@ import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
-import { toastError } from '@/lib/kru-toast';
+import { openPrint } from '@/lib/kru-print';
+import { showToast, toastError } from '@/lib/kru-toast';
 import { refreshKruMe, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
 
 function Block({ block }: { block: LessonBlock }) {
@@ -267,6 +268,7 @@ function LessonView({ id }: { id: string }) {
       <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id}>
         <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
         <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} />
+        <PrintRow lessonId={info.id} owner={me.user.id} />
         <View className="flex-row flex-wrap gap-10 md:mt-6">
           <View className="w-full gap-1 md:w-60" testID="lesson-outline">
             <Text variant="h4" className="mb-2">
@@ -352,5 +354,27 @@ function LessonView({ id }: { id: string }) {
         </View>
       </LessonInk>
     </KruPage>
+  );
+}
+
+/** "พิมพ์บทนี้": the lesson as A4 pages (lesson, ลองทำ 5 ข้อ, เฉลย) in colour or black and white. */
+function PrintRow({ lessonId, owner }: { lessonId: string; owner: string }) {
+  const [busy, setBusy] = useState<'color' | 'bw' | null>(null);
+  const print = (mode: 'color' | 'bw') => {
+    setBusy(mode);
+    openPrint({ lessonId }, mode, owner)
+      .then((err) => {
+        if (err) showToast(err, 'error');
+      })
+      .finally(() => setBusy(null));
+  };
+  return (
+    <View className="mt-3 flex-row flex-wrap items-center gap-2" testID="lesson-print">
+      <Text variant="small" tone="muted">
+        พิมพ์บทนี้ (A4)
+      </Text>
+      <Button variant="outline" size="sm" label="ฉบับสี" busy={busy === 'color'} onPress={() => print('color')} testID="print-color" />
+      <Button variant="outline" size="sm" label="ฉบับขาวดำ" busy={busy === 'bw'} onPress={() => print('bw')} testID="print-bw" />
+    </View>
   );
 }
