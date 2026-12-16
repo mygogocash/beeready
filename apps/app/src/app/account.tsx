@@ -5,6 +5,8 @@ import { TextInput, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
+import { PlanCard } from '@/components/plan-card';
+import { PromoCard } from '@/components/promo-card';
 import { Button, Card, IconButton, Screen, Sheet, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { useDevice } from '@/lib/device';
@@ -57,6 +59,10 @@ function AccountContent({ onDeleted }: { onDeleted: (r: { progressErased: boolea
       <T className="px-1 text-sm text-ink-500">
         {signedIn ? `บัญชี Google: ${user.name || 'ผู้ใช้ Google'}` : 'บัญชีผู้เยี่ยมชม (เก็บไว้ในเบราว์เซอร์นี้)'}
       </T>
+
+      <PromoCard signedIn={signedIn} userId={signedIn ? user.id : null} />
+
+      {signedIn ? <PlanCard userId={user.id} /> : null}
 
       <DownloadCard userId={user?.id ?? null} />
 

@@ -22,6 +22,7 @@ const D1_NOT_PER_USER: Record<string, string> = {
 	verification: "Better Auth: short-lived OAuth state keyed by the state value, expires within minutes",
 	guest_purge: "the purge queue: a row lives only until the user's progress object is erased",
 	account_deletion: "deletion receipts: a random request ID and a flag, no user ID; kept 7 days",
+	pass_sale: "anonymous sales ledger (session ID, plan, amount): no user ID or personal data",
 	kru_learner: "the ครูผู้ช่วย object list: a row lives only until that object is erased (also after the user is gone)",
 };
 

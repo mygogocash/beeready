@@ -29,6 +29,10 @@ import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
 import { createAuth } from './auth';
+import { accessOf, accessRoutes } from './access';
+import { billingRoutes } from './billing';
+import { freeRoundRoutes } from './free-round';
+import { promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
@@ -106,7 +110,7 @@ const checkCache = { 'Cache-Control': 'private, max-age=3600' };
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
 app.use('*', async (c, next) => {
-  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.path !== '/api/billing/webhook') {
     const origin = c.req.header('origin');
     if (origin && origin !== new URL(c.env.BETTER_AUTH_URL).origin) {
       return c.json({ error: 'invalid_origin' }, 403);
@@ -122,6 +126,21 @@ app.post('/auth/sign-in/anonymous', async (c, next) => {
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
 });
+
+billingRoutes(app, async (c, opts) => {
+  const user = await requireUser(c, opts);
+  return user as { id: string; email: string; name?: string | null; isAnonymous?: boolean | null } | null;
+});
+
+promoRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
+
+accessRoutes(
+  app,
+  async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null,
+  (c, userId, day) => progressNs(c).getByName(userId).questionsOn(day),
+);
+
+freeRoundRoutes(app);
 
 // Email sign-up and sign-in (the ครูผู้ช่วย register page): each sign-up creates a D1 user and each
 // sign-in costs a password hash, so both share the per-IP limit of guest sign-up.
@@ -222,6 +241,21 @@ app.post('/attempts', async (c) => {
   const now = Date.now();
   const result = scoreRequest(body, now);
   if ('error' in result) return c.json({ error: result.error }, 400, noStore);
+  // Free tier (only when PAYWALL is on): no full mocks, and a daily question limit. Placement is always open.
+  const kind = result.attempt.kind;
+  if (kind !== 'placement') {
+    const stub = progressNs(c).getByName(user.id);
+    const access = await accessOf({
+      env: c.env,
+      user: user as { id: string; email: string; isAnonymous?: boolean | null },
+      now,
+      usedToday: () => stub.questionsOn(result.attempt.day),
+    });
+    if (!access.entitled) {
+      if (kind === 'mock') return c.json({ error: 'locked', feature: 'mock' }, 402, noStore);
+      if (access.usedToday + result.attempt.total > access.dailyLimit) return c.json({ error: 'daily_limit', limit: access.dailyLimit, used: access.usedToday }, 402, noStore);
+    }
+  }
   const saved = await progressNs(c).getByName(user.id).recordAttempt(user.id, result.attempt, now);
   if ('error' in saved) return c.json({ error: saved.error }, 409, noStore);
   // Mock exams and placement get no feedback until submit, and the browser cannot score them: send
@@ -460,13 +494,17 @@ const PLACEHOLDER_EMAIL = /@[a-z0-9.-]+\.beeready\.invalid$/i;
 
 /** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
 async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
-  const [users, accounts, sessions] = await db.batch([
+  const [users, accounts, sessions, passRows, promoRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
       .prepare(`SELECT id, created_at, updated_at, expires_at, ip_address, user_agent FROM session WHERE user_id = ? ORDER BY created_at`)
       .bind(userId),
+    db.prepare(`SELECT plan, amount_thb, created_at, expires_at FROM pass WHERE user_id = ? ORDER BY created_at`).bind(userId),
+    db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(userId),
   ]);
+  const pr = (promoRows!.results as { kind: string; ref: string | null; claimed_at: number; expires_at: number }[])[0];
+  type PassRow = { plan: string; amount_thb: number; created_at: number; expires_at: number };
   type UserRow = { id: string; name: string; email: string; image: string | null; created_at: number; updated_at: number; is_anonymous: number | null };
   const u = (users!.results as UserRow[])[0];
   if (!u) return null;
@@ -479,6 +517,8 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     image: u.image,
     createdAt: iso(u.created_at),
     updatedAt: iso(u.updated_at),
+    passes: (passRows!.results as PassRow[]).map((p) => ({ plan: p.plan, amountThb: p.amount_thb, purchasedAt: iso(p.created_at), expiresAt: iso(p.expires_at) })),
+    promo: pr ? { kind: pr.kind, ref: pr.ref, claimedAt: new Date(pr.claimed_at).toISOString(), expiresAt: new Date(pr.expires_at).toISOString() } : null,
     signInMethods: (accounts!.results as { provider_id: string; account_id: string; created_at: number }[]).map((a) => ({
       provider: a.provider_id,
       accountId: a.account_id,

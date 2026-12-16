@@ -1,0 +1,65 @@
+import { type AccessResponse, FREE_DAILY_QUESTIONS, bangkokDay } from '@beeready/shared';
+import type { Context, Hono } from 'hono';
+
+import { type BillingUser, passUntil } from './billing';
+import type { Env } from './env';
+import { cleanRef, ensureClaim } from './promo';
+
+/**
+ * What a learner may do. Full access comes from a pass, or from the free period (launch promo or
+ * trial) that starts with their account. Without it: FREE_DAILY_QUESTIONS questions a day, and the
+ * full mock exams and the analysis are locked. With PAYWALL off (the default) nobody is limited.
+ * Guests (no account) have no free period, so they get the free tier once the paywall is on.
+ * Enforced where answers are saved (POST /api/attempts, index.ts); the app shows the state.
+ */
+export function paywallOn(env: Env): boolean {
+  return env.PAYWALL === 'on';
+}
+
+export interface AccessInput {
+  env: Env;
+  user: BillingUser | null;
+  now: number;
+  /** Questions answered today; read lazily because it asks the user's Durable Object. */
+  usedToday: () => Promise<number>;
+}
+
+export async function accessOf({ env, user, now, usedToday }: AccessInput): Promise<AccessResponse> {
+  const open: AccessResponse = {
+    entitled: true,
+    source: 'open',
+    until: null,
+    dailyLimit: FREE_DAILY_QUESTIONS,
+    usedToday: 0,
+    mocksLocked: false,
+    analysisLocked: false,
+  };
+  if (!paywallOn(env)) return open;
+  const used = await usedToday();
+  const base = { dailyLimit: FREE_DAILY_QUESTIONS, usedToday: used };
+  if (user && !user.isAnonymous) {
+    const pass = await passUntil(env, user.id);
+    if (pass && pass > now) return { ...base, entitled: true, source: 'pass', until: pass, mocksLocked: false, analysisLocked: false };
+    const claim = await env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(user.id).first<{ kind: 'promo' | 'trial'; expires_at: number }>();
+    if (claim && claim.expires_at > now) return { ...base, entitled: true, source: claim.kind, until: claim.expires_at, mocksLocked: false, analysisLocked: false };
+  }
+  return { ...base, entitled: false, source: 'free', until: null, mocksLocked: true, analysisLocked: true };
+}
+
+export function accessRoutes<E extends { Bindings: Env }>(
+  app: Hono<E>,
+  requireUser: (c: Context<E>, opts?: { fresh?: boolean }) => Promise<BillingUser | null>,
+  usedTodayOf: (c: Context<E>, userId: string, day: string) => Promise<number>,
+) {
+  app.get('/access', async (c) => {
+    const user = await requireUser(c);
+    const noStore = { 'Cache-Control': 'private, no-store' };
+    if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    const now = Date.now();
+    const shown = c.req.query('userId');
+    if (shown && shown !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
+    // Opening the app signed in starts the free period (once), tagged with the link it came from.
+    if (!user.isAnonymous) await ensureClaim(c.env, user.id, cleanRef(c.req.query('ref')), now);
+    return c.json(await accessOf({ env: c.env, user, now, usedToday: () => usedTodayOf(c, user.id, bangkokDay(now)) }), 200, noStore);
+  });
+}

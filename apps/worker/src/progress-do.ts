@@ -409,6 +409,12 @@ export class UserProgress extends DurableObject<Env> {
     return { attemptsAdded: added };
   }
 
+  /** Questions answered on a Bangkok day, not counting the placement test (the free daily limit, access.ts). */
+  questionsOn(day: string): number {
+    const row = this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(total), 0) AS n FROM attempts WHERE day = ? AND kind != 'placement'`, day).toArray()[0];
+    return row?.n ?? 0;
+  }
+
   /**
    * ครูผู้ช่วย data (src/kru/store.ts), called only on the learner's ครูผู้ช่วย object
    * (kruObjectName). Deletion erases that object too, and its tombstone then blocks every op.

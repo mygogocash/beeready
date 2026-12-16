@@ -37,7 +37,10 @@ const DAY_MS = 86_400_000;
  * e.g. the weekly ranking's entries, so that account deletion and the guest clean-up delete its
  * rows in the same transaction as the user. Rows are matched on `column` = the user ID.
  */
-export const PER_USER_TABLES: readonly { table: string; column: string }[] = [];
+export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
+  { table: 'pass', column: 'user_id' },
+  { table: 'promo_claim', column: 'user_id' },
+];
 
 /** Better Auth tables with a user_id column; the user row itself is deleted last. */
 const AUTH_USER_TABLES: readonly { table: string; column: string }[] = [
