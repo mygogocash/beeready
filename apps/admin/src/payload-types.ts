@@ -72,6 +72,8 @@ export interface Config {
     subjects: Subject;
     topics: Topic;
     questions: Question;
+    lessons: Lesson;
+    'practice-sets': PracticeSet;
     media: Media;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -85,6 +87,8 @@ export interface Config {
     subjects: SubjectsSelect<false> | SubjectsSelect<true>;
     topics: TopicsSelect<false> | TopicsSelect<true>;
     questions: QuestionsSelect<false> | QuestionsSelect<true>;
+    lessons: LessonsSelect<false> | LessonsSelect<true>;
+    'practice-sets': PracticeSetsSelect<false> | PracticeSetsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -265,6 +269,56 @@ export interface Question {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lessons".
+ */
+export interface Lesson {
+  id: number;
+  /**
+   * The lesson id in the catalog, e.g. a-an-math. Never changes.
+   */
+  lessonId: string;
+  status: 'draft' | 'published';
+  doc:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "practice-sets".
+ */
+export interface PracticeSet {
+  id: number;
+  /**
+   * The set id in the catalog, e.g. a-english-1. Never changes.
+   */
+  setId: string;
+  title: string;
+  status: 'draft' | 'published';
+  /**
+   * Ordered question ids (a list of text).
+   */
+  questionIds:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "media".
  */
 export interface Media {
@@ -324,6 +378,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'questions';
         value: number | Question;
+      } | null)
+    | ({
+        relationTo: 'lessons';
+        value: number | Lesson;
+      } | null)
+    | ({
+        relationTo: 'practice-sets';
+        value: number | PracticeSet;
       } | null)
     | ({
         relationTo: 'media';
@@ -470,6 +532,29 @@ export interface QuestionsSelect<T extends boolean = true> {
   sample?: T;
   reportedByUsers?: T;
   createdBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lessons_select".
+ */
+export interface LessonsSelect<T extends boolean = true> {
+  lessonId?: T;
+  status?: T;
+  doc?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "practice-sets_select".
+ */
+export interface PracticeSetsSelect<T extends boolean = true> {
+  setId?: T;
+  title?: T;
+  status?: T;
+  questionIds?: T;
   updatedAt?: T;
   createdAt?: T;
 }
