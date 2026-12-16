@@ -1,5 +1,6 @@
 import type { Catalog } from '@beeready/shared'
-import { APIError, type Access, type CollectionConfig, type Field, type FieldAccess } from 'payload'
+import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
+import { APIError, type Access, type CollectionConfig, type Field, type FieldAccess, type PayloadRequest } from 'payload'
 
 import catalogJson from '../../../app/public/packs/catalog.v1.json'
 import { adminField, anyRole, hasRole, roleOf } from '../access'
@@ -40,8 +41,82 @@ const MOVES: Record<string, readonly ('admin' | 'editor' | 'reviewer')[]> = {
  */
 export const IMPORT_PACKS_CONTEXT = 'importPublishedPacks'
 
+/**
+ * Studio guards, set only through the local API (`context` cannot come from a request).
+ * EXPECT_VERSION: the `updatedAt` the user was looking at; the write is refused if the question
+ * changed since (so an approval applies to the revision the reviewer saw).
+ * REQUIRE_DRAFT: a content save; refused once the question has left draft, instead of field
+ * access silently keeping the stored content.
+ */
+export const EXPECT_VERSION_CONTEXT = 'studioExpectVersion'
+export const REQUIRE_DRAFT_CONTEXT = 'studioRequireDraft'
+
+export const LOCK_TOKEN_CONTEXT = 'studioLockToken'
+const LOCK_MS = 15_000
+
+const CHANGED = 'This question changed after you opened it. Reload the page to see the latest version.'
+const NOT_DRAFT = 'This question is no longer a draft, so your changes were not saved. Reload the page to see it.'
+const BUSY = 'Someone else is saving this question right now. Try again in a moment.'
+
+type Drizzle = { all: (query: unknown) => Promise<Record<string, unknown>[]>; run: (query: unknown) => Promise<unknown> }
+const drizzleOf = (req: PayloadRequest) => (req.payload.db as unknown as { drizzle: Drizzle }).drizzle
+
+/**
+ * D1 has no transactions, so a studio write holds a short lock on the question (table
+ * question_locks) from this check until the caller releases it after Payload has written the
+ * content and read it back. With the lock held, the stored version and status are checked again;
+ * no other studio write can commit in between, and the version only changes when the content does.
+ * An abandoned lock (a crashed request) expires after LOCK_MS.
+ */
+/** Takes the question's lock for this write, or throws BUSY while another write holds it. */
+async function acquireLock(db: Drizzle, context: Record<string, unknown>, id: number) {
+  const token = crypto.randomUUID()
+  const now = Date.now()
+  const got = await db.all(
+    sql`INSERT INTO \`question_locks\` (\`question_id\`, \`token\`, \`expires_at\`) VALUES (${id}, ${token}, ${now + LOCK_MS})
+        ON CONFLICT(\`question_id\`) DO UPDATE SET \`token\` = excluded.\`token\`, \`expires_at\` = excluded.\`expires_at\`
+        WHERE \`question_locks\`.\`expires_at\` < ${now} RETURNING \`token\``,
+  )
+  if (got.length !== 1) throw new APIError(BUSY, 409, null, true)
+  context[LOCK_TOKEN_CONTEXT] = { id, token }
+}
+
+async function claimQuestionLock(req: PayloadRequest, context: Record<string, unknown>, id: number, expected: string, draftOnly: boolean) {
+  const db = drizzleOf(req)
+  await acquireLock(db, context, id)
+  const [row] = await db.all(sql`SELECT \`updated_at\` AS \`version\`, \`status\` FROM \`questions\` WHERE \`id\` = ${id}`)
+  if (draftOnly && row?.status !== 'draft') throw new APIError(NOT_DRAFT, 409, null, true)
+  if (row?.version !== expected) throw new APIError(CHANGED, 409, null, true)
+}
+
+/**
+ * A studio delete takes the same lock, so it cannot remove a question (whose id a new question
+ * could then reuse) while a studio save or status move on it is between its check and its write.
+ * The caller releases it with releaseQuestionLock.
+ */
+export async function lockQuestionForDelete(payload: PayloadRequest['payload'], context: Record<string, unknown>, id: number) {
+  await acquireLock((payload.db as unknown as { drizzle: Drizzle }).drizzle, context, id)
+}
+
+/**
+ * Releases the lock a studio write took (if any). Call it after the write, whether it worked or
+ * not. It never throws: the write's own result stands, and a lock that could not be deleted
+ * expires after LOCK_MS.
+ */
+export async function releaseQuestionLock(payload: PayloadRequest['payload'], context: Record<string, unknown>) {
+  const lock = context[LOCK_TOKEN_CONTEXT] as { id: number; token: string } | undefined
+  if (!lock) return
+  delete context[LOCK_TOKEN_CONTEXT]
+  try {
+    const db = (payload.db as unknown as { drizzle: Drizzle }).drizzle
+    await db.run(sql`DELETE FROM \`question_locks\` WHERE \`question_id\` = ${lock.id} AND \`token\` = ${lock.token}`)
+  } catch (error) {
+    payload.logger.warn({ err: error, questionId: lock.id }, 'Could not release the studio lock; it expires on its own')
+  }
+}
+
 /** The catalog's mock exams: a question that names one is exported to that mock's pack. */
-const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((exam) =>
+export const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((exam) =>
   (exam.mocks ?? []).map((mock) => ({ label: `${mock.title} (${mock.id})`, value: mock.id })),
 )
 
@@ -63,6 +138,16 @@ export const Questions: CollectionConfig = {
         const role = roleOf(req.user)
         const prev: Status = operation === 'create' ? 'draft' : (originalDoc?.status ?? 'draft')
         const next: Status = data.status ?? prev
+        if (operation === 'update') {
+          const expected = context[EXPECT_VERSION_CONTEXT]
+          const draftOnly = context[REQUIRE_DRAFT_CONTEXT] === true
+          if (draftOnly && prev !== 'draft') throw new APIError(NOT_DRAFT, 409, null, true)
+          if (typeof expected === 'string') {
+            if (originalDoc?.updatedAt !== expected) throw new APIError(CHANGED, 409, null, true)
+          } else if (draftOnly) {
+            throw new APIError('Reload the page and try again.', 409, null, true)
+          }
+        }
         if (operation === 'create') data.createdBy = req.user?.id ?? null
         const imported = operation === 'create' && next === 'published' && !req.user && context[IMPORT_PACKS_CONTEXT] === true
         if (operation === 'create' && next === 'published' && !imported) throw new APIError('A new question starts as a draft.', 400, null, true)
@@ -90,6 +175,12 @@ export const Questions: CollectionConfig = {
           if (existing.docs.some((q) => q.id !== originalDoc?.id && stemKey(q.stem) === stem)) {
             req.payload.logger.warn({ questionId: data.questionId ?? originalDoc?.questionId }, 'Duplicate question stem detected')
           }
+        }
+        // Last, after every check that can refuse the write: lock the question and confirm, under
+        // the lock, that it still has the version the user saw. The caller releases the lock.
+        const expected = context[EXPECT_VERSION_CONTEXT]
+        if (operation === 'update' && typeof expected === 'string') {
+          await claimQuestionLock(req, context, Number(originalDoc.id), expected, context[REQUIRE_DRAFT_CONTEXT] === true)
         }
         return { ...data, source: 'original' }
       },
