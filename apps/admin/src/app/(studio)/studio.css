@@ -1,0 +1,23 @@
+@import 'tailwindcss';
+@import '../../studio/loopo.css';
+@import '../../studio/theme.css';
+
+/* Dark mode follows a class on <html> (set by the theme switch), as Loopo expects. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+html,
+body {
+  background: var(--fu-page);
+  color: var(--fu-body);
+  font-family: var(--fu-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

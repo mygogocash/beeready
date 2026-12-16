@@ -71,6 +71,8 @@ With no record (the first run, or after the records expired), the target deploys
 
 **Staging:** open Actions > **Deploy staging** > Run workflow on `main`, or run `gh workflow run deploy-staging.yml --ref main`. It deploys only a commit on which the four required checks (`typecheck`, `test`, `build`, `e2e smoke`) passed. Dev delivery is not a prerequisite: a failed dev deploy of the same commit does not block staging. The `staging` environment accepts `main` only. There is no automatic staging deploy and no staging admin.
 
+**Production:** see [PRODUCTION.md](PRODUCTION.md). Actions > **Deploy production** (main only, owner approval via the `production` environment) deploys a commit only if CI passed and **Deploy staging** succeeded on the same commit. Mode key is `prod` (not `production`, so a bare `cf deploy` can never reach the live site).
+
 **Runtime secrets stay on Cloudflare.** These are `BETTER_AUTH_SECRET`, `LINE_CHANNEL_SECRET` and `GOOGLE_CLIENT_SECRET` (app), and `PAYLOAD_SECRET` (admin). `cf deploy` and `wrangler deploy` keep a Worker's existing secrets. `cf deploy` also refuses to deploy while a secret declared in `cloudflare.config.ts` is unset, so CI never uploads them. To change one, run `cf workers secrets update` (see the README) or `wrangler secret put PAYLOAD_SECRET`, from a machine signed in to Cloudflare.
 
 ## Secrets and variables in GitHub

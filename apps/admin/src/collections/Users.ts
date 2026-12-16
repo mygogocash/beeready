@@ -1,6 +1,7 @@
 import { APIError, type Access, type CollectionConfig, type PayloadRequest } from 'payload'
 
 import { ROLES, adminField, adminOnly, hasRole, roleOf } from '../access'
+import { fenceWrite, releaseFenced } from '../lib/record-lock'
 
 /** Admins: every user. Editors and reviewers: only themselves. */
 const selfOrAdmin: Access = ({ req: { user } }) => {
@@ -43,11 +44,45 @@ export const Users: CollectionConfig = {
         }
         return data
       },
+      // Last, after the checks above: an account change waits for (or is fenced by) the account's
+      // lock, so it cannot land between a studio action's account check and its write.
+      async ({ data, operation, originalDoc, req, context }) => {
+        if (operation === 'update' && originalDoc?.id != null) await fenceWrite(req.payload, context, 'users', Number(originalDoc.id))
+        return data
+      },
+    ],
+    afterChange: [
+      async ({ doc, operation, req, context }) => {
+        if (operation === 'update') await releaseFenced(req.payload, context, 'users', Number(doc.id))
+        return doc
+      },
     ],
     beforeDelete: [
       async ({ id, req }) => {
         const doc = await req.payload.findByID({ collection: 'users', id, depth: 0, req })
         if (doc?.role === 'admin' && (await countAdmins(req)) <= 1) throw new APIError('The last admin cannot be deleted.', 400, null, true)
+      },
+      async ({ id, req, context }) => {
+        await fenceWrite(req.payload, context, 'users', Number(id))
+      },
+    ],
+    afterDelete: [
+      async ({ id, req, context }) => {
+        await releaseFenced(req.payload, context, 'users', Number(id))
+      },
+    ],
+    // A REST write that failed after its hook took a lock: release it now rather than at expiry.
+    afterError: [
+      async ({ req }) => {
+        await releaseFenced(req.payload, req.context, 'users')
+      },
+    ],
+    // A bulk update or delete reports per-record failures (such as a validation error after the
+    // hook took a lock) in its result without running afterChange or afterError: release them here.
+    afterOperation: [
+      async ({ req, result }) => {
+        await releaseFenced(req.payload, req.context, 'users')
+        return result
       },
     ],
   },
