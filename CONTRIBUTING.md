@@ -18,7 +18,7 @@ Keep the repository public-safe: no secrets, personal data or private planning n
    - a PR author's own `@coderabbitai approve` does not count;
    - a draft is not reviewed until it is marked ready;
    - its path instructions cover the risky areas: answers in browser code or public packs, secrets, Payload access rules, and D1 and Payload migrations.
-5. **Squash merge.** It is the only merge method, and the branch is deleted after the merge.
+5. **Squash merge, automatically.** Turn on auto-merge for the pull request: it squash-merges by itself once CI passes and CodeRabbit approves. No human approval is required (the owner's decision, 2026-12-13). Squash is the only merge method, and the branch is deleted after the merge.
 6. **Dev deploys itself.** On `main`, CI runs again, then deploys to dev what changed (see "CD").
 7. **Staging deploys on demand only.** See "Staging".
 

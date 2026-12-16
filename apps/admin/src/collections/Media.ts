@@ -1,4 +1,6 @@
+import { fileTypeFromBuffer } from 'file-type'
 import { APIError, type CollectionConfig } from 'payload'
+import { getSanitizedUploadFilename } from 'payload/shared'
 
 import { hasRole } from '../access'
 
@@ -25,6 +27,16 @@ export function mediaUploadProblem(mimeType: unknown, filename: unknown): string
   return null
 }
 
+/**
+ * The type Payload will store for an uploaded file: it detects the type from the bytes with
+ * `file-type`, as here, and keeps the browser's label only when the bytes show no image type.
+ * Every allowed raster type is detectable, so bytes with no detectable type are refused.
+ */
+export async function detectedUploadType(data: Uint8Array | undefined): Promise<string | null> {
+  if (!data?.length) return null
+  return (await fileTypeFromBuffer(data))?.mime ?? null
+}
+
 export const Media: CollectionConfig = {
   slug: 'media',
   access: {
@@ -35,6 +47,24 @@ export const Media: CollectionConfig = {
     delete: ({ req: { user } }) => hasRole(user, 'admin'),
   },
   hooks: {
+    // On an update, Payload deletes the stored file and writes the new one before beforeChange
+    // runs (create writes it after), so a refusal there would leave the record pointing at a
+    // deleted file. Check a replacement here, before any file is touched.
+    beforeOperation: [
+      async ({ args, operation, req }) => {
+        if (operation !== 'update' || !req.file) return args
+        if (!hasRole(req.user, 'admin')) {
+          throw new APIError('Only an admin can replace the file of an existing image: upload a new one instead.', 403, null, true)
+        }
+        // The same type and file name that beforeChange will check, worked out the way Payload does.
+        const detected = await detectedUploadType(req.file.data)
+        const problem = detected
+          ? mediaUploadProblem(detected, getSanitizedUploadFilename(req.file.name))
+          : 'This file is not a PNG, JPEG, WebP or GIF image.'
+        if (problem) throw new APIError(problem, 400, null, true)
+        return args
+      },
+    ],
     beforeChange: [
       ({ data, operation, originalDoc, req }) => {
         // A new file: a direct upload (req.file), any create (an upload from a URL is fetched
