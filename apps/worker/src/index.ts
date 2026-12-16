@@ -39,6 +39,7 @@ import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
+import { parseSetting, saveSetting as saveKruSetting } from './kru/settings';
 import { listReports, saveReportCopy, tokenMatches } from './reports';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
@@ -304,6 +305,21 @@ app.get('/admin/reports', async (c) => {
   if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
   const since = Number(c.req.query('since'));
   return c.json({ reports: await listReports(c.env.DB, Number.isFinite(since) && since > 0 ? since : 0) }, 200, noStore);
+});
+
+/**
+ * PUT /api/admin/kru-settings { key, value }: the admin pushes the official dates or the full-set
+ * times (same bearer token as the reports feed; 404 without it).
+ */
+app.put('/admin/kru-settings', async (c) => {
+  const token = c.env.REPORTS_READ_TOKEN;
+  if (!token) return c.json({ error: 'not_found' }, 404, noStore);
+  if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const body = (await c.req.json().catch(() => null)) as { key?: unknown; value?: unknown } | null;
+  const key = body?.key;
+  if ((key !== 'official-dates' && key !== 'full-sets') || !parseSetting(key, body?.value)) return c.json({ error: 'invalid' }, 400, noStore);
+  await saveKruSetting(c.env.DB, key, body!.value);
+  return c.json({ ok: true }, 200, noStore);
 });
 
 app.post('/progress/reset', async (c) => {

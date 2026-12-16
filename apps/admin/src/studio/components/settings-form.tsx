@@ -30,7 +30,9 @@ export function SettingsForm({ canEdit, dates, sets }: { canEdit: boolean; dates
         res = { ok: false as const, error: 'The request did not reach the server. Check your connection and try again.', data: undefined }
       }
       if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'Failed.' })
-      setMsg({ tone: 'positive', text: `${label} saved.` })
+      const pushed = 'pushed' in res ? res.pushed : null
+      if (pushed?.state === 'error') return setMsg({ tone: 'negative', text: `${label} saved here, but the app did not get it (${pushed.message}). Save again to retry.` })
+      setMsg({ tone: 'positive', text: pushed?.state === 'sent' ? `${label} saved and sent to the app.` : `${label} saved. The app is not connected, so learners still see the built-in values.` })
       router.refresh()
     })
   }

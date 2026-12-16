@@ -55,3 +55,13 @@ export const questionReport = sqliteTable('question_report', {
   note: text('note'),
   createdAt: integer('created_at').notNull(),
 });
+
+/**
+ * Official dates and full-set times the admin pushes (PUT /api/admin/kru-settings). Site-wide
+ * values, no user data; the built-in values apply while a key has no row.
+ */
+export const kruSetting = sqliteTable('kru_setting', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});

@@ -32,7 +32,6 @@ import {
   type KeyedQuestion,
   type KruReviewItem,
   type KruSetInfo,
-  OFFICIAL_DATES,
   type SignInProvider,
   bangkokDay,
   celebration,
@@ -59,6 +58,7 @@ import { type Context, Hono } from 'hono';
 
 import type { Env } from '../env';
 import { kruObjectName, type UserProgress } from '../progress-do';
+import { activeOfficialDates, loadSettings } from './settings';
 import { catalog, kruQuestions, lessonContent, publicQuestion, setContent } from './content';
 import type { KruOp, KruStore, ScoredKruAnswer, SnapshotRef, StoredAttempt } from './store';
 
@@ -334,6 +334,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function kruRoutes(deps: KruDeps) {
   const app = new Hono<AppEnv>();
+  // Official dates and full-set times from the admin (cached 30 s per isolate).
+  app.use('*', async (c, next) => {
+    await loadSettings(c.env.DB);
+    await next();
+  });
 
   /**
    * The user and their store, or a response to send instead. Always a fresh session check (no
@@ -411,7 +416,8 @@ export function kruRoutes(deps: KruDeps) {
     const w = await who(c);
     if ('error' in w) return w.error;
     const today = bangkokDay(Date.now());
-    const official = officialMarks();
+    const dates = activeOfficialDates();
+    const official = officialMarks(dates);
     const exam = examCountdown(official, today);
     const [user, start] = await Promise.all([w.store.listMarks(), w.store.planStart(today)]);
     const plan = exam ? suggestPlan(catalog, ['a'], start, exam.day) : [];
@@ -420,7 +426,7 @@ export function kruRoutes(deps: KruDeps) {
       today,
       marks,
       countdown: examCountdown([...official, ...user], today),
-      officialConfirmed: OFFICIAL_DATES.every((d) => d.confirmed),
+      officialConfirmed: dates.every((d) => d.confirmed),
     };
     return c.json(body, 200, noStore);
   });
