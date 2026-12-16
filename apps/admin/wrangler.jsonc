@@ -15,7 +15,8 @@
   // without a valid Access token for this team and AUD. Neither value is a secret.
   "vars": {
     "CF_ACCESS_TEAM_DOMAIN": "gogocash.cloudflareaccess.com",
-    "CF_ACCESS_AUD": "2315594c832bdc54015db242e9f1b1f802fa7b0fbb793372331d52d5c78e0786"
+    "CF_ACCESS_AUD": "2315594c832bdc54015db242e9f1b1f802fa7b0fbb793372331d52d5c78e0786",
+    "REPORTS_FEED_URL": ""
   },
   "observability": { "enabled": true }
 }

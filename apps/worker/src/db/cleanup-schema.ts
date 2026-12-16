@@ -41,3 +41,17 @@ export const kruLearner = sqliteTable('kru_learner', {
   /** Earliest time the orphan sweep tries this row again after a failed erase (0: not yet tried). */
   retryAt: integer('retry_at').notNull().default(0),
 });
+
+/**
+ * Learner reports of a question (POST /api/reports), copied here once per user and question for the
+ * admin's reports inbox. NO user ID, so a report cannot be traced to a learner; the note is free
+ * text the learner typed, so rows older than QUESTION_REPORT_DAYS are removed. Read only through
+ * GET /api/admin/reports, which needs the REPORTS_READ_TOKEN secret.
+ */
+export const questionReport = sqliteTable('question_report', {
+  id: text('id').primaryKey(),
+  questionId: text('question_id').notNull(),
+  reason: text('reason').notNull(),
+  note: text('note'),
+  createdAt: integer('created_at').notNull(),
+});

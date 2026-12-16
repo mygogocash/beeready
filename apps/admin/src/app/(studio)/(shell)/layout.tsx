@@ -22,6 +22,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         ...(role !== 'editor' ? [{ href: '/review', label: 'Review queue', icon: 'user-check' as const, badge: inReview }] : []),
         { href: '/lessons', label: 'Lessons', icon: 'book' },
         { href: '/sets', label: 'Practice sets', icon: 'invoice' },
+        { href: '/reports', label: 'Reports', icon: 'bell' },
         { href: '/catalog', label: 'Catalog', icon: 'book' },
         { href: '/media', label: 'Media', icon: 'image' },
       ],

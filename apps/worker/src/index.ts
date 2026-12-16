@@ -35,6 +35,7 @@ import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
+import { listReports, saveReportCopy, tokenMatches } from './reports';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
 import { withSecurityHeaders } from './security-headers';
@@ -251,8 +252,24 @@ app.post('/reports', async (c) => {
   if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
   // Structured log, once per user and question: Workers Logs (observability) is where reports are
   // reviewed until the admin exists.
-  if (outcome === 'created') console.log(JSON.stringify({ event: 'question_report', ...report, userId: user.id }));
+  if (outcome === 'created') {
+    console.log(JSON.stringify({ event: 'question_report', ...report, userId: user.id }));
+    // The admin's inbox copy has no user ID. A failure here never fails the learner's report.
+    await saveReportCopy(c.env.DB, report).catch((e: unknown) => console.error(JSON.stringify({ event: 'question_report_copy_failed', error: String(e) })));
+  }
   return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
+});
+
+/**
+ * The reports inbox feed for the admin studio: newest first, no user IDs. Bearer REPORTS_READ_TOKEN;
+ * without that secret the route does not exist (404).
+ */
+app.get('/admin/reports', async (c) => {
+  const token = c.env.REPORTS_READ_TOKEN;
+  if (!token) return c.json({ error: 'not_found' }, 404, noStore);
+  if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const since = Number(c.req.query('since'));
+  return c.json({ reports: await listReports(c.env.DB, Number.isFinite(since) && since > 0 ? since : 0) }, 200, noStore);
 });
 
 app.post('/progress/reset', async (c) => {
