@@ -1,6 +1,7 @@
 import {
   type FreeRound,
-  type FreeRoundCheckResponse,
+  type FreeRoundGradeRequest,
+  type FreeRoundGradeResponse,
   type FreeRoundResponse,
   PUBLIC_QUESTION_FIELDS,
   type Question,
@@ -11,14 +12,15 @@ import { checkableQuestion, practicePool } from './content';
 import type { Env } from './env';
 
 /**
- * The free round: one permanent public link / QR, no sign-in. Five practice questions, answered one
- * by one with the เฉลย checked here (the browser never gets the answers). The round renews every two
- * days (Bangkok midnight); the page shows a countdown to the next one and the previous round, then
- * asks the visitor to sign up. The five questions of a round are a fixed shuffle of the practice
- * pool seeded by the round number, so everyone sees the same ones and a round never changes.
+ * The free round: one permanent public link / QR, no sign-in. Ten practice questions a day. The
+ * visitor answers the whole set, then it is graded here (the browser never gets the answers before
+ * that) and shows the right answers WITHOUT the reasons: the reasons are what signing up unlocks.
+ * The round renews every day (Bangkok midnight); the page shows a countdown to the next one. The ten
+ * questions of a round are a fixed shuffle of the practice pool seeded by the round number, so
+ * everyone sees the same ones and a round never changes.
  */
-export const ROUND_QUESTIONS = 5;
-export const ROUND_MS = 2 * 86_400_000;
+export const ROUND_QUESTIONS = 10;
+export const ROUND_MS = 86_400_000;
 /** 2026-12-14 00:00 in Bangkok (UTC+7): round 0 starts here. */
 export const ROUND_EPOCH = Date.UTC(2026, 11, 13, 17, 0, 0);
 
@@ -73,20 +75,27 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     return c.json(body, 200, { 'Cache-Control': 'public, max-age=30' });
   });
 
-  app.post('/free-round/check', async (c) => {
+  app.post('/free-round/grade', async (c) => {
     const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
     if (!(await c.env.ANSWER_CHECK_LIMIT.limit({ key: `free:${ip}` })).success) {
       return c.json({ error: 'too_many_checks' }, 429, { 'Retry-After': '60' });
     }
-    const body = (await c.req.json().catch(() => null)) as { round?: unknown; questionId?: unknown; choice?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as Partial<FreeRoundGradeRequest> | null;
     const r = roundAt(Date.now());
     if (typeof body?.round !== 'number' || (body.round !== r && body.round !== r - 1)) return c.json({ error: 'round_over' }, 404);
-    if (typeof body.questionId !== 'string' || !roundIds(body.round).includes(body.questionId)) return c.json({ error: 'not_in_round' }, 404);
-    const q = checkableQuestion(body.questionId)!;
-    if (typeof body.choice !== 'number' || !Number.isInteger(body.choice) || body.choice < 0 || body.choice >= q.choices.length) {
-      return c.json({ error: 'invalid_choice' }, 400);
+    const ids = roundIds(body.round);
+    const answers = body.answers;
+    if (!Array.isArray(answers) || answers.length !== ids.length) return c.json({ error: 'invalid_answers' }, 400);
+    const results: FreeRoundGradeResponse['results'] = [];
+    for (let i = 0; i < ids.length; i++) {
+      const q = checkableQuestion(ids[i]!)!;
+      const choice = answers[i];
+      if (choice !== null && (typeof choice !== 'number' || !Number.isInteger(choice) || choice < 0 || choice >= q.choices.length)) {
+        return c.json({ error: 'invalid_choice' }, 400);
+      }
+      results.push({ questionId: ids[i]!, correct: choice === q.answerIndex, answerIndex: q.answerIndex });
     }
-    const out: FreeRoundCheckResponse = { correct: body.choice === q.answerIndex, answerIndex: q.answerIndex, explanation: q.explanation };
+    const out: FreeRoundGradeResponse = { results };
     return c.json(out, 200, { 'Cache-Control': 'no-store' });
   });
 }
