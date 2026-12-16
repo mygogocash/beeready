@@ -20,6 +20,8 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         { href: '/', label: 'Overview', icon: 'home' },
         { href: '/questions', label: 'Questions', icon: 'invoice', badge: role === 'editor' ? myDrafts : undefined },
         ...(role !== 'editor' ? [{ href: '/review', label: 'Review queue', icon: 'user-check' as const, badge: inReview }] : []),
+        { href: '/lessons', label: 'Lessons', icon: 'book' },
+        { href: '/sets', label: 'Practice sets', icon: 'invoice' },
         { href: '/catalog', label: 'Catalog', icon: 'book' },
         { href: '/media', label: 'Media', icon: 'image' },
       ],
