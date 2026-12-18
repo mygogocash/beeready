@@ -11,7 +11,8 @@ describe('pricing setting', () => {
     expect(settingProblems('pricing', { month: 0, year: 245, yearList: 540 })[0]).toMatch(/Monthly price/)
     expect(settingProblems('pricing', { month: 45, year: 1.5, yearList: 540 })[0]).toMatch(/Yearly price/)
     expect(settingProblems('pricing', { month: 45, year: 600, yearList: 540 })[0]).toMatch(/at least/)
-  })  it('checks the free-period numbers', () => {
+  })
+  it('checks the free-period numbers', () => {
     expect(settingProblems('promo', defaultSetting('promo'))).toEqual([])
     expect(settingProblems('promo', { spots: 10, days: 0, trialDays: 7 })[0]).toMatch(/Promo days/)
   })
