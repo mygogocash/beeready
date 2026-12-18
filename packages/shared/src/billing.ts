@@ -9,41 +9,41 @@ export type PassPlan = 'month' | 'year';
 /** Days of access one pass gives. */
 export const PASS_DAYS: Record<PassPlan, number> = { month: 30, year: 365 };
 
-/** The price list (crossed-out) price of each pass. */
-export const LIST_PRICE: Record<PassPlan, number> = { month: 129, year: 588 };
+/**
+ * What a pass costs, in whole baht (L, 2026-12-18): month 45, year 245 shown as a cut from the 540
+ * list price ("under 1 baht a day"). The admin studio (/settings) can change all three; these are
+ * the built-in values that apply until it does.
+ */
+export interface Pricing {
+  month: number;
+  year: number;
+  /** The crossed-out year price. */
+  yearList: number;
+}
+export const DEFAULT_PRICING: Pricing = { month: 45, year: 245, yearList: 540 };
+export const MAX_PRICE = 100_000;
 
-/** Month pass launch price. */
-export const MONTH_LAUNCH_PRICE = 49;
+/** True when the value is a valid Pricing (whole baht, 1 to MAX_PRICE, list at least the year price). */
+export function isPricing(v: unknown): v is Pricing {
+  const p = v as Partial<Pricing> | null;
+  const ok = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_PRICE;
+  return !!p && typeof p === 'object' && ok(p.month) && ok(p.year) && ok(p.yearList) && p.yearList! >= p.year!;
+}
 
 /**
- * Year pass launch tiers, by how many year passes have been sold: the first 50 cost 149, the next
- * 150 cost 299, then the list price. `size` of null = no limit.
+ * Free-period numbers (admin /settings): launch-promo spots and days, and the no-card trial given
+ * once the spots are gone. Built-in values apply until the admin saves them.
  */
-export const YEAR_TIERS: readonly { price: number; size: number | null }[] = [
-  { price: 149, size: 50 },
-  { price: 299, size: 150 },
-  { price: LIST_PRICE.year, size: null },
-];
-
-export interface PriceTier {
-  price: number;
-  /** Seats in the tier, and how many are left; null = unlimited. */
-  size: number | null;
-  left: number | null;
+export interface PromoSetting {
+  spots: number;
+  days: number;
+  trialDays: number;
 }
-
-/** The price a pass costs now, given how many year passes are already sold. Pure: the server and the app agree. */
-export function yearTiers(yearSold: number): PriceTier[] {
-  let before = 0;
-  return YEAR_TIERS.map((t) => {
-    const sold = Math.min(Math.max(yearSold - before, 0), t.size ?? Infinity);
-    before += t.size ?? 0;
-    return { price: t.price, size: t.size, left: t.size === null ? null : t.size - sold };
-  });
-}
-
-export function currentYearPrice(yearSold: number): number {
-  return (yearTiers(yearSold).find((t) => t.left === null || t.left > 0) ?? yearTiers(yearSold).at(-1)!).price;
+export const DEFAULT_PROMO: PromoSetting = { spots: 1000, days: 60, trialDays: 7 };
+export function isPromoSetting(v: unknown): v is PromoSetting {
+  const p = v as Partial<PromoSetting> | null;
+  const ok = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
+  return !!p && typeof p === 'object' && ok(p.spots, 0, 1_000_000) && ok(p.days, 1, 3650) && ok(p.trialDays, 1, 3650);
 }
 
 /** GET /api/billing/status */
@@ -52,7 +52,7 @@ export interface BillingStatus {
   enabled: boolean;
   prices: {
     month: { list: number; price: number };
-    year: { list: number; price: number; tiers: PriceTier[] };
+    year: { list: number; price: number };
   };
   /** Latest pass expiry (Unix ms), or null if the user never bought one. */
   passUntil: number | null;

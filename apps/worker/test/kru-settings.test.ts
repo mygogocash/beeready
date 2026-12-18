@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { KRU_CATALOG, kruSet } from "@beeready/shared";
 import worker from "../src/index";
-import { activeOfficialDates, forgetSettings, loadSettings, parseSetting, withSetting } from "../src/kru/settings";
+import { activeOfficialDates, activePricing, forgetSettings, loadSettings, parseSetting, withSetting } from "../src/kru/settings";
+import { promoConfig } from "../src/promo";
 import { ORIGIN } from "./helpers";
 
 type Env = Parameters<typeof worker.fetch>[1];
@@ -43,5 +44,25 @@ describe("exam settings from the admin", () => {
 		const full = KRU_CATALOG.sets.find((s) => s.kind === "full")!;
 		expect(kruSet(KRU_CATALOG, full.id)).toBeDefined();
 		expect(withSetting(full)).toMatchObject({ minutes: 150, minutesConfirmed: true });
+	});
+
+	it("serves the pass prices set in the admin, and refuses bad ones", async () => {
+		forgetSettings();
+		await loadSettings(env.DB);
+		expect(activePricing()).toEqual({ month: 45, year: 245, yearList: 540 });
+		expect((await put("s", "Bearer s", { key: "pricing", value: { month: 59, year: 199, yearList: 500 } })).status).toBe(200);
+		expect((await put("s", "Bearer s", { key: "pricing", value: { month: 0, year: 199, yearList: 500 } })).status).toBe(400);
+		expect((await put("s", "Bearer s", { key: "pricing", value: { month: 59, year: 600, yearList: 500 } })).status).toBe(400);
+		forgetSettings();
+		await loadSettings(env.DB);
+		expect(activePricing()).toEqual({ month: 59, year: 199, yearList: 500 });
+	});
+
+	it("takes the free-period numbers from the admin", async () => {
+		expect((await put("s", "Bearer s", { key: "promo", value: { spots: 200, days: 30, trialDays: 14 } })).status).toBe(200);
+		expect((await put("s", "Bearer s", { key: "promo", value: { spots: 200, days: 0, trialDays: 14 } })).status).toBe(400);
+		forgetSettings();
+		await loadSettings(env.DB);
+		expect(promoConfig(env as never)).toEqual({ spots: 200, days: 30, trialDays: 14 });
 	});
 });

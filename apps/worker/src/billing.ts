@@ -1,16 +1,13 @@
 import {
   type BillingStatus,
-  currentYearPrice,
-  LIST_PRICE,
-  MONTH_LAUNCH_PRICE,
   PASS_DAYS,
   type PassPlan,
-  yearTiers,
 } from '@beeready/shared';
 import { Hono } from 'hono';
 import Stripe from 'stripe';
 
 import type { Env } from './env';
+import { activePricing, loadSettings } from './kru/settings';
 
 /**
  * Paid access is a one-time pass (no auto-renew), bought through Stripe Checkout in payment mode:
@@ -49,23 +46,19 @@ export interface BillingUser {
   isAnonymous?: boolean | null;
 }
 
-/** Year passes sold so far (the anonymous ledger). */
-export async function yearSold(env: Env): Promise<number> {
-  return (await env.DB.prepare(`SELECT COUNT(*) AS n FROM pass_sale WHERE plan = 'year'`).first<{ n: number }>())?.n ?? 0;
-}
-
 /** When the user's latest pass ends (Unix ms), or null if they never had one. */
 export async function passUntil(env: Env, userId: string): Promise<number | null> {
   return (await env.DB.prepare('SELECT MAX(expires_at) AS e FROM pass WHERE user_id = ?').bind(userId).first<{ e: number | null }>())?.e ?? null;
 }
 
 export async function pricing(env: Env, userId: string | null): Promise<BillingStatus> {
-  const sold = await yearSold(env);
+  await loadSettings(env.DB);
+  const pr = activePricing();
   return {
     enabled: billingEnabled(env),
     prices: {
-      month: { list: LIST_PRICE.month, price: MONTH_LAUNCH_PRICE },
-      year: { list: LIST_PRICE.year, price: currentYearPrice(sold), tiers: yearTiers(sold) },
+      month: { list: pr.month, price: pr.month },
+      year: { list: pr.yearList, price: pr.year },
     },
     passUntil: userId ? await passUntil(env, userId) : null,
   };
@@ -84,7 +77,8 @@ const NAMES: Record<PassPlan, string> = {
 
 export async function createCheckout(env: Env, user: BillingUser, plan: PassPlan): Promise<{ url: string; price: number } | { error: string; status: 400 | 502 }> {
   if (user.isAnonymous) return { error: 'account_required', status: 400 };
-  const price = plan === 'year' ? currentYearPrice(await yearSold(env)) : MONTH_LAUNCH_PRICE;
+  await loadSettings(env.DB);
+  const price = plan === 'year' ? activePricing().year : activePricing().month;
   const origin = new URL(env.BETTER_AUTH_URL).origin;
   // Same user, plan, price and ten minutes: Stripe returns the same session, so a double click makes one.
   const idempotencyKey = `beeready-pass-${user.id}-${plan}-${price}-${Math.floor(Date.now() / 60_000)}`;

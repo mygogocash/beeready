@@ -325,7 +325,7 @@ export interface PracticeSet {
  */
 export interface KruSetting {
   id: number;
-  key: 'official-dates' | 'full-sets';
+  key: 'official-dates' | 'full-sets' | 'pricing' | 'promo';
   value:
     | {
         [k: string]: unknown;

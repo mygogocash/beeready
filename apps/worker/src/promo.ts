@@ -3,6 +3,7 @@ import { type Context, Hono } from 'hono';
 
 import type { BillingUser } from './billing';
 import type { Env } from './env';
+import { loadSettings, savedPromo } from './kru/settings';
 
 /**
  * Launch promo: the first PROMO_SPOTS sign-ups get full access free for PROMO_DAYS days (no card),
@@ -13,6 +14,8 @@ import type { Env } from './env';
  * Counts: SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind.
  */
 export const TRIAL_DAYS_AFTER_PROMO = 7;
+
+/** Numbers saved in the admin win; else the Worker variables; else the built-ins. */
 const DAY_MS = 86_400_000;
 const REF_PATTERN = /^[a-z0-9_-]{1,40}$/;
 
@@ -21,8 +24,10 @@ function numberOf(v: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
 
-export function promoConfig(env: Env): { spots: number; days: number } {
-  return { spots: numberOf(env.PROMO_SPOTS, 1000), days: numberOf(env.PROMO_DAYS, 60) };
+export function promoConfig(env: Env): { spots: number; days: number; trialDays: number } {
+  const saved = savedPromo();
+  if (saved) return saved;
+  return { trialDays: TRIAL_DAYS_AFTER_PROMO, spots: numberOf(env.PROMO_SPOTS, 1000), days: numberOf(env.PROMO_DAYS, 60) };
 }
 
 export function cleanRef(ref: unknown): string | null {
@@ -34,14 +39,15 @@ export function cleanRef(ref: unknown): string | null {
 type ClaimRow = { kind: PromoKind; expires_at: number };
 
 export async function build(env: Env, userId: string | null, now: number): Promise<PromoResponse> {
-  const { spots, days } = promoConfig(env);
+  await loadSettings(env.DB);
+  const { spots, days, trialDays } = promoConfig(env);
   const taken = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM promo_claim WHERE kind = 'promo'`).first<{ n: number }>())?.n ?? 0;
   const mine = userId ? await env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(userId).first<ClaimRow>() : null;
   return {
     spots,
     left: Math.max(0, spots - taken),
     days,
-    trialDays: TRIAL_DAYS_AFTER_PROMO,
+    trialDays,
     mine: mine ? { kind: mine.kind, expiresAt: mine.expires_at, active: mine.expires_at > now } : null,
   };
 }
@@ -51,7 +57,8 @@ export async function build(env: Env, userId: string | null, now: number): Promi
  * Only for a signed-in account that still exists (a claim racing an account deletion adds nothing).
  */
 export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<void> {
-  const { spots, days } = promoConfig(env);
+  await loadSettings(env.DB);
+  const { spots, days, trialDays } = promoConfig(env);
   const promo = await env.DB.prepare(
     `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
      SELECT ?1, 'promo', ?2, ?3, (SELECT created_at FROM user WHERE id = ?1) + ?4
@@ -66,7 +73,7 @@ export async function ensureClaim(env: Env, userId: string, ref: string | null, 
       `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
        SELECT ?1, 'trial', ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1) ON CONFLICT (user_id) DO NOTHING`,
     )
-      .bind(userId, ref, now, now + TRIAL_DAYS_AFTER_PROMO * DAY_MS)
+      .bind(userId, ref, now, now + trialDays * DAY_MS)
       .run();
   }
 }

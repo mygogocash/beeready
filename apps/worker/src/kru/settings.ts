@@ -3,9 +3,9 @@
  * /api/admin/kru-settings); the Worker keeps them in D1 and, per isolate, for 30 seconds. Without
  * a row the built-in values in @beeready/shared apply.
  */
-import { OFFICIAL_DATES, type KruSetInfo, type OfficialDate, MAX_SET_MINUTES } from '@beeready/shared';
+import { DEFAULT_PRICING, DEFAULT_PROMO, isPricing, isPromoSetting, type PromoSetting, OFFICIAL_DATES, type KruSetInfo, type OfficialDate, type Pricing, MAX_SET_MINUTES } from '@beeready/shared';
 
-export const SETTING_KEYS = ['official-dates', 'full-sets'] as const;
+export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 export type FullSetTime = { setId: string; minutes: number; confirmed: boolean };
 
@@ -13,7 +13,9 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const validDay = (d: unknown): d is string => typeof d === 'string' && DAY.test(d) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
 
 /** The parsed value, or null when it is not a valid list for the key. */
-export function parseSetting(key: string, value: unknown): OfficialDate[] | FullSetTime[] | null {
+export function parseSetting(key: string, value: unknown): OfficialDate[] | FullSetTime[] | Pricing | PromoSetting | null {
+  if (key === 'pricing') return isPricing(value) ? value : null;
+  if (key === 'promo') return isPromoSetting(value) ? value : null;
   if (!Array.isArray(value) || value.length > 100) return null;
   if (key === 'official-dates') {
     const ids = new Set<string>();
@@ -39,6 +41,8 @@ export function parseSetting(key: string, value: unknown): OfficialDate[] | Full
 
 let dates: OfficialDate[] | null = null;
 let fullSets: Map<string, FullSetTime> = new Map();
+let pricing: Pricing | null = null;
+let promo: PromoSetting | null = null;
 let loadedAt = 0;
 const TTL_MS = 30_000;
 
@@ -49,14 +53,20 @@ export async function loadSettings(db: D1Database, now = Date.now()) {
     const { results } = await db.prepare(`SELECT key, value FROM kru_setting`).all<{ key: string; value: string }>();
     let nextDates: OfficialDate[] | null = null;
     let nextSets = new Map<string, FullSetTime>();
+    let nextPricing: Pricing | null = null;
+    let nextPromo: PromoSetting | null = null;
     for (const row of results) {
       const parsed = parseSetting(row.key, JSON.parse(row.value));
       if (!parsed) continue;
       if (row.key === 'official-dates') nextDates = parsed as OfficialDate[];
+      else if (row.key === 'promo') nextPromo = parsed as PromoSetting;
+      else if (row.key === 'pricing') nextPricing = parsed as Pricing;
       else nextSets = new Map((parsed as FullSetTime[]).map((t) => [t.setId, t]));
     }
     dates = nextDates;
     fullSets = nextSets;
+    pricing = nextPricing;
+    promo = nextPromo;
     loadedAt = now;
   } catch {
     loadedAt = now - TTL_MS + 5_000; // try again in 5 s
@@ -66,6 +76,13 @@ export async function loadSettings(db: D1Database, now = Date.now()) {
 export const forgetSettings = () => {
   loadedAt = 0;
 };
+
+/** The free-period numbers saved in the admin, or null (then the Worker's own variables apply). */
+export const savedPromo = (): PromoSetting | null => promo;
+export { DEFAULT_PROMO };
+
+/** The pass prices set in the admin (the built-in ones until then). */
+export const activePricing = (): Pricing => pricing ?? DEFAULT_PRICING;
 
 export const activeOfficialDates = (): OfficialDate[] => dates ?? OFFICIAL_DATES;
 

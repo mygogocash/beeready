@@ -23,7 +23,7 @@ export async function kruExportPreview(payload: Payload, user: PayloadRequest['u
     /** Official dates and full-set times (the built-in values for a setting nobody has saved). */
     settings: {
       path: 'content/kru/settings.json',
-      file: { version: 1, ...Object.fromEntries(SETTING_KEYS.map((k) => [k === 'official-dates' ? 'officialDates' : 'fullSets', saved.get(k) ?? defaultSetting(k)])) },
+      file: { version: 1, ...Object.fromEntries((['official-dates', 'full-sets'] as const).map((k) => [k === 'official-dates' ? 'officialDates' : 'fullSets', saved.get(k) ?? defaultSetting(k)])) },
     },
     sets: {
       path: 'content/kru/sets.json',

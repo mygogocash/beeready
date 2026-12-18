@@ -1,7 +1,7 @@
-import { MAX_SET_MINUTES, OFFICIAL_DATES, type OfficialDate } from '@beeready/shared'
+import { DEFAULT_PRICING, DEFAULT_PROMO, isPricing, isPromoSetting, type PromoSetting, MAX_PRICE, MAX_SET_MINUTES, OFFICIAL_DATES, type OfficialDate, type Pricing } from '@beeready/shared'
 
 /** The two settings records: the official exam dates, and the real time of each full set. */
-export const SETTING_KEYS = ['official-dates', 'full-sets'] as const
+export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 export type FullSetTime = { setId: string; minutes: number; confirmed: boolean }
@@ -49,8 +49,34 @@ export function fullSetProblems(value: unknown): string[] {
   return problems
 }
 
+/** Problems in the pass prices (empty when fine). */
+export function pricingProblems(value: unknown): string[] {
+  if (isPricing(value)) return []
+  const p = value as Partial<Pricing> | null
+  const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_PRICE
+  const problems: string[] = []
+  if (!p || typeof p !== 'object') return ['The prices are missing.']
+  for (const [k, label] of [['month', 'Monthly price'], ['year', 'Yearly price'], ['yearList', 'Yearly crossed-out price']] as const) {
+    if (!whole(p[k])) problems.push(`${label} must be a whole number of baht from 1 to ${MAX_PRICE}`)
+  }
+  if (!problems.length) problems.push('The crossed-out yearly price must be at least the yearly price')
+  return problems
+}
+
+/** Problems in the free-period numbers (empty when fine). */
+export function promoProblems(value: unknown): string[] {
+  if (isPromoSetting(value)) return []
+  const p = (value ?? {}) as Partial<PromoSetting>
+  const whole = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max
+  const problems: string[] = []
+  if (!whole(p.spots, 0, 1_000_000)) problems.push('Promo spots must be a whole number from 0 to 1,000,000')
+  if (!whole(p.days, 1, 3650)) problems.push('Promo days must be a whole number from 1 to 3650')
+  if (!whole(p.trialDays, 1, 3650)) problems.push('Trial days must be a whole number from 1 to 3650')
+  return problems.length ? problems : ['The free-period numbers are invalid']
+}
+
 export const settingProblems = (key: unknown, value: unknown) =>
-  key === 'official-dates' ? officialDateProblems(value) : key === 'full-sets' ? fullSetProblems(value) : ['Unknown setting.']
+  key === 'official-dates' ? officialDateProblems(value) : key === 'full-sets' ? fullSetProblems(value) : key === 'pricing' ? pricingProblems(value) : key === 'promo' ? promoProblems(value) : ['Unknown setting.']
 
 /** What the app uses today (shared constants), for a setting that has no record yet. */
-export const defaultSetting = (key: SettingKey): unknown => (key === 'official-dates' ? OFFICIAL_DATES : [])
+export const defaultSetting = (key: SettingKey): unknown => (key === 'official-dates' ? OFFICIAL_DATES : key === 'pricing' ? DEFAULT_PRICING : key === 'promo' ? DEFAULT_PROMO : [])
