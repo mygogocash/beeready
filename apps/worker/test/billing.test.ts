@@ -79,7 +79,7 @@ describe("pass prices", () => {
 		expect(res.body).toMatchObject({
 			enabled: true,
 			passUntil: null,
-			prices: { month: { list: 45, price: 45 }, year: { list: 540, price: 245, tiers: [{ price: 245, size: null, left: null }] } },
+			prices: { month: { list: 45, price: 45 }, year: { list: 540, price: 245 } },
 		});
 	});
 
@@ -138,7 +138,6 @@ describe("webhook", () => {
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({ plan: "month", amount_thb: 45 });
 		expect(rows[0]!.expires_at - rows[0]!.starts_at).toBe(30 * DAY);
-		expect(((await new Client().get("/api/billing/status")).body as { prices: { year: { tiers: { left: number | null }[] } } }).prices.year.tiers[0]!.left).toBe(null);
 		const sold = await env.DB.prepare("SELECT COUNT(*) AS n FROM pass_sale").first<{ n: number }>();
 		expect(sold!.n).toBe(1);
 	});

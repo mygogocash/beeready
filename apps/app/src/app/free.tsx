@@ -1,11 +1,10 @@
 import {
+  type BillingStatus,
   type FreeRound,
   type FreeRoundGradeResponse,
   type FreeRoundResponse,
-  LIST_PRICE,
-  MONTH_LAUNCH_PRICE,
+  DEFAULT_PRICING,
   type PromoResponse,
-  YEAR_TIERS,
 } from '@beeready/shared';
 import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -207,6 +206,7 @@ function Result({ round, answers }: { round: FreeRound; answers: (number | null)
   const [graded, setGraded] = useState<FreeRoundGradeResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [promo, setPromo] = useState<PromoResponse | null>(null);
+  const [prices, setPrices] = useState<BillingStatus['prices'] | null>(null);
   const text = useMemo(() => SIGNUP_TEXTS[Math.floor(Math.random() * SIGNUP_TEXTS.length)]!, []);
 
   function grade() {
@@ -216,6 +216,7 @@ function Result({ round, answers }: { round: FreeRound; answers: (number | null)
   useEffect(grade, []);
   useEffect(() => {
     api.promo(null).then(setPromo).catch(() => setPromo(null));
+    api.billingStatus().then((b) => setPrices(b.prices)).catch(() => setPrices(null));
   }, []);
 
   if (failed) return <ErrorState message="ตรวจคำตอบไม่สำเร็จ" onRetry={grade} />;
@@ -298,7 +299,7 @@ function Result({ round, answers }: { round: FreeRound; answers: (number | null)
       </View>
 
       <SignupBox title={text.title} sub={text.sub} button={text.button} />
-      <Plans promo={promo} />
+      <Plans promo={promo} prices={prices} />
     </View>
   );
 }
@@ -321,12 +322,13 @@ function SignupBox({ title, sub, button }: { title: string; sub: string; button:
   );
 }
 
-function Plans({ promo }: { promo: PromoResponse | null }) {
-  const yearFirst = YEAR_TIERS[0]!;
+function Plans({ promo, prices }: { promo: PromoResponse | null; prices: BillingStatus['prices'] | null }) {
+  const year = prices?.year ?? { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year };
+  const month = prices?.month ?? { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month };
   const rows = [
     { key: 'trial', name: promo ? `ทดลองฟรี ${promo.days} วัน` : 'ทดลองฟรี 60 วัน', price: '฿0', note: `${(promo?.spots ?? 1000).toLocaleString('th-TH')} คนแรก · ไม่ต้องใส่บัตร`, perks: ['ฝึกไม่จำกัด ทุกภาค', 'เหตุผลครบทุกข้อ', 'ไม่ต้องใส่บัตร'] },
-    { key: 'year', name: 'รายปี · คุ้มสุด', price: `฿${yearFirst.price}`, note: `ปกติ ${LIST_PRICE.year} ฿ · ไม่ถึงวันละบาท`, perks: ['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์'], best: true },
-    { key: 'month', name: 'รายเดือน', price: `฿${MONTH_LAUNCH_PRICE}`, note: 'จ่ายครั้งเดียว ไม่ต่ออายุเอง', perks: ['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก'] },
+    { key: 'year', name: 'รายปี · คุ้มสุด', price: `฿${year.price}`, note: `ปกติ ${year.list} ฿${year.price < 365 ? ' · ไม่ถึงวันละบาท' : ''}`, perks: ['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์'], best: true },
+    { key: 'month', name: 'รายเดือน', price: `฿${month.price}`, note: 'จ่ายครั้งเดียว ไม่ต่ออายุเอง', perks: ['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก'] },
   ];
   return (
     <View style={{ backgroundColor: C.honey, borderColor: C.cocoa, boxShadow: `0 7px 0 ${C.cocoa}` }} className="mt-9 gap-3 rounded-[32px] border-2 p-5 md:p-10" testID="free-round-plans">

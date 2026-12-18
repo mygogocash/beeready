@@ -64,7 +64,6 @@ export function PlanCard({ userId }: { userId: string }) {
   }
 
   const { month, year } = status.prices;
-  const tiers = year.tiers.filter((t) => t.size !== null && (t.left ?? 0) > 0);
   const hasPass = status.passUntil !== null && status.passUntil > Date.now();
 
   return (
@@ -87,11 +86,6 @@ export function PlanCard({ userId }: { userId: string }) {
         <T className="text-sm text-ink-700" testID="plan-year-price">
           รายปี (365 วัน) {year.list > year.price ? <T className="text-sm text-ink-500 line-through">{baht(year.list)} </T> : null}<T className="font-bold text-navy-900">{baht(year.price)}</T> <T className="text-sm text-ink-500">ไม่ถึงวันละบาท</T>
         </T>
-        {tiers.map((t) => (
-          <T key={t.price} className="text-sm text-ink-500" testID={`plan-year-left-${t.price}`}>
-            ราคา {baht(t.price)} เหลืออีก {t.left!.toLocaleString('th-TH')} ที่
-          </T>
-        ))}
         <Button testID="plan-year" variant="ghost" label={`ซื้อรายปี ${baht(year.price)}`} busy={busy === 'year'} disabled={!!busy} onPress={() => go('year')} />
       </View>
       {error ? <T className="text-sm text-bad-700" accessibilityRole="alert">{error}</T> : null}

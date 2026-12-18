@@ -317,7 +317,7 @@ app.put('/admin/kru-settings', async (c) => {
   if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body = (await c.req.json().catch(() => null)) as { key?: unknown; value?: unknown } | null;
   const key = body?.key;
-  if ((key !== 'official-dates' && key !== 'full-sets') || !parseSetting(key, body?.value)) return c.json({ error: 'invalid' }, 400, noStore);
+  if ((key !== 'official-dates' && key !== 'full-sets' && key !== 'pricing' && key !== 'promo') || !parseSetting(key, body?.value)) return c.json({ error: 'invalid' }, 400, noStore);
   await saveKruSetting(c.env.DB, key, body!.value);
   return c.json({ ok: true }, 200, noStore);
 });

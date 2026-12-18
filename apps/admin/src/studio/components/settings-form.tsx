@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation.js'
 import { useState, useTransition } from 'react'
 
-import type { OfficialDate } from '@beeready/shared'
+import type { OfficialDate, Pricing, PromoSetting } from '@beeready/shared'
 
 import type { FullSetTime } from '@/lib/kru-settings'
 import { saveSetting } from '@/studio/actions/content'
@@ -13,14 +13,16 @@ import { Input } from '@/studio/ui/input'
 type Block<T> = { value: T[]; version: string | null; saved: boolean }
 
 /** The official dates and full-set times: one card each, saved on its own. */
-export function SettingsForm({ canEdit, dates, sets }: { canEdit: boolean; dates: Block<OfficialDate>; sets: Block<FullSetTime> }) {
+export function SettingsForm({ canEdit, dates, sets, pricing, promo }: { canEdit: boolean; dates: Block<OfficialDate>; sets: Block<FullSetTime>; pricing: { value: Pricing; version: string | null; saved: boolean }; promo: { value: PromoSetting; version: string | null; saved: boolean } }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState<{ tone: 'negative' | 'positive'; text: string } | null>(null)
   const [d, setD] = useState(dates.value)
   const [s, setS] = useState(sets.value)
+  const [pr, setPr] = useState(pricing.value)
+  const [fp, setFp] = useState(promo.value)
 
-  function save(key: 'official-dates' | 'full-sets', version: string | null, value: unknown, label: string) {
+  function save(key: 'official-dates' | 'full-sets' | 'pricing' | 'promo', version: string | null, value: unknown, label: string) {
     setMsg(null)
     start(async () => {
       let res
@@ -83,6 +85,32 @@ export function SettingsForm({ canEdit, dates, sets }: { canEdit: boolean; dates
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" onClick={() => setS((rows) => [...rows, { setId: '', minutes: 180, confirmed: false }])}>Add a set</Button>
             <Button type="button" variant="accent" disabled={!canEdit || pending} onClick={() => save('full-sets', sets.version, s, 'Full-set times')}>{pending ? 'Saving…' : 'Save times'}</Button>
+          </div>
+        </fieldset>
+      </Card>
+      <Card title="Pass prices (baht)" action={!pricing.saved && <span className="text-xs text-fu-muted">Not saved yet: showing the built-in prices</span>}>
+        <fieldset disabled={!canEdit || pending} className="grid gap-3">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Input label="Monthly price" type="number" min={1} value={pr.month || ''} onChange={(e) => setPr((p) => ({ ...p, month: Number(e.target.value) }))} />
+            <Input label="Yearly price" type="number" min={1} value={pr.year || ''} onChange={(e) => setPr((p) => ({ ...p, year: Number(e.target.value) }))} />
+            <Input label="Yearly crossed-out price" type="number" min={1} value={pr.yearList || ''} onChange={(e) => setPr((p) => ({ ...p, yearList: Number(e.target.value) }))} />
+          </div>
+          <p className="text-xs text-fu-muted">New checkouts use these prices within about 30 seconds of saving. Passes already bought keep what was paid.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="accent" disabled={!canEdit || pending} onClick={() => save('pricing', pricing.version, pr, 'Prices')}>{pending ? 'Saving…' : 'Save prices'}</Button>
+          </div>
+        </fieldset>
+      </Card>
+      <Card title="Free periods" action={!promo.saved && <span className="text-xs text-fu-muted">Not saved yet: showing the built-in numbers</span>}>
+        <fieldset disabled={!canEdit || pending} className="grid gap-3">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Input label="Launch promo spots (first N sign-ups)" type="number" min={0} value={fp.spots} onChange={(e) => setFp((p) => ({ ...p, spots: Number(e.target.value) }))} />
+            <Input label="Promo free days" type="number" min={1} value={fp.days || ''} onChange={(e) => setFp((p) => ({ ...p, days: Number(e.target.value) }))} />
+            <Input label="Trial days after the spots are gone" type="number" min={1} value={fp.trialDays || ''} onChange={(e) => setFp((p) => ({ ...p, trialDays: Number(e.target.value) }))} />
+          </div>
+          <p className="text-xs text-fu-muted">Applies to new sign-ups within about 30 seconds. People who already have a free period keep theirs. Page copy that says a number of days is written by hand and is not changed here.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="accent" disabled={!canEdit || pending} onClick={() => save('promo', promo.version, fp, 'Free periods')}>{pending ? 'Saving…' : 'Save free periods'}</Button>
           </div>
         </fieldset>
       </Card>
