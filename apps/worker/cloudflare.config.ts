@@ -274,7 +274,7 @@ export default defineConfig((ctx) => {
 				...stripeLocal,
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
 				// Launch promo (src/promo.ts): first N sign-ups free for D days, then a 7-day trial.
-				PROMO_SPOTS: bindings.text("1000"),
+				PROMO_SPOTS: bindings.text("0"),
 				PROMO_DAYS: bindings.text("60"),
 				// Free-tier limits (10 questions a day, mocks and analysis locked): "on" switches them on.
 				PAYWALL: bindings.text("off"),

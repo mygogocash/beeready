@@ -4,7 +4,7 @@ import { KRU_ERROR_INVALID, KRU_ERROR_OFFLINE, KRU_ERROR_SERVER, kruErrorMessage
 
 describe('kruErrorMessage', () => {
   it('names known codes, whatever the status', () => {
-    expect(kruErrorMessage(403, 'trial_ended')).toContain('7 วัน');
+    expect(kruErrorMessage(403, 'trial_ended')).toContain('ครบกำหนด');
     expect(kruErrorMessage(409, 'account_changed')).toContain('แท็บอื่น');
     expect(kruErrorMessage(401, 'INVALID_EMAIL_OR_PASSWORD')).toBe('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
   });

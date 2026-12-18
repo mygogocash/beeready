@@ -25,6 +25,7 @@ import {
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { refreshKruMe, setKruMe, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
+import { useTrialDays } from '@/lib/trial-days';
 
 /**
  * Page frame of the ครูผู้ช่วย app: the real header (logo, trial pill, avatar menu) and the footer
@@ -36,6 +37,7 @@ export function AvatarBadge({ avatar, size = 36 }: { avatar: Avatar; size?: numb
 }
 
 function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
+  const trialDays = useTrialDays();
   const me = useKruMe(auth ? { redirect: false, requireProfile: false } : undefined);
   const [open, setOpen] = useState(false);
   const pill = me ? trialPillText(me.trial) : null;
@@ -49,7 +51,7 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
             <Text variant="small" tone="muted" className="hidden md:flex">
               ยังไม่มีบัญชี?
             </Text>
-            <Button href="/kru/register" variant="honey" size="sm" label="สมัครฟรี 7 วัน" />
+            <Button href="/kru/register" variant="honey" size="sm" label={`สมัครฟรี ${trialDays} วัน`} />
           </>
         ) : auth === 'register' ? (
           <>
@@ -277,11 +279,12 @@ export function BackLink({ href, label = 'กลับ' }: { href: Href; label?:
 
 /** Shown instead of a lesson or set after the free trial ends. */
 export function TrialGate() {
+  const trialDays = useTrialDays();
   return (
     <Card testID="trial-gate" tone="cream" size="panel" className="items-center gap-4">
       <Sticker name="state-lock" size={104} />
       <Text variant="h3" className="text-center">
-        ทดลองใช้ฟรีครบ 7 วันแล้ว
+        {`ทดลองใช้ฟรีครบ ${trialDays} วันแล้ว`}
       </Text>
       <Text className="max-w-[520px] text-center">เลือกแพ็กเกจเพื่อเรียนและฝึกต่อ ผลการฝึกและเฉลยที่ทำไว้ยังดูได้ตามเดิม</Text>
       <Button href="/kru/profile" label="ดูแพ็กเกจ" className="self-center" />

@@ -96,12 +96,12 @@ describe("kru accounts", () => {
 		expect((await guest.get("/api/kru/me")).body).toEqual({ error: "account_required" });
 	});
 
-	it("signs up with email, starts the 7-day trial and saves the 2-step profile", async () => {
+	it("signs up with email, starts the 30-day trial and saves the 2-step profile", async () => {
 		const { client, userId } = await signUp({ profile: false });
 		const me = await client.get<KruMeResponse>("/api/kru/me");
 		expect(me.status).toBe(200);
 		expect(me.body.user.provider).toBe("email");
-		expect(me.body.trial).toMatchObject({ state: "trial", daysLeft: 7, hasAccess: true });
+		expect(me.body.trial).toMatchObject({ state: "trial", daysLeft: 30, hasAccess: true });
 		expect(me.body.profile).toBeNull();
 
 		const bad = await client.put("/api/kru/profile", { expectUserId: userId, nickname: "", birthday: "2030-01-01" });
@@ -478,7 +478,7 @@ describe("kru practice", () => {
 		});
 		expect(checked.status).toBe(200);
 		// The trial counts from joining (first profile save), not from when the account was made.
-		await joinedDaysAgo(userId, 8);
+		await joinedDaysAgo(userId, 31);
 		// An unfinished test can't be continued, saved or sent after the trial either.
 		const openId = open.body.attemptId;
 		expect((await client.post(`/api/kru/attempts/${openId}/open`, {})).body).toEqual({ error: "trial_ended" });

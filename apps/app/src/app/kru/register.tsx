@@ -17,6 +17,7 @@ import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Stic
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
+import { useTrialDays } from '@/lib/trial-days';
 
 /**
  * Register, 2 steps:
@@ -75,6 +76,7 @@ function StepOneFor({ signedInAs, defaultName }: { signedInAs: string | null; de
 }
 
 function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | null; defaultName: string; onCreated: (userId: string) => void }) {
+  const trialDays = useTrialDays();
   const signedIn = signedInAs !== null;
   const [nickname, setNickname] = useState(defaultName);
   const [day, setDay] = useState('');
@@ -186,9 +188,9 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
       <AuthIntro sticker="bee-free-trial" />
       <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
         <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
-        <Text variant="h3">สมัครเพื่อทดลองใช้ฟรี 7 วัน</Text>
+        <Text variant="h3">{`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`}</Text>
         <Text variant="small" tone="muted">
-          ใช้ได้ทุกบทเรียนและชุดฝึก ครบ 7 วัน
+          {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${trialDays} วัน`}
         </Text>
         {signedIn ? null : (
           <>
@@ -258,6 +260,7 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
 }
 
 function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
+  const trialDays = useTrialDays();
   const base = useRef(profile);
   const [notebook, setNotebook] = useState<Notebook>(profile.notebook);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
@@ -321,7 +324,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
       ) : null}
       <View className="flex-row flex-wrap items-center justify-end gap-3">
         <Button variant="outline" label="ข้ามไปก่อน" onPress={() => save(false)} disabled={busy} testID="reg-skip" />
-        <Button label="เริ่มทดลองใช้ฟรี 7 วัน" onPress={() => save(true)} busy={busy} testID="reg-finish" />
+        <Button label={`เริ่มทดลองใช้ฟรี ${trialDays} วัน`} onPress={() => save(true)} busy={busy} testID="reg-finish" />
       </View>
     </View>
   );

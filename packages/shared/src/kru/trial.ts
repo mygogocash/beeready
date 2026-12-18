@@ -1,19 +1,19 @@
 import { addDays, bangkokDay, daysBetween } from '../dates';
 
 /**
- * The free trial: "สมัครเพื่อทดลองใช้ฟรี 7 วัน". It starts on the Bangkok day of sign-up and covers
- * TRIAL_DAYS calendar days, sign-up day included, so it ends at midnight before day 8.
+ * The free trial (length set in the admin, built-in 30). It starts on the Bangkok day of sign-up and covers
+ * that many calendar days, sign-up day included.
  *
  * What a paid plan looks like is not decided yet ("ดูแพ็กเกจ" is a placeholder), so `plan` is only
  * 'trial' or 'paid' for now.
  */
-export const TRIAL_DAYS = 7;
+export const TRIAL_DAYS = 30;
 
 export type PlanState = 'trial' | 'expired' | 'paid';
 
 export interface TrialStatus {
   state: PlanState;
-  /** Days left including today: 7 on sign-up day, 1 on the last day, 0 once expired. */
+  /** Days left including today: the full length on sign-up day, 1 on the last day, 0 once expired. */
   daysLeft: number;
   totalDays: number;
   /** Bangkok day key of the last trial day ("หมดวันที่ …"). */
@@ -22,12 +22,12 @@ export interface TrialStatus {
   hasAccess: boolean;
 }
 
-export function trialStatus(signedUpAtMs: number, nowMs: number, paid = false): TrialStatus {
+export function trialStatus(signedUpAtMs: number, nowMs: number, paid = false, trialDays = TRIAL_DAYS): TrialStatus {
   const start = bangkokDay(signedUpAtMs);
-  const lastDay = addDays(start, TRIAL_DAYS - 1);
-  const daysLeft = Math.max(0, Math.min(TRIAL_DAYS, daysBetween(bangkokDay(nowMs), lastDay) + 1));
+  const lastDay = addDays(start, trialDays - 1);
+  const daysLeft = Math.max(0, Math.min(trialDays, daysBetween(bangkokDay(nowMs), lastDay) + 1));
   const state: PlanState = paid ? 'paid' : daysLeft > 0 ? 'trial' : 'expired';
-  return { state, daysLeft: paid ? 0 : daysLeft, totalDays: TRIAL_DAYS, lastDay, hasAccess: state !== 'expired' };
+  return { state, daysLeft: paid ? 0 : daysLeft, totalDays: trialDays, lastDay, hasAccess: state !== 'expired' };
 }
 
 /** The header pill: "ทดลองฟรี เหลือ 5 วัน", "ทดลองฟรีหมดแล้ว", or nothing for paid plans. */

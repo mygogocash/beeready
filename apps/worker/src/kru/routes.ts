@@ -58,6 +58,7 @@ import { type Context, Hono } from 'hono';
 
 import type { Env } from '../env';
 import { kruObjectName, type UserProgress } from '../progress-do';
+import { promoConfig } from '../promo';
 import { activeOfficialDates, loadSettings } from './settings';
 import { catalog, kruQuestions, lessonContent, publicQuestion, setContent } from './content';
 import type { KruOp, KruStore, ScoredKruAnswer, SnapshotRef, StoredAttempt } from './store';
@@ -356,12 +357,12 @@ export function kruRoutes(deps: KruDeps) {
     if (expected && expected !== user.id) return { error: Response.json({ error: 'account_changed' }, { status: 409, headers: noStore }) };
     const store = storeFor(deps.progress(c.executionCtx as ExecutionContext), user.id);
     // The trial counts from joining ครูผู้ช่วย (the first profile save), not from when the account
-    // was made: an older BeeReady account that joins now still gets its 7 days.
+    // was made: an older BeeReady account that joins now still gets the full trial.
     const now = Date.now();
     const enrolledAt = await store.enrolledAt();
     // Lessons and practice need the profile first (register step 1): it starts the trial clock.
     if (opts.needAccess && enrolledAt === null) return { error: Response.json({ error: 'profile_required' }, { status: 403, headers: noStore }) };
-    const trial = trialStatus(enrolledAt ?? now, now);
+    const trial = trialStatus(enrolledAt ?? now, now, false, promoConfig(c.env).trialDays);
     if (opts.needAccess && !trial.hasAccess) return { error: Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore }) };
     return { user, trial, store };
   }

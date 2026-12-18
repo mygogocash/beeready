@@ -100,12 +100,13 @@ describe('lesson format', () => {
 
 describe('trial', () => {
   const signup = Date.parse('2026-12-06T03:00:00Z'); // 6 Dec, 10:00 Bangkok
-  it('counts 7 days with sign-up day included', () => {
-    expect(trialStatus(signup, signup).daysLeft).toBe(7);
-    const s = trialStatus(signup, NOW); // 13 Dec: day 8
+  it('counts the trial days with sign-up day included (7 here; the built-in is 30)', () => {
+    expect(trialStatus(signup, signup).daysLeft).toBe(30);
+    expect(trialStatus(signup, signup, false, 7).daysLeft).toBe(7);
+    const s = trialStatus(signup, NOW, false, 7); // 13 Dec: day 8
     expect(s).toMatchObject({ state: 'expired', daysLeft: 0, lastDay: '2026-12-12', hasAccess: false });
-    expect(trialStatus(signup, Date.parse('2026-12-12T16:59:00Z')).daysLeft).toBe(1); // 23:59 on the 12th Bangkok
-    expect(trialPillText(trialStatus(signup, signup + 2 * DAY))).toBe('ทดลองฟรี เหลือ 5 วัน');
+    expect(trialStatus(signup, Date.parse('2026-12-12T16:59:00Z'), false, 7).daysLeft).toBe(1); // 23:59 on the 12th Bangkok
+    expect(trialPillText(trialStatus(signup, signup + 2 * DAY, false, 7))).toBe('ทดลองฟรี เหลือ 5 วัน');
   });
   it('paid plans always have access and no pill', () => {
     const s = trialStatus(signup, NOW, true);

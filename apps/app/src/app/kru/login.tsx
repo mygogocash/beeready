@@ -7,8 +7,10 @@ import { KruPage } from '@/components/kru/page';
 import { Button, Card, Text, TextLink } from '@/components/bee';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
+import { useTrialDays } from '@/lib/trial-days';
 
 export default function Login() {
+  const trialDays = useTrialDays();
   const { signin, deleted, verified } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string }>();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -63,7 +65,7 @@ export default function Login() {
           ) : null}
           <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
           <View className="items-center">
-            <TextLink href="/kru/register" label="สมัครเพื่อทดลองใช้ฟรี 7 วัน" size="body" />
+            <TextLink href="/kru/register" label={`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`} size="body" />
           </View>
         </Card>
       </View>

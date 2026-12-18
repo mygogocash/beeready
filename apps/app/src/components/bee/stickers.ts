@@ -95,7 +95,7 @@ export const STICKERS = {
   'reward-trophy': { src: require('../../../assets/kru/stickers/reward-trophy.webp'), th: 'ถ้วยรางวัล' },
   'state-empty-jar': { src: require('../../../assets/kru/stickers/state-empty-jar.webp'), th: 'ยังไม่มีข้อมูล' },
   'state-error-cloud': { src: require('../../../assets/kru/stickers/state-error-cloud.webp'), th: 'เกิดข้อผิดพลาด' },
-  'state-gift': { src: require('../../../assets/kru/stickers/state-gift.webp'), th: 'ทดลองฟรี 7 วัน' },
+  'state-gift': { src: require('../../../assets/kru/stickers/state-gift.webp'), th: 'ทดลองฟรี' },
   'state-lock': { src: require('../../../assets/kru/stickers/state-lock.webp'), th: 'หมดช่วงทดลอง' },
 } as const;
 export type StickerName = keyof typeof STICKERS;
