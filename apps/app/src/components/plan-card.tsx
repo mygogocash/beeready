@@ -79,13 +79,13 @@ export function PlanCard({ userId }: { userId: string }) {
       )}
       <View className="gap-2">
         <T className="text-sm text-ink-700" testID="plan-month-price">
-          รายเดือน (30 วัน) <T className="text-sm text-ink-500 line-through">{baht(month.list)}</T> <T className="font-bold text-navy-900">{baht(month.price)}</T>
+          รายเดือน (30 วัน) {month.list > month.price ? <T className="text-sm text-ink-500 line-through">{baht(month.list)} </T> : null}<T className="font-bold text-navy-900">{baht(month.price)}</T>
         </T>
         <Button testID="plan-month" label={`ซื้อรายเดือน ${baht(month.price)}`} busy={busy === 'month'} disabled={!!busy} onPress={() => go('month')} />
       </View>
       <View className="gap-2">
         <T className="text-sm text-ink-700" testID="plan-year-price">
-          รายปี (365 วัน) <T className="text-sm text-ink-500 line-through">{baht(year.list)}</T> <T className="font-bold text-navy-900">{baht(year.price)}</T>
+          รายปี (365 วัน) {year.list > year.price ? <T className="text-sm text-ink-500 line-through">{baht(year.list)} </T> : null}<T className="font-bold text-navy-900">{baht(year.price)}</T> <T className="text-sm text-ink-500">ไม่ถึงวันละบาท</T>
         </T>
         {tiers.map((t) => (
           <T key={t.price} className="text-sm text-ink-500" testID={`plan-year-left-${t.price}`}>

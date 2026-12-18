@@ -10,19 +10,17 @@ export type PassPlan = 'month' | 'year';
 export const PASS_DAYS: Record<PassPlan, number> = { month: 30, year: 365 };
 
 /** The price list (crossed-out) price of each pass. */
-export const LIST_PRICE: Record<PassPlan, number> = { month: 129, year: 588 };
+export const LIST_PRICE: Record<PassPlan, number> = { month: 45, year: 540 };
 
-/** Month pass launch price. */
-export const MONTH_LAUNCH_PRICE = 49;
+/** Month pass price (L, 2026-12-18): 45 baht, no crossed-out price. */
+export const MONTH_LAUNCH_PRICE = 45;
 
 /**
- * Year pass launch tiers, by how many year passes have been sold: the first 50 cost 149, the next
- * 150 cost 299, then the list price. `size` of null = no limit.
+ * Year pass tiers (L, 2026-12-18): one price, 245 baht, shown as a cut from the 540 list price
+ * ("under 1 baht a day"). `size` of null = no limit; the tier shape stays so a launch tier can return.
  */
 export const YEAR_TIERS: readonly { price: number; size: number | null }[] = [
-  { price: 149, size: 50 },
-  { price: 299, size: 150 },
-  { price: LIST_PRICE.year, size: null },
+  { price: 245, size: null },
 ];
 
 export interface PriceTier {

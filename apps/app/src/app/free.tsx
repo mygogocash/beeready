@@ -325,8 +325,8 @@ function Plans({ promo }: { promo: PromoResponse | null }) {
   const yearFirst = YEAR_TIERS[0]!;
   const rows = [
     { key: 'trial', name: promo ? `ทดลองฟรี ${promo.days} วัน` : 'ทดลองฟรี 60 วัน', price: '฿0', note: `${(promo?.spots ?? 1000).toLocaleString('th-TH')} คนแรก · ไม่ต้องใส่บัตร`, perks: ['ฝึกไม่จำกัด ทุกภาค', 'เหตุผลครบทุกข้อ', 'ไม่ต้องใส่บัตร'] },
-    { key: 'year', name: 'รายปี · คุ้มสุด', price: `฿${yearFirst.price}`, note: `ปกติ ${LIST_PRICE.year} ฿ · ${yearFirst.size} คนแรก`, perks: ['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์'], best: true },
-    { key: 'month', name: 'รายเดือน', price: `฿${MONTH_LAUNCH_PRICE}`, note: `ปกติ ${LIST_PRICE.month} ฿`, perks: ['ฝึกไม่จำกัด ทุกภาค', 'ยกเลิกเมื่อไรก็ได้'] },
+    { key: 'year', name: 'รายปี · คุ้มสุด', price: `฿${yearFirst.price}`, note: `ปกติ ${LIST_PRICE.year} ฿ · ไม่ถึงวันละบาท`, perks: ['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์'], best: true },
+    { key: 'month', name: 'รายเดือน', price: `฿${MONTH_LAUNCH_PRICE}`, note: 'จ่ายครั้งเดียว ไม่ต่ออายุเอง', perks: ['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก'] },
   ];
   return (
     <View style={{ backgroundColor: C.honey, borderColor: C.cocoa, boxShadow: `0 7px 0 ${C.cocoa}` }} className="mt-9 gap-3 rounded-[32px] border-2 p-5 md:p-10" testID="free-round-plans">

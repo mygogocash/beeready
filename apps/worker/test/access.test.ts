@@ -51,7 +51,7 @@ describe("access", () => {
 		await env.DB.prepare("UPDATE promo_claim SET expires_at = 1 WHERE user_id = ?").bind(id).run();
 		expect((await client.get<AccessResponse>("/api/access")).body).toMatchObject({ entitled: false, source: "free", mocksLocked: true, analysisLocked: true });
 		const until = Date.now() + 10 * 86_400_000;
-		await env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at) VALUES ('p1', ?, 'month', 49, 1, 1, ?)").bind(id, until).run();
+		await env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at) VALUES ('p1', ?, 'month', 45, 1, 1, ?)").bind(id, until).run();
 		expect((await client.get<AccessResponse>("/api/access")).body).toMatchObject({ entitled: true, source: "pass", until });
 	});
 
