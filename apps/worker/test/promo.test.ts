@@ -26,7 +26,7 @@ describe("launch promo", () => {
 	it("shows the counter to anyone, without signing in", async () => {
 		const res = await new Client().get("/api/promo");
 		expect(res.status).toBe(200);
-		expect(res.body).toMatchObject({ spots: 3, left: 3, days: 60, trialDays: 7, mine: null });
+		expect(res.body).toMatchObject({ spots: 3, left: 3, days: 60, trialDays: 30, mine: null });
 	});
 
 	it("hides claims from a mismatched page and from a signed-out view", async () => {
@@ -36,7 +36,7 @@ describe("launch promo", () => {
 		expect(((await c.get("/api/promo?guest=1")).body as { mine: unknown }).mine).toBeNull();
 	});
 
-	it("starts the free period at the first signed-in visit: 60 days for the first spots, then the 7-day trial, once per user", async () => {
+	it("starts the free period at the first signed-in visit: 60 days for the first spots, then the 30-day trial, once per user", async () => {
 		const clients = [await user("a"), await user("b"), await user("c"), await user("d")];
 		const day = 86_400_000;
 		for (let i = 0; i < 3; i++) {
@@ -48,7 +48,7 @@ describe("launch promo", () => {
 		const late = await clients[3]!.get("/api/promo");
 		expect(late.body.left).toBe(0);
 		expect(late.body.mine.kind).toBe("trial");
-		expect(late.body.mine.expiresAt - Date.now()).toBeLessThan(8 * day);
+		expect(late.body.mine.expiresAt - Date.now()).toBeLessThan(31 * day);
 		// Visiting again changes nothing.
 		const again = await clients[0]!.get("/api/promo");
 		expect(again.body.mine.kind).toBe("promo");

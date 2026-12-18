@@ -39,7 +39,7 @@ export interface PromoSetting {
   days: number;
   trialDays: number;
 }
-export const DEFAULT_PROMO: PromoSetting = { spots: 1000, days: 60, trialDays: 7 };
+export const DEFAULT_PROMO: PromoSetting = { spots: 0, days: 60, trialDays: 30 };
 export function isPromoSetting(v: unknown): v is PromoSetting {
   const p = v as Partial<PromoSetting> | null;
   const ok = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;

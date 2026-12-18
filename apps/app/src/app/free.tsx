@@ -326,7 +326,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
   const year = prices?.year ?? { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year };
   const month = prices?.month ?? { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month };
   const rows = [
-    { key: 'trial', name: promo ? `ทดลองฟรี ${promo.days} วัน` : 'ทดลองฟรี 60 วัน', price: '฿0', note: `${(promo?.spots ?? 1000).toLocaleString('th-TH')} คนแรก · ไม่ต้องใส่บัตร`, perks: ['ฝึกไม่จำกัด ทุกภาค', 'เหตุผลครบทุกข้อ', 'ไม่ต้องใส่บัตร'] },
+    { key: 'trial', name: promo ? `ทดลองฟรี ${promo.left > 0 ? promo.days : promo.trialDays} วัน` : 'ทดลองฟรี 30 วัน', price: '฿0', note: `${(promo?.spots ?? 1000).toLocaleString('th-TH')} คนแรก · ไม่ต้องใส่บัตร`, perks: ['ฝึกไม่จำกัด ทุกภาค', 'เหตุผลครบทุกข้อ', 'ไม่ต้องใส่บัตร'] },
     { key: 'year', name: 'รายปี · คุ้มสุด', price: `฿${year.price}`, note: `ปกติ ${year.list} ฿${year.price < 365 ? ' · ไม่ถึงวันละบาท' : ''}`, perks: ['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์'], best: true },
     { key: 'month', name: 'รายเดือน', price: `฿${month.price}`, note: 'จ่ายครั้งเดียว ไม่ต่ออายุเอง', perks: ['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก'] },
   ];
@@ -337,7 +337,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
           <T className="text-sm font-bold" style={{ color: C.honey }} testID="free-round-spots">เหลือสิทธิ์ {promo.left.toLocaleString('th-TH')} จาก {promo.spots.toLocaleString('th-TH')} ที่นั่งแรก</T>
         </View>
       ) : null}
-      <T className="text-2xl font-bold md:text-4xl" style={{ color: C.cocoa }}>ฝึกต่อได้ไม่จำกัด ฟรี {promo?.days ?? 60} วันแรก</T>
+      <T className="text-2xl font-bold md:text-4xl" style={{ color: C.cocoa }}>ฝึกต่อได้ไม่จำกัด ฟรี {promo && promo.left > 0 ? promo.days : (promo?.trialDays ?? 30)} วันแรก</T>
       <T style={{ color: C.cocoa }}>สมัครวันนี้ รับสิทธิ์ใช้ครบทุกภาค ก ข ค ไม่ต้องใส่บัตร</T>
       <View className="my-2 gap-2.5 md:flex-row md:gap-4">
         {rows.map((p) => (
@@ -356,7 +356,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
         ))}
       </View>
       <Link href="/kru/register" asChild>
-        <FreeButton label={`สมัครรับสิทธิ์ ${promo?.days ?? 60} วันฟรี`} testID="free-round-plans-signup" className="self-stretch md:self-start" />
+        <FreeButton label={`สมัครรับสิทธิ์ ${promo && promo.left > 0 ? promo.days : (promo?.trialDays ?? 30)} วันฟรี`} testID="free-round-plans-signup" className="self-stretch md:self-start" />
       </Link>
     </View>
   );

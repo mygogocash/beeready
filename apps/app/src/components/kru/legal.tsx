@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import { Card, Highlight, Pill, Text } from '@/components/bee';
+import { useTrialDays, withDays } from '@/lib/trial-days';
 
 /**
  * Privacy policy and terms of use (/kru/privacy, /kru/terms), written against Thailand's Personal
@@ -26,6 +27,7 @@ const OPERATOR = `${LEGAL_ENTITY.name} ทะเบียนนิติบุ�
 export type LegalSection = { title: string; body?: readonly string[]; bullets?: readonly string[] };
 
 export function LegalDoc({ title, intro, sections, testID }: { title: string; intro: string; sections: readonly LegalSection[]; testID?: string }) {
+  const days = useTrialDays();
   return (
     <View testID={testID} className="gap-8">
       <View className="gap-3">
@@ -45,7 +47,7 @@ export function LegalDoc({ title, intro, sections, testID }: { title: string; in
               {`${i + 1}. ${s.title}`}
             </Text>
             {s.body?.map((p) => (
-              <Text key={p}>{p}</Text>
+              <Text key={p}>{withDays(p, days)}</Text>
             ))}
             {s.bullets ? (
               <View className="gap-2 pl-1">
@@ -192,7 +194,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
   {
     title: 'ทดลองใช้ฟรีและแพ็กเกจ',
     body: [
-      'บัญชีใหม่ใช้บทเรียนและชุดฝึกได้ฟรี 7 วันนับจากวันที่บันทึกโปรไฟล์ครั้งแรก โดยไม่ต้องใส่ข้อมูลการชำระเงิน เมื่อครบ 7 วัน บทเรียนและชุดฝึกจะถูกล็อก ส่วนโปรไฟล์และประวัติยังเปิดดูได้',
+      'บัญชีใหม่ใช้บทเรียนและชุดฝึกได้ฟรี {{DAYS}} วันนับจากวันที่บันทึกโปรไฟล์ครั้งแรก โดยไม่ต้องใส่ข้อมูลการชำระเงิน เมื่อครบ {{DAYS}} วัน บทเรียนและชุดฝึกจะถูกล็อก ส่วนโปรไฟล์และประวัติยังเปิดดูได้',
       'ถ้ามีแพ็กเกจแบบชำระเงินในอนาคต เราจะแสดงราคา ระยะเวลา และเงื่อนไขการยกเลิกให้ชัดเจนก่อนคุณชำระเงิน',
     ],
   },

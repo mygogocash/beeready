@@ -178,7 +178,7 @@ export default function UiKit() {
           <Button label="เริ่มทำ" busy />
           <Button label="ปิดอยู่" disabled />
           <Button size="sm" variant="outline" label="ดูเฉลย" />
-          <Button size="lg" variant="honey" label="สมัครเพื่อทดลองใช้ฟรี 7 วัน" />
+          <Button size="lg" variant="honey" label="สมัครเพื่อทดลองใช้ฟรี 30 วัน" />
         </View>
         <View className="flex-row flex-wrap items-center gap-6">
           <BackButton href="/kru/ui-kit" label="Back" />
@@ -304,7 +304,7 @@ export default function UiKit() {
           <Button label="Start practice" />
         </NumberedRow>
         <NumberedRow n="02" title="ผ่านแล้ว" meta="8 ชุด" href="/kru/ui-kit" />
-        <FaqItem q="ทดลองใช้ฟรี 7 วัน ได้อะไรบ้าง" a="ใช้ได้ทุกบทเรียนและชุดฝึกตลอด 7 วัน" open={faq === 0} onPress={() => setFaq(faq === 0 ? -1 : 0)} />
+        <FaqItem q="ทดลองใช้ฟรี 30 วัน ได้อะไรบ้าง" a="ใช้ได้ทุกบทเรียนและชุดฝึกตลอด 30 วัน" open={faq === 0} onPress={() => setFaq(faq === 0 ? -1 : 0)} />
       </Section>
 
       <Section title="Bars and score chart">
@@ -382,7 +382,7 @@ export default function UiKit() {
         </PartBannerCard>
         <LessonBanner kicker="ภาค ก. · English · Grammar บทที่ 4" title="Active และ Passive Voice" subtitle="ดูให้ออกว่าใครเป็นผู้ทำ ใครถูกทำ แล้วเลือก be + V.3 ให้ถูก tense" />
         <InfoHero title="เกี่ยวกับ BeeReady" subtitle="เรียนทีละนิด ฝึกให้สม่ำเสมอ และรู้ว่าต้องเน้นตรงไหน" art="about" />
-        <DarkStrip title="พร้อมเริ่มเตรียมสอบแล้วหรือยัง" action={<Button variant="honey" label="สมัครฟรี 7 วัน" />} />
+        <DarkStrip title="พร้อมเริ่มเตรียมสอบแล้วหรือยัง" action={<Button variant="honey" label="สมัครฟรี 30 วัน" />} />
         <QuoteSlider
           quotes={[
             ['วันนี้ทำได้แค่ชุดเดียวก็ไม่เป็นไร ทุกข้อที่ฝึกคือคะแนนที่เก็บไว้ในวันสอบ', 'สู้ต่ออีกนิด'],

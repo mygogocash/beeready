@@ -7,13 +7,13 @@ import { loadSettings, savedPromo } from './kru/settings';
 
 /**
  * Launch promo: the first PROMO_SPOTS sign-ups get full access free for PROMO_DAYS days (no card),
- * counted from their sign-up. After that, new sign-ups get the plain 7-day no-card trial. The claim
+ * counted from their sign-up. After that, new sign-ups get the plain no-card trial. The claim
  * is made by the first visit of a signed-in account (GET /api/promo or /api/access), once per user,
  * in one D1 statement so two people cannot take the last spot. `ref` is the QR / link source tag
  * (https://beeready.formulal.cc/?ref=poster1) stored with the claim so scans can be counted.
  * Counts: SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind.
  */
-export const TRIAL_DAYS_AFTER_PROMO = 7;
+export const TRIAL_DAYS_AFTER_PROMO = 30;
 
 /** Numbers saved in the admin win; else the Worker variables; else the built-ins. */
 const DAY_MS = 86_400_000;
@@ -53,7 +53,7 @@ export async function build(env: Env, userId: string | null, now: number): Promi
 }
 
 /**
- * The user's free period, created on first sight: a promo spot if any is left (60 days counted from sign-up; an account older than that gets the trial), else the 7-day trial.
+ * The user's free period, created on first sight: a promo spot if any is left (60 days counted from sign-up; an account older than that gets the trial), else the no-card trial.
  * Only for a signed-in account that still exists (a claim racing an account deletion adds nothing).
  */
 export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<void> {
