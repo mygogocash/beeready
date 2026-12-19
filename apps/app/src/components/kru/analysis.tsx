@@ -18,6 +18,7 @@ export function AnalysisBlock({
   passPct,
   columns,
   empty,
+  action,
   today,
 }: {
   kicker: string;
@@ -27,6 +28,8 @@ export function AnalysisBlock({
   columns: { label: string; line: ScoreLine }[];
   /** First visit: no score yet, a call to action instead of the note. */
   empty?: ReactNode;
+  /** The block's button, always last (L, 2026-12-19: info first, then the action). */
+  action?: ReactNode;
   /** Today's achievement (L, 2026-12-19): questions answered today and how many were right. */
   today?: { done: number; right: number } | null;
 }) {
@@ -42,7 +45,7 @@ export function AnalysisBlock({
             {note}
           </Text>
         )}
-        {today ? (
+        {today && today.done > 0 ? (
           <View testID="today-achievement" className="mt-2 flex-row gap-8 border-t border-white/20 pt-4">
             <View>
               <Text variant="h2" tone="honey" testID="today-done">{today.done}</Text>
@@ -54,6 +57,7 @@ export function AnalysisBlock({
             </View>
           </View>
         ) : null}
+        {action ? <View className="mt-2 items-start">{action}</View> : null}
       </View>
       <View className="min-w-full sm:min-w-[280px] flex-[1.4] pt-6">
         <ScoreColumns

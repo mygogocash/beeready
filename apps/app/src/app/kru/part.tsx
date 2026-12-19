@@ -6,6 +6,7 @@ import { ScrollView, View } from 'react-native';
 import { Button, Card, FilterBar, Highlight, Loading, NumberedRow, Pill, QuoteSlider, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { LessonCard } from '@/components/kru/lesson-card';
+import { FLASH_DECKS, FlashDecks } from '@/components/kru/flash-decks';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
@@ -43,6 +44,7 @@ export default function PartPage() {
   const history = useKruOwnedData((o) => kruApi.history((part?.id ?? 'a') as KruPartId, o), [part?.id], { toast: false });
   const lessons = useKruOwnedData((o) => kruApi.lessons(o));
   const daily = useKruOwnedData((o) => kruApi.daily(o), [], { toast: false });
+  const flash = useKruOwnedData(() => kruApi.flashcards(), [], { toast: false });
   const mistakes = useKruOwnedData((o) => kruApi.mistakes(undefined, o), [], { toast: false });
   const [filter, setFilter] = useState<string>('overall');
   const [openRow, setOpenRow] = useState<boolean>(true);
@@ -234,6 +236,16 @@ export default function PartPage() {
         </>
       ) : null}
 
+      {FLASH_DECKS.some((d) => d.subjectId.startsWith(`${part.id}-`)) ? (
+        <>
+          <SectionTitle title="แฟลชการ์ด" sub="ทบทวนก่อนสอบ แยกตามวิชาและบทเรียน" />
+          <FlashDecks
+            subjectIds={filter === 'overall' ? part.subjects.map((x) => x.id) : [filter]}
+            cards={flash.data?.cards ?? []}
+          />
+        </>
+      ) : null}
+
       {partReady ? (
         <>
           <SectionTitle title={`ชุดฝึก${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
@@ -261,7 +273,6 @@ export default function PartPage() {
                 <NumberedRow key={tab} n={n} title={label} meta={`${count} ชุด`} href={`/kru/history?part=${part.id}&tab=${tab}`} />
               ))}
               <NumberedRow n="05" title="สมุดข้อผิด" meta={`${mistakes.data?.byPart?.[part.id as 'a'] ?? 0} ข้อ`} href={`/kru/mistakes?part=${part.id}`} testID="part-mistakes-row" />
-              <NumberedRow n="06" title="แฟลชการ์ด" meta="ทบทวนหลักการและข้อควรจำ" href={`/kru/flashcards?part=${part.id}`} testID="part-flashcards-row" />
             </View>
           ) : history.loading ? (
             <Loading />

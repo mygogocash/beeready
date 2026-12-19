@@ -219,16 +219,14 @@ function HomeBody({ me }: { me: KruMeResponse }) {
             }
             empty={
               analysis.data!.empty ? (
-                <View className="gap-4">
-                  <Text variant="small" tone="white">
-                    ยังไม่มีผลวิเคราะห์ ทำแบบฝึกชุดแรกแล้วจะเห็นว่าควรเน้นภาคไหน
-                  </Text>
-                  <Button
-                    href="/kru/part?id=a"
-                    variant="honey"
-                    label="เริ่มชุดแรก"
-                  />
-                </View>
+                <Text variant="small" tone="white" className="max-w-[320px]">
+                  ยังไม่มีผลวิเคราะห์ ทำแบบฝึกชุดแรกแล้วจะเห็นว่าควรเน้นภาคไหน
+                </Text>
+              ) : undefined
+            }
+            action={
+              analysis.data!.empty ? (
+                <Button href="/kru/part?id=a" variant="honey" label="เริ่มชุดแรก" />
               ) : undefined
             }
           />
@@ -321,37 +319,6 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         })}
       </View>
 
-      {/* Today's achievement lives in the brown block, the mistakes book in each ภาค (L, 2026-12-19). Flashcards move next. */}
-      <View className="h-6 md:h-12" />
-      <Card
-        testID="flashcards-summary-card"
-        tone="white"
-        size="box"
-        className="flex-row flex-wrap items-center justify-between gap-4"
-      >
-        <View className="min-w-[200px] flex-1 gap-1.5">
-          <View className="flex-row flex-wrap items-center gap-2">
-            <Highlight size="small">แฟลชการ์ด</Highlight>
-            {typeof flashcardCount === "number" && flashcardCount > 0 ? (
-              <Pill tone="cream" testID="flashcards-total-badge">
-                <Text
-                  variant="caption"
-                  weight="bold"
-                >{`${flashcardCount} ใบ`}</Text>
-              </Pill>
-            ) : null}
-          </View>
-          <Text variant="small" tone="muted">
-            ทบทวนหลักการสำคัญ กฎหมายการศึกษา และข้อควรจำแบบพลิกการ์ด
-          </Text>
-        </View>
-        <Button
-          href="/kru/flashcards"
-          variant="outline"
-          label="เปิดแฟลชการ์ด"
-          testID="home-flashcards-link"
-        />
-      </Card>
 
       {shownCalendar ? (
         // One block: the error appearing above it must not remount the calendar (an open editor stays).
