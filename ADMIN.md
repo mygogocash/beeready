@@ -74,6 +74,20 @@ Configure the push with a dedicated `SETTINGS_WRITE_TOKEN` secret (separate from
 
 The reports inbox reads the app Worker's `GET /api/admin/reports` (bearer token, no learner identity, 180 days). Turn it on by setting the same random `REPORTS_READ_TOKEN` secret on the app Worker and this admin Worker, and `REPORTS_FEED_URL` (the app's full feed URL) as an admin var. Without them the app route answers 404 and the inbox says it is not connected.
 
+### Wave 2 R2 question bank and Drive importer
+
+The app Worker can serve an expanded ครูผู้ช่วย question bank directly from a private R2 bucket (`KRU_CONTENT_R2`: `beeready-kru-content-{dev,staging,prod}`) while keeping the 4 bundled sets as a fallback:
+
+- **Object layout:** `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, and `kru/live/flashcards.json`. Never upload these shards to public/static hosting: they contain `answerIndex`, `explanation`, `refRule`, and `trapNote`.
+- **Field separation:** `difficulty` (1–5) is in `PUBLIC_QUESTION_FIELDS` (sent to the browser); `refRule` and `trapNote` are in `ANSWER_FIELDS` (returned only in post-submit review items).
+- **Syllabus & majors:** 14 teaching majors (`major-01`–`major-14` / `MAJOR_01`–`MAJOR_14`) via `profile.majorId`; expanded `CAT01`, `CAT03` (keeping legacy `a-teacher-*` IDs), `CAT04`, `CAT05`, and Part C `c-sjt` topics; endpoints `GET /api/kru/catalog` and `GET /api/kru/flashcards` (`/kru/flashcards`).
+- **Importer CLI (`scripts/import-drive-qbank.ts`):** validate and build shards locally with `bun run qbank:fixture` or `--source <golden.jsonl> --engine <engine_600m.py> --major-count 100 --verify` (outputs to gitignored `.cache/kru-r2`; `--seed-local` handles local R2 seeding). Remote upload is always explicit and manual:
+  ```sh
+  bunx cf r2 buckets create --name beeready-kru-content-dev --location-hint apac --mode dev
+  bun run scripts/import-drive-qbank.ts --source <golden.jsonl> --flashcards <flashcards.jsonl> --engine <engine_600m.py> --major-count 100 --verify --upload --bucket beeready-kru-content-dev
+  ```
+- **Admin CMS note:** `apps/admin` continues to manage D1/R2 editorial workflows and `content/packs` exports. Live R2 question bank shards are produced by the importer CLI rather than auto-pushed by the admin UI.
+
 ## Cloudflare Access
 
 The deployed admin is behind Cloudflare Access, application "BeeReady Admin (dev)" (team `gogocash.cloudflareaccess.com`). Its policy allows the `gogocash.co` and `formulal.cc` email domains (Google Workspace for gogocash.co, a passkey, or a one-time PIN by email) and the smoke-test service token. As a second lock, the Worker entry `apps/admin/worker.mjs` (which wraps the OpenNext Worker; `assets.run_worker_first` sends every request to it, static files included) and again `src/middleware.ts` refuse (403, `src/lib/access-gate.ts`) any request without a valid Access JWT (the `Cf-Access-Jwt-Assertion` header or the `CF_Authorization` cookie) for that team and the application's AUD tag (`CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` in the `wrangler.jsonc` vars; neither is secret). Without those vars (`next dev`) or on a loopback host (a local preview), nothing is checked. A new admin hostname needs an Access application, and its AUD tag in the vars.
