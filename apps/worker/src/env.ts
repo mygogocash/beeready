@@ -43,6 +43,10 @@ export interface Env {
   TUTOR_USER_LIMIT: RateLimit;
   /** Rate limiter for POST /api/tutor from guests, keyed by client IP (many guests from one script). */
   TUTOR_IP_LIMIT: RateLimit;
+  /** PostHog project API key (public client token, phc_…). Empty = PostHog off (src/analytics.ts). */
+  POSTHOG_KEY?: string;
+  /** PostHog ingestion host, e.g. https://us.i.posthog.com or https://eu.i.posthog.com. */
+  POSTHOG_HOST?: string;
   /** Rate limiter for GET /api/account/export (download my data), keyed by user ID. */
   EXPORT_LIMIT: RateLimit;
   /**

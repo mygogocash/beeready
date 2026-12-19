@@ -8,6 +8,7 @@ import { Icon } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Champions, RankRow, xpLabel } from '@/components/ranking/board';
 import { Button, ErrorState, Screen, T } from '@/components/ui';
+import { track } from '@/lib/analytics';
 import { useRanking } from '@/lib/ranking';
 import { useStore } from '@/lib/store';
 
@@ -18,6 +19,8 @@ import { useStore } from '@/lib/store';
  */
 export default function Ranking() {
   const hydrated = useStore((s) => s.hydrated);
+  // The tab renders only while focused (see (tabs)/_layout.tsx), so this is once per visit.
+  useEffect(() => track('ranking_view', {}), []);
   const ranking = useRanking();
   const rowRef = useRef<HostInstance>(null);
   const viewport = useRef({ top: 0, height: 0 });

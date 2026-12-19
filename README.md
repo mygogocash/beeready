@@ -165,6 +165,14 @@ By default `PROMO_SPOTS` is `0` (no launch-promo spots), so new accounts start w
 
 **Free round (`/free`).** One permanent link or QR code, no sign-in: **10 questions that renew daily** at Bangkok midnight (`ROUND_QUESTIONS = 10`, `ROUND_EPOCH` and `ROUND_MS = 86_400_000` in `apps/worker/src/free-round.ts`), a countdown, the previous round, then a sign-up button. The questions come from the practice pool by a seeded shuffle, so every visitor sees the same ten. The visitor answers the whole set and submits to the server (`POST /api/free-round/grade`, rate-limited per IP); the key never reaches the browser early, and grading returns right/wrong without explanations (signing up unlocks explanations). Use `?ref=<tag>` per channel (for example `/free?ref=fbgroup1`); the tag follows the visitor into sign-up.
 
+## Analytics and privacy (PDPA)
+
+- **Cloudflare Web Analytics** is a cookieless beacon. It loads only on hosts that have a site token in `WEB_ANALYTICS_TOKEN_BY_HOST` (`apps/app/src/lib/config.ts`). The token is a public site token, and a blank one means no beacon. The same build serves dev and staging, so the token is chosen by hostname.
+- **PostHog** loads only after "ยอมรับทั้งหมด" in the consent banner, or later in ฉัน → ความเป็นส่วนตัว. Its key and host come from the Worker (`POSTHOG_KEY` and `POSTHOG_HOST`, per mode in `apps/worker/cloudflare.config.ts`, or `.dev.vars` locally) through `/api/features`. The key is a public `phc_…` project key; with no key, PostHog is off. Session replay masks all text and inputs.
+  - The person ID is a salted hash from `/api/analytics/id`, never the account ID, email or name. It stays the same when a guest links Google.
+  - Events are typed in `packages/shared/src/analytics.ts`; use `track()` from `apps/app/src/lib/analytics.ts`.
+- `/privacy` and `/terms` are Thai **drafts that need legal review**. The text in `[brackets]` is for the owner to fill in.
+
 ## Maintenance mode
 
 With the Worker secret `MAINTENANCE` set to `true`, app pages answer with a Thai "ปิดปรับปรุงชั่วคราว" page (HTTP 503, `Retry-After: 600`) and `/api/*` answers `{"error":"maintenance","retryAfter":600}` (503). `/api/health` keeps working and reports `"maintenance": true`. Static files (the app bundle, packs, icons) are still served. Learners' progress is kept, and the daily guest clean-up is skipped while maintenance is on, because guests cannot renew their session then. The first clean-up afterwards uses the usual 90-day cutoff, so a guest who could only come back during the outage, on their last days, can be deleted then: keep maintenance short. The hourly purge of already-deleted accounts still runs.

@@ -111,6 +111,8 @@ export interface ProgressDump {
   profile: Profile | null;
   attempts: AttemptRow[];
   reports: ReportRow[];
+  /** The analytics seed (see analyticsSeed), present once the analytics ID was first asked for. */
+  analyticsSeed?: string;
   /** Questions whose answer the user has been shown, and when (schema v4; absent in older dumps). */
   revealed?: RevealedRow[];
   /** The weekly-league ledger (absent in dumps from before schema v3). */
@@ -651,6 +653,19 @@ export class UserProgress extends DurableObject<Env> {
     });
   }
 
+  /**
+   * The seed of this account's analytics ID (GET /api/analytics/id): the user ID it was first asked
+   * for, kept in `meta`. importData() carries a guest's seed to the Google account they sign in with,
+   * so their analytics ID stays the same. Objects from before analytics get the key on first use; no
+   * table changes, so no schema version bump.
+   */
+  analyticsSeed(userId: string): { seed: string } | { error: 'moved' } {
+    if (this.closed()) return { error: 'moved' };
+    this.setUser(userId);
+    this.sql.exec(`INSERT INTO meta (key, value) VALUES ('analytics_seed', ?) ON CONFLICT (key) DO NOTHING`, JSON.stringify(userId));
+    return { seed: this.getMeta<string>('analytics_seed') ?? userId };
+  }
+
   /** Remembers that the user was shown these questions' answers (GET /api/check). */
   markRevealed(questionIds: string[], nowMs: number = Date.now()): void {
     this.ctx.storage.transactionSync(() => this.insertRevealed(questionIds, nowMs));
@@ -677,9 +692,10 @@ export class UserProgress extends DurableObject<Env> {
   /**
    * The snapshot a guest → account move copies (moveProgress), taken together with a fence: until
    * the move erases this object (or endMove, if it fails), attempts and name changes are refused,
-   * so nothing is accepted here after the snapshot and then lost.
+   * so nothing is accepted here after the snapshot and then lost. `seedAs` first fixes the analytics
+   * seed inside the same call so the ID stays valid on the Google account.
    */
-  exportForMove(toUserId: string): MoveExport {
+  exportForMove(toUserId: string, seedAs?: string): MoveExport {
     // One move at a time: a second sign-in of the same guest must not copy it to another account.
     if (this.closed()) return { error: 'moving' };
     const claim = this.getMeta<RankClaim>('rank_moved_to');
@@ -690,7 +706,7 @@ export class UserProgress extends DurableObject<Env> {
     const token = crypto.randomUUID();
     this.setMeta('moving', { at: Date.now(), token });
     if (!claim) this.setMeta('rank_moved_to', { to: toUserId, token, committed: false } satisfies RankClaim);
-    const dump = this.exportData();
+    const dump = this.exportData(seedAs);
     if (dump.ranking) dump.ranking.movedTo = claim?.to ?? toUserId;
     return { token, dump };
   }
@@ -740,14 +756,24 @@ export class UserProgress extends DurableObject<Env> {
     });
   }
 
-  exportData(): ProgressDump {
+  /**
+   * Everything this user has, for a move to another account. `seedAs` first fixes the analytics seed
+   * (as analyticsSeed() would), in the same call: nothing (a reset, an ID request) can come between
+   * the seed and the snapshot.
+   */
+  exportData(seedAs?: string): ProgressDump {
     // A guest deleted meanwhile (say by the clean-up) has nothing left to move.
     if (this.deleted) return { version: 1, profile: null, attempts: [], reports: [] };
+    if (seedAs) {
+      this.sql.exec(`INSERT INTO meta (key, value) VALUES ('analytics_seed', ?) ON CONFLICT (key) DO NOTHING`, JSON.stringify(seedAs));
+    }
+    const analyticsSeed = this.getMeta<string>('analytics_seed');
     return {
       version: 1,
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
+      ...(analyticsSeed ? { analyticsSeed } : {}),
       revealed: this.sql.exec<RevealedRow>(`SELECT question_id, revealed_at FROM revealed`).toArray(),
       ranking: {
         userId: this.userId(),
@@ -899,6 +925,15 @@ export class UserProgress extends DurableObject<Env> {
         this.sql.exec(`UPDATE totals SET longest_streak = max(longest_streak, ?) WHERE id = 1`, longest);
       }
       for (const r of dump.reports) this.insertReport(r.id, r.question_id, r.reason, r.note, r.created_at);
+      // A new Google account takes the guest's analytics identity only when it is the original
+      // move destination (or no destination claim exists); an account that already has one keeps it.
+      const seedAllowed = !dump.ranking?.movedTo || !userId || dump.ranking.movedTo === userId;
+      if (seedAllowed && typeof dump.analyticsSeed === 'string' && dump.analyticsSeed) {
+        this.sql.exec(
+          `INSERT INTO meta (key, value) VALUES ('analytics_seed', ?) ON CONFLICT (key) DO NOTHING`,
+          JSON.stringify(dump.analyticsSeed),
+        );
+      }
       for (const row of dump.attempts) {
         if (row.kind === 'mock') {
           this.sql.exec(

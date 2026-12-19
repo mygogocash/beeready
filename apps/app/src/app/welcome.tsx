@@ -10,12 +10,14 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { ConsentBanner } from '@/components/consent-banner';
 import { Bee } from '@/components/mascot';
 import type { BeeMood } from '@/components/mascot.types';
 import { Ask } from '@/components/onboarding/ask';
 import { StepHeader } from '@/components/onboarding/step-header';
 import { DateBody, ExamBody, GoalBody, IntroBody, StartBody } from '@/components/onboarding/steps';
 import { Button, Screen } from '@/components/ui';
+import { track } from '@/lib/analytics';
 import { catalog } from '@/lib/content';
 import { saveProfile, useStore } from '@/lib/store';
 
@@ -23,6 +25,7 @@ import { saveProfile, useStore } from '@/lib/store';
  * Onboarding (/welcome): one question per screen, the bee asking it, one big bottom button.
  * intro → exam → exam date → start mode → daily goal, then home (or the placement quiz).
  * /welcome?edit=1 (from the Me tab) skips the intro, starts from the saved profile and returns to /me.
+ * The PDPA consent banner sits under the bottom button until the learner chooses (it never covers it).
  */
 
 type StepId = 'intro' | 'exam' | 'date' | 'start' | 'goal';
@@ -47,7 +50,7 @@ export default function Welcome() {
 
 function NeutralFrame() {
   return (
-    <Screen scroll={false} testID="onboarding-loading">
+    <Screen scroll={false} testID="onboarding-loading" bottom={<ConsentBanner />}>
       <View className="flex-1 items-center justify-center">
         <Bee mood="happy" size={96} />
       </View>
@@ -86,6 +89,11 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
 
   const today = bangkokDay(nowMs);
   const step = steps[Math.min(index, steps.length - 1)];
+
+  // Funnel: each step of first-time onboarding as it is shown (sent only with consent).
+  useEffect(() => {
+    if (!edit) track('onboarding_step', { step, index });
+  }, [edit, step, index]);
   const isLast = index === steps.length - 1;
   const dateError = examDate && isDayKey(examDate) && examDate < today ? 'วันนี้ผ่านไปแล้ว ลองเลือกวันที่ยังมาไม่ถึงนะ' : null;
   const toPlacement = startMode === 'placement' && (!edit || placementPicked);
@@ -103,6 +111,9 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
     // Only the onboarding answers: in edit mode the earlier placement result (unlocked units,
     // placementPct) stays unless the quiz is taken again, which overwrites it.
     saveProfile({ examId, examDate: dateUnknown ? null : examDate, startMode, dailyGoal: goal });
+    if (!edit) {
+      track('onboarding_done', { exam: examId, start_mode: startMode, daily_goal: goal, has_exam_date: !dateUnknown && !!examDate });
+    }
     if (toPlacement) router.replace('/placement');
     else router.dismissTo(edit ? '/me' : '/');
   };
@@ -139,6 +150,7 @@ function Onboarding({ editRequested }: { editRequested: boolean }) {
     <Screen
       width="lesson"
       testID={`onboarding-step-${step}`}
+      bottom={<ConsentBanner />}
       header={
         <StepHeader
           progress={(index + 1) / steps.length}

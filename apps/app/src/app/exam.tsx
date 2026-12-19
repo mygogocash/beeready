@@ -21,6 +21,7 @@ import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, Card, Chip, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
 import { findMock, getExam, loadPack, subjectsOf, useAsync } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
+import { track } from '@/lib/analytics';
 import { getState, newId, recordResult, useStore } from '@/lib/store';
 
 /**
@@ -177,6 +178,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
     setSession(s);
     setNow(startedAt);
     setPhase('running');
+    track('mock_start', { mock: mock.id });
   };
 
   const goTo = useCallback(
@@ -233,6 +235,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
       const attemptId = newId();
       // Scored on the server: the result has no score until the response arrives (or, offline, until
       // the queued set is sent).
+      const analyticsOwner = s.analyticsOwner ?? s.owner;
       recordResult(
         {
           id: attemptId,
@@ -246,6 +249,9 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
           xp: 0,
           score: null,
           timeLimitSec: limitSec,
+          // Its score is counted for the account that originally started it (analytics),
+          // even after Google linking reassigns `owner` so the learner can resume the draft.
+          ...(analyticsOwner ? { userId: analyticsOwner } : {}),
         },
         answers,
       );

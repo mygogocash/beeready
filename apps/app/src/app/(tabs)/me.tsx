@@ -1,7 +1,8 @@
 import { formatThaiDate } from '@beeready/shared';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
+import type { ConsentChoice } from '@beeready/shared';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { MeAccountSection, useInAppGate } from '@/components/account/me-account-section';
 import { DisplayNameCard } from '@/components/display-name-card';
@@ -10,10 +11,11 @@ import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Button, Card, Screen, Sheet, T } from '@/components/ui';
 import { useAccess } from '@/lib/access';
+import { isConsentSaved, olderConsentStays, setConsent, useConsent } from '@/lib/consent';
 import { getExam } from '@/lib/content';
 import { type StoreState, resetProgress, signInWithGoogle, signOut, useStore } from '@/lib/store';
 
-/** Me (tab ฉัน): account, the name on the weekly board, stats, exam settings, reset and the sync status. */
+/** Me (tab ฉัน): account, the name on the weekly board, stats, exam settings, privacy, reset and the sync status. */
 export default function Me() {
   const hydrated = useStore((s) => s.hydrated);
   return (
@@ -190,6 +192,8 @@ function MeContent() {
         <Row icon="target" label="เป้าหมายรายวัน" value={`วันละ ${profile?.dailyGoal ?? 20} ข้อ`} />
       </Card>
 
+      <PrivacyCard />
+
       {/* Account and device: home-screen hint, in-app browser notice, บัญชีและข้อมูล */}
       <MeAccountSection />
 
@@ -248,6 +252,88 @@ function MeContent() {
         </View>
       </Sheet>
     </View>
+  );
+}
+
+const CONSENT_OPTIONS: { choice: ConsentChoice; label: string; text: string }[] = [
+  { choice: 'essential', label: 'เฉพาะที่จำเป็น', text: 'ไม่ส่งข้อมูลการใช้งาน' },
+  { choice: 'all', label: 'ยอมรับทั้งหมด', text: 'ช่วยเราปรับปรุงแอป' },
+];
+
+/**
+ * ฉัน → ความเป็นส่วนตัว: change the PDPA choice made in the banner (PostHog on or off), and the
+ * legal pages. Without a choice yet, the app behaves as "เฉพาะที่จำเป็น".
+ */
+function PrivacyCard() {
+  const consent = useConsent();
+  const current: ConsentChoice = consent?.choice ?? 'essential';
+  return (
+    <Card className="gap-3" testID="privacy-settings">
+      <View className="flex-row items-center gap-2">
+        <Icon name="lock" size={18} color="#33447A" />
+        <T className="font-bold text-navy-900">ความเป็นส่วนตัว</T>
+      </View>
+      <T className="text-sm text-ink-700">
+        ข้อมูลการใช้งาน (สถิติและบันทึกหน้าจอที่ซ่อนข้อความทั้งหมด) ช่วยให้เราปรับปรุงแอป ไม่มีชื่อ อีเมล หรือคำตอบของคุณ เปลี่ยนได้ทุกเมื่อ
+      </T>
+      <View className="gap-2 md:flex-row" role="radiogroup" aria-label="การใช้ข้อมูลเพื่อปรับปรุงแอป">
+        {CONSENT_OPTIONS.map((o) => {
+          const selected = current === o.choice;
+          return (
+            <Pressable
+              key={o.choice}
+              testID={`privacy-choice-${o.choice}`}
+              role="radio"
+              aria-checked={selected}
+              accessibilityState={{ checked: selected }}
+              onPress={() => setConsent(o.choice)}
+              className={`min-h-14 flex-row items-center gap-3 rounded-2xl border-2 px-3 py-2 md:flex-1 ${
+                selected ? 'border-navy-700 bg-navy-50' : 'border-ink-100 bg-white active:bg-navy-50'
+              }`}
+            >
+              <View
+                className={`h-5 w-5 items-center justify-center rounded-full border-2 ${
+                  selected ? 'border-navy-700' : 'border-ink-300'
+                }`}
+              >
+                {selected ? <View className="h-2.5 w-2.5 rounded-full bg-navy-700" /> : null}
+              </View>
+              <View className="flex-1">
+                <T className={`font-bold ${selected ? 'text-navy-900' : 'text-ink-700'}`}>{o.label}</T>
+                <T className="text-xs text-ink-500">{o.text}</T>
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+      {consent === null ? (
+        <T className="text-xs text-ink-500" testID="privacy-no-choice">
+          ยังไม่ได้เลือก ตอนนี้ใช้เฉพาะที่จำเป็น
+        </T>
+      ) : null}
+      {consent && !isConsentSaved() ? (
+        <T className="text-xs text-bad-700" testID="privacy-not-saved" role="alert">
+          {olderConsentStays()
+            ? 'บันทึกการเลือกในเครื่องนี้ไม่ได้ ใช้ได้เฉพาะหน้านี้ เมื่อเปิดแอปใหม่ การเลือกเดิมอาจกลับมา โปรดตรวจสอบที่นี่อีกครั้ง'
+            : 'บันทึกการเลือกในเครื่องนี้ไม่ได้ ใช้ได้เฉพาะหน้านี้ เมื่อเปิดแอปใหม่จะถามอีกครั้ง'}
+        </T>
+      ) : null}
+      <View className="-mx-2">
+        <LegalLink href="/privacy" label="นโยบายความเป็นส่วนตัว" testID="me-privacy-link" />
+        <LegalLink href="/terms" label="ข้อกำหนดการใช้งาน" testID="me-terms-link" />
+      </View>
+    </Card>
+  );
+}
+
+function LegalLink({ href, label, testID }: { href: '/privacy' | '/terms'; label: string; testID: string }) {
+  return (
+    <Link href={`${href}?from=me`} asChild>
+      <Pressable testID={testID} role="link" className="min-h-11 flex-row items-center rounded-xl px-2 active:bg-navy-50">
+        <T className="flex-1 text-navy-700">{label}</T>
+        <Icon name="chevron-right" size={18} color="#687089" />
+      </Pressable>
+    </Link>
   );
 }
 

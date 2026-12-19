@@ -1,5 +1,6 @@
 import type {
   AccessResponse,
+  AnalyticsIdResponse,
   AttemptRequest,
   BillingStatus,
   CheckResponse,
@@ -122,7 +123,7 @@ export const api = {
     ),
   /** The AI tutor's text for a question whose answer this user has seen (403 before that). */
   tutor: (questionId: string, kind: TutorKind) => request<TutorResponse>('POST', '/api/tutor', { questionId, kind }),
-  report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
+  report: (report: ReportRequest) => request<{ ok: true; userId?: string }>('POST', '/api/reports', report),
   /**
    * The weekly board. `key` goes into the URL only to skip the browser's short private cache when
    * something that changes the board for this user has happened (a new set, a new name, a new week).
@@ -132,6 +133,8 @@ export const api = {
     request<RankingResponse>('GET', `/api/ranking?week=${week}&v=${encodeURIComponent(key)}`, undefined, reload ? { cache: 'reload' } : {}),
   setDisplayName: (name: string | null) => request<DisplayNameResponse>('PUT', '/api/display-name', { name }),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
+  /** The pseudonymous analytics ID; asked for only after the learner accepts analytics. */
+  analyticsId: () => request<AnalyticsIdResponse>('GET', '/api/analytics/id'),
   /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
   deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body, 30_000),
   /** Whether a deletion whose answer was lost went through: its outcome, or null if it did not. */

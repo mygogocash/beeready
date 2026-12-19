@@ -24,6 +24,7 @@ import {
 } from '@beeready/shared';
 import { useSyncExternalStore } from 'react';
 
+import { beginGoogleLink, completeGoogleLink, forgetAnalyticsIdentity, refreshAnalytics, track } from './analytics';
 import { ApiError, api } from './api';
 import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
 import { REF_KEY } from './ref';
@@ -67,6 +68,12 @@ export interface LocalResult {
   score: AttemptScore | null;
   /** Mock exams: pass/fail per subject (judgeExam). */
   exam?: ExamResult;
+  /**
+   * The account the set was started in: its completion is tracked for that account only
+   * (analytics), and not at all when it is unknown (before a session, or results saved by an older
+   * version).
+   */
+  userId?: string;
   /** Answer and explanation per question ID, as revealed by the server (checks, or the review). */
   review?: Record<string, AnswerReveal>;
   /** The server rejected the set for good (its error code); it will not be scored. */
@@ -389,8 +396,9 @@ function adopt(server: Profile): Profile {
 let syncing: Promise<void> | null = null;
 let syncAgain = false;
 /**
- * Bumped when this device's data is wiped (account deleted): a sync or flush started before then
- * drops its results and sends nothing more, so it cannot restore or re-upload deleted data.
+ * Bumped when this device's data is wiped (account deleted, progress reset, sign-out): a sync or
+ * flush started before then drops its results and sends nothing more, so it cannot restore or
+ * re-upload erased data (a pre-reset profile the next sync would take for a local edit).
  */
 let epoch = 0;
 /** True from the start of an account deletion until the learner starts again: no sync runs. */
@@ -399,6 +407,17 @@ let syncPaused = false;
 let deleting = false;
 /** resumeSync() was called while a deletion was in flight: resume once it ends. */
 let resumeAfterDelete = false;
+
+/** A guest this page saw sign in to Google (a sign-in this device started): one learner. */
+let linked: { guest: string; user: string } | null = null;
+
+/**
+ * Whether account `current` may carry on what `owner` started (a mock exam in progress): the same
+ * account, or the Google account that guest signed in to on this page.
+ */
+export function sameLearner(owner: string, current: string | null): boolean {
+  return !!current && (current === owner || (linked?.guest === owner && linked.user === current));
+}
 
 /**
  * Display-name writes started or finished. A summary requested before one of them can carry the
@@ -458,6 +477,10 @@ async function ensureSession(): Promise<StoreUser> {
   return user;
 }
 
+/** /api/features requests: a response older than one already applied is dropped. */
+let featuresAsked = 0;
+let featuresAnswered = 0;
+
 /**
  * This tab now holds `next`, the account of the browser's session, instead of `prev`. Unsent sets,
  * cached results and mock exams in progress belong to the account that made them, and go to
@@ -477,7 +500,9 @@ function adoptAccount(prev: StoreUser | null, next: StoreUser) {
     return;
   }
   if (prev.isAnonymous && !next.isAnonymous && upgradeStartedFrom(prev.id)) {
+    linked = { guest: prev.id, user: next.id };
     reownExamDrafts(prev.id, next.id);
+    if (completeGoogleLink(prev.id)) track('google_link_done', {}, { owner: next.id });
     if (persistedUserId() === next.id) {
       const saved = readSavedState();
       const savedResults = saved?.results && typeof saved.results === 'object' ? saved.results : {};
@@ -513,8 +538,11 @@ function reownExamDrafts(from: string, to: string) {
     for (let i = 0; i < ls.length; i++) {
       const key = ls.key(i);
       if (!key?.startsWith('bee.exam.')) continue;
-      const draft = readJson<{ owner?: unknown }>(ls, key);
-      if (draft?.owner === from) ls.setItem(key, JSON.stringify({ ...draft, owner: to }));
+      const draft = readJson<{ owner?: unknown; analyticsOwner?: unknown }>(ls, key);
+      if (draft?.owner === from) {
+        const analyticsOwner = typeof draft.analyticsOwner === 'string' || draft.analyticsOwner === null ? draft.analyticsOwner : draft.owner;
+        ls.setItem(key, JSON.stringify({ ...draft, owner: to, analyticsOwner }));
+      }
     }
   } catch {
     // storage blocked: there are no drafts either
@@ -566,7 +594,16 @@ async function doSync() {
     if (state.sync !== 'ok') setState({ sync: 'syncing' });
     await ensureSession();
     if (!current()) return;
-    if (!state.features) api.features().then((features) => setState({ features }), () => {});
+    // Every sync (focus, online), so a page left open follows a change of settings, e.g. PostHog
+    // being turned off for this environment. Only the latest request counts.
+    const asked = ++featuresAsked;
+    api.features().then(
+      (features) => {
+        if (asked > featuresAnswered && JSON.stringify(features) !== JSON.stringify(state.features)) setState({ features });
+        featuresAnswered = Math.max(featuresAnswered, asked);
+      },
+      () => {},
+    );
     // A set the server cannot take now (a 5xx) stays queued for the next sync, but does not hold
     // back the profile: an edit is still saved, and the sync then counts as failed.
     let unsent: { error: unknown } | null = null;
@@ -659,6 +696,7 @@ function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: n
           const res = await api.recordAttempt(attempt);
           if (at !== epoch) return { rejected };
           const local = state.results[attempt.id];
+          if (local && !local.score && res.review) trackServerScored(local, res);
           setState({
             server: keepNewerName(res.summary, since),
             pending: state.pending.filter((p) => p.id !== attempt.id),
@@ -699,6 +737,32 @@ function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: n
     });
   }
   return flushing;
+}
+
+/**
+ * Mock exams and placement: tracked once, when the server's score arrives, for the account the set
+ * was made in (a set saved after a session change still belongs to the learner who took it).
+ */
+function trackServerScored(local: LocalResult, res: RecordAttemptResponse) {
+  if (!local.userId) return; // whose set it was is unknown: not counted for anyone
+  const { attempt } = res;
+  const opts = { owner: local.userId };
+  if (local.kind === 'placement') {
+    track('placement_done', { score: attempt.pct, correct: attempt.correct, total: attempt.total }, opts);
+  } else if (local.kind === 'mock') {
+    const scored = withServerScore(local, res);
+    track(
+      'mock_submit',
+      {
+        mock: local.setId,
+        score: attempt.pct,
+        passed: !!scored.exam?.passed,
+        answered: scored.score?.answered ?? 0,
+        total: attempt.total,
+      },
+      opts,
+    );
+  }
 }
 
 // ---- actions ----------------------------------------------------------------------------------------
@@ -757,6 +821,22 @@ export function recordResult(result: LocalResult, answers: AnswerInput[]): void 
     for (const id of removable.slice(0, ids.length - MAX_RESULTS)) delete results[id];
   }
   setState({ results, pending: [...state.pending.filter((p) => p.id !== request.id), request] });
+  // Practice sets are already scored (each answer was checked by the server).
+  // For the account the set was started in (not one that took over the session meanwhile).
+  if (result.score && result.userId && (result.kind === 'lesson' || result.kind === 'drill')) {
+    track(
+      'lesson_done',
+      {
+        kind: result.kind,
+        unit: result.setId,
+        score: result.score.pct,
+        correct: result.score.correct,
+        total: result.score.total,
+        duration_sec: result.durationSec,
+      },
+      { owner: result.userId },
+    );
+  }
   void sync();
 }
 
@@ -810,7 +890,9 @@ export async function reportQuestion(
   note?: string,
   tutorKind?: TutorKind,
 ): Promise<void> {
-  await api.report({ questionId, reason, note: note?.trim() || undefined, tutorKind });
+  const res = await api.report({ questionId, reason, note: note?.trim() || undefined, tutorKind });
+  // The note is free text: it never goes to analytics. Validate attribution against the Worker's owner.
+  if (res.userId) track('report_question', { question: questionId, reason }, { owner: res.userId });
 }
 
 /**
@@ -869,13 +951,19 @@ async function fetchTutor(questionId: string, kind: TutorKind, choice?: number |
  * sign-in is noted (markUpgrade): what is still unsent then follows the guest to the Google account.
  */
 export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
+  track('google_link_start', {}, { now: true });
   await sync();
-  if (state.user?.isAnonymous) markUpgrade(state.user.id);
+  const guest = state.user;
+  if (guest?.isAnonymous) markUpgrade(guest.id);
   const { url } = await api.signInGoogleUrl(returnTo);
+  if (guest?.isAnonymous) beginGoogleLink(guest.id);
   window.location.assign(url);
 }
 
+/** Erases this device's account data; answers to requests already on their way are dropped. */
 function clearLocal() {
+  epoch += 1;
+  linked = null;
   resetMoveRetries();
   setState({ user: null, server: null, pending: [], results: {}, profile: null, profilePatch: null, sync: 'idle' });
 }
@@ -886,13 +974,27 @@ function clearLocal() {
  */
 export async function signOut(): Promise<void> {
   await api.signOut();
+  forgetAnalyticsIdentity();
   clearLocal();
 }
 
 /** Erases this account's progress on the server and this device. */
 export async function resetProgress(): Promise<void> {
-  await api.resetProgress();
+  try {
+    await api.resetProgress();
+  } catch (e) {
+    // The response may be lost after the server erased everything, analytics seed included: ask for
+    // the ID again (it is the same one if nothing changed).
+    forgetAnalyticsIdentity();
+    refreshAnalytics();
+    throw e;
+  }
+  forgetAnalyticsIdentity();
   clearLocal();
+  // The session is still valid: pick the (now empty) account up again at once, so the analytics ID
+  // is back before the learner finishes onboarding. A sync already on its way started before the
+  // erase: its answers are dropped (clearLocal bumps the epoch), and this one follows it.
+  void sync();
 }
 
 /**
@@ -991,6 +1093,9 @@ function finishDeletion(userId: string, at: number) {
 /** Drops `userId`'s state from this tab and from this browser's storage (see finishDeletion). */
 function dropAccount(userId: string) {
   epoch += 1;
+  linked = null;
+  // An account boundary for analytics too: nothing more is sent under the deleted account's ID.
+  forgetAnalyticsIdentity();
   markDeleted(userId);
   // The whole device is wiped only when the account stored here is the one deleted. Otherwise
   // (another account's state is stored, or none, e.g. a ครูผู้ช่วย deletion on a browser whose

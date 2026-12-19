@@ -1,3 +1,4 @@
+import type { PosthogConfig } from './analytics';
 import type { Readiness, TopicStat } from './readiness';
 import type { AnswerReveal } from './content';
 import type { TutorKind } from './tutor';
@@ -117,6 +118,8 @@ export interface FeaturesResponse {
   tutor: boolean;
   emailVerification?: boolean;
   env: string;
+  /** PostHog for this environment; null when no project key is configured (local, CI). */
+  posthog: PosthogConfig | null;
 }
 
 export interface SessionUser {

@@ -365,7 +365,7 @@ export async function moveProgress(
   const to = ns.getByName(toUserId);
   // Deletion (or an earlier link) already retired this source: there is nothing left to move.
   const exportForMove = () =>
-    from.exportForMove(toUserId).catch((error: unknown) => {
+    from.exportForMove(toUserId, fromUserId).catch((error: unknown) => {
       if (isUserDeleted(error)) return null;
       throw error;
     });

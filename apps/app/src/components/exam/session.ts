@@ -1,6 +1,6 @@
 import type { QuestionPack } from '@beeready/shared';
 
-import { accountGone } from '@/lib/store';
+import { accountGone, sameLearner } from '@/lib/store';
 
 /**
  * The in-progress mock exam, saved in localStorage under `bee.exam.<mockId>` after every change,
@@ -22,10 +22,17 @@ export interface ExamSession {
   /** Milliseconds spent on each question (added when leaving it). */
   times: number[];
   /**
-   * The account that started it, when known: another account on this device never resumes it, and
-   * deleting that account removes it (store.ts, dropAccount).
+   * The account that started it, when known: another account on this device never resumes it,
+   * deleting that account removes it (store.ts, dropAccount), and its score is counted for that
+   * account only (analytics). The Google account its guest signed in to on this page carries on.
    */
   owner?: string | null;
+  /**
+   * Immutable analytics owner: the account that originally started this exam. Reowning a draft
+   * during Google sign-in updates `owner` so the learner can resume, while `analyticsOwner` stays
+   * pinned to the guest so completion tracking enforces ID-equivalence.
+   */
+  analyticsOwner?: string | null;
 }
 
 export const sessionKey = (mockId: string) => `bee.exam.${mockId}`;
@@ -43,6 +50,7 @@ export function newSession(pack: QuestionPack, startedAt: number, deadline: numb
   return {
     v: 1,
     owner,
+    analyticsOwner: owner,
     packId: pack.id,
     packVersion: pack.version,
     startedAt,
@@ -70,7 +78,7 @@ export function readSession(mockId: string, pack: QuestionPack, owner: string | 
       ls.removeItem(sessionKey(mockId));
       return null;
     }
-    if (s?.owner && s.owner !== owner) return null;
+    if (s?.owner && !sameLearner(s.owner, owner)) return null;
     const n = pack.questions.length;
     const valid =
       s &&
@@ -91,7 +99,8 @@ export function readSession(mockId: string, pack: QuestionPack, owner: string | 
     }
     const times = Array.isArray(s.times) && s.times.length === n ? s.times.map((t) => (Number.isFinite(t) ? t : 0)) : Array(n).fill(0);
     const current = Number.isInteger(s.current) ? Math.min(n - 1, Math.max(0, s.current as number)) : 0;
-    return { ...(s as ExamSession), flags: s.flags!.map(Boolean), times, current };
+    const analyticsOwner = s.analyticsOwner ?? s.owner ?? null;
+    return { ...(s as ExamSession), analyticsOwner, flags: s.flags!.map(Boolean), times, current };
   } catch {
     return null;
   }
@@ -100,7 +109,7 @@ export function readSession(mockId: string, pack: QuestionPack, owner: string | 
 /** Whether this session may still be saved or submitted for the account on this device now. */
 export function sessionStillMine(session: ExamSession, owner: string | null): boolean {
   if (!session.owner) return true;
-  return session.owner === owner && !accountGone(session.owner);
+  return sameLearner(session.owner, owner) && !accountGone(session.owner);
 }
 
 export function writeSession(mockId: string, session: ExamSession): void {

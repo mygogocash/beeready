@@ -1,4 +1,5 @@
 import {
+  type AnalyticsIdResponse,
   type AttemptKind,
   type AttemptRequest,
   type CheckResponse,
@@ -41,6 +42,7 @@ import {
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import { analyticsId, posthogConfig } from './analytics';
 import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } from './auth';
 import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
@@ -254,6 +256,7 @@ app.get('/features', (c) => {
     tutor: tutorEnabled(c.env),
     emailVerification: emailVerificationOn(c.env),
     env: new URL(c.env.BETTER_AUTH_URL).hostname,
+    posthog: posthogConfig(c.env),
   };
   return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
 });
@@ -272,6 +275,21 @@ app.get('/me', async (c) => {
         sessionSource: count() === 0 ? 'cookie-cache' : 'database',
       }
     : { user: null };
+  return c.json(body, 200, noStore);
+});
+
+/**
+ * The learner's pseudonymous analytics ID. The app asks for it only after the learner accepted
+ * analytics (ยอมรับทั้งหมด), and sends PostHog this ID, never the user ID, email or name. It is
+ * derived from a seed kept in the user's Durable Object, which moves with the guest's progress when
+ * they sign in with Google, so the ID (and the funnels) stay the same.
+ */
+app.get('/analytics/id', async (c) => {
+  const user = await requireUser(c, { fresh: true });
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const res = await progressNs(c).getByName(user.id).analyticsSeed(user.id);
+  if ('error' in res) return c.json({ error: 'session_moved' }, 401, noStore);
+  const body: AnalyticsIdResponse = { id: await analyticsId(c.env.BETTER_AUTH_SECRET, res.seed), userId: user.id };
   return c.json(body, 200, noStore);
 });
 
@@ -433,7 +451,7 @@ app.post('/reports', async (c) => {
     // The admin's inbox copy has no user ID. A failure here never fails the learner's report.
     await saveReportCopy(c.env.DB, report).catch((e: unknown) => console.error(JSON.stringify({ event: 'question_report_copy_failed', error: String(e) })));
   }
-  return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
+  return c.json({ ok: true, userId: user.id }, outcome === 'created' ? 201 : 200, noStore);
 });
 
 /**

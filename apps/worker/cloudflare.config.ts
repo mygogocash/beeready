@@ -52,6 +52,12 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * not declared for deployed modes (cf refuses to deploy while a declared secret is unset): set it
  * with `cf workers secrets update` and `cf deploy` keeps it (README, "AI tutor").
  *
+ * Analytics: PostHog's project key and host per mode (posthogKey, posthogHost; locally POSTHOG_KEY
+ * and POSTHOG_HOST in .dev.vars). The key is a public client token; empty = PostHog off, and the
+ * app only loads it after the learner accepts analytics. Served to the app by GET /api/features.
+ * The Cloudflare Web Analytics site token is per host in apps/app/src/lib/config.ts, because the
+ * beacon goes in the static HTML, which is the same build for every mode.
+ *
  * Secrets are never set here. Remote: `cf workers secrets update` (or
  * `cf deploy --secrets-file`). Local: the gitignored .dev.vars file.
  */
@@ -71,6 +77,9 @@ const MODES = {
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
 		// Empty = Google sign-in off; the app hides the button.
 		googleClientId: "" as string,
+		// PostHog project API key (phc_…, public) and ingestion host. Empty key = PostHog off.
+		posthogKey: "" as string,
+		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
 		exportLimitNamespace: "7121",
@@ -87,6 +96,8 @@ const MODES = {
 		r2: { name: "beeready-kru-content-staging" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
+		posthogKey: "" as string,
+		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
 		exportLimitNamespace: "7122",
@@ -104,6 +115,8 @@ const MODES = {
 		r2: { name: "beeready-kru-content-prod" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
+		posthogKey: "" as string,
+		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7104",
 		checkLimitNamespace: "7114",
 		exportLimitNamespace: "7124",
@@ -245,6 +258,9 @@ export default defineConfig((ctx) => {
 					TUTOR_GATEWAY_URL: bindings.text("https://gateway.test/v1/test-account/beeready/anthropic"),
 					TUTOR_USER_LIMIT: bindings.rateLimit({ namespace: "7143", simple: TUTOR_USER_LIMIT }),
 					TUTOR_IP_LIMIT: bindings.rateLimit({ namespace: "7153", simple: TUTOR_IP_LIMIT }),
+					// A made-up project key, so /api/features reports PostHog in the tests.
+					POSTHOG_KEY: bindings.text("phc_testOnlyKey0123456789abcdef"),
+					POSTHOG_HOST: bindings.text("https://posthog.test.invalid"),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -339,6 +355,8 @@ export default defineConfig((ctx) => {
 				TUTOR_USER_LIMIT: bindings.rateLimit({ namespace: mode.tutorUserLimitNamespace, simple: TUTOR_USER_LIMIT }),
 				TUTOR_IP_LIMIT: bindings.rateLimit({ namespace: mode.tutorIpLimitNamespace, simple: TUTOR_IP_LIMIT }),
 				...tutorSecrets,
+				POSTHOG_KEY: bindings.text(local ? (devVars.POSTHOG_KEY ?? "") : mode.posthogKey),
+				POSTHOG_HOST: bindings.text(local ? (devVars.POSTHOG_HOST ?? mode.posthogHost) : mode.posthogHost),
 			},
 			exports: WORKER_EXPORTS,
 			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON }), triggers.scheduled({ schedule: PURGE_QUEUE_CRON })],
