@@ -278,7 +278,7 @@ export interface KruPrintResponse {
   userName: string;
 }
 
-/** GET /api/kru/catalog: catalog merged with live R2 sets/tracks when available. */
+/** GET /api/kru/catalog: catalog merged with live R2 sets/tracks/lessons when available. */
 export interface KruCatalogResponse {
   catalog: KruCatalog;
   source: 'r2' | 'bundled';
@@ -286,6 +286,7 @@ export interface KruCatalogResponse {
   updatedAt?: string;
   totalQuestions?: number;
   flashcardCount?: number;
+  lessonCount?: number;
 }
 
 export interface KruFlashcard {

@@ -18,6 +18,8 @@ export type LessonBlock =
   | { type: 'table'; header: string[]; rows: string[][] }
   /** A tip box ("ทริก: ..."). */
   | { type: 'tip'; text: string }
+  /** A warning/trap callout box ("จุดระวัง / ข้อสอบชอบหลอก"). */
+  | { type: 'trap'; text: string }
   | { type: 'list'; items: string[] };
 
 export interface LessonSection {
@@ -45,7 +47,7 @@ export interface LessonDoc {
   nextLessonId?: string;
 }
 
-const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'list']);
+const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'trap', 'list']);
 
 /** Problems in a lesson doc (empty when fine). */
 export function validateLesson(doc: LessonDoc): string[] {
@@ -75,17 +77,25 @@ export function validateLesson(doc: LessonDoc): string[] {
       }
       if (b.type === 'table') {
         if (!Array.isArray(b.header) || !b.header.length) errors.push(`section ${s.id}: table without header`);
+        else if (b.header.some((h) => typeof h !== 'string' || !h.trim())) {
+          errors.push(`section ${s.id}: table header must contain non-empty strings`);
+        }
         if (!Array.isArray(b.rows)) {
           errors.push(`section ${s.id}: table missing rows`);
         } else if (Array.isArray(b.header)) {
           for (const r of b.rows) {
             if (!Array.isArray(r) || r.length !== b.header.length) {
               errors.push(`section ${s.id}: table row has ${Array.isArray(r) ? r.length : 'invalid'} cells, header has ${b.header.length}`);
+            } else if (r.some((c) => typeof c !== 'string')) {
+              errors.push(`section ${s.id}: table row cells must be strings`);
             }
           }
         }
       } else if (b.type === 'list') {
         if (!Array.isArray(b.items) || !b.items.length) errors.push(`section ${s.id}: empty list`);
+        else if (b.items.some((item) => typeof item !== 'string' || !item.trim())) {
+          errors.push(`section ${s.id}: list items must be non-empty strings`);
+        }
       } else if (typeof b.text !== 'string' || !b.text.trim()) {
         errors.push(`section ${s.id}: empty ${b.type}`);
       }
@@ -93,6 +103,7 @@ export function validateLesson(doc: LessonDoc): string[] {
   }
   const quiz = Array.isArray(doc.quiz) ? doc.quiz : null;
   if (!quiz || quiz.length !== LESSON_QUIZ_SIZE) errors.push(`quiz must have ${LESSON_QUIZ_SIZE} questions, has ${quiz?.length ?? 0}`);
+  if (quiz && quiz.some((q) => typeof q !== 'string' || !q.trim())) errors.push('quiz entries must be non-empty strings');
   if (quiz && new Set(quiz).size !== quiz.length) errors.push('quiz repeats a question');
   return errors;
 }

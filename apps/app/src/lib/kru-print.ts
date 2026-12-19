@@ -31,7 +31,7 @@ function writeDoc(w: Window, html: string) {
   w.document.close();
 }
 
-export type PrintTarget = { lessonId: string } | { all: true };
+export type PrintTarget = { lessonId: string } | { all: true; part?: 'a' | 'b' | 'c' };
 
 /**
  * Prints `target` in `mode`. Returns an error message for the page to show (popup blocked, no
@@ -49,7 +49,7 @@ export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: st
   if (!w.closed) writeDoc(w, WAIT_HTML);
   let data: KruPrintResponse;
   try {
-    data = 'all' in target ? await kruApi.printAll(owner) : await kruApi.printLesson(target.lessonId, owner);
+    data = 'all' in target ? await kruApi.printAll(owner, target.part) : await kruApi.printLesson(target.lessonId, owner);
   } catch (e) {
     if (!w.closed) w.close();
     if (e instanceof ApiError && e.code === 'paid_only') return 'พิมพ์ทั้งชุดได้เฉพาะแพ็กเกจแบบชำระเงิน';

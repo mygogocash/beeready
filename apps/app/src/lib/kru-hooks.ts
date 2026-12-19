@@ -180,10 +180,11 @@ export function refreshKruMe(): Promise<void> {
   return loading;
 }
 
-// Back online after a failed load: load the learner again (a page left on "Loading" recovers).
+// Back online after a failed load: load the learner (and catalog) again.
 if (typeof window !== 'undefined') {
   window.addEventListener?.('online', () => {
     if (meFailed && !meLoading) refreshKruMe().catch(() => undefined);
+    if (catalogState.failed && !catalogLoading) void refreshKruCatalog();
   });
 }
 
@@ -302,8 +303,10 @@ interface KruCatalogState {
   updatedAt?: string;
   totalQuestions?: number;
   flashcardCount?: number;
+  lessonCount?: number;
   loading: boolean;
   loaded: boolean;
+  failed: boolean;
 }
 
 const DEFAULT_CATALOG_STATE: KruCatalogState = {
@@ -311,10 +314,13 @@ const DEFAULT_CATALOG_STATE: KruCatalogState = {
   source: 'bundled',
   loading: false,
   loaded: false,
+  failed: false,
 };
 
 let catalogState: KruCatalogState = DEFAULT_CATALOG_STATE;
 let catalogLoading: Promise<void> | null = null;
+let catalogRetryAfter = 0;
+const CATALOG_RETRY_COOLDOWN_MS = 10_000;
 const catalogListeners = new Set<() => void>();
 const emitCatalog = () => catalogListeners.forEach((l) => l());
 
@@ -332,6 +338,7 @@ export function refreshKruCatalog(): Promise<void> {
           res.catalog.parts.length > 0 &&
           Array.isArray(res.catalog.sets);
         if (valid) {
+          catalogRetryAfter = 0;
           catalogState = {
             catalog: res.catalog,
             source: res.source === 'r2' ? 'r2' : 'bundled',
@@ -339,17 +346,21 @@ export function refreshKruCatalog(): Promise<void> {
             updatedAt: res.updatedAt,
             totalQuestions: res.totalQuestions,
             flashcardCount: res.flashcardCount,
+            lessonCount: res.lessonCount,
             loading: false,
             loaded: true,
+            failed: false,
           };
         } else {
-          catalogState = { ...catalogState, loading: false, loaded: true };
+          catalogRetryAfter = Date.now() + CATALOG_RETRY_COOLDOWN_MS;
+          catalogState = { ...catalogState, loading: false, loaded: false, failed: true };
         }
         emitCatalog();
       },
       () => {
-        // Silent graceful fallback: keep static KRU_CATALOG (or last valid catalog).
-        catalogState = { ...catalogState, loading: false, loaded: true };
+        // Keep static KRU_CATALOG (or last valid catalog), mark failed so UI/mounts can retry.
+        catalogRetryAfter = Date.now() + CATALOG_RETRY_COOLDOWN_MS;
+        catalogState = { ...catalogState, loading: false, loaded: false, failed: true };
         emitCatalog();
       },
     )
@@ -371,11 +382,12 @@ export function useKruCatalog() {
     () => DEFAULT_CATALOG_STATE,
   );
   useEffect(() => {
-    if (!catalogState.loaded && !catalogLoading) {
+    if (!catalogState.loaded && !catalogLoading && Date.now() >= catalogRetryAfter) {
       void refreshKruCatalog();
     }
   }, []);
   const reload = useCallback(() => {
+    catalogRetryAfter = 0;
     void refreshKruCatalog();
   }, []);
   return { ...state, reload };

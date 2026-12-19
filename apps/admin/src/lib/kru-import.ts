@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 
-import { KRU_CATALOG, type KeyedQuestion, type LessonDoc } from '@beeready/shared'
+import { KRU_CATALOG, type KeyedQuestion, type LessonDoc, validateLesson } from '@beeready/shared'
 import type { Payload } from 'payload'
 
 import { IMPORT_PACKS_CONTEXT } from '../collections/Questions'
@@ -66,12 +66,17 @@ async function ensureKruCatalog(payload: Payload) {
   return { examId: examDoc.id, subjectIds, topicIds }
 }
 
+export interface ImportKruOptions {
+  /** Optional directory containing LessonDoc or KruR2LessonFile JSONs (default: `content/kru/lessons`). */
+  lessonsDir?: string
+}
+
 /**
- * Creates the questions, lessons and sets of content/kru that the CMS does not have yet, as
- * published (questions before sets so sets can be edited/republished without missing refs).
- * Idempotent.
+ * Creates the questions, lessons and sets of content/kru (plus optional external `lessonsDir`)
+ * that the CMS does not have yet, as published (questions before sets so sets can be
+ * edited/republished without missing refs). Idempotent.
  */
-export async function importKruContent(payload: Payload) {
+export async function importKruContent(payload: Payload, options: ImportKruOptions = {}) {
   const report = { questions: 0, lessons: 0, sets: 0, existing: 0 }
 
   const questionsDir = path.join(KRU_DIR, 'questions')
@@ -115,16 +120,26 @@ export async function importKruContent(payload: Payload) {
     }
   }
 
-  const lessonDir = path.join(KRU_DIR, 'lessons')
-  for (const file of readdirSync(lessonDir).filter((f) => f.endsWith('.json')).sort()) {
-    const doc = JSON.parse(readFileSync(path.join(lessonDir, file), 'utf8')) as LessonDoc
-    const found = await payload.find({ collection: 'lessons', where: { lessonId: { equals: doc.id } }, limit: 1, depth: 0, overrideAccess: true })
-    if (found.docs.length) {
-      report.existing++
-      continue
+  const lessonDir = options.lessonsDir ? path.resolve(options.lessonsDir) : path.join(KRU_DIR, 'lessons')
+  if (options.lessonsDir && !existsSync(lessonDir)) {
+    throw new Error(`Lessons directory not found: ${lessonDir}`)
+  }
+  if (existsSync(lessonDir)) {
+    for (const file of readdirSync(lessonDir).filter((f) => f.endsWith('.json')).sort()) {
+      const parsed = JSON.parse(readFileSync(path.join(lessonDir, file), 'utf8')) as LessonDoc | { doc: LessonDoc }
+      const doc = 'doc' in parsed && parsed.doc && typeof parsed.doc === 'object' ? parsed.doc : (parsed as LessonDoc)
+      const problems = validateLesson(doc)
+      if (problems.length > 0) {
+        throw new Error(`${file}: invalid lesson doc: ${problems.join('; ')}`)
+      }
+      const found = await payload.find({ collection: 'lessons', where: { lessonId: { equals: doc.id } }, limit: 1, depth: 0, overrideAccess: true })
+      if (found.docs.length) {
+        report.existing++
+        continue
+      }
+      await payload.create({ collection: 'lessons', data: { lessonId: doc.id, status: 'published', doc: doc as never }, overrideAccess: true, context: { [IMPORT_KRU_CONTEXT]: true } })
+      report.lessons++
     }
-    await payload.create({ collection: 'lessons', data: { lessonId: doc.id, status: 'published', doc: doc as never }, overrideAccess: true, context: { [IMPORT_KRU_CONTEXT]: true } })
-    report.lessons++
   }
 
   const { sets } = JSON.parse(readFileSync(path.join(KRU_DIR, 'sets.json'), 'utf8')) as SetsFile

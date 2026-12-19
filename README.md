@@ -111,10 +111,11 @@ The ครูผู้ช่วย live question bank lives in a **private R2 bu
 - **Syllabus:** `KRU_CATALOG` retains all legacy `a-teacher-*` topic IDs and the 4 bundled sets while adding `CAT01` (`a-analysis-inequalities`, `a-analysis-tables`, `a-analysis-logic`), `CAT03` (`a-teacher-admin`, `a-teacher-governance`, `a-teacher-procedure`, `a-teacher-conduct`), `CAT04` (`b-teaching-curriculum`, `b-teaching-psychology`, `b-teaching-assessment`, `b-law-education`), `CAT05` + 14 majors (`b-major-stem`, `b-major-humanities`, `b-major-early`, `b-major-01`–`b-major-14`), and Part C SJT (`c-sjt`: `c-sjt-ethics`, `c-sjt-demo`).
 - **Drive Golden Seed importer CLI (`scripts/import-drive-qbank.ts`):**
   ```sh
-  bun run qbank:fixture                                   # synthetic CI fixture + --verify
+  bun run qbank:fixture                                   # synthetic CI fixture + lessons + --verify
   bun run scripts/import-drive-qbank.ts \
     --source <golden_2400.jsonl> \
     --flashcards <flashcards.jsonl> \
+    --lessons <rag_curriculum_chunks.jsonl> \
     --engine <engine_600m.py> \
     --major-count 100 --seed 42 \
     --out .cache/kru-r2 --verify                          # verify locally (.cache/ is gitignored)
@@ -125,9 +126,11 @@ The ครูผู้ช่วย live question bank lives in a **private R2 bu
   bunx cf r2 buckets create --name beeready-kru-content-dev --location-hint apac --mode dev
   bun run scripts/import-drive-qbank.ts \
     --source <golden_2400.jsonl> --flashcards <flashcards.jsonl> \
+    --lessons <rag_curriculum_chunks.jsonl> \
     --engine <engine_600m.py> --major-count 100 --seed 42 \
-    --verify --upload --bucket beeready-kru-content-dev
+    --verify --upload --bucket beeready-kru-content-dev --confirm-remote-upload
   ```
+  Structured lessons (`kru/live/lessons/<lessonId>.json`) replace raw PDFs with fast, maintainable JSON (`LessonDoc`) across PreStudy, Textbook, and Visual Atlas tiers. Use `--export-admin-lessons <dir>` or `KRU_LESSONS_DIR=../../.cache/kru-r2/lessons bun run import:kru` in `apps/admin` to load them into Payload Admin Studio for ongoing editing.
 
 ## Deploy
 

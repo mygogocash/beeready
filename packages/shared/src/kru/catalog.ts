@@ -9,7 +9,7 @@
  * format later (portfolio references and interview questions to practise).
  */
 
-import type { KruMajorId } from './majors';
+import { type KruMajorId, isKruMajorId } from './majors';
 
 export type KruPartId = 'a' | 'b' | 'c';
 
@@ -52,11 +52,17 @@ export interface KruSubject {
   topics: { id: string; title: string }[];
 }
 
+export type KruLessonTier = 'prestudy' | 'textbook' | 'atlas';
+
 /** One lesson (knowledge page). Its text is a LessonDoc (lesson.ts), fetched by id. */
 export interface KruLessonInfo {
   id: string;
   partId: KruPartId;
   subjectId: string;
+  /** Major-specific lessons only (วิชาเอก). */
+  majorId?: KruMajorId;
+  /** Content tier for badges and filtering. */
+  tier?: KruLessonTier;
   /** Order inside the part's full list ("Overall" runs first to last). */
   order: number;
   title: string;
@@ -158,6 +164,7 @@ export function validateKruCatalog(catalog: KruCatalog): string[] {
     unique(l.id, 'lesson');
     const s = kruSubject(catalog, l.subjectId);
     if (!s || s.partId !== l.partId) errors.push(`lesson ${l.id}: unknown subject ${l.subjectId} in part ${l.partId}`);
+    if (l.majorId !== undefined && !isKruMajorId(l.majorId)) errors.push(`lesson ${l.id}: unknown major ${String(l.majorId)}`);
     for (const t of l.topicIds) if (topics.get(t) !== l.subjectId) errors.push(`lesson ${l.id}: topic ${t} not in ${l.subjectId}`);
   }
   for (const set of catalog.sets) {

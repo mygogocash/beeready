@@ -54,8 +54,9 @@ export default function PartPage() {
   const partReady = part.contentReady || hasSets;
   const latest = analysis.data?.latestFull[part.id] ?? null;
 
-  // ภาค ค: show portfolio link clearly AND show SJT (c-sjt) practice sets when available.
+  // ภาค ค: show portfolio link clearly, lessons strip, AND SJT (c-sjt) practice sets when available.
   if (part.format === 'portfolio') {
+    const partCLessons = lessonsOf(catalog, 'c');
     const sjtSets = partSets.filter(
       (x) => x.subjectId === 'c-sjt' || x.topicIds.some((t) => t.startsWith('c-sjt')),
     );
@@ -71,6 +72,21 @@ export default function PartPage() {
           </Text>
           <Button href="/kru/portfolio" variant="honey" label="เปิดคู่มือแฟ้มสะสมงาน" testID="part-c-portfolio-link" />
         </Card>
+
+        {partCLessons.length > 0 ? (
+          <>
+            <SectionTitle
+              title="Lessons"
+              sub="บทเรียนเตรียมสัมภาษณ์ แฟ้มสะสมงาน และการสาธิตการสอน"
+              right={<TextLink href="/kru/lessons?part=c" label="ดูบทเรียนทั้งหมด" size="body" />}
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-5 pb-2 pr-4" testID="part-c-lessons">
+              {partCLessons.slice(0, 8).map((l) => (
+                <LessonCard key={l.id} lesson={l} understanding={lessons.data?.understanding[l.id] ?? null} />
+              ))}
+            </ScrollView>
+          </>
+        ) : null}
 
         <SectionTitle
           title="ฝึกสถานการณ์จำลอง (SJT)"
@@ -104,7 +120,16 @@ export default function PartPage() {
   }
 
   const pa = analysis.data?.analysis.parts.find((p) => p.partId === part.id);
-  const list = lessonsOf(catalog, part.id, filter === 'overall' ? undefined : filter);
+  const isMyMajorLesson = (l: (typeof catalog.lessons)[number]) =>
+    !!learnerMajorId && (l.majorId === learnerMajorId || l.topicIds.includes(`b-${learnerMajorId}`));
+  const list = lessonsOf(catalog, part.id, filter === 'overall' ? undefined : filter).sort((a, b) => {
+    if (part.id === 'b' && learnerMajorId) {
+      const am = isMyMajorLesson(a) ? 0 : 1;
+      const bm = isMyMajorLesson(b) ? 0 : 1;
+      if (am !== bm) return am - bm;
+    }
+    return a.order - b.order;
+  });
   const h = history.data;
   // The next new set of what the filter shows: the whole part, or the picked subject.
   const nextSet = h ? (filter === 'overall' ? h.nextSet : (h.nextBySubject[filter] ?? null)) : null;
@@ -226,7 +251,12 @@ export default function PartPage() {
           />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-5 pb-2 pr-4">
             {list.slice(0, 8).map((l) => (
-              <LessonCard key={l.id} lesson={l} understanding={lessons.data?.understanding[l.id] ?? null} />
+              <LessonCard
+                key={l.id}
+                lesson={l}
+                understanding={lessons.data?.understanding[l.id] ?? null}
+                highlightMajor={part.id === 'b' && isMyMajorLesson(l)}
+              />
             ))}
           </ScrollView>
         </>
