@@ -17,7 +17,9 @@ const UNVERIFIED = `
   AND EXISTS (SELECT 1 FROM account a WHERE a.user_id = u.id AND a.provider_id = 'credential')
   AND NOT EXISTS (SELECT 1 FROM account a WHERE a.user_id = u.id AND a.provider_id != 'credential')
   AND NOT EXISTS (SELECT 1 FROM session s WHERE s.user_id = u.id)
-  AND NOT EXISTS (SELECT 1 FROM kru_learner l WHERE l.user_id = u.id)`;
+  AND NOT EXISTS (SELECT 1 FROM kru_learner l WHERE l.user_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM pass p WHERE p.user_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM promo_claim pc WHERE pc.user_id = u.id)`;
 
 /**
  * A new sign-up for an address that only has an unverified email account REPLACES that account,
@@ -28,7 +30,7 @@ const UNVERIFIED = `
 export async function replaceUnverifiedByEmail(db: D1Database, email: string, since: number): Promise<number> {
   if (!Number.isFinite(since) || since <= 0) return 0;
   const r = await db
-    .prepare(`DELETE FROM user WHERE id IN (SELECT u.id FROM user u WHERE lower(u.email) = lower(?) AND ${UNVERIFIED.replace('AND u.created_at < ?', 'AND ? > 0')})`)
+    .prepare(`DELETE FROM user WHERE id IN (SELECT u.id FROM user u WHERE u.email = lower(?) AND ${UNVERIFIED.replace('AND u.created_at < ?', 'AND ? > 0')})`)
     .bind(email, since, Date.now()).run();
   return r.meta.changes ?? 0;
 }

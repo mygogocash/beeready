@@ -58,6 +58,11 @@ export interface Env {
    * like MAINTENANCE). Unset: that route answers 404, as if it did not exist.
    */
   REPORTS_READ_TOKEN?: string;
+  /**
+   * Bearer token the admin studio uses to write admin settings (PUT /api/admin/kru-settings).
+   * Separate from REPORTS_READ_TOKEN, which stays read-only for reports.
+   */
+  SETTINGS_WRITE_TOKEN?: string;
   /** Sender for account mail; default noreply@formulal.cc. */
   MAIL_FROM?: string;
 }

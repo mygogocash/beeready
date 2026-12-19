@@ -23,13 +23,20 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 export async function verifyPassword({ hash, password }: { hash: string; password: string }): Promise<boolean> {
-  const [prefix, iter, salt, expected] = hash.split('$');
+  const parts = hash.split('$');
+  if (parts.length !== 4) return false;
+  const [prefix, iter, salt, expected] = parts;
   const iterations = Number(iter);
   if (prefix !== PREFIX || !salt || !expected || !Number.isInteger(iterations) || iterations < 1 || iterations > ITERATIONS) return false;
-  const actual = await derive(password, unb64(salt), iterations);
-  const want = unb64(expected);
+  let saltBytes: Uint8Array;
+  let want: Uint8Array;
+  try {
+    saltBytes = unb64(salt);
+    want = unb64(expected);
+  } catch {
+    return false;
+  }
+  const actual = await derive(password, saltBytes, iterations);
   if (actual.length !== want.length) return false;
-  let diff = 0;
-  for (let i = 0; i < actual.length; i++) diff |= actual[i]! ^ want[i]!;
-  return diff === 0;
+  return crypto.subtle.timingSafeEqual(actual, want);
 }
