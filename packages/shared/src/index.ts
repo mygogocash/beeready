@@ -11,6 +11,7 @@ export * from './readiness';
 export * from './scoring';
 export * from './streak';
 export * from './timer';
+export * from './tutor';
 
 /** Response shape of GET /api/me */
 export interface MeResponse {

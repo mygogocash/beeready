@@ -18,6 +18,8 @@ import type {
   RankingWeekParam,
   RecordAttemptResponse,
   ReportRequest,
+  TutorKind,
+  TutorResponse,
 } from '@beeready/shared';
 import { AUTH_BASE_PATH } from '@beeready/shared';
 
@@ -107,9 +109,19 @@ export const api = {
   progress: () => request<ProgressSummary>('GET', '/api/progress'),
   saveProfile: (profile: Profile) => request<ProgressSummary>('PUT', '/api/profile', profile),
   recordAttempt: (attempt: AttemptRequest) => request<RecordAttemptResponse>('POST', '/api/attempts', attempt),
-  /** Practice feedback for one answer (the packs carry no answers). A GET the browser may cache. */
-  check: (questionId: string, choice: number) =>
-    request<CheckResponse>('GET', `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`),
+  /**
+   * Practice feedback for one answer (the packs carry no answers). A GET the browser may cache;
+   * `reload` skips that cache, so the server sees (and records) the check again.
+   */
+  check: (questionId: string, choice: number, opts: { reload?: boolean } = {}) =>
+    request<CheckResponse>(
+      'GET',
+      `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`,
+      undefined,
+      opts.reload ? { cache: 'reload' } : undefined,
+    ),
+  /** The AI tutor's text for a question whose answer this user has seen (403 before that). */
+  tutor: (questionId: string, kind: TutorKind) => request<TutorResponse>('POST', '/api/tutor', { questionId, kind }),
   report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
   /**
    * The weekly board. `key` goes into the URL only to skip the browser's short private cache when

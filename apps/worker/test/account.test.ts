@@ -174,6 +174,10 @@ describe("delete my account", () => {
 		expect((await laptop.post("/api/reports", { questionId: "ana-003", reason: "typo" })).status).toBe(401);
 		expect((await laptop.post("/api/progress/reset", {})).status).toBe(401);
 		expect((await laptop.get(exportPath(id))).status).toBe(401);
+		// A practice check records the reveal for the AI tutor, and the tutor reads it: the erased
+		// object refuses both, so neither answers.
+		expect((await laptop.get("/api/check?q=ana-003&c=0")).status).toBe(401);
+		expect((await laptop.post("/api/tutor", { questionId: "ana-003", kind: "explain" })).status).toBe(401);
 		await expectProgressErased(id);
 		// Its own delete attempt (a new request) finds no session: 401, and its cookies are cleared.
 		expect((await laptop.post("/api/account/delete", deleteBody(id))).status).toBe(401);
@@ -572,6 +576,13 @@ describe("download my data", () => {
 		for (const a of data.attempts.flatMap((x) => x.answers)) expect(Object.keys(a).sort()).toEqual(["choice", "correct", "questionId", "timeMs"]);
 
 		expect(data.reports).toEqual([{ id: expect.any(String), questionId: "ana-003", reason: "unclear", note: "ตัวเลือกกำกวม", createdAt: expect.any(String) }]);
+
+		// The AI tutor's gate: the submitted mock's review showed every one of its answers; the lesson
+		// was never checked through /api/check, so none of its questions.
+		expect(data.revealed.map((r) => r.questionId).sort()).toEqual(mock1Pack.questions.map((q) => q.id).sort());
+		for (const r of data.revealed) expect(Object.keys(r).sort()).toEqual(["questionId", "revealedAt"]);
+		// Revealed when the mock was submitted (just now), not when the set says it finished.
+		for (const r of data.revealed) expect(new Date(r.revealedAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
 	});
 
 	it("carries no answer key and no token or secret", async () => {
@@ -594,6 +605,7 @@ describe("download my data", () => {
 		expect(data.account.signInMethods).toEqual([{ provider: "google", accountId: "3000export", createdAt: expect.any(String) }]);
 		expect(data.attempts).toEqual([]);
 		expect(data.reports).toEqual([]);
+		expect(data.revealed).toEqual([]);
 	});
 
 	it("needs a session, and is rate-limited per user: 3 a minute, then 429 with Retry-After", async () => {

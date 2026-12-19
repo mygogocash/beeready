@@ -95,6 +95,8 @@ type AttemptRow = {
   answers: string;
 };
 
+type RevealedRow = { question_id: string; revealed_at: number };
+
 type ReportRow = {
   id: string;
   question_id: string;
@@ -109,6 +111,8 @@ export interface ProgressDump {
   profile: Profile | null;
   attempts: AttemptRow[];
   reports: ReportRow[];
+  /** Questions whose answer the user has been shown, and when (schema v4; absent in older dumps). */
+  revealed?: RevealedRow[];
   /** The weekly-league ledger (absent in dumps from before schema v3). */
   ranking?: RankingDump;
 }
@@ -137,9 +141,11 @@ export interface RankingDump {
 /**
  * Schema versions: 1 = first release; 2 = running totals (no full scan of attempts per summary);
  * 3 = the weekly-league ledger (rank_days, rank_mocks, rank_outbox), seeded from the mock exams
- * already taken. Migrations run in ensureSchema().
+ * already taken; 4 = `revealed`, the questions whose answer the user has been shown (the AI tutor
+ * answers only those), filled from the stored mocks and placements on migration. Migrations run in
+ * ensureSchema().
  */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 /** Streaks are computed from the active days in this window (current streaks up to ~3 years are exact). */
 const STREAK_WINDOW_DAYS = 1000;
@@ -218,9 +224,25 @@ const SCHEMA = [
   // Free-tier quota counters (excluded from erase() so resetting progress cannot bypass limits).
   `CREATE TABLE IF NOT EXISTS daily_quota (day TEXT PRIMARY KEY, questions INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS daily_checks (day TEXT PRIMARY KEY, question_ids TEXT NOT NULL)`,
+  // v4: questions whose answer this user has been shown: checked in practice (GET /api/check) or in
+  // a submitted mock or placement (POST /api/attempts). POST /api/tutor answers only these.
+  `CREATE TABLE IF NOT EXISTS revealed (question_id TEXT PRIMARY KEY, revealed_at INTEGER NOT NULL)`,
 ];
 
 type OutboxRow = { id: string; week: string; xp: number; at: number; from_user: string | null; days: string | null };
+
+/**
+ * Attempt kinds whose submission reveals its questions' answers: the server sends a review of every
+ * question (mock exams and placement, SERVER_SCORED_KINDS). Lessons and drills reveal through
+ * GET /api/check only, one checked question at a time.
+ */
+function revealsOnSubmit(kind: string): boolean {
+  return (SERVER_SCORED_KINDS as readonly string[]).includes(kind);
+}
+
+/** Adds the question IDs of one attempt's answers ([questionId, choice, correct, timeMs] JSON) to `revealed`. */
+const REVEAL_FROM_ANSWERS = `INSERT OR IGNORE INTO revealed (question_id, revealed_at)
+  SELECT json_extract(value, '$[0]'), ? FROM json_each(?) WHERE json_type(value, '$[0]') = 'text'`;
 
 type TotalsRow = {
   xp: number;
@@ -313,6 +335,18 @@ export class UserProgress extends DurableObject<Env> {
            ON CONFLICT (set_id) DO NOTHING`,
         );
       }
+      if (version < 4) {
+        // v3 → v4: every question of a stored mock or placement was revealed by its review. Practice
+        // checks were not recorded before v4; the app checks such a question again when the tutor
+        // answers 403. Attempts older than the latest 1,000 keep no per-question detail, so their
+        // questions are not added (a retry of the same attempt reveals them, see recordAttempt).
+        const rows = sql
+          .exec<{ kind: string; answers: string; finished_at: number }>(`SELECT kind, answers, finished_at FROM attempts`)
+          .toArray();
+        for (const a of rows) {
+          if (revealsOnSubmit(a.kind)) sql.exec(REVEAL_FROM_ANSWERS, a.finished_at, a.answers);
+        }
+      }
       sql.exec(
         `INSERT INTO totals (id, xp, questions, correct, seconds, attempts, mocks, longest_streak)
          VALUES (1, 0, 0, 0, 0, 0, 0, 0) ON CONFLICT (id) DO NOTHING`,
@@ -369,6 +403,9 @@ export class UserProgress extends DurableObject<Env> {
       // under a used ID is refused: the Worker would otherwise send that set's review (a mock's
       // answers) without recording it, leaving its first ranked attempt unused.
       if (!sameSet(existing, attempt)) return { error: 'attempt_conflict' };
+      // A retry of a mock or placement gets its review again (POST /api/attempts), so it reveals
+      // again too: this covers a set recorded before schema v4 whose answers were since compacted.
+      if (revealsOnSubmit(attempt.kind)) this.insertRevealed(attempt.answers.map((a) => a.questionId), nowMs);
       return {
         attempt: toSummary(existing),
         summary: this.summary(userId, nowMs),
@@ -425,6 +462,8 @@ export class UserProgress extends DurableObject<Env> {
       this.insertAttempt(row);
       this.applyToDerived(row);
       if (attempt.kind === 'placement') this.applyPlacement(attempt, nowMs);
+      // A submitted mock or placement reveals its questions: its review shows every answer.
+      if (revealsOnSubmit(row.kind)) this.sql.exec(REVEAL_FROM_ANSWERS, nowMs, row.answers);
       return this.queueRanked(attempt, nowMs);
     });
     if (quotaError) return quotaError;
@@ -612,6 +651,22 @@ export class UserProgress extends DurableObject<Env> {
     });
   }
 
+  /** Remembers that the user was shown these questions' answers (GET /api/check). */
+  markRevealed(questionIds: string[], nowMs: number = Date.now()): void {
+    this.ctx.storage.transactionSync(() => this.insertRevealed(questionIds, nowMs));
+  }
+
+  private insertRevealed(questionIds: readonly string[], nowMs: number): void {
+    for (const id of questionIds) {
+      this.sql.exec(`INSERT OR IGNORE INTO revealed (question_id, revealed_at) VALUES (?, ?)`, id, nowMs);
+    }
+  }
+
+  /** Whether the user has been shown this question's answer: checked in practice, or in a submitted mock or placement. */
+  hasRevealed(questionId: string): boolean {
+    return this.sql.exec(`SELECT 1 FROM revealed WHERE question_id = ?`, questionId).toArray().length > 0;
+  }
+
   /** For the scale benchmark in the tests: the rows one summary reads. */
   summaryCost(userId: string, nowMs: number = Date.now()): { rowsRead: number } {
     const stats = { rowsRead: 0 };
@@ -693,6 +748,7 @@ export class UserProgress extends DurableObject<Env> {
       profile: this.getMeta<Profile>('profile'),
       attempts: this.sql.exec<AttemptRow>(`SELECT * FROM attempts ORDER BY finished_at`).toArray(),
       reports: this.sql.exec<ReportRow>(`SELECT * FROM reports`).toArray(),
+      revealed: this.sql.exec<RevealedRow>(`SELECT question_id, revealed_at FROM revealed`).toArray(),
       ranking: {
         userId: this.userId(),
         displayName: this.getMeta<string>('display_name'),
@@ -707,11 +763,11 @@ export class UserProgress extends DurableObject<Env> {
 
   /**
    * The learner's own data for GET /api/account/export: profile, stats, every attempt with the
-   * learner's answers, and their question reports. Answers are the learner's choice, plus whether it
-   * was right for mock exams and placement (shown in their review after the set), never the answer
-   * key. Reads only.
+   * learner's answers, their question reports, and the questions whose answer they were shown (the
+   * AI tutor's `revealed` table). Answers are the learner's choice, plus whether it was right for
+   * mock exams and placement (shown in their review after the set), never the answer key. Reads only.
    */
-  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports' | 'ranking'> {
+  exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports' | 'revealed' | 'ranking'> {
     const summary = this.summary('', nowMs);
     return {
       profile: summary.profile,
@@ -734,6 +790,10 @@ export class UserProgress extends DurableObject<Env> {
         .exec<ReportRow>(`SELECT * FROM reports ORDER BY created_at, id`)
         .toArray()
         .map((r) => ({ id: r.id, questionId: r.question_id, reason: r.reason, note: r.note, createdAt: iso(r.created_at) })),
+      revealed: this.sql
+        .exec<{ question_id: string; revealed_at: number }>(`SELECT question_id, revealed_at FROM revealed ORDER BY revealed_at, question_id`)
+        .toArray()
+        .map((r) => ({ questionId: r.question_id, revealedAt: iso(r.revealed_at) })),
       ranking: this.rankingForLearner(),
     };
   }
@@ -814,11 +874,23 @@ export class UserProgress extends DurableObject<Env> {
           });
         }
       }
+      // The reveals with the time each answer was first shown: the earlier of the two objects' times.
+      for (const r of dump.revealed ?? []) {
+        this.sql.exec(
+          `INSERT INTO revealed (question_id, revealed_at) VALUES (?, ?)
+           ON CONFLICT (question_id) DO UPDATE SET revealed_at = min(revealed_at, excluded.revealed_at)`,
+          r.question_id,
+          r.revealed_at,
+        );
+      }
       for (const row of dump.attempts) {
         if (this.insertAttempt(row)) {
           this.applyToDerived(row, { streak: false });
           added += 1;
         }
+        // A dump from before schema v3 has no `revealed` list: rebuild the mock and placement reveals
+        // from its attempts (the set's finish time). Reveals already imported above keep their time.
+        if (revealsOnSubmit(row.kind)) this.sql.exec(REVEAL_FROM_ANSWERS, row.finished_at, row.answers);
       }
       if (added > 0) {
         // The longest streak once for the whole import, not once per imported attempt.

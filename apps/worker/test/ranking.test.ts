@@ -368,7 +368,7 @@ describe("mock exams: only the first attempt counts", () => {
 			version: state.storage.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).one().value,
 			mocks: state.storage.sql.exec<{ set_id: string }>(`SELECT set_id FROM rank_mocks`).toArray().map((r) => r.set_id),
 		}));
-		expect(ledger).toEqual({ version: "3", mocks: ["mock-1"] });
+		expect(ledger).toEqual({ version: "4", mocks: ["mock-1"] });
 	});
 });
 

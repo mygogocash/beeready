@@ -105,7 +105,7 @@ interface RequestOptions {
 	origin?: string | null;
 	/** Raw body (sent as-is instead of JSON). */
 	raw?: string;
-	/** Extra request headers. */
+	/** Extra request headers, e.g. cf-connecting-ip (the client IP that Cloudflare adds). */
 	headers?: Record<string, string>;
 }
 

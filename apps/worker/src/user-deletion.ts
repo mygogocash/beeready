@@ -10,8 +10,11 @@ import { kruObjectName, type UserProgress } from './progress-do';
  * - D1, Better Auth: `user`, `session` (devices, with IP address and user agent), `account`
  *   (sign-in methods such as Google, with their tokens). `verification` holds short-lived OAuth
  *   state keyed by the state value, not by user, and expires within minutes.
- * - D1, BeeReady: the tables in PER_USER_TABLES (none yet).
- * - The user's UserProgress Durable Object: profile, attempts, stats and question reports.
+ * - D1, BeeReady: the tables in PER_USER_TABLES (none yet). `tutor_answers` (the AI tutor's texts)
+ *   is shared by every learner and holds no user ID.
+ * - The user's UserProgress Durable Object: profile, attempts, stats, question reports and the
+ *   questions whose answer they were shown (`revealed`, the AI tutor's gate).
+ * - TutorGenerator Durable Objects (one per AI tutor cache key) store nothing about a user.
  * test/user-data.test.ts fails when a D1 table, a table of the progress object or a new Durable
  * Object class is not accounted for here (deleted, exported or explicitly not per-user).
  *

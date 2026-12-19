@@ -24,10 +24,12 @@ import {
   type ReportRequest,
   type ReviewItem,
   SERVER_SCORED_KINDS,
+  type TutorResponse,
   UnknownQuestionError,
   bangkokDay,
   checkAnswerSet,
   isDayKey,
+  isTutorKind,
   previousWeekId,
   scoreAnswers,
   validateDisplayName,
@@ -45,7 +47,7 @@ import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
 import { freeRoundRoutes } from './free-round';
 import { readJsonLimited } from './http';
 import { promoRoutes } from './promo';
-import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
+import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
@@ -57,10 +59,13 @@ import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from 
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type StoredAnswer, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
 import { withSecurityHeaders } from './security-headers';
+import { readTutorAnswer, tutorEnabled, tutorKey, tutorKeyName } from './tutor';
+import type { TutorGenerator } from './tutor-do';
 import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
 export { WeeklyLeaderboard } from './leaderboard-do';
 export { UserProgress } from './progress-do';
+export { TutorGenerator } from './tutor-do';
 
 const JSON_MAX_BYTES = 64 * 1024;
 const DAY_MS = 86_400_000;
@@ -105,8 +110,16 @@ function progressOf(ctx: ExecutionContext): DurableObjectNamespace<UserProgress>
   return ctx.exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
 }
 
+function tutorNs(c: Context<AppEnv>): DurableObjectNamespace<TutorGenerator> {
+  return (c.executionCtx as ExecutionContext).exports.TutorGenerator as unknown as DurableObjectNamespace<TutorGenerator>;
+}
+
 function authFor(c: Context<AppEnv>, db?: D1Database) {
   return createAuth(c.env, { db, progress: progressNs(c) });
+}
+
+function isAnonymous(user: object): boolean {
+  return !!(user as { isAnonymous?: boolean | null }).isAnonymous;
 }
 
 /**
@@ -238,6 +251,7 @@ app.get('/features', (c) => {
   const body: FeaturesResponse = {
     google: googleEnabled(c.env),
     line: lineEnabled(c.env),
+    tutor: tutorEnabled(c.env),
     emailVerification: emailVerificationOn(c.env),
     env: new URL(c.env.BETTER_AUTH_URL).hostname,
   };
@@ -321,6 +335,15 @@ app.get('/check', async (c) => {
       if (!allowed) return c.json({ error: 'daily_limit', limit: access.dailyLimit }, 402, noStore);
     }
   }
+  // The AI tutor explains only answers the user has been shown: remember this one. A failure here
+  // must not cost the learner their feedback; the app checks again if the tutor then says 403. A
+  // deleted user's object refuses the call (USER_DELETED): there is no learner, so 401 (app.onError).
+  try {
+    await progressNs(c).getByName(user.id).markRevealed([question.id], Date.now());
+  } catch (e) {
+    if (isUserDeleted(e)) throw e;
+    console.log(JSON.stringify({ event: 'reveal_record_failed', questionId: question.id }));
+  }
   const body: CheckResponse = {
     questionId: question.id,
     choice,
@@ -392,11 +415,14 @@ app.post('/reports', async (c) => {
     !body ||
     typeof body.questionId !== 'string' ||
     !answerKey.has(body.questionId) ||
-    !(REPORT_REASONS as readonly string[]).includes(body.reason)
+    !(REPORT_REASONS as readonly string[]).includes(body.reason) ||
+    (body.reason === 'ai-tutor' && !isTutorKind(body.tutorKind))
   ) {
     return c.json({ error: 'invalid_report' }, 400, noStore);
   }
-  const note = typeof body.note === 'string' ? body.note.slice(0, 500) : null;
+  const userNote = typeof body.note === 'string' ? body.note.slice(0, 500) : null;
+  // An AI tutor report says which text (explain or example), so an editor knows which one to check.
+  const note = body.reason === 'ai-tutor' ? `tutor:${body.tutorKind}${userNote ? ` ${userNote}` : ''}` : userNote;
   const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
   const outcome = await progressNs(c).getByName(user.id).addReport(report);
   if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
@@ -408,6 +434,54 @@ app.post('/reports', async (c) => {
     await saveReportCopy(c.env.DB, report).catch((e: unknown) => console.error(JSON.stringify({ event: 'question_report_copy_failed', error: String(e) })));
   }
   return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
+});
+
+/**
+ * The AI tutor: "อธิบายเพิ่ม" (kind "explain") or "ยกตัวอย่าง" (kind "example") for one question.
+ * - Off (503) unless the ANTHROPIC_API_KEY secret is set; /api/features tells the app.
+ * - Only for a question whose answer this user has been shown (checked, or in a submitted mock or placement):
+ *   the text explains the answer, so it must never come before the answer (403 otherwise).
+ * - Free and unlimited for real use, with burst limits: per user, and per IP for guests (a script
+ *   can create 30 guests a minute from one IP).
+ * - One text per question, pack version, kind and prompt version, shared by every learner: read from
+ *   D1, or generated once by that key's TutorGenerator object (concurrent first requests wait for
+ *   the same generation).
+ */
+app.post('/tutor', async (c) => {
+  if (!tutorEnabled(c.env)) return c.json({ error: 'tutor_disabled' }, 503, noStore);
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  if (isAnonymous(user)) {
+    const ip = c.req.header('cf-connecting-ip') ?? 'local';
+    const { success } = await c.env.TUTOR_IP_LIMIT.limit({ key: ip });
+    if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+  }
+  const { success } = await c.env.TUTOR_USER_LIMIT.limit({ key: user.id });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+
+  const body = (await c.req.json().catch(() => null)) as { questionId?: unknown; kind?: unknown } | null;
+  if (!body || typeof body.questionId !== 'string' || !isTutorKind(body.kind)) {
+    return c.json({ error: 'invalid_request' }, 400, noStore);
+  }
+  const { kind } = body;
+  const ctx = questionContext(body.questionId);
+  if (!ctx) return c.json({ error: 'unknown_question' }, 404, noStore);
+  if (!(await progressNs(c).getByName(user.id).hasRevealed(ctx.question.id))) {
+    return c.json({ error: 'answer_not_checked' }, 403, noStore);
+  }
+
+  const key = tutorKey(ctx, kind);
+  let text = await readTutorAnswer(c.env.DB, key);
+  if (text === null) {
+    const result = await tutorNs(c).getByName(tutorKeyName(key)).answer(ctx.question.id, kind);
+    if ('error' in result) {
+      if (result.error === 'tutor_disabled') return c.json({ error: 'tutor_disabled' }, 503, noStore);
+      return c.json({ error: 'tutor_unavailable' }, 502, noStore);
+    }
+    text = result.text;
+  }
+  const response: TutorResponse = { questionId: ctx.question.id, kind, text };
+  return c.json(response, 200, noStore);
 });
 
 /**
@@ -746,7 +820,8 @@ export default {
 const EXPORT_ABOUT =
   'ไฟล์นี้คือข้อมูลทั้งหมดที่ BeeReady เก็บเกี่ยวกับคุณ ณ เวลาที่ดาวน์โหลด ได้แก่ บัญชีและอุปกรณ์ที่เข้าสู่ระบบ การตั้งค่าการสอบ สถิติ ' +
   'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
-  'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง และชื่อกับ XP ของคุณในตารางอันดับรายสัปดาห์ ' +
+  'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง รหัสข้อที่คุณเคยเห็นเฉลยแล้ว ' +
+  '(ผู้ช่วย AI อธิบายได้เฉพาะข้อเหล่านี้) และชื่อกับ XP ของคุณในตารางอันดับรายสัปดาห์ ' +
   'ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
   'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
 

@@ -20,6 +20,7 @@ import { Icon } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { MascotSay } from '@/components/mascot-say';
 import { AnswerCard, type AnswerState, CHOICE_LETTERS, QuestionBody } from '@/components/question';
+import { TutorButtons } from '@/components/tutor';
 import { Button, Card, ProgressBar, RichText, T } from '@/components/ui';
 import type { LocalResult } from '@/lib/store';
 
@@ -397,6 +398,7 @@ function ReviewRow({
             <Icon name="bulb" size={20} color="#B37F00" />
             <RichText text={reveal.explanation} className="flex-1 text-sm text-ink-700" />
           </View>
+          <TutorButtons questionId={question.id} testID={`review-${n}-tutor`} />
         </View>
       ) : null}
     </View>

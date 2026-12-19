@@ -14,6 +14,8 @@ import {
   type RecordAttemptResponse,
   type ReportReason,
   type TopicStat,
+  type TutorKind,
+  type TutorResponse,
   bangkokDay,
   computeReadiness,
   daysBetween,
@@ -802,8 +804,64 @@ export async function setDisplayName(name: string | null): Promise<void> {
   }
 }
 
-export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
-  await api.report({ questionId, reason, note: note?.trim() || undefined });
+export async function reportQuestion(
+  questionId: string,
+  reason: ReportReason,
+  note?: string,
+  tutorKind?: TutorKind,
+): Promise<void> {
+  await api.report({ questionId, reason, note: note?.trim() || undefined, tutorKind });
+}
+
+/**
+ * Tutor texts already fetched in this tab, by question and kind. A text is the same for every
+ * learner, so reopening it (or the same question in a later review) costs no request.
+ */
+const tutorTexts = new Map<string, Promise<string>>();
+
+/**
+ * The AI tutor's text ("อธิบายเพิ่ม" / "ยกตัวอย่าง") for a question whose answer this user has seen.
+ * `choice` is the practice answer that was checked: if the server has no record of that check
+ * (the browser may answer a check from its cache for an hour), it is checked again, once.
+ */
+export function askTutor(questionId: string, kind: TutorKind, choice?: number | null): Promise<string> {
+  const key = `${questionId}:${kind}`;
+  let text = tutorTexts.get(key);
+  if (!text) {
+    text = fetchTutor(questionId, kind, choice).then((r) => r.text);
+    tutorTexts.set(key, text);
+    text.catch(() => tutorTexts.delete(key));
+  }
+  return text;
+}
+
+async function fetchTutor(questionId: string, kind: TutorKind, choice?: number | null): Promise<TutorResponse> {
+  // Each recovery runs at most once, in any order: a lost session can come back as a new guest
+  // who has no record of the check yet, so a 403 after the session retry is recovered too, and a
+  // 401 from the re-check gets the session retry before the re-check runs again.
+  let sessionRetried = false;
+  let checkRetried = false;
+  let recheck = false;
+  for (;;) {
+    try {
+      if (recheck) {
+        await api.check(questionId, choice!, { reload: true });
+        recheck = false;
+      }
+      return await api.tutor(questionId, kind);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      if (e.status === 401 && !sessionRetried) {
+        sessionRetried = true;
+        await ensureSession();
+      } else if (e.status === 403 && e.code === 'answer_not_checked' && typeof choice === 'number' && !checkRetried) {
+        checkRetried = true;
+        recheck = true;
+      } else {
+        throw e;
+      }
+    }
+  }
 }
 
 /**

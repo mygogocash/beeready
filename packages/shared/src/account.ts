@@ -72,6 +72,12 @@ export interface DataExport {
   attempts: ExportedAttempt[];
   /** Question reports the learner sent (kept 180 days). */
   reports: ExportedReport[];
+  /**
+   * Questions whose answer the learner has been shown, oldest first: checked in practice, or in the
+   * review of a submitted mock exam or placement. The AI tutor explains only these. Question IDs and
+   * times only, never the answer.
+   */
+  revealed: ExportedRevealed[];
   /** The weekly league: the name on the board and the ranked XP. */
   ranking: ExportedRanking;
   /** The ครูผู้ช่วย app's data (profile, notebook, calendar, reading, practice), or null if never used. */
@@ -137,6 +143,11 @@ export interface ExportedAttempt {
    * one by one through /api/check. The attempt's `correct` total is always there.
    */
   answers: { questionId: string; choice: number | null; correct: boolean | null; timeMs: number }[];
+}
+
+export interface ExportedRevealed {
+  questionId: string;
+  revealedAt: string;
 }
 
 export interface ExportedRanking {
