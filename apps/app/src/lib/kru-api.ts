@@ -4,10 +4,13 @@ import type {
   KruAttemptResponse,
   KruAttemptState,
   KruCalendarResponse,
+  KruCatalogResponse,
   KruDailyPlanResponse,
+  KruFlashcardsResponse,
   KruHistoryResponse,
   KruLessonResponse,
   KruLessonsResponse,
+  KruMajorId,
   KruMeResponse,
   KruMistakeItem,
   KruMistakesResponse,
@@ -236,6 +239,16 @@ export const kruApi = {
   sessions: (owner?: string) => request<KruSessionsResponse>('GET', `${K}/sessions`, undefined, owner, READ_DEADLINE_MS),
   revokeSession: (id: string, owner?: string) =>
     request<null>('DELETE', `${K}/sessions/${encodeURIComponent(id)}`, undefined, owner, WRITE_DEADLINE_MS),
+  catalog: () => request<KruCatalogResponse>('GET', `${K}/catalog`, undefined, undefined, READ_DEADLINE_MS),
+  flashcards: (params?: { subjectId?: string; topicId?: string; majorId?: KruMajorId; partId?: KruPartId }) => {
+    const q = new URLSearchParams();
+    if (params?.partId) q.set('partId', params.partId);
+    if (params?.subjectId) q.set('subjectId', params.subjectId);
+    if (params?.topicId) q.set('topicId', params.topicId);
+    if (params?.majorId) q.set('majorId', params.majorId);
+    const qs = q.toString();
+    return request<KruFlashcardsResponse>('GET', `${K}/flashcards${qs ? `?${qs}` : ''}`, undefined, undefined, READ_DEADLINE_MS);
+  },
   billingCheckoutKru: (plan: PassPlan, userId: string, checkoutKey?: string) =>
     api.billingCheckout(plan, userId, { returnTo: '/kru/plans', checkoutKey }),
 

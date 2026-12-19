@@ -1,4 +1,4 @@
-import type { KruMeResponse } from '@beeready/shared';
+import { KRU_CATALOG, type KruCatalog, type KruMeResponse } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
@@ -291,4 +291,92 @@ export function useKruOwnedData<T>(load: (owner: string) => Promise<T>, deps: un
   }, [changed]);
   const mine = r.data && r.data.owner === owner ? r.data.data : null;
   return { data: mine, error: mine ? null : r.error, loading: !mine && (r.loading || !owner || !!r.data), reload: r.reload };
+}
+
+// Dynamic catalog (GET /api/kru/catalog) with graceful fallback to bundled KRU_CATALOG so
+// first-paint and offline usage never break.
+interface KruCatalogState {
+  catalog: KruCatalog;
+  source: 'r2' | 'bundled';
+  version?: string;
+  updatedAt?: string;
+  totalQuestions?: number;
+  flashcardCount?: number;
+  loading: boolean;
+  loaded: boolean;
+}
+
+const DEFAULT_CATALOG_STATE: KruCatalogState = {
+  catalog: KRU_CATALOG,
+  source: 'bundled',
+  loading: false,
+  loaded: false,
+};
+
+let catalogState: KruCatalogState = DEFAULT_CATALOG_STATE;
+let catalogLoading: Promise<void> | null = null;
+const catalogListeners = new Set<() => void>();
+const emitCatalog = () => catalogListeners.forEach((l) => l());
+
+export function refreshKruCatalog(): Promise<void> {
+  if (catalogLoading) return catalogLoading;
+  catalogState = { ...catalogState, loading: true };
+  emitCatalog();
+  const loading = kruApi
+    .catalog()
+    .then(
+      (res) => {
+        const valid =
+          res?.catalog &&
+          Array.isArray(res.catalog.parts) &&
+          res.catalog.parts.length > 0 &&
+          Array.isArray(res.catalog.sets);
+        if (valid) {
+          catalogState = {
+            catalog: res.catalog,
+            source: res.source === 'r2' ? 'r2' : 'bundled',
+            version: res.version,
+            updatedAt: res.updatedAt,
+            totalQuestions: res.totalQuestions,
+            flashcardCount: res.flashcardCount,
+            loading: false,
+            loaded: true,
+          };
+        } else {
+          catalogState = { ...catalogState, loading: false, loaded: true };
+        }
+        emitCatalog();
+      },
+      () => {
+        // Silent graceful fallback: keep static KRU_CATALOG (or last valid catalog).
+        catalogState = { ...catalogState, loading: false, loaded: true };
+        emitCatalog();
+      },
+    )
+    .finally(() => {
+      if (catalogLoading === loading) catalogLoading = null;
+    });
+  catalogLoading = loading;
+  return loading;
+}
+
+/** Shared dynamic Kru catalog hook; always returns a usable catalog (bundled fallback). */
+export function useKruCatalog() {
+  const state = useSyncExternalStore(
+    (l) => {
+      catalogListeners.add(l);
+      return () => catalogListeners.delete(l);
+    },
+    () => catalogState,
+    () => DEFAULT_CATALOG_STATE,
+  );
+  useEffect(() => {
+    if (!catalogState.loaded && !catalogLoading) {
+      void refreshKruCatalog();
+    }
+  }, []);
+  const reload = useCallback(() => {
+    void refreshKruCatalog();
+  }, []);
+  return { ...state, reload };
 }

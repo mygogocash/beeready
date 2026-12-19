@@ -1,15 +1,15 @@
-import { KRU_CATALOG, SUGGESTED_MINUTES_PER_QUESTION, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
+import { SUGGESTED_MINUTES_PER_QUESTION, kruMajor, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Highlight, TimerRow, ErrorState, StickyNote, Text, TextLink } from '@/components/bee';
+import { Button, Highlight, Loading, Pill, TimerRow, ErrorState, StickyNote, Text, TextLink } from '@/components/bee';
 
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
-import { useKruMe } from '@/lib/kru-hooks';
+import { useKruCatalog, useKruMe } from '@/lib/kru-hooks';
 import { accountGone, clearKruUnsaved, kruWritesBlocked, onAccountDeleted } from '@/lib/store';
 
 /**
@@ -18,13 +18,19 @@ import { accountGone, clearKruUnsaved, kruWritesBlocked, onAccountDeleted } from
  */
 export default function SetIntro() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const set = kruSet(KRU_CATALOG, id ?? '');
+  const { catalog, source: catalogSource, loading: catalogLoading, loaded: catalogLoaded } = useKruCatalog();
+  const set = kruSet(catalog, id ?? '');
   const me = useKruMe();
   const plan = set ? timerPlan(set) : null;
   const [timerOn, setTimerOn] = useState(true);
   const [minutesText, setMinutesText] = useState(plan?.mode === 'adjustable' ? String(plan.suggestedMinutes) : '');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    if (plan?.mode === 'adjustable' && !minutesText) {
+      setMinutesText(String(plan.suggestedMinutes));
+    }
+  }, [plan?.mode, plan?.mode === 'adjustable' ? plan.suggestedMinutes : 0]); // eslint-disable-line react-hooks/exhaustive-deps
   // One start at a time on this screen: Start and Restart never overlap, so a normal start's answer
   // can't clear the restart target that a restart sent meanwhile.
   const inFlight = useRef(false);
@@ -36,9 +42,11 @@ export default function SetIntro() {
     };
   }, []);
 
+  if (!set && (catalogLoading || !catalogLoaded)) return <KruPage><Loading /></KruPage>;
   if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
-  const part = kruPart(KRU_CATALOG, set.partId)!;
-  const subject = set.subjectId ? kruSubject(KRU_CATALOG, set.subjectId) : undefined;
+  const part = kruPart(catalog, set.partId)!;
+  const subject = set.subjectId ? kruSubject(catalog, set.subjectId) : undefined;
+  const major = set.majorId ? kruMajor(set.majorId) : undefined;
   const topics = (subject ? subject.topics : part.subjects.flatMap((s) => s.topics)).filter((t) => set.kind === 'full' || set.topicIds.includes(t.id));
   const minutes = parseMinutes(minutesText);
   const notebook = me?.profile?.notebook;
@@ -161,13 +169,17 @@ export default function SetIntro() {
       <BackLink href={`/kru/part?id=${set.partId}`} label={`กลับ ${part.title}`} />
       <View className="flex-row flex-wrap items-start gap-10">
         <View className="min-w-full sm:min-w-[300px] flex-[1.4] gap-4">
-          <Highlight size="small">
-            {part.title} · {set.kind === 'full' ? 'สอบชุดเต็ม' : subject?.title}
-          </Highlight>
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Highlight size="small">
+              {part.title} · {set.kind === 'full' ? 'สอบชุดเต็ม' : subject?.title}
+            </Highlight>
+            {major ? <Pill tone="cream">{major.shortTitle}</Pill> : null}
+            {catalogSource === 'r2' ? <Pill tone="white">คลังออนไลน์</Pill> : null}
+          </View>
           <Text variant="h1">{set.title}</Text>
           <Text>
             {set.kind === 'full'
-              ? `เหมือนสอบจริงทั้งชุด ทั้ง ${part.subjects.map((s) => s.shortTitle).join(', ')} เวลาเดินตามจริงและหยุดไม่ได้ ผ่านเมื่อได้ ${KRU_CATALOG.passPct}% ขึ้นไป`
+              ? `เหมือนสอบจริงทั้งชุด ทั้ง ${part.subjects.map((s) => s.shortTitle).join(', ')} เวลาเดินตามจริงและหยุดไม่ได้ ผ่านเมื่อได้ ${catalog.passPct}% ขึ้นไป`
               : 'ชุดฝึกสั้น ๆ ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลยทีเดียวตอนจบ'}
           </Text>
           <View className="mt-2 border-t border-cocoa-900">
@@ -175,13 +187,13 @@ export default function SetIntro() {
               ? [
                   ['คะแนนเต็ม', `${part.fullMarks} คะแนน`],
                   ['วิชา', part.subjects.map((s) => `${s.shortTitle} ${s.fullMarks}`).join(' · ')],
-                  ['เกณฑ์ผ่าน', `${KRU_CATALOG.passPct}% ของทั้งภาค`],
-                  ['จำนวนข้อ', `${set.questionCount} ข้อ (ชุดตัวอย่าง)`],
+                  ['เกณฑ์ผ่าน', `${catalog.passPct}% ของทั้งภาค`],
+                  ['จำนวนข้อ', `${set.questionCount} ข้อ${catalogSource === 'r2' ? '' : ' (ชุดตัวอย่าง)'}`],
                   ['เฉลย', 'ดูได้หลังส่งคำตอบครบทั้งชุด'],
                 ]
               : [
                   ['จำนวนข้อ', `${set.questionCount} ข้อ`],
-                  ['หัวข้อ', topics.map((t) => t.title).join(' · ')],
+                  ['หัวข้อ', topics.length > 0 ? topics.map((t) => t.title).join(' · ') : (subject?.title ?? part.title)],
                   ['เฉลย', 'ดูได้หลังส่งคำตอบครบทั้งชุด'],
                 ]
             ).map(([k, v]) => (

@@ -1,4 +1,4 @@
-import { KRU_CATALOG, type KruMeResponse, type KruPartId, gapText, greeting } from '@beeready/shared';
+import { type KruMeResponse, type KruPartId, gapText, greeting } from '@beeready/shared';
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -10,7 +10,7 @@ import { KruPage, SectionTitle } from '@/components/kru/page';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
 import { ApiError } from '@/lib/api';
-import { refreshKruMe, useKruData, useKruMe } from '@/lib/kru-hooks';
+import { refreshKruMe, useKruCatalog, useKruData, useKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art and Thai subtitle. */
@@ -32,6 +32,7 @@ export default function KruHome() {
 
 function HomeBody({ me }: { me: KruMeResponse }) {
   const owner = me.user.id;
+  const { catalog, source: catalogSource, flashcardCount } = useKruCatalog();
   const analysis = useKruData(() => kruApi.analysis(owner), [], { toast: false });
   const daily = useKruData(() => kruApi.daily(owner), [], { toast: false });
   const mistakes = useKruData(() => kruApi.mistakes(undefined, owner), [], { toast: false });
@@ -195,11 +196,38 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         </View>
       ) : null}
 
+      <Card testID="flashcards-summary-card" tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4">
+        <View className="min-w-[200px] flex-1 gap-1.5">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Highlight size="small">แฟลชการ์ด</Highlight>
+            {typeof flashcardCount === 'number' && flashcardCount > 0 ? (
+              <Pill tone="cream" testID="flashcards-total-badge">
+                <Text variant="caption" weight="bold">{`${flashcardCount} ใบ`}</Text>
+              </Pill>
+            ) : null}
+          </View>
+          <Text variant="small" tone="muted">
+            ทบทวนหลักการสำคัญ กฎหมายการศึกษา และข้อควรจำแบบพลิกการ์ด
+          </Text>
+        </View>
+        <Button href="/kru/flashcards" variant="outline" label="เปิดแฟลชการ์ด" testID="home-flashcards-link" />
+      </Card>
+
       <SectionTitle title="Parts" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
       <View className="flex-col gap-6 lg:flex-row lg:gap-10">
-        {KRU_CATALOG.parts.map((p) => {
+        {catalog.parts.map((p) => {
           const look = PART_LOOK[p.id];
           const dark = look.tone === 'cocoa';
+          const partSetCount = catalog.sets.filter((s) => s.partId === p.id).length;
+          const isReady = p.contentReady || partSetCount > 0 || p.format === 'portfolio';
+          const ctaText =
+            p.format === 'portfolio'
+              ? partSetCount > 0
+                ? 'แฟ้มและฝึก SJT'
+                : 'เปิดคู่มือแฟ้ม'
+              : isReady
+                ? 'เข้าเรียนและฝึก'
+                : 'เร็ว ๆ นี้';
           return (
             <Link key={p.id} href={`/kru/part?id=${p.id}`} asChild>
               <Pressable accessibilityRole="link" accessibilityLabel={p.title} testID={`part-card-${p.id}`} className="lg:flex-1">
@@ -211,6 +239,11 @@ function HomeBody({ me }: { me: KruMeResponse }) {
                     <Highlight size="h3" tone={look.tone === 'cream' ? 'honey' : 'white'}>
                       {look.tag}
                     </Highlight>
+                    {partSetCount > 0 && catalogSource === 'r2' ? (
+                      <Text variant="caption" tone={dark ? 'white70' : 'muted'} className="mt-1">
+                        {`${partSetCount} ชุดฝึกพร้อมทำ`}
+                      </Text>
+                    ) : null}
                   </View>
                   <View className="items-center">
                     <Art name={look.art} width={280} />
@@ -220,7 +253,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
                       <ArrowUpRight size={20} color={color.sky} />
                     </View>
                     <Text variant="lead" tone={dark ? 'white' : 'ink'}>
-                      {p.contentReady ? 'เข้าเรียนและฝึก' : 'เร็ว ๆ นี้'}
+                      {ctaText}
                     </Text>
                   </View>
                 </Card>
