@@ -3,6 +3,7 @@ import { DurableObject, env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import * as worker from "../src/index";
+import { kruObjectName } from "../src/progress-do";
 import { PER_USER_TABLES } from "../src/user-deletion";
 import { signInGuest, userProgress } from "./helpers";
 
@@ -26,6 +27,8 @@ const D1_NOT_PER_USER: Record<string, string> = {
 	kru_learner: "the ครูผู้ช่วย object list: a row lives only until that object is erased (also after the user is gone)",
 	question_report: "copy of a learner report for the admin inbox: no user ID, 180-day retention (src/reports.ts)",
 	kru_setting: "site-wide official dates and full-set times pushed by the admin (src/kru/settings.ts): no user data",
+	email_verify_binding: "short-lived email verification token binding: cascades on user delete, pruned by daily cron after expiry",
+	session_eviction: "evicted session token hashes (no user ID): pruned by daily cron after 24 hours",
 };
 
 /** Durable Object classes the Worker exports, and how account deletion and the export cover them. */
@@ -42,6 +45,20 @@ const PROGRESS_TABLES: Record<string, string> = {
 	units: "stats.units",
 	reports: "reports",
 	totals: "stats.xp, stats.totals, stats.streak.longest",
+	daily_quota: "internal free-tier daily question quota (excluded from reset, erased on account deletion)",
+	daily_checks: "internal free-tier daily check question IDs (excluded from reset, erased on account deletion)",
+};
+
+/** Tables of the kru:<userId> UserProgress Durable Object, and where exportKru carries them. */
+const KRU_TABLES: Record<string, string> = {
+	kru_meta: "kru.profile, kru.trialStart (internal keys aside)",
+	kru_marks: "kru.marks",
+	kru_reading: "kru.reading",
+	kru_attempts: "kru.attempts",
+	kru_answers: "kru.attempts[].answers",
+	// Note: kru_mistakes and kru_days may be added by kru-learning.
+	kru_mistakes: "kru.mistakes (added by kru-learning)",
+	kru_days: "kru.days (added by kru-learning)",
 };
 
 describe("where user data lives", () => {
@@ -79,5 +96,34 @@ describe("where user data lives", () => {
 		expect(tables.length).toBeGreaterThan(0);
 		const unaccounted = tables.filter((t) => !(t in PROGRESS_TABLES));
 		expect(unaccounted, "add these tables to exportForLearner in src/progress-do.ts and to PROGRESS_TABLES here").toEqual([]);
+	});
+
+	it("every kru_* table of the kru:<userId> object is accounted for", async () => {
+		const guest = await signInGuest();
+		const id = (await guest.me()).id;
+		const kruStub = userProgress(kruObjectName(id));
+		await kruStub.kru("getProfile", undefined);
+		const tables = await runInDurableObject(kruStub, (_instance, state) =>
+			state.storage.sql
+				.exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'kru_%'`)
+				.toArray()
+				.map((t) => t.name),
+		);
+		expect(tables).toEqual(expect.arrayContaining(["kru_meta", "kru_marks", "kru_reading", "kru_attempts", "kru_answers"]));
+		const unaccounted = tables.filter((t) => !(t in KRU_TABLES));
+		expect(unaccounted, "add these kru_* tables to exportAll in src/kru/store.ts and to KRU_TABLES here").toEqual([]);
+	});
+
+	it("exportKru on an uninitialized kru:<userId> object does not materialize OCSC tables", async () => {
+		const id = `uninit-kru-${crypto.randomUUID()}`;
+		const kruStub = userProgress(kruObjectName(id));
+		expect(await kruStub.exportKru()).toBeNull();
+		const tables = await runInDurableObject(kruStub, (_instance, state) =>
+			state.storage.sql
+				.exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`)
+				.toArray()
+				.map((t) => t.name),
+		);
+		expect(tables).toEqual([]);
 	});
 });

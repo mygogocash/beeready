@@ -19,24 +19,37 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   // Send only the origin to other sites, never a path or query (lesson and attempt IDs).
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   // The app uses none of these; a script injected through a dependency cannot either.
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'X-Permitted-Cross-Domain-Policies': 'none',
 };
+
+export const API_JSON_CSP = "default-src 'none'; frame-ancestors 'none'";
 
 /**
  * The response with the security headers added. Headers the handler already set win, so a route
  * can still choose its own. Responses with immutable headers (e.g. straight from fetch or the
  * static assets) are copied first.
  */
-export function withSecurityHeaders(res: Response): Response {
+export function withSecurityHeaders(res: Response, req?: Request): Response {
   // A WebSocket upgrade (status 101) cannot be rebuilt; none exist today, but leave one alone.
   if (res.status === 101) return res;
+  const isApiJson = (() => {
+    if (!req) return false;
+    const { pathname } = new URL(req.url);
+    return (pathname === '/api' || pathname.startsWith('/api/')) && (res.headers.get('content-type') ?? '').toLowerCase().includes('application/json');
+  })();
+  const apply = (headers: Headers) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (headers.has(name)) continue;
+      headers.set(name, name === 'Content-Security-Policy' && isApiJson ? API_JSON_CSP : value);
+    }
+  };
   let out = res;
   try {
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) if (!out.headers.has(name)) out.headers.set(name, value);
+    apply(out.headers);
   } catch {
     out = new Response(res.body, res);
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) if (!out.headers.has(name)) out.headers.set(name, value);
+    apply(out.headers);
   }
   return out;
 }
