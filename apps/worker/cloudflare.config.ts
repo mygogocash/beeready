@@ -59,6 +59,7 @@ const MODES = {
 		name: "beeready-dev",
 		url: "https://beeready-dev.myinternal.workers.dev",
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
+		r2: { name: "beeready-kru-content-dev" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
@@ -75,6 +76,7 @@ const MODES = {
 		name: "beeready-staging",
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
+		r2: { name: "beeready-kru-content-staging" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
@@ -89,6 +91,7 @@ const MODES = {
 		name: "beeready-prod",
 		url: "https://beeready.formulal.cc",
 		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
+		r2: { name: "beeready-kru-content-prod" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
 		rateLimitNamespace: "7104",
@@ -198,6 +201,7 @@ export default defineConfig((ctx) => {
 					GOOGLE_CLIENT_ID: bindings.text("beeready-test.apps.googleusercontent.com"),
 					GOOGLE_CLIENT_SECRET: bindings.text("test-google-client-secret"),
 					DB: bindings.d1({ name: "beeready-test" }),
+					KRU_CONTENT_R2: bindings.r2({ name: "beeready-kru-content-test" }),
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
@@ -272,6 +276,7 @@ export default defineConfig((ctx) => {
 				...lineSecret,
 				...googleSecret,
 				DB: bindings.d1(mode.d1),
+				KRU_CONTENT_R2: bindings.r2(mode.r2),
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({
 					namespace: mode.rateLimitNamespace,
