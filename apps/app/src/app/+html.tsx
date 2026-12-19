@@ -53,9 +53,23 @@ export default function Root({ children }: PropsWithChildren) {
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="theme-color" content="#FBF7EF" />
+        <meta name="theme-color" content="#FFF7E0" />
         <title>BeeReady · เตรียมสอบครูผู้ช่วย</title>
-        <meta name="description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน" />
+        <meta name="description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="BeeReady" />
+        <meta property="og:locale" content="th_TH" />
+        <meta property="og:title" content="BeeReady · เตรียมสอบครูผู้ช่วย" />
+        <meta property="og:description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
+        <meta property="og:url" content="https://beeready.formulal.cc/" />
+        <meta property="og:image" content="https://beeready.formulal.cc/og-image.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="BeeReady — เตรียมสอบครูผู้ช่วย เรียนง่าย ฝึกแม่น รู้จุดที่ต้องเน้น" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="BeeReady · เตรียมสอบครูผู้ช่วย" />
+        <meta name="twitter:description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
+        <meta name="twitter:image" content="https://beeready.formulal.cc/og-image.png" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
         <meta name="application-name" content="BeeReady" />

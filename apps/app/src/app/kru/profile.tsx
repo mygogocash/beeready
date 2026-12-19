@@ -66,7 +66,7 @@ export default function Profile() {
       <BackLink href="/kru" label="กลับหน้าแรก" />
       <Card tone="cream" size="panel" outline={false} padded={false} className="flex-row flex-wrap items-center gap-6 p-6 md:px-[60px] md:py-11">
         <AvatarBadge avatar={p.avatar} size={108} />
-        <View className="flex-1">
+        <View className="min-w-[160px] flex-1">
           <Text variant="h1">{p.fullName || p.nickname}</Text>
           <Text variant="small" tone="muted">
             {providerLabels ? `เข้าสู่ระบบด้วย ${providerLabels} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
@@ -166,7 +166,7 @@ export default function Profile() {
                   ] as const
                 ).map(([k, v]) => (
                   <View key={k} className="flex-row gap-3">
-                    <Text variant="body" tone="muted" className="w-36">
+                    <Text variant="body" tone="muted" className="w-24 sm:w-36">
                       {k}
                     </Text>
                     {/* A long email breaks anywhere instead of pushing past a narrow screen. */}
@@ -182,7 +182,7 @@ export default function Profile() {
                   </View>
                 ))}
                 <View className="flex-row items-center gap-3">
-                  <Text variant="body" tone="muted" className="w-36">
+                  <Text variant="body" tone="muted" className="w-24 sm:w-36">
                     รูปโปรไฟล์
                   </Text>
                   <AvatarBadge avatar={p.avatar} />
@@ -305,7 +305,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
         <Text variant="small" weight="medium">
           วันเกิด (วัน เดือน ปี พ.ศ.)
         </Text>
-        <View className="flex-row gap-2">
+        <View className="flex-row flex-wrap gap-2">
           {(['d', 'm', 'y'] as const).map((k) => (
             <NumberBox key={k} value={bd[k]} onChange={when((v: string) => setBd((o) => ({ ...o, [k]: v })))} width={k === 'y' ? 110 : 80} accessibilityLabel={{ d: 'วัน', m: 'เดือน', y: 'ปี พ.ศ.' }[k]} />
           ))}
@@ -633,7 +633,7 @@ function PaymentHistory() {
   if (!rows || rows.length === 0) return null;
   return (
     <View testID="payment-history" className="rounded-[24px] border-2 border-cocoa-900 bg-white px-4 py-5 md:rounded-[28px] md:px-8 md:py-7">
-      <View className="flex-row items-center justify-between gap-3">
+      <View className="flex-row flex-wrap items-center justify-between gap-3">
         <Text variant="h4" weight="bold" className="md:text-[24px]">ประวัติการชำระเงิน</Text>
         <TextLink href="/kru/plans" label="ซื้อเพิ่ม/ต่ออายุ" size="body" testID="history-buy" />
       </View>
@@ -643,7 +643,7 @@ function PaymentHistory() {
             <Text variant="small" tone="muted" className="w-full md:w-[200px] md:text-[17px] md:text-cocoa-ink">
               {`${formatThaiDate(bangkokDay(r.paidAt))} · ${new Date(r.paidAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })}`}
             </Text>
-            <Text className="flex-1">{`แพ็กเกจ${r.plan === 'year' ? 'รายปี' : 'รายเดือน'} · ${r.method === 'promptpay' ? 'พร้อมเพย์' : 'บัตร'}`}</Text>
+            <Text className="min-w-[140px] flex-1">{`แพ็กเกจ${r.plan === 'year' ? 'รายปี' : 'รายเดือน'} · ${r.method === 'promptpay' ? 'พร้อมเพย์' : 'บัตร'}`}</Text>
             <Text weight="bold" tone={r.refunded ? 'muted' : 'success'} className="md:w-[140px]">
               {`฿${r.amount.toLocaleString('th-TH')} ${r.refunded ? 'คืนเงินแล้ว' : '✓ ชำระแล้ว'}`}
             </Text>

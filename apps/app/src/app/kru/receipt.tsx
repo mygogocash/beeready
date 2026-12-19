@@ -24,7 +24,7 @@ const PRINT_CSS = '@media print{[data-noprint]{display:none!important}html,body{
 function Meta({ label, value }: { label: string; value: string }) {
   return (
     <View className="mb-2.5">
-      <PT className="text-[13px] text-[#8A7767]">{label}</PT>
+      <PT className="text-[13px] text-[#6A5646]">{label}</PT>
       <PT className="text-[14px] md:text-[16px]">{value}</PT>
     </View>
   );
@@ -70,11 +70,11 @@ export default function ReceiptPage() {
         </View>
       ) : (
         <View testID="receipt" className="mx-3 bg-white px-5 py-7 md:mx-auto md:w-[794px] md:px-16 md:py-14" style={{ boxShadow: '0 2px 12px rgba(0,0,0,.08)' } as object}>
-          <View className="flex-row items-start justify-between">
+          <View className="flex-row flex-wrap items-start justify-between gap-3">
             <Image source={{ uri: '/brand/BeeReady-Color.svg' }} accessibilityLabel="BeeReady" style={{ height: 40, width: 147 }} resizeMode="contain" />
             <View className="items-end">
               <PT className="font-head text-[20px] font-bold md:text-[28px]">ใบเสร็จรับเงิน</PT>
-              <PT className="text-[15px] font-medium text-[#8A7767]">Receipt</PT>
+              <PT className="text-[15px] font-medium text-[#6A5646]">Receipt</PT>
             </View>
           </View>
           <PT className="mt-5 text-[14px] leading-[22px] text-[#5a4636]">
@@ -91,12 +91,12 @@ export default function ReceiptPage() {
             </View>
           </View>
           <View className="mt-6">
-            <View className="flex-row border-b border-[#EADBBE] py-2">
-              <PT className="flex-[1.2] text-[14px] text-[#8A7767]">รายการ</PT>
-              <PT className="flex-[1.4] text-[14px] text-[#8A7767]">ระยะเวลา</PT>
-              <PT className="flex-1 text-right text-[14px] text-[#8A7767]">จำนวนเงิน</PT>
+            <View className="flex-row gap-2 border-b border-[#EADBBE] py-2">
+              <PT className="flex-[1.2] text-[14px] text-[#6A5646]">รายการ</PT>
+              <PT className="flex-[1.4] text-[14px] text-[#6A5646]">ระยะเวลา</PT>
+              <PT className="flex-1 text-right text-[14px] text-[#6A5646]">จำนวนเงิน</PT>
             </View>
-            <View className="flex-row border-b border-[#EADBBE] py-3.5">
+            <View className="flex-row gap-2 border-b border-[#EADBBE] py-3.5">
               <PT className="flex-[1.2] text-[14px] md:text-[16px]">{`แพ็กเกจ${row.plan === 'year' ? 'รายปี' : 'รายเดือน'} BeeReady`}</PT>
               <PT className="flex-[1.4] text-[14px] md:text-[16px]">{`${shortDate(row.startsAt)} – ${shortDate(row.expiresAt)}`}</PT>
               <PT className="flex-1 text-right text-[14px] md:text-[16px]">{money(row.amount)}</PT>
@@ -108,11 +108,11 @@ export default function ReceiptPage() {
           </View>
           <View className="mt-7 flex-row items-center justify-between">
             <PT className="text-[14px] md:text-[16px]">{`ชำระด้วย ${row.method === 'promptpay' ? 'พร้อมเพย์' : 'บัตร'}`}</PT>
-            <View className="rounded-[10px] border-2 border-[#2E9E5B] px-[14px] py-1.5" style={{ transform: [{ rotate: '-4deg' }] }}>
-              <PT className="font-bold text-[#2E9E5B]">{row.refunded ? 'คืนเงินแล้ว' : '✓ ชำระแล้ว'}</PT>
+            <View className="rounded-[10px] border-2 border-[#1F7A43] px-[14px] py-1.5" style={{ transform: [{ rotate: '-4deg' }] }}>
+              <PT className="font-bold text-[#1F7A43]">{row.refunded ? 'คืนเงินแล้ว' : '✓ ชำระแล้ว'}</PT>
             </View>
           </View>
-          <PT className="mt-10 text-center text-[13px] text-[#8A7767]">ขอบคุณที่เตรียมสอบกับ BeeReady · ติดต่อ info@formulal.cc</PT>
+          <PT className="mt-10 text-center text-[13px] text-[#6A5646]">ขอบคุณที่เตรียมสอบกับ BeeReady · ติดต่อ info@formulal.cc</PT>
         </View>
       )}
     </ScrollView>

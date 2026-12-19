@@ -219,7 +219,7 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
           <Text variant="small" weight="medium">
             วันเกิด
           </Text>
-          <View className="flex-row gap-2">
+          <View className="flex-row flex-wrap gap-2">
             <NumberBox value={day} onChange={setDay} placeholder="วัน" width={72} accessibilityLabel="วัน" testID="reg-bday-d" />
             <NumberBox value={month} onChange={setMonth} placeholder="เดือน" width={88} accessibilityLabel="เดือน" testID="reg-bday-m" />
             <NumberBox value={year} onChange={setYear} placeholder="ปี พ.ศ." width={120} accessibilityLabel="ปี พ.ศ." testID="reg-bday-y" />
