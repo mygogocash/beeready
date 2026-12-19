@@ -123,8 +123,6 @@ export default function Profile() {
               </View>
             )}
           </NotebookPaper>
-          {/* Keyed by learner: another account signing in drops a confirmation typed for this one. */}
-          <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
         </View>
 
         <View className="min-w-full sm:min-w-[280px] flex-1 gap-8">
@@ -174,20 +172,8 @@ export default function Profile() {
             )}
           </Card>
 
-          <Card testID="my-plan" tone="honey" size="card" className="gap-3">
-            <Highlight size="small" tone="white">
-              แผนของฉัน
-            </Highlight>
-            {me.trial.state === 'paid' ? (
-              <Text variant="h2">สมาชิก</Text>
-            ) : (
-              <>
-                <Text variant="h2">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</Text>
-              </>
-            )}
-            <Button label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled />
-          </Card>
-
+          {/* Keyed by learner: another account signing in drops a confirmation typed for this one. */}
+          <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
         </View>
       </View>
     </KruPage>

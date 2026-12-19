@@ -159,7 +159,7 @@ export default function SetIntro() {
   return (
     <KruPage testID="kru-set-intro">
       <BackLink href={`/kru/part?id=${set.partId}`} label={`กลับ ${part.title}`} />
-      <View className="flex-row flex-wrap items-start gap-10">
+      <View className="flex-row flex-wrap items-stretch gap-10">
         <View className="min-w-full sm:min-w-[300px] flex-[1.4] gap-4">
           <Highlight size="small">
             {part.title} · {set.kind === 'full' ? 'สอบชุดเต็ม' : subject?.title}
@@ -194,13 +194,13 @@ export default function SetIntro() {
             ))}
           </View>
         </View>
-        <View className="min-w-full sm:min-w-[260px] flex-1 items-center pt-8">
-          <StickyNote testID="sticky-note" sticker={set.kind === 'full' ? 'bee-flex' : 'bee-hold-pencil'}>
-            <Text variant="small">คำกำลังใจของ{me?.profile?.nickname ?? 'คุณ'}</Text>
-            <Text variant="h3" weight="bold">
+        <View className="min-w-full sm:min-w-[260px] flex-1 items-center justify-center px-4 py-16 md:px-10">
+          <StickyNote testID="sticky-note" size="lg" sticker={set.kind === 'full' ? 'bee-flex' : 'bee-hold-pencil'}>
+            <Text variant="h4">คำกำลังใจของ{me?.profile?.nickname ?? 'คุณ'}</Text>
+            <Text variant="h2" weight="bold">
               {notebook?.affirmation || 'ทุกข้อที่ฝึกวันนี้ คือคะแนนในวันสอบ'}
             </Text>
-            {notebook?.goal ? <Text variant="small">เป้าหมาย: {notebook.goal}</Text> : null}
+            {notebook?.goal ? <Text variant="h4">เป้าหมาย: {notebook.goal}</Text> : null}
           </StickyNote>
         </View>
       </View>
@@ -223,7 +223,12 @@ export default function SetIntro() {
             </View>
           ) : undefined
         }
-        action={<Button label="เริ่มทำ" onPress={() => start(false)} busy={busy === 'start'} disabled={busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null)} testID="set-start" />}
+        action={
+          <View className="flex-row flex-wrap items-center gap-3">
+            <Button variant="outline" label="ต่อชุดเดิม" onPress={() => start(false)} busy={busy === 'start'} disabled={busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null)} testID="set-start" />
+            <Button label="เริ่มชุดใหม่" onPress={() => start(true)} busy={busy === 'restart'} disabled={busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null)} testID="set-restart" />
+          </View>
+        }
       />
       {error ? (
         <Text tone="danger" testID="set-error">
@@ -232,12 +237,9 @@ export default function SetIntro() {
             : errorMessage(error, 'เริ่มไม่สำเร็จ ลองอีกครั้ง')}
         </Text>
       ) : null}
-      <View className="flex-row flex-wrap items-center gap-3">
-        <Button variant="outline" size="sm" label="เริ่มใหม่ (ทิ้งชุดที่ทำค้าง)" onPress={() => start(true)} busy={busy === 'restart'} disabled={busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null)} />
-        <Text variant="caption" tone="muted">
-          ถ้ามีชุดนี้ที่ทำค้างไว้ "เริ่มทำ" จะพาไปทำต่อจากเดิม
-        </Text>
-      </View>
+      <Text variant="caption" tone="muted">
+        ถ้ามีชุดนี้ที่ทำค้างไว้ "เริ่มชุดใหม่" จะทิ้งชุดนั้นแล้วเริ่มใหม่
+      </Text>
     </KruPage>
   );
 }

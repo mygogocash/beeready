@@ -86,3 +86,43 @@ describe('ink', () => {
     expect(parseInk('nope').strokes).toEqual([]);
   });
 });
+
+describe('writing mode: redo, pen styles, placed items', () => {
+  it('redo walks forward again after undo, and a new step clears it', async () => {
+    const { redo } = await import('../src/kru/ink');
+    let h: InkHistory<number[]> = { past: [], present: [] };
+    h = commit(h, [1]);
+    h = commit(h, [1, 2]);
+    h = undo(h);
+    expect(h.present).toEqual([1]);
+    h = redo(h);
+    expect(h.present).toEqual([1, 2]);
+    expect(redo(h)).toBe(h);
+    h = undo(h);
+    h = commit(h, [1, 3]);
+    expect(h.future).toEqual([]);
+  });
+
+  it('keeps valid pen styles, notes and stickers, and drops bad ones', () => {
+    const pen = { tool: 'pen', color: '#2B1A10', size: 2, w: 800, points: [[1, 1]] };
+    const note = { kind: 'text', id: 'a1', x: 10, y: 20, w: 800, scale: 1, text: 'จำ!', font: 'sarabun', bold: true, underline: false, color: '#2563EB' };
+    const sticker = { kind: 'sticker', id: 'b2', x: 5, y: 5, w: 800, scale: 1.5, sticker: 'bee-thumbs-up' };
+    const doc = parseInk({
+      v: 1,
+      strokes: [{ ...pen, style: 'pencil' }, { ...pen, style: 'crayon' }],
+      items: [note, sticker, { ...note, font: 'comic' }, { ...sticker, scale: 99 }, { ...sticker, sticker: '../x' }, { ...note, text: 'x'.repeat(600) }],
+    });
+    expect(doc.strokes).toHaveLength(1);
+    expect(doc.strokes[0].style).toBe('pencil');
+    expect(doc.items).toEqual([note, sticker]);
+    expect(parseInk({ v: 1, strokes: [] }).items).toBeUndefined();
+  });
+
+  it('places items by the same page-size rule as strokes', async () => {
+    const { itemFits } = await import('../src/kru/ink');
+    const s = { kind: 'sticker' as const, id: 'x', x: 0, y: 0, w: 800, h: 2000, scale: 1, sticker: 'bee-ready' };
+    expect(itemFits(s, 801, 2003)).toBe(true);
+    expect(itemFits(s, 1000, 2000)).toBe(false);
+    expect(itemFits(s, 800, 2600)).toBe(false);
+  });
+});

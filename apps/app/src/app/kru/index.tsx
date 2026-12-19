@@ -3,7 +3,7 @@ import { Link, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
+import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, hardShadow, Highlight, Loading, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { CalendarBlock } from '@/components/kru/calendar';
 import { KruPage, SectionTitle } from '@/components/kru/page';
@@ -13,12 +13,23 @@ import { refreshKruMe, useKruData, useKruMe } from '@/lib/kru-hooks';
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art. The English second label is the design's placeholder copy. */
 const PART_LOOK: Record<KruPartId, { tone: CardTone; art: ArtName; tag: string }> = {
-  a: { tone: 'cream', art: 'part-a', tag: 'optimization' },
-  b: { tone: 'honey', art: 'part-b', tag: 'advertising' },
-  c: { tone: 'cocoa', art: 'part-c', tag: 'Marketing' },
+  a: { tone: 'cream', art: 'part-a', tag: 'ความรู้ทั่วไป' },
+  b: { tone: 'honey', art: 'part-b', tag: 'วิชาชีพครู' },
+  c: { tone: 'cocoa', art: 'part-c', tag: 'สัมภาษณ์และแฟ้ม' },
 };
 
 /** Home: greeting, focus analysis (all parts vs 60%), the Parts cards and the calendar. Same page on every device. */
+/** "เร็ว ๆ นี้" sticker in the top-right corner of a part card whose content is not ready (L picked 5B). */
+function SoonBadge({ dark, testID }: { dark: boolean; testID?: string }) {
+  return (
+    <View testID={testID} pointerEvents="none" style={[{ transform: [{ rotate: '8deg' }] }, hardShadow(4, color.ink)]} className={`absolute right-6 top-6 rounded-[14px] border-2 border-cocoa-900 px-4 py-2 md:right-8 md:top-8 ${dark ? 'bg-hive-500' : 'bg-white'}`}>
+      <Text variant="h4" weight="bold">
+        เร็ว ๆ นี้
+      </Text>
+    </View>
+  );
+}
+
 export default function KruHome() {
   const me = useKruMe();
   // The learner's data loads for the learner shown, and only once known: another learner signing in
@@ -106,35 +117,46 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         </>
       ) : null}
 
-      <SectionTitle title="Parts" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
+      <SectionTitle title="ภาคสอบ" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
       <View className="flex-col gap-6 lg:flex-row lg:gap-10">
         {KRU_CATALOG.parts.map((p) => {
           const look = PART_LOOK[p.id];
           const dark = look.tone === 'cocoa';
+          const card = (
+            <Card tone={look.tone} size="panel" shadow className="relative min-h-[440px] justify-between gap-4 lg:min-h-[515px]" outline>
+              <View className="gap-1">
+                <Highlight size="h3" tone={look.tone === 'cream' ? 'honey' : 'white'}>
+                  {p.title}
+                </Highlight>
+                <Highlight size="h3" tone={look.tone === 'cream' ? 'honey' : 'white'}>
+                  {look.tag}
+                </Highlight>
+              </View>
+              <View className="items-center">
+                <Art name={look.art} width={280} />
+              </View>
+              <View className="flex-row items-center gap-3">
+                <View className={`h-[41px] w-[41px] items-center justify-center rounded-full ${dark ? 'bg-white' : 'bg-cocoa-900'}`}>
+                  <ArrowUpRight size={20} color={color.sky} />
+                </View>
+                <Text variant="lead" tone={dark ? 'white' : 'ink'}>
+                  เข้าไปดู
+                </Text>
+              </View>
+              {p.contentReady ? null : <SoonBadge dark={dark} testID={`part-soon-${p.id}`} />}
+            </Card>
+          );
+          // Not ready yet (เร็ว ๆ นี้): the card shows but can't be tapped.
+          if (!p.contentReady)
+            return (
+              <View key={p.id} testID={`part-card-${p.id}`} className="lg:flex-1">
+                {card}
+              </View>
+            );
           return (
             <Link key={p.id} href={`/kru/part?id=${p.id}`} asChild>
               <Pressable accessibilityRole="link" accessibilityLabel={p.title} testID={`part-card-${p.id}`} className="lg:flex-1">
-                <Card tone={look.tone} size="panel" shadow className="min-h-[440px] justify-between gap-4 lg:min-h-[515px]" outline>
-                  <View className="gap-1">
-                    <Highlight size="h3" tone={look.tone === 'cream' ? 'honey' : 'white'}>
-                      {p.title}
-                    </Highlight>
-                    <Highlight size="h3" tone={look.tone === 'cream' ? 'honey' : 'white'}>
-                      {look.tag}
-                    </Highlight>
-                  </View>
-                  <View className="items-center">
-                    <Art name={look.art} width={280} />
-                  </View>
-                  <View className="flex-row items-center gap-3">
-                    <View className={`h-[41px] w-[41px] items-center justify-center rounded-full ${dark ? 'bg-white' : 'bg-cocoa-900'}`}>
-                      <ArrowUpRight size={20} color={color.sky} />
-                    </View>
-                    <Text variant="lead" tone={dark ? 'white' : 'ink'}>
-                      {p.contentReady ? 'Learn more' : 'เร็ว ๆ นี้'}
-                    </Text>
-                  </View>
-                </Card>
+                {card}
               </Pressable>
             </Link>
           );

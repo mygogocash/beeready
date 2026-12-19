@@ -32,9 +32,9 @@ export default function History() {
   const rows: HistoryRow[] = h.data ? h.data[tab] : [];
   return (
     <KruPage testID="kru-history">
-      <BackLink href={`/kru/part?id=${part.id}`} label="Back" />
+      <BackLink href={`/kru/part?id=${part.id}`} label="กลับ" />
       <PartBanner partId={part.id} latestPct={h.data?.latestFull ? attemptPct(h.data.latestFull) : null} />
-      <SectionTitle title="Practice history" sub={`ชุดที่เคยทำทั้งหมดของ ${part.title}`} right={<Pill>{`เกณฑ์ผ่าน ${KRU_CATALOG.passPct}%`}</Pill>} />
+      <SectionTitle title="ประวัติการฝึก" sub={`ชุดที่เคยทำทั้งหมดของ ${part.title}`} right={<Pill>{`เกณฑ์ผ่าน ${KRU_CATALOG.passPct}%`}</Pill>} />
       <Tabs testID="history-tabs" items={tabs.map(([t, label]) => ({ id: t, label, count: h.data ? h.data[t].length : '' }))} value={tab} onChange={setTab} />
       {h.loading ? <Loading /> : h.error ? <ErrorState message={errorMessage(h.error, 'โหลดประวัติไม่สำเร็จ')} onRetry={h.reload} /> : null}
       {h.data && rows.length === 0 ? (

@@ -6,6 +6,8 @@ export const C = {
   cream: '#FFF8E8',
   card: '#FBF1D9',
   sky: '#7CCBF5',
+  /** Selection fill (a picked answer): the pale sky of the pictures. */
+  skyPale: '#D6EFFC',
   ok: '#2E9E5B',
   bad: '#E5484D',
   warn: '#F2711C',

@@ -446,7 +446,7 @@ describe("kru practice", () => {
 			state.storage.sql.exec(`UPDATE kru_attempts SET ref_id = 'a-english-retired' WHERE id = ?`, a.body.attemptId);
 		});
 		const history = await client.get<KruHistoryResponse>("/api/kru/history?part=a");
-		expect(history.body.passed).toEqual([expect.objectContaining({ setId: "a-english-retired", title: "ฝึก English ชุดที่ 1", questionCount: 10 })]);
+		expect(history.body.passed).toEqual([expect.objectContaining({ setId: "a-english-retired", title: "ฝึกภาษาอังกฤษ ชุดที่ 1", questionCount: 10 })]);
 		const result = await client.get<KruResultResponse>(`/api/kru/attempts/${a.body.attemptId}`);
 		expect(result.status).toBe(200);
 		expect(result.body.review).toHaveLength(10);

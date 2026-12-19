@@ -15,8 +15,13 @@
     "gone"
    ],
    "answerIndex": 1,
-   "explanation": "every day บอก Present Simple และประธาน She เป็นเอกพจน์บุรุษที่ 3 จึงเติม -es เป็น goes",
-   "sample": true
+   "explanation": "คำว่า every day (ทุกวัน) บอกว่าเป็นสิ่งที่ทำเป็นประจำ จึงใช้ Present Simple คือกริยาช่อง 1 และเมื่อประธานเป็นคนคนเดียวที่ไม่ใช่ I หรือ You เช่น He, She, It หรือชื่อคน กริยาต้องเติม s หรือ es คำว่า go ลงท้ายด้วย o จึงเติม es เป็น goes",
+   "sample": true,
+   "steps": [
+    "หาคำบอกเวลา: every day",
+    "เลือก tense: Present Simple (กริยาช่อง 1)",
+    "ดูประธาน: She เป็นคนเดียว จึงเติม s หรือ es ที่กริยา"
+   ]
   },
   {
    "id": "kru-en-02",
@@ -30,8 +35,13 @@
     "would cancel"
    ],
    "answerIndex": 2,
-   "explanation": "If + Present Simple (rains) คู่กับ will + V.1 ในประโยคหลัก (If แบบที่ 1) จึงตอบ will cancel",
-   "sample": true
+   "explanation": "ประโยคที่มี If แล้วตามด้วย Present Simple (rains) เป็น If แบบที่ 1 ใช้พูดถึงสิ่งที่มีโอกาสเกิดขึ้นจริงในอนาคต ประโยคหลักจึงต้องใช้ will + กริยาช่อง 1 คำว่า tomorrow ก็ช่วยยืนยันว่าเป็นอนาคต จึงตอบ will cancel",
+   "sample": true,
+   "steps": [
+    "ดูประโยค If: rains เป็น Present Simple",
+    "จำสูตร If แบบที่ 1: If + Present Simple, will + V.1",
+    "เลือกตัวเลือกที่เป็น will + V.1"
+   ]
   },
   {
    "id": "kru-en-03",
@@ -45,8 +55,14 @@
     "has been"
    ],
    "answerIndex": 2,
-   "explanation": "Neither ... nor ... ให้กริยาผันตามประธานตัวที่อยู่ใกล้ที่สุด คือ his assistants (พหูพจน์) และ yesterday เป็นอดีต จึงใช้ were",
-   "sample": true
+   "explanation": "ประโยคที่มี Neither ... nor ... (ไม่ทั้ง ... และ ...) ให้กริยาผันตามประธานตัวที่อยู่ใกล้กริยาที่สุด ข้อนี้ประธานตัวใกล้คือ his assistants ซึ่งมีหลายคน (พหูพจน์) และมีคำว่า yesterday บอกว่าเป็นอดีต กริยา be รูปอดีตของพหูพจน์คือ were",
+   "sample": true,
+   "steps": [
+    "หาคู่ Neither ... nor ...",
+    "ดูประธานตัวที่อยู่ใกล้กริยา: his assistants (พหูพจน์)",
+    "ดูคำบอกเวลา: yesterday (อดีต)",
+    "เลือก be ที่เป็นอดีตและพหูพจน์: were"
+   ]
   },
   {
    "id": "kru-en-04",
@@ -60,8 +76,13 @@
     "grow"
    ],
    "answerIndex": 1,
-   "explanation": "increase แปลว่า เพิ่มขึ้น คำตรงข้ามคือ decrease (ลดลง) ส่วน raise, expand และ grow มีความหมายไปทางเพิ่มขึ้น",
-   "sample": true
+   "explanation": "increase แปลว่า เพิ่มขึ้น คำถามต้องการคำที่ความหมายตรงข้าม (opposite) คือ ลดลง ซึ่งก็คือ decrease ส่วน raise (ยกขึ้น เพิ่ม), expand (ขยาย) และ grow (เติบโต) ล้วนมีความหมายไปทางเพิ่มขึ้น จึงไม่ใช่คำตรงข้าม",
+   "sample": true,
+   "steps": [
+    "แปลคำในโจทย์: increase = เพิ่มขึ้น",
+    "คิดคำตรงข้ามเป็นภาษาไทยก่อน: ลดลง",
+    "แปลตัวเลือกทีละคำ แล้วเลือกคำที่แปลว่าลดลง"
+   ]
   },
   {
    "id": "kru-en-05",
@@ -75,8 +96,13 @@
     "likes to travel"
    ],
    "answerIndex": 0,
-   "explanation": "punctual แปลว่า ตรงต่อเวลา จึงตรงกับ is always on time",
-   "sample": true
+   "explanation": "punctual แปลว่า ตรงต่อเวลา ครูที่ punctual จึงหมายถึงครูที่มาตรงเวลาเสมอ ซึ่งตรงกับ is always on time (ตรงเวลาเสมอ) ส่วนตัวเลือกอื่นพูดถึงความเข้มงวด จำนวนวิชาที่สอน และการเที่ยว ซึ่งไม่เกี่ยวกับความหมายของคำนี้",
+   "sample": true,
+   "steps": [
+    "แปลคำที่ไฮไลต์: punctual = ตรงต่อเวลา",
+    "แปลตัวเลือกทีละข้อ",
+    "เลือกข้อที่มีความหมายเดียวกับคำที่ไฮไลต์"
+   ]
   },
   {
    "id": "kru-en-06",
@@ -90,8 +116,13 @@
     "impress"
    ],
    "answerIndex": 0,
-   "explanation": "implement แปลว่า นำไปใช้หรือนำไปปฏิบัติ ใช้กับ curriculum หรือ policy ได้พอดี ส่วนคำอื่นความหมายไม่เข้ากับประโยค",
-   "sample": true
+   "explanation": "implement แปลว่า นำไปใช้ หรือ นำไปปฏิบัติ มักใช้กับหลักสูตร นโยบาย หรือแผนงาน ประโยคนี้บอกว่าผู้อำนวยการขอให้ครูทุกคน นำหลักสูตรใหม่ไปใช้ ในเทอมหน้า จึงเหมาะที่สุด ระวังคำที่หน้าตาคล้ายกัน imply (สื่อเป็นนัย), import (นำเข้าสินค้า), impress (ทำให้ประทับใจ) ซึ่งใช้กับหลักสูตรไม่ได้",
+   "sample": true,
+   "steps": [
+    "อ่านประโยคแล้วแปลส่วนที่รู้: ผู้อำนวยการขอให้ครู ___ หลักสูตรใหม่",
+    "คิดว่าทำอะไรกับหลักสูตรได้บ้าง: นำไปใช้",
+    "แปลตัวเลือกที่หน้าตาคล้ายกันทีละคำ แล้วเลือกคำที่แปลว่านำไปใช้"
+   ]
   },
   {
    "id": "kru-en-07",
@@ -105,8 +136,13 @@
     "Me too."
    ],
    "answerIndex": 0,
-   "explanation": "การตอบรับคำขอบคุณที่เหมาะที่สุดคือ You're welcome. ส่วน Never mind ใช้ตอบคำขอโทษ",
-   "sample": true
+   "explanation": "เมื่อมีคนขอบคุณเรา (Thank you so much for your help.) คำตอบที่สุภาพและใช้บ่อยที่สุดคือ You're welcome. แปลว่า ยินดีครับ หรือ ไม่เป็นไรค่ะ ระวัง Never mind ที่ใช้ตอบเวลามีคนขอโทษ ส่วน Yes, please. ใช้ตอบรับเวลามีคนเสนอให้ และ Me too. แปลว่า ฉันด้วย ซึ่งไม่เข้ากับบทสนทนา",
+   "sample": true,
+   "steps": [
+    "ดูว่า A พูดเพื่ออะไร: ขอบคุณ",
+    "นึกคำตอบรับคำขอบคุณ: You're welcome.",
+    "ตัดคำตอบที่ใช้ในสถานการณ์อื่น"
+   ]
   },
   {
    "id": "kru-en-08",
@@ -120,8 +156,13 @@
     "I open it."
    ],
    "answerIndex": 0,
-   "explanation": "Could you ...? เป็นการขอร้องอย่างสุภาพ ตอบรับด้วย Sure, no problem. ได้เป็นธรรมชาติที่สุด",
-   "sample": true
+   "explanation": "Could you ...? เป็นการขอร้องอย่างสุภาพ แปลว่า ช่วย ... ได้ไหม การตอบรับคำขอร้องที่เป็นธรรมชาติคือ Sure, no problem. (ได้เลย ไม่มีปัญหา) ส่วน No, I could. และ Yes, I am. ผิดหลักไวยากรณ์ และ I open it. ไม่ใช่วิธีตอบคำขอร้อง",
+   "sample": true,
+   "steps": [
+    "ดูว่า A พูดเพื่ออะไร: ขอร้องให้ช่วย",
+    "นึกคำตอบรับคำขอร้อง: Sure / Of course / No problem",
+    "ตัดตัวเลือกที่ผิดไวยากรณ์หรือไม่ตอบคำขอ"
+   ]
   },
   {
    "id": "kru-en-09",
@@ -136,8 +177,14 @@
     "School days should be shorter."
    ],
    "answerIndex": 1,
-   "explanation": "ย่อหน้าพูดถึงการพักสั้น ๆ ที่ช่วยให้ครูมีสมาธิ และมีเงื่อนไขว่าต้องใช้เวลาพักจริง ๆ จึงตอบข้อนี้",
-   "sample": true
+   "explanation": "Main idea คือ เรื่องหลักของทั้งย่อหน้า ย่อหน้านี้เริ่มจากปัญหาว่าครูเหนื่อย แล้วบอกว่าการพักสั้น ๆ 5 ถึง 10 นาทีช่วยให้ครูมีสมาธิ และปิดท้ายด้วยเงื่อนไขว่าต้องใช้เวลาพักจริง ๆ ไม่ใช่เอาไปเช็กข้อความ ตัวเลือกที่รวมทั้งสองเรื่องนี้ไว้คือ Short breaks can help teachers focus, if they really rest.",
+   "sample": true,
+   "steps": [
+    "อ่านประโยคแรกและประโยคสุดท้ายให้ดี เพราะมักบอกเรื่องหลัก",
+    "สรุปเป็นภาษาไทยสั้น ๆ: พักสั้น ๆ ช่วยให้มีสมาธิ ถ้าพักจริง",
+    "ตัดตัวเลือกที่ขัดกับข้อความหรือไม่ได้พูดถึง",
+    "เลือกข้อที่ตรงกับที่สรุปไว้"
+   ]
   },
   {
    "id": "kru-en-10",
@@ -152,8 +199,14 @@
     "When the study was finished"
    ],
    "answerIndex": 1,
-   "explanation": "ประโยคสุดท้ายบอกว่าการพักได้ผลเฉพาะเมื่อใช้พักจริง ไม่ใช่ใช้เช็กข้อความ (not to check messages)",
-   "sample": true
+   "explanation": "คำถามถามว่าการพัก ไม่ได้ผล (not work) ตอนไหน คำตอบอยู่ในประโยคสุดท้าย the breaks only worked when teachers used them to rest, not to check messages แปลว่า การพักได้ผลเฉพาะเมื่อครูใช้เวลาพักจริง ไม่ใช่ใช้เช็กข้อความ แปลว่าถ้าเอาเวลาพักไปเช็กข้อความ การพักก็ไม่ได้ผล",
+   "sample": true,
+   "steps": [
+    "ขีดเส้นใต้คำสำคัญในคำถาม: not work",
+    "หาประโยคในย่อหน้าที่พูดถึงเงื่อนไขของการพัก",
+    "แปลส่วน not to check messages",
+    "เลือกตัวเลือกที่ตรงกับส่วนนี้"
+   ]
   },
   {
    "id": "kru-qz-gr-1",
@@ -167,8 +220,13 @@
     "was built"
    ],
    "answerIndex": 2,
-   "explanation": "สะพานถูกสร้าง (Passive) และ next year บอกอนาคต จึงใช้ will + be + V.3",
-   "sample": true
+   "explanation": "สะพานสร้างตัวเองไม่ได้ ต้องมีคนสร้าง ประธาน The new bridge จึงเป็นผู้ถูกกระทำ ต้องใช้ Passive (be + V.3) และคำว่า next year บอกว่าเป็นอนาคต Passive ของอนาคตคือ will be + V.3 จึงตอบ will be built",
+   "sample": true,
+   "steps": [
+    "ถามว่าประธานเป็นผู้ทำ หรือผู้ถูกทำ: สะพานถูกสร้าง → Passive",
+    "ดูคำบอกเวลา: next year → อนาคต",
+    "ใช้สูตร will + be + V.3"
+   ]
   },
   {
    "id": "kru-qz-gr-2",
@@ -182,8 +240,14 @@
     "cleaning"
    ],
    "answerIndex": 1,
-   "explanation": "ห้องถูกทำความสะอาด ประธาน rooms เป็นพหูพจน์ และ every morning คือ Present Simple จึงใช้ are + V.3",
-   "sample": true
+   "explanation": "ห้องทำความสะอาดตัวเองไม่ได้ จึงเป็นผู้ถูกทำ ต้องใช้ Passive (be + V.3) every morning บอกว่าทำเป็นประจำ ใช้ Present Simple และประธาน These rooms มีหลายห้อง (พหูพจน์) be จึงต้องเป็น are ได้เป็น are cleaned",
+   "sample": true,
+   "steps": [
+    "ประธานถูกทำความสะอาด → Passive",
+    "every morning → Present Simple",
+    "rooms เป็นพหูพจน์ → are",
+    "ได้ are + V.3"
+   ]
   },
   {
    "id": "kru-qz-gr-3",
@@ -197,8 +261,14 @@
     "has signed"
    ],
    "answerIndex": 2,
-   "explanation": "มี by + ผู้ทำ และ yesterday คืออดีต จึงใช้ was + V.3",
-   "sample": true
+   "explanation": "จดหมายเซ็นตัวเองไม่ได้ ผู้อำนวยการเป็นคนเซ็น จะเห็นคำว่า by the director ซึ่งบอกผู้ทำ ประโยคจึงเป็น Passive และ yesterday บอกว่าเป็นอดีต ประธาน The letter มีฉบับเดียว be ในอดีตจึงเป็น was ได้เป็น was signed",
+   "sample": true,
+   "steps": [
+    "เห็น by + คน → มักเป็น Passive",
+    "yesterday → อดีต",
+    "The letter เป็นเอกพจน์ → was",
+    "ได้ was + V.3"
+   ]
   },
   {
    "id": "kru-qz-gr-4",
@@ -212,8 +282,14 @@
     "has been happened"
    ],
    "answerIndex": 0,
-   "explanation": "happen ไม่มีกรรม ทำเป็น Passive ไม่ได้ จึงตอบ happened",
-   "sample": true
+   "explanation": "happen (เกิดขึ้น) เป็นกริยาที่ไม่ต้องมีกรรม ไม่มีใครไป ทำให้เกิด อุบัติเหตุในประโยคนี้ กริยาแบบนี้ทำเป็น Passive ไม่ได้เลย ตัวเลือกที่มี was, is หรือ has been นำหน้า happened จึงผิดทั้งหมด เหตุการณ์เกิดตอน 8 โมงเช้าที่ผ่านมา จึงใช้อดีตธรรมดา happened",
+   "sample": true,
+   "steps": [
+    "ดูกริยา: happen ไม่มีกรรม",
+    "จำไว้ว่ากริยาไม่มีกรรมทำเป็น Passive ไม่ได้",
+    "ตัดทุกตัวเลือกที่มี be นำหน้า",
+    "เลือกรูปอดีตธรรมดา happened"
+   ]
   },
   {
    "id": "kru-qz-gr-5",
@@ -227,8 +303,14 @@
     "were / send"
    ],
    "answerIndex": 1,
-   "explanation": "already คู่กับ Present Perfect และกฎถูกส่ง จึงใช้ have + been + V.3",
-   "sample": true
+   "explanation": "กฎถูกส่งไปให้พนักงาน กฎส่งตัวเองไม่ได้ จึงเป็น Passive คำว่า already (แล้ว) มักใช้กับ Present Perfect (have + V.3) เมื่อรวม Present Perfect กับ Passive จะได้ have + been + V.3 ช่องว่างแรกจึงเป็น have และช่องที่สองเป็น been sent",
+   "sample": true,
+   "steps": [
+    "กฎถูกส่ง → Passive",
+    "already → Present Perfect",
+    "รวมสูตร: have + been + V.3",
+    "ใส่ have ในช่องแรก และ been sent ในช่องที่สอง"
+   ]
   }
  ]
 }

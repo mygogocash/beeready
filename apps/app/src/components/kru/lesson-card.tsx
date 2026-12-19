@@ -1,9 +1,9 @@
 import { KRU_CATALOG, type KruLessonInfo, kruSubject } from '@beeready/shared';
 import { View } from 'react-native';
 
-import { Card, LinkCard, MeterBar, Text } from '@/components/bee';
+import { Card, LinkCard, StatusTag, Text } from '@/components/bee';
 
-/** Lesson card (design option 4, white, the same everywhere): subject, title, one line, "ความเข้าใจ" bar. */
+/** Lesson card (design option 4, white, the same everywhere): subject, title, one line, and one of two states: เรียนแล้ว (green) or ยังไม่ได้เรียน (outline). Never faded. */
 export function LessonCard({ lesson, understanding, wide }: { lesson: KruLessonInfo; understanding: number | null; wide?: boolean }) {
   const subject = kruSubject(KRU_CATALOG, lesson.subjectId);
   const body = (
@@ -16,7 +16,7 @@ export function LessonCard({ lesson, understanding, wide }: { lesson: KruLessonI
         {lesson.description}
       </Text>
       <View className="mt-3">
-        {lesson.ready ? <MeterBar pct={understanding} /> : <Text variant="caption" tone="muted">เร็ว ๆ นี้</Text>}
+        {understanding !== null ? <StatusTag status="ok" label="เรียนแล้ว" /> : <StatusTag status="neutral" label="ยังไม่ได้เรียน" />}
       </View>
     </View>
   );
@@ -26,7 +26,7 @@ export function LessonCard({ lesson, understanding, wide }: { lesson: KruLessonI
       {body}
     </LinkCard>
   ) : (
-    <Card tone="white" size="box" className={`${width} min-h-[220px] opacity-60`} testID={`lesson-card-${lesson.id}`}>
+    <Card tone="white" size="box" className={`${width} min-h-[220px]`} testID={`lesson-card-${lesson.id}`}>
       {body}
     </Card>
   );

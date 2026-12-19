@@ -278,7 +278,15 @@ function scoreFor(questionIds: string[], input: unknown, book: QuestionBook = kr
 function reviewOf(answers: ScoredKruAnswer[], book: QuestionBook = kruQuestions): KruReviewItem[] {
   return answers.map((a) => {
     const q = book.get(a.questionId)!;
-    return { questionId: a.questionId, choice: a.choice, answerIndex: q.answerIndex, explanation: q.explanation, correct: a.correct };
+    return {
+      questionId: a.questionId,
+      choice: a.choice,
+      answerIndex: q.answerIndex,
+      explanation: q.explanation,
+      ...(q.steps?.length ? { steps: q.steps } : {}),
+      ...(q.calc?.length ? { calc: q.calc } : {}),
+      correct: a.correct,
+    };
   });
 }
 

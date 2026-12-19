@@ -25,6 +25,10 @@ export interface KruReviewItem {
   choice: number | null;
   answerIndex: number;
   explanation: string;
+  /** วิธีทำ steps, when the question has them. */
+  steps?: string[];
+  /** คำนวณ lines, when the question has them. */
+  calc?: string[];
   correct: boolean;
 }
 

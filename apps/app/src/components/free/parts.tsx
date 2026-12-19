@@ -2,7 +2,7 @@ import { splitHighlights } from '@beeready/shared';
 import type { ReactNode } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 
-import { T } from '@/components/ui';
+import { T } from '@/components/free/text';
 
 import { C } from './tokens';
 
@@ -58,7 +58,7 @@ export function FreeButton({
       style={{ backgroundColor: bg, borderColor: C.cocoa, borderWidth: variant === 'solid' ? 0 : 2, opacity: disabled ? 0.4 : 1, ...(variant === 'honey' ? { boxShadow: `0 4px 0 ${C.cocoa}` } : null) }}
       className={`min-h-14 items-center justify-center rounded-2xl px-6 ${className}`}
     >
-      <Text className="font-thai text-base font-bold" style={{ color: fg }}>{label}</Text>
+      <Text className="font-body text-base font-bold" style={{ color: fg }}>{label}</Text>
     </Pressable>
   );
 }
@@ -91,7 +91,7 @@ export function ChoiceRow({ letter, text, picked, onPress, testID }: { letter: s
     <Pressable accessibilityRole="radio" accessibilityState={{ selected: picked }} testID={testID} onPress={onPress} className="min-h-16 flex-row items-center gap-4 px-1.5 py-2">
       <T className="w-6 text-lg font-bold" style={{ color: C.muted }}>{letter}</T>
       <View className="flex-1 flex-row">
-        <T className={`rounded-lg px-3 py-1.5 text-lg ${picked ? 'font-bold' : ''}`} style={{ color: C.cocoa, backgroundColor: picked ? C.sky : 'transparent' }}>{text}</T>
+        <T className={`rounded-lg px-3 py-1.5 text-lg ${picked ? 'font-bold' : ''}`} style={{ color: C.cocoa, backgroundColor: picked ? C.skyPale : 'transparent' }}>{text}</T>
       </View>
     </Pressable>
   );

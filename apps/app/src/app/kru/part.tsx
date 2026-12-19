@@ -56,7 +56,7 @@ export default function PartPage() {
 
   return (
     <KruPage testID="kru-part">
-      <BackLink href="/kru" label="Back" />
+      <BackLink href="/kru" label="กลับ" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
       {!part.contentReady ? (
         <Card tone="white" size="card">
@@ -89,7 +89,7 @@ export default function PartPage() {
       {part.subjects.length ? (
         <FilterBar
           testID="subject-filter"
-          items={[{ id: 'overall', label: 'Overall' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))]}
+          items={[{ id: 'overall', label: 'ภาพรวม' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))]}
           value={filter}
           onChange={setFilter}
         />
@@ -98,8 +98,8 @@ export default function PartPage() {
       {list.length ? (
         <>
           <SectionTitle
-            title={`${filter === 'overall' ? 'Overall' : part.subjects.find((s) => s.id === filter)?.shortTitle} Lessons`}
-            sub="บทเรียนสั้น ๆ เรียงจากบทแรกถึงบทสุดท้าย แถบใต้การ์ดคือความเข้าใจจากแบบลองทำ"
+            title={`บทเรียน${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`}
+            sub="บทเรียนสั้น ๆ เรียงจากบทแรกถึงบทสุดท้าย"
             right={<TextLink href={`/kru/lessons?part=${part.id}`} label="ดูบทเรียนทั้งหมด" size="body" />}
           />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-5 pb-2 pr-4">
@@ -112,7 +112,7 @@ export default function PartPage() {
 
       {part.contentReady ? (
         <>
-          <SectionTitle title={`${filter === 'overall' ? 'Overall' : part.subjects.find((s) => s.id === filter)?.shortTitle} Practices`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
+          <SectionTitle title={`ชุดฝึก${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
           {h ? (
             <View testID="practice-summary" className="gap-6 md:gap-[30px]">
               <NumberedRow n="01" title="ชุดใหม่" open={openRow} onPress={() => setOpenRow((o) => !o)}>
@@ -120,7 +120,7 @@ export default function PartPage() {
                   <>
                     <Text variant="h4">{nextSet.title}</Text>
                     <Text>{nextSet.questionCount} ข้อ · ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย</Text>
-                    <Button href={`/kru/set?id=${nextSet.id}`} label="Start practice" testID="start-new-set" />
+                    <Button href={`/kru/set?id=${nextSet.id}`} label="เริ่มฝึก" testID="start-new-set" />
                   </>
                 ) : (
                   <Text>ไม่มีชุดที่ยังไม่ได้เริ่มแล้ว ทำชุดที่ค้างไว้ต่อได้ที่ “ทำค้างไว้” หรือเลือกชุดที่ทำแล้วเพื่อฝึกซ้ำจากประวัติ</Text>

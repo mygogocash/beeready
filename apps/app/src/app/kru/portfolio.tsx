@@ -14,7 +14,7 @@ export default function Portfolio() {
   const pct = portfolioPct(progress);
   return (
     <KruPage testID="kru-portfolio">
-      <BackLink href="/kru" label="Back" />
+      <BackLink href="/kru" label="กลับ" />
       <PartBannerCard kicker="ครูผู้ช่วย · ภาค ค." title="แฟ้มสะสมงาน" subtitle="แนวทางทำแฟ้มทีละหมวด พร้อมตัวอย่างและรายการเช็กของตัวเอง" art="part-c">
         <View className="flex-row flex-wrap items-center gap-2">
           <Pill>
@@ -35,7 +35,7 @@ export default function Portfolio() {
         </Text>
       </Card>
 
-      <SectionTitle title="Portfolio Guide" sub="เปิดทีละหมวด อ่านวิธีทำ ดูตัวอย่าง แล้วติ๊กรายการที่ทำเสร็จ" />
+      <SectionTitle title="คู่มือแฟ้มสะสมผลงาน" sub="เปิดทีละหมวด อ่านวิธีทำ ดูตัวอย่าง แล้วติ๊กรายการที่ทำเสร็จ" />
       <View className="gap-6 md:gap-[30px]" testID="portfolio-sections">
         {PORTFOLIO_SECTIONS.map((s) => {
           const done = sectionDone(progress, s);

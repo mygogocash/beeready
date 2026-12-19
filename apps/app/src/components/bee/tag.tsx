@@ -43,7 +43,7 @@ export function StatusTag({ status, label, testID }: { status: Status; label: st
 /** The round sky number of a focus chip, a section number, a calendar legend. */
 export function NumberDot({ n, size = 24 }: { n: number | string; size?: number }) {
   return (
-    <View style={{ width: size, height: size }} className="items-center justify-center rounded-full bg-sky-500">
+    <View style={{ width: size, height: size }} className="items-center justify-center rounded-full bg-sky-100">
       <Text variant="caption" weight="medium">
         {n}
       </Text>

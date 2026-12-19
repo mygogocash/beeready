@@ -7,8 +7,11 @@
  */
 export type InkTool = 'hand' | 'pen' | 'highlighter' | 'eraser';
 export type InkPoint = [x: number, y: number];
+/** How a pen line looks (writing mode). Absent: the plain pen. */
+export type InkPenStyle = 'pen' | 'pencil' | 'marker';
 export interface InkStroke {
   tool: 'pen' | 'highlighter';
+  style?: InkPenStyle;
   color: string;
   size: number;
   w: number;
@@ -16,10 +19,45 @@ export interface InkStroke {
   h?: number;
   points: InkPoint[];
 }
+/** Fonts a typed note can use: the app's own (Sarabun, Space Grotesk, Noto Sans Thai). */
+export const INK_FONTS = ['sarabun', 'grotesk', 'noto'] as const;
+export type InkFont = (typeof INK_FONTS)[number];
+
+/**
+ * A typed note or a sticker placed on the page (writing mode). x/y are its top-left corner in the
+ * same page coordinates as strokes, `w`/`h` the page size it was placed at (see inkFits), and
+ * `scale` its pinch zoom.
+ */
+export type InkItem =
+  | { kind: 'text'; id: string; x: number; y: number; w: number; h?: number; scale: number; text: string; font: InkFont; bold: boolean; underline: boolean; color: string }
+  | { kind: 'sticker'; id: string; x: number; y: number; w: number; h?: number; scale: number; sticker: string };
+
 export interface InkDoc {
   v: 1;
   strokes: InkStroke[];
+  items?: InkItem[];
 }
+
+/** Everything drawn or placed on one lesson page. */
+export interface InkPage {
+  strokes: InkStroke[];
+  items: InkItem[];
+}
+
+/** Writing-mode palette: the quick colours first. */
+export const INK_PALETTE = ['#2B1A10', '#2563EB', '#DC2626', '#FFC93C', '#6B7280', '#0EA5E9', '#16A34A', '#F97316', '#EC4899', '#8B5CF6', '#14B8A6', '#FFFFFF'] as const;
+
+/** Line width per pen style and size step (1-4). */
+export const INK_WIDTHS = {
+  pen: [1.5, 2.5, 4, 6],
+  pencil: [1.2, 2, 3, 4.5],
+  marker: [5, 7, 10, 14],
+  highlighter: [10, 16, 22, 30],
+} as const;
+/** A pencil line is a little see-through, like graphite. */
+export const PENCIL_OPACITY = 0.7;
+export const ITEM_SCALE = { min: 0.4, max: 4 } as const;
+export const TEXT_MAX = 500;
 
 export const INK_COLORS = ['#1F2937', '#2563EB', '#DC2626'] as const;
 export const INK_SIZE = { pen: 2.5, highlighter: 16 } as const;
@@ -162,20 +200,32 @@ function segmentDistance(p: InkPoint, a: InkPoint, b: InkPoint): number {
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
-/** Undo history: a capped list of earlier stroke lists. */
-export interface InkHistory {
-  past: InkStroke[][];
-  present: InkStroke[];
+/** Undo history: a capped list of earlier states, and the undone ones for redo. */
+export interface InkHistory<T = InkStroke[]> {
+  past: T[];
+  present: T;
+  future?: T[];
 }
 
-export function commit(h: InkHistory, next: InkStroke[]): InkHistory {
+export function commit<T>(h: InkHistory<T>, next: T): InkHistory<T> {
   if (next === h.present) return h;
-  return { past: [...h.past, h.present].slice(-INK_HISTORY), present: next };
+  return { past: [...h.past, h.present].slice(-INK_HISTORY), present: next, future: [] };
 }
 
-export function undo(h: InkHistory): InkHistory {
+export function undo<T>(h: InkHistory<T>): InkHistory<T> {
   if (h.past.length === 0) return h;
-  return { past: h.past.slice(0, -1), present: h.past[h.past.length - 1] };
+  return { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...(h.future ?? [])] };
+}
+
+export function redo<T>(h: InkHistory<T>): InkHistory<T> {
+  const f = h.future ?? [];
+  if (f.length === 0) return h;
+  return { past: [...h.past, h.present].slice(-INK_HISTORY), present: f[0], future: f.slice(1) };
+}
+
+/** Whether a placed item sits where it was placed at this page size (same rule as strokes). */
+export function itemFits(item: InkItem, width: number, height = 0): boolean {
+  return inkFits({ tool: 'pen', color: '#000000', size: 1, w: item.w, h: item.h, points: [] }, width, height);
 }
 
 /** Reads a saved doc, dropping anything malformed (storage is user-controlled). */
@@ -187,6 +237,7 @@ export function parseInk(raw: unknown): InkDoc {
     (s): s is InkStroke =>
       !!s &&
       (s.tool === 'pen' || s.tool === 'highlighter') &&
+      (s.style === undefined || s.style === 'pen' || s.style === 'pencil' || s.style === 'marker') &&
       typeof s.color === 'string' &&
       HEX.test(s.color) &&
       typeof s.size === 'number' &&
@@ -198,7 +249,31 @@ export function parseInk(raw: unknown): InkDoc {
       s.points.length > 0 &&
       s.points.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n))),
   );
-  return { v: 1, strokes };
+  const rawItems = (raw as InkDoc).items;
+  const items = Array.isArray(rawItems) ? rawItems.filter(isItem) : [];
+  return items.length ? { v: 1, strokes, items } : { v: 1, strokes };
+}
+
+const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+function isItem(i: unknown): i is InkItem {
+  if (!i || typeof i !== 'object') return false;
+  const it = i as Record<string, unknown>;
+  if (typeof it.id !== 'string' || it.id.length > 40 || !num(it.x) || !num(it.y) || !num(it.w) || (it.w as number) <= 0) return false;
+  if (it.h !== undefined && !num(it.h)) return false;
+  if (!num(it.scale) || (it.scale as number) < ITEM_SCALE.min || (it.scale as number) > ITEM_SCALE.max) return false;
+  if (it.kind === 'sticker') return typeof it.sticker === 'string' && /^[a-z0-9-]{1,40}$/.test(it.sticker);
+  if (it.kind === 'text')
+    return (
+      typeof it.text === 'string' &&
+      it.text.length <= TEXT_MAX &&
+      (INK_FONTS as readonly string[]).includes(it.font as string) &&
+      typeof it.bold === 'boolean' &&
+      typeof it.underline === 'boolean' &&
+      typeof it.color === 'string' &&
+      HEX.test(it.color)
+    );
+  return false;
 }
 
 export function isInkColor(c: string): boolean {
