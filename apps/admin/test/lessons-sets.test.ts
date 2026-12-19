@@ -54,6 +54,34 @@ describe('lessons', () => {
     await expect(payload.update({ collection: 'lessons', id: draft.id, data: { status: 'published' }, ...as })).rejects.toThrow(/quiz must have 5/)
     await expect(payload.create({ collection: 'lessons', data: { lessonId: 'l-4', status: 'draft', doc: lessonDoc('other') }, ...as })).rejects.toThrow(/must equal the lesson id/)
   })
+
+  it('enforces slug validation, immutability, reviewer content lock, admin-only unpublish, and anti-self-approval', async () => {
+    const { payload } = local
+    const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
+    const editor = (await payload.find({ collection: 'users', where: { role: { equals: 'editor' } }, limit: 1 })).docs[0]
+    const reviewer = (await payload.find({ collection: 'users', where: { role: { equals: 'reviewer' } }, limit: 1 })).docs[0]
+    const as = (user: typeof admin) => ({ user, overrideAccess: false as const })
+
+    // Invalid slugs (traversal, prototype keys, uppercase) are rejected.
+    await expect(payload.create({ collection: 'lessons', data: { lessonId: '../evil', status: 'draft', doc: lessonDoc('../evil') }, ...as(editor) })).rejects.toThrow()
+    await expect(payload.create({ collection: 'lessons', data: { lessonId: '__proto__', status: 'draft', doc: lessonDoc('__proto__') }, ...as(editor) })).rejects.toThrow()
+
+    // Author (admin) cannot self-approve a valid draft they created.
+    const own = await payload.create({ collection: 'lessons', data: { lessonId: 'l-self', status: 'draft', doc: lessonDoc('l-self') }, ...as(admin) })
+    await expect(payload.update({ collection: 'lessons', id: own.id, data: { status: 'published' }, ...as(admin) })).rejects.toThrow(/Nobody can publish a lesson they wrote or last edited/)
+
+    // Reviewer cannot edit doc content (field access strips it), and lessonId is immutable.
+    const tampered = await payload.update({ collection: 'lessons', id: own.id, data: { lessonId: 'l-renamed', doc: { ...lessonDoc('l-self'), title: 'HACKED' } }, ...as(reviewer) })
+    expect(tampered.lessonId).toBe('l-self')
+    expect((tampered.doc as { title?: string }).title).toBe('ร้อยละ')
+
+    // Reviewer can publish another user's draft, but cannot unpublish it (admin-only).
+    const pub = await payload.update({ collection: 'lessons', id: own.id, data: { status: 'published' }, ...as(reviewer) })
+    expect(pub.status).toBe('published')
+    await expect(payload.update({ collection: 'lessons', id: own.id, data: { status: 'draft' }, ...as(reviewer) })).rejects.toThrow(/Only an admin can unpublish/)
+    const unpub = await payload.update({ collection: 'lessons', id: own.id, data: { status: 'draft' }, ...as(admin) })
+    expect(unpub.status).toBe('draft')
+  })
 })
 
 describe('practice sets', () => {
@@ -71,18 +99,42 @@ describe('practice sets', () => {
     const ok = await payload.create({ collection: 'practice-sets', data: { setId: 's-2', title: 'ชุด 1', status: 'published', questionIds: ids }, ...as })
     expect(ok.status).toBe('published')
   })
+
+  it('enforces slug validation, anti-self-approval, reviewer content lock, and admin-only unpublish on practice sets', async () => {
+    const { payload } = local
+    const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
+    const reviewer = (await payload.find({ collection: 'users', where: { role: { equals: 'reviewer' } }, limit: 1 })).docs[0]
+    const as = (user: typeof admin) => ({ user, overrideAccess: false as const })
+    const published = await payload.find({ collection: 'questions', where: { status: { equals: 'published' } }, limit: 1, depth: 0, overrideAccess: true })
+    const ids = published.docs.map((q) => q.questionId)
+
+    await expect(payload.create({ collection: 'practice-sets', data: { setId: '../bad', title: 'x', status: 'draft', questionIds: ids }, ...as(admin) })).rejects.toThrow()
+    const own = await payload.create({ collection: 'practice-sets', data: { setId: 's-self', title: 'Orig', status: 'draft', questionIds: ids }, ...as(admin) })
+    await expect(payload.update({ collection: 'practice-sets', id: own.id, data: { status: 'published' }, ...as(admin) })).rejects.toThrow(/Nobody can publish a set they wrote or last edited/)
+
+    const pub = await payload.update({ collection: 'practice-sets', id: own.id, data: { setId: 's-renamed', title: 'HACKED', status: 'published' }, ...as(reviewer) })
+    expect(pub.setId).toBe('s-self')
+    expect(pub.title).toBe('Orig')
+    expect(pub.status).toBe('published')
+    await expect(payload.update({ collection: 'practice-sets', id: own.id, data: { status: 'draft' }, ...as(reviewer) })).rejects.toThrow(/Only an admin can unpublish/)
+  })
 })
 
 describe('content/kru import and export', () => {
-  it('copies the app lessons and sets once, and previews them back as the same files', async () => {
+  it('copies the app questions, lessons and sets once, and previews them back as the same files', async () => {
     const { importKruContent } = await import('../src/lib/kru-import')
     const { kruExportPreview } = await import('../src/lib/kru-content')
     const { payload } = local
     const first = await importKruContent(payload)
+    expect(first.questions).toBeGreaterThan(0)
     expect(first.lessons).toBe(3)
     expect(first.sets).toBeGreaterThan(0)
     const again = await importKruContent(payload)
-    expect(again.lessons + again.sets).toBe(0)
+    expect(again.questions + again.lessons + again.sets).toBe(0)
+
+    // Imported questions exist as published so sets can be republished without missing-question errors.
+    const kruQ = await payload.find({ collection: 'questions', where: { questionId: { equals: 'kru-an-01' }, status: { equals: 'published' } }, limit: 1, depth: 0, overrideAccess: true })
+    expect(kruQ.docs).toHaveLength(1)
 
     const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
     const preview = await kruExportPreview(payload, admin)
@@ -117,6 +169,14 @@ describe('exam settings', () => {
     const { kruExportPreview } = await import('../src/lib/kru-content')
     const preview = await kruExportPreview(payload, editor)
     expect(preview.settings.path).toBe('content/kru/settings.json')
-    expect(preview.settings.file).toEqual({ version: 1, officialDates: good, fullSets: [{ setId: 'a-full-1', minutes: 150, confirmed: true }] })
+    expect(preview.settings.file).toEqual({
+      version: 1,
+      officialDates: good,
+      fullSets: [{ setId: 'a-full-1', minutes: 150, confirmed: true }],
+      pricing: { month: 45, year: 245, yearList: 540 },
+      promo: { spots: 0, days: 60, trialDays: 30 },
+      sessions: { maxDevices: 2 },
+      learning: { dailyPlanSize: 10, subjectPassPct: {} },
+    })
   })
 })

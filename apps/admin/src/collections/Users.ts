@@ -1,4 +1,4 @@
-import { APIError, type Access, type CollectionConfig, type PayloadRequest } from 'payload'
+import { APIError, type Access, type CollectionConfig, type PayloadRequest, addDataAndFileToRequest, headersWithCors, registerFirstUserOperation } from 'payload'
 
 import { ROLES, adminField, adminOnly, hasRole, roleOf } from '../access'
 import { fenceWrite, releaseFenced } from '../lib/record-lock'
@@ -19,7 +19,13 @@ export const Users: CollectionConfig = {
     useAsTitle: 'email',
     defaultColumns: ['email', 'name', 'role'],
   },
-  auth: true,
+  auth: {
+    cookies: {
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'Strict',
+    },
+    removeTokenFromResponses: true,
+  },
   access: {
     // Signing in to the panel: every known role. Each collection then limits what the role can do.
     admin: ({ req: { user } }) => roleOf(user) !== undefined,
@@ -32,15 +38,28 @@ export const Users: CollectionConfig = {
     unlock: adminOnly,
   },
   hooks: {
+    beforeValidate: [
+      ({ data }) => {
+        if (data?.password !== undefined && data.password !== null && data.password !== '') {
+          if (typeof data.password !== 'string' || data.password.length < 12) {
+            throw new APIError('Use a password of at least 12 characters.', 400, null, true)
+          }
+        }
+        return data
+      },
+    ],
     beforeChange: [
-      async ({ data, operation, originalDoc, req }) => {
+      async ({ data, operation, originalDoc, req, context }) => {
         // The very first user is always an admin, whatever the first-run form sends.
         if (operation === 'create' && (await req.payload.count({ collection: 'users', req })).totalDocs === 0) {
           return { ...data, role: 'admin' }
         }
-        // Never leave the panel without an admin.
-        if (operation === 'update' && originalDoc?.role === 'admin' && data.role !== undefined && data.role !== 'admin' && (await countAdmins(req)) <= 1) {
-          throw new APIError('The last admin cannot lose the admin role.', 400, null, true)
+        // Never leave the panel without an admin: serialize demotions under sentinel lock (users, 0).
+        if (operation === 'update' && originalDoc?.role === 'admin' && data.role !== undefined && data.role !== 'admin') {
+          await fenceWrite(req.payload, context, 'users', 0)
+          if ((await countAdmins(req)) <= 1) {
+            throw new APIError('The last admin cannot lose the admin role.', 400, null, true)
+          }
         }
         return data
       },
@@ -53,22 +72,25 @@ export const Users: CollectionConfig = {
     ],
     afterChange: [
       async ({ doc, operation, req, context }) => {
-        if (operation === 'update') await releaseFenced(req.payload, context, 'users', Number(doc.id))
+        if (operation === 'update') await releaseFenced(req.payload, context, 'users')
         return doc
       },
     ],
     beforeDelete: [
-      async ({ id, req }) => {
+      async ({ id, req, context }) => {
         const doc = await req.payload.findByID({ collection: 'users', id, depth: 0, req })
-        if (doc?.role === 'admin' && (await countAdmins(req)) <= 1) throw new APIError('The last admin cannot be deleted.', 400, null, true)
+        if (doc?.role === 'admin') {
+          await fenceWrite(req.payload, context, 'users', 0)
+          if ((await countAdmins(req)) <= 1) throw new APIError('The last admin cannot be deleted.', 400, null, true)
+        }
       },
       async ({ id, req, context }) => {
         await fenceWrite(req.payload, context, 'users', Number(id))
       },
     ],
     afterDelete: [
-      async ({ id, req, context }) => {
-        await releaseFenced(req.payload, context, 'users', Number(id))
+      async ({ req, context }) => {
+        await releaseFenced(req.payload, context, 'users')
       },
     ],
     // A REST write that failed after its hook took a lock: release it now rather than at expiry.
@@ -80,13 +102,64 @@ export const Users: CollectionConfig = {
     // A bulk update or delete reports per-record failures (such as a validation error after the
     // hook took a lock) in its result without running afterChange or afterError: release them here.
     afterOperation: [
-      async ({ req, result }) => {
+      async ({ operation, req, result }) => {
+        // Work around Payload 3.96.0 bug: registerFirstUserOperation calls payload.login(), which
+        // deletes result.token when removeTokenFromResponses is true, causing the built-in handler
+        // to emit an empty Set-Cookie. Capture the token on the login hook for our /first-register handler.
+        if (operation === 'login' && req.context?.__captureFirstRegisterToken === true && result && typeof result === 'object' && typeof (result as { token?: unknown }).token === 'string') {
+          req.context.__capturedLoginToken = (result as { token: string }).token
+        }
         await releaseFenced(req.payload, req.context, 'users')
         return result
       },
     ],
   },
+  endpoints: [
+    {
+      path: '/first-register',
+      method: 'post',
+      handler: async (req) => {
+        await addDataAndFileToRequest(req)
+        const collection = req.payload.collections.users
+        const data = (req.data ?? {}) as Record<string, unknown>
+        const email = typeof data.email === 'string' ? data.email : ''
+        const password = typeof data.password === 'string' ? data.password : ''
+        req.context = { ...(req.context ?? {}), __captureFirstRegisterToken: true }
+        const result = await registerFirstUserOperation({
+          collection,
+          data: { ...data, email, password },
+          req,
+        })
+        const token = result.token ?? (typeof req.context.__capturedLoginToken === 'string' ? req.context.__capturedLoginToken : undefined)
+        delete req.context.__captureFirstRegisterToken
+        delete req.context.__capturedLoginToken
+        const authConfig = collection.config.auth
+        const cookieName = `${req.payload.config.cookiePrefix}-token`
+        const parts = [`${cookieName}=${token ?? ''}`]
+        if (result.exp) parts.push(`Expires=${new Date(result.exp * 1000).toUTCString()}`)
+        parts.push('Path=/')
+        if (authConfig.cookies?.secure) parts.push('Secure')
+        parts.push('HttpOnly')
+        if (authConfig.cookies?.sameSite) parts.push(`SameSite=${authConfig.cookies.sameSite}`)
+        return Response.json(
+          {
+            exp: result.exp,
+            message: req.t('authentication:successfullyRegisteredFirstUser'),
+            user: result.user,
+          },
+          {
+            headers: headersWithCors({
+              headers: new Headers({ 'Set-Cookie': parts.join('; ') }),
+              req,
+            }),
+            status: 200,
+          },
+        )
+      },
+    },
+  ],
   fields: [
+    { name: 'email', type: 'email', required: true, access: { update: adminField } },
     { name: 'name', type: 'text' },
     {
       name: 'role',

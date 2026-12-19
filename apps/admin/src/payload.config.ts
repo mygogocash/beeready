@@ -46,7 +46,11 @@ const cloudflare =
     ? await getCloudflareContextFromWrangler()
     : await getCloudflareContext({ async: true })
 
+const serverURL = process.env.ADMIN_ORIGIN || (isProduction ? 'https://beeready-admin-dev.myinternal.workers.dev' : undefined)
+
 export default buildConfig({
+  ...(serverURL ? { serverURL, csrf: [serverURL] } : {}),
+  upload: { limits: { fileSize: 5 * 1024 * 1024 } },
   admin: {
     // Payload's built-in account icon (an inline SVG). The default, 'gravatar', loads
     // www.gravatar.com/avatar/<md5 of the email>: a third-party request that sends a hash of each

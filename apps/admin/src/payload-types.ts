@@ -266,6 +266,7 @@ export interface Question {
   sample?: boolean | null;
   reportedByUsers?: number | null;
   createdBy?: (number | null) | User;
+  lastEditedBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
 }
@@ -289,6 +290,8 @@ export interface Lesson {
     | number
     | boolean
     | null;
+  createdBy?: (number | null) | User;
+  lastEditedBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
 }
@@ -316,6 +319,8 @@ export interface PracticeSet {
     | number
     | boolean
     | null;
+  createdBy?: (number | null) | User;
+  lastEditedBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
 }
@@ -325,7 +330,7 @@ export interface PracticeSet {
  */
 export interface KruSetting {
   id: number;
-  key: 'official-dates' | 'full-sets' | 'pricing' | 'promo';
+  key: 'official-dates' | 'full-sets' | 'pricing' | 'promo' | 'sessions' | 'learning';
   value:
     | {
         [k: string]: unknown;
@@ -557,6 +562,7 @@ export interface QuestionsSelect<T extends boolean = true> {
   sample?: T;
   reportedByUsers?: T;
   createdBy?: T;
+  lastEditedBy?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -568,6 +574,8 @@ export interface LessonsSelect<T extends boolean = true> {
   lessonId?: T;
   status?: T;
   doc?: T;
+  createdBy?: T;
+  lastEditedBy?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -580,6 +588,8 @@ export interface PracticeSetsSelect<T extends boolean = true> {
   title?: T;
   status?: T;
   questionIds?: T;
+  createdBy?: T;
+  lastEditedBy?: T;
   updatedAt?: T;
   createdAt?: T;
 }

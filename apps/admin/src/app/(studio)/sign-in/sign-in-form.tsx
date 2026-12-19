@@ -19,6 +19,7 @@ export function SignInForm({ firstRun }: { firstRun: boolean }) {
     const form = new FormData(event.currentTarget)
     const body: Record<string, string> = { email: String(form.get('email') ?? ''), password: String(form.get('password') ?? '') }
     if (firstRun) {
+      if (body.password.length < 12) return setError('Use a password of at least 12 characters.')
       if (body.password !== String(form.get('confirm') ?? '')) return setError('The two passwords do not match.')
       body.name = String(form.get('name') ?? '')
     }
@@ -49,8 +50,8 @@ export function SignInForm({ firstRun }: { firstRun: boolean }) {
     <form className="mt-5 flex flex-col gap-4" onSubmit={onSubmit} noValidate={false}>
       {firstRun && <Input label="Name" name="name" autoComplete="name" />}
       <Input label="Email" name="email" type="email" autoComplete="username" required leadingIcon="mail" />
-      <Input label="Password" name="password" type="password" autoComplete={firstRun ? 'new-password' : 'current-password'} required leadingIcon="lock" />
-      {firstRun && <Input label="Confirm password" name="confirm" type="password" autoComplete="new-password" required leadingIcon="lock" />}
+      <Input label="Password" name="password" type="password" autoComplete={firstRun ? 'new-password' : 'current-password'} required minLength={firstRun ? 12 : undefined} leadingIcon="lock" />
+      {firstRun && <Input label="Confirm password" name="confirm" type="password" autoComplete="new-password" required minLength={12} leadingIcon="lock" />}
       {error && (
         <p role="alert" className="rounded-fu-sm bg-fu-negative-soft px-3 py-2 text-[13px] text-fu-negative-text">
           {error}

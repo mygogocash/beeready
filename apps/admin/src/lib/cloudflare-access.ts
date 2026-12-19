@@ -12,16 +12,19 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
 
 export type AccessConfig = { teamDomain: string; aud: string }
 
-/** The Access settings from the Worker's vars, or null when they are not set (local development). */
+const TEAM_DOMAIN_RE = /^[a-z0-9-]+\.cloudflareaccess\.com$/i
+
+/** The Access settings from the Worker's vars, or null when they are not set or invalid. */
 export function accessConfig(env: Record<string, string | undefined>): AccessConfig | null {
-  const teamDomain = env.CF_ACCESS_TEAM_DOMAIN?.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')
+  const teamDomain = env.CF_ACCESS_TEAM_DOMAIN?.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '').toLowerCase()
   const aud = env.CF_ACCESS_AUD?.trim()
-  return teamDomain && aud ? { teamDomain, aud } : null
+  if (!teamDomain || !aud || !TEAM_DOMAIN_RE.test(teamDomain)) return null
+  return { teamDomain, aud }
 }
 
 /** The Access token of a request: the header Access sets, or its cookie. */
 export function accessToken(headers: Headers): string | null {
-  const header = headers.get('cf-access-jwt-assertion')
+  const header = headers.get('cf-access-jwt-assertion')?.trim()
   if (header) return header
   const cookie = headers.get('cookie') ?? ''
   const match = /(?:^|;\s*)CF_Authorization=([^;]+)/.exec(cookie)
@@ -49,7 +52,12 @@ export async function verifyAccessToken(token: string | null, config: AccessConf
   try {
     await jwtVerify(token, keys, { issuer: `https://${config.teamDomain}`, audience: config.aud, algorithms: ['RS256'] })
     return true
-  } catch {
+  } catch (error) {
+    const code = error && typeof error === 'object' ? String((error as { code?: unknown }).code ?? '') : ''
+    const isJwtError = code.startsWith('ERR_JWT_') || code.startsWith('ERR_JWS_')
+    if (!isJwtError) {
+      console.error(JSON.stringify({ level: 'error', msg: 'Cloudflare Access verification failed (non-JWT error)', code: code || undefined, error: error instanceof Error ? error.name : 'UnknownError' }))
+    }
     return false
   }
 }

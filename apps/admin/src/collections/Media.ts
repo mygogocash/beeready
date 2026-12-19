@@ -2,7 +2,7 @@ import { fileTypeFromBuffer } from 'file-type'
 import { APIError, type CollectionConfig } from 'payload'
 import { getSanitizedUploadFilename } from 'payload/shared'
 
-import { hasRole } from '../access'
+import { anyRole, hasRole } from '../access'
 import { fenceWrite, releaseFenced } from '../lib/record-lock'
 
 /** Raster image types and the file extensions each may carry. */
@@ -41,8 +41,8 @@ export async function detectedUploadType(data: Uint8Array | undefined): Promise<
 export const Media: CollectionConfig = {
   slug: 'media',
   access: {
-    // Files are served to anyone who can reach the admin (it is behind Cloudflare Access).
-    read: () => true,
+    // Only authenticated staff can read media files.
+    read: anyRole,
     create: ({ req: { user } }) => hasRole(user, 'admin', 'editor'),
     update: ({ req: { user } }) => hasRole(user, 'admin', 'editor'),
     delete: ({ req: { user } }) => hasRole(user, 'admin'),
@@ -50,12 +50,18 @@ export const Media: CollectionConfig = {
   hooks: {
     // On an update, Payload deletes the stored file and writes the new one before beforeChange
     // runs (create writes it after), so a refusal there would leave the record pointing at a
-    // deleted file. Check a replacement here, before any file is touched.
+    // deleted file. Check magic bytes on both create and update, before any file is touched.
     beforeOperation: [
       async ({ args, operation, req }) => {
-        if (operation !== 'update' || !req.file) return args
-        if (!hasRole(req.user, 'admin')) {
-          throw new APIError('Only an admin can replace the file of an existing image: upload a new one instead.', 403, null, true)
+        if ((operation !== 'create' && operation !== 'update') || !req.file) return args
+        const id = (args as { id?: number | string }).id
+        if (operation === 'update') {
+          if (!id) {
+            throw new APIError('Bulk file updates are not allowed.', 400, null, true)
+          }
+          if (!hasRole(req.user, 'admin')) {
+            throw new APIError('Only an admin can replace the file of an existing image: upload a new one instead.', 403, null, true)
+          }
         }
         // The same type and file name that beforeChange will check, worked out the way Payload does.
         const detected = await detectedUploadType(req.file.data)
@@ -64,8 +70,7 @@ export const Media: CollectionConfig = {
           : 'This file is not a PNG, JPEG, WebP or GIF image.'
         if (problem) throw new APIError(problem, 400, null, true)
         // Fence the record before Payload touches its file (see record-lock.ts).
-        const id = (args as { id?: number | string }).id
-        if (id != null) await fenceWrite(req.payload, req.context, 'media', Number(id))
+        if (operation === 'update' && id != null) await fenceWrite(req.payload, req.context, 'media', Number(id))
         return args
       },
     ],
@@ -135,10 +140,10 @@ export const Media: CollectionConfig = {
     },
   ],
   upload: {
-    // No `mimeTypes` here on purpose: the beforeChange hook above enforces raster-only uploads.
+    // No `mimeTypes` here on purpose: the beforeOperation/beforeChange hooks above enforce raster-only uploads.
     // Payload's `mimeTypes` would turn off its own extension denylist and would also refuse every
     // later save (even an alt-text edit) of an older record of another type.
-    skipSafeFetch: true,
+    pasteURL: false,
     // These are not supported on Workers yet due to lack of sharp
     crop: false,
     focalPoint: false,

@@ -13,11 +13,14 @@ import { APIError, type Payload, type RequestContext } from 'payload'
  */
 const LOCK_MS = 15_000
 
-export type LockedCollection = 'users' | 'media'
+export type LockedCollection = 'users' | 'media' | 'lessons' | 'practice-sets' | 'kru-settings'
 
 const BUSY: Record<LockedCollection, string> = {
   users: 'Someone else is changing this account right now. Try again in a moment.',
   media: 'Someone else is changing this image right now. Try again in a moment.',
+  lessons: 'Someone else is changing this lesson right now. Try again in a moment.',
+  'practice-sets': 'Someone else is changing this practice set right now. Try again in a moment.',
+  'kru-settings': 'Someone else is changing this setting right now. Try again in a moment.',
 }
 const EXPIRED = 'This change took too long and was stopped, so nothing was saved. Reload the page and try again.'
 
