@@ -121,7 +121,7 @@ export default function MistakesPage() {
 
       <View className="gap-3" testID="mistakes-list">
         {items.map((item, idx) => (
-          <Card key={item.questionId} tone="cream" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8" testID={`mistake-item-${idx}`}>
+          <Card key={item.questionId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8" testID={`mistake-item-${idx}`}>
             <View className="min-w-[200px] flex-1">
               <Text variant="h4">{item.prompt || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`}</Text>
               <Text variant="small" tone="muted">

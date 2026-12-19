@@ -52,7 +52,7 @@ export default function History() {
       ) : null}
       <View testID="history-rows" className="gap-3">
         {rows.map((r) => (
-          <Card key={r.attemptId} tone="cream" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8">
+          <Card key={r.attemptId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8">
             <View className="min-w-[160px] flex-1">
               <Text variant="h4">{r.title}</Text>
               <Text variant="small" tone="muted">
