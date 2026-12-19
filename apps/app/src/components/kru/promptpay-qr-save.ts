@@ -27,6 +27,10 @@ const XML_ENTITY_MAP: Record<string, string> = {
 };
 
 const VALID_VIEWBOX = /^\s*-?\d+(?:\.\d+)?[\s,]+-?\d+(?:\.\d+)?[\s,]+\d+(?:\.\d+)?[\s,]+\d+(?:\.\d+)?\s*$/;
+const SAFE_LENGTH = /^\d+(?:\.\d+)?%?$/;
+const SAFE_COLOR = /^(?:#[0-9a-fA-F]{3,8}|white|black|none|transparent)$/;
+const SAFE_PATH_D = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+-]+$/;
+const SAFE_SHAPE_RENDERING = /^(?:crispEdges|auto|geometricPrecision)$/;
 const IN_APP_DOWNLOAD_BLOCKED_UA = /\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i;
 const LONG_OPAQUE_ID = /^[A-Za-z0-9_-]{20,}$/;
 
@@ -59,31 +63,58 @@ export function buildPromptPayFilename(orderId: string): string {
 }
 
 function readAttr(attrs: string, name: string): string | null {
-  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+  const re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s/>]+))`, 'i');
   const m = attrs.match(re);
   if (!m) return null;
   return m[1] ?? m[2] ?? m[3] ?? null;
 }
 
-function sanitizeSvgMarkup(markup: string): string {
-  return markup
-    .replace(/<\?xml[\s\S]*?\?>/gi, '')
-    .replace(/<!DOCTYPE[\s\S]*?>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|foreignObject|style|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|foreignObject|style|iframe|object|embed)\b[^>]*\/?>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s+(?:xlink:)?href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*'|javascript:[^\s>]+)/gi, '');
+function reconstructSafePrimitives(body: string): string {
+  const out: string[] = [];
+  const tagRe = /<(rect|path)\b([^>]*?)(?:\/>|>(?:\s*<\/\1>)?)/gi;
+  for (const match of body.matchAll(tagRe)) {
+    const tag = (match[1] ?? '').toLowerCase();
+    const rawAttrs = match[2] ?? '';
+    if (tag === 'rect') {
+      const attrs: string[] = [];
+      for (const name of ['x', 'y', 'width', 'height'] as const) {
+        const val = readAttr(rawAttrs, name)?.trim();
+        if (val && SAFE_LENGTH.test(val)) attrs.push(`${name}="${val}"`);
+      }
+      const fill = readAttr(rawAttrs, 'fill')?.trim();
+      if (fill && SAFE_COLOR.test(fill)) attrs.push(`fill="${fill}"`);
+      if (attrs.some((a) => a.startsWith('width=')) && attrs.some((a) => a.startsWith('height='))) {
+        out.push(`<rect ${attrs.join(' ')}/>`);
+      }
+    } else if (tag === 'path') {
+      const d = readAttr(rawAttrs, 'd')?.trim();
+      if (!d || !SAFE_PATH_D.test(d)) continue;
+      const attrs: string[] = [`d="${d}"`];
+      const fill = readAttr(rawAttrs, 'fill')?.trim();
+      if (fill && SAFE_COLOR.test(fill)) attrs.push(`fill="${fill}"`);
+      const stroke = readAttr(rawAttrs, 'stroke')?.trim();
+      if (stroke && SAFE_COLOR.test(stroke)) attrs.push(`stroke="${stroke}"`);
+      const shapeRendering = readAttr(rawAttrs, 'shape-rendering')?.trim();
+      if (shapeRendering && SAFE_SHAPE_RENDERING.test(shapeRendering)) {
+        attrs.push(`shape-rendering="${shapeRendering}"`);
+      }
+      out.push(`<path ${attrs.join(' ')}/>`);
+    }
+  }
+  return out.join('');
 }
 
+/**
+ * Extracts a validated viewBox and reconstructs ONLY allow-listed `<rect>` and `<path>`
+ * primitives from the QR SVG. Every other tag, attribute, comment, or declaration is discarded.
+ */
 function extractEmbeddedQr(qrSvg: string): { viewBox: string; inner: string } {
-  const cleaned = sanitizeSvgMarkup(qrSvg).trim();
-  const match = cleaned.match(/^<svg\b([^>]*)>([\s\S]*)<\/svg>$/i);
+  const match = qrSvg.match(/<svg\b([^>]*)>([\s\S]*)<\/svg>/i);
   if (!match) {
-    return { viewBox: '0 0 100 100', inner: cleaned };
+    return { viewBox: '0 0 100 100', inner: reconstructSafePrimitives(qrSvg) };
   }
   const attrs = match[1] ?? '';
-  const inner = (match[2] ?? '').trim();
+  const inner = reconstructSafePrimitives(match[2] ?? '');
   const rawViewBox = readAttr(attrs, 'viewBox');
   if (rawViewBox && VALID_VIEWBOX.test(rawViewBox)) {
     return { viewBox: rawViewBox.trim().replace(/[\s,]+/g, ' '), inner };

@@ -73,20 +73,26 @@ describe('buildPromptPayCardSvg', () => {
     expect(svg).not.toContain('<script>');
   });
 
-  it('strips unsafe tags, declarations, and inline event handlers from qrSvg', () => {
+  it('reconstructs only allow-listed rect/path primitives and discards unsafe markup from qrSvg', () => {
     const dirtyQr =
-      '<?xml version="1.0"?><svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(2)</script><rect width="10" height="10" onclick="alert(3)" fill="#000"/><foreignObject><div>bad</div></foreignObject></svg>';
+      '<?xml version="1.0"?><!-- evil comment --><svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(2)</script><rect width="10" height="10" onclick="alert(3)" fill="#000" href="javascript:alert(4)"/><path d="M0,0l6,0 0,6 -6,0 0,-6z" stroke="transparent" fill="black" shape-rendering="crispEdges" onmouseover="alert(5)"/><path d="M0,0;alert(6)" fill="black"/><rect width="10" height="10" fill="url(javascript:alert(7))"/><foreignObject><div>bad</div></foreignObject></svg>';
     const svg = buildPromptPayCardSvg({
       qrSvg: dirtyQr,
       amount: 45,
       orderId: 'safe-1',
     });
     expect(svg).not.toContain('<?xml');
+    expect(svg).not.toContain('<!--');
     expect(svg).not.toContain('<script');
     expect(svg).not.toContain('foreignObject');
     expect(svg).not.toContain('onload=');
     expect(svg).not.toContain('onclick=');
+    expect(svg).not.toContain('onmouseover=');
+    expect(svg).not.toContain('javascript:');
     expect(svg).toContain('<rect width="10" height="10" fill="#000"/>');
+    expect(svg).toContain('<path d="M0,0l6,0 0,6 -6,0 0,-6z" fill="black" stroke="transparent" shape-rendering="crispEdges"/>');
+    expect(svg).not.toContain('M0,0;alert(6)');
+    expect(svg).not.toContain('url(');
   });
 
   it('falls back to numeric width/height when qrSvg has no valid viewBox', () => {
