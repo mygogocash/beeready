@@ -1,0 +1,139 @@
+import type { FreeRankAllResponse, FreeRankRow } from '@beeready/shared';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Pressable, View } from 'react-native';
+
+import { FreeHeader, Tag } from '@/components/free/parts';
+import { RankRow } from '@/components/free/ranking';
+import { T } from '@/components/free/text';
+import { C } from '@/components/free/tokens';
+import { ErrorState, Loading, Screen } from '@/components/ui';
+import { api } from '@/lib/api';
+import { useKruFonts } from '@/lib/fonts';
+import { freePlayerId, savedFreeProfile } from '@/lib/free-player';
+
+function countdown(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+/**
+ * The whole daily ranking ("ดูทั้งหมด", approved R): all or my major only, 50 a page, top 3 with
+ * medals, and my own row stuck to the bottom of the screen.
+ */
+export default function FreeRankAll() {
+  useKruFonts();
+  const [player] = useState(() => (typeof window !== 'undefined' ? freePlayerId() : ''));
+  const major = typeof window !== 'undefined' ? savedFreeProfile()?.major : undefined;
+  const [mine, setMine] = useState(false);
+  const [data, setData] = useState<FreeRankAllResponse | null>(null);
+  const [rows, setRows] = useState<FreeRankRow[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [endsAt, setEndsAt] = useState(0);
+  const [left, setLeft] = useState(0);
+
+  const load = (offset = 0) => {
+    setFailed(false);
+    api.freeRankAll(player, { major: mine ? major : undefined, offset }).then(
+      (d) => {
+        setData(d);
+        setRows((old) => (offset ? [...old, ...d.rows] : d.rows));
+      },
+      () => setFailed(true),
+    );
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => load(0), [mine]);
+  useEffect(() => {
+    api.freeRound().then(
+      (r) => setEndsAt(r.current.endsAt - (r.now - Date.now())),
+      () => undefined,
+    );
+  }, []);
+  useEffect(() => {
+    if (!endsAt) return;
+    const tick = () => setLeft(endsAt - Date.now());
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [endsAt]);
+
+  return (
+    <Screen testID="free-rank-all-screen">
+      <View className="mx-auto w-full max-w-[568px] flex-1 pb-28">
+        <FreeHeader />
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/free'))}
+          style={{ borderColor: C.cocoa }}
+          className="self-start rounded-xl border-[1.5px] px-[18px] py-2.5"
+        >
+          <T className="text-[17px]" style={{ color: C.cocoa }}>
+            ← กลับไปผลของฉัน
+          </T>
+        </Pressable>
+        <View className="mb-3 mt-5 flex-row items-center justify-between">
+          <Tag>{`อันดับวันนี้${data ? ` · ${data.total} คน` : ''}`}</Tag>
+          {endsAt ? (
+            <T className="text-sm" style={{ color: C.muted }}>
+              ⏱ รีเซ็ตใน {countdown(left)}
+            </T>
+          ) : null}
+        </View>
+        {major ? (
+          <View className="mb-3 flex-row gap-2">
+            {[
+              { on: !mine, label: 'ทั้งหมด', set: false },
+              { on: mine, label: 'วิชาเอกเดียวกับฉัน', set: true },
+            ].map((f) => (
+              <Pressable
+                key={f.label}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: f.on }}
+                onPress={() => setMine(f.set)}
+                style={{ borderColor: C.cocoa, backgroundColor: f.on ? C.skyPale : '#fff' }}
+                className="rounded-full border-[1.5px] px-3.5 py-1.5"
+                testID={f.set ? 'free-rank-major' : 'free-rank-everyone'}
+              >
+                <T className={`text-[15px] ${f.on ? 'font-bold' : 'font-medium'}`} style={{ color: C.cocoa }}>
+                  {f.label}
+                </T>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {failed ? (
+          <ErrorState message="โหลดอันดับไม่สำเร็จ" onRetry={() => load(0)} />
+        ) : !data ? (
+          <Loading />
+        ) : rows.length === 0 ? (
+          <T style={{ color: C.cocoa }}>ยังไม่เปิดอันดับวันนี้</T>
+        ) : (
+          <View style={{ borderColor: C.cocoa }} className="overflow-hidden rounded-[24px] border-2 bg-white" testID="free-rank-list">
+            {rows.map((r, i) => (
+              <RankRow key={r.rank} r={r} first={i === 0} medals />
+            ))}
+            {data.nextOffset !== null ? (
+              <Pressable accessibilityRole="button" onPress={() => load(data.nextOffset!)} style={{ borderTopColor: '#EADBBE' }} className="min-h-[52px] items-center justify-center border-t">
+                <T className="font-bold underline" style={{ color: C.cocoa }}>
+                  ดูเพิ่ม {data.nextOffset + 1}-{Math.min(data.nextOffset + 50, data.total)}
+                </T>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
+      </View>
+      {data?.me ? (
+        <View
+          pointerEvents="box-none"
+          style={{ position: 'fixed' } as object}
+          className="bottom-3 left-4 right-4 z-20 items-center md:bottom-4"
+        >
+          <View style={[{ borderColor: C.cocoa, boxShadow: '0 10px 24px -8px rgba(40,22,12,.35)' } as object]} className="w-full max-w-[568px] overflow-hidden rounded-[18px] border-2 bg-white">
+            <RankRow r={data.me} first />
+          </View>
+        </View>
+      ) : null}
+    </Screen>
+  );
+}

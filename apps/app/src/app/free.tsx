@@ -1,5 +1,7 @@
 import {
   type BillingStatus,
+  type FreePlayerProfile,
+  type FreeRankResponse,
   type FreeRound,
   type FreeRoundGradeResponse,
   type FreeRoundResponse,
@@ -11,6 +13,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
+import { Prescreen } from '@/components/free/prescreen';
+import { RankBoard, RankHead, RankLock } from '@/components/free/ranking';
 import { C, SIGNUP_TEXTS } from '@/components/free/tokens';
 import { CHOICE_LETTERS, QuestionBody } from '@/components/question';
 import { ErrorState, Loading, Screen } from '@/components/ui';
@@ -18,6 +22,7 @@ import { T } from '@/components/free/text';
 import { api } from '@/lib/api';
 import { findSubject, getExam } from '@/lib/content';
 import { useKruFonts } from '@/lib/fonts';
+import { freePlayerId, saveFreeProfile, savedFreeProfile } from '@/lib/free-player';
 import { captureRef } from '@/lib/ref';
 
 /** "04:05:09" until the round ends. */
@@ -29,7 +34,7 @@ function countdown(ms: number): string {
   return `${hh}:${mm}:${ss}`;
 }
 
-type Stage = 'intro' | 'test' | 'result';
+type Stage = 'intro' | 'pre' | 'test' | 'result' | 'return';
 
 /**
  * รอบฟรี (/free): the public free round. One permanent link or QR code, no sign-in: 10 questions a
@@ -46,6 +51,10 @@ export default function FreeRoundScreen() {
   const [stage, setStage] = useState<Stage>('intro');
   const [answers, setAnswers] = useState<(number | null)[]>([]);
   const [index, setIndex] = useState(0);
+  const [startedAt, setStartedAt] = useState(0);
+  const [profile, setProfile] = useState<FreePlayerProfile>({});
+  const [rank, setRank] = useState<FreeRankResponse | null>(null);
+  const player = useMemo(() => (typeof window !== 'undefined' ? freePlayerId() : ''), []);
 
   useEffect(() => {
     captureRef();
@@ -61,6 +70,15 @@ export default function FreeRoundScreen() {
         setAnswers(d.current.questions.map(() => null));
       })
       .catch(() => setFailed(true));
+    // Played today already: a same-day return opens straight on the ranking.
+    if (player)
+      api.freeRank(player).then(
+        (r) => {
+          setRank(r);
+          if (r.me) setStage('return');
+        },
+        () => undefined,
+      );
   }
   useEffect(load, []);
 
@@ -95,7 +113,28 @@ export default function FreeRoundScreen() {
         ) : !round ? (
           <Loading />
         ) : stage === 'intro' ? (
-          <Intro left={left} onStart={() => { setAnswers(round.questions.map(() => null)); setIndex(0); setStage('test'); }} />
+          <Intro
+            left={left}
+            onStart={() => {
+              setAnswers(round.questions.map(() => null));
+              setIndex(0);
+              const saved = savedFreeProfile();
+              if (saved) {
+                setProfile(saved);
+                setStartedAt(Date.now());
+                setStage('test');
+              } else setStage('pre');
+            }}
+          />
+        ) : stage === 'pre' ? (
+          <Prescreen
+            onDone={(p) => {
+              saveFreeProfile(p);
+              setProfile(p);
+              setStartedAt(Date.now());
+              setStage('test');
+            }}
+          />
         ) : stage === 'test' ? (
           <Test
             round={round}
@@ -106,8 +145,10 @@ export default function FreeRoundScreen() {
             onNext={() => setIndex((i) => i + 1)}
             onSubmit={() => setStage('result')}
           />
+        ) : stage === 'return' && rank?.me ? (
+          <Result round={round} answers={rank.me.answers} rank={rank} returning left={left} />
         ) : (
-          <Result round={round} answers={answers} />
+          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile }} left={left} />
         )}
       </View>
     </Screen>
@@ -206,7 +247,23 @@ function Test({
 
 const plain = (s: string) => s.replace(/\*\*/g, '');
 
-function Result({ round, answers }: { round: FreeRound; answers: (number | null)[] }) {
+function Result({
+  round,
+  answers,
+  play,
+  rank: given,
+  returning,
+  left,
+}: {
+  round: FreeRound;
+  answers: (number | null)[];
+  /** A new play: counted in today's ranking. */
+  play?: { player: string; durationMs: number; profile: FreePlayerProfile };
+  rank?: FreeRankResponse;
+  /** Same-day return: the ranking first, then this result. */
+  returning?: boolean;
+  left: number;
+}) {
   const [graded, setGraded] = useState<FreeRoundGradeResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [promo, setPromo] = useState<PromoResponse | null>(null);
@@ -215,9 +272,11 @@ function Result({ round, answers }: { round: FreeRound; answers: (number | null)
 
   function grade() {
     setFailed(false);
-    api.freeRoundGrade(round.round, answers).then(setGraded).catch(() => setFailed(true));
+    api.freeRoundGrade(round.round, answers, play).then(setGraded).catch(() => setFailed(true));
   }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(grade, []);
+  const rank = given ?? graded?.rank ?? null;
   useEffect(() => {
     api.promo(null).then(setPromo).catch(() => setPromo(null));
     api.billingStatus().then((b) => setPrices(b.prices)).catch(() => setPrices(null));
@@ -239,10 +298,18 @@ function Result({ round, answers }: { round: FreeRound; answers: (number | null)
   });
   const subjects = [...bySubject].map(([id, v]) => ({ name: findSubject(exam, id)?.shortTitle ?? id, ...v }));
 
+  const ranking = rank ? (
+    <View className={returning ? 'pt-1' : 'mt-9'} testID="free-rank-section">
+      <RankHead resetIn={countdown(left)} />
+      {rank.open ? <RankBoard rank={rank} /> : <RankLock rank={rank} />}
+    </View>
+  ) : null;
+
   return (
-    <View className="pb-10" testID="free-round-done">
-      <View className="flex-row items-center gap-2 pt-1">
-        <Tag>ผลการลอง</Tag>
+    <View className="pb-10" testID={returning ? 'free-round-return' : 'free-round-done'}>
+      {returning ? ranking : null}
+      <View className={`flex-row items-center gap-2 ${returning ? 'mt-9' : 'pt-1'}`}>
+        <Tag>{returning ? 'ผลของคุณวันนี้' : 'ผลการลอง'}</Tag>
         <T className="text-sm" style={{ color: C.muted }}>ชุดวันนี้ · {results.length} ข้อ</T>
       </View>
 
@@ -281,6 +348,8 @@ function Result({ round, answers }: { round: FreeRound; answers: (number | null)
           </View>
         </View>
       </View>
+
+      {returning ? null : ranking}
 
       <View className="mt-9"><Tag className="px-3 py-1">เฉลยคำตอบ</Tag></View>
       <View className="mt-3 border-t-[1.5px]" style={{ borderColor: C.cocoa }}>

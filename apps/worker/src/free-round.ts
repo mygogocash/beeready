@@ -1,4 +1,13 @@
 import {
+  FREE_ATTEMPTS,
+  FREE_EDUCATION,
+  FREE_MAJORS,
+  FREE_NICKNAME_MAX,
+  FREE_RANK_MIN_PLAYERS,
+  type FreePlayerProfile,
+  type FreeRankAllResponse,
+  type FreeRankResponse,
+  type FreeRankRow,
   type FreeRound,
   type FreeRoundGradeRequest,
   type FreeRoundGradeResponse,
@@ -103,6 +112,138 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
       results.push({ questionId: ids[i]!, correct: choice === q.answerIndex, answerIndex: q.answerIndex });
     }
     const out: FreeRoundGradeResponse = { results };
+    // The daily ranking: the first play of today's set by this visitor counts (a retake doesn't).
+    const player = cleanPlayer(body.player);
+    if (player && body.round === r) {
+      const score = results.filter((x) => x.correct).length;
+      const ms = Math.min(Math.max(0, Math.floor(Number(body.durationMs) || 0)), 6 * 3_600_000);
+      const p = cleanProfile(body.profile);
+      await c.env.DB.prepare(
+        `INSERT OR IGNORE INTO free_play (round, player, nickname, education, major, attempt, score, ms, answers, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+      )
+        .bind(r, player, p.nickname, p.education, p.major, p.attempt, score, ms, JSON.stringify(answers), Date.now())
+        .run();
+      out.rank = await rankOf(c.env, r, player);
+    }
     return c.json(out, 200, { 'Cache-Control': 'no-store' });
   });
+
+  // Today's ranking for one visitor: a same-day return opens straight on it.
+  app.get('/free-round/rank', async (c) => {
+    const player = cleanPlayer(c.req.query('player'));
+    const body = await rankOf(c.env, roundAt(Date.now()), player);
+    return c.json(body, 200, { 'Cache-Control': 'no-store' });
+  });
+
+  // The whole ranking ("ดูทั้งหมด"), 50 a page, optionally one major. Only once it is open.
+  app.get('/free-round/rank/all', async (c) => {
+    const r = roundAt(Date.now());
+    const player = cleanPlayer(c.req.query('player'));
+    const majorQ = c.req.query('major');
+    const major = (FREE_MAJORS as readonly string[]).includes(majorQ ?? '') ? majorQ! : null;
+    const offset = Math.max(0, Math.min(100_000, Math.floor(Number(c.req.query('offset')) || 0)));
+    const db = c.env.DB;
+    const where = major ? 'round = ?1 AND major = ?2' : 'round = ?1';
+    const args = major ? [r, major] : [r];
+    const total = (await db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE ${where}`).bind(...args).first<{ n: number }>())?.n ?? 0;
+    const all = (await db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(r).first<{ n: number }>())?.n ?? 0;
+    if (all < minPlayers(c.env)) return c.json({ round: r, total, rows: [], me: null, nextOffset: null } satisfies FreeRankAllResponse, 200, { 'Cache-Control': 'no-store' });
+    const { results } = await db
+      .prepare(`SELECT player, nickname, score, ms FROM free_play WHERE ${where} ORDER BY score DESC, ms ASC, created_at ASC LIMIT 50 OFFSET ?${args.length + 1}`)
+      .bind(...args, offset)
+      .all<{ player: string; nickname: string; score: number; ms: number }>();
+    const rows: FreeRankRow[] = results.map((x, i) => ({ rank: offset + i + 1, nickname: x.nickname, score: x.score, ms: x.ms, ...(x.player === player ? { me: true } : {}) }));
+    let me: FreeRankRow | null = null;
+    if (player) {
+      const mine = await db.prepare(`SELECT nickname, score, ms, created_at, major FROM free_play WHERE round = ?1 AND player = ?2`).bind(r, player).first<{ nickname: string; score: number; ms: number; created_at: number; major: string | null }>();
+      if (mine && (!major || mine.major === major)) {
+        // Same order as the list: more right, then faster, then earlier.
+        const n = args.length;
+        const above = await db
+          .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE ${where} AND (score > ?${n + 1} OR (score = ?${n + 1} AND (ms < ?${n + 2} OR (ms = ?${n + 2} AND created_at < ?${n + 3}))))`)
+          .bind(...args, mine.score, mine.ms, mine.created_at)
+          .first<{ n: number }>();
+        me = { rank: (above?.n ?? 0) + 1, nickname: mine.nickname, score: mine.score, ms: mine.ms, me: true };
+      }
+    }
+    const body: FreeRankAllResponse = { round: r, total, rows, me, nextOffset: offset + rows.length < total ? offset + rows.length : null };
+    return c.json(body, 200, { 'Cache-Control': 'no-store' });
+  });
+}
+
+function minPlayers(env: Env): number {
+  const n = Number(env.FREE_RANK_MIN);
+  return Number.isInteger(n) && n >= 1 ? n : FREE_RANK_MIN_PLAYERS;
+}
+
+/** A visitor id from the browser: letters, digits, - and _, 8 to 64 long. */
+function cleanPlayer(v: unknown): string | null {
+  return typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v) ? v : null;
+}
+
+/** The prescreen answers, kept only when they are one of the offered choices. */
+function cleanProfile(p: unknown): { nickname: string; education: string | null; major: string | null; attempt: string | null } {
+  const o = (p && typeof p === 'object' ? p : {}) as FreePlayerProfile;
+  const pick = (v: unknown, list: readonly string[]) => (typeof v === 'string' && list.includes(v) ? v : null);
+  // No control or bidi characters; at most 20 characters; a skipped name shows as ว่าที่ครู.
+  const name =
+    typeof o.nickname === 'string'
+      ? [...o.nickname.replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, FREE_NICKNAME_MAX).join('')
+      : '';
+  return { nickname: name || 'ว่าที่ครู', education: pick(o.education, FREE_EDUCATION), major: pick(o.major, FREE_MAJORS), attempt: pick(o.attempt, FREE_ATTEMPTS) };
+}
+
+/** The ranking as one visitor sees it: their place, how many they beat, and the top 7 once open. */
+async function rankOf(env: Env, round: number, player: string | null): Promise<FreeRankResponse> {
+  const db = env.DB;
+  const min = minPlayers(env);
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(round).first<{ n: number }>())?.n ?? 0;
+  const open = total >= min;
+  let me: FreeRankResponse['me'] = null;
+  let gainForOneMore = 0;
+  if (player) {
+    const mine = await db
+      .prepare(`SELECT nickname, score, ms, created_at, answers FROM free_play WHERE round = ?1 AND player = ?2`)
+      .bind(round, player)
+      .first<{ nickname: string; score: number; ms: number; created_at: number; answers: string }>();
+    if (mine) {
+      const above = await db
+        .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1 AND (score > ?2 OR (score = ?2 AND (ms < ?3 OR (ms = ?3 AND created_at < ?4))))`)
+        .bind(round, mine.score, mine.ms, mine.created_at)
+        .first<{ n: number }>();
+      const rank = (above?.n ?? 0) + 1;
+      if (mine.score < ROUND_QUESTIONS) {
+        const better = await db
+          .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1 AND player != ?4 AND (score > ?2 OR (score = ?2 AND ms < ?3))`)
+          .bind(round, mine.score + 1, mine.ms, player)
+          .first<{ n: number }>();
+        gainForOneMore = Math.max(0, rank - ((better?.n ?? 0) + 1));
+      }
+      let answers: (number | null)[] = [];
+      try {
+        answers = JSON.parse(mine.answers) as (number | null)[];
+      } catch {
+        answers = [];
+      }
+      me = {
+        rank,
+        nickname: mine.nickname,
+        score: mine.score,
+        ms: mine.ms,
+        me: true,
+        beatPct: total > 1 ? Math.floor(((total - rank) / total) * 100) : 0,
+        questions: ROUND_QUESTIONS,
+        answers,
+      };
+    }
+  }
+  let top: FreeRankRow[] = [];
+  if (open) {
+    const { results } = await db
+      .prepare(`SELECT player, nickname, score, ms FROM free_play WHERE round = ?1 ORDER BY score DESC, ms ASC, created_at ASC LIMIT 7`)
+      .bind(round)
+      .all<{ player: string; nickname: string; score: number; ms: number }>();
+    top = results.map((x, i) => ({ rank: i + 1, nickname: x.nickname, score: x.score, ms: x.ms, ...(x.player === player ? { me: true } : {}) }));
+  }
+  return { round, total, minPlayers: min, open, me, gainForOneMore, top };
 }

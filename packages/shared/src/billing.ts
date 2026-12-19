@@ -149,7 +149,64 @@ export interface FreeRoundGradeRequest {
   round: number;
   /** One choice index per question, in order; null = skipped. */
   answers: (number | null)[];
+  /** The visitor's random id (kept in this browser): the daily ranking counts one play per id. */
+  player?: string;
+  /** Time taken on the set, ms (ties in the ranking go to the faster one). */
+  durationMs?: number;
+  /** The prescreen answers (each one may be skipped). */
+  profile?: FreePlayerProfile;
 }
 export interface FreeRoundGradeResponse {
   results: { questionId: string; correct: boolean; answerIndex: number }[];
+  /** The daily ranking after this play (when a player id was sent). */
+  rank?: FreeRankResponse;
+}
+
+/** Prescreen (approved B, L 2026-12-19): one tap per screen, every question skippable. */
+export const FREE_EDUCATION = ['กำลังเรียน ป.ตรี', 'จบ ป.ตรี', 'ป.โท ขึ้นไป'] as const;
+export const FREE_MAJORS = ['ปฐมวัย', 'ประถม', 'ภาษาไทย', 'คณิต', 'วิทย์', 'อังกฤษ', 'สังคม', 'อื่น ๆ'] as const;
+export const FREE_ATTEMPTS = ['ครั้งแรก', 'ครั้งที่ 2', '3 ครั้งขึ้นไป'] as const;
+export interface FreePlayerProfile {
+  nickname?: string;
+  education?: (typeof FREE_EDUCATION)[number];
+  major?: (typeof FREE_MAJORS)[number];
+  attempt?: (typeof FREE_ATTEMPTS)[number];
+}
+/** Longest nickname shown in the ranking. */
+export const FREE_NICKNAME_MAX = 20;
+/** The ranking opens once this many people played the day's set (default; the admin may change it). */
+export const FREE_RANK_MIN_PLAYERS = 100;
+
+export interface FreeRankRow {
+  rank: number;
+  nickname: string;
+  score: number;
+  /** Time taken, ms. */
+  ms: number;
+  me?: boolean;
+}
+
+/** GET /api/free-round/rank: today's ranking for one player (by id). Resets with each new set. */
+export interface FreeRankResponse {
+  round: number;
+  /** People who played the set. */
+  total: number;
+  minPlayers: number;
+  /** False until total reaches minPlayers: the page shows "ครบ 100 คน เปิดอันดับ". */
+  open: boolean;
+  /** This player's play, when they played this set. */
+  me: (FreeRankRow & { beatPct: number; questions: number; answers: (number | null)[] }) | null;
+  /** How many places one more right answer would have gained (0 when already first). */
+  gainForOneMore: number;
+  /** Top 7 (open ranking only). */
+  top: FreeRankRow[];
+}
+
+/** GET /api/free-round/rank/all: the whole ranking, a page at a time, optionally one major. */
+export interface FreeRankAllResponse {
+  round: number;
+  total: number;
+  rows: FreeRankRow[];
+  me: FreeRankRow | null;
+  nextOffset: number | null;
 }

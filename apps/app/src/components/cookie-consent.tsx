@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
@@ -135,6 +135,9 @@ function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean;
 
 export function CookieConsent() {
   const wide = useWindowDimensions().width >= 700;
+  // The free exam's buttons and the full ranking's own row sit at the bottom: no chip over them.
+  const path = usePathname();
+  const noChip = path === '/free-rank' || path === '/free';
   const [ready, setReady] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [prefs, setPrefs] = useState(false);
@@ -205,7 +208,7 @@ export function CookieConsent() {
             </>
           )}
         </View>
-      ) : (
+      ) : noChip ? null : (
         <Pressable
           testID="cookie-chip"
           accessibilityRole="button"

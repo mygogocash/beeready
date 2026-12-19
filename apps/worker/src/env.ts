@@ -24,6 +24,8 @@ export interface Env {
   GUEST_CLEANUP_DRY_RUN?: string;
   /** Launch promo size and length (src/promo.ts); defaults 1000 spots, 60 days. */
   PROMO_SPOTS?: string;
+  /** People who must play the free daily set before its ranking opens (default 100). */
+  FREE_RANK_MIN?: string;
   PROMO_DAYS?: string;
   /** "on": learners without a pass or free period get the free tier only (src/access.ts). Anything else: no limits. */
   PAYWALL?: string;

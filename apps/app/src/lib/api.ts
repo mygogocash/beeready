@@ -7,6 +7,9 @@ import type {
   DeleteAccountResponse,
   FeaturesResponse,
   FreeRoundGradeResponse,
+  FreePlayerProfile,
+  FreeRankAllResponse,
+  FreeRankResponse,
   FreeRoundResponse,
   PassPlan,
   PromoResponse,
@@ -137,7 +140,14 @@ export const api = {
     request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId, ...opts }),
   /** The public free round: no sign-in. */
   freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
-  freeRoundGrade: (round: number, answers: (number | null)[]) =>
-    request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers }),
+  freeRoundGrade: (round: number, answers: (number | null)[], play?: { player: string; durationMs: number; profile: FreePlayerProfile }) =>
+    request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers, ...play }),
+  /** Today's ranking for this browser's player id (and whether it is open yet). */
+  freeRank: (player: string) => request<FreeRankResponse>('GET', `/api/free-round/rank?player=${encodeURIComponent(player)}`),
+  freeRankAll: (player: string, opts: { major?: string; offset?: number } = {}) =>
+    request<FreeRankAllResponse>(
+      'GET',
+      `/api/free-round/rank/all?player=${encodeURIComponent(player)}${opts.major ? `&major=${encodeURIComponent(opts.major)}` : ''}${opts.offset ? `&offset=${opts.offset}` : ''}`,
+    ),
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
 };
