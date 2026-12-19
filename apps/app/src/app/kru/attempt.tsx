@@ -726,7 +726,7 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
   const kind = a.kind;
   const isSpecial = kind === 'mistakes' || kind === 'daily';
   const part = kruPart(catalog, result.set.partId);
-  const backHref = kind === 'mistakes' ? '/kru/mistakes' : kind === 'daily' ? '/kru' : part ? `/kru/part?id=${part.id}` : '/kru';
+  const backHref = kind === 'mistakes' ? `/kru/mistakes?part=${part?.id ?? 'a'}` : kind === 'daily' ? '/kru' : part ? `/kru/part?id=${part.id}` : '/kru';
   // The attempt's score: a full set weights subjects by their marks (not correct / total).
   const pct = attemptPct(a);
   const wrong = result.review.filter((r) => !r.correct);
@@ -799,12 +799,12 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
         {!isSpecial ? (
           <Button label="ฝึกชุดนี้อีกครั้ง" onPress={() => router.push(`/kru/set?id=${result.set.id}`)} />
         ) : kind === 'mistakes' ? (
-          <Button href="/kru/mistakes" label="กลับไปสมุดข้อผิด" />
+          <Button href={`/kru/mistakes?part=${part?.id ?? 'a'}`} label="กลับไปสมุดข้อผิด" />
         ) : (
           <Button href="/kru" label="กลับหน้าแรก" />
         )}
         {wrong.length > 0 && kind !== 'mistakes' ? (
-          <Button variant="honey" href="/kru/mistakes" label="ทบทวนข้อที่ผิดทั้งหมด" testID="result-mistakes-link" />
+          <Button variant="honey" href={`/kru/mistakes?part=${part?.id ?? 'a'}`} label="ทบทวนข้อที่ผิดทั้งหมด" testID="result-mistakes-link" />
         ) : null}
         {part && !isSpecial ? (
           <Button variant="outline" href={`/kru/part?id=${part.id}`} label={`กลับหน้า ${part.title}`} />

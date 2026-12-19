@@ -3,8 +3,9 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Card, EmptyState, ErrorState, FilterBar, Highlight, Loading, Pill, Sticker, Tabs, Text } from '@/components/bee';
+import { Button, Card, EmptyState, ErrorState, Loading, StatusTag, Sticker, Tabs, Text } from '@/components/bee';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
+import { PartBanner } from '@/components/kru/part-banner';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
 import { useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
@@ -18,13 +19,13 @@ function subjectTitle(partId: KruPartId, subjectId: string): string {
 /** Mistake notebook (#44): lists wrong/blank questions (no answer key) and launches redo practice. */
 export default function MistakesPage() {
   const params = useLocalSearchParams<{ part?: string; subject?: string }>();
-  const initialPart: 'all' | KruPartId = params.part === 'a' || params.part === 'b' ? params.part : 'all';
-  const [partFilter, setPartFilter] = useState<'all' | KruPartId>(initialPart);
+  // One ภาค per page, like the practice history (L, 2026-12-19): ก and ข are separate.
+  const partId: KruPartId = params.part === 'b' ? 'b' : 'a';
   const [subjectFilter, setSubjectFilter] = useState<string>(params.subject ?? 'all');
   const [starting, setStarting] = useState(false);
 
   const me = useKruMe();
-  const activePart = partFilter === 'all' ? undefined : partFilter;
+  const activePart = partId;
   const activeSubject = subjectFilter === 'all' ? undefined : subjectFilter;
 
   const list = useKruOwnedData(
@@ -44,9 +45,7 @@ export default function MistakesPage() {
   );
 
   const subjectTabs = useMemo(() => {
-    const subjects = activePart
-      ? (kruPart(KRU_CATALOG, activePart)?.subjects ?? [])
-      : KRU_CATALOG.parts.filter((p) => p.format !== 'portfolio').flatMap((p) => p.subjects);
+    const subjects = kruPart(KRU_CATALOG, activePart)?.subjects ?? [];
     return [
       { id: 'all', label: 'ทุกวิชา', count: list.data?.total ?? undefined },
       ...subjects.map((s) => ({
@@ -84,58 +83,18 @@ export default function MistakesPage() {
 
   return (
     <KruPage testID="kru-mistakes">
-      <BackLink href={activePart ? `/kru/part?id=${activePart}` : '/kru'} label="กลับ" />
-      <View className="flex-row flex-wrap items-end justify-between gap-4">
-        <View className="min-w-[220px] flex-1 gap-2">
-          <View className="flex-row flex-wrap items-center gap-2">
-            <Highlight size="small">สมุดข้อผิด</Highlight>
-            {list.data ? (
-              <Pill testID="mistakes-count-pill">
-                <Text variant="caption" weight="bold">{`${total} ข้อ`}</Text>
-              </Pill>
-            ) : null}
-          </View>
-          <Text variant="h1">ทบทวนข้อที่เคยพลาด</Text>
-          <Text variant="small" tone="muted">
-            รวมข้อที่ตอบผิดและเว้นว่างจากทุกบทเรียนและชุดฝึก ตอบถูก 1 ครั้งระบบจะนำออกจากสมุดให้อัตโนมัติ
-          </Text>
-        </View>
-        {items.length > 0 ? (
-          <Button
-            variant="honey"
-            size="lg"
-            label="ฝึกข้อที่ผิดทั้งหมด"
-            busy={starting}
-            onPress={() => void startPractice()}
-            testID="mistakes-start-btn"
-          />
-        ) : null}
-      </View>
-
-      <FilterBar
-        testID="mistakes-part-filter"
-        items={[
-          { id: 'all', label: 'ทั้งหมด' },
-          { id: 'a', label: 'ภาค ก.' },
-          { id: 'b', label: 'ภาค ข.' },
-        ]}
-        value={partFilter}
-        onChange={(next) => {
-          setPartFilter(next);
-          setSubjectFilter('all');
-        }}
+      <BackLink href={`/kru/part?id=${partId}`} label="กลับ" />
+      <PartBanner partId={partId} latestPct={null} />
+      <SectionTitle
+        title="สมุดข้อผิด"
+        sub="ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง"
+        right={
+          items.length > 0 ? (
+            <Button variant="honey" size="sm" label="ฝึกทั้งหมด" busy={starting} onPress={() => void startPractice()} testID="mistakes-start-btn" />
+          ) : undefined
+        }
       />
-
-      {subjectTabs.length > 2 ? (
-        <Tabs
-          testID="mistakes-subject-filter"
-          items={subjectTabs}
-          value={subjectFilter}
-          onChange={setSubjectFilter}
-        />
-      ) : null}
-
-      <SectionTitle title="รายการข้อที่ผิด" sub="แสดงเฉพาะโจทย์และจำนวนครั้งที่พลาด เพื่อไม่ให้จำเฉลยก่อนฝึกจริง" />
+      <Tabs testID="mistakes-subject-filter" items={subjectTabs} value={subjectFilter} onChange={setSubjectFilter} />
 
       {list.loading && !list.data ? <Loading /> : null}
       {list.error && !list.data ? (
@@ -145,58 +104,33 @@ export default function MistakesPage() {
       {list.data && items.length === 0 ? (
         <EmptyState
           testID="mistakes-empty"
-          kind={partFilter !== 'all' || subjectFilter !== 'all' ? 'no-results' : 'empty'}
+          kind={subjectFilter !== 'all' ? 'no-results' : 'empty'}
           art={<Sticker name="bee-thumbs-up" size={120} />}
-          title={total === 0 ? 'ยังไม่มีข้อที่ตอบผิด' : 'ไม่พบข้อที่ผิดในหมวดที่เลือก'}
-          description={
-            total === 0
-              ? 'ยอดเยี่ยมเลย! ทำชุดฝึกหรือแบบลองทำในบทเรียน หากมีข้อที่พลาดระบบจะเก็บไว้ให้กลับมาทบทวนที่นี่'
-              : 'ลองเปลี่ยนตัวกรองภาคหรือวิชาเพื่อดูข้อที่ผิดในหมวดอื่น'
-          }
+          title={total === 0 ? 'ยังไม่มีข้อที่ตอบผิด' : 'วิชานี้ไม่มีข้อที่ผิด'}
+          description={total === 0 ? 'ข้อที่พลาดจากชุดฝึกและบทเรียนจะมาอยู่ที่นี่' : 'ลองเลือกวิชาอื่น'}
           action={
             total === 0 ? (
-              <Button href="/kru/part?id=a" variant="honey" label="ไปฝึกทำโจทย์" />
+              <Button href={`/kru/part?id=${partId}`} variant="honey" label="ไปเลือกชุดฝึก" />
             ) : (
-              <Button
-                variant="outline"
-                label="แสดงทั้งหมด"
-                onPress={() => {
-                  setPartFilter('all');
-                  setSubjectFilter('all');
-                }}
-              />
+              <Button variant="outline" label="ทุกวิชา" onPress={() => setSubjectFilter('all')} />
             )
           }
         />
       ) : null}
 
-      {items.length > 0 ? (
-        <View className="gap-4" testID="mistakes-list">
-          {items.map((item, idx) => {
-            const p = kruPart(KRU_CATALOG, item.partId);
-            return (
-              <Card key={item.questionId} tone="white" size="box" className="gap-2" testID={`mistake-item-${idx}`}>
-                <View className="flex-row flex-wrap items-center justify-between gap-2">
-                  <View className="flex-row flex-wrap items-center gap-2">
-                    <Pill>
-                      <Text variant="caption" weight="medium">{`${p?.title ?? item.partId} · ${subjectTitle(item.partId, item.subjectId)}`}</Text>
-                    </Pill>
-                    <View className="rounded-full bg-[#FEF3F2] px-2.5 py-0.5">
-                      <Text variant="caption" weight="bold" tone="danger">{`ผิด ${item.wrongCount} ครั้ง`}</Text>
-                    </View>
-                  </View>
-                  <Text variant="caption" tone="muted">
-                    {formatThaiDate(bangkokDay(item.updatedAt))}
-                  </Text>
-                </View>
-                <Text variant="body">
-                  {item.prompt || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)} (${item.questionId})`}
-                </Text>
-              </Card>
-            );
-          })}
-        </View>
-      ) : null}
+      <View className="gap-3" testID="mistakes-list">
+        {items.map((item, idx) => (
+          <Card key={item.questionId} tone="cream" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8" testID={`mistake-item-${idx}`}>
+            <View className="min-w-[200px] flex-1">
+              <Text variant="h4">{item.prompt || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`}</Text>
+              <Text variant="small" tone="muted">
+                {subjectTitle(item.partId, item.subjectId)} · {formatThaiDate(bangkokDay(item.updatedAt))}
+              </Text>
+            </View>
+            <StatusTag status="error" label={`ผิด ${item.wrongCount} ครั้ง`} />
+          </Card>
+        ))}
+      </View>
     </KruPage>
   );
 }
