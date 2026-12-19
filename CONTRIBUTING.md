@@ -31,9 +31,9 @@ CI uses no Cloudflare credential.
 | Job | What it runs |
 |---|---|
 | `typecheck` | `bun run typecheck`, which covers every workspace |
-| `test` | the shared unit tests, the Worker API tests (Vitest pool on workerd) and the admin tests |
-| `build` | `bun run packs:check`, D1 migration dry-runs (`dev`, `staging`, `prod`), Expo web build (`bun run build`), built-bundle answer-key scan (`CI=true bunx vitest run test/answer-key.test.ts`), `git diff --exit-code`, and the admin build (`wrangler types --config wrangler.jsonc` + `bun run --filter @beeready/admin build`) |
-| `e2e smoke` | runs `cf dev` on localhost:8787 with the build and a local D1, then the Playwright smoke at 360x800 and 820x1180 |
+| `test` | fan-in over parallel jobs `test-shared`, `test-worker` (Vitest pool on workerd), and `test-admin` |
+| `build` | fan-in over parallel jobs `web-build` (`bun run packs:check`, D1 migration dry-runs for `dev`/`staging`/`prod`, Expo web build, built-bundle answer-key scan, `git diff --exit-code`, uploads `web-dist`) and `admin-build` (restores `apps/admin/.next/cache`, runs `wrangler types` + `bun run --filter @beeready/admin build`) |
+| `e2e smoke` | fan-in over 4 parallel Playwright shards (`--shard=N/4`), starting right after `web-build` without waiting on `admin-build`; runs `cf dev` on localhost:8787 with a local D1 at 360x800 and 820x1180 |
 
 `e2e smoke` uses Playwright's own Chromium, pinned by the Playwright version (`PLAYWRIGHT_BROWSER=chromium`). Local runs keep using the installed Google Chrome. Bun's install cache and the Playwright browsers are cached.
 
@@ -59,8 +59,8 @@ bunx playwright test
 
 | Changed | Deployed |
 |---|---|
-| `apps/app/`, `apps/worker/`, `packages/shared/`, `content/`, `scripts/build-packs.ts`, `package.json`, `bun.lock`, `bunfig.toml`, `.nvmrc` | **App Worker** `beeready-dev` (`deploy-app.yml`): remote D1 migrations, then `cf deploy --mode dev` with the web export CI built, then an HTTP smoke check and the Playwright smoke on the live URL. |
-| `apps/admin/`, `apps/app/public/packs/catalog.v1.json`, `packages/shared/`, `content/`, and the same root files | **Admin** `beeready-admin-dev`, the way ADMIN.md describes: `wrangler types --config wrangler.jsonc`, `opennextjs-cloudflare build` (before migrating remote D1), `migrate:dev`, `wrangler deploy --config wrangler.jsonc`, then `bun run smoke:admin`. |
+| `apps/app/`, `apps/worker/`, `packages/shared/`, `content/`, `scripts/build-packs.ts`, `package.json`, `bun.lock`, `bunfig.toml`, `.nvmrc` | **App Worker** `beeready-dev` (`deploy-app.yml`): remote D1 migrations, then `cf deploy --mode dev` with the web export CI built, then an HTTP smoke check and the `core` Playwright smoke (`e2e/smoke.spec.ts` + `e2e/kru.spec.ts`) on the live URL. |
+| `apps/admin/`, `apps/app/public/packs/catalog.v1.json`, `packages/shared/`, `content/`, and the same root files | **Admin** `beeready-admin-dev`, the way ADMIN.md describes: `wrangler types --config wrangler.jsonc`, restore `apps/admin/.next/cache`, `opennextjs-cloudflare build` (before migrating remote D1), `migrate:dev`, `wrangler deploy --config wrangler.jsonc`, then `bun run smoke:admin`. |
 | Markdown files (`*.md`) only, or nothing in the table | Nothing. The commit is recorded as verified for that target, so an older commit cannot replace it. |
 
 With no record (the first run, or after the records expired), the target deploys. A redeploy restores the code, not an earlier D1 schema: migrations only move forward. Only runs of `main` in this repository count as records, never a fork's.
@@ -69,9 +69,9 @@ With no record (the first run, or after the records expired), the target deploys
 
 `smoke:admin` sends the Access service token only to the admin's own origin, from the script and never to a redirect; the browser never holds it. It blocks any request to another origin.
 
-**Staging:** open Actions > **Deploy staging** > Run workflow on `main`, or run `gh workflow run deploy-staging.yml --ref main`. It deploys only a commit on which the four required checks (`typecheck`, `test`, `build`, `e2e smoke`) passed. Dev delivery is not a prerequisite: a failed dev deploy of the same commit does not block staging. The `staging` environment accepts `main` only. There is no automatic staging deploy and no staging admin.
+**Staging:** open Actions > **Deploy staging** > Run workflow on `main`, or run `gh workflow run deploy-staging.yml --ref main`. It deploys only a commit on which the four required checks (`typecheck`, `test`, `build`, `e2e smoke`) passed. Dev delivery is not a prerequisite: a failed dev deploy of the same commit does not block staging. Live deploys run the fast `core` Playwright smoke (`e2e/smoke.spec.ts` + `e2e/kru.spec.ts`) by default; check `full_e2e` (or pass `-f full_e2e=true`) to run all shards against staging. The `staging` environment accepts `main` only. There is no automatic staging deploy and no staging admin.
 
-**Production:** see [PRODUCTION.md](PRODUCTION.md). Actions > **Deploy production** (main only, owner approval via the `production` environment) deploys a commit only if CI passed and **Deploy staging** succeeded on the same commit. Mode key is `prod` (not `production`, so a bare `cf deploy` can never reach the live site).
+**Production:** see [PRODUCTION.md](PRODUCTION.md). Use Actions > **Promote (staging -> production)** (`promote.yml`, optional `full_e2e` input) to deploy staging and then pause at the `production` environment owner-approval gate on the same commit—or run **Deploy production** (`deploy-production.yml`) directly for a commit that already has a successful **Deploy staging** run. Mode key is `prod` (not `production`, so a bare `cf deploy` can never reach the live site). Production runs HTTP smoke only.
 
 **Runtime secrets stay on Cloudflare.** These are `BETTER_AUTH_SECRET`, `LINE_CHANNEL_SECRET` and `GOOGLE_CLIENT_SECRET` (app), and `PAYLOAD_SECRET` (admin). `cf deploy` and `wrangler deploy` keep a Worker's existing secrets. `cf deploy` also refuses to deploy while a secret declared in `cloudflare.config.ts` is unset, so CI never uploads them. To change one, run `cf workers secrets update` (see the README) or `wrangler secret put PAYLOAD_SECRET`, from a machine signed in to Cloudflare.
 

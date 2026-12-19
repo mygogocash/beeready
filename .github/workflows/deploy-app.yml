@@ -1,5 +1,6 @@
 # Deploys the app Worker (Expo web export + Hono API) to one mode with the cf CLI.
-# Called by ci.yml (dev, after CI on main) and by deploy-staging.yml (staging, on demand).
+# Called by ci.yml (dev, after CI on main), deploy-staging.yml (staging), deploy-production.yml
+# (prod), and promote.yml (staging -> prod).
 #
 # Runtime secrets (BETTER_AUTH_SECRET and the others) stay on Cloudflare: `cf deploy` keeps the
 # secrets a Worker already has and refuses to deploy while a declared secret is missing, so no
@@ -22,6 +23,10 @@ on:
         description: Name of an artifact of this run holding apps/app/dist. Empty = build it here.
         type: string
         default: ""
+      smoke-scope:
+        description: core (smoke + kru) or full (entire Playwright suite)
+        type: string
+        default: core
 
 permissions:
   contents: read
@@ -46,11 +51,13 @@ jobs:
       queue: max
     env:
       MODE: ${{ inputs.mode }}
+      SMOKE_SCOPE: ${{ inputs.smoke-scope }}
       CF_SEND_TELEMETRY: "false"
     steps:
-      - name: Check the mode
+      - name: Check the mode and smoke scope
         run: |
           case "$MODE" in dev | staging | prod) ;; *) echo "::error::mode must be dev, staging or prod, got '$MODE'"; exit 1 ;; esac
+          case "$SMOKE_SCOPE" in core | full) ;; *) echo "::error::smoke-scope must be core or full, got '$SMOKE_SCOPE'"; exit 1 ;; esac
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,14 +138,21 @@ jobs:
       - if: env.DEPLOY == 'true' && inputs.mode != 'prod'
         uses: ./.github/actions/playwright
 
-      # The same flow as CI's e2e smoke, on the deployed Worker. It signs in as a new guest, as
-      # any visitor would; guests are deleted after 90 days without activity.
-      - name: Smoke check (Playwright, 360x800 and 820x1180)
+      # Live smoke check on the deployed Worker. CI already ran the full 4-shard suite against the
+      # built bundle; by default live deploys run the fast core specs (smoke + kru), or pass
+      # smoke-scope: full for the entire suite. Guests are deleted after 90 days without activity.
+      - name: Smoke check (Playwright, ${{ inputs.smoke-scope }}, 360x800 and 820x1180)
         if: env.DEPLOY == 'true' && inputs.mode != 'prod'
         env:
           BASE_URL: https://beeready-${{ inputs.mode }}.myinternal.workers.dev
           PLAYWRIGHT_BROWSER: chromium
-        run: bunx playwright test
+          SMOKE_SCOPE: ${{ inputs.smoke-scope }}
+        run: |
+          if [[ "$SMOKE_SCOPE" == core ]]; then
+            bunx playwright test e2e/smoke.spec.ts e2e/kru.spec.ts
+          else
+            bunx playwright test
+          fi
 
       - name: Record the release as verified
         if: env.DEPLOY == 'true' && inputs.mode == 'dev'

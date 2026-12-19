@@ -1,0 +1,75 @@
+# One-click promotion from staging to production on main:
+# Actions > "Promote (staging -> production)" > Run workflow (branch: main),
+# or `gh workflow run promote.yml --ref main`.
+#
+# Verifies the four required CI checks passed on this commit, deploys and smokes staging, then
+# enters the `production` job which pauses for owner approval (Settings > Environments > production).
+name: Promote (staging -> production)
+
+on:
+  workflow_dispatch:
+    inputs:
+      full_e2e:
+        description: Run the full Playwright suite on staging (default runs core smoke + kru)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-main
+  cancel-in-progress: false
+
+jobs:
+  ci-passed:
+    name: CI checks passed on this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: main only, and typecheck, test, build and e2e smoke green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Promote runs from main only (got $GITHUB_REF)."
+            exit 1
+          fi
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+          passed="$(for id in $runs; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
+          done | sort -u)"
+          missing=()
+          for check in typecheck test build "e2e smoke"; do
+            grep -qxF "$check" <<<"$passed" || missing+=("$check")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Not passed on $GITHUB_SHA yet: ${missing[*]}. Wait for CI, or promote a commit where the four checks passed."
+            exit 1
+          fi
+          echo "typecheck, test, build and e2e smoke passed on $GITHUB_SHA."
+
+  staging:
+    name: deploy app to staging
+    needs: ci-passed
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      mode: staging
+      smoke-scope: ${{ inputs.full_e2e && 'full' || 'core' }}
+    secrets: inherit
+
+  production:
+    name: deploy app to production
+    needs: staging
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      mode: prod
+    secrets: inherit

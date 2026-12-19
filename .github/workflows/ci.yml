@@ -42,10 +42,10 @@ jobs:
       - name: Typecheck all workspaces
         run: bun run typecheck
 
-  test:
-    name: test
+  test-shared:
+    name: test (shared)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,18 +54,54 @@ jobs:
       - name: Shared unit tests
         working-directory: packages/shared
         env:
-          # apps/app/dist is not built in this job; the built-bundle scan runs with CI=true in `build`.
+          # apps/app/dist is not built in this job; the built-bundle scan runs with CI=true in `web-build`.
           CI: "false"
         run: bun run test
+
+  test-worker:
+    name: test (worker)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: Worker API tests (Vitest pool on workerd, local D1 and Durable Objects)
         working-directory: apps/worker
         run: bun run test
+
+  test-admin:
+    name: test (admin)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: Admin tests (Payload on a temporary local D1)
         working-directory: apps/admin
         run: bun run test
 
-  build:
-    name: build
+  test:
+    name: test
+    needs: [test-shared, test-worker, test-admin]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all test suites to pass
+        env:
+          R1: ${{ needs.test-shared.result }}
+          R2: ${{ needs.test-worker.result }}
+          R3: ${{ needs.test-admin.result }}
+        run: |
+          echo "test-shared=$R1 test-worker=$R2 test-admin=$R3"
+          [[ "$R1" == success && "$R2" == success && "$R3" == success ]]
+
+  web-build:
+    name: build (web)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -92,10 +128,6 @@ jobs:
         run: bunx vitest run test/answer-key.test.ts
       - name: The build changed no tracked file
         run: git diff --exit-code
-      - name: Admin types and Next.js build
-        run: |
-          (cd apps/admin && bunx wrangler types --config wrangler.jsonc)
-          bun run --filter @beeready/admin build
       - name: Keep the web export for the e2e smoke and the dev deploy
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -104,11 +136,51 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  e2e:
-    name: e2e smoke
-    needs: build
+  admin-build:
+    name: build (admin)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Restore Next.js build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/admin/.next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}
+          restore-keys: |
+            next-${{ runner.os }}-
+      - name: Admin types and Next.js build
+        run: |
+          (cd apps/admin && bunx wrangler types --config wrangler.jsonc)
+          bun run --filter @beeready/admin build
+
+  build:
+    name: build
+    needs: [web-build, admin-build]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require web and admin builds to pass
+        env:
+          R1: ${{ needs.web-build.result }}
+          R2: ${{ needs.admin-build.result }}
+        run: |
+          echo "web-build=$R1 admin-build=$R2"
+          [[ "$R1" == success && "$R2" == success ]]
+
+  e2e-shard:
+    name: e2e smoke (${{ matrix.shard }}/4)
+    needs: web-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       PLAYWRIGHT_BROWSER: chromium
       CF_SEND_TELEMETRY: "false"
@@ -145,8 +217,10 @@ jobs:
           echo "::error::cf dev did not answer on :8787"
           cat "$RUNNER_TEMP/cf-dev.log"
           exit 1
-      - name: Playwright smoke (360x800 and 820x1180)
-        run: bunx playwright test
+      - name: Playwright smoke shard (360x800 and 820x1180)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: bunx playwright test --shard="$SHARD/4"
       - name: cf dev log
         if: failure()
         run: cat "$RUNNER_TEMP/cf-dev.log" || true
@@ -154,10 +228,24 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-ci
+          name: playwright-ci-shard-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  e2e:
+    name: e2e smoke
+    needs: [e2e-shard]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all Playwright shards to pass
+        env:
+          R: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "e2e-shard=$R"
+          [[ "$R" == success ]]
 
   # ---- CD to dev: a push to main (or a manual run on main), after every CI job above has passed ----
   # Each target's job starts on every such run; its first step, the dev release gate, decides
@@ -176,6 +264,7 @@ jobs:
     with:
       mode: dev
       web-artifact: web-dist
+      smoke-scope: core
     # The called job reads CLOUDFLARE_API_TOKEN from its environment's secrets; a reusable workflow
     # sees environment secrets only when the caller inherits secrets.
     secrets: inherit
@@ -229,6 +318,14 @@ jobs:
         if: env.DEPLOY == 'true'
         working-directory: apps/admin
         run: bunx wrangler types --config wrangler.jsonc
+      - name: Restore Next.js build cache
+        if: env.DEPLOY == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/admin/.next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}
+          restore-keys: |
+            next-${{ runner.os }}-
       # Build before migrating remote D1 so a broken build never mutates the database.
       - name: Build beeready-admin-dev (OpenNext)
         if: env.DEPLOY == 'true'
