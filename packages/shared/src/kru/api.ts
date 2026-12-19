@@ -1,7 +1,8 @@
 import type { KruAnalysis, FocusItem } from './analysis';
 import type { CalendarMark } from './calendar';
-import type { KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
+import type { KruCatalog, KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
 import type { LessonDoc } from './lesson';
+import type { KruMajorId } from './majors';
 import type { PrintLesson } from './print';
 import type { KruAttempt, KruAttemptKind, PassBadge, PracticeHistory } from './practice';
 import type { KruProfile } from './profile';
@@ -34,6 +35,8 @@ export interface KruReviewItem {
   choice: number | null;
   answerIndex: number;
   explanation: string;
+  refRule?: string;
+  trapNote?: string;
   correct: boolean;
 }
 
@@ -273,4 +276,36 @@ export interface KruPrintResponse {
   lessons: PrintLesson[];
   /** For the footer: "ใช้ส่วนตัวสำหรับ <name>". */
   userName: string;
+}
+
+/** GET /api/kru/catalog: catalog merged with live R2 sets/tracks when available. */
+export interface KruCatalogResponse {
+  catalog: KruCatalog;
+  source: 'r2' | 'bundled';
+  version?: string;
+  updatedAt?: string;
+  totalQuestions?: number;
+  flashcardCount?: number;
+}
+
+export interface KruFlashcard {
+  id: string;
+  subjectId: string;
+  topicId?: string;
+  majorId?: KruMajorId;
+  front: string;
+  back: string;
+  refRule?: string;
+  trapNote?: string;
+  difficulty?: 1 | 2 | 3 | 4 | 5;
+  tags?: string[];
+}
+
+/** GET /api/kru/flashcards: active-recall flashcards served from R2. */
+export interface KruFlashcardsResponse {
+  source: 'r2' | 'bundled';
+  version?: string;
+  updatedAt?: string;
+  total: number;
+  cards: KruFlashcard[];
 }

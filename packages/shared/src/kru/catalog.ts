@@ -9,6 +9,8 @@
  * format later (portfolio references and interview questions to practise).
  */
 
+import type { KruMajorId } from './majors';
+
 export type KruPartId = 'a' | 'b' | 'c';
 
 export interface KruCatalog {
@@ -74,6 +76,8 @@ export interface KruSetInfo {
   kind: KruSetKind;
   /** 'subject' sets only. */
   subjectId?: string;
+  /** Major-specific practice sets only (วิชาเอก). */
+  majorId?: KruMajorId;
   /** Number shown as "ชุดที่ N" inside its subject (or among the part's full sets). */
   number: number;
   title: string;

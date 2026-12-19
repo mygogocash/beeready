@@ -8,7 +8,7 @@ import { lexicalText, promptToStem, toCmsFields, toKeyedQuestion } from './packs
 import type { Question } from '../payload-types'
 
 const editorEmail = 'content-editor@beeready.invalid'
-type BatchQuestion = KeyedQuestion & { difficulty: Question['difficulty'] }
+type BatchQuestion = Omit<KeyedQuestion, 'difficulty'> & { difficulty: Question['difficulty'] }
 type WithId = { id: number }
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -85,7 +85,7 @@ export async function importReviewBatch(payload: Payload, input: unknown) {
   })
   const asEditor = { user: { ...editor, collection: 'users' as const }, overrideAccess: false, depth: 0 }
 
-  for (const [index, question] of batch.entries()) {
+  for (const [index, { difficulty, ...question }] of batch.entries()) {
     try {
       const fields = toCmsFields(question)
       const draft = await payload.create({
@@ -96,7 +96,7 @@ export async function importReviewBatch(payload: Payload, input: unknown) {
           ...references[index]!,
           stem: fields.stem as Question['stem'],
           table: fields.table as unknown as Question['table'],
-          difficulty: question.difficulty,
+          difficulty,
           status: 'draft',
         },
       })

@@ -28,3 +28,6 @@ apps/admin/AGENTS.md
 # Playwright
 test-results/
 playwright-report/
+
+# Local cache (Drive Golden Seed JSONL, importer scratch)
+.cache/
