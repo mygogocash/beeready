@@ -38,14 +38,27 @@ items = d.get("result", d) if isinstance(d, dict) else d
 print(next((x["uuid"] for x in items if x.get("name") == sys.argv[1]), ""))' "$DB_NAME"
 }
 DB_ID="$(find_db)"
+COMMITTED_ID=""
+if [[ "$MODE" == prod ]]; then
+  COMMITTED_ID="$(grep -oE 'name: "beeready-prod", id: "[^"]*"' cloudflare.config.ts | grep -oE '[0-9a-f-]{36}' || true)"
+  [[ -n "$COMMITTED_ID" ]] || { echo "could not find committed production D1 id in cloudflare.config.ts" >&2; exit 1; }
+  if [[ -n "$DB_ID" && "$COMMITTED_ID" != "$DB_ID" ]]; then
+    echo "production D1 id $DB_ID differs from the committed $COMMITTED_ID: fix cloudflare.config.ts via a reviewed PR first" >&2
+    exit 1
+  fi
+  if [[ -z "$DB_ID" ]]; then
+    echo "production D1 $DB_NAME not found (committed id $COMMITTED_ID): refusing to create a new prod D1 automatically" >&2
+    exit 1
+  fi
+fi
 if [[ -z "$DB_ID" ]]; then
   "${CF[@]}" d1 create --name "$DB_NAME" --primary-location-hint apac --mode "$MODE" >/dev/null
   DB_ID="$(find_db)"
 fi
 [[ -n "$DB_ID" ]] || { echo "could not determine the D1 ID for $DB_NAME" >&2; exit 1; }
-if [[ "$MODE" == prod ]]; then
-  COMMITTED_ID="$(grep -oE 'name: "beeready-prod", id: "[^"]*"' cloudflare.config.ts | grep -oE '[0-9a-f-]{36}' || true)"
-  [[ "$COMMITTED_ID" == "$DB_ID" ]] || { echo "production D1 id $DB_ID differs from the committed $COMMITTED_ID: fix cloudflare.config.ts via a reviewed PR first" >&2; exit 1; }
+if [[ "$MODE" == prod && "$COMMITTED_ID" != "$DB_ID" ]]; then
+  echo "production D1 id $DB_ID differs from the committed $COMMITTED_ID: fix cloudflare.config.ts via a reviewed PR first" >&2
+  exit 1
 fi
 python3 - "$DB_NAME" "$DB_ID" <<'PY'
 import re, sys
@@ -68,7 +81,26 @@ echo "==> Secrets"
 SECRETS_FILE="$(mktemp)"
 chmod 600 "$SECRETS_FILE"
 trap 'rm -f "$SECRETS_FILE"' EXIT
-EXISTING="$("${CF[@]}" workers secrets list --worker "$WORKER_NAME" --mode "$MODE" 2>/dev/null || echo '[]')"
+read_dev_var() {
+  local key="$1" raw
+  raw="$(grep -E "^${key}=" .dev.vars 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' || true)"
+  if [[ "$raw" == \"*\" && "$raw" == *\" && ${#raw} -ge 2 ]]; then
+    raw="${raw:1:${#raw}-2}"
+  elif [[ "$raw" == \'*\' && "$raw" == *\' && ${#raw} -ge 2 ]]; then
+    raw="${raw:1:${#raw}-2}"
+  fi
+  printf '%s' "$raw"
+}
+if EXISTING="$("${CF[@]}" workers secrets list --worker "$WORKER_NAME" --mode "$MODE" 2>&1)"; then
+  :
+elif printf '%s' "$EXISTING" | grep -qiE 'not found|does not exist|code"?[[:space:]]*:[[:space:]]*10007'; then
+  echo "   Worker $WORKER_NAME does not exist yet; treating secret list as empty"
+  EXISTING='[]'
+else
+  echo "failed to list existing secrets for $WORKER_NAME (refusing to risk rotating BETTER_AUTH_SECRET):" >&2
+  echo "$EXISTING" >&2
+  exit 1
+fi
 if ! printf '%s' "$EXISTING" | grep -q '"BETTER_AUTH_SECRET"'; then
   printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$SECRETS_FILE"
   # A brand-new production Worker starts in maintenance mode, so no visitor reaches it before the
@@ -78,15 +110,22 @@ if ! printf '%s' "$EXISTING" | grep -q '"BETTER_AUTH_SECRET"'; then
 else
   echo "   BETTER_AUTH_SECRET: kept"
 fi
-LINE_SECRET="$(grep -E '^LINE_CHANNEL_SECRET=' .dev.vars 2>/dev/null | head -1 | cut -d= -f2- || true)"
-if [[ "$MODE" != prod && -n "$LINE_SECRET" && "$LINE_SECRET" != "local-placeholder" ]]; then
+LINE_SECRET="$(read_dev_var LINE_CHANNEL_SECRET)"
+LINE_ID="$(python3 -c '
+import re, sys
+s = open("cloudflare.config.ts").read()
+ph = re.search(r"const LINE_CHANNEL_ID_PLACEHOLDER = \"([^\"]*)\"", s)
+m = re.search(r"name: \"beeready-%s\"[\s\S]*?lineChannelId: (?:LINE_CHANNEL_ID_PLACEHOLDER|\"([^\"]*)\")" % sys.argv[1], s)
+val = m.group(1) if (m and m.group(1) is not None) else ""
+print("" if not val or (ph and val == ph.group(1)) else val)' "$MODE")"
+if [[ "$MODE" != prod && -n "$LINE_SECRET" && "$LINE_SECRET" != "local-placeholder" && -n "$LINE_ID" ]]; then
   printf 'LINE_CHANNEL_SECRET=%s\n' "$LINE_SECRET" >>"$SECRETS_FILE"
   echo "   LINE_CHANNEL_SECRET: uploaded from .dev.vars"
 else
-  echo "   LINE_CHANNEL_SECRET: not set (no real value in .dev.vars); LINE sign-in stays off"
+  echo "   LINE_CHANNEL_SECRET: not uploaded (needs a real value in .dev.vars and a non-placeholder lineChannelId in cloudflare.config.ts)"
 fi
-unset LINE_SECRET
-GOOGLE_SECRET="$(grep -E '^GOOGLE_CLIENT_SECRET=' .dev.vars 2>/dev/null | head -1 | cut -d= -f2- || true)"
+unset LINE_SECRET LINE_ID
+GOOGLE_SECRET="$(read_dev_var GOOGLE_CLIENT_SECRET)"
 GOOGLE_ID="$(python3 -c '
 import re, sys
 m = re.search(r"name: \"beeready-%s\"[\s\S]*?googleClientId: \"([^\"]*)\"" % sys.argv[1], open("cloudflare.config.ts").read())
@@ -97,7 +136,7 @@ if [[ "$MODE" != prod && -n "$GOOGLE_SECRET" && -n "$GOOGLE_ID" ]]; then
 else
   echo "   GOOGLE_CLIENT_SECRET: not uploaded (needs the secret in .dev.vars and the client ID in cloudflare.config.ts)"
 fi
-unset GOOGLE_SECRET
+unset GOOGLE_SECRET GOOGLE_ID
 
 echo "==> Deploy $WORKER_NAME"
 DEPLOY=("${CF[@]}" deploy --mode "$MODE")
@@ -125,3 +164,8 @@ for _ in $(seq 1 15); do
 done
 [[ -n "$ok" ]] || { echo "health check failed: $PUBLIC_URL" >&2; exit 1; }
 echo "Done: $PUBLIC_URL/"
+echo "Post-provision secrets (set manually via cf workers secrets update if not configured yet):"
+echo "  - RESEND_API_KEY + EMAIL_VERIFY_SINCE (epoch ms cutoff for unverified-account cleanup)"
+echo "  - SETTINGS_WRITE_TOKEN (separate from REPORTS_READ_TOKEN, for PUT /api/admin/kru-settings)"
+echo "  - REPORTS_READ_TOKEN (for GET /api/admin/reports, if using admin reports inbox)"
+echo "  - STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET (optional; leave unset to keep billing off)"

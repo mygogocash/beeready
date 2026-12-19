@@ -58,7 +58,8 @@ test('a guest downloads their data, then deletes the account and starts fresh', 
   await id(page, 'account-link').click();
   await expect(page).toHaveURL(/\/account$/);
   await expect(id(page, 'delete-card')).toContainText('ลบบัญชีและข้อมูล');
-  await expect(id(page, 'privacy-link')).toHaveAttribute('href', '/privacy');
+  await expect(id(page, 'privacy-link')).toHaveAttribute('href', '/kru/privacy');
+  expect((await page.request.get('/kru/privacy')).status()).toBe(200);
   await shot(page, 'account-01');
 
   // Download my data: a JSON file of this learner's data, without the answer key.
