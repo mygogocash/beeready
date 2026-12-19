@@ -399,18 +399,42 @@ function printSummary(bundle: DriveImportBundle, outDir: string): void {
   console.log(`  flashcards:     ${bundle.manifest.flashcardCount}`);
 }
 
-function r2UploadCommands(bundle: DriveImportBundle, outDir: string, bucket: string, local: boolean): string[] {
-  const scopeFlag = local ? '--local' : '--remote';
-  const cmds: string[] = [
-    `bunx wrangler r2 object put ${bucket}/${KRU_R2_MANIFEST_KEY} --file ${join(outDir, 'manifest.json')} --content-type application/json ${scopeFlag}`,
-    `bunx wrangler r2 object put ${bucket}/${KRU_R2_FLASHCARDS_KEY} --file ${join(outDir, 'flashcards.json')} --content-type application/json ${scopeFlag}`,
-  ];
-  for (const t of bundle.manifest.tracks) {
-    cmds.push(
-      `bunx wrangler r2 object put ${bucket}/${kruTrackKey(t.id)} --file ${join(outDir, 'tracks', `${t.id}.json`)} --content-type application/json ${scopeFlag}`,
-    );
+const BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
+
+function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket: string, local: boolean): string[][] {
+  if (!BUCKET_RE.test(bucket)) {
+    throw new Error(`Invalid R2 bucket name: ${bucket}`);
   }
-  return cmds;
+  const scopeFlag = local ? '--local' : '--remote';
+  const argvs: string[][] = [];
+  for (const t of bundle.manifest.tracks) {
+    argvs.push([
+      'wrangler', 'r2', 'object', 'put',
+      `${bucket}/${kruTrackKey(t.id)}`,
+      '--file', join(outDir, 'tracks', `${t.id}.json`),
+      '--content-type', 'application/json',
+      scopeFlag,
+    ]);
+  }
+  argvs.push([
+    'wrangler', 'r2', 'object', 'put',
+    `${bucket}/${KRU_R2_FLASHCARDS_KEY}`,
+    '--file', join(outDir, 'flashcards.json'),
+    '--content-type', 'application/json',
+    scopeFlag,
+  ]);
+  argvs.push([
+    'wrangler', 'r2', 'object', 'put',
+    `${bucket}/${KRU_R2_MANIFEST_KEY}`,
+    '--file', join(outDir, 'manifest.json'),
+    '--content-type', 'application/json',
+    scopeFlag,
+  ]);
+  return argvs;
+}
+
+function formatBunxCommand(argv: string[]): string {
+  return ['bunx', ...argv.map((a) => (/^[A-Za-z0-9_./:-]+$/.test(a) ? a : JSON.stringify(a)))].join(' ');
 }
 
 function printHelp(): void {
@@ -496,9 +520,9 @@ function main(): void {
 
   if (args.seedLocal) {
     const bucket = args.bucket ?? DEFAULT_LOCAL_BUCKET;
-    const cmds = r2UploadCommands(bundle, args.out, bucket, true);
-    console.log(`\nLocal R2 seed commands (${cmds.length} objects -> ${bucket}, --local only):`);
-    for (const cmd of cmds) console.log(cmd);
+    const argvs = r2UploadArgvs(bundle, args.out, bucket, true);
+    console.log(`\nLocal R2 seed commands (${argvs.length} objects -> ${bucket}, --local only):`);
+    for (const argv of argvs) console.log(formatBunxCommand(argv));
     console.log('\nNote: Run from apps/worker/ (no remote Cloudflare resources are touched).');
   }
 
@@ -506,24 +530,27 @@ function main(): void {
     if (!args.bucket) {
       throw new Error('--upload requires --bucket <name>');
     }
-    const cmds = r2UploadCommands(bundle, args.out, args.bucket, false);
+    const argvs = r2UploadArgvs(bundle, args.out, args.bucket, false);
     if (!args.confirmRemoteUpload) {
-      console.log(`\nDRY RUN — remote R2 upload blocked without --confirm-remote-upload (${cmds.length} objects -> ${args.bucket}):`);
-      for (const cmd of cmds) console.log(cmd);
+      console.log(`\nDRY RUN — remote R2 upload blocked without --confirm-remote-upload (${argvs.length} objects -> ${args.bucket}):`);
+      for (const argv of argvs) console.log(formatBunxCommand(argv));
       process.exit(0);
     }
     const errors = verifyDriveImportBundle(bundle);
     if (errors.length > 0) {
       throw new Error(`Refusing remote upload: verification failed with ${errors.length} error(s)`);
     }
-    for (const cmd of cmds) {
-      console.log(`> ${cmd}`);
-      const proc = spawnSync('sh', ['-c', cmd], { stdio: 'inherit', cwd: join(ROOT, 'apps/worker') });
+    for (const argv of argvs) {
+      console.log(`> ${formatBunxCommand(argv)}`);
+      const proc = spawnSync('bunx', argv, { stdio: 'inherit', cwd: join(ROOT, 'apps/worker') });
+      if (proc.error) {
+        throw new Error(`Failed to execute bunx: ${proc.error.message}`);
+      }
       if (proc.status !== 0) {
-        throw new Error(`Remote upload command failed (exit ${proc.status}): ${cmd}`);
+        throw new Error(`Remote upload command failed (exit ${proc.status}): ${formatBunxCommand(argv)}`);
       }
     }
-    console.log(`Uploaded ${cmds.length} objects to ${args.bucket}.`);
+    console.log(`Uploaded ${argvs.length} objects to ${args.bucket}.`);
   }
 }
 
