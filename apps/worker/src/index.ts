@@ -9,11 +9,17 @@ import {
   type DataExport,
   type DeleteAccountRequest,
   type DeleteAccountResponse,
+  type DisplayNameRequest,
   type ExportedAccount,
   type FeaturesResponse,
   type MeResponse,
   type Profile,
+  RANKING_DAILY_XP_CAP,
+  RANKING_TOP,
+  RANKING_WEEKS,
   REPORT_REASONS,
+  type RankingResponse,
+  type RankingWeekParam,
   type RecordAttemptResponse,
   type ReportRequest,
   type ReviewItem,
@@ -22,7 +28,12 @@ import {
   bangkokDay,
   checkAnswerSet,
   isDayKey,
+  previousWeekId,
   scoreAnswers,
+  validateDisplayName,
+  weekFinal,
+  weekIdOf,
+  weekRange,
   xpFor,
 } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
@@ -38,6 +49,7 @@ import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimi
 import { countingD1 } from './counting-d1';
 import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
+import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
 import { SETTING_KEYS, type SettingKey, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
@@ -47,6 +59,7 @@ import { type ScoredAttempt, type StoredAnswer, type UserProgress, isUserDeleted
 import { withSecurityHeaders } from './security-headers';
 import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
+export { WeeklyLeaderboard } from './leaderboard-do';
 export { UserProgress } from './progress-do';
 
 const JSON_MAX_BYTES = 64 * 1024;
@@ -119,6 +132,15 @@ const noStore = { 'Cache-Control': 'private, no-store' };
  * choices costs no request. One hour matches the browser cache of the packs themselves.
  */
 const checkCache = { 'Cache-Control': 'private, max-age=3600' };
+/**
+ * The board: short, browser-only caching (never a shared cache, and per signed-in user). The app
+ * adds its own attempt count to the URL, so a set it has just finished is never hidden by it. A
+ * settled (final) week cannot change any more, so it is cached a little longer.
+ */
+const rankingCache = {
+  open: { 'Cache-Control': 'private, max-age=30', Vary: 'Cookie' },
+  final: { 'Cache-Control': 'private, max-age=300', Vary: 'Cookie' },
+};
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
@@ -266,6 +288,8 @@ app.put('/profile', async (c) => {
   const profile = parseProfile(parsed.data);
   if (!profile) return c.json({ error: 'invalid_profile' }, 400, noStore);
   const summary = await progressNs(c).getByName(user.id).saveProfile(user.id, profile, Date.now());
+  // A guest being moved to (or already moved to) an account: the app saves it to the account.
+  if ('error' in summary) return c.json({ error: 'session_moved' }, 401, noStore);
   return c.json(summary, 200, noStore);
 });
 
@@ -338,6 +362,8 @@ app.post('/attempts', async (c) => {
     }
   }
   const saved = await stub.recordAttempt(user.id, result.attempt, now, recordOpts);
+  // A guest being moved to their account: the app checks its session and sends the set again.
+  if ('error' in saved && saved.error === 'moved') return c.json({ error: 'session_moved' }, 401, noStore);
   if ('error' in saved) {
     if (saved.error === 'locked') return c.json({ error: 'locked', feature: 'mock' }, 402, noStore);
     if (saved.error === 'daily_limit') return c.json({ error: 'daily_limit', limit: saved.limit, used: saved.used }, 402, noStore);
@@ -418,8 +444,70 @@ app.put('/admin/kru-settings', async (c) => {
 app.post('/progress/reset', async (c) => {
   const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  await progressNs(c).getByName(user.id).erase();
+  // The weekly-league ledger stays (see UserProgress.erase): a reset cannot earn ranked XP again.
+  const result = await progressNs(c).getByName(user.id).erase({ keepRanking: true });
+  if ('error' in result) return c.json({ error: 'session_moved' }, 401, noStore);
   return c.json({ ok: true }, 200, noStore);
+});
+
+/**
+ * The weekly XP league: the top 50 of the current or previous Bangkok week, the caller's own place
+ * (even outside the top 50) and the time left. Names only: no user ID, email or Google name.
+ */
+app.get('/ranking', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const which = (c.req.query('week') ?? 'current') as RankingWeekParam;
+  if (!RANKING_WEEKS.includes(which)) return c.json({ error: 'invalid_week' }, 400, noStore);
+  const now = Date.now();
+  const current = weekIdOf(now);
+  const week = which === 'current' ? current : previousWeekId(current);
+  // Sends this user's queued XP and name first, so a set they just finished (also one just before
+  // Monday 00:00, for the previous week) is on the board they see.
+  const { name } = await progressNs(c).getByName(user.id).prepareRanking(user.id);
+  const standings = await leaderboards(c.executionCtx.exports).getByName(week).standings(week, user.id, RANKING_TOP);
+  const { body, headers } = rankingBody(week, now, standings, name);
+  return c.json(body, 200, headers);
+});
+
+/** GET /api/ranking's body and caching for a week's standings read at `now` (exported for tests). */
+export function rankingBody(
+  week: string,
+  now: number,
+  standings: Standings,
+  name: string,
+): { body: RankingResponse; headers: Record<string, string> } {
+  const range = weekRange(week);
+  const final = weekFinal(week, now);
+  const body: RankingResponse = {
+    week: { id: week, startsAt: range.start, endsAt: range.end, final },
+    msLeft: Math.max(0, range.end - now),
+    dailyCap: RANKING_DAILY_XP_CAP,
+    players: standings.players,
+    top: standings.top,
+    me: standings.me
+      ? { rank: standings.me.rank, xp: standings.me.xp, name, inTop: standings.top.some((r) => r.me) }
+      : { rank: null, xp: 0, name, inTop: false },
+  };
+  return { body, headers: final ? rankingCache.final : rankingCache.open };
+}
+
+/** The name on the weekly board: validated here (length, characters, profanity) and in the object. */
+app.put('/display-name', async (c) => {
+  const user = await requireUser(c, { fresh: true });
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const body = (await c.req.json().catch(() => null)) as DisplayNameRequest | null;
+  if (!body || typeof body !== 'object' || !('name' in body)) return c.json({ error: 'invalid_name', reason: 'empty' }, 400, noStore);
+  let name: string | null = null;
+  if (body.name !== null) {
+    const check = validateDisplayName(body.name);
+    if (!check.ok) return c.json({ error: 'invalid_name', reason: check.error }, 400, noStore);
+    name = check.name;
+  }
+  const result = await progressNs(c).getByName(user.id).setDisplayName(user.id, name, Date.now());
+  if ('error' in result && result.error === 'moved') return c.json({ error: 'session_moved' }, 401, noStore);
+  if ('error' in result) return c.json({ error: result.error }, 429, { ...noStore, 'Retry-After': '3600' });
+  return c.json(result, 200, noStore);
 });
 
 /**
@@ -658,7 +746,8 @@ export default {
 const EXPORT_ABOUT =
   'ไฟล์นี้คือข้อมูลทั้งหมดที่ BeeReady เก็บเกี่ยวกับคุณ ณ เวลาที่ดาวน์โหลด ได้แก่ บัญชีและอุปกรณ์ที่เข้าสู่ระบบ การตั้งค่าการสอบ สถิติ ' +
   'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
-  'และคะแนนรวมของบทเรียนและแบบฝึก) และรายงานปัญหาข้อสอบที่คุณส่ง ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
+  'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง และชื่อกับ XP ของคุณในตารางอันดับรายสัปดาห์ ' +
+  'ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
   'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
 
 /** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */

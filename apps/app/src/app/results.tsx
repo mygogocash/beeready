@@ -79,9 +79,7 @@ export default function ResultsScreen() {
             <Button testID="results-retry" variant="ghost" label="ลองอีกครั้ง" onPress={() => void retrySync()} />
           </View>
         ) : (
-          <View testID="results-scoring">
-            <Loading label="กำลังตรวจคำตอบ…" />
-          </View>
+          <Scoring />
         )}
       </Waiting>
     );
@@ -154,6 +152,21 @@ export default function ResultsScreen() {
         </View>
       </Screen>
       <Toast message={toast} />
+    </View>
+  );
+}
+
+/** Scoring takes a moment; if it takes much longer (say, the account is still being set up), a retry. */
+function Scoring() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 15_000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <View testID="results-scoring" className="gap-4">
+      <Loading label="กำลังตรวจคำตอบ…" />
+      {slow ? <Button testID="results-retry" variant="ghost" label="ลองอีกครั้ง" onPress={() => void retrySync()} /> : null}
     </View>
   );
 }

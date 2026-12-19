@@ -72,6 +72,9 @@ export interface LocalResult {
   timeLimitSec?: number;
 }
 
+/** The fields of a profile edit (saveProfile). */
+export type ProfilePatch = Partial<Omit<Profile, 'updatedAt'>>;
+
 export interface StoreUser {
   id: string;
   name: string;
@@ -87,6 +90,11 @@ export interface StoreState {
   user: StoreUser | null;
   features: FeaturesResponse | null;
   profile: Profile | null;
+  /**
+   * The fields of local profile edits the server has yet to accept (null: none). They are replayed
+   * onto the server's profile, so an account a guest moved to keeps the fields not edited here.
+   */
+  profilePatch: ProfilePatch | null;
   /** Last summary from the server. */
   server: ProgressSummary | null;
   /** Finished sets not yet accepted by the server. */
@@ -111,6 +119,8 @@ function emptySummary(profile: Profile | null, nowMs: number): ProgressSummary {
     topics: [],
     readiness: null,
     recentMocks: [],
+    displayName: null,
+    nickname: '',
     updatedAt: 0,
   };
 }
@@ -121,6 +131,7 @@ const INITIAL: StoreState = {
   user: null,
   features: null,
   profile: null,
+  profilePatch: null,
   server: null,
   pending: [],
   results: {},
@@ -181,7 +192,9 @@ function persist() {
     else ls.removeItem(PROFILE_KEY);
     ls.setItem(
       STATE_KEY,
-      JSON.stringify({ user: state.user, server: state.server, pending: state.pending, results: state.results }),
+      JSON.stringify({
+        user: state.user, server: state.server, pending: state.pending, results: state.results, profilePatch: state.profilePatch,
+      }),
     );
   } catch {
     // storage full or blocked: the app keeps working for this session
@@ -228,6 +241,7 @@ function loadFromStorage() {
   setState({
     hydrated: true,
     profile: ls ? readJson<Profile>(ls, PROFILE_KEY) : null,
+    profilePatch: saved?.profilePatch && typeof saved.profilePatch === 'object' ? saved.profilePatch : null,
     user: saved?.user ?? null,
     server: saved?.server ?? null,
     pending: Array.isArray(saved?.pending) ? saved.pending : [],
@@ -385,6 +399,17 @@ let deleting = false;
 let resumeAfterDelete = false;
 
 /**
+ * Display-name writes started or finished. A summary requested before one of them can carry the
+ * old name: keepNewerName keeps the name already in the store instead.
+ */
+let nameWrites = 0;
+
+function keepNewerName(summary: ProgressSummary, since: number): ProgressSummary {
+  if (since === nameWrites || !state.server) return summary;
+  return { ...summary, displayName: state.server.displayName, nickname: state.server.nickname };
+}
+
+/**
  * Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the
  * summary. A call while a sync is running schedules one more run right after it, so a set recorded
  * mid-sync is sent at once instead of waiting for the next trigger.
@@ -540,26 +565,82 @@ async function doSync() {
     await ensureSession();
     if (!current()) return;
     if (!state.features) api.features().then((features) => setState({ features }), () => {});
-    await flushPending();
-    if (!current()) return;
-    let server = await api.progress();
-    if (!current()) return;
-    const local = state.profile;
-    if (!deletionUnsettled() && local && (!server.profile || server.profile.updatedAt < local.updatedAt)) {
-      server = await api.saveProfile(local);
-      if (!current()) return;
+    // A set the server cannot take now (a 5xx) stays queued for the next sync, but does not hold
+    // back the profile: an edit is still saved, and the sync then counts as failed.
+    let unsent: { error: unknown } | null = null;
+    try {
+      await flushPending();
+    } catch (error) {
+      unsent = { error };
     }
-    const profile = server.profile && (!local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
-    setState({ server, profile, sync: 'ok' });
+    if (!current()) return;
+    await syncProfile(current, unsent ? 'offline' : 'ok');
+    if (unsent) throw unsent.error;
   } catch (e) {
     if (!current()) return;
     console.warn('[bee] sync failed', e);
+    // The profile save met a guest being moved to its account: try again soon.
+    if (e instanceof ApiError && e.code === 'session_moved') retryAfterMove();
     setState({ sync: 'offline' });
     if (deletionUnsettled()) retrySyncLater();
   }
 }
 
+/**
+ * Refreshes the summary and reconciles the profile, saving an edit the server has yet to accept.
+ * `current` turns false once this device was wiped (account deleted): nothing more is kept then.
+ */
+async function syncProfile(current: () => boolean, status: 'ok' | 'offline') {
+  const userId = state.user?.id;
+  const since = nameWrites;
+  let server = await api.progress();
+  if (!current() || state.user?.id !== userId) return;
+  const local = state.profile;
+  const patch = state.profilePatch;
+  // While this account's deletion is unsettled, an edit stays on this device (see saveProfile).
+  const needsSave = !deletionUnsettled() && local && (patch || !server.profile || server.profile.updatedAt < local.updatedAt);
+  if (needsSave) {
+    // Only the edited fields go onto the server's profile: after a guest moved to an account, a
+    // refused edit (say, the start mode when placement began) must not overwrite what the account
+    // has and the learner did not change here (its exam date).
+    server = await api.saveProfile(patch && server.profile ? { ...server.profile, ...patch, updatedAt: local.updatedAt } : local);
+    if (!current() || state.user?.id !== userId) return;
+  }
+  // A newer local edit may have arrived while the save was in flight, or an edit was not sent: the
+  // next sync sends it.
+  if (state.profile !== local || (patch && !needsSave)) {
+    setState({ server: keepNewerName(server, since), sync: status });
+    return;
+  }
+  const profile = server.profile && (needsSave || !local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
+  setState({ server: keepNewerName(server, since), profile, profilePatch: null, sync: status });
+  if (state.pending.length === 0) resetMoveRetries();
+}
+
 let flushing: Promise<{ rejected: number }> | null = null;
+
+/**
+ * Syncs again a few times while a guest's move to their account finishes (401 session_moved). The
+ * delays add up to more than the server's 2-minute fence, so the last try comes after it.
+ */
+let moveRetries = 0;
+let moveRetry: ReturnType<typeof setTimeout> | null = null;
+const MOVE_RETRY_MS = [2_000, 5_000, 10_000, 30_000, 60_000, 60_000];
+
+function retryAfterMove() {
+  if (moveRetry || moveRetries >= MOVE_RETRY_MS.length) return;
+  moveRetry = setTimeout(() => {
+    moveRetry = null;
+    void sync();
+  }, MOVE_RETRY_MS[moveRetries++]);
+}
+
+/** A new session or an empty queue: the next move gets its own retries. */
+function resetMoveRetries() {
+  if (moveRetry) clearTimeout(moveRetry);
+  moveRetry = null;
+  moveRetries = 0;
+}
 
 function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: number }> {
   if (!flushing) {
@@ -572,15 +653,19 @@ function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: n
         // Dropped from the queue meanwhile (another account took over): do not send it.
         if (!state.pending.some((p) => p.id === attempt.id)) continue;
         try {
+          const since = nameWrites;
           const res = await api.recordAttempt(attempt);
           if (at !== epoch) return { rejected };
           const local = state.results[attempt.id];
           setState({
-            server: res.summary,
+            server: keepNewerName(res.summary, since),
             pending: state.pending.filter((p) => p.id !== attempt.id),
             ...(local && !local.score ? { results: { ...state.results, [attempt.id]: withServerScore(local, res) } } : {}),
-            ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
+            ...(res.summary.profile && !state.profilePatch ? { profile: adopt(res.summary.profile) } : {}),
           });
+          // Only once nothing is queued (here or when a set is rejected below): a set refused during
+          // a move (session_moved) keeps its retry.
+          if (!state.profilePatch && state.pending.length === 0) resetMoveRetries();
         } catch (e) {
           if (at !== epoch) return { rejected };
           if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
@@ -593,11 +678,14 @@ function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: n
               pending: state.pending.filter((p) => p.id !== attempt.id),
               ...(local ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
             });
+            if (!state.profilePatch && state.pending.length === 0) resetMoveRetries();
             continue;
           }
           if (e instanceof ApiError && e.status === 401) {
             if (!createSession) throw e;
             await ensureSession();
+            // A guest moving to their Google account refuses sets for a moment: try again soon.
+            if (e.code === 'session_moved') retryAfterMove();
             continue; // retried on the next sync
           }
           throw e;
@@ -627,19 +715,18 @@ export const DEFAULT_PROFILE: Omit<Profile, 'updatedAt'> = {
   placementPct: null,
 };
 
-/** Saves (part of) the profile locally at once and on the server in the background. */
-export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile {
+/**
+ * Saves (part of) the profile locally at once and on the server in the background. Until the
+ * server accepts it, the edited fields are kept apart (profilePatch) and sent on top of the
+ * server's profile.
+ */
+export function saveProfile(patch: ProfilePatch): Profile {
   const profile: Profile = { ...DEFAULT_PROFILE, ...state.profile, ...patch, updatedAt: Date.now() };
-  setState({ profile });
+  setState({ profile, profilePatch: { ...state.profilePatch, ...patch } });
   // While this account's deletion is under way or unsettled, the edit stays on this device: the
   // session may by now be another account's. The next sync that may run uploads it.
   if (syncPaused || deletionUnsettled()) return profile;
-  const at = epoch;
-  api.saveProfile(profile).then(
-    // An answer that arrives after this device was wiped (account deleted) is dropped.
-    (server) => at === epoch && setState({ server, profile: server.profile ? adopt(server.profile) : profile }),
-    () => {}, // reconciled on the next sync (profile.updatedAt decides)
-  );
+  void sync();
   return profile;
 }
 
@@ -690,6 +777,31 @@ export async function checkAnswer(questionId: string, choice: number): Promise<C
   }
 }
 
+/**
+ * Sets the name on the weekly board (null: back to the generated nickname). Needs the network:
+ * the server validates the name (length, characters, profanity) and renames the board rows.
+ */
+export async function setDisplayName(name: string | null): Promise<void> {
+  const at = epoch;
+  const userId = state.user?.id;
+  nameWrites++;
+  try {
+    const res = await api.setDisplayName(name);
+    // An answer that arrives after this device was wiped (account deleted) or moved on to another
+    // account is dropped.
+    if (at !== epoch || state.user?.id !== userId) return;
+    if (state.server) setState({ server: { ...state.server, displayName: res.displayName, nickname: res.nickname } });
+    else void sync();
+  } catch (e) {
+    // The server may have saved the name even though the reply was lost: ask for the summary again
+    // (it starts after this write, so keepNewerName lets its name through).
+    void sync();
+    throw e;
+  } finally {
+    nameWrites++;
+  }
+}
+
 export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
   await api.report({ questionId, reason, note: note?.trim() || undefined });
 }
@@ -706,7 +818,8 @@ export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
 }
 
 function clearLocal() {
-  setState({ user: null, server: null, pending: [], results: {}, profile: null, sync: 'idle' });
+  resetMoveRetries();
+  setState({ user: null, server: null, pending: [], results: {}, profile: null, profilePatch: null, sync: 'idle' });
 }
 
 /**

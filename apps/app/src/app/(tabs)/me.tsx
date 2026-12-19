@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { MeAccountSection, useInAppGate } from '@/components/account/me-account-section';
+import { DisplayNameCard } from '@/components/display-name-card';
 import { CardsSkeleton } from '@/components/home/skeleton';
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
@@ -12,7 +13,7 @@ import { useAccess } from '@/lib/access';
 import { getExam } from '@/lib/content';
 import { type StoreState, resetProgress, signInWithGoogle, signOut, useStore } from '@/lib/store';
 
-/** Me (tab ฉัน): account, stats, exam settings, reset and the sync status. */
+/** Me (tab ฉัน): account, the name on the weekly board, stats, exam settings, reset and the sync status. */
 export default function Me() {
   const hydrated = useStore((s) => s.hydrated);
   return (
@@ -160,6 +161,8 @@ function MeContent() {
           </>
         )}
       </Card>
+
+      <DisplayNameCard />
 
       {/* Stats */}
       <View className="gap-2" testID="me-stats">

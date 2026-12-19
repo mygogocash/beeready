@@ -260,10 +260,9 @@ export async function deleteAccount(
     ...deleteUsersStatements(db, '?', [userId]),
   ]);
   const usersDeleted = steps[steps.length - 1]?.meta.changes ?? 0;
-  // Hook for shared Durable Objects with per-user rows (the weekly ranking): remove this user's
-  // rows here, before the progress object is erased, e.g. removeUser() on the current and previous
-  // week boards. Guests deleted by the clean-up are inactive for 90 days, longer than any board is
-  // kept, so only this path needs it.
+  // The weekly boards (shared Durable Objects with per-user rows): the progress object takes the
+  // user off the current and previous week's boards before it erases itself (eraseDeleted, which
+  // the purge queue retries until the boards could be reached).
   // Erase now rather than waiting for the purge queue; one quick retry for a transient failure.
   let progressErased = false;
   try {

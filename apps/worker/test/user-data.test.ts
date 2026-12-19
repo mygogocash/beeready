@@ -34,11 +34,17 @@ const D1_NOT_PER_USER: Record<string, string> = {
 /** Durable Object classes the Worker exports, and how account deletion and the export cover them. */
 const DURABLE_OBJECTS: Record<string, string> = {
 	UserProgress: "one per user: erased by erasePending (src/user-deletion.ts), exported by exportForLearner",
+	WeeklyLeaderboard:
+		"one per week, rows of many users: eraseDeleted takes a deleted user off the current and previous week (a settled week keeps the XP under the nickname); each week is deleted 5 weeks after it ends; the user's own league data is exported as ranking",
 };
 
 /** Tables of the UserProgress Durable Object, and where the export carries them. */
 const PROGRESS_TABLES: Record<string, string> = {
-	meta: "profile → profile; schema_version and user_id are internal",
+	meta: "profile → profile; display_name → ranking.displayName; schema_version, user_id and the league's name versions and move claims are internal",
+	rank_days: "ranking.days",
+	rank_attempts: "ranking.attempts",
+	rank_mocks: "ranking.mocksTaken",
+	rank_outbox: "ranking.pending",
 	attempts: "attempts",
 	topic_stats: "stats.topics",
 	days: "stats.days",
