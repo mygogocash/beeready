@@ -19,8 +19,9 @@ import { BackLink, KruPage } from '@/components/kru/page';
 import { savePromptPayQr } from '@/components/kru/promptpay-qr-save';
 import { ApiError, api } from '@/lib/api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { isNativeCompanionMode } from '@/lib/native-checkout';
 
-import { PT } from './plans';
+import { NativeCompanionNotice, PT } from './plans';
 
 const baht = (n: number) => `฿${Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const DAY = 86_400_000;
@@ -480,7 +481,10 @@ export default function CheckoutPage() {
   const handledReturn = useRef<string | null>(null);
   const meLoaded = Boolean(me);
 
+  const native = isNativeCompanionMode();
+
   useEffect(() => {
+    if (native) return;
     api
       .billingStatus()
       .then((s) => {
@@ -488,9 +492,10 @@ export default function CheckoutPage() {
         setTab((t) => t ?? (s.card ? 'card' : s.promptpay ? 'pp' : 'card'));
       })
       .catch(() => setTab('card'));
-  }, []);
+  }, [native]);
 
   useEffect(() => {
+    if (native) return;
     if (params.paid !== '1') {
       handledReturn.current = null;
       setRedirectError(null);
@@ -547,6 +552,8 @@ export default function CheckoutPage() {
   }, [params.paid, redirectStatus, isReturnFail, meLoaded]);
 
   if (!me) return <KruPage testID="kru-checkout"><Loading /></KruPage>;
+  // Option A: iOS/Android never mount CardPay (Stripe) or PromptPayPay (web DOM) and never sell.
+  if (native) return <NativeCompanionNotice me={me} page="checkout" title="สิทธิ์การใช้งานซิงก์จากบัญชี" />;
 
   const price = status ? status.prices[plan].price : plan === 'year' ? DEFAULT_PRICING.year : DEFAULT_PRICING.month;
   const passEnd = me.passUntil ?? me.trial.passUntil ?? status?.passUntil ?? null;

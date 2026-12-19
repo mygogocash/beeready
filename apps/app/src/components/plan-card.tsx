@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { Button, Card, T } from '@/components/ui';
 import { ApiError, api } from '@/lib/api';
+import { isNativeCompanionMode } from '@/lib/native-checkout';
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH')}`;
 const day = (ms: number) => new Date(ms).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -14,12 +15,14 @@ const day = (ms: number) => new Date(ms).toLocaleDateString('th-TH', { day: 'num
  * is the only place that decides the price). Hidden while the Worker has no Stripe secrets.
  */
 export function PlanCard({ userId }: { userId: string }) {
+  const native = isNativeCompanionMode(); // Option A: no prices or buy buttons on iOS/Android
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [busy, setBusy] = useState<PassPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    if (native) return;
     let alive = true;
     api
       .billingStatus()
@@ -28,7 +31,7 @@ export function PlanCard({ userId }: { userId: string }) {
     return () => {
       alive = false;
     };
-  }, [userId, reload]);
+  }, [userId, reload, native]);
   // A different account: forget the old one's pass at once.
   useEffect(() => setStatus(null), [userId]);
 
@@ -45,7 +48,7 @@ export function PlanCard({ userId }: { userId: string }) {
     return () => window.removeEventListener('pageshow', onShow);
   }, []);
 
-  if (!status?.enabled) return null;
+  if (native || !status?.enabled) return null;
 
   async function go(plan: PassPlan) {
     setBusy(plan);
