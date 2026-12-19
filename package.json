@@ -26,7 +26,10 @@
     "build": "bun run app:export",
     "typecheck": "bun run --filter '*' typecheck",
     "packs": "bun scripts/build-packs.ts",
-    "packs:check": "bun scripts/build-packs.ts --check"
+    "packs:check": "bun scripts/build-packs.ts --check",
+    "qbank:fixture": "bun run scripts/import-drive-qbank.ts --fixture --verify",
+    "qbank:verify": "bun run scripts/import-drive-qbank.ts --verify",
+    "qbank:seed:local": "bun run scripts/import-drive-qbank.ts --seed-local"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
