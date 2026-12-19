@@ -9,7 +9,7 @@ import { spaceActivates } from './keys';
  * Form controls: TextField (label, hint, error), NumberBox (the timer minutes box), Checkbox and
  * ChoiceChips (one-of-many chips, e.g. calendar mark type). Focus ring and picked state use sky.
  */
-const FIELD = 'min-h-[52px] rounded-[14px] border bg-white px-4 font-body text-[17px] text-cocoa-ink';
+const FIELD = 'min-h-[44px] rounded-[12px] border bg-white px-3.5 font-body text-[16px] text-cocoa-ink';
 
 export function TextField({
   label,
@@ -76,7 +76,7 @@ export function TextField({
             accessibilityState={{ checked: shown }}
             onPress={() => setShown((v) => !v)}
             testID={testID ? `${testID}-reveal` : undefined}
-            className="absolute right-2 h-11 justify-center rounded-[10px] px-3"
+            className="absolute right-2 h-9 justify-center rounded-[10px] px-3"
             style={{ top: 4 }}
           >
             <Text variant="small" weight="medium" tone="cocoa">
@@ -131,7 +131,7 @@ export function NumberBox({
       aria-invalid={!!invalid}
       // `width` is the size it wants; in a row on a narrow phone it shrinks rather than overflow.
       style={{ width, flexShrink: 1, minWidth: 0 }}
-      className={`h-[52px] rounded-[14px] border bg-white text-center font-head text-[22px] text-cocoa-ink ${invalid ? 'border-danger' : 'border-cocoa-900'} ${
+      className={`h-[44px] rounded-[12px] border bg-white text-center font-head text-[18px] text-cocoa-ink ${invalid ? 'border-danger' : 'border-cocoa-900'} ${
         disabled ? 'opacity-40' : ''
       }`}
     />

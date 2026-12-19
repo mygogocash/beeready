@@ -57,15 +57,15 @@ function PlanCard({
           <PT className="text-[16px] font-bold text-[#FFD24D]">คุ้มสุด</PT>
         </View>
       ) : null}
-      <PT className="text-[22px] font-bold">{plan === 'year' ? 'รายปี' : 'รายเดือน'}</PT>
+      <PT className="text-[16px] font-bold">{plan === 'year' ? 'รายปี' : 'รายเดือน'}</PT>
       <View className="mt-[18px] flex-row flex-wrap items-baseline gap-[10px]">
-        <PT testID={`plans-${plan}-price`} className="font-head text-[40px] font-bold leading-[48px] md:text-[44px] md:leading-[52px]">
+        <PT testID={`plans-${plan}-price`} className="font-head text-[30px] font-bold leading-[38px] md:text-[34px] md:leading-[42px]">
           {baht(price)}
         </PT>
-        {list && list > price ? <PT className="text-[18px] text-[#5D441B] line-through">{baht(list)}</PT> : null}
+        {list && list > price ? <PT className="text-[15px] text-[#5D441B] line-through">{baht(list)}</PT> : null}
         <PT className="text-[16px]">{`/ ${days} วัน`}</PT>
       </View>
-      <PT className="mt-[18px] text-[19px] font-bold">{hook}</PT>
+      <PT className="mt-4 text-[16px] font-bold">{hook}</PT>
       <View className="mt-3 gap-[6px]">
         {points.map((p) => (
           <Tick key={p}>{p}</Tick>
@@ -76,9 +76,9 @@ function PlanCard({
         accessibilityRole="button"
         disabled={disabled}
         onPress={() => router.push(`/kru/checkout?plan=${plan}`)}
-        className={`mt-6 min-h-[56px] items-center justify-center rounded-[16px] border-2 border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
+        className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-2 border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
       >
-        <PT className={`text-[19px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
+        <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
       </Pressable>
     </View>
   );
@@ -119,10 +119,10 @@ export default function PlansPage() {
       <BackLink href="/kru/profile" label="กลับ" />
       <View className="mt-2 items-center">
         <Sticker name="bee-thumbs-up" size={narrow ? 96 : 120} />
-        <PT className="mt-2 text-center font-head text-[30px] font-bold leading-[40px] md:text-[44px] md:leading-[55px]">
+        <PT className="mt-2 text-center font-head text-[26px] font-bold leading-[36px] md:text-[32px] md:leading-[46px]">
           {`เตรียมสอบง่ายๆ ${narrow ? '\n' : ''}สบายกระเป๋า`}
         </PT>
-        <PT className="mt-2 text-center text-[16px] md:text-[19px]">จ่ายครั้งเดียว ใช้ครบทุกภาค ไม่ตัดเงินอัตโนมัติ</PT>
+        <PT className="mt-2 text-center text-[15px] md:text-[16px]">จ่ายครั้งเดียว ใช้ครบทุกภาค ไม่ตัดเงินอัตโนมัติ</PT>
         {hasPass ? (
           <View className="mt-[14px] rounded-full bg-[#FFF1CC] px-4 py-[6px]" testID="plans-pass-until">
             <PT className="text-[14px] font-bold md:text-[16px]">{`ใช้ได้ถึง ${formatThaiDate(bangkokDay(passUntil!))} · ซื้อเพิ่มต่อเวลาให้`}</PT>

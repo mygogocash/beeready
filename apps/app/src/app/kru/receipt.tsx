@@ -52,7 +52,7 @@ export default function ReceiptPage() {
       <View {...({ dataSet: { noprint: '' } } as object)} className="mx-3 mb-4 flex-row items-center justify-between md:mx-auto md:w-[794px]">
         <Pressable onPress={() => router.back()} accessibilityRole="button" className="hidden flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 py-3 md:flex">
           <ArrowLeft size={18} color="#4A2C1C" />
-          <PT className="text-[18px]">กลับ</PT>
+          <PT className="text-[15px]">กลับ</PT>
         </Pressable>
         <View className="ml-auto flex-row gap-2.5">
           <Pressable onPress={print} testID="receipt-print" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-white px-[14px] md:min-h-[48px] md:px-[22px]">
@@ -73,7 +73,7 @@ export default function ReceiptPage() {
           <View className="flex-row flex-wrap items-start justify-between gap-3">
             <Image source={{ uri: '/brand/BeeReady-Color.svg' }} accessibilityLabel="BeeReady" style={{ height: 40, width: 147 }} resizeMode="contain" />
             <View className="items-end">
-              <PT className="font-head text-[20px] font-bold md:text-[28px]">ใบเสร็จรับเงิน</PT>
+              <PT className="font-head text-[18px] font-bold md:text-[22px]">ใบเสร็จรับเงิน</PT>
               <PT className="text-[15px] font-medium text-[#6A5646]">Receipt</PT>
             </View>
           </View>
@@ -103,8 +103,8 @@ export default function ReceiptPage() {
             </View>
           </View>
           <View className="mt-4 flex-row justify-end gap-10">
-            <PT className="text-[17px] font-bold md:text-[20px]">รวมทั้งสิ้น</PT>
-            <PT className="text-[17px] font-bold md:text-[20px]" testID="receipt-total">{money(row.amount)}</PT>
+            <PT className="text-[16px] font-bold md:text-[17px]">รวมทั้งสิ้น</PT>
+            <PT className="text-[16px] font-bold md:text-[17px]" testID="receipt-total">{money(row.amount)}</PT>
           </View>
           <View className="mt-7 flex-row items-center justify-between">
             <PT className="text-[14px] md:text-[16px]">{`ชำระด้วย ${row.method === 'promptpay' ? 'พร้อมเพย์' : 'บัตร'}`}</PT>

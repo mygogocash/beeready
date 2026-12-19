@@ -80,7 +80,7 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
               aria-selected={on}
               onPress={() => onChange(it.id)}
               {...spaceActivates(() => onChange(it.id))}
-              className={`min-h-[48px] min-w-[45%] flex-1 items-center justify-center rounded-[18px] px-3 sm:min-w-0 sm:px-5 md:min-h-[60px] md:rounded-[28px] ${on ? 'bg-sky-100' : 'active:bg-white/10'}`}
+              className={`min-h-[40px] min-w-[45%] flex-1 items-center justify-center rounded-[14px] px-3 sm:min-w-0 sm:px-4 md:min-h-[44px] md:rounded-[28px] ${on ? 'bg-sky-100' : 'active:bg-white/10'}`}
             >
               <Text variant="h4" tone={on ? 'ink' : 'white'} className="whitespace-nowrap">
                 {it.label}
@@ -308,7 +308,7 @@ export function QuoteSlider({ quotes, testID }: { quotes: readonly (readonly [st
   const [likes, setLikes] = useState(0);
   const [liked, setLiked] = useState<number | null>(null);
   const [text] = quotes[i]!;
-  const pill = 'min-h-[48px] flex-row items-center justify-center rounded-full border-[1.5px] border-cocoa-900 px-6';
+  const pill = 'min-h-[40px] flex-row items-center justify-center rounded-full border-[1.5px] border-cocoa-900 px-6';
   return (
     <View testID={testID} style={{ backgroundColor: color.sky100 }} className="gap-6 rounded-[32px] border border-cocoa-900 px-5 py-8 md:flex-row md:items-center md:gap-10 md:rounded-[45px] md:px-16 md:py-14">
       <View className="items-center md:w-[220px]" accessibilityElementsHidden importantForAccessibility="no">
@@ -393,7 +393,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
         {message}
       </Text>
       {onRetry ? (
-        <Pressable accessibilityRole="button" onPress={onRetry} className="min-h-[48px] justify-center rounded-[14px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
+        <Pressable accessibilityRole="button" onPress={onRetry} className="min-h-[44px] justify-center rounded-[12px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
           <Text weight="medium">ลองอีกครั้ง</Text>
         </Pressable>
       ) : null}

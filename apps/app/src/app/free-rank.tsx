@@ -114,7 +114,7 @@ export default function FreeRankAll() {
               <RankRow key={r.rank} r={r} first={i === 0} medals />
             ))}
             {data.nextOffset !== null ? (
-              <Pressable accessibilityRole="button" onPress={() => load(data.nextOffset!)} style={{ borderTopColor: '#EADBBE' }} className="min-h-[52px] items-center justify-center border-t">
+              <Pressable accessibilityRole="button" onPress={() => load(data.nextOffset!)} style={{ borderTopColor: '#EADBBE' }} className="min-h-[44px] items-center justify-center border-t">
                 <T className="font-bold underline" style={{ color: C.cocoa }}>
                   ดูเพิ่ม {data.nextOffset + 1}-{Math.min(data.nextOffset + 50, data.total)}
                 </T>

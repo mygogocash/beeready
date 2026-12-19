@@ -65,10 +65,10 @@ function Btn({ label, onPress, solid = true, disabled, busy, testID, className =
       accessibilityRole="button"
       disabled={disabled || busy}
       onPress={onPress}
-      className={`min-h-[56px] flex-row items-center justify-center gap-2 rounded-[16px] border-2 border-cocoa-900 ${solid ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''} ${className}`}
+      className={`min-h-[44px] flex-row items-center justify-center gap-2 rounded-[12px] border-2 border-cocoa-900 ${solid ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''} ${className}`}
     >
       {busy ? <ActivityIndicator color={solid ? '#fff' : COCOA} /> : null}
-      <PT className={`text-[19px] font-bold ${solid ? 'text-white' : ''}`}>{label}</PT>
+      <PT className={`text-[16px] font-bold ${solid ? 'text-white' : ''}`}>{label}</PT>
     </Pressable>
   );
 }
@@ -572,10 +572,10 @@ export default function CheckoutPage() {
       <BackLink href="/kru/plans" label="เปลี่ยนแพ็กเกจ" />
       <View className="mt-5 gap-5 md:mt-7 md:flex-row md:gap-8">
         <View testID="checkout-summary" className="rounded-[28px] border-2 border-cocoa-900 bg-[#FFF6DC] md:flex-1 p-5 md:p-7">
-          <PT className="font-head text-[24px] font-bold">สรุปคำสั่งซื้อ</PT>
+          <PT className="font-head text-[18px] font-bold">สรุปคำสั่งซื้อ</PT>
           <View className="mt-[18px] flex-row items-center justify-between gap-3">
-            <PT className="flex-shrink text-[18px]">{`แพ็กเกจ${plan === 'year' ? 'รายปี · 365' : 'รายเดือน · 30'} วัน`}</PT>
-            <PT className="text-[20px] font-bold">{baht(price)}</PT>
+            <PT className="flex-shrink text-[16px]">{`แพ็กเกจ${plan === 'year' ? 'รายปี · 365' : 'รายเดือน · 30'} วัน`}</PT>
+            <PT className="text-[17px] font-bold">{baht(price)}</PT>
           </View>
           <View className="mt-[14px] hidden gap-2 md:flex">
             {(plan === 'year' ? ['ฝึกไม่จำกัด ทุกภาค', 'แฟ้มสะสมงาน + สัมภาษณ์', 'จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ'] : ['ฝึกไม่จำกัด ทุกภาค', 'จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ']).map((t) => (
@@ -583,17 +583,17 @@ export default function CheckoutPage() {
             ))}
           </View>
           <View className="mt-[22px] flex-row items-baseline justify-between border-t-[1.5px] border-dashed border-cocoa-900 pt-[18px]">
-            <PT className="text-[18px] font-bold">ยอดชำระ</PT>
-            <PT className="font-head text-[34px] font-bold md:text-[40px]" testID="checkout-total">{baht(price)}</PT>
+            <PT className="text-[16px] font-bold">ยอดชำระ</PT>
+            <PT className="font-head text-[28px] font-bold md:text-[32px]" testID="checkout-total">{baht(price)}</PT>
           </View>
           <PT className="mt-[10px] text-[15px] text-[#8A7767]">{`ใช้ได้ถึง ${thaiDate(newUntil)}`}</PT>
           <View className="mt-auto hidden items-center pt-4 md:flex">
-            <Sticker name="bee-thumbs-up" size={170} />
+            <Sticker name="bee-thumbs-up" size={130} />
           </View>
         </View>
 
         <View testID="checkout-form" className="rounded-[28px] border-2 border-cocoa-900 bg-white p-5 md:flex-1 md:p-7">
-          <PT className="font-head text-[24px] font-bold">ชำระเงิน</PT>
+          <PT className="font-head text-[18px] font-bold">ชำระเงิน</PT>
           {redirectError ? (
             <View testID="checkout-redirect-error" className="mt-4 rounded-[16px] border-2 border-[#E5484D] bg-[#FDEEEE] px-4 py-3">
               <PT className="text-[15px] font-bold text-[#B42318]">{redirectError}</PT>

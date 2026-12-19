@@ -44,10 +44,10 @@ function mailHtml(env: Env, o: { bee: string; title: string; line: string; butto
     `<tr><td align="center" style="padding:24px;border-bottom:1.5px dashed #EADBBE"><img src="${base}/mail/logo.png" alt="BeeReady" height="38" style="display:block;height:38px;width:auto;border:0"></td></tr>` +
     `<tr><td align="center" style="padding:36px 28px">` +
     `<img src="${base}/mail/${o.bee}.png" alt="" width="130" height="130" style="display:block;width:130px;height:130px;border:0">` +
-    `<h1 style="margin:10px 0 0;font-size:28px;line-height:1.3;font-weight:700;color:${c}">${esc(o.title)}</h1>` +
-    `<p style="margin:10px 0 0;font-size:17px;line-height:1.6">${esc(o.line)}</p>` +
+    `<h1 style="margin:10px 0 0;font-size:24px;line-height:1.3;font-weight:700;color:${c}">${esc(o.title)}</h1>` +
+    `<p style="margin:10px 0 0;font-size:16px;line-height:1.6">${esc(o.line)}</p>` +
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px auto 0"><tr><td align="center" style="background:${c};border-radius:16px">` +
-    `<a href="${esc(o.url)}" style="display:inline-block;min-width:240px;padding:16px 28px;font-size:19px;font-weight:700;color:#ffffff;text-decoration:none;border:2px solid ${c};border-radius:16px">${esc(o.button)}</a>` +
+    `<a href="${esc(o.url)}" style="display:inline-block;min-width:240px;padding:16px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border:2px solid ${c};border-radius:16px">${esc(o.button)}</a>` +
     `</td></tr></table>` +
     `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#8A7767">${esc(o.note)}</p>` +
     `</td></tr>` +

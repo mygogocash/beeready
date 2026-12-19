@@ -23,9 +23,9 @@ const BOX: Record<ButtonVariant, string> = {
 };
 const LABEL: Record<ButtonVariant, 'white' | 'ink' | 'danger'> = { dark: 'white', honey: 'ink', outline: 'ink', light: 'ink', danger: 'danger' };
 const SIZE: Record<ButtonSize, string> = {
-  sm: 'min-h-[44px] px-4 py-2 rounded-[12px]',
-  md: 'min-h-[52px] px-6 py-3 rounded-[14px]',
-  lg: 'min-h-[64px] px-8 py-4 rounded-[14px]',
+  sm: 'min-h-[36px] px-3.5 py-1.5 rounded-[10px]',
+  md: 'min-h-[44px] px-5 py-2 rounded-[12px]',
+  lg: 'min-h-[48px] px-6 py-2.5 rounded-[12px]',
 };
 
 type Common = {
@@ -93,7 +93,7 @@ export function ArrowLink({ label, href, onDark, testID }: { label: string; href
 export function BackButton({ href, label = 'กลับ' }: { href: Href; label?: string }) {
   return (
     <Link href={href} asChild>
-      <Pressable accessibilityRole="link" className="min-h-[52px] flex-row items-center gap-3 self-start rounded-[14px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
+      <Pressable accessibilityRole="link" className="min-h-[44px] flex-row items-center gap-3 self-start rounded-[12px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
         <ArrowLeft size={18} color={color.ink} />
         <Text variant="body">{label}</Text>
       </Pressable>

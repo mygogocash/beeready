@@ -32,7 +32,7 @@ import { useTrialDays } from '@/lib/trial-days';
 
 /**
  * Page frame of the ครูผู้ช่วย app: the real header (logo, trial pill, avatar menu) and the footer
- * on every page, one centred column (1240 at desktop). Built from the UI kit (components/bee).
+ * on every page, one centred column (1120 at desktop). Built from the UI kit (components/bee).
  */
 
 export function AvatarBadge({ avatar, size = 36 }: { avatar: Avatar; size?: number }) {

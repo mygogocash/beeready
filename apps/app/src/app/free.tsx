@@ -170,7 +170,7 @@ function Intro({ left, onStart }: { left: number; onStart: () => void }) {
       <View className="mt-auto items-center">
         <Bee size={140} />
         <Tag className="mt-1.5 self-center">BeeReady to be a teacher</Tag>
-        <T className="mt-3 text-center text-3xl font-bold md:text-5xl" style={{ color: C.cocoa }} accessibilityRole="header">
+        <T className="mt-3 text-center text-3xl font-bold md:text-3xl" style={{ color: C.cocoa }} accessibilityRole="header">
           ข้อสอบครู ฟรี 10 ข้อ!{'\n'}ลองทำเลย
         </T>
         <T className="mt-3 max-w-[560px] text-center text-base" style={{ color: C.cocoa }}>
@@ -320,7 +320,7 @@ function Result({
           </View>
           <View className="gap-1">
             <Tag>คะแนน</Tag>
-            <T className="hidden text-8xl font-bold md:flex" style={{ color: C.honey }} testID="free-round-score">{pct}%</T>
+            <T className="hidden text-6xl font-bold md:flex" style={{ color: C.honey }} testID="free-round-score">{pct}%</T>
             <T className="text-lg font-bold md:text-base md:font-normal" style={{ color: '#fff' }}>ถูก {right} จาก {results.length} ข้อ</T>
             <T className="text-sm" style={{ color: '#fff', opacity: 0.8 }}>{pct >= 60 ? 'ผ่านเกณฑ์ 60%' : 'เกณฑ์ผ่าน 60%'}</T>
           </View>
@@ -414,7 +414,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
             <T className="text-sm font-bold" style={{ color: C.honey }} testID="free-round-spots">เหลือสิทธิ์ {promo.left.toLocaleString('th-TH')} จาก {promo.spots.toLocaleString('th-TH')} ที่นั่งแรก</T>
           </View>
         ) : null}
-        <T className="text-center text-2xl font-bold md:text-4xl" style={{ color: C.cocoa }}>ฝึกต่อได้ไม่จำกัด ฟรี {days} วันแรก</T>
+        <T className="text-center text-2xl font-bold md:text-3xl" style={{ color: C.cocoa }}>ฝึกต่อได้ไม่จำกัด ฟรี {days} วันแรก</T>
         <T className="text-center" style={{ color: C.cocoa }}>สมัครวันนี้ รับสิทธิ์ใช้ครบทุกภาค ก ข ค ไม่ต้องใส่บัตร</T>
       </View>
       <View className="gap-6 md:flex-row md:gap-5">
@@ -432,7 +432,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
             ) : null}
             <T className="text-xl font-bold" style={{ color: C.cocoa }}>{p.name}</T>
             <View className="flex-row flex-wrap items-baseline gap-x-2">
-              <T className="text-4xl font-bold" style={{ color: C.cocoa, whiteSpace: 'nowrap' } as object}>{p.price}</T>
+              <T className="text-3xl font-bold" style={{ color: C.cocoa, whiteSpace: 'nowrap' } as object}>{p.price}</T>
               {p.list ? <T className="line-through" style={{ color: C.cocoa, opacity: 0.6 }}>{p.list}</T> : null}
               <T className="text-sm" style={{ color: C.cocoa }}>{p.per}</T>
             </View>

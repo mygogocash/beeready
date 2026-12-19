@@ -1,0 +1,269 @@
+{
+  "schemaVersion": 1,
+  "catalogueId": "english",
+  "title": "ภาษาอังกฤษ: Grammar (3-Variant Rules), Vocabulary, Conversation และ Reading",
+  "subjectId": "a-english",
+  "partId": "a",
+  "description": "แคตตาล็อก 8 วิธีหลักสำหรับภาษาอังกฤษภาค ก พร้อมกติกาสร้าง 3 variants สำหรับข้อ grammar และตัวลวงระบุความผิดพลาดจริงครบทุกข้อ",
+  "sourcePolicy": "100% original English sentences, dialogues, and passages written for BeeReady; zero copied commercial book text.",
+  "rulesCovered": [1, 2, 6, 7, 8, 9, 10],
+  "setSlicingRule": {
+    "fullSetSource": "a-full-*",
+    "perSubjectNote": "ข้อสอบภาษาอังกฤษในชุดฝึก a-english-* ต้อง slice มาจากชุดเต็ม a-full-* เท่านั้น"
+  },
+  "methods": [
+    {
+      "id": "en-m01",
+      "name": "Subject–Verb Agreement (กลุ่มคำขยายคั่นกลาง)",
+      "nameEn": "Subject-verb agreement with intervening phrase",
+      "category": "grammar",
+      "pattern": "Head noun + (of/along with/in addition to ...) + verb agreeing with head noun",
+      "whenToUse": "มีวลีบุพบทคั่นระหว่างประธานหลักกับคำกริยา",
+      "commonMistakes": ["ผันกริยาตามคำนามตัวที่ใกล้ที่สุดแทนประธานหลัก", "สับสนรูปเอกพจน์/พหูพจน์กับรูปอดีต"]
+    },
+    {
+      "id": "en-m02",
+      "name": "Verb Tense & Time Markers",
+      "nameEn": "Present perfect vs simple past",
+      "category": "grammar",
+      "pattern": "since/for + point/duration → has/have + V3",
+      "whenToUse": "มีคำบอกเวลาเชื่อมจากอดีตถึงปัจจุบัน เช่น since, for, already, yet",
+      "commonMistakes": ["ใช้ V2 เมื่อมี since/for ต่อเนื่องถึงปัจจุบัน", "ใช้ is + V3 (passive) แทน present perfect"]
+    },
+    {
+      "id": "en-m03",
+      "name": "Conditional Sentences (Type 1 & 2)",
+      "nameEn": "Conditional clauses",
+      "category": "grammar",
+      "pattern": "Type 2: If + S + V2 (were), S + would + V1",
+      "whenToUse": "ประโยคสมมติเงื่อนไขที่เป็นไปได้ยากหรือตรงข้ามความจริงปัจจุบัน",
+      "commonMistakes": ["ผสม will เข้ากับ If + V2", "ใช้ would ใน if-clause"]
+    },
+    {
+      "id": "en-m04",
+      "name": "Passive Voice",
+      "nameEn": "Passive voice",
+      "category": "grammar",
+      "pattern": "Subject (receiver) + be + V3 (+ by agent)",
+      "whenToUse": "ประธานเป็นผู้ถูกกระทำและมักมีคำบอกเวลาอดีต/ปัจจุบันชัดเจน",
+      "commonMistakes": ["ใช้ active voice ทั้งที่ประธานถูกกระทำ", "ลืม be หรือใช้ V-ing แทน V3"]
+    },
+    {
+      "id": "en-m05",
+      "name": "Vocabulary in Context (คำเชื่อมบอกความหมาย)",
+      "nameEn": "Vocabulary and context clues",
+      "category": "vocabulary",
+      "pattern": "ใช้คำเชื่อมขัดแย้ง/เหตุผล (although, therefore, despite) เดาความหมายศัพท์",
+      "whenToUse": "ประโยคมีคำใบ้ความหมายหรือความขัดแย้งอยู่ในอนุประโยคข้างเคียง",
+      "commonMistakes": ["เลือกคำตรงข้ามเมื่อมี although/however", "เลือกคำที่เสียงหรือตัวสะกดคล้ายแต่ความหมายผิด"]
+    },
+    {
+      "id": "en-m06",
+      "name": "Conversation & Pragmatics (การตอบกลับตามมารยาท)",
+      "nameEn": "Everyday & workplace conversation",
+      "category": "conversation",
+      "pattern": "ระบุเจตนาผู้พูด (ขออนุญาต/ขอโทษ/เสนอช่วย) แล้วเลือกระดับความสุภาพที่เข้าบริบท",
+      "whenToUse": "บทสนทนาสั้น 2–3 บรรทัดในโรงเรียน สำนักงาน หรือชีวิตประจำวัน",
+      "commonMistakes": ["ตอบรับผิดความหมาย (เช่น ตอบ Do you mind? ว่า Yes ทั้งที่อนุญาต)", "ใช้ภาษาห้วนไม่สุภาพกับผู้บริหาร/ผู้ปกครอง"]
+    },
+    {
+      "id": "en-m07",
+      "name": "Reading: Detail & Main Idea",
+      "nameEn": "Reading comprehension (main idea / detail)",
+      "category": "reading",
+      "pattern": "หาหัวข้อหลักจากประโยคเปิด–ปิด และเทียบรายละเอียดตรงคำถามโดยไม่ขยายความเกิน",
+      "whenToUse": "บทความสั้นภาษาอังกฤษ 3–5 ประโยค",
+      "commonMistakes": ["เลือกประโยคตัวอย่างย่อยเป็นใจความหลัก", "เลือกตัวเลือกที่มีคำสุดโต่งอย่าง always/never"]
+    },
+    {
+      "id": "en-m08",
+      "name": "Reading: Inference",
+      "nameEn": "Reading comprehension (inference)",
+      "category": "reading",
+      "pattern": "เชื่อมเบาะแส 2 ประโยคเพื่อสรุปสิ่งที่ผู้เขียนสื่อโดยนัย",
+      "whenToUse": "คำถามขึ้นต้นด้วย What can be inferred / implied from the passage?",
+      "commonMistakes": ["เลือกข้อที่ขัดกับเบาะแสในบทความ", "เดาข้อมูลภายนอกที่ไม่มีร่องรอยในเนื้อเรื่อง"]
+    }
+  ],
+  "questions": [
+    {
+      "id": "en-01",
+      "kind": "single",
+      "methodIds": ["en-m01"],
+      "subjectId": "a-english",
+      "topicId": "a-english-grammar",
+      "lessonIds": ["a-en-grammar"],
+      "prompt": "The list of newly approved textbooks _______ ready for distribution tomorrow morning.",
+      "choices": ["is", "are", "were", "have been"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "nearest-noun-agreement", "mistakeReason": "ผันกริยาตามคำว่า textbooks (พหูพจน์) แทนประธานหลัก The list (เอกพจน์)" },
+        { "choiceIndex": 2, "mistakeType": "wrong-tense-and-number", "mistakeReason": "ใช้ทั้งพหูพจน์และอดีต ทั้งที่มี tomorrow morning" },
+        { "choiceIndex": 3, "mistakeType": "plural-perfect-error", "mistakeReason": "ใช้ have been กับประธานเอกพจน์และไม่เข้ากับคำบอกเวลาอนาคต" }
+      ],
+      "explanation": "ประธานหลักคือ 'The list' (เอกพจน์) วลี 'of newly approved textbooks' เป็นเพียงส่วนขยาย จึงต้องใช้กริยาเอกพจน์ 'is'",
+      "steps": ["ตัดวลีบุพบท of newly approved textbooks ออก", "เหลือประธานเอกพจน์ The list", "เลือกกริยาเอกพจน์ปัจจุบัน: is"],
+      "variants": [
+        { "variantNumber": 1, "kind": "grammar-form", "rule": "เปลี่ยน tense เป็น past simple โดยคงโครงสร้างประธาน+วลีคั่น", "exampleStem": "The list of newly approved textbooks _______ ready for distribution yesterday." },
+        { "variantNumber": 2, "kind": "subject-verb-change", "rule": "เปลี่ยนประธานหลักเป็นพหูพจน์ (lists) และปรับวลีขยาย", "exampleStem": "The folders containing each student's report _______ placed on the desk." },
+        { "variantNumber": 3, "kind": "move-blank", "rule": "ย้ายช่องว่างไปถามตัวบ่งชี้ประธานเอกพจน์/พหูพจน์หรือคำเชื่อมวลี", "exampleStem": "The _______ of newly approved textbooks is ready for distribution tomorrow." }
+      ]
+    },
+    {
+      "id": "en-02",
+      "kind": "single",
+      "methodIds": ["en-m02"],
+      "subjectId": "a-english",
+      "topicId": "a-english-grammar",
+      "lessonIds": ["a-en-grammar"],
+      "prompt": "Ms. Narin _______ at this community school since 2019.",
+      "choices": ["teaches", "has taught", "taught", "is taught"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "present-simple-with-since", "mistakeReason": "ใช้ present simple กับคำบอกเวลา since ซึ่งต้องใช้ present perfect" },
+        { "choiceIndex": 2, "mistakeType": "past-simple-with-since", "mistakeReason": "ใช้ past simple ทั้งที่การกระทำต่อเนื่องจากปี 2019 จนถึงปัจจุบัน" },
+        { "choiceIndex": 3, "mistakeType": "wrong-passive-voice", "mistakeReason": "ใช้ passive voice (is taught) ทำให้ความหมายเป็น 'ถูกสอน' แทน 'สอน'" }
+      ],
+      "explanation": "คำว่า 'since 2019' บ่งบอกการกระทำที่เริ่มในอดีตและต่อเนื่องมาถึงปัจจุบัน จึงใช้ Present Perfect: has taught",
+      "steps": ["จับคำบอกเวลา: since 2019", "ประธาน Ms. Narin เป็นผู้กระทำและเป็นเอกพจน์", "เลือก Present Perfect Active: has taught"],
+      "variants": [
+        { "variantNumber": 1, "kind": "grammar-form", "rule": "เปลี่ยนเป็น Present Perfect Continuous เพื่อเน้นความต่อเนื่อง", "exampleStem": "Ms. Narin _______ at this community school for over six years now." },
+        { "variantNumber": 2, "kind": "subject-verb-change", "rule": "เปลี่ยนประธานเป็นพหูพจน์และกริยาเป็น work", "exampleStem": "Two senior librarians _______ at this community school since 2019." },
+        { "variantNumber": 3, "kind": "move-blank", "rule": "ย้ายช่องว่างไปที่คำบุพบทบอกเวลา (since / for)", "exampleStem": "Ms. Narin has taught at this community school _______ 2019." }
+      ]
+    },
+    {
+      "id": "en-03",
+      "kind": "single",
+      "methodIds": ["en-m03"],
+      "subjectId": "a-english",
+      "topicId": "a-english-grammar",
+      "lessonIds": ["a-en-grammar"],
+      "prompt": "If the school had a larger budget, it _______ more tablets for the science lab.",
+      "choices": ["will buy", "buys", "would buy", "bought"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "mixed-type-1-and-2", "mistakeReason": "ใช้ will (Type 1) ทั้งที่ if-clause เป็น V2 (had)" },
+        { "choiceIndex": 1, "mistakeType": "present-in-result-clause", "mistakeReason": "ใช้ present simple ในประโยคผลลัพธ์ของสมมติฐาน Type 2" },
+        { "choiceIndex": 3, "mistakeType": "missing-would-modal", "mistakeReason": "ใช้ V2 ใน main clause แทน would + V1" }
+      ],
+      "explanation": "เป็นประโยคเงื่อนไข Type 2 (If + S + V2, S + would + V1) เพราะสมมติสภาพที่ต่างจากปัจจุบัน ดังนั้นจึงใช้ 'would buy'",
+      "steps": ["ตรวจ if-clause: had = V2", "จับคู่โครงสร้าง Type 2: main clause ต้องเป็น would + V1", "เลือก would buy"],
+      "variants": [
+        { "variantNumber": 1, "kind": "grammar-form", "rule": "เปลี่ยนเป็น Conditional Type 1 (สมมติเป็นไปได้จริง)", "exampleStem": "If the school receives extra funding, it _______ more tablets for the lab." },
+        { "variantNumber": 2, "kind": "subject-verb-change", "rule": "เปลี่ยนประธานและกริยาในประโยคหลัก", "exampleStem": "If the teachers had more planning time, they _______ richer learning materials." },
+        { "variantNumber": 3, "kind": "move-blank", "rule": "ย้ายช่องว่างกลับมาไว้ใน if-clause", "exampleStem": "If the school _______ a larger budget, it would buy more tablets." }
+      ]
+    },
+    {
+      "id": "en-04",
+      "kind": "single",
+      "methodIds": ["en-m04"],
+      "subjectId": "a-english",
+      "topicId": "a-english-grammar",
+      "lessonIds": ["a-en-grammar"],
+      "prompt": "All quarterly reports _______ by the finance committee last Friday.",
+      "choices": ["reviewed", "were reviewing", "have reviewed", "were reviewed"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "active-instead-of-passive", "mistakeReason": "รายงานไม่สามารถตรวจตัวเองได้ ต้องใช้ passive voice" },
+        { "choiceIndex": 1, "mistakeType": "past-continuous-active", "mistakeReason": "ใช้ active continuous ผิดความหมายและไม่เข้ากับผู้กระทำหลัง by" },
+        { "choiceIndex": 2, "mistakeType": "present-perfect-with-past-time", "mistakeReason": "ใช้ have reviewed (active + present perfect) ร่วมกับ last Friday" }
+      ],
+      "explanation": "ประธาน 'All quarterly reports' เป็นผู้ถูกกระทำ (มี 'by the finance committee') และเวลาคือ 'last Friday' จึงใช้ Past Simple Passive: were reviewed",
+      "steps": ["ตรวจประธานเป็นกรรม + มี by agent → Passive", "ตรวจเวลา last Friday → Past Simple", "ประธานพหูพจน์ → were reviewed"],
+      "variants": [
+        { "variantNumber": 1, "kind": "grammar-form", "rule": "เปลี่ยนเป็น Future Passive", "exampleStem": "All quarterly reports _______ by the finance committee next Friday." },
+        { "variantNumber": 2, "kind": "subject-verb-change", "rule": "เปลี่ยนประธานเป็นเอกพจน์", "exampleStem": "The final budget proposal _______ by the director last Friday." },
+        { "variantNumber": 3, "kind": "move-blank", "rule": "ย้ายช่องว่างไปถามคำบุพบท by / with / for", "exampleStem": "All quarterly reports were reviewed _______ the finance committee last Friday." }
+      ]
+    },
+    {
+      "id": "en-05",
+      "kind": "single",
+      "methodIds": ["en-m05"],
+      "subjectId": "a-english",
+      "topicId": "a-english-vocab",
+      "lessonIds": ["a-en-vocab"],
+      "prompt": "Although the instructions were written hastily, the volunteers managed to complete the registration with _______ errors.",
+      "choices": ["minimal", "excessive", "frequent", "severe"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "ignored-contrast-although", "mistakeReason": "เลือกคำที่ความหมายไปทางเดียวกับ hastily แทนความหมายขัดแย้งหลัง Although" },
+        { "choiceIndex": 2, "mistakeType": "negative-collocation-trap", "mistakeReason": "คำว่า frequent errors ขัดกับกริยา managed to complete ที่สื่อความสำเร็จ" },
+        { "choiceIndex": 3, "mistakeType": "wrong-polarity", "mistakeReason": "เลือกคำเชิงลบสุดโต่งทั้งที่ประโยคแสดงผลลัพธ์เชิงบวก" }
+      ],
+      "explanation": "คำเชื่อม 'Although' (แม้ว่า) แสดงความขัดแย้ง: แม้คำแนะนำจะเขียนอย่างรีบเร่ง แต่อาสาสมัครก็ทำสำเร็จโดยมีข้อผิดพลาด 'minimal' (น้อยที่สุด)",
+      "steps": ["จับคำเชื่อมความขัดแย้ง: Although", "ครึ่งแรกเป็นลบ (hastily) → ครึ่งหลังต้องเป็นบวก", "คำที่หมายถึง 'น้อยมาก' คือ minimal"]
+    },
+    {
+      "id": "en-06",
+      "kind": "single",
+      "methodIds": ["en-m06"],
+      "subjectId": "a-english",
+      "topicId": "a-english-conversation",
+      "lessonIds": ["a-en-vocab"],
+      "prompt": "Parent: \"Thank you for staying late to discuss my son's reading progress.\"\nTeacher: \"_______ I'm glad we could plan the next steps together.\"",
+      "choices": [
+        "Never ask me again.",
+        "Not at all — happy to help.",
+        "Yes, you should pay extra.",
+        "I forgot who your son is."
+      ],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "impolite-rejection", "mistakeReason": "ตอบปฏิเสธอย่างไม่สุภาพ ไม่เหมาะกับบริบทวิชาชีพครู" },
+        { "choiceIndex": 2, "mistakeType": "unethical-demanding-tone", "mistakeReason": "เรียกร้องค่าตอบแทนซึ่งขัดมารยาทและจรรยาบรรณ" },
+        { "choiceIndex": 3, "mistakeType": "contradicts-followup", "mistakeReason": "ขัดแย้งกับประโยคถัดไปที่บอกว่าดีใจที่ได้วางแผนร่วมกัน" }
+      ],
+      "explanation": "เมื่อผู้ปกครองกล่าวขอบคุณ คำตอบที่สุภาพและสอดคล้องกับประโยค 'I'm glad we could plan...' คือ 'Not at all — happy to help.'",
+      "steps": ["ระบุเจตนา: กล่าวขอบคุณ", "เลือกคำตอบรับขอบคุณที่สุภาพและเชื่อมกับประโยคถัดไปได้"]
+    },
+    {
+      "id": "en-07",
+      "kind": "single",
+      "methodIds": ["en-m07"],
+      "subjectId": "a-english",
+      "topicId": "a-english-reading",
+      "lessonIds": ["a-en-reading"],
+      "prompt": "Passage: \"Short morning check-ins take only five minutes, yet several homeroom teachers report that they help identify stressed students earlier. Instead of replacing formal counseling, these brief talks act as an early warning step.\"\nWhat is the main idea of the passage?",
+      "choices": [
+        "Formal counseling is no longer needed in schools.",
+        "Every student feels stressed during morning classes.",
+        "Brief morning check-ins can serve as a useful early step to notice student stress.",
+        "Homeroom teachers must attend counseling workshops every week."
+      ],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "contradicts-passage", "mistakeReason": "บทความระบุชัดว่าไม่ได้มาแทนที่การให้คำปรึกษาอย่างเป็นทางการ (Instead of replacing)" },
+        { "choiceIndex": 1, "mistakeType": "extreme-word-every", "mistakeReason": "บทความไม่ได้บอกว่านักเรียนทุกคนเครียด" },
+        { "choiceIndex": 3, "mistakeType": "outside-information", "mistakeReason": "เติมข้อกำหนดเรื่องอบรมรายสัปดาห์ที่ไม่ปรากฏในบทความ" }
+      ],
+      "explanation": "ใจความหลักคือการพูดคุยสั้น ๆ ตอนเช้าใช้เป็นสัญญาณเตือนระยะแรกที่ช่วยครูสังเกตความเครียดของนักเรียนได้เร็วขึ้น โดยไม่แทนที่การแนะแนวทางการ",
+      "steps": ["จับสาระสำคัญ: 5-minute check-ins → early warning step", "ตัดตัวเลือกที่ขัดแย้งหรือมีคำสุดโต่ง/ข้อมูลภายนอก"]
+    },
+    {
+      "id": "en-08",
+      "kind": "single",
+      "methodIds": ["en-m08"],
+      "subjectId": "a-english",
+      "topicId": "a-english-reading",
+      "lessonIds": ["a-en-reading"],
+      "prompt": "Passage: \"During the pilot semester, schools that lent reusable science kits to students cut supply expenses by nearly a third. However, two schools reported delays when damaged kits were not checked promptly after return.\"\nWhat can be inferred from the passage?",
+      "choices": [
+        "Reusable science kits cannot be used in science classes.",
+        "Every school in the pilot program lost money.",
+        "Students damaged every kit they borrowed.",
+        "Cost savings from lending kits depend partly on timely inspection after return."
+      ],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "false-contradiction", "mistakeReason": "บทความแสดงว่าใช้ได้จริงและช่วยลดค่าใช้จ่ายด้วย" },
+        { "choiceIndex": 1, "mistakeType": "reversed-outcome", "mistakeReason": "บทความระบุว่าลดค่าใช้จ่ายได้เกือบหนึ่งในสาม ไม่ใช่ขาดทุน" },
+        { "choiceIndex": 2, "mistakeType": "overgeneralization-every", "mistakeReason": "มีเพียงบางชุดใน 2 โรงเรียนที่มีปัญหาการตรวจรับล่าช้า" }
+      ],
+      "explanation": "เมื่อเชื่อมประโยชน์ (ลดค่าใช้จ่าย) เข้ากับปัญหา (ล่าช้าเมื่อไม่ตรวจชุดอุปกรณ์หลังส่งคืน) ย่อมอนุมานได้ว่าความสำเร็จส่วนหนึ่งขึ้นกับการตรวจสภาพให้ทันเวลา",
+      "steps": ["เชื่อมประโยคที่ 1 (ลดต้นทุนได้เกือบ 1/3) กับประโยคที่ 2 (เกิดความล่าช้าหากไม่ตรวจทันเวลา)", "สรุปอย่างระมัดระวังโดยไม่เหมาทุกกรณี"]
+    }
+  ]
+}

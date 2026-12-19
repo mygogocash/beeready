@@ -27,7 +27,8 @@ import { useTrialDays } from '@/lib/trial-days';
  * 2. สมุดกำลังใจ (optional) and the preset avatar with its background colour.
  */
 export default function Register() {
-  const { step } = useLocalSearchParams<{ step?: string }>();
+  // name / email: carried from the landing page's sign-up card (/landing).
+  const { step, name, email } = useLocalSearchParams<{ step?: string; name?: string; email?: string }>();
   const me = useKruMe({ redirect: false, requireProfile: false });
   // Someone who already joined never sees step 1 again: it would replace their saved profile.
   const done = !!me?.profile && step !== '2';
@@ -42,7 +43,7 @@ export default function Register() {
       {done ? null : step === '2' && me?.profile ? (
         <StepTwo key={me.user.id} userId={me.user.id} profile={me.profile} />
       ) : (
-        <StepOneFor signedInAs={me?.user.id ?? null} defaultName={me?.user.name ?? ''} />
+        <StepOneFor signedInAs={me?.user.id ?? null} defaultName={me?.user.name || (name ?? '').slice(0, 40)} defaultEmail={(email ?? '').slice(0, 200)} />
       )}
     </KruPage>
   );
@@ -53,7 +54,7 @@ export default function Register() {
  * this form itself just made. Any other change (another learner, or back to the new account later)
  * gives a fresh form, and the exception is gone with the form it was made for.
  */
-function StepOneFor({ signedInAs, defaultName }: { signedInAs: string | null; defaultName: string }) {
+function StepOneFor({ signedInAs, defaultName, defaultEmail }: { signedInAs: string | null; defaultName: string; defaultEmail: string }) {
   const own = useRef<string | null>(null);
   const [formKey, setFormKey] = useState(signedInAs ?? 'visitor');
   const shownFor = useRef(signedInAs);
@@ -69,6 +70,7 @@ function StepOneFor({ signedInAs, defaultName }: { signedInAs: string | null; de
       key={formKey}
       signedInAs={signedInAs}
       defaultName={defaultName}
+      defaultEmail={defaultEmail}
       onCreated={(id) => {
         own.current = id;
       }}
@@ -76,14 +78,14 @@ function StepOneFor({ signedInAs, defaultName }: { signedInAs: string | null; de
   );
 }
 
-function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | null; defaultName: string; onCreated: (userId: string) => void }) {
+function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedInAs: string | null; defaultName: string; defaultEmail: string; onCreated: (userId: string) => void }) {
   const trialDays = useTrialDays();
   const signedIn = signedInAs !== null;
   const [nickname, setNickname] = useState(defaultName);
   const [day, setDay] = useState('');
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(defaultEmail);
   const [password, setPassword] = useState('');
   const [consent, setConsent] = useState(false);
   const [guardian, setGuardian] = useState(false);
