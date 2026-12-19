@@ -22,6 +22,7 @@ const lesson: PrintLesson = {
         blocks: [
           { type: 'formula', text: 'S + **be + V.3**' },
           { type: 'tip', text: 'ทริก: มองหา be' },
+          { type: 'trap', text: 'จุดระวัง: อย่าสับสน has กับ have' },
           { type: 'table', header: ['a', 'b'], rows: [['1', '2']] },
         ],
       },
@@ -57,6 +58,9 @@ describe('print pages', () => {
     expect(html).toContain('ใช้ส่วนตัวสำหรับ มะลิ &lt;script&gt;');
     expect(html).toContain('<u>be + V.3</u>'); // formula chips
     expect(html).not.toContain('ทริก: มองหา'); // the label is not repeated
+    expect(html).toContain('class="trap"');
+    expect(html).not.toContain('จุดระวัง: อย่าสับสน'); // the label is not repeated
+    expect(html).toContain('อย่าสับสน has กับ have');
     expect(html).toContain('ตอบ ค. c'); // q3 answer chip
     expect(html.match(/class="r ok"/g)).toHaveLength(5);
     expect(html.match(/class="r no"/g)).toHaveLength(15);
@@ -71,6 +75,9 @@ describe('print pages', () => {
     expect(color).toContain('--green:#2E9B47');
     expect(bw).toContain('--honey:#DCDCDC');
     expect(bw).not.toContain('#2E9B47');
+    expect(bw).toContain('--red:#111111');
+    expect(bw).toContain('--redHi:#EDEDED');
+    expect(bw).toContain('class="trap"');
     expect(bw).toContain('grayscale(1)');
     expect(color).toContain('ใช้ส่วนตัวสำหรับ ผู้ใช้ BeeReady');
   });

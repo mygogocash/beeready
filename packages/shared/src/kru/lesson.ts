@@ -18,6 +18,8 @@ export type LessonBlock =
   | { type: 'table'; header: string[]; rows: string[][] }
   /** A tip box ("ทริก: ..."). */
   | { type: 'tip'; text: string }
+  /** A warning/trap callout box ("จุดระวัง / ข้อสอบชอบหลอก"). */
+  | { type: 'trap'; text: string }
   | { type: 'list'; items: string[] };
 
 export interface LessonSection {
@@ -45,7 +47,7 @@ export interface LessonDoc {
   nextLessonId?: string;
 }
 
-const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'list']);
+const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'trap', 'list']);
 
 /** Problems in a lesson doc (empty when fine). */
 export function validateLesson(doc: LessonDoc): string[] {

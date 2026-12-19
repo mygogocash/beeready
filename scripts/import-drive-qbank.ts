@@ -2,20 +2,22 @@
  * Offline importer & verifier for the ครูผู้ช่วย Google Drive Golden Seed question bank.
  *
  * Reads:
- *   - golden_2400.jsonl  (2,400 questions across CAT01–CAT06, 24 subtypes, 13-field contract)
- *   - engine_600m.py     (optional procedural generator for MAJOR_01–MAJOR_14)
- *   - flashcards.jsonl   (optional active-recall flashcards; auto-detected next to --source)
+ *   - golden_2400.jsonl              (2,400 questions across CAT01–CAT06, 24 subtypes, 13-field contract)
+ *   - engine_600m.py                 (optional procedural generator for MAJOR_01–MAJOR_14)
+ *   - flashcards.jsonl               (optional active-recall flashcards; auto-detected next to --source)
+ *   - rag_curriculum_chunks.jsonl    (optional structured lessons markdown corpus across 44 books)
  *
  * Writes gitignored R2-ready shards into `.cache/kru-r2/` (never commits them, never touches remote):
- *   - <out>/manifest.json           -> R2 key `kru/live/manifest.json`
- *   - <out>/flashcards.json         -> R2 key `kru/live/flashcards.json`
- *   - <out>/tracks/<trackId>.json   -> R2 key `kru/live/tracks/<trackId>.json`
+ *   - <out>/manifest.json                -> R2 key `kru/live/manifest.json`
+ *   - <out>/flashcards.json              -> R2 key `kru/live/flashcards.json`
+ *   - <out>/tracks/<trackId>.json        -> R2 key `kru/live/tracks/<trackId>.json`
+ *   - <out>/lessons/<lessonId>.json      -> R2 key `kru/live/lessons/<lessonId>.json`
  *
  * Usage:
  *   bun run qbank:fixture
  *   bun run qbank:verify
  *   bun run qbank:seed:local
- *   bun run scripts/import-drive-qbank.ts --source <golden.jsonl> [--engine <engine_600m.py>] [--major-count 100] [--seed 42] [--out .cache/kru-r2] [--verify]
+ *   bun run scripts/import-drive-qbank.ts --source <golden.jsonl> [--engine <engine_600m.py>] [--lessons <rag_curriculum_chunks.jsonl>] [--major-count 100] [--seed 42] [--out .cache/kru-r2] [--verify]
  *   bun run scripts/import-drive-qbank.ts --upload --bucket <name> [--confirm-remote-upload]
  */
 import { spawnSync } from 'node:child_process';
@@ -24,6 +26,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { KruFlashcard } from '../packages/shared/src/kru/api';
+import {
+  type DriveCurriculumChunk,
+  type DriveLessonError,
+  validateDriveCurriculumChunk,
+} from '../packages/shared/src/kru/drive-lesson-mapper';
 import {
   DRIVE_CATEGORY_SUBTYPE_MAP,
   type DriveImportBundle,
@@ -39,8 +46,10 @@ import {
   KRU_R2_FLASHCARDS_KEY,
   KRU_R2_MANIFEST_KEY,
   type KruR2FlashcardsFile,
+  type KruR2LessonFile,
   type KruR2Manifest,
   type KruR2TrackShard,
+  kruLessonKey,
   kruTrackKey,
 } from '../packages/shared/src/kru/r2-schema';
 
@@ -51,6 +60,8 @@ const DEFAULT_LOCAL_BUCKET = 'beeready-kru-content-dev';
 interface CliArgs {
   source?: string;
   flashcards?: string;
+  lessons?: string;
+  exportAdminLessons?: string;
   engine?: string;
   majorCount: number;
   seed: number;
@@ -95,6 +106,12 @@ function parseArgs(argv: string[]): CliArgs {
         break;
       case '--flashcards':
         args.flashcards = resolve(next());
+        break;
+      case '--lessons':
+        args.lessons = resolve(next());
+        break;
+      case '--export-admin-lessons':
+        args.exportAdminLessons = resolve(next());
         break;
       case '--engine':
         args.engine = resolve(next());
@@ -223,6 +240,48 @@ function parseJsonlFlashcards(content: string, label: string): KruFlashcard[] {
   return cards;
 }
 
+function formatLessonErrors(errors: DriveLessonError[], limit = 20): string {
+  const shown = errors.slice(0, limit).map((e) => {
+    const loc = [e.line !== undefined ? `line ${e.line}` : '', e.docId ?? '', e.chunkId ?? '', e.field ?? '']
+      .filter(Boolean)
+      .join(' ');
+    return `  - [${loc}] ${e.message}`;
+  });
+  if (errors.length > limit) {
+    shown.push(`  ... and ${errors.length - limit} more error(s)`);
+  }
+  return shown.join('\n');
+}
+
+function parseJsonlCurriculumChunks(content: string, label: string): DriveCurriculumChunk[] {
+  const chunks: DriveCurriculumChunk[] = [];
+  const errors: DriveLessonError[] = [];
+  const lines = content.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i]!.trim();
+    if (!rawLine) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawLine);
+    } catch (err) {
+      errors.push({
+        line: i + 1,
+        message: `invalid JSON: ${(err as Error).message}`,
+      });
+      continue;
+    }
+    const res = validateDriveCurriculumChunk(parsed, { line: i + 1 });
+    if (res.ok) chunks.push(res.value);
+    else errors.push(...res.errors);
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Failed validating ${label} (${errors.length} error(s)):\n${formatLessonErrors(errors)}`);
+  }
+  return chunks;
+}
+
 function loadEngineQuestions(enginePath: string, majorCount: number, seed: number): MappedDriveQuestion[] {
   if (!existsSync(enginePath)) {
     throw new Error(`engine script not found: ${enginePath}`);
@@ -260,51 +319,58 @@ function buildSyntheticFixture(version: string): DriveImportBundle {
   let seq = 1;
   for (const key of Object.keys(DRIVE_CATEGORY_SUBTYPE_MAP)) {
     const [categoryId, subType] = key.split('::') as [string, string];
-    const ansKey = answerKeys[(seq - 1) % 4]!;
-    const choices = { ก: 'ตัวเลือก ก', ข: 'ตัวเลือก ข', ค: 'ตัวเลือก ค', ง: 'ตัวเลือก ง' };
-    const record = {
-      id: `FIXTURE-${categoryId}-${subType}-${String(seq).padStart(3, '0')}`,
-      exam_part: categoryId === 'CAT06' ? 'ภาค ค' : categoryId === 'CAT04' || categoryId === 'CAT05' ? 'ภาค ข' : 'ภาค ก',
-      category_id: categoryId,
-      category_name: `หมวดทดสอบ ${categoryId}`,
-      sub_type: subType,
-      difficulty: ((seq - 1) % 5) + 1,
-      question: `[Fixture] คำถามทดสอบ ${categoryId} / ${subType}`,
-      choices,
-      answer: ansKey,
-      answer_text: choices[ansKey],
-      explanation: `คำอธิบายทดสอบสำหรับ ${subType}`,
-      ref_rule: `เกณฑ์อ้างอิง ${categoryId}`,
-      trap_note: `ข้อควรระวังสำหรับ ${subType}`,
-    };
-    const res = validateDriveQuestion(record, { source: 'golden', line: seq });
-    if (!res.ok) throw new Error(`Fixture record invalid:\n${formatErrors(res.errors)}`);
-    mapped.push(res.value);
-    seq++;
+    // Generate enough questions per track so synthetic lessons can pick 5 unique quiz items.
+    const perSubtype = categoryId === 'CAT06' ? 3 : 1;
+    for (let k = 0; k < perSubtype; k++) {
+      const ansKey = answerKeys[(seq - 1) % 4]!;
+      const choices = { ก: 'ตัวเลือก ก', ข: 'ตัวเลือก ข', ค: 'ตัวเลือก ค', ง: 'ตัวเลือก ง' };
+      const record = {
+        id: `FIXTURE-${categoryId}-${subType}-${String(seq).padStart(3, '0')}`,
+        exam_part: categoryId === 'CAT06' ? 'ภาค ค' : categoryId === 'CAT04' || categoryId === 'CAT05' ? 'ภาค ข' : 'ภาค ก',
+        category_id: categoryId,
+        category_name: `หมวดทดสอบ ${categoryId}`,
+        sub_type: subType,
+        difficulty: ((seq - 1) % 5) + 1,
+        question: `[Fixture] คำถามทดสอบ ${categoryId} / ${subType} #${k + 1}`,
+        choices,
+        answer: ansKey,
+        answer_text: choices[ansKey],
+        explanation: `คำอธิบายทดสอบสำหรับ ${subType}`,
+        ref_rule: `เกณฑ์อ้างอิง ${categoryId}`,
+        trap_note: `ข้อควรระวังสำหรับ ${subType}`,
+      };
+      const res = validateDriveQuestion(record, { source: 'golden', line: seq });
+      if (!res.ok) throw new Error(`Fixture record invalid:\n${formatErrors(res.errors)}`);
+      mapped.push(res.value);
+      seq++;
+    }
   }
 
   for (const major of KRU_MAJORS) {
-    const ansKey = answerKeys[(seq - 1) % 4]!;
-    const choices = { ก: 'ตัวเลือก ก', ข: 'ตัวเลือก ข', ค: 'ตัวเลือก ค', ง: 'ตัวเลือก ง' };
-    const record = {
-      id: `FIXTURE-${major.code}-001`,
-      exam_part: 'ภาค ข',
-      category_id: major.code,
-      category_name: `วิชาเอก${major.shortTitle}`,
-      sub_type: `${major.id.replace('-', '')}_fixture`,
-      difficulty: 3,
-      question: `[Fixture] คำถามวิชาเอก${major.title}`,
-      choices,
-      answer: ansKey,
-      answer_text: choices[ansKey],
-      explanation: `คำอธิบายทดสอบสำหรับวิชาเอก${major.shortTitle}`,
-      ref_rule: `หลักสูตรวิชาเอก ${major.code}`,
-      trap_note: `ข้อควรระวังวิชาเอก ${major.code}`,
-    };
-    const res = validateDriveQuestion(record, { source: 'engine', line: seq });
-    if (!res.ok) throw new Error(`Fixture major record invalid:\n${formatErrors(res.errors)}`);
-    mapped.push(res.value);
-    seq++;
+    const count = major.code === 'MAJOR_06' ? 5 : 1;
+    for (let k = 0; k < count; k++) {
+      const ansKey = answerKeys[(seq - 1) % 4]!;
+      const choices = { ก: 'ตัวเลือก ก', ข: 'ตัวเลือก ข', ค: 'ตัวเลือก ค', ง: 'ตัวเลือก ง' };
+      const record = {
+        id: `FIXTURE-${major.code}-${String(k + 1).padStart(3, '0')}`,
+        exam_part: 'ภาค ข',
+        category_id: major.code,
+        category_name: `วิชาเอก${major.shortTitle}`,
+        sub_type: `${major.id.replace('-', '')}_fixture`,
+        difficulty: 3,
+        question: `[Fixture] คำถามวิชาเอก${major.title} #${k + 1}`,
+        choices,
+        answer: ansKey,
+        answer_text: choices[ansKey],
+        explanation: `คำอธิบายทดสอบสำหรับวิชาเอก${major.shortTitle}`,
+        ref_rule: `หลักสูตรวิชาเอก ${major.code}`,
+        trap_note: `ข้อควรระวังวิชาเอก ${major.code}`,
+      };
+      const res = validateDriveQuestion(record, { source: 'engine', line: seq });
+      if (!res.ok) throw new Error(`Fixture major record invalid:\n${formatErrors(res.errors)}`);
+      mapped.push(res.value);
+      seq++;
+    }
   }
 
   const flashcards: KruFlashcard[] = [
@@ -333,6 +399,77 @@ function buildSyntheticFixture(version: string): DriveImportBundle {
     })),
   ];
 
+  const fixtureChunks: DriveCurriculumChunk[] = [
+    {
+      chunk_id: 'fix-a-1',
+      doc_id: 'prestudy_core_01_part_a_analytical_thai',
+      doc_title: 'PreStudy 01 — ภาค ก คิดวิเคราะห์และภาษาไทย',
+      doc_tier: 'core_prestudy',
+      exam_part: 'ภาค ก',
+      category_id: 'CAT01',
+      major_code: null,
+      major_slug: null,
+      major_name_th: null,
+      section_index: 1,
+      section_title: 'อนุกรมตัวเลขและสูตรร้อยละ',
+      content_markdown: [
+        '# PreStudy 01',
+        '> สรุปแก่นสำคัญสำหรับการคิดวิเคราะห์ให้เข้าใจใน 10 นาที',
+        '',
+        'ราคาป้าย / ราคาทุน = (100 + %กำไร) / (100 - %ส่วนลด)',
+        '',
+        '- **ท่าที่ 1**: สลับฟันปลา 2 แถว',
+        '- **ท่าที่ 2**: ผลต่างชั้นที่ 1–2',
+        '',
+        'กับดัก: ห้ามนำเปอร์เซ็นต์ส่วนลดและกำไรมาบวกกันตรงๆ',
+      ].join('\n'),
+    },
+    {
+      chunk_id: 'fix-m06-1',
+      doc_id: 'prestudy_major_06_computer',
+      doc_title: 'PreStudy Major 06 — วิชาเอกคอมพิวเตอร์',
+      doc_tier: 'major_prestudy',
+      exam_part: 'ภาค ข',
+      category_id: 'CAT05',
+      major_code: 'MAJOR_06',
+      major_slug: 'computer_digital_edtech',
+      major_name_th: 'คอมพิวเตอร์',
+      section_index: 1,
+      section_title: 'โครงสร้างข้อมูลและเครือข่าย',
+      content_markdown: [
+        '# PreStudy Major 06',
+        '> ปูพื้นฐานโครงสร้างข้อมูลและเครือข่ายคอมพิวเตอร์',
+        '',
+        '| โครงสร้าง | หลักการทำงาน |',
+        '| --- | --- |',
+        '| **Stack** | LIFO |',
+        '| **Queue** | FIFO |',
+      ].join('\n'),
+    },
+    {
+      chunk_id: 'fix-c-1',
+      doc_id: 'prestudy_core_04_part_c_interview_demo',
+      doc_title: 'PreStudy 04 — ภาค ค สัมภาษณ์และสาธิตการสอน',
+      doc_tier: 'core_prestudy',
+      exam_part: 'ภาค ค',
+      category_id: 'CAT06',
+      major_code: null,
+      major_slug: null,
+      major_name_th: null,
+      section_index: 1,
+      section_title: 'โครงสร้างคำตอบสัมภาษณ์ STAR',
+      content_markdown: [
+        '# PreStudy 04',
+        '> แนวทางตอบคำถามสัมภาษณ์และเตรียมแผนการสอน 5 ขั้น',
+        '',
+        '1. **Situation**: บริบทปัญหา',
+        '2. **Task**: บทบาทครู',
+        '3. **Action**: วิธีแก้ไข',
+        '4. **Result**: ผลลัพธ์ต่อผู้เรียน',
+      ].join('\n'),
+    },
+  ];
+
   return buildDriveImportBundle(mapped, flashcards, {
     version,
     source: 'synthetic-fixture',
@@ -342,6 +479,7 @@ function buildSyntheticFixture(version: string): DriveImportBundle {
     partAFullMockSize: 15,
     partBFullMockCount: 1,
     partBFullMockSize: 7,
+    curriculumChunks: fixtureChunks,
   });
 }
 
@@ -352,6 +490,17 @@ function writeBundle(bundle: DriveImportBundle, outDir: string): void {
   }
   mkdirSync(tracksDir, { recursive: true });
 
+  const lessonsDir = join(outDir, 'lessons');
+  if (existsSync(lessonsDir)) {
+    rmSync(lessonsDir, { recursive: true, force: true });
+  }
+  if (bundle.lessons?.length) {
+    mkdirSync(lessonsDir, { recursive: true });
+    for (const lesson of bundle.lessons) {
+      writeFileSync(join(lessonsDir, `${lesson.lessonId}.json`), `${JSON.stringify(lesson, null, 2)}\n`);
+    }
+  }
+
   writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(bundle.manifest, null, 2)}\n`);
   writeFileSync(join(outDir, 'flashcards.json'), `${JSON.stringify(bundle.flashcards, null, 2)}\n`);
   for (const shard of bundle.tracks) {
@@ -359,10 +508,23 @@ function writeBundle(bundle: DriveImportBundle, outDir: string): void {
   }
 }
 
+function exportAdminLessonDocs(bundle: DriveImportBundle, targetDir: string): void {
+  const lessons = bundle.lessons ?? [];
+  if (!lessons.length) {
+    throw new Error('--export-admin-lessons requested, but bundle contains no lessons');
+  }
+  mkdirSync(targetDir, { recursive: true });
+  for (const lesson of lessons) {
+    writeFileSync(join(targetDir, `${lesson.lessonId}.json`), `${JSON.stringify(lesson.doc, null, 2)}\n`);
+  }
+  console.log(`Exported ${lessons.length} LessonDoc files for Payload Admin -> ${targetDir}`);
+}
+
 function readBundleFromDisk(outDir: string): DriveImportBundle {
   const manifestPath = join(outDir, 'manifest.json');
   const flashcardsPath = join(outDir, 'flashcards.json');
   const tracksDir = join(outDir, 'tracks');
+  const lessonsDir = join(outDir, 'lessons');
 
   if (!existsSync(manifestPath)) {
     throw new Error(`Missing manifest: ${manifestPath} (run with --fixture or --source first)`);
@@ -382,7 +544,16 @@ function readBundleFromDisk(outDir: string): DriveImportBundle {
     tracks.push(JSON.parse(readFileSync(join(tracksDir, file), 'utf8')) as KruR2TrackShard);
   }
 
-  return { manifest, tracks, flashcards };
+  let lessons: KruR2LessonFile[] | undefined;
+  if (existsSync(lessonsDir)) {
+    lessons = [];
+    for (const file of readdirSync(lessonsDir).sort()) {
+      if (!file.endsWith('.json')) continue;
+      lessons.push(JSON.parse(readFileSync(join(lessonsDir, file), 'utf8')) as KruR2LessonFile);
+    }
+  }
+
+  return { manifest, tracks, flashcards, ...(lessons ? { lessons } : {}) };
 }
 
 function printSummary(bundle: DriveImportBundle, outDir: string): void {
@@ -397,6 +568,7 @@ function printSummary(bundle: DriveImportBundle, outDir: string): void {
   console.log(`  sets:           ${bundle.manifest.sets.length}`);
   console.log(`  questions:      ${bundle.manifest.totalQuestions} (ภาค ก: ${byPart.a}, ภาค ข: ${byPart.b}, ภาค ค: ${byPart.c})`);
   console.log(`  flashcards:     ${bundle.manifest.flashcardCount}`);
+  console.log(`  lessons:        ${bundle.manifest.lessons?.length ?? 0}`);
 }
 
 const BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
@@ -412,6 +584,15 @@ function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket: string
       'wrangler', 'r2', 'object', 'put',
       `${bucket}/${kruTrackKey(t.id)}`,
       '--file', join(outDir, 'tracks', `${t.id}.json`),
+      '--content-type', 'application/json',
+      scopeFlag,
+    ]);
+  }
+  for (const l of bundle.lessons ?? []) {
+    argvs.push([
+      'wrangler', 'r2', 'object', 'put',
+      `${bucket}/${kruLessonKey(l.lessonId)}`,
+      '--file', join(outDir, 'lessons', `${l.lessonId}.json`),
       '--content-type', 'application/json',
       scopeFlag,
     ]);
@@ -442,9 +623,11 @@ function printHelp(): void {
   bun run scripts/import-drive-qbank.ts [options]
 
 Options:
-  --source <path>           Path to golden_2400.jsonl
-  --flashcards <path>       Path to flashcards.jsonl (auto-detected beside --source if omitted)
-  --engine <path>           Path to engine_600m.py (generates MAJOR_01..MAJOR_14)
+  --source <path>                Path to golden_2400.jsonl
+  --flashcards <path>            Path to flashcards.jsonl (auto-detected beside --source if omitted)
+  --lessons <path>               Path to rag_curriculum_chunks.jsonl (auto-detected beside --source if omitted)
+  --export-admin-lessons <dir>   Export raw LessonDoc JSON files for Payload Admin import
+  --engine <path>                Path to engine_600m.py (generates MAJOR_01..MAJOR_14)
   --major-count <n>         Questions per major from engine_600m.py (default: 100)
   --seed <n>                Deterministic seed for engine_600m.py (default: 42)
   --fixture                 Generate small synthetic fixture (all 24 subtypes + 14 majors)
@@ -486,10 +669,22 @@ function main(): void {
       ? parseJsonlFlashcards(readFileSync(flashcardsPath, 'utf8'), flashcardsPath)
       : [];
 
+    const lessonsPath = args.lessons ?? (() => {
+      const sibling = join(dirname(args.source!), 'rag_curriculum_chunks.jsonl');
+      return existsSync(sibling) ? sibling : undefined;
+    })();
+    if (args.lessons && !existsSync(args.lessons)) {
+      throw new Error(`--lessons file not found: ${args.lessons}`);
+    }
+    const curriculumChunks = lessonsPath
+      ? parseJsonlCurriculumChunks(readFileSync(lessonsPath, 'utf8'), lessonsPath)
+      : undefined;
+
     const sourceLabel = [
       'golden_2400.jsonl',
       args.engine ? `engine_600m.py(n=${args.majorCount},seed=${args.seed})` : '',
       flashcardsPath ? 'flashcards.jsonl' : '',
+      lessonsPath ? 'rag_curriculum_chunks.jsonl' : '',
     ]
       .filter(Boolean)
       .join('+');
@@ -497,10 +692,11 @@ function main(): void {
     bundle = buildDriveImportBundle([...goldenQuestions, ...engineQuestions], flashcards, {
       version: args.version,
       source: sourceLabel,
+      ...(curriculumChunks ? { curriculumChunks } : {}),
     });
     writeBundle(bundle, args.out);
     console.log('Imported Drive question bank.');
-  } else if (!args.verify && !args.seedLocal && !args.upload) {
+  } else if (!args.verify && !args.seedLocal && !args.upload && !args.exportAdminLessons) {
     printHelp();
     process.exit(1);
   }
@@ -515,7 +711,11 @@ function main(): void {
       throw new Error(`Verification FAILED (${errors.length} error(s)):\n- ${errors.slice(0, 30).join('\n- ')}`);
     }
     printSummary(bundle, args.out);
-    console.log('VERIFIED: manifest, all track shards, flashcards, uniqueness, and catalog merge OK.');
+    console.log('VERIFIED: manifest, all track shards, flashcards, lessons, uniqueness, and catalog merge OK.');
+  }
+
+  if (args.exportAdminLessons) {
+    exportAdminLessonDocs(bundle, args.exportAdminLessons);
   }
 
   if (args.seedLocal) {

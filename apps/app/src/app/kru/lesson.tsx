@@ -48,6 +48,13 @@ function Block({ block }: { block: LessonBlock }) {
           <KruRichText text={block.text} variant="small" className="flex-1" />
         </View>
       );
+    case 'trap':
+      return (
+        <View style={{ borderStyle: 'dashed' }} className="flex-row gap-3 rounded-[18px] border-2 border-warning bg-[#FFF4D6] p-4" testID="lesson-trap-block">
+          <Highlight size="caption" tone="white">จุดระวัง</Highlight>
+          <KruRichText text={block.text} variant="small" className="flex-1" />
+        </View>
+      );
     case 'list':
       return (
         <View className="gap-2">

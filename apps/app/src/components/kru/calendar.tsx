@@ -2,7 +2,6 @@ import {
   REPEAT_HORIZON_DAYS,
   type CalendarMark,
   type DayMark,
-  KRU_CATALOG,
   MARK_TYPES,
   MARK_TYPE_TEXT,
   type KruCalendarResponse,
@@ -23,7 +22,7 @@ import { Pressable, View } from 'react-native';
 import { Button, ChoiceChips, CircleButton, DayCell, Highlight, MarkSwatch, Popup, Text, TextField } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi, newClientId } from '@/lib/kru-api';
-import { getKruMe } from '@/lib/kru-hooks';
+import { getKruMe, useKruCatalog } from '@/lib/kru-hooks';
 
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
@@ -43,6 +42,7 @@ function Dot({ mark }: { mark: CalendarMark }) {
 
 export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; onChanged: () => void }) {
   const [y0, m0] = data.today.split('-').map(Number) as [number, number];
+  const { catalog } = useKruCatalog();
   const [ym, setYm] = useState({ y: y0, m: m0 });
   const [selected, setSelected] = useState(data.today);
   const [editing, setEditing] = useState<{ mark?: CalendarMark; input: Partial<MarkInput> } | null>(null);
@@ -126,7 +126,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
               <Dot mark={m} />
               <Text variant="small" className="flex-1">
                 {(() => {
-                  const lbl = markLabel(m, KRU_CATALOG);
+                  const lbl = markLabel(m, catalog);
                   const suffix =
                     m.source === 'plan'
                       ? ' (แผนแนะนำ)'
@@ -185,7 +185,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
                 {formatThaiDate(m.on).split(' ').slice(0, 2).join(' ')}
               </Text>
               <Text variant="small" className="flex-1">
-                {markLabel(m, KRU_CATALOG)}
+                {markLabel(m, catalog)}
               </Text>
             </View>
           ))}
@@ -224,7 +224,8 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
   const set = (p: Partial<MarkInput>) => {
     if (!busy) setV((o) => ({ ...o, ...p }));
   };
-  const lessons = KRU_CATALOG.lessons.filter((l) => l.ready);
+  const { catalog } = useKruCatalog();
+  const lessons = catalog.lessons.filter((l) => l.ready);
   const save = async () => {
     const who = ownerNow();
     if (!who) return setErrors(noOwner);
@@ -297,7 +298,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
           <Text variant="small" weight="medium">
             ชุดฝึก
           </Text>
-          <ChoiceChips groupLabel="ชุดฝึก" options={KRU_CATALOG.sets.map((s) => s.id)} value={v.setId} label={(id) => KRU_CATALOG.sets.find((s) => s.id === id)!.title} onChange={(setId) => set({ setId })} />
+          <ChoiceChips groupLabel="ชุดฝึก" options={catalog.sets.map((s) => s.id)} value={v.setId} label={(id) => catalog.sets.find((s) => s.id === id)!.title} onChange={(setId) => set({ setId })} />
           {errors.setId ? <Text variant="small" tone="danger">{errors.setId}</Text> : null}
         </View>
       ) : (

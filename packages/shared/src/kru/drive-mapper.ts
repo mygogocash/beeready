@@ -1,13 +1,17 @@
 import type { KeyedQuestion } from '../content';
 import type { KruFlashcard } from './api';
-import { type KruPartId, type KruSetInfo, validateKruCatalog } from './catalog';
+import { type KruLessonInfo, type KruPartId, type KruSetInfo, validateKruCatalog } from './catalog';
 import { KRU_CATALOG } from './catalog-data';
+import { type DriveCurriculumChunk, buildDriveLessons } from './drive-lesson-mapper';
 import { KRU_MAJORS, type KruMajorId, isKruMajorId, kruMajorByCode } from './majors';
 import {
+  KRU_LESSON_SLUG_RE,
   type KruR2FlashcardsFile,
+  type KruR2LessonFile,
   type KruR2Manifest,
   type KruR2TrackShard,
   type KruR2TrackSummary,
+  isKruR2LessonFile,
   isKruR2Manifest,
   isKruR2TrackShard,
   kruTrackKey,
@@ -94,6 +98,7 @@ export interface DriveImportBundle {
   manifest: KruR2Manifest;
   tracks: KruR2TrackShard[];
   flashcards: KruR2FlashcardsFile;
+  lessons?: KruR2LessonFile[];
 }
 
 export interface DriveImportOptions {
@@ -112,6 +117,10 @@ export interface DriveImportOptions {
   partBFullMockSize?: number;
   /** Set IDs that live sets must never collide with (default: bundled KRU_CATALOG.sets). */
   reservedSetIds?: Iterable<string>;
+  /** Lesson IDs that live lessons must never collide with (default: bundled KRU_CATALOG.lessons). */
+  reservedLessonIds?: Iterable<string>;
+  /** Optional Drive `rag_curriculum_chunks.jsonl` records to convert into R2 structured lessons. */
+  curriculumChunks?: DriveCurriculumChunk[];
 }
 
 /**
@@ -830,14 +839,24 @@ export function buildDriveImportBundle(
 
   const totalQuestions = tracks.reduce((sum, t) => sum + t.questions.length, 0);
 
+  const builtLessons = options.curriculumChunks?.length
+    ? buildDriveLessons(options.curriculumChunks, tracks, sets, {
+        version,
+        updatedAt,
+        reservedLessonIds: options.reservedLessonIds ?? KRU_CATALOG.lessons.map((l) => l.id),
+      })
+    : undefined;
+
   const manifest: KruR2Manifest = {
     version,
     updatedAt,
     source,
     totalQuestions,
     flashcardCount: flashcards.length,
+    ...(builtLessons ? { lessonCount: builtLessons.lessonInfos.length } : {}),
     tracks: trackSummaries,
     sets,
+    ...(builtLessons ? { lessons: builtLessons.lessonInfos } : {}),
   };
 
   const flashcardsFile: KruR2FlashcardsFile = {
@@ -851,10 +870,12 @@ export function buildDriveImportBundle(
     manifest,
     tracks,
     flashcards: flashcardsFile,
+    ...(builtLessons ? { lessons: builtLessons.lessonFiles } : {}),
   };
 
   const errors = verifyDriveImportBundle(bundle, {
     reservedSetIds: options.reservedSetIds ?? KRU_CATALOG.sets.map((s) => s.id),
+    reservedLessonIds: options.reservedLessonIds ?? KRU_CATALOG.lessons.map((l) => l.id),
   });
   if (errors.length > 0) {
     throw new Error(`Generated R2 bundle failed verification:\n- ${errors.slice(0, 20).join('\n- ')}`);
@@ -869,10 +890,11 @@ export function buildDriveImportBundle(
  */
 export function verifyDriveImportBundle(
   bundle: DriveImportBundle,
-  options: { reservedSetIds?: Iterable<string> } = {},
+  options: { reservedSetIds?: Iterable<string>; reservedLessonIds?: Iterable<string> } = {},
 ): string[] {
   const errors: string[] = [];
   const reserved = new Set<string>(options.reservedSetIds ?? KRU_CATALOG.sets.map((s) => s.id));
+  const reservedLessons = new Set<string>(options.reservedLessonIds ?? KRU_CATALOG.lessons.map((l) => l.id));
 
   if (!isKruR2Manifest(bundle.manifest)) {
     errors.push('manifest failed isKruR2Manifest validation');
@@ -956,13 +978,83 @@ export function verifyDriveImportBundle(
     }
   }
 
-  // Ensure live sets merge cleanly into bundled KRU_CATALOG
+  // Ensure live sets (and lessons, if present) merge cleanly into bundled KRU_CATALOG
+  const manifestLessons: KruLessonInfo[] = bundle.manifest.lessons ?? [];
   const mergedErrors = validateKruCatalog({
     ...KRU_CATALOG,
+    lessons: [...KRU_CATALOG.lessons, ...manifestLessons],
     sets: [...KRU_CATALOG.sets, ...bundle.manifest.sets],
   });
   for (const err of mergedErrors) {
     errors.push(`merged catalog validation: ${err}`);
+  }
+
+  // Lessons validation (optional for backward compatibility with Wave 2 bundles)
+  const lessonFiles = bundle.lessons ?? [];
+  if (bundle.manifest.lessons !== undefined || bundle.lessons !== undefined) {
+    const questionById = new Map<string, KeyedQuestion>();
+    for (const shard of shardById.values()) {
+      for (const q of shard.questions) questionById.set(q.id, q);
+    }
+    const mergedSetIds = new Set<string>([...KRU_CATALOG.sets.map((s) => s.id), ...bundle.manifest.sets.map((s) => s.id)]);
+    const mergedLessonIds = new Set<string>([...KRU_CATALOG.lessons.map((l) => l.id), ...manifestLessons.map((l) => l.id)]);
+
+    if (bundle.manifest.lessonCount !== undefined && bundle.manifest.lessonCount !== manifestLessons.length) {
+      errors.push(`manifest lessonCount (${bundle.manifest.lessonCount}) != manifest.lessons.length (${manifestLessons.length})`);
+    }
+    if (manifestLessons.length !== lessonFiles.length) {
+      errors.push(`manifest lessons count (${manifestLessons.length}) != lesson files (${lessonFiles.length})`);
+    }
+
+    const lessonFileById = new Map<string, KruR2LessonFile>();
+    for (const file of lessonFiles) {
+      if (!isKruR2LessonFile(file)) {
+        errors.push(`lesson file ${String((file as { lessonId?: unknown })?.lessonId)} failed isKruR2LessonFile validation`);
+        continue;
+      }
+      if (lessonFileById.has(file.lessonId)) {
+        errors.push(`duplicate lesson file id: ${file.lessonId}`);
+        continue;
+      }
+      lessonFileById.set(file.lessonId, file);
+    }
+
+    const seenLessonIds = new Set<string>();
+    for (const info of manifestLessons) {
+      if (!KRU_LESSON_SLUG_RE.test(info.id)) {
+        errors.push(`lesson id does not match slug rule: ${info.id}`);
+      }
+      if (reservedLessons.has(info.id)) {
+        errors.push(`lesson id collides with reserved bundled lesson: ${info.id}`);
+      }
+      if (seenLessonIds.has(info.id)) {
+        errors.push(`duplicate lesson id in manifest: ${info.id}`);
+      }
+      seenLessonIds.add(info.id);
+
+      const file = lessonFileById.get(info.id);
+      if (!file) {
+        errors.push(`manifest references missing lesson file: ${info.id}`);
+        continue;
+      }
+      if (file.doc.id !== info.id) {
+        errors.push(`lesson file ${info.id} doc.id (${file.doc.id}) does not match manifest id`);
+      }
+      for (const qid of file.doc.quiz) {
+        const q = questionById.get(qid);
+        if (!q) {
+          errors.push(`lesson ${info.id} quiz references missing track question: ${qid}`);
+        } else if (q.subjectId !== info.subjectId) {
+          errors.push(`lesson ${info.id} quiz question ${qid} subjectId ${q.subjectId} != lesson subjectId ${info.subjectId}`);
+        }
+      }
+      if (file.doc.practiceSetId && !mergedSetIds.has(file.doc.practiceSetId)) {
+        errors.push(`lesson ${info.id} practiceSetId not found in merged sets: ${file.doc.practiceSetId}`);
+      }
+      if (file.doc.nextLessonId && !mergedLessonIds.has(file.doc.nextLessonId)) {
+        errors.push(`lesson ${info.id} nextLessonId not found in merged lessons: ${file.doc.nextLessonId}`);
+      }
+    }
   }
 
   // Flashcards validation

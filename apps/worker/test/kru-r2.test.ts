@@ -3,14 +3,20 @@ import {
   KRU_R2_MANIFEST_KEY,
   type KruCatalogResponse,
   type KruFlashcardsResponse,
+  type KruLessonResponse,
+  type KruLessonsResponse,
   type KruMeResponse,
   type KruMistakesResponse,
   type KruOpenAttemptResponse,
+  type KruPrintResponse,
+  type KruQuizResponse,
   type KruR2FlashcardsFile,
+  type KruR2LessonFile,
   type KruR2Manifest,
   type KruR2TrackShard,
   type KruResultResponse,
   type Question,
+  kruLessonKey,
   kruTrackKey,
 } from "@beeready/shared";
 import { runInDurableObject } from "cloudflare:test";
@@ -418,5 +424,228 @@ describe("kru R2 content backend", () => {
     expect(invalid.status).toBe(200);
     expect(invalid.body.source).toBe("bundled");
     expect(invalid.body.catalog.sets).toHaveLength(4);
+  });
+
+  it("serves R2 structured lessons, strips quiz answer keys, scores quizzes, saves reading, prints, and handles corrupt lessons", async () => {
+    const lessonId = "b-major-06-prestudy";
+    const otherMajorLessonId = "b-major-01-prestudy";
+    const shard: KruR2TrackShard = {
+      ...SAMPLE_SHARD,
+      questions: [
+        ...SAMPLE_SHARD.questions,
+        {
+          id: "r2-m06-04",
+          subjectId: "b-major",
+          topicId: "b-major-06",
+          prompt: "HTTP status code 404 หมายถึงอะไร?",
+          choices: ["OK", "Not Found", "Forbidden", "Server Error"],
+          answerIndex: 1,
+          explanation: "404 Not Found คือไม่พบทรัพยากรที่ร้องขอ",
+          refRule: "RFC 9110",
+          trapNote: "403 คือ Forbidden ไม่ใช่ Not Found",
+          difficulty: 1,
+        },
+        {
+          id: "r2-m06-05",
+          subjectId: "b-major",
+          topicId: "b-major-06",
+          prompt: "อัลกอริทึมใดใช้หาเส้นทางที่สั้นที่สุดแบบน้ำหนักไม่ติดลบ?",
+          choices: ["DFS", "Dijkstra", "Bubble Sort", "Hashing"],
+          answerIndex: 1,
+          explanation: "Dijkstra ใช้หา shortest path เมื่อน้ำหนักเป็นค่าไม่ติดลบ",
+          refRule: "Graph Algorithms",
+          trapNote: "หากมีน้ำหนักติดลบต้องใช้ Bellman-Ford",
+          difficulty: 3,
+        },
+      ],
+    };
+    const otherShard: KruR2TrackShard = {
+      version: "2026.12.2",
+      trackId: "b-major-01",
+      partId: "b",
+      subjectId: "b-major",
+      majorId: "major-01",
+      questions: Array.from({ length: 5 }, (_, i) => ({
+        id: `r2-m01-0${i + 1}`,
+        subjectId: "b-major",
+        topicId: "b-major-01",
+        prompt: `คำถามภาษาไทยข้อ ${i + 1}`,
+        choices: ["ก", "ข", "ค", "ง"],
+        answerIndex: 0,
+        explanation: "เฉลย",
+      })),
+    };
+    const lessonFile: KruR2LessonFile = {
+      version: "2026.12.2",
+      lessonId,
+      updatedAt: "2026-12-19T12:00:00Z",
+      doc: {
+        id: lessonId,
+        version: 1,
+        title: "PreStudy คอมพิวเตอร์",
+        subtitle: "สรุปเครือข่ายและโครงสร้างข้อมูล",
+        kicker: "ปูพื้นฐาน · วิชาเอกคอมพิวเตอร์",
+        sections: [
+          {
+            id: "sec-1",
+            title: "โครงสร้างข้อมูล",
+            blocks: [
+              { type: "paragraph", text: "เรียนรู้ **Stack** และ **Queue**" },
+              { type: "trap", text: "จุดระวัง: อย่าสลับ LIFO กับ FIFO" },
+            ],
+          },
+        ],
+        quiz: shard.questions.map((q) => q.id),
+        practiceSetId: TEST_SET_ID,
+      },
+    };
+    const otherLessonFile: KruR2LessonFile = {
+      version: "2026.12.2",
+      lessonId: otherMajorLessonId,
+      updatedAt: "2026-12-19T12:00:00Z",
+      doc: {
+        id: otherMajorLessonId,
+        version: 1,
+        title: "PreStudy ภาษาไทย",
+        subtitle: "สรุปหลักภาษาไทย",
+        sections: [{ id: "sec-1", title: "เสียง", blocks: [{ type: "paragraph", text: "ไตรยางศ์" }] }],
+        quiz: otherShard.questions.map((q) => q.id),
+      },
+    };
+    const manifest: KruR2Manifest = {
+      ...SAMPLE_MANIFEST,
+      version: "2026.12.2",
+      totalQuestions: 10,
+      lessonCount: 2,
+      tracks: [
+        { ...SAMPLE_MANIFEST.tracks[0]!, questionCount: 5 },
+        {
+          id: "b-major-01",
+          key: kruTrackKey("b-major-01"),
+          partId: "b",
+          subjectId: "b-major",
+          majorId: "major-01",
+          title: "ภาษาไทย",
+          questionCount: 5,
+          topicIds: ["b-major-01"],
+        },
+      ],
+      lessons: [
+        {
+          id: lessonId,
+          partId: "b",
+          subjectId: "b-major",
+          majorId: "major-06",
+          tier: "prestudy",
+          order: 36,
+          title: "PreStudy คอมพิวเตอร์",
+          description: "สรุปเครือข่ายและโครงสร้างข้อมูล",
+          topicIds: ["b-major-06"],
+          ready: true,
+        },
+        {
+          id: otherMajorLessonId,
+          partId: "b",
+          subjectId: "b-major",
+          majorId: "major-01",
+          tier: "prestudy",
+          order: 31,
+          title: "PreStudy ภาษาไทย",
+          description: "สรุปหลักภาษาไทย",
+          topicIds: ["b-major-01"],
+          ready: true,
+        },
+      ],
+    };
+
+    await env.KRU_CONTENT_R2!.put(TEST_TRACK_KEY, JSON.stringify(shard));
+    await env.KRU_CONTENT_R2!.put(kruTrackKey("b-major-01"), JSON.stringify(otherShard));
+    await env.KRU_CONTENT_R2!.put(kruLessonKey(lessonId), JSON.stringify(lessonFile));
+    await env.KRU_CONTENT_R2!.put(kruLessonKey(otherMajorLessonId), JSON.stringify(otherLessonFile));
+    await env.KRU_CONTENT_R2!.put(KRU_R2_MANIFEST_KEY, JSON.stringify(manifest));
+    await env.KRU_CONTENT_R2!.put(KRU_R2_FLASHCARDS_KEY, JSON.stringify(SAMPLE_FLASHCARDS));
+    resetKruR2Cache();
+
+    const { client, userId } = await signUp();
+    await client.put("/api/kru/profile", { expectUserId: userId, partial: true, majorId: "major-06" });
+
+    // Catalog merges R2 lessons and exposes lessonCount.
+    const cat = await client.get<KruCatalogResponse>("/api/kru/catalog");
+    expect(cat.status).toBe(200);
+    expect(cat.body.lessonCount).toBe(2);
+    expect(cat.body.catalog.lessons.some((l) => l.id === lessonId)).toBe(true);
+    expect(cat.body.catalog.parts.find((p) => p.id === "b")?.contentReady).toBe(true);
+
+    // GET /lessons/:id returns lesson + 5 public quiz questions (zero answer keys).
+    const lessonRes = await client.get<KruLessonResponse>(`/api/kru/lessons/${lessonId}`);
+    expect(lessonRes.status).toBe(200);
+    expect(lessonRes.body.doc.title).toBe("PreStudy คอมพิวเตอร์");
+    expect(lessonRes.body.quiz).toHaveLength(5);
+    assertNoAnswerFields(lessonRes.body.quiz);
+
+    // PUT /lessons/:id/reading persists section ids for R2 lessons.
+    const readRes = await client.put<{ seen: string[] }>(`/api/kru/lessons/${lessonId}/reading`, {
+      seen: ["sec-1"],
+      expectUserId: userId,
+    });
+    expect(readRes.status).toBe(200);
+    expect(readRes.body.seen).toContain("sec-1");
+
+    // Stale quizRev is rejected.
+    const stale = await client.post(`/api/kru/lessons/${lessonId}/quiz`, {
+      answers: shard.questions.map((q) => ({ questionId: q.id, choice: 1 })),
+      quizRev: "00000000",
+    });
+    expect(stale.status).toBe(409);
+
+    // Valid quiz submission scores R2 questions and exposes refRule/trapNote in review.
+    const quizRes = await client.post<KruQuizResponse>(`/api/kru/lessons/${lessonId}/quiz`, {
+      answers: shard.questions.map((q) => ({ questionId: q.id, choice: 1 })),
+      quizRev: lessonRes.body.quizRev,
+      submissionId: crypto.randomUUID(),
+    });
+    expect(quizRes.status).toBe(200);
+    expect(quizRes.body.correct).toBe(5);
+    expect(quizRes.body.pct).toBe(100);
+    expect(quizRes.body.review[0]?.refRule).toBe("OSI Model / RFC 9293 (Transmission Control Protocol)");
+    expect(quizRes.body.review[0]?.trapNote).toContain("UDP");
+
+    // GET /lessons includes updated understanding for R2 lesson.
+    const listRes = await client.get<KruLessonsResponse>("/api/kru/lessons");
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.understanding[lessonId]).toBe(100);
+
+    // Calendar accepts R2 lesson id for study mark.
+    const calRes = await client.post("/api/kru/calendar", {
+      day: "2026-12-20",
+      type: "study",
+      lessonId,
+      repeat: "none",
+      clientId: crypto.randomUUID(),
+    });
+    expect(calRes.status).toBe(201);
+
+    // Single lesson print returns R2 lesson + answers.
+    const printOne = await client.get<KruPrintResponse>(`/api/kru/lessons/${lessonId}/print`);
+    expect(printOne.status).toBe(200);
+    expect(printOne.body.lessons).toHaveLength(1);
+    expect(printOne.body.lessons[0]?.questions).toHaveLength(5);
+
+    // Grant paid pass and verify /print/all?part=b filters to learner's majorId (major-06, not major-01).
+    const now = Date.now();
+    await env.DB.prepare(
+      "INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, revoked_at) VALUES (?, ?, 'month', 45, ?, ?, ?, NULL)",
+    )
+      .bind(`test-paid-${userId}`, userId, now - 1000, now - 1000, now + 86_400_000)
+      .run();
+    const printB = await client.get<KruPrintResponse>("/api/kru/print/all?part=b");
+    expect(printB.status).toBe(200);
+    expect(printB.body.lessons.map((l) => l.doc.id)).toEqual([lessonId]);
+
+    // Corrupt lesson JSON fails safely with 404 (never 500).
+    await env.KRU_CONTENT_R2!.put(kruLessonKey(lessonId), "{broken json");
+    resetKruR2Cache();
+    const broken = await client.get(`/api/kru/lessons/${lessonId}`);
+    expect(broken.status).toBe(404);
   });
 });
