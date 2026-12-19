@@ -648,7 +648,7 @@ app.post('/account/delete', async (c) => {
   if (user.id !== userId) return c.json({ error: 'account_changed' }, 409, noStore);
 
   const guest = !!(user as { isAnonymous?: boolean | null }).isAnonymous;
-  const { usersDeleted, progressErased } = await deleteAccount(c.env.DB, progressNs(c), user.id, requestId);
+  const { usersDeleted, progressErased } = await deleteAccount(c.env.DB, progressNs(c), user.id, requestId, Date.now(), c.env.SLIP_R2);
   // Counts only: no user ID or email in the logs.
   console.log(JSON.stringify({ event: 'account_deleted', guest, usersDeleted, progressErased }));
   await appendClearedCookies(c);

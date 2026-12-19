@@ -99,6 +99,13 @@
       "when": 1797900000000,
       "tag": "0013_promptpay",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1798000000000,
+      "tag": "0014_slip_hardening",
+      "breakpoints": true
     }
   ]
 }

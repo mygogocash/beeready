@@ -43,7 +43,7 @@ const DAY_MS = 86_400_000;
 export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
   { table: 'pass', column: 'user_id' },
   { table: 'promo_claim', column: 'user_id' },
-  // PromptPay orders (promptpay.ts). Slip pictures in the optional SLIP_R2 bucket are not removed here.
+  // PromptPay orders (promptpay.ts). Slip objects in SLIP_R2 are deleted in deleteAccount; `used_slip` is never deleted.
   { table: 'pp_order', column: 'user_id' },
 ];
 
@@ -256,7 +256,21 @@ export async function deleteAccount(
   userId: string,
   requestId: string,
   now: number = Date.now(),
+  slipR2?: R2Bucket,
 ): Promise<{ usersDeleted: number; progressErased: boolean }> {
+  // Best-effort remove any retained PromptPay slip images before deleting pp_order rows.
+  // Never delete from `used_slip` (immutable replay-prevention table, hashed trans_ref only).
+  if (slipR2) {
+    try {
+      const { results } = await db
+        .prepare(`SELECT slip_key FROM pp_order WHERE user_id = ? AND slip_key IS NOT NULL`)
+        .bind(userId)
+        .all<{ slip_key: string }>();
+      await Promise.allSettled(results.map((r) => slipR2.delete(r.slip_key)));
+    } catch (e) {
+      console.warn(JSON.stringify({ event: 'slip_cleanup_failed', error: String(e) }));
+    }
+  }
   const steps = await db.batch([
     enqueuePurge(db, userId, now),
     db

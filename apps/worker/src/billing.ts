@@ -10,6 +10,7 @@ import Stripe from 'stripe';
 import type { Env } from './env';
 import { readJsonLimited, readTextLimited } from './http';
 import { activePricing, loadSettings } from './kru/settings';
+import { promptpayEnabled } from './promptpay';
 
 /**
  * Paid access is a one-time pass (no auto-renew), bought through Stripe Checkout in payment mode:
@@ -67,7 +68,7 @@ export async function pricing(env: Env, userId: string | null): Promise<BillingS
   return {
     enabled: billingEnabled(env),
     card: billingEnabled(env) && !!env.STRIPE_PUBLISHABLE_KEY,
-    promptpay: !!env.PROMPTPAY_ID,
+    promptpay: promptpayEnabled(env),
     prices: {
       month: { list: pr.month, price: pr.month },
       year: { list: pr.yearList, price: pr.year },
