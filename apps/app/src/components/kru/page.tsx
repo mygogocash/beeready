@@ -170,7 +170,7 @@ function Footer() {
   );
 }
 
-/** The page's toast (lib/kru-toast): pinned to the bottom of the screen, above the content. */
+/** The page's toast (lib/kru-toast): pinned to the top of the screen, above the content. */
 function KruToast() {
   const t = useKruToast();
   if (!t) return null;
@@ -184,8 +184,8 @@ function KruToast() {
       </View>
     );
   return (
-    // Fixed like the cookie banner and above it, so its close button is never covered.
-    <View pointerEvents="box-none" style={{ position: 'fixed' } as object} className="inset-x-0 bottom-6 z-50 items-center px-4">
+    // Top of the screen like the done toast (L's toast rule), clear of the cookie banner at the bottom.
+    <View pointerEvents="box-none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-4 md:top-4">
       <SlideUp key={t.id}>
         <ToastView text={t.text} tone={t.tone === 'error' ? 'error' : 'info'} onClose={hideToast} />
       </SlideUp>
