@@ -1,15 +1,12 @@
-import { Icon } from '@/studio/ui/icons'
+import { LOGO_COLOR } from './brand-logo'
 
-/** The studio's mark: Loopo's accent tile with BeeReady's name. */
+/** The studio's mark: the real BeeReady logo, with the studio name beside it. */
 export function Brand({ subtitle = 'Studio' }: { subtitle?: string }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="flex size-7 items-center justify-center rounded-fu-sm text-white shadow-fu-button [background:var(--fu-accent-grad)]">
-        <Icon name="layers" size={15} />
-      </span>
-      <span className="text-[15px] font-medium tracking-[-0.02em] text-fu-ink">
-        BeeReady <span className="text-fu-muted">{subtitle}</span>
-      </span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={LOGO_COLOR} alt="BeeReady" width={110} height={30} className="h-[30px] w-auto" />
+      <span className="text-[15px] font-medium tracking-[-0.02em] text-fu-muted">{subtitle}</span>
     </div>
   )
 }

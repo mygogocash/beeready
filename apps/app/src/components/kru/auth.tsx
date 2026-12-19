@@ -49,6 +49,19 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
   );
 }
 
+/** A thin line with "หรือ" in the middle: between the default email method and the optional ones. */
+export function OrDivider() {
+  return (
+    <View className="flex-row items-center gap-3" accessibilityRole="none">
+      <View className="h-px flex-1 bg-cocoa-200" />
+      <Text variant="small" tone="muted">
+        หรือ
+      </Text>
+      <View className="h-px flex-1 bg-cocoa-200" />
+    </View>
+  );
+}
+
 export function Field({
   label,
   value,
@@ -73,9 +86,9 @@ export function Field({
  * Left side of log-in and register: name tag, headline, one line, and a bee from the sticker set
  * (log-in waves hello; register shows the free-trial sign). It replaced the old login art.
  */
-export function AuthIntro({ sticker = 'bee-wave' }: { sticker?: StickerName }) {
+export function AuthIntro({ sticker = 'bee-wave', pinned }: { sticker?: StickerName; pinned?: boolean }) {
   return (
-    <View className="min-w-full sm:min-w-[280px] flex-1 justify-center gap-4">
+    <View className={`min-w-full flex-1 gap-4 sm:min-w-[280px] ${pinned ? 'md:sticky md:top-6 md:self-start' : 'justify-center'}`}>
       <Highlight size="h2">BeeReady</Highlight>
       <Text variant="h3">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว</Text>
       <Text>เรียนสั้น ๆ ฝึกทำโจทย์ แล้วดูว่าต้องเน้นตรงไหน ครบทั้งภาค ก ข และ ค ในที่เดียว</Text>

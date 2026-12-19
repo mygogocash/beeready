@@ -218,7 +218,7 @@ export function KruPage({
         <Header auth={auth} />
         {mounted && auth === undefined ? <MeRetry /> : null}
         {/* Blocks fade up into place top to bottom when the page opens (off with reduced motion). */}
-        <View className="gap-6 md:gap-8">
+        <View className="gap-6 pt-4 md:gap-8 md:pt-8">
           {mounted
             ? blocks(children).map(({ key, node: c }, i) =>
                 // A popup is a layer, not a block: leave it unwrapped so it adds no gap.
