@@ -265,6 +265,38 @@ describe("PromptPay orders", () => {
 		expect(await res.json()).toMatchObject({ promptpay: false });
 	});
 
+	it("deletes newly uploaded SLIP_R2 object when the DB UPDATE throws a non-UNIQUE error", async () => {
+		const r2 = makeMemoryR2();
+		const { client } = await member("db-err");
+		const order = await client.post("/api/billing/promptpay", { plan: "month" });
+		nextSlip = { ok: false, reason: "unavailable" };
+
+		const realDb = env.DB;
+		const wrappedDb = {
+			batch: (stmts: D1PreparedStatement[]) => realDb.batch(stmts),
+			exec: (query: string) => realDb.exec(query),
+			dump: () => realDb.dump(),
+			withSession: (constraintOrBookmark?: string) => realDb.withSession(constraintOrBookmark),
+			prepare: (sql: string) => {
+				const stmt = realDb.prepare(sql);
+				if (sql.includes("UPDATE pp_order SET status = ?, reason = ?")) {
+					return {
+						bind: () => ({
+							run: async () => {
+								throw new Error("D1_ERROR: disk full");
+							},
+						}),
+					} as unknown as D1PreparedStatement;
+				}
+				return stmt;
+			},
+		} as unknown as D1Database;
+
+		const res = await slipWithEnv(client, order.body.id, { DB: wrappedDb, SLIP_R2: r2.bucket }, "orphan-slip");
+		expect(res.status).toBe(500);
+		expect(r2.store.size).toBe(0);
+	});
+
 	it("rejects a wrong amount or receiver, then the learner can ask the team", async () => {
 		const { client } = await member("ng");
 		const order = await client.post("/api/billing/promptpay", { plan: "month" });

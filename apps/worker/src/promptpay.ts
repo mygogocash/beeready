@@ -317,7 +317,10 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
         .run();
     } catch (e) {
       // Unique trans_ref: the same slip was just used by another order. Guard status so a concurrent paid order is never overwritten.
-      if (!String(e).includes('UNIQUE')) throw e;
+      if (!String(e).includes('UNIQUE')) {
+        await deleteSlipObject(c.env.SLIP_R2, slipKey);
+        throw e;
+      }
       await c.env.DB.prepare(
         `UPDATE pp_order SET status = 'rejected', reason = 'duplicate', checked_at = ? WHERE id = ? AND status IN ('open', 'rejected')`,
       )
