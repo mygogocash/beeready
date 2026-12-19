@@ -1,0 +1,460 @@
+import {
+  type BillingStatus,
+  DEFAULT_PRICING,
+  PASS_DAYS,
+  type PassPlan,
+  type PromptPayOrder,
+  SLIP_MAX_BYTES,
+  bangkokDay,
+  formatThaiDate,
+} from '@beeready/shared';
+import type { Stripe, StripeElements } from '@stripe/stripe-js';
+import { router, useLocalSearchParams } from 'expo-router';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, View } from 'react-native';
+
+import { Loading, NoticePopup, Sticker } from '@/components/bee';
+import { BackLink, KruPage } from '@/components/kru/page';
+import { ApiError, api } from '@/lib/api';
+import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+
+import { PT } from './plans';
+
+const baht = (n: number) => `฿${Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const DAY = 86_400_000;
+const thaiDate = (ms: number) => formatThaiDate(bangkokDay(ms));
+const thaiTime = (ms: number) =>
+  new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+const thaiShort = (ms: number) => thaiDate(ms).replace(/ \d{4}$/, '');
+const mmss = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const SLIP_ART = require('../../../assets/kru/slip.webp');
+
+const COCOA = '#4A2C1C';
+
+function OkIcon() {
+  return (
+    <svg viewBox="0 0 100 100" width={48} height={48} style={{ flex: 'none' }} aria-hidden>
+      <circle cx={50} cy={50} r={44} fill="#2E9E5B" stroke={COCOA} strokeWidth={5} />
+      <path d="M30 52 L44 66 L70 36" fill="none" stroke="#fff" strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function BadIcon() {
+  return (
+    <svg viewBox="0 0 100 100" width={48} height={48} style={{ flex: 'none' }} aria-hidden>
+      <circle cx={50} cy={50} r={44} fill="#E5484D" stroke={COCOA} strokeWidth={5} />
+      <path d="M50 26 L50 56" stroke="#fff" strokeWidth={10} strokeLinecap="round" />
+      <circle cx={50} cy={73} r={6.5} fill="#fff" />
+    </svg>
+  );
+}
+
+function Btn({ label, onPress, solid = true, disabled, busy, testID, className = '' }: { label: string; onPress?: () => void; solid?: boolean; disabled?: boolean; busy?: boolean; testID?: string; className?: string }) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      disabled={disabled || busy}
+      onPress={onPress}
+      className={`min-h-[56px] flex-row items-center justify-center gap-2 rounded-[16px] border-2 border-cocoa-900 ${solid ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''} ${className}`}
+    >
+      {busy ? <ActivityIndicator color={solid ? '#fff' : COCOA} /> : null}
+      <PT className={`text-[19px] font-bold ${solid ? 'text-white' : ''}`}>{label}</PT>
+    </Pressable>
+  );
+}
+
+function SlipImage({ size }: { size: number }) {
+  return <Image source={SLIP_ART} style={{ width: size, height: size }} resizeMode="contain" />;
+}
+
+const REASON: Record<string, [string, (o: PromptPayOrder) => string]> = {
+  amount: ['สลิปไม่ตรงกับยอดนี้', (o) => (o.slipAmount != null ? `ยอดในสลิป ${baht(o.slipAmount)} ไม่ใช่ ${baht(o.amount)}` : `ยอดที่ต้องโอนคือ ${baht(o.amount)}`)],
+  receiver: ['สลิปนี้โอนไปบัญชีอื่น', () => 'สแกน QR ด้านบนแล้วโอนใหม่'],
+  too_old: ['สลิปนี้เก่ากว่าคำสั่งซื้อ', () => 'แนบสลิปที่โอนหลังสแกน QR นี้'],
+  duplicate: ['สลิปนี้ถูกใช้ไปแล้ว', () => 'แนบสลิปของการโอนครั้งนี้'],
+  unreadable: ['อ่านสลิปไม่ออก', () => 'ถ่ายให้เห็นทั้งใบ แล้วลองอีกครั้ง'],
+};
+
+/** Shrinks a big photo to a JPEG under the 2 MB slip limit (web). */
+async function fitSlip(file: File): Promise<Blob> {
+  if (file.size <= SLIP_MAX_BYTES && /^image\/(jpeg|png|webp|heic)$/.test(file.type)) return file;
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('slip'))), 'image/jpeg', 0.85));
+}
+
+function SlipBox({ children, tone }: { children: ReactNode; tone: 'empty' | 'file' | 'ok' | 'bad' }) {
+  const cls =
+    tone === 'empty'
+      ? 'border-dashed border-[#CDBBA6] bg-[#FFFCF5]'
+      : tone === 'ok'
+        ? 'border-solid border-[#2E9E5B] bg-[#EEF8F1]'
+        : tone === 'bad'
+          ? 'border-solid border-[#E5484D] bg-[#FDEEEE]'
+          : 'border-solid border-cocoa-900 bg-white';
+  return <View className={`mt-[18px] flex-row items-center gap-[10px] rounded-[18px] border-2 p-3 md:gap-[14px] md:p-4 ${cls}`}>{children}</View>;
+}
+
+function CardPay({ plan, price, userId, onPaid }: { plan: PassPlan; price: number; userId: string; onPaid: () => void }) {
+  const host = useRef<View | null>(null);
+  const stripeRef = useRef<{ stripe: Stripe; elements: StripeElements } | null>(null);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [key] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : undefined));
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const intent = await api.billingIntent(plan, userId, key);
+        const { loadStripe } = await import('@stripe/stripe-js');
+        const stripe = await loadStripe(intent.publishableKey, { locale: 'th' });
+        if (!stripe || !alive) return;
+        const elements = stripe.elements({
+          clientSecret: intent.clientSecret,
+          fonts: [{ cssSrc: 'https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap' }],
+          appearance: {
+            theme: 'stripe',
+            variables: { fontFamily: 'Sarabun, sans-serif', colorPrimary: COCOA, colorText: COCOA, colorTextPlaceholder: '#b3a495', borderRadius: '14px', fontSizeBase: '17px', spacingUnit: '4px' },
+            rules: {
+              '.Input': { border: '1.5px solid #CDBBA6', boxShadow: 'none', padding: '14px 16px' },
+              '.Input:focus': { border: `1.5px solid ${COCOA}`, boxShadow: '0 0 0 3px #D6EFFC' },
+              '.Label': { fontWeight: '700', fontSize: '15px', marginBottom: '6px' },
+            },
+          },
+        });
+        const el = elements.create('payment', { layout: 'tabs', fields: { billingDetails: { name: 'auto' } } });
+        el.mount(host.current as unknown as HTMLElement);
+        el.on('ready', () => alive && setReady(true));
+        stripeRef.current = { stripe, elements };
+      } catch (e) {
+        if (alive) setError(e instanceof ApiError && (e.code === 'card_off' || e.code === 'billing_off') ? 'ชำระด้วยบัตรเปิดเร็ว ๆ นี้ ใช้พร้อมเพย์ได้เลย' : 'โหลดฟอร์มบัตรไม่สำเร็จ ลองอีกครั้ง');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [plan, userId, key]);
+
+  const pay = async () => {
+    const s = stripeRef.current;
+    if (!s || busy) return;
+    setBusy(true);
+    setError(null);
+    const { error: err, paymentIntent } = await s.stripe.confirmPayment({
+      elements: s.elements,
+      redirect: 'if_required',
+      confirmParams: { return_url: `${window.location.origin}/kru/checkout?plan=${plan}&paid=1` },
+    });
+    setBusy(false);
+    if (err) setError(err.message ?? 'ชำระไม่สำเร็จ ลองอีกครั้ง');
+    else if (paymentIntent?.status === 'succeeded' || paymentIntent?.status === 'processing') onPaid();
+  };
+
+  return (
+    <View>
+      <View ref={host as never} testID="checkout-card-element" className="mt-4 min-h-[60px]" />
+      {!ready && !error ? <ActivityIndicator className="mt-4" color={COCOA} /> : null}
+      {error ? <PT className="mt-3 text-[15px] text-[#B42318]" testID="checkout-card-error">{error}</PT> : null}
+      <Btn className="mt-[22px]" label={`ชำระ ${baht(price)}`} onPress={() => void pay()} disabled={!ready} busy={busy} testID="checkout-card-pay" />
+    </View>
+  );
+}
+
+function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: PromptPayOrder) => void; onReview: () => void }) {
+  const [order, setOrder] = useState<PromptPayOrder | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [file, setFile] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement | null>(null);
+
+  const make = useCallback(async () => {
+    setError(null);
+    try {
+      const o = await api.promptpayOrder(plan);
+      setOrder(o);
+      setQr(o.qrSvg ?? null);
+      setFile(null);
+    } catch {
+      setError('สร้าง QR ไม่สำเร็จ ลองอีกครั้ง');
+    }
+  }, [plan]);
+
+  useEffect(() => {
+    void make();
+  }, [make]);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const choose = () => {
+    if (typeof document === 'undefined') return;
+    if (!picker.current) {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.onchange = () => {
+        const f = input.files?.[0];
+        if (f) {
+          setFile(f);
+          setOrder((o) => (o && o.status === 'rejected' ? { ...o, status: 'open', reason: null } : o));
+        }
+        input.value = '';
+      };
+      picker.current = input;
+    }
+    picker.current.click();
+  };
+
+  const send = async () => {
+    if (!order || !file || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const o = await api.promptpaySlip(order.id, await fitSlip(file));
+      setOrder(o);
+      if (o.status === 'paid') onPaid(o);
+      if (o.status === 'review') onReview();
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 413 ? 'รูปใหญ่เกิน 2 MB ลองรูปอื่น' : 'ส่งสลิปไม่สำเร็จ ลองอีกครั้ง');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const askTeam = async () => {
+    if (!order) return;
+    try {
+      setOrder(await api.promptpayReview(order.id));
+      onReview();
+    } catch {
+      setError('ส่งให้ทีมงานไม่สำเร็จ ลองอีกครั้ง');
+    }
+  };
+
+  if (!order) return error ? <PT className="mt-4 text-[15px] text-[#B42318]">{error}</PT> : <ActivityIndicator className="mt-6" color={COCOA} />;
+  const left = order.qrExpiresAt - now;
+  const status = sending ? 'checking' : order.status;
+
+  return (
+    <View>
+      <View className="mt-[18px] items-center gap-[10px]">
+        <View className="rounded-[8px] bg-[#113566] px-[14px] py-1">
+          <PT className="text-[15px] font-bold text-white">PromptPay</PT>
+        </View>
+        {left > 0 && qr ? (
+          // eslint-disable-next-line react/no-danger
+          <View className="h-[200px] w-[200px] rounded-[16px] border-2 border-cocoa-900 bg-white p-[10px]" testID="checkout-qr">
+            <div style={{ width: '100%', height: '100%' }} dangerouslySetInnerHTML={{ __html: qr }} />
+          </View>
+        ) : (
+          <View className="h-[200px] w-[200px] items-center justify-center gap-3 rounded-[16px] border-2 border-[#EADBBE] bg-[#FFFCF5] p-4">
+            <PT className="text-center text-[16px] font-bold">QR หมดอายุแล้ว</PT>
+            <Btn label="สร้าง QR ใหม่" solid={false} onPress={() => void make()} className="min-h-[44px] px-4" testID="checkout-qr-new" />
+          </View>
+        )}
+        <PT className="text-center text-[16px]">สแกนด้วยแอปธนาคารไหนก็ได้</PT>
+        {left > 0 ? <PT className="text-[17px] font-bold">{`⏱ QR หมดอายุใน ${mmss(left)}`}</PT> : null}
+      </View>
+
+      <View className="mt-[18px] flex-row items-center gap-[10px]">
+        <View className="h-px flex-1 bg-[#EADBBE]" />
+        <PT className="text-[14px] text-[#8A7767]">โอนเสร็จแล้ว?</PT>
+        <View className="h-px flex-1 bg-[#EADBBE]" />
+      </View>
+
+      {status === 'paid' ? (
+        <>
+          <SlipBox tone="ok">
+            <SlipImage size={56} />
+            <View className="flex-1">
+              <PT className="text-[16px] font-bold md:text-[17px]">ตรวจสลิปแล้ว ถูกต้อง</PT>
+              <PT className="text-[13px] text-[#8A7767] md:text-[14px]">{`ยอด ${baht(order.amount)} · บัญชี BeeReady${order.paidAt ? ` · ${thaiShort(order.paidAt)} ${thaiTime(order.paidAt)}` : ''}`}</PT>
+            </View>
+            <OkIcon />
+          </SlipBox>
+          <Btn className="mt-[22px]" label="เริ่มเรียนเลย" onPress={() => router.replace('/kru')} testID="checkout-pp-start" />
+        </>
+      ) : status === 'rejected' && order.reason ? (
+        <>
+          <SlipBox tone="bad">
+            <SlipImage size={56} />
+            <View className="flex-1">
+              <PT className="text-[16px] font-bold md:text-[17px]">{REASON[order.reason]?.[0] ?? 'ตรวจสลิปไม่ผ่าน'}</PT>
+              <PT className="text-[13px] text-[#8A7767] md:text-[14px]">{REASON[order.reason]?.[1](order) ?? ''}</PT>
+            </View>
+            <BadIcon />
+          </SlipBox>
+          <Btn className="mt-[22px]" label="ส่งสลิปใหม่" onPress={choose} testID="checkout-pp-retry" />
+          <Btn className="mt-[10px]" solid={false} label="ให้ทีมงานตรวจให้" onPress={() => void askTeam()} testID="checkout-pp-team" />
+        </>
+      ) : file ? (
+        <>
+          <SlipBox tone="file">
+            <SlipImage size={56} />
+            <View className="flex-1">
+              <PT className="text-[16px] font-bold md:text-[17px]">{file.name}</PT>
+              {status === 'checking' ? (
+                <View className="mt-[6px] self-start rounded-full bg-[#FFF1CC] px-3 py-[3px]">
+                  <PT className="text-[14px] font-bold">⏳ กำลังตรวจสอบ</PT>
+                </View>
+              ) : null}
+            </View>
+            {status !== 'checking' ? (
+              <Pressable onPress={choose} accessibilityRole="button">
+                <PT className="text-[16px] underline">เปลี่ยน</PT>
+              </Pressable>
+            ) : null}
+          </SlipBox>
+          <Btn
+            className="mt-[22px]"
+            label={status === 'checking' ? 'ส่งสลิปแล้ว รอเปิดสิทธิ์' : 'ส่งสลิปตรวจสอบ'}
+            busy={status === 'checking'}
+            onPress={() => void send()}
+            testID="checkout-pp-send"
+          />
+        </>
+      ) : (
+        <>
+          <Pressable onPress={choose} accessibilityRole="button" testID="checkout-pp-pick">
+            <SlipBox tone="empty">
+              <View className="h-[52px] w-[52px] items-center justify-center rounded-[14px] bg-[#FFF1CC]">
+                <SlipImage size={44} />
+              </View>
+              <View className="flex-1">
+                <PT className="text-[16px] font-bold md:text-[17px]">แนบสลิปโอนเงิน</PT>
+                <PT className="text-[13px] text-[#8A7767] md:text-[14px]">แตะเพื่อเลือกรูป</PT>
+              </View>
+            </SlipBox>
+          </Pressable>
+          <Btn className="mt-[22px]" label="ส่งสลิปตรวจสอบ" disabled onPress={() => undefined} testID="checkout-pp-send" />
+        </>
+      )}
+      {error ? <PT className="mt-3 text-[15px] text-[#B42318]">{error}</PT> : null}
+    </View>
+  );
+}
+
+/** In-app checkout (approved design B): order summary left, card / PromptPay right. */
+export default function CheckoutPage() {
+  const me = useKruMe();
+  const params = useLocalSearchParams<{ plan?: string; paid?: string }>();
+  const plan: PassPlan = params.plan === 'month' ? 'month' : 'year';
+  const [status, setStatus] = useState<BillingStatus | null>(null);
+  const [tab, setTab] = useState<'card' | 'pp' | null>(null);
+  const [popup, setPopup] = useState<'paid' | 'wait' | null>(params.paid === '1' ? 'paid' : null);
+  const [until, setUntil] = useState<number | null>(null);
+
+  useEffect(() => {
+    api
+      .billingStatus()
+      .then((s) => {
+        setStatus(s);
+        setTab((t) => t ?? (s.card ? 'card' : s.promptpay ? 'pp' : 'card'));
+      })
+      .catch(() => setTab('card'));
+  }, []);
+
+  if (!me) return <KruPage testID="kru-checkout"><Loading /></KruPage>;
+
+  const price = status ? status.prices[plan].price : plan === 'year' ? DEFAULT_PRICING.year : DEFAULT_PRICING.month;
+  const passEnd = me.passUntil ?? me.trial.passUntil ?? status?.passUntil ?? null;
+  const from = Math.max(Date.now(), typeof passEnd === 'number' ? passEnd : 0);
+  const newUntil = until ?? from + PASS_DAYS[plan] * DAY;
+
+  const paid = (o?: PromptPayOrder) => {
+    if (o?.passUntil) setUntil(o.passUntil);
+    void refreshKruMe().catch(() => undefined);
+    if (!o) setPopup('paid');
+  };
+
+  const tabs: ['card' | 'pp', string][] = [];
+  if (status?.card !== false) tabs.push(['card', '💳 บัตร']);
+  if (status?.promptpay) tabs.push(['pp', '📱 พร้อมเพย์']);
+
+  return (
+    <KruPage testID="kru-checkout">
+      <View>
+      <BackLink href="/kru/plans" label="เปลี่ยนแพ็กเกจ" />
+      <View className="mt-5 gap-5 md:mt-7 md:flex-row md:gap-8">
+        <View testID="checkout-summary" className="rounded-[28px] border-2 border-cocoa-900 bg-[#FFF6DC] md:flex-1 p-5 md:p-7">
+          <PT className="font-head text-[24px] font-bold">สรุปคำสั่งซื้อ</PT>
+          <View className="mt-[18px] flex-row items-center justify-between gap-3">
+            <PT className="flex-shrink text-[18px]">{`แพ็กเกจ${plan === 'year' ? 'รายปี · 365' : 'รายเดือน · 30'} วัน`}</PT>
+            <PT className="text-[20px] font-bold">{baht(price)}</PT>
+          </View>
+          <View className="mt-[14px] hidden gap-2 md:flex">
+            {(plan === 'year' ? ['ฝึกไม่จำกัด ทุกภาค', 'แฟ้มสะสมงาน + สัมภาษณ์', 'จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ'] : ['ฝึกไม่จำกัด ทุกภาค', 'จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ']).map((t) => (
+              <PT key={t} className="text-[16px]">{`✓  ${t}`}</PT>
+            ))}
+          </View>
+          <View className="mt-[22px] flex-row items-baseline justify-between border-t-[1.5px] border-dashed border-cocoa-900 pt-[18px]">
+            <PT className="text-[18px] font-bold">ยอดชำระ</PT>
+            <PT className="font-head text-[34px] font-bold md:text-[40px]" testID="checkout-total">{baht(price)}</PT>
+          </View>
+          <PT className="mt-[10px] text-[15px] text-[#8A7767]">{`ใช้ได้ถึง ${thaiDate(newUntil)}`}</PT>
+          <View className="mt-auto hidden items-center pt-4 md:flex">
+            <Sticker name="bee-thumbs-up" size={170} />
+          </View>
+        </View>
+
+        <View testID="checkout-form" className="rounded-[28px] border-2 border-cocoa-900 bg-white p-5 md:flex-1 md:p-7">
+          <PT className="font-head text-[24px] font-bold">ชำระเงิน</PT>
+          {tabs.length > 1 ? (
+            <View className="mt-[18px] flex-row gap-3">
+              {tabs.map(([k, label]) => (
+                <Pressable
+                  key={k}
+                  testID={`checkout-tab-${k}`}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: tab === k }}
+                  onPress={() => setTab(k)}
+                  className={`flex-1 items-center justify-center rounded-[16px] border-2 p-[14px] ${tab === k ? 'border-cocoa-900 bg-[#D6EFFC]' : 'border-[#EADBBE] bg-white'}`}
+                >
+                  <PT className="text-[17px] font-bold">{label}</PT>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {tab === 'card' ? <CardPay plan={plan} price={price} userId={me.user.id} onPaid={() => paid()} /> : null}
+          {tab === 'pp' ? <PromptPayPay plan={plan} onPaid={(o) => paid(o)} onReview={() => setPopup('wait')} /> : null}
+          <PT className="mt-3 text-center text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
+        </View>
+      </View>
+      </View>
+
+      <NoticePopup
+        visible={popup === 'paid'}
+        sticker="bee-cheer-confetti"
+        title="ชำระเงินสำเร็จ!"
+        line={`ใช้งานเต็มรูปแบบได้ถึง ${thaiDate(newUntil)}`}
+        action={{ label: 'เริ่มเรียนเลย', onPress: () => router.replace('/kru'), testID: 'checkout-paid-start' }}
+        testID="checkout-paid"
+      />
+      <NoticePopup
+        visible={popup === 'wait'}
+        onClose={() => setPopup(null)}
+        sticker="bee-hourglass"
+        title="รอยืนยันพร้อมเพย์"
+        line="เปิดสิทธิ์ให้อัตโนมัติภายในไม่กี่นาที"
+        action={{ label: 'กลับหน้าแรก', onPress: () => router.replace('/kru'), testID: 'checkout-wait-home' }}
+        testID="checkout-wait"
+      />
+    </KruPage>
+  );
+}
