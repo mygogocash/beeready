@@ -95,9 +95,12 @@ export function track<E extends AnalyticsEventName>(
     console.warn(`[bee] analytics: dropped ${clean.dropped.join(', ')} from ${event}`);
   }
   // At once only under its own account's identity. An event that names another account (the Google
-  // account a guest just signed in to) waits until that account's ID is installed.
-  const mine =
-    !opts.owner || opts.owner === identity?.userId || (identity !== null && knownIds.get(opts.owner) === identity.id);
+  // account a guest just signed in to) waits until that account's ID is installed, and owner-less
+  // events wait while this tab's session may be stale (reconciling or revalidating).
+  const freshSession = !running && !revalidating && identity !== null && ctx.user?.id === identity.userId;
+  const mine = opts.owner
+    ? opts.owner === identity?.userId || (identity !== null && knownIds.get(opts.owner) === identity.id)
+    : freshSession;
   if (client && active && mine) {
     capture({ event, props: clean.props, now: !!opts.now });
   } else if (queue.length < MAX_QUEUE) {
@@ -148,6 +151,23 @@ function scheduleRetry() {
 
 /** Written at every account boundary, so the other open tabs drop their cached ID too. */
 const FORGET_KEY = 'bee.analytics.forget';
+/** BroadcastChannel fallback so other tabs hear account boundaries even if localStorage throws. */
+const FORGET_CHANNEL = 'bee.analytics.boundary';
+let boundaryChannel: BroadcastChannel | null = null;
+
+function ensureBoundaryChannel(): BroadcastChannel | null {
+  if (boundaryChannel || typeof BroadcastChannel === 'undefined') return boundaryChannel;
+  try {
+    boundaryChannel = new BroadcastChannel(FORGET_CHANNEL);
+    boundaryChannel.onmessage = () => {
+      dropIdentity();
+      updateAnalytics(ctx);
+    };
+  } catch {
+    boundaryChannel = null;
+  }
+  return boundaryChannel;
+}
 
 /**
  * After the bounded retries: try again when the tab comes back or the network returns. And an
@@ -170,20 +190,27 @@ function watchConnectivity() {
     dropIdentity();
     updateAnalytics(ctx);
   });
+  ensureBoundaryChannel();
 }
 
 /**
  * An account boundary ("ล้างความคืบหน้า", signing out): PostHog pauses until the next account's ID
  * is installed, and events not sent yet are dropped. A late ID response for the old account is
- * ignored. Other tabs do the same (FORGET_KEY).
+ * ignored. Other tabs do the same (FORGET_KEY + BroadcastChannel fallback), regardless of consent
+ * because withdrawn tabs still retain their cached `identity`.
  */
 export function forgetAnalyticsIdentity(): void {
   dropIdentity();
-  if (Platform.OS !== 'web' || !allowed()) return; // without consent no tab has an identity
+  if (Platform.OS !== 'web') return;
   try {
     window.localStorage.setItem(FORGET_KEY, String(Date.now()));
   } catch {
-    // blocked storage: other tabs pick the change up when they next fetch an ID
+    // blocked storage: BroadcastChannel below notifies live tabs, and revalidation covers reloads
+  }
+  try {
+    ensureBoundaryChannel()?.postMessage('forget');
+  } catch {
+    // BroadcastChannel unavailable or closed
   }
 }
 

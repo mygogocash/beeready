@@ -622,8 +622,24 @@ test.describe('consent', () => {
     await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
     const first = await analyticsIdOf(page);
 
-    // Learner A's mock exam cannot be uploaded yet: it waits on the device, unscored.
-    await page.route('**/api/attempts', (route) => route.abort());
+    // Hold Learner A's in-flight /api/attempts response until after guest B takes over.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let asked!: () => void;
+    const held = new Promise<void>((r) => (asked = r));
+    let hold = true;
+    await page.route('**/api/attempts', async (route) => {
+      if (route.request().method() === 'POST' && hold) {
+        hold = false;
+        const res = await route.fetch();
+        expect(res.ok()).toBe(true);
+        asked();
+        await released;
+        await route.fulfill({ response: res });
+        return;
+      }
+      await route.continue();
+    });
     await id(page, 'tab-practice').click();
     await id(page, 'mock-start-mock-1').click();
     await id(page, 'exam-start').click();
@@ -632,6 +648,7 @@ test.describe('consent', () => {
     await id(page, 'choice-2').click();
     await id(page, 'exam-submit').click();
     await id(page, 'submit-confirm').click();
+    await held;
     await expect(id(page, 'results-offline').or(id(page, 'results-scoring'))).toBeVisible();
     await id(page, 'results-home').click();
 
@@ -642,11 +659,8 @@ test.describe('consent', () => {
     const second = await replacementId(page, first);
     await expect.poll(() => rec.events.some((e) => e.distinct_id === second || e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
 
-    // Now A's set is uploaded (and scored) in B's session: its score is not B's activity.
-    await page.unroute('**/api/attempts');
-    const saved = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/attempts' && r.ok());
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await saved;
+    // Now release A's held /api/attempts response while B is active: its score is not B's activity.
+    release();
     await page.waitForTimeout(3000);
     expect(rec.events.filter((e) => e.event === 'mock_submit' && e.properties.distinct_id !== first).map((e) => e.properties.distinct_id)).toEqual([]);
     for (const e of rec.events) expect([first, second], e.event).toContain(e.properties.distinct_id);

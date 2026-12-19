@@ -27,6 +27,12 @@ export interface ExamSession {
    * account only (analytics). The Google account its guest signed in to on this page carries on.
    */
   owner?: string | null;
+  /**
+   * Immutable analytics owner: the account that originally started this exam. Reowning a draft
+   * during Google sign-in updates `owner` so the learner can resume, while `analyticsOwner` stays
+   * pinned to the guest so completion tracking enforces ID-equivalence.
+   */
+  analyticsOwner?: string | null;
 }
 
 export const sessionKey = (mockId: string) => `bee.exam.${mockId}`;
@@ -44,6 +50,7 @@ export function newSession(pack: QuestionPack, startedAt: number, deadline: numb
   return {
     v: 1,
     owner,
+    analyticsOwner: owner,
     packId: pack.id,
     packVersion: pack.version,
     startedAt,
@@ -92,7 +99,8 @@ export function readSession(mockId: string, pack: QuestionPack, owner: string | 
     }
     const times = Array.isArray(s.times) && s.times.length === n ? s.times.map((t) => (Number.isFinite(t) ? t : 0)) : Array(n).fill(0);
     const current = Number.isInteger(s.current) ? Math.min(n - 1, Math.max(0, s.current as number)) : 0;
-    return { ...(s as ExamSession), flags: s.flags!.map(Boolean), times, current };
+    const analyticsOwner = s.analyticsOwner ?? s.owner ?? null;
+    return { ...(s as ExamSession), analyticsOwner, flags: s.flags!.map(Boolean), times, current };
   } catch {
     return null;
   }

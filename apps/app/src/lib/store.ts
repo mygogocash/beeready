@@ -538,8 +538,11 @@ function reownExamDrafts(from: string, to: string) {
     for (let i = 0; i < ls.length; i++) {
       const key = ls.key(i);
       if (!key?.startsWith('bee.exam.')) continue;
-      const draft = readJson<{ owner?: unknown }>(ls, key);
-      if (draft?.owner === from) ls.setItem(key, JSON.stringify({ ...draft, owner: to }));
+      const draft = readJson<{ owner?: unknown; analyticsOwner?: unknown }>(ls, key);
+      if (draft?.owner === from) {
+        const analyticsOwner = typeof draft.analyticsOwner === 'string' || draft.analyticsOwner === null ? draft.analyticsOwner : draft.owner;
+        ls.setItem(key, JSON.stringify({ ...draft, owner: to, analyticsOwner }));
+      }
     }
   } catch {
     // storage blocked: there are no drafts either

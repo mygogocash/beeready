@@ -285,10 +285,11 @@ app.get('/me', async (c) => {
  * they sign in with Google, so the ID (and the funnels) stay the same.
  */
 app.get('/analytics/id', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  const seed = await progressNs(c).getByName(user.id).analyticsSeed(user.id);
-  const body: AnalyticsIdResponse = { id: await analyticsId(c.env.BETTER_AUTH_SECRET, seed), userId: user.id };
+  const res = await progressNs(c).getByName(user.id).analyticsSeed(user.id);
+  if ('error' in res) return c.json({ error: 'session_moved' }, 401, noStore);
+  const body: AnalyticsIdResponse = { id: await analyticsId(c.env.BETTER_AUTH_SECRET, res.seed), userId: user.id };
   return c.json(body, 200, noStore);
 });
 

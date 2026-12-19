@@ -12,7 +12,7 @@ import { Button, IconButton, Loading, Screen, T } from '@/components/ui';
 import { findMock, getExam, loadPack, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
 import { shareText } from '@/lib/share';
 import { track } from '@/lib/analytics';
-import { retrySync, useStore } from '@/lib/store';
+import { getState, retrySync, useStore } from '@/lib/store';
 
 /** Pops back to home (or replaces when home is not in the stack); replace('/') would stack a second tabs screen. */
 const goHome = () => router.dismissTo('/');
@@ -96,6 +96,7 @@ export default function ResultsScreen() {
 
   const onShare = async () => {
     if (sharing) return;
+    const owner = getState().user?.id;
     setSharing(true);
     const { correct, total, pct } = score;
     const what = result.kind === 'mock' ? 'ข้อสอบเสมือนจริง ก.พ. ภาค ก' : result.title;
@@ -104,7 +105,7 @@ export default function ResultsScreen() {
       text: `ฉันทำ${what} ได้ ${correct}/${total} (${pct}%) บน BeeReady 🐝`,
     });
     setSharing(false);
-    track('results_share', { kind: result.kind, outcome });
+    if (owner) track('results_share', { kind: result.kind, outcome }, { owner });
     if (outcome === 'copied') showToast('คัดลอกลิงก์แล้ว');
     else if (outcome === 'failed') showToast('แชร์ไม่สำเร็จ ลองอีกครั้งนะ');
   };

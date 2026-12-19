@@ -235,6 +235,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
       const attemptId = newId();
       // Scored on the server: the result has no score until the response arrives (or, offline, until
       // the queued set is sent).
+      const analyticsOwner = s.analyticsOwner ?? s.owner;
       recordResult(
         {
           id: attemptId,
@@ -248,8 +249,9 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
           xp: 0,
           score: null,
           timeLimitSec: limitSec,
-          // Its score is counted for the account that started it (analytics).
-          ...(s.owner ? { userId: s.owner } : {}),
+          // Its score is counted for the account that originally started it (analytics),
+          // even after Google linking reassigns `owner` so the learner can resume the draft.
+          ...(analyticsOwner ? { userId: analyticsOwner } : {}),
         },
         answers,
       );

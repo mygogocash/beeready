@@ -134,6 +134,28 @@ describe("GET /api/analytics/id", () => {
 		expect(reset.status).toBe(200);
 		expect(await idOf(guest)).toBe(id);
 	});
+
+	it("refuses analyticsSeed() while a guest object is moving, and returns 401 session_moved", async () => {
+		const guest = await signInGuest();
+		const guestId = (await guest.me()).id;
+		const move = await userProgress(guestId).exportForMove("dest-a", guestId);
+		expect("error" in move).toBe(false);
+		expect(await userProgress(guestId).analyticsSeed(guestId)).toEqual({ error: "moved" });
+		const res = await guest.get("/api/analytics/id");
+		expect(res.status).toBe(401);
+		expect(res.body).toEqual({ error: "session_moved" });
+	});
+
+	it("does not copy a guest's analytics seed into a second destination account", async () => {
+		const guest = await signInGuest();
+		const guestId = (await guest.me()).id;
+		const move = await userProgress(guestId).exportForMove("dest-a", guestId);
+		if ("error" in move) throw new Error("expected move dump");
+		await userProgress("dest-b").importData(move.dump, Date.now(), "dest-b");
+		expect((await userProgress("dest-b").exportData()).analyticsSeed).toBeUndefined();
+		await userProgress("dest-a").importData(move.dump, Date.now(), "dest-a");
+		expect((await userProgress("dest-a").exportData()).analyticsSeed).toBe(guestId);
+	});
 });
 
 describe("posthogConfig", () => {
