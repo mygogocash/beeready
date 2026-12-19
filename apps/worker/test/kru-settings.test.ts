@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { KRU_CATALOG, kruSet } from "@beeready/shared";
 import worker from "../src/index";
-import { activeOfficialDates, activePricing, forgetSettings, loadSettings, parseSetting, withSetting } from "../src/kru/settings";
+import { activeLearning, activeOfficialDates, activePricing, forgetSettings, loadSettings, maxDevices, parseSetting, saveSetting, withSetting } from "../src/kru/settings";
 import { promoConfig } from "../src/promo";
 import { ORIGIN } from "./helpers";
 
@@ -15,6 +15,7 @@ async function put(token: string | undefined, authorization: string | undefined,
 	const ctx = createExecutionContext();
 	Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
 	const headers: Record<string, string> = { "content-type": "application/json", ...(authorization ? { authorization } : {}) };
+	// Note for integrator: switch REPORTS_READ_TOKEN to SETTINGS_WRITE_TOKEN once billing-paywall merges.
 	const res = await worker.fetch(new Request(`${ORIGIN}/api/admin/kru-settings`, { method: "PUT", headers, body: JSON.stringify(body) }) as IncomingRequest, { ...(env as unknown as Env), REPORTS_READ_TOKEN: token }, ctx);
 	await waitOnExecutionContext(ctx);
 	return res;
@@ -64,5 +65,27 @@ describe("exam settings from the admin", () => {
 		forgetSettings();
 		await loadSettings(env.DB);
 		expect(promoConfig(env as never)).toEqual({ spots: 200, days: 30, trialDays: 14 });
+	});
+
+	it("validates and loads sessions and learning settings", async () => {
+		expect(parseSetting("sessions", { maxDevices: 3 })).toEqual({ maxDevices: 3 });
+		expect(parseSetting("sessions", { maxDevices: 0 })).toBeNull();
+		expect(parseSetting("sessions", { maxDevices: 21 })).toBeNull();
+		expect(parseSetting("learning", { dailyPlanSize: 15, subjectPassPct: { "a-english": 70 } })).toEqual({
+			dailyPlanSize: 15,
+			subjectPassPct: { "a-english": 70 },
+		});
+		expect(parseSetting("learning", { dailyPlanSize: 0, subjectPassPct: {} })).toBeNull();
+		expect(parseSetting("learning", { dailyPlanSize: 10, subjectPassPct: { BAD_KEY: 60 } })).toBeNull();
+
+		await saveSetting(env.DB, "sessions", { maxDevices: 4 });
+		await saveSetting(env.DB, "learning", { dailyPlanSize: 12, subjectPassPct: { "a-english": 75 } });
+		forgetSettings();
+		await loadSettings(env.DB);
+		expect(maxDevices()).toBe(4);
+		expect(activeLearning()).toEqual({ dailyPlanSize: 12, subjectPassPct: { "a-english": 75 } });
+
+		await env.DB.prepare("DELETE FROM kru_setting WHERE key IN ('sessions', 'learning')").run();
+		forgetSettings();
 	});
 });
