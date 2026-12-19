@@ -28,7 +28,7 @@ import {
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
-import { createAuth } from './auth';
+import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } from './auth';
 import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
 import { freeRoundRoutes } from './free-round';
@@ -51,10 +51,6 @@ export { UserProgress } from './progress-do';
 
 const JSON_MAX_BYTES = 64 * 1024;
 const DAY_MS = 86_400_000;
-
-function settingsWriteToken(env: Env): string | undefined {
-  return (env as Env & { SETTINGS_WRITE_TOKEN?: string }).SETTINGS_WRITE_TOKEN;
-}
 
 /**
  * One Worker:
@@ -205,6 +201,13 @@ app.route(
   '/kru',
   kruRoutes({
     user: (c, opts) => requireUser(c, opts),
+    userSession: async (c, opts) => {
+      const session = await requireSession(c, opts);
+      return session ? { user: session.user, sessionId: session.session.id } : null;
+    },
+    isSessionEvicted,
+    listSessions: listUserSessions,
+    revokeSession: revokeUserSession,
     progress: progressOf,
   }),
 );
@@ -398,7 +401,7 @@ app.get('/admin/reports', async (c) => {
  * SETTINGS_WRITE_TOKEN; 404 without it).
  */
 app.put('/admin/kru-settings', async (c) => {
-  const token = settingsWriteToken(c.env);
+  const token = c.env.SETTINGS_WRITE_TOKEN;
   if (!token) return c.json({ error: 'not_found' }, 404, noStore);
   if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
   const parsed = await readJsonLimited<{ key?: unknown; value?: unknown }>(c.req.raw, JSON_MAX_BYTES);

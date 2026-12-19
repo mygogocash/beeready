@@ -11,12 +11,15 @@ import { ORIGIN } from "./helpers";
 type Env = Parameters<typeof worker.fetch>[1];
 type IncomingRequest = Parameters<typeof worker.fetch>[0];
 
-async function put(token: string | undefined, authorization: string | undefined, body: unknown) {
+async function put(token: string | undefined, authorization: string | undefined, body: unknown, extraEnv: Record<string, string | undefined> = {}) {
 	const ctx = createExecutionContext();
 	Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
 	const headers: Record<string, string> = { "content-type": "application/json", ...(authorization ? { authorization } : {}) };
-	// Note for integrator: switch REPORTS_READ_TOKEN to SETTINGS_WRITE_TOKEN once billing-paywall merges.
-	const res = await worker.fetch(new Request(`${ORIGIN}/api/admin/kru-settings`, { method: "PUT", headers, body: JSON.stringify(body) }) as IncomingRequest, { ...(env as unknown as Env), REPORTS_READ_TOKEN: token }, ctx);
+	const res = await worker.fetch(
+		new Request(`${ORIGIN}/api/admin/kru-settings`, { method: "PUT", headers, body: JSON.stringify(body) }) as IncomingRequest,
+		{ ...(env as unknown as Env), SETTINGS_WRITE_TOKEN: token, ...extraEnv },
+		ctx,
+	);
 	await waitOnExecutionContext(ctx);
 	return res;
 }
@@ -35,6 +38,7 @@ describe("exam settings from the admin", () => {
 	it("takes a push only from the token holder, then serves the new dates and set time", async () => {
 		expect((await put(undefined, "Bearer s", { key: "official-dates", value: dates })).status).toBe(404);
 		expect((await put("s", undefined, { key: "official-dates", value: dates })).status).toBe(401);
+		expect((await put("s", "Bearer r", { key: "official-dates", value: dates }, { REPORTS_READ_TOKEN: "r" })).status).toBe(401);
 		expect((await put("s", "Bearer s", { key: "official-dates", value: [{ id: "x" }] })).status).toBe(400);
 		expect((await put("s", "Bearer s", { key: "official-dates", value: dates })).status).toBe(200);
 		expect((await put("s", "Bearer s", { key: "full-sets", value: [{ setId: "a-full-1", minutes: 150, confirmed: true }] })).status).toBe(200);

@@ -459,16 +459,7 @@ export function kruRoutes(deps: KruDeps) {
     ]);
     // Lessons and practice need the profile first (register step 1): it starts the trial clock.
     if (opts.needAccess && enrolledAt === null) return { error: Response.json({ error: 'profile_required' }, { status: 403, headers: noStore }) };
-    // Guard against revoked passes before billing-paywall's passUntil filter merges.
-    const activePass =
-      rawPass && rawPass > now
-        ? ((
-            await c.env.DB.prepare(`SELECT MAX(expires_at) AS e FROM pass WHERE user_id = ? AND revoked_at IS NULL`)
-              .bind(user.id)
-              .first<{ e: number | null }>()
-          )?.e ?? null)
-        : null;
-    const validPass = activePass && activePass > now ? activePass : null;
+    const validPass = rawPass && rawPass > now ? rawPass : null;
     const paid = validPass !== null;
     const baseTrial = trialStatus(enrolledAt ?? now, now, paid, promoConfig(c.env).trialDays);
     const promoActive = !paid && claim?.kind === 'promo' && claim.expires_at > now;
