@@ -45,6 +45,17 @@ export interface Env {
    */
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  /** Stripe publishable key (pk_..., not secret): turns on the in-app card form (Payment Element). */
+  STRIPE_PUBLISHABLE_KEY?: string;
+  /**
+   * Company PromptPay ID (phone 0xxxxxxxxx, or 13-digit tax ID): turns on the direct PromptPay QR
+   * and slip check (src/promptpay.ts). Unset: the PromptPay tab is hidden.
+   */
+  PROMPTPAY_ID?: string;
+  /** Slip-check API key (EasySlip, undeclared secret). Unset: every slip goes to the team to check. */
+  SLIP_VERIFY_KEY?: string;
+  /** Optional private bucket that keeps slip images for the team's check. */
+  SLIP_R2?: R2Bucket;
   /**
    * Resend API key (send-only), an undeclared Worker secret like MAINTENANCE. Set: email sign-ups
    * must verify their address before they can sign in (see auth.ts). Unset (local, tests): no mail

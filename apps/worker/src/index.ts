@@ -32,6 +32,7 @@ import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } fro
 import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
 import { freeRoundRoutes } from './free-round';
+import { promptpayRoutes } from './promptpay';
 import { readJsonLimited } from './http';
 import { promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
@@ -147,6 +148,8 @@ billingRoutes(app, async (c, opts) => {
   const user = await requireUser(c, opts);
   return user as { id: string; email: string; name?: string | null; isAnonymous?: boolean | null } | null;
 });
+
+promptpayRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
 
 promoRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
 

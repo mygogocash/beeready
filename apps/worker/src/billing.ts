@@ -65,6 +65,8 @@ export async function pricing(env: Env, userId: string | null): Promise<BillingS
   const pr = activePricing();
   return {
     enabled: billingEnabled(env),
+    card: billingEnabled(env) && !!env.STRIPE_PUBLISHABLE_KEY,
+    promptpay: !!env.PROMPTPAY_ID,
     prices: {
       month: { list: pr.month, price: pr.month },
       year: { list: pr.yearList, price: pr.year },
@@ -148,17 +150,49 @@ const PLANS: readonly string[] = ['month', 'year'];
  * A paid Checkout session becomes a pass: one ledger row (always) and one pass row (if the account
  * still exists). All in one batch; both inserts ignore a repeat of the same session.
  */
-export async function grantPass(env: Env, session: Stripe.Checkout.Session, now = Date.now()): Promise<'granted' | 'ignored' | 'duplicate' | 'no_user'> {
+export async function grantPass(env: Env, session: Stripe.Checkout.Session, now = Date.now()): Promise<GrantOutcome> {
   if (session.mode !== 'payment' || session.payment_status !== 'paid') return 'ignored';
   const userId = session.client_reference_id ?? session.metadata?.user_id;
   const plan = session.metadata?.plan;
   if (!userId || !plan || !PLANS.includes(plan) || session.currency !== 'thb') return 'ignored';
   if ((session.amount_total ?? 0) <= 0) return 'ignored';
-  const amount = Math.round(session.amount_total! / 100);
-  const paymentIntentId = stripeObjectId(session.payment_intent);
-  const days = PASS_DAYS[plan as PassPlan];
+  return grantPassRecord(env, {
+    id: session.id,
+    userId,
+    plan: plan as PassPlan,
+    amount: Math.round(session.amount_total! / 100),
+    paymentIntentId: stripeObjectId(session.payment_intent),
+  }, now);
+}
+
+export type GrantOutcome = 'granted' | 'ignored' | 'duplicate' | 'no_user';
+
+/** A paid in-app card payment (Payment Element) becomes a pass; only intents made by createCardIntent count. */
+export async function grantPassFromIntent(env: Env, pi: Stripe.PaymentIntent, now = Date.now()): Promise<GrantOutcome> {
+  if (pi.status !== 'succeeded' || pi.metadata?.source !== 'element') return 'ignored';
+  const userId = pi.metadata?.user_id;
+  const plan = pi.metadata?.plan;
+  if (!userId || !plan || !PLANS.includes(plan) || pi.currency !== 'thb' || (pi.amount_received ?? 0) <= 0) return 'ignored';
+  return grantPassRecord(env, { id: pi.id, userId, plan: plan as PassPlan, amount: Math.round(pi.amount_received / 100), paymentIntentId: pi.id }, now);
+}
+
+export interface PassGrant {
+  /** Unique payment id (Checkout session, PaymentIntent or PromptPay order): a repeat grants nothing. */
+  id: string;
+  userId: string;
+  plan: PassPlan;
+  amount: number;
+  paymentIntentId: string | null;
+}
+
+/**
+ * One ledger row (always) and one pass row (if the account still exists), in one batch; both
+ * inserts ignore a repeat of the same payment id. Passes stack on the user's last one.
+ */
+export async function grantPassRecord(env: Env, g: PassGrant, now = Date.now()): Promise<GrantOutcome> {
+  const days = PASS_DAYS[g.plan];
   const [sale, res] = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO pass_sale (id, plan, amount_thb, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`).bind(session.id, plan, amount, now),
+    env.DB.prepare(`INSERT INTO pass_sale (id, plan, amount_thb, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`).bind(g.id, g.plan, g.amount, now),
     env.DB.prepare(
       `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id)
        SELECT ?1, ?2, ?3, ?4, ?5,
@@ -167,10 +201,44 @@ export async function grantPass(env: Env, session: Stripe.Checkout.Session, now 
          ?7
        WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
        ON CONFLICT (id) DO NOTHING`,
-    ).bind(session.id, userId, plan, amount, now, days * DAY_MS, paymentIntentId),
+    ).bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId),
   ]);
-  if ((sale!.meta.changes ?? 0) === 0) return 'duplicate'; // a redelivery of a session already handled
+  if ((sale!.meta.changes ?? 0) === 0) return 'duplicate'; // a repeat of a payment already handled
   return (res!.meta.changes ?? 0) === 1 ? 'granted' : 'no_user';
+}
+
+/** In-app card form: the Payment Element confirms this intent; the webhook grants on payment_intent.succeeded. */
+export async function createCardIntent(
+  env: Env,
+  user: BillingUser,
+  plan: PassPlan,
+  checkoutKey?: string,
+): Promise<{ clientSecret: string; publishableKey: string; price: number } | { error: string; status: 400 | 502 | 503 }> {
+  if (user.isAnonymous) return { error: 'account_required', status: 400 };
+  if (!env.STRIPE_PUBLISHABLE_KEY) return { error: 'card_off', status: 503 };
+  await loadSettings(env.DB);
+  const price = plan === 'year' ? activePricing().year : activePricing().month;
+  const keySuffix = checkoutKey && UUID_RE.test(checkoutKey) ? checkoutKey.toLowerCase() : crypto.randomUUID();
+  const idempotencyKey = `beeready-intent-${user.id}-${plan}-${price}-${keySuffix}`;
+  try {
+    const pi = await stripeFor(env).paymentIntents.create(
+      {
+        amount: price * 100,
+        currency: 'thb',
+        allowed_payment_method_types: ['card'],
+        description: NAMES[plan],
+        ...(user.email && !PLACEHOLDER_EMAIL.test(user.email) ? { receipt_email: user.email } : {}),
+        metadata: { user_id: user.id, plan, source: 'element' },
+      },
+      { idempotencyKey },
+    );
+    if (!pi.client_secret) return { error: 'stripe_error', status: 502 };
+    return { clientSecret: pi.client_secret, publishableKey: env.STRIPE_PUBLISHABLE_KEY, price };
+  } catch (e) {
+    const err = e as { type?: unknown; code?: unknown } | null;
+    console.error(JSON.stringify({ event: 'stripe_intent_failed', type: typeof err?.type === 'string' ? err.type : null, code: typeof err?.code === 'string' ? err.code : null }));
+    return { error: 'stripe_error', status: 502 };
+  }
 }
 
 export async function revokePassByPaymentIntent(env: Env, paymentIntentId: string, now = Date.now()): Promise<number> {
@@ -218,6 +286,22 @@ export function billingRoutes<E extends { Bindings: Env }>(
     return c.json(result, 200, noStore);
   });
 
+  app.post('/billing/intent', async (c) => {
+    if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
+    const user = await requireUser(c, { fresh: true });
+    if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    if (!(await c.env.BILLING_LIMIT.limit({ key: user.id })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+    const parsed = await readJsonLimited<{ plan?: unknown; userId?: unknown; checkoutKey?: unknown }>(c.req.raw, JSON_MAX_BYTES);
+    if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_plan' }, parsed.tooLarge ? 413 : 400, noStore);
+    const body = parsed.data;
+    if (body?.plan !== 'month' && body?.plan !== 'year') return c.json({ error: 'invalid_plan' }, 400, noStore);
+    if (typeof body.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
+    if (body.checkoutKey !== undefined && (typeof body.checkoutKey !== 'string' || !UUID_RE.test(body.checkoutKey))) return c.json({ error: 'invalid_checkout_key' }, 400, noStore);
+    const result = await createCardIntent(c.env, user, body.plan, body.checkoutKey as string | undefined);
+    if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
+    return c.json(result, 200, noStore);
+  });
+
   // Stripe calls this, not a browser: no cookies, signature instead (and so no Origin check, see index.ts).
   app.post('/billing/webhook', async (c) => {
     if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
@@ -239,6 +323,15 @@ export function billingRoutes<E extends { Bindings: Env }>(
         if (outcome === 'no_user') console.error(JSON.stringify({ event: 'pass_paid_for_missing_account', session: (event.data.object as { id: string }).id }));
       } catch (e) {
         // 500 makes Stripe retry later.
+        console.error(JSON.stringify({ event: 'stripe_webhook_failed', type: event.type, error: String(e) }));
+        return c.json({ error: 'retry' }, 500, noStore);
+      }
+    } else if (event.type === 'payment_intent.succeeded') {
+      try {
+        const outcome = await grantPassFromIntent(c.env, event.data.object as Stripe.PaymentIntent);
+        console.log(JSON.stringify({ event: 'stripe_webhook', type: event.type, outcome }));
+        if (outcome === 'no_user') console.error(JSON.stringify({ event: 'pass_paid_for_missing_account', intent: (event.data.object as { id: string }).id }));
+      } catch (e) {
         console.error(JSON.stringify({ event: 'stripe_webhook_failed', type: event.type, error: String(e) }));
         return c.json({ error: 'retry' }, 500, noStore);
       }

@@ -90,7 +90,47 @@ export interface BillingStatus {
   };
   /** Latest pass expiry (Unix ms), or null if the user never bought one. */
   passUntil: number | null;
+  /** In-app card form (Stripe Payment Element) is ready: publishable key + secrets exist. */
+  card?: boolean;
+  /** Direct PromptPay QR + slip check is ready (company PromptPay ID set). */
+  promptpay?: boolean;
 }
+
+/** In-app card payment: the Payment Element confirms this PaymentIntent. */
+export interface CardIntentResponse {
+  clientSecret: string;
+  publishableKey: string;
+  price: number;
+}
+
+/**
+ * Direct PromptPay order (QR to the company account + slip check).
+ * open: waiting for a slip; paid: slip checked, pass granted; review: the team checks it by hand;
+ * rejected: the slip did not match (see reason), a new slip can be sent.
+ */
+export type PromptPayStatus = 'open' | 'paid' | 'review' | 'rejected';
+export type SlipReason = 'amount' | 'receiver' | 'too_old' | 'duplicate' | 'unreadable';
+
+export interface PromptPayOrder {
+  id: string;
+  plan: PassPlan;
+  amount: number;
+  /** QR stops being shown after this (Unix ms); a slip can still be sent later. */
+  qrExpiresAt: number;
+  status: PromptPayStatus;
+  reason?: SlipReason | null;
+  /** Amount read from the last slip, when it did not match. */
+  slipAmount?: number | null;
+  /** When the slip was paid (Unix ms), from the slip. */
+  paidAt?: number | null;
+  /** Pass end after a paid order. */
+  passUntil?: number | null;
+  /** QR image (SVG markup), only on create. */
+  qrSvg?: string;
+}
+
+/** Most a slip image may weigh. */
+export const SLIP_MAX_BYTES = 2 * 1024 * 1024;
 
 export type PromoKind = 'promo' | 'trial';
 
