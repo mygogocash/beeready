@@ -35,6 +35,7 @@ const mmss = (ms: number) => {
 const SLIP_ART = require('../../../assets/kru/slip.webp');
 
 const COCOA = '#4A2C1C';
+const PLACEHOLDER_EMAIL = /(@[a-z0-9.-]+\.beeready\.invalid|@placeholder)$/i;
 
 function OkIcon() {
   return (
@@ -106,7 +107,7 @@ function SlipBox({ children, tone }: { children: ReactNode; tone: 'empty' | 'fil
   return <View className={`mt-[18px] flex-row items-center gap-[10px] rounded-[18px] border-2 p-3 md:gap-[14px] md:p-4 ${cls}`}>{children}</View>;
 }
 
-function CardPay({ plan, price, userId, onPaid }: { plan: PassPlan; price: number; userId: string; onPaid: () => void }) {
+function CardPay({ plan, price, userId, email, onPaid }: { plan: PassPlan; price: number; userId: string; email?: string; onPaid: () => void }) {
   const host = useRef<View | null>(null);
   const stripeRef = useRef<{ stripe: Stripe; elements: StripeElements } | null>(null);
   const [ready, setReady] = useState(false);
@@ -137,7 +138,11 @@ function CardPay({ plan, price, userId, onPaid }: { plan: PassPlan; price: numbe
             },
           },
         });
-        const paymentEl = elements.create('payment', { layout: 'tabs', fields: { billingDetails: { name: 'auto' } } });
+        const paymentEl = elements.create('payment', {
+          layout: 'tabs',
+          fields: { billingDetails: { name: 'auto' } },
+          ...(email ? { defaultValues: { billingDetails: { email } } } : {}),
+        });
         if (!alive || !host.current) {
           paymentEl.destroy();
           return;
@@ -159,7 +164,7 @@ function CardPay({ plan, price, userId, onPaid }: { plan: PassPlan; price: numbe
         el = null;
       }
     };
-  }, [plan, userId, key]);
+  }, [plan, userId, email, key]);
 
   const pay = async () => {
     const s = stripeRef.current;
@@ -466,8 +471,10 @@ export default function CheckoutPage() {
   };
 
   const tabs: ['card' | 'pp', string][] = [];
-  if (status?.card !== false) tabs.push(['card', '💳 บัตร']);
+  if (status?.card !== false) tabs.push(['card', status?.promptpay ? '💳 บัตร / พร้อมเพย์อัตโนมัติ' : '💳 บัตรเครดิต / พร้อมเพย์']);
   if (status?.promptpay) tabs.push(['pp', '📱 พร้อมเพย์']);
+  const trimmedEmail = me.user.email?.trim() ?? '';
+  const realEmail = trimmedEmail && !PLACEHOLDER_EMAIL.test(trimmedEmail) ? trimmedEmail : undefined;
 
   return (
     <KruPage testID="kru-checkout">
@@ -518,7 +525,7 @@ export default function CheckoutPage() {
               ))}
             </View>
           ) : null}
-          {tab === 'card' ? <CardPay plan={plan} price={price} userId={me.user.id} onPaid={() => paid()} /> : null}
+          {tab === 'card' ? <CardPay plan={plan} price={price} userId={me.user.id} email={realEmail} onPaid={() => paid()} /> : null}
           {tab === 'pp' ? <PromptPayPay plan={plan} onPaid={(o) => paid(o)} onReview={() => setPopup('wait')} /> : null}
           <PT className="mt-3 text-center text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
         </View>
