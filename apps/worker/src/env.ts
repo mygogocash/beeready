@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  /** Private R2 bucket holding the live ครูผู้ช่วย question bank and flashcards (optional: falls back to bundled content). */
+  KRU_CONTENT_R2?: R2Bucket;
   /** Absent in the Vitest runtime, which does not serve static assets. */
   ASSETS?: Fetcher;
   /** Public origin of this environment, e.g. https://beeready-dev.<subdomain>.workers.dev */
@@ -58,6 +60,11 @@ export interface Env {
    * like MAINTENANCE). Unset: that route answers 404, as if it did not exist.
    */
   REPORTS_READ_TOKEN?: string;
+  /**
+   * Bearer token the admin studio uses to write admin settings (PUT /api/admin/kru-settings).
+   * Separate from REPORTS_READ_TOKEN, which stays read-only for reports.
+   */
+  SETTINGS_WRITE_TOKEN?: string;
   /** Sender for account mail; default noreply@formulal.cc. */
   MAIL_FROM?: string;
 }

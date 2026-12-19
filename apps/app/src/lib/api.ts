@@ -133,7 +133,8 @@ export const api = {
   },
   billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
   /** Stripe Checkout URL for a one-time pass: the app sends the browser there. */
-  billingCheckout: (plan: PassPlan, userId: string) => request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId }),
+  billingCheckout: (plan: PassPlan, userId: string, opts?: { returnTo?: '/kru/plans' | '/account'; checkoutKey?: string }) =>
+    request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId, ...opts }),
   /** The public free round: no sign-in. */
   freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
   freeRoundGrade: (round: number, answers: (number | null)[]) =>

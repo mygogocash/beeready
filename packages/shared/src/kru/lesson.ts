@@ -49,33 +49,51 @@ const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 
 
 /** Problems in a lesson doc (empty when fine). */
 export function validateLesson(doc: LessonDoc): string[] {
+  if (!doc || typeof doc !== 'object') return ['invalid lesson'];
   const errors: string[] = [];
-  if (!doc.id) errors.push('missing id');
-  if (!doc.title?.trim()) errors.push('missing title');
+  if (!doc.id || typeof doc.id !== 'string') errors.push('missing id');
+  if (typeof doc.title !== 'string' || !doc.title.trim()) errors.push('missing title');
   if (!Array.isArray(doc.sections) || doc.sections.length === 0) errors.push('no sections');
   const sectionIds = new Set<string>();
-  for (const s of doc.sections ?? []) {
-    if (!s.id || sectionIds.has(s.id)) errors.push(`section id ${s.id || '(empty)'} missing or repeated`);
+  for (const s of Array.isArray(doc.sections) ? doc.sections : []) {
+    if (!s || typeof s !== 'object') {
+      errors.push('invalid section');
+      continue;
+    }
+    if (!s.id || typeof s.id !== 'string' || sectionIds.has(s.id)) errors.push(`section id ${s.id || '(empty)'} missing or repeated`);
     sectionIds.add(s.id);
-    if (!s.title?.trim()) errors.push(`section ${s.id}: missing title`);
-    if (!s.blocks?.length) errors.push(`section ${s.id}: no blocks`);
-    for (const b of s.blocks ?? []) {
+    if (typeof s.title !== 'string' || !s.title.trim()) errors.push(`section ${s.id}: missing title`);
+    if (!Array.isArray(s.blocks) || !s.blocks.length) errors.push(`section ${s.id}: no blocks`);
+    for (const b of Array.isArray(s.blocks) ? s.blocks : []) {
+      if (!b || typeof b !== 'object') {
+        errors.push(`section ${s.id}: invalid block`);
+        continue;
+      }
       if (!BLOCK_TYPES.has(b.type)) {
         errors.push(`section ${s.id}: unknown block type ${(b as { type: string }).type}`);
         continue;
       }
       if (b.type === 'table') {
-        if (!b.header.length) errors.push(`section ${s.id}: table without header`);
-        for (const r of b.rows) if (r.length !== b.header.length) errors.push(`section ${s.id}: table row has ${r.length} cells, header has ${b.header.length}`);
+        if (!Array.isArray(b.header) || !b.header.length) errors.push(`section ${s.id}: table without header`);
+        if (!Array.isArray(b.rows)) {
+          errors.push(`section ${s.id}: table missing rows`);
+        } else if (Array.isArray(b.header)) {
+          for (const r of b.rows) {
+            if (!Array.isArray(r) || r.length !== b.header.length) {
+              errors.push(`section ${s.id}: table row has ${Array.isArray(r) ? r.length : 'invalid'} cells, header has ${b.header.length}`);
+            }
+          }
+        }
       } else if (b.type === 'list') {
-        if (!b.items.length) errors.push(`section ${s.id}: empty list`);
-      } else if (!b.text?.trim()) {
+        if (!Array.isArray(b.items) || !b.items.length) errors.push(`section ${s.id}: empty list`);
+      } else if (typeof b.text !== 'string' || !b.text.trim()) {
         errors.push(`section ${s.id}: empty ${b.type}`);
       }
     }
   }
-  if (doc.quiz?.length !== LESSON_QUIZ_SIZE) errors.push(`quiz must have ${LESSON_QUIZ_SIZE} questions, has ${doc.quiz?.length ?? 0}`);
-  if (new Set(doc.quiz).size !== doc.quiz?.length) errors.push('quiz repeats a question');
+  const quiz = Array.isArray(doc.quiz) ? doc.quiz : null;
+  if (!quiz || quiz.length !== LESSON_QUIZ_SIZE) errors.push(`quiz must have ${LESSON_QUIZ_SIZE} questions, has ${quiz?.length ?? 0}`);
+  if (quiz && new Set(quiz).size !== quiz.length) errors.push('quiz repeats a question');
   return errors;
 }
 

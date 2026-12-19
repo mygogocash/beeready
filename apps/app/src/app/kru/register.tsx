@@ -2,6 +2,7 @@ import {
   type Avatar,
   DEFAULT_AVATAR,
   EMPTY_NOTEBOOK,
+  type KruMajorId,
   type KruProfile,
   type Notebook,
   birthdayFromThai,
@@ -12,7 +13,7 @@ import { View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
-import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
+import { AvatarPicker, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
@@ -92,6 +93,8 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
   const [createdUserId, setCreatedUserId] = useState<string | null>(null);
   // The address a verification link was sent to (email sign-up with verification on).
   const [mailedTo, setMailedTo] = useState<string | null>(null);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendMsg, setResendMsg] = useState<string | null>(null);
   useEffect(() => {
     if (defaultName && !nickname) setNickname(defaultName);
   }, [defaultName, nickname]);
@@ -161,6 +164,19 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
   };
 
   if (mailedTo) {
+    const resend = async () => {
+      if (resendBusy) return;
+      setResendBusy(true);
+      setResendMsg(null);
+      try {
+        await kruApi.resendVerification(mailedTo, '/kru/login?verified=1');
+        setResendMsg(`ส่งลิงก์ยืนยันไปที่ ${mailedTo} อีกครั้งแล้ว กรุณาตรวจกล่องข้อความและโฟลเดอร์สแปม`);
+      } catch (e) {
+        setResendMsg(errorMessage(e, 'ส่งอีเมลยืนยันไม่สำเร็จ ลองอีกครั้ง'));
+      } finally {
+        setResendBusy(false);
+      }
+    };
     return (
       <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
         <AuthIntro />
@@ -174,9 +190,15 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
           <Text variant="small" tone="muted">
             ไม่เห็นอีเมล ลองดูในโฟลเดอร์สแปม ถ้ามีบัญชีอยู่แล้ว เข้าสู่ระบบได้เลย
           </Text>
+          {resendMsg ? (
+            <Text variant="small" tone="muted" testID="reg-resend-msg">
+              {resendMsg}
+            </Text>
+          ) : null}
           <View className="flex-row flex-wrap gap-3">
             <Button href="/kru/login" label="ไปหน้าเข้าสู่ระบบ" />
-            <Button variant="outline" label="แก้อีเมล" onPress={() => setMailedTo(null)} />
+            <Button variant="outline" label="ส่งอีเมลยืนยันอีกครั้ง" busy={resendBusy} onPress={() => void resend()} testID="reg-resend-verify" />
+            <Button variant="outline" label="แก้อีเมล" onPress={() => { setMailedTo(null); setResendMsg(null); }} />
           </View>
         </Card>
       </View>
@@ -262,6 +284,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
   const base = useRef(profile);
   const [notebook, setNotebook] = useState<Notebook>(profile.notebook);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
+  const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const save = async (withNotebook: boolean) => {
@@ -275,6 +298,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
         const nb: Partial<Notebook> = {};
         for (const k of ['goal', 'why', 'affirmation'] as const) if (notebook[k] !== base.current.notebook[k]) nb[k] = notebook[k];
         if (Object.keys(nb).length) patch.notebook = nb as Notebook;
+        if ((majorId ?? null) !== (base.current.majorId ?? null)) patch.majorId = majorId;
       }
       if (Object.keys(patch).length) await kruApi.patchProfile(userId, patch);
       // Saved: Home loads the account again itself (and offers a retry) if this reload fails.
@@ -315,6 +339,10 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
           <AvatarPicker value={avatar} onChange={(a) => { if (!busy) setAvatar(a); }} />
         </Card>
       </View>
+      <Card tone="cream" size="card" className="gap-4">
+        <Highlight size="small">วิชาเอกเป้าหมาย (ไม่บังคับ)</Highlight>
+        <MajorPicker value={majorId} onChange={(m) => { if (!busy) setMajorId(m); }} error={errors.majorId} disabled={busy} />
+      </Card>
       {errors.form ? (
         <Text variant="small" tone="danger" testID="reg-form-error">
           {errors.form}

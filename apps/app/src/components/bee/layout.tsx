@@ -19,7 +19,7 @@ export const PAGE_COLUMN = 'mx-auto w-full max-w-[1304px] px-4 md:px-8';
 
 export function HeaderBar({ homeHref, right }: { homeHref: Href; right?: ReactNode }) {
   return (
-    <View testID="kru-header" className="z-10 flex-row items-center justify-between gap-3 py-4 md:py-8">
+    <View testID="kru-header" className="z-30 flex-row items-center justify-between gap-3 py-4 md:py-8">
       <Link href={homeHref} asChild>
         <Pressable accessibilityRole="link" accessibilityLabel="BeeReady หน้าแรก">
           <BrandMark />

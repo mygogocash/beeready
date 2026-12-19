@@ -7,7 +7,7 @@
  * or an older one) can reach it. Account deletion and the purge queue erase both objects, and the
  * tombstone then blocks it. Its tables have their own names (kru_*) and are created on first use.
  */
-import type { AnsweredQuestion, CalendarMark, KruAttempt, KruAttemptKind, KruAttemptState, KruDataExport, KruPartId, KruProfile, MarkInput } from '@beeready/shared';
+import { type AnsweredQuestion, type CalendarMark, type KruAttempt, type KruAttemptKind, type KruAttemptState, type KruDataExport, type KruPartId, type KruProfile, type MarkInput, addDays, bangkokDay } from '@beeready/shared';
 import { MAX_USER_MARKS, type ProfileField, parseKruProfile } from '@beeready/shared';
 
 const SCHEMA = [
@@ -28,6 +28,12 @@ const SCHEMA = [
      topic_id TEXT NOT NULL, correct INTEGER NOT NULL, at INTEGER NOT NULL,
      PRIMARY KEY (attempt_id, question_id))`,
   `CREATE INDEX IF NOT EXISTS kru_answers_at ON kru_answers (at)`,
+  `CREATE TABLE IF NOT EXISTS kru_mistakes (
+     question_id TEXT PRIMARY KEY, part_id TEXT NOT NULL, subject_id TEXT NOT NULL, topic_id TEXT NOT NULL,
+     wrong_count INTEGER NOT NULL, last_attempt_id TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS kru_mistakes_part_subject ON kru_mistakes (part_id, subject_id)`,
+  `CREATE TABLE IF NOT EXISTS kru_days (
+     day TEXT PRIMARY KEY, questions INTEGER NOT NULL, sets INTEGER NOT NULL)`,
 ];
 
 /** Seconds of clock skew allowed when a timed set's state is saved right at the deadline. */
@@ -39,10 +45,20 @@ export type AttemptState = KruAttemptState;
 /** One scored question of a finished attempt (the review shows these with the answer key). */
 export interface ScoredKruAnswer {
   questionId: string;
+  partId?: KruPartId;
   subjectId: string;
   topicId: string;
   choice: number | null;
   correct: boolean;
+}
+
+export interface MistakeRecord {
+  questionId: string;
+  partId: KruPartId;
+  subjectId: string;
+  topicId: string;
+  wrongCount: number;
+  updatedAt: number;
 }
 
 export interface StoredAttempt extends KruAttempt {
@@ -120,6 +136,15 @@ type MarkRow = {
   until: string | null;
 };
 
+type MistakeRow = {
+  question_id: string;
+  part_id: string;
+  subject_id: string;
+  topic_id: string;
+  wrong_count: number;
+  updated_at: number;
+};
+
 /** Answer rows older than this are dropped when a set finishes (the analysis looks back 7 days). */
 const ANSWER_KEEP_MS = 400 * 86_400_000;
 
@@ -173,24 +198,13 @@ export class KruStore {
   ) {
     for (const stmt of SCHEMA) sql.exec(stmt);
     // Objects created before the stored score existed (development data only).
-    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'pct')) {
-      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN pct INTEGER`);
-    }
-    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'state_rev')) {
-      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN state_rev INTEGER`);
-    }
-    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'page_epoch')) {
-      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN page_epoch INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'saved_epoch')) {
-      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN saved_epoch INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'questions')) {
-      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN questions TEXT`);
-    }
-    if (!sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().some((c) => c.name === 'info')) {
-      sql.exec(`ALTER TABLE kru_attempts ADD COLUMN info TEXT`);
-    }
+    const attemptCols = new Set(sql.exec<{ name: string }>(`PRAGMA table_info(kru_attempts)`).toArray().map((c) => c.name));
+    if (!attemptCols.has('pct')) sql.exec(`ALTER TABLE kru_attempts ADD COLUMN pct INTEGER`);
+    if (!attemptCols.has('state_rev')) sql.exec(`ALTER TABLE kru_attempts ADD COLUMN state_rev INTEGER`);
+    if (!attemptCols.has('page_epoch')) sql.exec(`ALTER TABLE kru_attempts ADD COLUMN page_epoch INTEGER NOT NULL DEFAULT 0`);
+    if (!attemptCols.has('saved_epoch')) sql.exec(`ALTER TABLE kru_attempts ADD COLUMN saved_epoch INTEGER NOT NULL DEFAULT 0`);
+    if (!attemptCols.has('questions')) sql.exec(`ALTER TABLE kru_attempts ADD COLUMN questions TEXT`);
+    if (!attemptCols.has('info')) sql.exec(`ALTER TABLE kru_attempts ADD COLUMN info TEXT`);
   }
 
   private meta(key: string): string | null {
@@ -303,7 +317,7 @@ export class KruStore {
 
   updateMark(input: { id: string; mark: MarkInput }): CalendarMark | null {
     const m = input.mark;
-    const changed = this.sql.exec(
+    const cursor = this.sql.exec(
       `UPDATE kru_marks SET day = ?, type = ?, lesson_id = ?, set_id = ?, note = ?, time = ?, repeat = ?, until = ? WHERE id = ?`,
       m.day,
       m.type,
@@ -314,12 +328,15 @@ export class KruStore {
       m.repeat,
       m.until ?? null,
       input.id,
-    ).rowsWritten;
-    return changed ? this.getMark(input.id) : null;
+    );
+    cursor.toArray();
+    return cursor.rowsWritten ? this.getMark(input.id) : null;
   }
 
   deleteMark(id: string): boolean {
-    return this.sql.exec(`DELETE FROM kru_marks WHERE id = ?`, id).rowsWritten > 0;
+    const cursor = this.sql.exec(`DELETE FROM kru_marks WHERE id = ?`, id);
+    cursor.toArray();
+    return cursor.rowsWritten > 0;
   }
 
   // ---- lessons ------------------------------------------------------------------------------------
@@ -396,6 +413,7 @@ export class KruStore {
    */
   startSet(input: {
     id: string;
+    kind?: KruAttemptKind;
     refId: string;
     partId: KruPartId;
     questionIds: string[];
@@ -405,11 +423,12 @@ export class KruStore {
     now: number;
     discardId?: string | null;
   }): { attempt: StoredAttempt; resumed: boolean } {
+    const kind = input.kind ?? 'set';
     return this.transaction(() => {
-      const open = this.openAttempt({ kind: 'set', refId: input.refId });
+      const open = this.openAttempt({ kind, refId: input.refId });
       const resumed = !!open && (!input.discardId || open.id !== input.discardId);
       if (open && !resumed) this.sql.exec(`DELETE FROM kru_attempts WHERE id = ? AND finished_at IS NULL`, open.id);
-      const attempt = resumed ? open! : this.startAttempt({ ...input, kind: 'set' });
+      const attempt = resumed ? open! : this.startAttempt({ ...input, kind });
       // The start gets a page number of its own, as an open does (see openPage): the number it
       // answers with is never that of a page already running the attempt, so it can't save or
       // submit as that page.
@@ -568,18 +587,54 @@ export class KruStore {
         input.id,
       );
       // The analysis counts answered questions only: a skipped one stays in the score and the review.
+      // The mistake notebook keeps every wrong or skipped question; 1 correct answer removes it.
       for (const a of input.answers) {
+        const answerPartId = a.partId ?? input.partId;
+        if (a.correct) {
+          this.sql.exec(`DELETE FROM kru_mistakes WHERE question_id = ?`, a.questionId);
+        } else {
+          this.sql.exec(
+            `INSERT INTO kru_mistakes (question_id, part_id, subject_id, topic_id, wrong_count, last_attempt_id, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?, ?)
+             ON CONFLICT (question_id) DO UPDATE SET
+               part_id = excluded.part_id,
+               subject_id = excluded.subject_id,
+               topic_id = excluded.topic_id,
+               wrong_count = kru_mistakes.wrong_count + 1,
+               last_attempt_id = excluded.last_attempt_id,
+               updated_at = excluded.updated_at`,
+            a.questionId,
+            answerPartId,
+            a.subjectId,
+            a.topicId,
+            input.id,
+            input.now,
+          );
+        }
         if (a.choice === null) continue;
         this.sql.exec(
           `INSERT INTO kru_answers (attempt_id, question_id, part_id, subject_id, topic_id, correct, at)
            VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
           input.id,
           a.questionId,
-          input.partId,
+          answerPartId,
           a.subjectId,
           a.topicId,
           a.correct ? 1 : 0,
           input.now,
+        );
+      }
+      const day = bangkokDay(input.now);
+      const setInc = current.kind === 'quiz' ? 0 : 1;
+      if (answered > 0 || setInc > 0) {
+        this.sql.exec(
+          `INSERT INTO kru_days (day, questions, sets) VALUES (?, ?, ?)
+           ON CONFLICT (day) DO UPDATE SET
+             questions = kru_days.questions + excluded.questions,
+             sets = kru_days.sets + excluded.sets`,
+          day,
+          answered,
+          setInc,
         );
       }
       this.sql.exec(`DELETE FROM kru_answers WHERE at < ?`, input.now - ANSWER_KEEP_MS);
@@ -602,14 +657,54 @@ export class KruStore {
   }
 
   /** Answered questions for the analysis, newest first, since `since` (epoch ms). */
-  answers(input: { since: number }): AnsweredQuestion[] {
+  answers(input: { since: number }): (AnsweredQuestion & { questionId: string })[] {
     return this.sql
-      .exec<{ part_id: string; subject_id: string; topic_id: string; correct: number; at: number }>(
-        `SELECT part_id, subject_id, topic_id, correct, at FROM kru_answers WHERE at >= ? ORDER BY at DESC`,
+      .exec<{ question_id: string; part_id: string; subject_id: string; topic_id: string; correct: number; at: number }>(
+        `SELECT question_id, part_id, subject_id, topic_id, correct, at FROM kru_answers WHERE at >= ? ORDER BY at DESC`,
         input.since,
       )
       .toArray()
-      .map((r) => ({ partId: r.part_id as KruPartId, subjectId: r.subject_id, topicId: r.topic_id, correct: r.correct === 1, at: r.at }));
+      .map((r) => ({ questionId: r.question_id, partId: r.part_id as KruPartId, subjectId: r.subject_id, topicId: r.topic_id, correct: r.correct === 1, at: r.at }));
+  }
+
+  /** Mistake notebook entries, newest first, optionally filtered by part and/or subject. */
+  listMistakes(input?: { partId?: string; subjectId?: string }): MistakeRecord[] {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    if (input?.partId) {
+      clauses.push('part_id = ?');
+      params.push(input.partId);
+    }
+    if (input?.subjectId) {
+      clauses.push('subject_id = ?');
+      params.push(input.subjectId);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    return this.sql
+      .exec<MistakeRow>(
+        `SELECT question_id, part_id, subject_id, topic_id, wrong_count, updated_at FROM kru_mistakes ${where} ORDER BY updated_at DESC, question_id ASC`,
+        ...params,
+      )
+      .toArray()
+      .map((r) => ({
+        questionId: r.question_id,
+        partId: r.part_id as KruPartId,
+        subjectId: r.subject_id,
+        topicId: r.topic_id,
+        wrongCount: r.wrong_count,
+        updatedAt: r.updated_at,
+      }));
+  }
+
+  /** Daily plan progress and active Bangkok days (last 1000 days) for strict streak calculation. */
+  dailyStats(input: { today: string }): { doneToday: number; activeDays: string[] } {
+    const todayRow = this.sql.exec<{ questions: number }>(`SELECT questions FROM kru_days WHERE day = ?`, input.today).toArray()[0];
+    const since = addDays(input.today, -1000);
+    const activeDays = this.sql
+      .exec<{ day: string }>(`SELECT day FROM kru_days WHERE day >= ? AND day <= ? AND questions > 0 ORDER BY day ASC`, since, input.today)
+      .toArray()
+      .map((r) => r.day);
+    return { doneToday: todayRow?.questions ?? 0, activeDays };
   }
 
   /**
@@ -628,6 +723,13 @@ export class KruStore {
         .exec<{ lesson_id: string; seen: string; updated_at: number }>(`SELECT * FROM kru_reading ORDER BY lesson_id`)
         .toArray()
         .map((r) => ({ lessonId: r.lesson_id, seen: JSON.parse(r.seen) as string[], updatedAt: iso(r.updated_at) })),
+      mistakes: this.listMistakes().map((m) => ({
+        questionId: m.questionId,
+        partId: m.partId,
+        subjectId: m.subjectId,
+        wrongCount: m.wrongCount,
+        updatedAt: new Date(m.updatedAt).toISOString(),
+      })),
       attempts: this.sql
         .exec<AttemptRow>(`SELECT * FROM kru_attempts ORDER BY started_at, id`)
         .toArray()
@@ -675,6 +777,8 @@ export const KRU_OPS = [
   'recordQuiz',
   'listAttempts',
   'answers',
+  'listMistakes',
+  'dailyStats',
   'exportAll',
 ] as const satisfies readonly (keyof KruStore)[];
 

@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import worker from "../src/index";
 import { ORIGIN, signInGuest } from "./helpers";
@@ -19,9 +19,15 @@ async function feed(token: string | undefined, authorization?: string, query = "
 }
 
 describe("reports inbox feed", () => {
-	it("copies a new report without any user ID, and serves it only to the token holder", async () => {
+	it("copies a new report without any user ID, logs without userId, and serves it only to the token holder", async () => {
+		const log = vi.spyOn(console, "log");
 		const guest = await signInGuest();
+		const { id: userId } = await guest.me();
 		expect((await guest.post("/api/reports", { questionId: "ana-001", reason: "typo", note: "สะกดผิด" })).status).toBe(201);
+		const reportLogs = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("question_report"));
+		expect(reportLogs.length).toBeGreaterThan(0);
+		for (const l of reportLogs) expect(l).not.toContain(userId);
+		log.mockRestore();
 		// A second report of the same question by the same learner replaces their report: no second copy.
 		expect((await guest.post("/api/reports", { questionId: "ana-001", reason: "unclear", note: "x" })).status).toBe(200);
 
@@ -35,7 +41,6 @@ describe("reports inbox feed", () => {
 		const mine = reports.filter((r) => r.questionId === "ana-001");
 		expect(mine).toHaveLength(1);
 		expect(mine[0]).toMatchObject({ reason: "typo", note: "สะกดผิด" });
-		const { id: userId } = await guest.me();
 		expect(JSON.stringify(reports)).not.toContain(userId);
 
 		const none = await feed("secret", "Bearer secret", `?since=${Date.now() + 60_000}`);

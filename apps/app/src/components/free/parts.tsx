@@ -88,7 +88,14 @@ export function Prompt({ passage, prompt }: { passage?: string; prompt: string }
 /** One answer row, text only: Thai letter and text; the picked one gets the sky tag. 64 px high so a thumb lands easily. */
 export function ChoiceRow({ letter, text, picked, onPress, testID }: { letter: string; text: string; picked: boolean; onPress: () => void; testID?: string }) {
   return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ selected: picked }} testID={testID} onPress={onPress} className="min-h-16 flex-row items-center gap-4 px-1.5 py-2">
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: picked, selected: picked }}
+      aria-checked={picked}
+      testID={testID}
+      onPress={onPress}
+      className="min-h-16 flex-row items-center gap-4 px-1.5 py-2"
+    >
       <T className="w-6 text-lg font-bold" style={{ color: C.muted }}>{letter}</T>
       <View className="flex-1 flex-row">
         <T className={`rounded-lg px-3 py-1.5 text-lg ${picked ? 'font-bold' : ''}`} style={{ color: C.cocoa, backgroundColor: picked ? C.skyPale : 'transparent' }}>{text}</T>

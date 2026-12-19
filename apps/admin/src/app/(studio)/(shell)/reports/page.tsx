@@ -46,7 +46,9 @@ export default async function ReportsPage() {
                   <p key={i} className="line-clamp-2">{n.note}</p>
                 ))}
               </td>
-              <td className="whitespace-nowrap py-3 pr-4 text-fu-muted">{formatDate(new Date(g.latest).toISOString())}</td>
+              <td className="whitespace-nowrap py-3 pr-4 text-fu-muted">
+                {Number.isFinite(g.latest) && g.latest > 0 && !Number.isNaN(new Date(g.latest).getTime()) ? formatDate(new Date(g.latest).toISOString()) : '—'}
+              </td>
             </tr>
           ))}
         </Table>

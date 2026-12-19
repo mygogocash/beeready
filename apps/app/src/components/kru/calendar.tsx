@@ -125,9 +125,16 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
             >
               <Dot mark={m} />
               <Text variant="small" className="flex-1">
-                {m.time ? `${m.time} · ` : ''}
-                {markLabel(m, KRU_CATALOG)}
-                {m.source === 'plan' ? ' (แผนแนะนำ)' : m.source === 'official' && !data.officialConfirmed ? ' (รอประกาศ)' : ''}
+                {(() => {
+                  const lbl = markLabel(m, KRU_CATALOG);
+                  const suffix =
+                    m.source === 'plan'
+                      ? ' (แผนแนะนำ)'
+                      : m.source === 'official' && !data.officialConfirmed && !lbl.includes('(รอประกาศ)')
+                        ? ' (รอประกาศ)'
+                        : '';
+                  return `${m.time ? `${m.time} · ` : ''}${lbl}${suffix}`;
+                })()}
               </Text>
               {m.source === 'user' ? (
                 <Text variant="caption" className="underline">
@@ -229,7 +236,12 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
         const { mark } = await kruApi.addMark(body, who, clientId);
         // A retry of an add that had committed (its answer was lost) gets the stored mark back, as
         // first sent: apply what the form says now before closing.
-        const differs = Object.keys(body).some((k) => JSON.stringify((mark as unknown as Record<string, unknown>)[k] ?? null) !== JSON.stringify((body as unknown as Record<string, unknown>)[k] ?? null));
+        const norm = (val: unknown) => (typeof val === 'string' ? val.trim() || null : (val ?? null));
+        const differs = Object.keys(body).some((k) => {
+          const a = (mark as unknown as Record<string, unknown>)[k];
+          const b = (body as unknown as Record<string, unknown>)[k];
+          return JSON.stringify(k === 'note' ? norm(a) : (a ?? null)) !== JSON.stringify(k === 'note' ? norm(b) : (b ?? null));
+        });
         if (differs) await kruApi.updateMark(mark.id, body, who);
       }
       onSaved();

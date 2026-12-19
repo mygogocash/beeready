@@ -2,6 +2,7 @@ import type { FeaturesResponse } from '@beeready/shared';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
+import { useInAppGate } from '@/components/account/me-account-section';
 import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
 import { api } from '@/lib/api';
 import { kruApi } from '@/lib/kru-api';
@@ -11,10 +12,14 @@ import { toastError } from '@/lib/kru-toast';
 export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบบ' | 'สมัคร' }) {
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const inApp = useInAppGate();
   useEffect(() => {
     api.features().then(setFeatures, () => setFeatures(null));
   }, []);
+  const lineOn = features?.line === true;
+  const googleOn = features !== null && features.google !== false;
   const go = async (provider: 'line' | 'google') => {
+    if (provider === 'google' && inApp.block()) return;
     setBusy(provider);
     try {
       const { url } = await kruApi.signInSocialUrl(provider, '/kru');
@@ -29,22 +34,23 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
       <Button
         block
         size="md"
-        label={`${verb}ด้วย LINE${features?.line ? '' : ' (เร็ว ๆ นี้)'}`}
-        disabled={!features?.line}
+        label={`${verb}ด้วย LINE${lineOn ? '' : ' (เร็ว ๆ นี้)'}`}
+        disabled={!lineOn}
         busy={busy === 'line'}
-        onPress={() => go('line')}
+        onPress={() => void go('line')}
         testID="signin-line"
       />
       <Button
         block
         size="md"
         variant="outline"
-        label={`${verb}ด้วย Google${features?.google ? '' : ' (เร็ว ๆ นี้)'}`}
-        disabled={!features?.google}
+        label={`${verb}ด้วย Google${googleOn ? '' : ' (เร็ว ๆ นี้)'}`}
+        disabled={!googleOn}
         busy={busy === 'google'}
-        onPress={() => go('google')}
+        onPress={() => void go('google')}
         testID="signin-google"
       />
+      {inApp.sheet}
     </View>
   );
 }

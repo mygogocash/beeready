@@ -23,10 +23,72 @@ export function KruRichText({ text, variant = 'body', className = '', testID }: 
   );
 }
 
-/** The question: passage, table, then the prompt (bold key words). */
+/** Label & tint for a question's difficulty level (1-2 easy, 3 medium, 4-5 hard). */
+export function difficultyMeta(difficulty: Question['difficulty']): { label: string; bg: string; border: string } | null {
+  if (difficulty === undefined || difficulty === null) return null;
+  if (difficulty <= 2) return { label: 'ง่าย', bg: '#D7F0E0', border: color.success };
+  if (difficulty === 3) return { label: 'กลาง', bg: color.cream, border: color.honey700 };
+  return { label: 'ยาก', bg: '#FBE0E1', border: color.danger };
+}
+
+/** Subtle Thai difficulty pill shown when `difficulty` (1-5) is present. */
+export function DifficultyPill({ difficulty, testID }: { difficulty?: Question['difficulty']; testID?: string }) {
+  const meta = difficultyMeta(difficulty);
+  if (!meta) return null;
+  return (
+    <View
+      testID={testID}
+      accessibilityLabel={`ระดับความยาก ${meta.label}`}
+      style={{ backgroundColor: meta.bg, borderColor: meta.border }}
+      className="self-start rounded-full border px-2.5 py-0.5"
+    >
+      <Text variant="caption" weight="bold" tone="ink">
+        {`ระดับ${meta.label}`}
+      </Text>
+    </View>
+  );
+}
+
+/** Post-submit / card-back legal reference and amber trap-note callouts. */
+export function ReviewCallouts({ refRule, trapNote, idPrefix }: { refRule?: string; trapNote?: string; idPrefix?: string }) {
+  const rule = refRule?.trim();
+  const trap = trapNote?.trim();
+  if (!rule && !trap) return null;
+  return (
+    <View className="mt-2 gap-2">
+      {rule ? (
+        <View
+          testID={idPrefix ? `review-ref-rule-${idPrefix}` : undefined}
+          className="gap-1 rounded-[14px] border border-cocoa-200 bg-white px-3.5 py-2.5"
+        >
+          <Text variant="caption" weight="bold" tone="cocoa">
+            อ้างอิงกฎหมาย/หลักการ
+          </Text>
+          <KruRichText variant="small" text={rule} />
+        </View>
+      ) : null}
+      {trap ? (
+        <View
+          testID={idPrefix ? `review-trap-note-${idPrefix}` : undefined}
+          className="gap-1 rounded-[14px] border-2 border-warning bg-[#FFF4D6] px-3.5 py-2.5"
+        >
+          <Text variant="caption" weight="bold" tone="ink">
+            จุดระวัง/ข้อควรจำ
+          </Text>
+          <KruRichText variant="small" text={trap} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** The question: optional difficulty pill, passage, table, then the prompt (bold key words). */
 export function KruQuestionBody({ question, testID = 'question', variant = 'lead' }: { question: Question; testID?: string; variant?: TextVariant }) {
   return (
     <View className="gap-4" testID={testID}>
+      {question.difficulty !== undefined ? (
+        <DifficultyPill difficulty={question.difficulty} testID={`${testID}-difficulty`} />
+      ) : null}
       {question.passage ? (
         <View className="rounded-[18px] border border-cocoa-200 bg-white p-4">
           <Text variant="body">{question.passage}</Text>
@@ -136,9 +198,12 @@ function ChoiceMotion({ pop, shake, children }: { pop: boolean; shake: boolean; 
 
 function Explanation({ question, review }: { question: Question; review: KruReviewItem }) {
   return (
-    <View className="mt-3 flex-row gap-3 border-t border-cocoa-900 pt-3">
-      <Highlight size="small">เฉลย</Highlight>
-      <KruRichText className="flex-1" variant="small" text={`${CHOICE_LETTERS[review.answerIndex]}. ${question.choices[review.answerIndex]} — ${review.explanation}`} />
+    <View className="mt-3 gap-2 border-t border-cocoa-900 pt-3">
+      <View className="flex-row gap-3">
+        <Highlight size="small">เฉลย</Highlight>
+        <KruRichText className="flex-1" variant="small" text={`${CHOICE_LETTERS[review.answerIndex]}. ${question.choices[review.answerIndex]} — ${review.explanation}`} />
+      </View>
+      <ReviewCallouts refRule={review.refRule} trapNote={review.trapNote} idPrefix={question.id} />
     </View>
   );
 }

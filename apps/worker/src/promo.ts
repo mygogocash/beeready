@@ -52,11 +52,17 @@ export async function build(env: Env, userId: string | null, now: number): Promi
   };
 }
 
+export async function hasClaim(env: Env, userId: string): Promise<boolean> {
+  return (await env.DB.prepare('SELECT 1 FROM promo_claim WHERE user_id = ?').bind(userId).first()) !== null;
+}
+
 /**
  * The user's free period, created on first sight: a promo spot if any is left (60 days counted from sign-up; an account older than that gets the trial), else the no-card trial.
  * Only for a signed-in account that still exists (a claim racing an account deletion adds nothing).
  */
 export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<void> {
+  // Fast path: returning users already have a claim row, avoiding 2 D1 writes and the COUNT scan.
+  if (await hasClaim(env, userId)) return;
   await loadSettings(env.DB);
   const { spots, days, trialDays } = promoConfig(env);
   const promo = await env.DB.prepare(
@@ -92,7 +98,12 @@ export function promoRoutes<E extends { Bindings: Env }>(
     const mismatch = (!!user && !!shown && shown !== user.id) || guestView;
     const signedIn = user && !user.isAnonymous && !mismatch ? user.id : null;
     const now = Date.now();
-    if (signedIn) await ensureClaim(c.env, signedIn, cleanRef(c.req.query('ref')), now);
+    if (signedIn && c.req.header('sec-fetch-site') !== 'cross-site' && !(await hasClaim(c.env, signedIn))) {
+      const fresh = await requireUser(c, { fresh: true });
+      if (fresh && !fresh.isAnonymous && fresh.id === signedIn) {
+        await ensureClaim(c.env, fresh.id, cleanRef(c.req.query('ref')), now);
+      }
+    }
     return c.json(await build(c.env, signedIn, now), 200, noStore);
   });
 }

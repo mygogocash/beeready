@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { Button, Card, Text, TextLink } from '@/components/bee';
+import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { useTrialDays } from '@/lib/trial-days';
@@ -15,14 +16,25 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(signin === 'error' ? 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง' : '');
+  const [unverified, setUnverified] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
     setError('');
+    setUnverified(false);
+    setResendMsg(null);
     try {
       await kruApi.signInEmail({ email: email.trim(), password });
     } catch (e) {
-      setError(errorMessage(e, 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'));
+      const code = e instanceof ApiError ? e.code.toLowerCase() : '';
+      if (code === 'email_not_verified') {
+        setUnverified(true);
+        setError('ยังไม่ได้ยืนยันอีเมล กรุณากดลิงก์ในอีเมลก่อนเข้าสู่ระบบ หรือกดส่งอีเมลยืนยันอีกครั้ง');
+      } else {
+        setError(errorMessage(e, 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'));
+      }
       setBusy(false);
       return;
     }
@@ -33,6 +45,20 @@ export default function Login() {
     await refreshKruMe().catch(() => undefined);
     setBusy(false);
     router.replace('/kru');
+  };
+  const resend = async () => {
+    const addr = email.trim();
+    if (!addr || resendBusy) return;
+    setResendBusy(true);
+    setResendMsg(null);
+    try {
+      await kruApi.resendVerification(addr, '/kru/login?verified=1');
+      setResendMsg(`ส่งลิงก์ยืนยันไปที่ ${addr} แล้ว กรุณาตรวจกล่องข้อความและโฟลเดอร์สแปม`);
+    } catch (e) {
+      setResendMsg(errorMessage(e, 'ส่งอีเมลยืนยันไม่สำเร็จ ลองอีกครั้ง'));
+    } finally {
+      setResendBusy(false);
+    }
   };
   return (
     <KruPage auth="login" testID="kru-login">
@@ -54,10 +80,30 @@ export default function Login() {
           <Text variant="h4">เข้าสู่ระบบ</Text>
           <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
           <Field label="รหัสผ่าน" value={password} onChange={setPassword} secure testID="login-password" />
+          <View className="items-end">
+            <TextLink href="/kru/forgot-password" label="ลืมรหัสผ่าน?" />
+          </View>
           {error ? (
-            <Text variant="small" tone="danger">
-              {error}
-            </Text>
+            <View className="gap-2">
+              <Text variant="small" tone="danger">
+                {error}
+              </Text>
+              {unverified ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  label="ส่งอีเมลยืนยันอีกครั้ง"
+                  busy={resendBusy}
+                  onPress={() => void resend()}
+                  testID="login-resend-verify"
+                />
+              ) : null}
+              {resendMsg ? (
+                <Text variant="small" tone="muted" testID="login-resend-msg">
+                  {resendMsg}
+                </Text>
+              ) : null}
+            </View>
           ) : null}
           <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
           <OrDivider />

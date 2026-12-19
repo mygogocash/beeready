@@ -105,8 +105,8 @@ export interface QuestionPack<Q extends Question = Question> {
   examId: string;
   title: string;
   kind: 'subject' | 'mock';
-  /** Every question in BeeReady's packs is an original sample written for practice. */
-  sample: true;
+  /** True when the pack is an original sample written for practice. */
+  sample?: boolean;
   subjectId?: string;
   /** Mock packs only: time limit in seconds. */
   timeLimitSec?: number;
@@ -130,7 +130,9 @@ export interface Question {
   choices: string[];
   /** Optional hint behind the bulb button (practice mode only). It must not give the answer away. */
   hint?: string;
-  sample: true;
+  /** Optional difficulty level from 1 (easiest) to 5 (hardest). */
+  difficulty?: 1 | 2 | 3 | 4 | 5;
+  sample?: boolean;
 }
 
 /** A question with its answer key, as the server holds it. */
@@ -143,6 +145,10 @@ export interface KeyedQuestion extends Question {
   steps?: string[];
   /** Optional คำนวณ lines of the kru เฉลย (maths only). */
   calc?: string[];
+  /** Optional legal/syllabus citation shown after answering (server-only until review). */
+  refRule?: string;
+  /** Optional common-trap note shown after answering (server-only until review). */
+  trapNote?: string;
 }
 
 /** What answering reveals about one question: the right choice and why. */
@@ -158,6 +164,7 @@ export const PUBLIC_QUESTION_FIELDS = [
   'prompt',
   'choices',
   'hint',
+  'difficulty',
   'sample',
 ] as const satisfies readonly (keyof Question)[];
 
@@ -175,7 +182,7 @@ export const PUBLIC_PACK_FIELDS = [
 ] as const satisfies readonly (keyof QuestionPack)[];
 
 /** Fields that hold the answer key. They must never appear in a pack served to the browser. */
-export const ANSWER_FIELDS = ['answerIndex', 'explanation', 'steps', 'calc'] as const satisfies readonly (keyof KeyedQuestion)[];
+export const ANSWER_FIELDS = ['answerIndex', 'explanation', 'steps', 'calc', 'refRule', 'trapNote'] as const satisfies readonly (keyof KeyedQuestion)[];
 
 function pick<T extends object>(source: T, fields: readonly string[]): Partial<T> {
   const out: Record<string, unknown> = {};

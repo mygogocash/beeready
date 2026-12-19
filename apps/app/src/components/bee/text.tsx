@@ -60,14 +60,20 @@ export function textClass(variant: TextVariant = 'body', tone: TextTone = 'ink',
   return `${VARIANT[variant]} ${TONE[tone]} ${WEIGHT[weight ?? DEFAULT_WEIGHT[variant]]}`;
 }
 
+const HEADING_LEVEL: Partial<Record<TextVariant, number>> = { h1: 1, h2: 2, h3: 3, h4: 4 };
+
 export function Text({
   variant = 'body',
   tone = 'ink',
   weight,
   className = '',
+  accessibilityRole,
   ...props
 }: TextProps & { variant?: TextVariant; tone?: TextTone; weight?: TextWeight; className?: string }) {
-  return <RNText className={`${textClass(variant, tone, weight)} ${className}`} {...props} />;
+  const level = HEADING_LEVEL[variant];
+  const role = accessibilityRole ?? (level ? 'header' : undefined);
+  const ariaLevel = level && role === 'header' ? ({ 'aria-level': level } as object) : undefined;
+  return <RNText accessibilityRole={role} {...ariaLevel} className={`${textClass(variant, tone, weight)} ${className}`} {...props} />;
 }
 
 /**

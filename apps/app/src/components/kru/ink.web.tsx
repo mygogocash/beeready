@@ -169,6 +169,7 @@ export function LessonInk({
       if (!root) return;
       frozen = [];
       for (const el of [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]) {
+        if (!(el instanceof HTMLElement) || el.closest('svg')) continue;
         const cs = getComputedStyle(el);
         frozen.push({ el, style: el.getAttribute('style') });
         el.style.width = `${el.getBoundingClientRect().width}px`;
@@ -270,11 +271,20 @@ export function LessonInk({
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.pointerType === 'pen') penSeen.current = true;
     if (e.pointerType === 'touch' && penSeen.current && !panning.current) {
-      e.currentTarget.setPointerCapture(e.pointerId);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is rejected by the browser.
+      }
       panning.current = { id: e.pointerId, y: e.clientY, scroller: scrollerOf(e.currentTarget) };
       return;
     }
     if (!writes(e) || drawing.current || erasing.current) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is rejected by the browser.
+    }
     const p = pointAt(e);
     if (tool === 'text') {
       // A tap on the paper starts a new note there, in the chosen font and colour. No default
@@ -370,9 +380,25 @@ export function LessonInk({
     drawing.current = null;
     setLive(null);
     // pointerup can carry a last move of its own (no pointermove before it): the stroke ends there.
-    // Not on a cancel, whose position is not where the pen was lifted.
-    const stroke = e.type === 'pointerup' ? { ...d.stroke, points: addPoint(d.stroke.points, pointAt(e)) } : d.stroke;
+    const stroke = { ...d.stroke, points: addPoint(d.stroke.points, pointAt(e)) };
     setHist((h) => commit(h, { ...h.present, strokes: [...h.present.strokes, stroke] }));
+  };
+
+  const onCancel = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (panning.current?.id === e.pointerId) {
+      panning.current = null;
+      return;
+    }
+    const er = erasing.current;
+    if (er && er.id === e.pointerId) {
+      erasing.current = null;
+      setHist((h) => ({ ...h, present: { ...h.present, strokes: er.start } }));
+      return;
+    }
+    if (drawing.current?.id === e.pointerId) {
+      drawing.current = null;
+      setLive(null);
+    }
   };
 
   // Not during a stroke or an eraser drag: its end would put back what the undo took away.
@@ -507,7 +533,7 @@ export function LessonInk({
               onPointerDown={onDown}
               onPointerMove={onMove}
               onPointerUp={onUp}
-              onPointerCancel={onUp}
+              onPointerCancel={onCancel}
               style={{
                 position: 'absolute',
                 inset: 0,

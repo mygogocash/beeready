@@ -114,9 +114,13 @@ describe('users and roles', () => {
     await payload.delete({ collection: 'users', id: noRole.id })
   })
 
-  it('never lets an editor change their own role, but lets them change their name and password', async () => {
-    const updated = await payload.update({ collection: 'users', id: people.editor.id, data: { role: 'admin', name: 'บรรณาธิการ' }, ...as(people.editor) })
+  it('never lets an editor change their own role or email, enforces 12-char passwords, and lets them change name and password', async () => {
+    await expect(
+      payload.update({ collection: 'users', id: people.editor.id, data: { password: 'short' }, ...as(people.editor) }),
+    ).rejects.toThrow(/at least 12 characters/)
+    const updated = await payload.update({ collection: 'users', id: people.editor.id, data: { role: 'admin', email: 'hijack@example.test', name: 'บรรณาธิการ' }, ...as(people.editor) })
     expect(updated.role).toBe('editor')
+    expect(updated.email).toBe('editor@example.test')
     expect(updated.name).toBe('บรรณาธิการ')
     await payload.update({ collection: 'users', id: people.editor.id, data: { password: `${PASSWORD} 2` }, ...as(people.editor) })
     const login = await payload.login({ collection: 'users', data: { email: 'editor@example.test', password: `${PASSWORD} 2` } })
@@ -220,13 +224,21 @@ describe('question workflow: draft → review → publish', () => {
     expect(q.status).toBe('draft')
   })
 
-  it('never lets anyone publish a question they wrote', async () => {
+  it('never lets anyone publish a question they wrote or last edited', async () => {
     let q = await payload.create({ collection: 'questions', data: questionData(), ...as(people.owner) })
     expect(authorId(q)).toBe(people.owner.id)
     q = await setStatus(q, 'in-review', people.owner)
     await expect(setStatus(q, 'published', people.owner)).rejects.toThrow(/Nobody can publish a question they wrote/)
     q = await setStatus(q, 'published', people.admin2)
     expect(q.status).toBe('published')
+
+    // Last-editor tracking blocks self-approval even when someone else created the draft.
+    let q2 = await payload.create({ collection: 'questions', data: questionData(), ...as(people.editor) })
+    q2 = await payload.update({ collection: 'questions', id: q2.id, data: { hint: 'edited by admin2' }, ...as(people.admin2) })
+    q2 = await setStatus(q2, 'in-review', people.admin2)
+    await expect(setStatus(q2, 'published', people.admin2)).rejects.toThrow(/Nobody can publish a question they wrote or last edited/)
+    q2 = await setStatus(q2, 'published', people.reviewer)
+    expect(q2.status).toBe('published')
   })
 
   it('lets a reviewer publish a question that has no author (imported samples)', async () => {

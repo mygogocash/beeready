@@ -12,17 +12,24 @@ describe('reports feed', () => {
     expect(groups[0].notes.map((n) => n.note)).toEqual(['new', 'old'])
   })
 
-  it('is off without a URL and a token, and sends the token as a bearer', async () => {
+  it('uses a null-prototype reasons map to prevent prototype pollution', () => {
+    const groups = groupReports([r('1', 'q-a', '__proto__', null, 1), r('2', 'q-a', 'constructor', null, 2)])
+    expect(Object.getPrototypeOf(groups[0].reasons)).toBeNull()
+    expect(groups[0].reasons.__proto__).toBe(1)
+    expect(groups[0].reasons.constructor).toBe(1)
+  })
+
+  it('is off without a URL and a token, and sends the token as a bearer with manual redirect and timeout', async () => {
     expect(await fetchReports({})).toEqual({ state: 'off' })
     expect(await fetchReports({ REPORTS_FEED_URL: 'https://x.test/feed' })).toEqual({ state: 'off' })
-    let seen: { url: string; auth: string | null } | null = null
+    let seen: { url: string; auth: string | null; redirect?: RequestRedirect; hasSignal: boolean } | null = null
     const fake = (async (url: string, init: RequestInit) => {
-      seen = { url, auth: new Headers(init.headers).get('authorization') }
+      seen = { url, auth: new Headers(init.headers).get('authorization'), redirect: init.redirect, hasSignal: Boolean(init.signal) }
       return new Response(JSON.stringify({ reports: [r('1', 'q-a', 'typo', null, 1)] }))
     }) as unknown as typeof fetch
     const out = await fetchReports({ REPORTS_FEED_URL: 'https://x.test/feed', REPORTS_READ_TOKEN: 'tok' }, fake)
     expect(out).toEqual({ state: 'ok', reports: [r('1', 'q-a', 'typo', null, 1)] })
-    expect(seen).toEqual({ url: 'https://x.test/feed', auth: 'Bearer tok' })
+    expect(seen).toEqual({ url: 'https://x.test/feed', auth: 'Bearer tok', redirect: 'manual', hasSignal: true })
   })
 
   it('reports an error instead of throwing', async () => {

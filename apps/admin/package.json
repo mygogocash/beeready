@@ -16,7 +16,7 @@
     "export:packs": "bun run scripts/export-packs.ts",
     "export:packs:preview:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/export-packs.ts preview",
     "test": "vitest run",
-    "types": "cf workers types",
+    "types": "wrangler types --config wrangler.jsonc",
     "typecheck": "bun run types && next typegen && tsc --noEmit",
     "build:worker": "bunx opennextjs-cloudflare build",
     "migrate:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload migrate",

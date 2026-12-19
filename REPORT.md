@@ -1,13 +1,19 @@
 # BeeReady: first free version (v1)
 
-Date: 2026-12-11. This report covers the ก.พ. ภาค ก v1 as it was built then; later changes are listed under "Since v1" and in the pull requests. The spike report that came before this version is kept below as an appendix.
+Date: 2026-12-11 (status updated 2026-12-19). This report covers the ก.พ. ภาค ก v1 as it was built then; later changes are listed under "Since v1" and in the pull requests.
 
-**Since v1 (as of 2026-12-13):**
+**Since v1 (as of 2026-12-19):**
 - The code is on GitHub (`mygogocash/beeready`) and lands through pull requests with CI and CodeRabbit, then auto-merges ([CONTRIBUTING.md](CONTRIBUTING.md)). Dev deploys from `main` through GitHub Actions.
-- Merged: CI/CD (#1), admin fixes and the pack import (#2, #3), dependency patches (#4), delete my account, download my data, in-app browsers, home screen and maintenance mode (#10, below), private question batch import (#13), security headers and admin media hardening (#17, #20), the proprietary license (#19), and the domain and email plan (#21, #22; see the README).
-- In review: the ครูผู้ช่วย product with the Honey & Cocoa UI kit and the legal pages (#16), the Loopo admin studio behind Cloudflare Access (#23), and the bee sticker artwork (#24). The README has the current status.
+- Merged: CI/CD (#1), admin fixes and pack import (#2, #3), dependency patches (#4), delete my account, download my data, in-app browsers, home screen and maintenance mode (#10, below), private question batch import (#13), ครูผู้ช่วย product with Honey & Cocoa UI kit and legal pages (#16), security headers and admin media hardening (#17, #20), proprietary license (#19), domain and email plan (#21, #22; see README), Loopo admin studio behind Cloudflare Access (#23), bee illustration updates (#24/#43), one-time passes and daily free round (#28), production mode and runbook (#29), A4 lesson printing (#32), admin kru content & settings studio (#33–#40), and login/register polish (#41).
+- Sprint 1 hardening & open tickets (`#44`–`#50`): mistake notebook (`#44`), per-subject pass lines (`#45`), daily plan & strict Bangkok streak (`#46`), email verification & password reset (`#47`), LINE login (`#48`), Stripe one-time pass checkout UI on `/kru/plans` (`#49`), 2-device session limit & active devices (`#50`), email-verification binding fix, streaming body caps, separate `SETTINGS_WRITE_TOKEN`, admin media/RBAC/CSRF/Access fail-closed hardening, Worker/admin observability traces, and CI built-bundle + admin build checks. See README for the current status.
+- Wave 2 (private R2 question bank & syllabus expansion):
+  - **Private R2 content (`KRU_CONTENT_R2`):** `beeready-kru-content-{dev,staging,prod}` holding `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, and `kru/live/flashcards.json`, with cached in-memory loading and safe fallback to the 4 bundled sets when missing or invalid. `apps/worker/scripts/provision.sh` performs a non-destructive bucket check and prints create/upload commands.
+  - **Importer CLI (`scripts/import-drive-qbank.ts`):** converts Drive Golden Seed JSONL + `engine_600m.py` + `flashcards.jsonl` into verified R2 shards (`bun run qbank:fixture`, `--source`, `--engine`, `--major-count`, `--verify`, `--seed-local`, explicit `--upload --bucket`). Raw Drive files and `.cache/` output are never committed.
+  - **14 teaching majors & syllabus:** `major-01`–`major-14` (`MAJOR_01`–`MAJOR_14`) stored in `profile.majorId`; expanded topics for `CAT01`, `CAT03` (keeping legacy `a-teacher-*`), `CAT04`, `CAT05`, and Part C `c-sjt`.
+  - **Review field separation & flashcards:** `difficulty` (1–5) is public; `refRule` and `trapNote` are answer-only (`ANSWER_FIELDS`) and verified absent from public packs and built HTML payloads in `packages/shared/test/answer-key.test.ts` (along with `ref_rule` / `trap_note` aliases). New API routes `GET /api/kru/catalog`, `GET /api/kru/flashcards`, and UI route `/kru/flashcards`.
+  - **External secrets & manual R2 upload:** `RESEND_API_KEY`, `EMAIL_VERIFY_SINCE`, `SETTINGS_WRITE_TOKEN`, `REPORTS_READ_TOKEN`, `STRIPE_*`, `LINE_CHANNEL_SECRET`, and `GOOGLE_CLIENT_SECRET` stay outside git as Cloudflare Worker secrets; remote R2 bucket creation and shard uploads remain manual steps via `cf r2 buckets create` and `scripts/import-drive-qbank.ts --upload --bucket`.
 
-**Status:** live on dev and staging, used as a guest. The Playwright smoke tests (onboarding → lesson → mock exam → results, and "answer key stays on the server") pass on both at 360x800 and 820x1180. Google sign-in is built and tested against a mocked Google; it is switched off until the owner creates the Google OAuth client (see "Google sign-in status").
+**Status:** live on dev and staging (with production redirecting root ก.พ. pages to `/kru`). The Playwright smoke tests pass on both at 360x800 and 820x1180. Google and LINE sign-in are implemented and gated by their respective OAuth client credentials.
 
 **Hardening (same day, commits `856103d`, `dc2f027`, `a4e508c`):** the answer key now stays on the server, the exam format is checked against the official OCSC announcement, and a daily job deletes guests inactive for 90 days. See "Hardening" below.
 
@@ -15,9 +21,9 @@ Date: 2026-12-11. This report covers the ก.พ. ภาค ก v1 as it was bui
 |---|---|---|
 | App | https://beeready-dev.myinternal.workers.dev/ | https://beeready-staging.myinternal.workers.dev/ |
 | Worker / D1 | `beeready-dev` / `beeready-dev` (`e64fae69-…`) | `beeready-staging` / `beeready-staging` (`1ee1a693-…`) |
-| D1 migrations | `0000_init`, `0001_anonymous_users`, `0002_guest_purge` | same |
-| Deployed version | `8c93a6b5` | `545c7df1` |
-| Cron Trigger | `17 20 * * *` (03:17 Bangkok), guest clean-up, deleting (`GUEST_CLEANUP_DRY_RUN=false`) | same |
+| D1 migrations | `0000_init` through `0010_sprint1_hardening` (11 migrations) | `0000_init` through `0009_kru_setting` (plus `0010_sprint1_hardening` in Sprint 1) |
+| Deployed version | `8c93a6b5` (baseline v1 snapshot) | `545c7df1` (baseline v1 snapshot) |
+| Cron Triggers | `17 20 * * *` (03:17 Bangkok, daily cleanup), `47 * * * *` (hourly purge queue) | same |
 
 Both are on the GoGoCash account and are deployed with `apps/worker/scripts/provision.sh dev|staging` (cf CLI).
 
@@ -55,7 +61,7 @@ Both are on the GoGoCash account and are deployed with `apps/worker/scripts/prov
 - **Guest to Google.** When a guest signs in with Google, the anonymous plugin's `onLinkAccount` moves the guest's Durable Object into the Google user's object and erases the guest's:
   - `exportData` → `importData` (merge: the profile is kept, unlocks are combined, attempts are de-duplicated by ID);
   - Better Auth then deletes the anonymous user.
-- **LINE** code is kept but inactive. The root layout no longer imports LIFF, which also takes it out of the bundle. `?liff.state` handling has to come back with LINE (see the appendix).
+- **LINE** login is implemented (`apps/worker/src/auth-options.ts`, `#48`) and stays off until a real `LINE_CHANNEL_ID` and `LINE_CHANNEL_SECRET` are configured. The root layout no longer imports LIFF, which keeps it out of the bundle.
 
 ### Progress: one Durable Object per user
 - **Storage.** `UserProgress` is SQLite-backed and keyed by the Better Auth user ID. The Worker reaches it through `ctx.exports.UserProgress` (cf config `exports`), so no binding is needed. D1 is used for Better Auth only.
@@ -170,7 +176,7 @@ From the checklist.design review. All of it sits behind ฉัน → **บั�
 ### Delete my account (ฉัน → บัญชีและข้อมูล → ลบบัญชีและข้อมูล)
 - **What the learner sees.** The card lists what is deleted (account and sign-in, progress and stats, practice and mock history, question reports, the copy on this device), says a Google account itself is not touched, suggests downloading the data first and links to `/privacy` (added by the privacy PR; until it merges, the link 404s). The dialog asks them to type **ลบ**; "ลบถาวร" stays disabled until they do. Afterwards: "ลบบัญชีและข้อมูลแล้ว" and **เริ่มต้นใหม่**, which opens onboarding as a new guest.
 - **Server** (`POST /api/account/delete`; origin-checked like every write). The body carries the typed word, the **account the learner confirmed** (`userId`) and a random **request ID**. The server checks the session in D1, not the 5-minute cookie cache, and answers 409 `account_changed` if the browser's session is someone else's by now (another tab signed in). Then:
-  1. one D1 transaction queues the user ID in `guest_purge`, writes a receipt for the request ID (`account_deletion`, migration `0003`: request ID, erased flag, time; no user ID; kept 7 days) and deletes the user's rows: `PER_USER_TABLES` (none yet), `session`, `account`, then `user`;
+  1. one D1 transaction queues the user ID in `guest_purge`, writes a receipt for the request ID (`account_deletion`, migration `0003`: request ID, erased flag, time; no user ID; kept 7 days) and deletes the user's rows: `PER_USER_TABLES` (`pass`, `promo_claim`), `session`, `account`, then `user`;
   2. erases the user's UserProgress Durable Object (one retry) and leaves a **tombstone** in it: from then on the object refuses every call (`user_deleted` → 401), so a request that passed its session check just before the deletion cannot recreate data afterwards;
   3. returns `{ok: true, progressErased}` with expired session cookies, so the browser is signed out. Nothing after the transaction can turn this into an error.
 - **The app** fixes the account when the dialog opens (if another account takes over the tab, the dialog closes and the word must be typed again). It stops syncing before it sends the request (a running sync finishes first); syncs, queued sets and profile saves started before the wipe drop their results; then it clears every `bee.*` key in localStorage. Syncing stays off until the learner taps เริ่มต้นใหม่ or leaves the screen. The request ID is kept per account until a definite answer (also across a reload), so any retry is answered from the first request's receipt. A second tap while a deletion is in flight gets the same answer, and the device is wiped once per deletion.

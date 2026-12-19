@@ -4,20 +4,22 @@
 
 BeeReady is made by Formula L (บริษัท ฟอร์มูลา แอล จำกัด / FORMULA L CO., LTD.). It is proprietary; see [License](#license).
 
-## Status (2026-12-13)
+## Status (2026-12-19)
 
 | Exam | What it has | Status |
 |---|---|---|
-| **ครูผู้ช่วย** (the assistant-teacher recruitment exam) | sign-up with a 7-day free trial, a profile with an optional encouragement notebook (สมุดกำลังใจ), Home with a study calendar pre-filled with the official dates, ภาค ก, ข and ค, lesson cards with a short 5-question try-out (ลองทำ), practice sets with answers always viewable afterwards, the full mock exam (สอบชุดเต็ม, 60% pass line) with a celebration on a pass, progress analysis overall or per ภาค, practice history, handwriting on the whole lesson page on iPad, About, FAQ and Contact pages, privacy and terms pages (PDPA), download my data and delete my account | built, in review ([PR #16](https://github.com/mygogocash/beeready/pull/16)); sample content only |
-| **ก.พ. ภาค ก** (the civil-service general-knowledge exam) | guest onboarding, a learning path, practice lessons, a timed mock exam and results | first free version (v1), live on dev and staging |
+| **ครูผู้ช่วย** (the assistant-teacher recruitment exam) | sign-up with a 30-day free trial (admin-configurable), a profile with an optional encouragement notebook (สมุดกำลังใจ) and 14 teaching majors (`major-01`–`major-14`), Home with a study calendar pre-filled with the official dates, ภาค ก, ข and ค (including expanded CAT01/CAT03/CAT04/CAT05 + Part C `c-sjt` syllabus), lesson cards with a short 5-question try-out (ลองทำ), practice sets with answers always viewable afterwards, active-recall flashcards (`/kru/flashcards`), the full mock exam (สอบชุดเต็ม, 60% pass line, per-subject pass lines in Sprint 1) with a celebration on a pass, progress analysis overall or per ภาค, practice history, mistake notebook (`#44`), daily plan & strict Bangkok streak (`#46`), handwriting on the whole lesson page on iPad, A4 lesson printing, About, FAQ and Contact pages, privacy and terms pages (PDPA), download my data and delete my account | PRs #16, #23, and #28–#43 merged; Sprint 1 (`#44`–`#50` + hardening); Wave 2 adds private R2 question bank (`KRU_CONTENT_R2`), 14 majors, `CAT03`/`CAT04`/`CAT05`/`c-sjt` syllabus, `refRule`/`trapNote` review fields, flashcards, and Drive importer CLI (bundled 4 sets remain as fallback) |
+| **ก.พ. ภาค ก** (the civil-service general-knowledge exam) | guest onboarding, a learning path, practice lessons, a timed mock exam and results | first free version (v1), live on dev and staging (production redirects to `/kru`) |
 
 Work in progress:
 
-- **Look:** the "Honey & Cocoa" UI kit (honey yellow, cocoa brown and cream, with a sky-blue accent for selection only; Space Grotesk headings and Sarabun body text) is in `apps/app/src/components/bee/`, with a preview at `/kru/ui-kit`. It ships with PR #16. A set of bee sticker artwork for the screens is in [PR #24](https://github.com/mygogocash/beeready/pull/24).
-- **Admin:** a new staff studio built with the [Loopo](https://github.com/mygogocash/Loopo) dashboard kit, on top of the existing Payload CMS, is in [PR #23](https://github.com/mygogocash/beeready/pull/23). See [ADMIN.md](ADMIN.md).
-- **Not built yet:** email verification and password reset (the Resend sender is ready, see below), payments, LINE sign-in, production, and the real question bank (ภาค ข and ค content follows ภาค ก).
+- **Look:** the "Honey & Cocoa" UI kit (honey yellow, cocoa brown and cream, with a sky-blue accent for selection only; Space Grotesk headings and Sarabun body text) is in `apps/app/src/components/bee/`, with a dev-only preview at `/kru/ui-kit` (excluded from production web exports). Merged via PR #16 and updated with new bee illustrations (PR #24/#43).
+- **Admin:** the staff studio built with the [Loopo](https://github.com/mygogocash/Loopo) dashboard kit on top of Payload CMS is merged ([PR #23](https://github.com/mygogocash/beeready/pull/23)). See [ADMIN.md](ADMIN.md).
+- **Sprint 1 (`#44`–`#50` + hardening):** mistake notebook (`#44`), per-subject pass lines (`#45`), daily plan & strict Bangkok streak (`#46`), email verification & password reset with Resend (`#47`), LINE sign-in (`#48`), Stripe one-time pass checkout UI on `/kru/plans` (`#49`), 2-device session limit & active devices (`#50`), plus security, CI, and observability fixes.
+- **Wave 2 (question bank & syllabus expansion):** private R2 question bank (`KRU_CONTENT_R2` serving `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, and `kru/live/flashcards.json` with cached fallback to the 4 bundled sets), 14 teaching majors (`major-01`–`major-14` / `MAJOR_01`–`MAJOR_14`) via `profile.majorId`, expanded syllabus (`CAT01`, `CAT03` alongside legacy `a-teacher-*`, `CAT04`, `CAT05`, Part C `c-sjt`), public `difficulty` vs answer-only `refRule`/`trapNote` review fields, `/kru/flashcards`, `GET /api/kru/catalog`, `GET /api/kru/flashcards`, and the Drive Golden Seed importer CLI (`scripts/import-drive-qbank.ts`).
+- **Still pending:** live Stripe keys & production launch (`PRODUCTION.md`), real LINE/Google OAuth credentials, and creating/seeding the remote `beeready-kru-content-{dev,staging,prod}` R2 buckets from Drive files.
 
-What was built for v1, the tests, the measurements and the known gaps are in [REPORT.md](REPORT.md). The earlier spike report is kept there as an appendix.
+What was built for v1, the tests, the measurements and the known gaps are in [REPORT.md](REPORT.md).
 
 ## Documents
 
@@ -68,7 +70,7 @@ Decided by the owner on 2026-12-13: BeeReady lives under the `formulal.cc` domai
 | staging | https://staging.beeready.formulal.cc/ | attached and serving; sign-in still uses the `workers.dev` address above |
 | dev | https://dev.beeready.formulal.cc/ | attached and serving; sign-in still uses the `workers.dev` address above |
 
-- Email (verification and password reset, through Resend) will send from `noreply@formulal.cc`. The `formulal.cc` domain is verified in Resend (region Tokyo, `ap-northeast-1`), and a send-only key for that domain is set as the `RESEND_API_KEY` secret on `beeready-dev` and `beeready-staging` (undeclared in `cloudflare.config.ts`, so deploys keep it). The sending code is not built yet: the Worker has no Resend integration or email callbacks in `apps/worker/src/auth.ts`.
+- Email (verification and password reset, through Resend) sends from `noreply@formulal.cc`. The `formulal.cc` domain is verified in Resend (region Tokyo, `ap-northeast-1`), and a send-only key for that domain is set as the `RESEND_API_KEY` secret on `beeready-dev` and `beeready-staging` (undeclared in `cloudflare.config.ts`, so deploys keep it; pair with `EMAIL_VERIFY_SINCE` for unverified-account cleanup). The sending code is integrated in `apps/worker/src/kru/mail.ts` and `apps/worker/src/auth.ts`.
 - The public contact address is `info@formulal.cc`, the same mailbox as in [LICENSE](LICENSE).
 - A Worker Custom Domain needs the `formulal.cc` zone to be active in the same Cloudflare account as the Workers (see `ACCOUNT_ID` in `apps/worker/cloudflare.config.ts`).
 - Moving a mode to its new address, in this order:
@@ -89,9 +91,43 @@ bun run db:migrate:local && bun run dev              # http://localhost:8787 (Wo
 ## Tests
 
 - `bun run typecheck` checks every workspace.
-- `cd packages/shared && bunx vitest run` runs the unit tests.
-- `cd apps/worker && bunx vitest run` runs the API tests on workerd.
-- `bunx playwright test` runs the smoke test against localhost:8787. Set `BASE_URL=` to run it against a live URL.
+- `bun run packs:check` verifies `apps/app/public/packs` matches `content/packs` with no answer fields.
+- `bun run qbank:fixture` generates and verifies a self-contained synthetic R2 question-bank fixture (`scripts/import-drive-qbank.ts --fixture --verify`, no Drive files needed).
+- `cd packages/shared && bun run test` runs the shared unit tests (pass `CI=true` after `bun run build` to require and scan `apps/app/dist`, including `refRule`/`trapNote` leak checks).
+- `cd apps/worker && bun run test` runs the API tests on workerd (local D1 and Durable Objects).
+- `cd apps/admin && bun run test` runs the admin tests (Payload on a temporary local D1).
+- `bunx playwright test` runs the E2E smoke tests against `localhost:8787`. Set `BASE_URL=` to run against a live URL.
+
+## Private R2 question bank (Wave 2)
+
+The ครูผู้ช่วย live question bank lives in a **private R2 bucket** bound as `KRU_CONTENT_R2` (`beeready-kru-content-dev`, `beeready-kru-content-staging`, `beeready-kru-content-prod`). Answer keys never go to static browser assets: the Worker reads shards server-side, caches them briefly in memory, strips answer-only fields (`answerIndex`, `explanation`, `refRule`, `trapNote`), and exposes only public `difficulty` (1–5) before submission.
+
+- **Object layout (`kru/live/`):**
+  - `kru/live/manifest.json` — track summaries, merged set definitions, version, totals, flashcard count
+  - `kru/live/tracks/<id>.json` — keyed question shards (including `refRule`/`trapNote` for post-submit review)
+  - `kru/live/flashcards.json` — active-recall flashcards served via `GET /api/kru/flashcards` and `/kru/flashcards`
+- **Fallback:** if the bucket is unbound, empty, or fails schema validation (`isKruR2Manifest` / `isKruR2TrackShard`), the Worker falls back gracefully to the 4 bundled sets.
+- **API & profile fields:** `GET /api/kru/catalog` returns the merged catalog (`source: 'r2' | 'bundled'`); `GET /api/kru/flashcards` serves filtered flashcards; `PUT /api/kru/profile` persists optional `profile.majorId` (`major-01`–`major-14`, matching `MAJOR_01`–`MAJOR_14`).
+- **Syllabus:** `KRU_CATALOG` retains all legacy `a-teacher-*` topic IDs and the 4 bundled sets while adding `CAT01` (`a-analysis-inequalities`, `a-analysis-tables`, `a-analysis-logic`), `CAT03` (`a-teacher-admin`, `a-teacher-governance`, `a-teacher-procedure`, `a-teacher-conduct`), `CAT04` (`b-teaching-curriculum`, `b-teaching-psychology`, `b-teaching-assessment`, `b-law-education`), `CAT05` + 14 majors (`b-major-stem`, `b-major-humanities`, `b-major-early`, `b-major-01`–`b-major-14`), and Part C SJT (`c-sjt`: `c-sjt-ethics`, `c-sjt-demo`).
+- **Drive Golden Seed importer CLI (`scripts/import-drive-qbank.ts`):**
+  ```sh
+  bun run qbank:fixture                                   # synthetic CI fixture + --verify
+  bun run scripts/import-drive-qbank.ts \
+    --source <golden_2400.jsonl> \
+    --flashcards <flashcards.jsonl> \
+    --engine <engine_600m.py> \
+    --major-count 100 --seed 42 \
+    --out .cache/kru-r2 --verify                          # verify locally (.cache/ is gitignored)
+  bun run scripts/import-drive-qbank.ts --seed-local      # local R2 seeding commands/flow
+  ```
+  Remote uploads are **manual and explicit** (never automatic in CI). First create the bucket if needed, then run the importer with `--upload --bucket`:
+  ```sh
+  bunx cf r2 buckets create --name beeready-kru-content-dev --location-hint apac --mode dev
+  bun run scripts/import-drive-qbank.ts \
+    --source <golden_2400.jsonl> --flashcards <flashcards.jsonl> \
+    --engine <engine_600m.py> --major-count 100 --seed 42 \
+    --verify --upload --bucket beeready-kru-content-dev
+  ```
 
 ## Deploy
 
@@ -103,7 +139,7 @@ Code lands through a pull request to `main`: CI must pass and CodeRabbit must ap
 
 ## Payments (Stripe)
 
-BeeReady sells two **one-time passes** (no auto-renew, no subscription): **month** (30 days, 45 THB) and **year** (365 days, 245 THB, shown as a cut from 540; "under 1 baht a day"). Checkout is Stripe hosted Checkout in `mode: payment` with inline `price_data` (THB), so there are no Stripe products or prices to create. Card and PromptPay are both offered: turn PromptPay on in the Stripe Dashboard (Settings, Payment methods; it needs THB), the code never passes `payment_method_types`. The price is always computed on the server from `pass_sale`, an anonymous sales ledger (no user id, so deleting an account does not give its launch seat back). A pass is granted by the webhook (`apps/worker/src/billing.ts`) only for a paid `payment` session in THB; PromptPay pays later, so `checkout.session.async_payment_succeeded` grants it too. Passes stack (a new one starts when the last one ends); the Stripe session id is the pass id, so a resent event does nothing. The prices on `/account` come from `GET /api/billing/status`.
+BeeReady sells two **one-time passes** (no auto-renew, no subscription): **month** (30 days, default 45 THB) and **year** (365 days, default 245 THB, shown as a cut from 540; "under 1 baht a day"). Prices are **flat and admin-configurable** via `/settings` in the admin studio (pushed to `PUT /api/admin/kru-settings`). Checkout is Stripe hosted Checkout in `mode: payment` with inline `price_data` (THB), so there are no Stripe products or prices to create. Card and PromptPay are both offered: turn PromptPay on in the Stripe Dashboard (Settings, Payment methods; it needs THB), the code never passes `payment_method_types`. The price is always computed on the server from the active `pricing` setting; `pass_sale` records anonymous sales (no user id, so deleting an account keeps sales history intact). A pass is granted by the webhook (`apps/worker/src/billing.ts`) only for a paid `payment` session in THB; PromptPay pays later, so `checkout.session.async_payment_succeeded` grants it too. Passes stack (a new one starts when the last one ends); the Stripe session id is the pass id, so a resent event does nothing. Prices on `/account` and `/kru/plans` come from `GET /api/billing/status`.
 
 Billing is **off** (`/api/billing/*` answers 503, status says `enabled: false`) until two Worker secrets exist:
 
@@ -120,9 +156,9 @@ Set them like the other undeclared secrets (`cf workers secrets update`); locall
 
 ## Launch promo, free round and QR tracking
 
-The first `PROMO_SPOTS` (1,000) accounts get full access free for `PROMO_DAYS` (60) days from sign-up; after that a new account gets a 7-day no-card trial. It starts by itself on the first signed-in visit (`GET /api/promo` or `/api/access`), there is no button. Both numbers are text bindings in `apps/worker/cloudflare.config.ts`; `GET /api/promo` returns the live "เหลืออีก X ที่" count. Put `?ref=<tag>` on any link or QR code (for example `https://beeready.formulal.cc/?ref=poster1`): the app keeps the first tag it sees and stores it with the claim. Sign-ups per source: `SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind` (run with `cf d1 execute`).
+By default `PROMO_SPOTS` is `0` (no launch-promo spots), so new accounts start with a **30-day** no-card trial (admin-configurable via the `promo` setting). When `PROMO_SPOTS > 0`, the first `PROMO_SPOTS` accounts get full access free for `PROMO_DAYS` (default `60`) days from sign-up before falling back to the 30-day trial. It starts by itself on the first signed-in visit (`GET /api/promo` or `/api/access`), there is no button. Both defaults are text bindings in `apps/worker/cloudflare.config.ts`; `GET /api/promo` returns the live remaining count. Put `?ref=<tag>` on any link or QR code (for example `https://beeready.formulal.cc/?ref=poster1`): the app keeps the first tag it sees and stores it with the claim. Sign-ups per source: `SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind` (run with `cf d1 execute`).
 
-**Free round (`/free`).** One permanent link or QR code, no sign-in: 5 questions that renew every 2 days (the epoch and length are `ROUND_EPOCH` and `ROUND_MS` in `apps/worker/src/free-round.ts`), a countdown, the previous round, then a sign-up button. The questions come from the practice pool by a seeded shuffle, so every visitor sees the same five. Answers are checked on the server (`POST /api/free-round/check`, rate-limited per IP) and the key never reaches the browser early. Use `?ref=<tag>` per channel (for example `/free?ref=fbgroup1`); the tag follows the visitor into sign-up.
+**Free round (`/free`).** One permanent link or QR code, no sign-in: **10 questions that renew daily** at Bangkok midnight (`ROUND_QUESTIONS = 10`, `ROUND_EPOCH` and `ROUND_MS = 86_400_000` in `apps/worker/src/free-round.ts`), a countdown, the previous round, then a sign-up button. The questions come from the practice pool by a seeded shuffle, so every visitor sees the same ten. The visitor answers the whole set and submits to the server (`POST /api/free-round/grade`, rate-limited per IP); the key never reaches the browser early, and grading returns right/wrong without explanations (signing up unlocks explanations). Use `?ref=<tag>` per channel (for example `/free?ref=fbgroup1`); the tag follows the visitor into sign-up.
 
 ## Maintenance mode
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { detectedUploadType, mediaUploadProblem } from '../src/collections/Media'
+import { Media, detectedUploadType, mediaUploadProblem } from '../src/collections/Media'
 
 describe('media uploads', () => {
   it('accepts raster images with a matching extension', () => {
@@ -50,5 +50,45 @@ describe('detectedUploadType', () => {
   })
   it('APNG is not an allowed type', () => {
     expect(mediaUploadProblem('image/apng', 'a.png')).toMatch(/not allowed/)
+  })
+})
+
+describe('Media beforeOperation hook', () => {
+  const hook = Media.hooks!.beforeOperation![0]!
+  const html = Buffer.from('<!doctype html><html><script>alert(1)</script></html>')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+
+  it('rejects spoofed filename x.png / mimetype image/png with HTML bytes on create', async () => {
+    await expect(
+      hook({
+        args: {},
+        operation: 'create',
+        req: {
+          file: { data: html, name: 'x.png', mimetype: 'image/png', size: html.length },
+          user: { id: 1, role: 'editor' },
+        },
+      } as never),
+    ).rejects.toThrow(/not a PNG, JPEG, WebP or GIF/)
+  })
+
+  it('rejects bulk file updates when no id is provided', async () => {
+    await expect(
+      hook({
+        args: { where: {} },
+        operation: 'update',
+        req: {
+          file: { data: png, name: 'x.png', mimetype: 'image/png', size: png.length },
+          user: { id: 1, role: 'admin' },
+        },
+      } as never),
+    ).rejects.toThrow(/Bulk file updates/)
+  })
+
+  it('tightens Media.access.read to authenticated staff roles only', () => {
+    expect(Media.access!.read!({ req: { user: null } } as never)).toBe(false)
+    expect(Media.access!.read!({ req: { user: { role: 'viewer' } } } as never)).toBe(false)
+    expect(Media.access!.read!({ req: { user: { role: 'editor' } } } as never)).toBe(true)
+    expect(Media.access!.read!({ req: { user: { role: 'reviewer' } } } as never)).toBe(true)
+    expect(Media.access!.read!({ req: { user: { role: 'admin' } } } as never)).toBe(true)
   })
 })
