@@ -1,7 +1,7 @@
-import { DEFAULT_PRICING, DEFAULT_PROMO, isPricing, isPromoSetting, type PromoSetting, MAX_PRICE, MAX_SET_MINUTES, OFFICIAL_DATES, type OfficialDate, type Pricing } from '@beeready/shared'
+import { DEFAULT_SESSIONS, isSessionSetting, type SessionSetting, DEFAULT_PRICING, DEFAULT_PROMO, isPricing, isPromoSetting, type PromoSetting, MAX_PRICE, MAX_SET_MINUTES, OFFICIAL_DATES, type OfficialDate, type Pricing } from '@beeready/shared'
 
 /** The two settings records: the official exam dates, and the real time of each full set. */
-export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo'] as const
+export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo', 'sessions'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 export type FullSetTime = { setId: string; minutes: number; confirmed: boolean }
@@ -75,8 +75,13 @@ export function promoProblems(value: unknown): string[] {
   return problems.length ? problems : ['The free-period numbers are invalid']
 }
 
+/** Problems in the sign-in limit (empty when fine). */
+export function sessionProblems(value: unknown): string[] {
+  return isSessionSetting(value) ? [] : ['Devices at once must be a whole number from 1 to 20']
+}
+
 export const settingProblems = (key: unknown, value: unknown) =>
-  key === 'official-dates' ? officialDateProblems(value) : key === 'full-sets' ? fullSetProblems(value) : key === 'pricing' ? pricingProblems(value) : key === 'promo' ? promoProblems(value) : ['Unknown setting.']
+  key === 'official-dates' ? officialDateProblems(value) : key === 'full-sets' ? fullSetProblems(value) : key === 'pricing' ? pricingProblems(value) : key === 'promo' ? promoProblems(value) : key === 'sessions' ? sessionProblems(value) : ['Unknown setting.']
 
 /** What the app uses today (shared constants), for a setting that has no record yet. */
-export const defaultSetting = (key: SettingKey): unknown => (key === 'official-dates' ? OFFICIAL_DATES : key === 'pricing' ? DEFAULT_PRICING : key === 'promo' ? DEFAULT_PROMO : [])
+export const defaultSetting = (key: SettingKey): unknown => (key === 'official-dates' ? OFFICIAL_DATES : key === 'pricing' ? DEFAULT_PRICING : key === 'promo' ? DEFAULT_PROMO : key === 'sessions' ? DEFAULT_SESSIONS : [])

@@ -66,3 +66,28 @@ describe("exam settings from the admin", () => {
 		expect(promoConfig(env as never)).toEqual({ spots: 200, days: 30, trialDays: 14 });
 	});
 });
+
+describe("sign-in limit", () => {
+	it("checks the shape and keeps only the newest devices", async () => {
+		const { createAuth } = await import("../src/auth");
+		const { maxDevices } = await import("../src/kru/settings");
+		expect(parseSetting("sessions", { maxDevices: 2 })).toEqual({ maxDevices: 2 });
+		expect(parseSetting("sessions", { maxDevices: 0 })).toBeNull();
+		expect(parseSetting("sessions", { maxDevices: 2.5 })).toBeNull();
+		forgetSettings();
+		await loadSettings(env.DB);
+		expect(maxDevices()).toBe(2);
+
+		const auth = createAuth(env as never);
+		await auth.api.signUpEmail({ body: { email: "limit@example.com", password: "password123", name: "L" } });
+		for (let i = 0; i < 3; i++) await auth.api.signInEmail({ body: { email: "limit@example.com", password: "password123" } });
+		const count = async () => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM session WHERE user_id = (SELECT id FROM user WHERE email = ?)`).bind("limit@example.com").first<{ n: number }>())!.n;
+		expect(await count()).toBe(2);
+
+		await put("s", "Bearer s", { key: "sessions", value: { maxDevices: 3 } });
+		forgetSettings();
+		await loadSettings(env.DB);
+		await auth.api.signInEmail({ body: { email: "limit@example.com", password: "password123" } });
+		expect(await count()).toBe(3);
+	});
+});

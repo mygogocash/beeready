@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import * as schema from './db/schema';
 import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
+import { forgetSettings, loadSettings, maxDevices } from './kru/settings';
 import { verificationMail } from './kru/mail';
 import { hashPassword, verifyPassword } from './kru/password';
 import { isUserDeleted, type UserProgress } from './progress-do';
@@ -100,6 +101,24 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
           typeof b.name === 'string' && b.name.trim().length > 0 && b.name.length <= 100;
         if (ok && since > 0) await replaceUnverifiedByEmail(deps.db ?? env.DB, b!.email as string, since);
       }),
+    },
+    // One account may be signed in on a limited number of devices at once (admin setting, 2 by
+    // default). A newer sign-in signs the oldest devices out.
+    databaseHooks: {
+      session: {
+        create: {
+          after: async (created: { userId: string }) => {
+            const db = deps.db ?? env.DB;
+            await loadSettings(db);
+            await db
+              .prepare(
+                `DELETE FROM session WHERE user_id = ?1 AND id NOT IN (SELECT id FROM session WHERE user_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2)`,
+              )
+              .bind(created.userId, maxDevices())
+              .run();
+          },
+        },
+      },
     },
     plugins: [
       anonymous({

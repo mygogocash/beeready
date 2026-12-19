@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation.js'
 import { useState, useTransition } from 'react'
 
-import type { OfficialDate, Pricing, PromoSetting } from '@beeready/shared'
+import type { OfficialDate, Pricing, PromoSetting, SessionSetting } from '@beeready/shared'
 
 import type { FullSetTime } from '@/lib/kru-settings'
 import { saveSetting } from '@/studio/actions/content'
@@ -13,7 +13,7 @@ import { Input } from '@/studio/ui/input'
 type Block<T> = { value: T[]; version: string | null; saved: boolean }
 
 /** The official dates and full-set times: one card each, saved on its own. */
-export function SettingsForm({ canEdit, dates, sets, pricing, promo }: { canEdit: boolean; dates: Block<OfficialDate>; sets: Block<FullSetTime>; pricing: { value: Pricing; version: string | null; saved: boolean }; promo: { value: PromoSetting; version: string | null; saved: boolean } }) {
+export function SettingsForm({ canEdit, dates, sets, pricing, promo, sessions }: { canEdit: boolean; dates: Block<OfficialDate>; sets: Block<FullSetTime>; pricing: { value: Pricing; version: string | null; saved: boolean }; promo: { value: PromoSetting; version: string | null; saved: boolean }; sessions: { value: SessionSetting; version: string | null; saved: boolean } }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState<{ tone: 'negative' | 'positive'; text: string } | null>(null)
@@ -21,8 +21,9 @@ export function SettingsForm({ canEdit, dates, sets, pricing, promo }: { canEdit
   const [s, setS] = useState(sets.value)
   const [pr, setPr] = useState(pricing.value)
   const [fp, setFp] = useState(promo.value)
+  const [ss, setSs] = useState(sessions.value)
 
-  function save(key: 'official-dates' | 'full-sets' | 'pricing' | 'promo', version: string | null, value: unknown, label: string) {
+  function save(key: 'official-dates' | 'full-sets' | 'pricing' | 'promo' | 'sessions', version: string | null, value: unknown, label: string) {
     setMsg(null)
     start(async () => {
       let res
@@ -111,6 +112,17 @@ export function SettingsForm({ canEdit, dates, sets, pricing, promo }: { canEdit
           <p className="text-xs text-fu-muted">Applies to new sign-ups within about 30 seconds. People who already have a free period keep theirs. Page copy that says a number of days is written by hand and is not changed here.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="accent" disabled={!canEdit || pending} onClick={() => save('promo', promo.version, fp, 'Free periods')}>{pending ? 'Saving…' : 'Save free periods'}</Button>
+          </div>
+        </fieldset>
+      </Card>
+      <Card title="Sign-in limit" action={!sessions.saved && <span className="text-xs text-fu-muted">Not saved yet: showing the built-in number</span>}>
+        <fieldset disabled={!canEdit || pending} className="grid gap-3">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Input label="Devices signed in at once (per account)" type="number" min={1} max={20} value={ss.maxDevices || ''} onChange={(e) => setSs({ maxDevices: Number(e.target.value) })} />
+          </div>
+          <p className="text-xs text-fu-muted">When one more device signs in, the oldest device is signed out. Takes effect within about 30 seconds; people already signed in are not cut until their next sign-in.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="accent" disabled={!canEdit || pending} onClick={() => save('sessions', sessions.version, ss, 'Sign-in limit')}>{pending ? 'Saving…' : 'Save sign-in limit'}</Button>
           </div>
         </fieldset>
       </Card>

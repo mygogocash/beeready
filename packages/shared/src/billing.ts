@@ -46,6 +46,16 @@ export function isPromoSetting(v: unknown): v is PromoSetting {
   return !!p && typeof p === 'object' && ok(p.spots, 0, 1_000_000) && ok(p.days, 1, 3650) && ok(p.trialDays, 1, 3650);
 }
 
+/** Sign-in limit (admin /settings): how many devices may be signed in to one account at once. */
+export interface SessionSetting {
+  maxDevices: number;
+}
+export const DEFAULT_SESSIONS: SessionSetting = { maxDevices: 2 };
+export function isSessionSetting(v: unknown): v is SessionSetting {
+  const p = v as Partial<SessionSetting> | null;
+  return !!p && typeof p === 'object' && Number.isInteger(p.maxDevices) && p.maxDevices! >= 1 && p.maxDevices! <= 20;
+}
+
 /** GET /api/billing/status */
 export interface BillingStatus {
   /** False until the Worker has its Stripe secrets: the app hides the buy buttons. */

@@ -2,7 +2,7 @@ import { as, requireStaff } from '@/studio/server'
 import { PageHeader } from '@/studio/components/page'
 import { SettingsForm } from '@/studio/components/settings-form'
 import { defaultSetting, type FullSetTime, SETTING_KEYS } from '@/lib/kru-settings'
-import type { OfficialDate, Pricing, PromoSetting } from '@beeready/shared'
+import type { OfficialDate, Pricing, PromoSetting, SessionSetting } from '@beeready/shared'
 
 export const metadata = { title: 'Exam settings' }
 
@@ -15,10 +15,11 @@ export default async function SettingsPage() {
   const sets = get<FullSetTime[]>('full-sets')
   const pricing = get<Pricing>('pricing')
   const promo = get<PromoSetting>('promo')
+  const sessions = get<SessionSetting>('sessions')
   return (
     <>
       <PageHeader title="Exam settings" description="The official dates, the real time of each full set the pass prices and the free-period numbers. The app shows these until they are confirmed from the announcement." />
-      <SettingsForm canEdit={staff.role === 'admin'} dates={dates} sets={sets} pricing={pricing} promo={promo} />
+      <SettingsForm canEdit={staff.role === 'admin'} dates={dates} sets={sets} pricing={pricing} promo={promo} sessions={sessions} />
     </>
   )
 }
