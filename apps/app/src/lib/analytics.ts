@@ -94,6 +94,11 @@ export function track<E extends AnalyticsEventName>(
   if (clean.dropped.length && typeof __DEV__ !== 'undefined' && __DEV__) {
     console.warn(`[bee] analytics: dropped ${clean.dropped.join(', ')} from ${event}`);
   }
+  // Restore the guest's analytics ID from LINK_KEY if another tab adopted the Google link before
+  // this tab reloaded (read-only lookup; does not touch `done` or fire google_link_done again).
+  if (opts.owner && opts.owner !== identity?.userId && !knownIds.has(opts.owner)) {
+    readGoogleLinkId(opts.owner);
+  }
   // At once only under its own account's identity. An event that names another account (the Google
   // account a guest just signed in to) waits until that account's ID is installed, and owner-less
   // events wait while this tab's session may be stale (reconciling or revalidating).
@@ -242,6 +247,23 @@ export function beginGoogleLink(guestId: string): void {
  * signing in) still count when the server kept that ID for the Google account, and are still dropped
  * when the account has another one.
  */
+function readGoogleLinkId(guestId: string): string | null {
+  if (Platform.OS !== 'web') return null;
+  try {
+    const raw = window.localStorage.getItem(LINK_KEY);
+    const link = raw ? (JSON.parse(raw) as { guest?: unknown; id?: unknown; at?: unknown }) : null;
+    if (!link || link.guest !== guestId) return null;
+    if (typeof link.at !== 'number' || Date.now() - link.at > LINK_TTL_MS) return null;
+    if (typeof link.id === 'string' && link.id) {
+      knownIds.set(guestId, link.id);
+      return link.id;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function completeGoogleLink(guestId: string): boolean {
   if (Platform.OS !== 'web') return false;
   let link: { guest?: unknown; id?: unknown; at?: unknown; done?: unknown } | null;
@@ -378,7 +400,11 @@ async function reconcile(): Promise<void> {
   // Only this account's events. A session change this tab only observed (a sign-out elsewhere whose
   // marker it missed) leaves the previous learner's events here: those are dropped, unless they map
   // to the same ID (a guest who just linked Google).
-  const pending = queue.filter((q) => q.owner === null || q.owner === user.id || knownIds.get(q.owner) === id);
+  const pending = queue.filter((q) => {
+    if (q.owner === null || q.owner === user.id) return true;
+    const known = knownIds.get(q.owner) ?? readGoogleLinkId(q.owner);
+    return known === id;
+  });
   queue = [];
   for (const q of pending) capture(q);
 }

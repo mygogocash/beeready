@@ -652,15 +652,18 @@ test.describe('consent', () => {
     await expect(id(page, 'results-offline').or(id(page, 'results-scoring'))).toBeVisible();
     await id(page, 'results-home').click();
 
-    // The session is lost; the next sync signs in a new guest, B, whose ID is installed.
+    // The session is lost while A's /api/attempts is still in flight; sign in a new guest, B,
+    // on the context so B's cookie is already active when A's held response arrives.
     await page.context().clearCookies();
+    const anon = await page.request.post('/api/auth/sign-in/anonymous', { data: {} });
+    expect(anon.ok()).toBe(true);
+    const second = await replacementId(page, first);
+
+    // Now release A's held /api/attempts response while B's session is live, then sync into B.
+    release();
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await id(page, 'tab-ranking').click();
-    const second = await replacementId(page, first);
     await expect.poll(() => rec.events.some((e) => e.distinct_id === second || e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
-
-    // Now release A's held /api/attempts response while B is active: its score is not B's activity.
-    release();
     await page.waitForTimeout(3000);
     expect(rec.events.filter((e) => e.event === 'mock_submit' && e.properties.distinct_id !== first).map((e) => e.properties.distinct_id)).toEqual([]);
     for (const e of rec.events) expect([first, second], e.event).toContain(e.properties.distinct_id);
