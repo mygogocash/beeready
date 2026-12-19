@@ -985,16 +985,18 @@ export function kruRoutes(deps: KruDeps) {
     const today = bangkokDay(Date.now());
     const target = activeLearning().dailyPlanSize;
     const [stats, open, resolved] = await Promise.all([
-      w.store.dailyStats({ today }),
+      w.store.dailyStats({ today, since: Date.parse(`${today}T00:00:00+07:00`) }),
       w.store.openAttempt({ kind: 'daily', refId: `daily:${today}` }),
       resolveKruCatalog(c.env),
     ]);
+    const byPart = stats.todayByPart ?? {};
     const streakInfo = computeStreak(stats.activeDays, today);
     const poolSize = resolved.totalQuestions ? Math.max(kruQuestions.size, resolved.totalQuestions) : kruQuestions.size;
     const body: KruDailyPlanResponse = {
       day: today,
       target,
       doneToday: stats.doneToday,
+      today: byPart,
       completed: stats.doneToday >= target,
       streak: streakInfo.current,
       longestStreak: streakInfo.longest,

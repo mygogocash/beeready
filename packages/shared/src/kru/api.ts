@@ -227,6 +227,8 @@ export interface KruDailyPlanResponse {
   day: string;
   target: number;
   doneToday: number;
+  /** Questions answered today and how many were right, per ภาค (from every practice). */
+  today?: Record<string, { done: number; right: number }>;
   completed: boolean;
   streak: number;
   longestStreak: number;

@@ -697,14 +697,24 @@ export class KruStore {
   }
 
   /** Daily plan progress and active Bangkok days (last 1000 days) for strict streak calculation. */
-  dailyStats(input: { today: string }): { doneToday: number; activeDays: string[] } {
+  dailyStats(input: { today: string; since?: number }): { doneToday: number; activeDays: string[]; todayByPart: Record<string, { done: number; right: number }> } {
+    const todayByPart: Record<string, { done: number; right: number }> = {};
+    if (typeof input.since === 'number') {
+      for (const r of this.sql
+        .exec<{ part_id: string; done: number; ok: number | null }>(
+          `SELECT part_id, COUNT(*) AS done, SUM(correct) AS ok FROM kru_answers WHERE at >= ? GROUP BY part_id`,
+          input.since,
+        )
+        .toArray())
+        todayByPart[r.part_id] = { done: r.done, right: r.ok ?? 0 };
+    }
     const todayRow = this.sql.exec<{ questions: number }>(`SELECT questions FROM kru_days WHERE day = ?`, input.today).toArray()[0];
     const since = addDays(input.today, -1000);
     const activeDays = this.sql
       .exec<{ day: string }>(`SELECT day FROM kru_days WHERE day >= ? AND day <= ? AND questions > 0 ORDER BY day ASC`, since, input.today)
       .toArray()
       .map((r) => r.day);
-    return { doneToday: todayRow?.questions ?? 0, activeDays };
+    return { doneToday: todayRow?.questions ?? 0, activeDays, todayByPart };
   }
 
   /**

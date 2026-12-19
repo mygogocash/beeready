@@ -43,6 +43,7 @@ export default function PartPage() {
   const history = useKruOwnedData((o) => kruApi.history((part?.id ?? 'a') as KruPartId, o), [part?.id], { toast: false });
   const lessons = useKruOwnedData((o) => kruApi.lessons(o));
   const daily = useKruOwnedData((o) => kruApi.daily(o), [], { toast: false });
+  const mistakes = useKruOwnedData((o) => kruApi.mistakes(undefined, o), [], { toast: false });
   const [filter, setFilter] = useState<string>('overall');
   const [openRow, setOpenRow] = useState<boolean>(true);
 
@@ -201,6 +202,7 @@ export default function PartPage() {
             passPct={analysis.data!.analysis.passPct}
             note={pa.pct === null ? 'ยังไม่มีผล ทำชุดฝึกแล้วจะเห็นว่าควรเน้นวิชาไหน' : gapText(pa)}
             columns={pa.subjects.map((s) => ({ label: s.shortTitle, line: s }))}
+            today={daily.data ? (daily.data.today?.[part.id] ?? { done: 0, right: 0 }) : null}
           />
           <FocusChips items={analysis.data!.partFocus[part.id]} />
         </>
@@ -258,7 +260,7 @@ export default function PartPage() {
               ).map(([n, label, count, tab]) => (
                 <NumberedRow key={tab} n={n} title={label} meta={`${count} ชุด`} href={`/kru/history?part=${part.id}&tab=${tab}`} />
               ))}
-              <NumberedRow n="05" title="สมุดข้อผิด" meta="ทบทวนข้อที่เคยพลาด" href={`/kru/mistakes?part=${part.id}`} testID="part-mistakes-row" />
+              <NumberedRow n="05" title="สมุดข้อผิด" meta={`${mistakes.data?.byPart?.[part.id as 'a'] ?? 0} ข้อ`} href={`/kru/mistakes?part=${part.id}`} testID="part-mistakes-row" />
               <NumberedRow n="06" title="แฟลชการ์ด" meta="ทบทวนหลักการและข้อควรจำ" href={`/kru/flashcards?part=${part.id}`} testID="part-flashcards-row" />
             </View>
           ) : history.loading ? (

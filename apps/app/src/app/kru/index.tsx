@@ -212,6 +212,11 @@ function HomeBody({ me }: { me: KruMeResponse }) {
             passPct={a.passPct}
             note={`${a.windowDays ? `เฉลี่ย ${a.windowDays} วันล่าสุด` : "จากทุกชุดที่ทำ"}${focusPart ? ` · ${focusPart.title} ${gapText(focusPart)}` : ""}`}
             columns={a.parts.map((p) => ({ label: p.title, line: p }))}
+            today={
+              d
+                ? Object.values(d.today ?? {}).reduce((t, x) => ({ done: t.done + x.done, right: t.right + x.right }), { done: 0, right: 0 })
+                : null
+            }
             empty={
               analysis.data!.empty ? (
                 <View className="gap-4">
@@ -316,107 +321,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         })}
       </View>
 
-      {/* Daily plan, mistakes and flashcards come after the parts (L, 2026-12-19), as their own block. */}
+      {/* Today's achievement lives in the brown block, the mistakes book in each ภาค (L, 2026-12-19). Flashcards move next. */}
       <View className="h-6 md:h-12" />
-      {d || m ? (
-        <View className="flex-col gap-4 md:flex-row md:gap-6">
-          {d ? (
-            <Card
-              testID="daily-plan-card"
-              tone="cream"
-              size="card"
-              className="flex-1 justify-between gap-4"
-            >
-              <View className="flex-row flex-wrap items-center justify-between gap-2">
-                <Highlight size="small">แผนวันนี้</Highlight>
-                <Pill testID="daily-streak-pill">
-                  <Text variant="caption" weight="bold">
-                    {`ต่อเนื่อง ${d.streak} วัน`}
-                  </Text>
-                </Pill>
-              </View>
-              <View className="gap-2">
-                <View className="flex-row items-baseline justify-between gap-2">
-                  <Text variant="h3" testID="daily-progress-text">
-                    {`${d.doneToday} / ${d.target} ข้อ`}
-                  </Text>
-                  <Text variant="small" tone="muted">
-                    {d.completed
-                      ? "ครบเป้าวันนี้แล้ว"
-                      : d.openAttemptId
-                        ? "กำลังทำค้างไว้"
-                        : "ทำวันละนิดให้ต่อเนื่อง"}
-                  </Text>
-                </View>
-                <ProgressLine
-                  pct={
-                    d.target > 0
-                      ? Math.round((d.doneToday / d.target) * 100)
-                      : 0
-                  }
-                  tone={d.completed ? "sky" : "cocoa"}
-                  label="ความคืบหน้าแผนวันนี้"
-                />
-              </View>
-              <View className="flex-row flex-wrap items-center gap-3">
-                <Button
-                  testID="daily-start-btn"
-                  variant={d.completed ? "outline" : "honey"}
-                  label={
-                    d.openAttemptId
-                      ? "ทำต่อจากเดิม"
-                      : d.completed
-                        ? "ฝึกเพิ่มอีกชุด"
-                        : "เริ่มแผนวันนี้"
-                  }
-                  busy={startingDaily}
-                  onPress={() => void startDaily()}
-                />
-                {d.longestStreak > 0 ? (
-                  <Text variant="caption" tone="muted">
-                    {`สถิติสูงสุด ${d.longestStreak} วัน`}
-                  </Text>
-                ) : null}
-              </View>
-            </Card>
-          ) : null}
-          {m ? (
-            <Card
-              testID="mistakes-summary-card"
-              tone="white"
-              size="card"
-              className="justify-between gap-4 md:max-w-[380px] md:flex-[0.8]"
-            >
-              <View className="flex-row flex-wrap items-center justify-between gap-2">
-                <Highlight size="small" tone="sky">
-                  สมุดข้อผิด
-                </Highlight>
-                <Pill>
-                  <Text
-                    variant="caption"
-                    weight="bold"
-                    testID="mistakes-total-badge"
-                  >
-                    {`${m.total} ข้อ`}
-                  </Text>
-                </Pill>
-              </View>
-              <Text variant="small" tone="muted">
-                {m.total > 0
-                  ? "รวบรวมข้อที่เคยตอบผิดและเว้นว่างไว้ให้กลับมาฝึกซ้ำ ตอบถูก 1 ครั้งระบบจะนำออกจากสมุด"
-                  : "ยังไม่มีข้อที่ตอบผิด ทำชุดฝึกแล้วข้อที่พลาดจะถูกเก็บไว้ที่นี่อัตโนมัติ"}
-              </Text>
-              <Button
-                href="/kru/mistakes"
-                variant={m.total > 0 ? "dark" : "outline"}
-                label={m.total > 0 ? "ทบทวนข้อที่ผิด" : "เปิดสมุดข้อผิด"}
-                testID="home-mistakes-link"
-              />
-            </Card>
-          ) : null}
-        </View>
-      ) : null}
-
       <Card
         testID="flashcards-summary-card"
         tone="white"

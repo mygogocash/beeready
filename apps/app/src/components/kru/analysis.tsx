@@ -18,6 +18,7 @@ export function AnalysisBlock({
   passPct,
   columns,
   empty,
+  today,
 }: {
   kicker: string;
   total: ScoreLine;
@@ -26,6 +27,8 @@ export function AnalysisBlock({
   columns: { label: string; line: ScoreLine }[];
   /** First visit: no score yet, a call to action instead of the note. */
   empty?: ReactNode;
+  /** Today's achievement (L, 2026-12-19): questions answered today and how many were right. */
+  today?: { done: number; right: number } | null;
 }) {
   return (
     <View testID="analysis" {...onDarkSurface} className="flex-row flex-wrap items-center justify-between gap-8 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
@@ -39,6 +42,18 @@ export function AnalysisBlock({
             {note}
           </Text>
         )}
+        {today ? (
+          <View testID="today-achievement" className="mt-2 flex-row gap-8 border-t border-white/20 pt-4">
+            <View>
+              <Text variant="h2" tone="honey" testID="today-done">{today.done}</Text>
+              <Text variant="small" tone="white70">ข้อที่ทำวันนี้</Text>
+            </View>
+            <View>
+              <Text variant="h2" tone="white" testID="today-right">{today.right}</Text>
+              <Text variant="small" tone="white70">ตอบถูก</Text>
+            </View>
+          </View>
+        ) : null}
       </View>
       <View className="min-w-full sm:min-w-[280px] flex-[1.4] pt-6">
         <ScoreColumns
