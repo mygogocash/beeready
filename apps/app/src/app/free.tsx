@@ -10,8 +10,10 @@ import {
 } from '@beeready/shared';
 import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Animated, View } from 'react-native';
 
+import { Reveal, useGrow, webTransition } from '@/components/bee/motion';
+import { Burst, useCountUp } from '@/components/free/motion';
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
 import { Prescreen } from '@/components/free/prescreen';
 import { RankBoard, RankHead, RankLock } from '@/components/free/ranking';
@@ -221,16 +223,16 @@ function Test({
         <T className="text-xl font-bold" style={{ color: C.cocoa }} testID="free-round-count">ข้อ {index + 1} / {total}</T>
       </View>
       <View className="mt-2.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: '#E6D8B8' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: index + 1 }}>
-        <View className="h-full rounded-full" style={{ backgroundColor: C.cocoa, width: `${((index + 1) / total) * 100}%` }} />
+        <View className="h-full rounded-full" style={{ backgroundColor: C.cocoa, width: `${((index + 1) / total) * 100}%`, ...webTransition('width', 400) }} />
       </View>
-      <View className="mt-7 gap-4">
+      <Reveal key={index} style={{ marginTop: 28, gap: 16 }}>
         {q.table ? <QuestionBody question={q} /> : <Prompt passage={q.passage} prompt={q.prompt} />}
         <View accessibilityRole="radiogroup">
           {q.choices.map((c, i) => (
             <ChoiceRow key={i} letter={CHOICE_LETTERS[i] ?? String(i + 1)} text={c} picked={picked === i} onPress={() => onPick(i)} testID={`free-choice-${i}`} />
           ))}
         </View>
-      </View>
+      </Reveal>
       <View className="mt-auto flex-row gap-3 pt-8">
         <FreeButton label="ย้อนกลับ" variant="ghost" disabled={index === 0} onPress={onBack} testID="free-round-back" className="flex-1 md:flex-none" />
         <View className="flex-1 md:flex-none">
@@ -301,7 +303,7 @@ function Result({
   const ranking = rank ? (
     <View className={returning ? 'pt-1' : 'mt-9'} testID="free-rank-section">
       <RankHead resetIn={countdown(left)} />
-      {rank.open ? <RankBoard rank={rank} /> : <RankLock rank={rank} />}
+      <Reveal index={1}>{rank.open ? <RankBoard rank={rank} /> : <RankLock rank={rank} />}</Reveal>
     </View>
   ) : null;
 
@@ -313,14 +315,15 @@ function Result({
         <T className="text-sm" style={{ color: C.muted }}>ชุดวันนี้ · {results.length} ข้อ</T>
       </View>
 
-      <View style={{ backgroundColor: C.cocoa }} className="mt-4 gap-5 rounded-[28px] p-6 md:flex-row md:gap-10 md:p-9">
+      <View style={{ backgroundColor: C.cocoa }} className="relative mt-4 gap-5 rounded-[28px] p-6 md:flex-row md:gap-10 md:p-9">
+        {pct >= 60 ? <Burst /> : null}
         <View className="flex-row items-center gap-4 md:block">
           <View className="h-28 w-28 items-center justify-center rounded-full border-[10px] md:hidden" style={{ borderColor: C.honey, borderLeftColor: '#ffffff33' }}>
-            <T className="text-2xl font-bold" style={{ color: C.honey }}>{pct}%</T>
+            <Score pct={pct} className="text-2xl font-bold" />
           </View>
           <View className="gap-1">
             <Tag>คะแนน</Tag>
-            <T className="hidden text-6xl font-bold md:flex" style={{ color: C.honey }} testID="free-round-score">{pct}%</T>
+            <Score pct={pct} className="hidden text-6xl font-bold md:flex" testID="free-round-score" />
             <T className="text-lg font-bold md:text-base md:font-normal" style={{ color: '#fff' }}>ถูก {right} จาก {results.length} ข้อ</T>
             <T className="text-sm" style={{ color: '#fff', opacity: 0.8 }}>{pct >= 60 ? 'ผ่านเกณฑ์ 60%' : 'เกณฑ์ผ่าน 60%'}</T>
           </View>
@@ -339,7 +342,7 @@ function Result({
               <View key={s.name}>
                 <View className="flex-row justify-between"><T className="text-sm" style={{ color: '#fff' }}>{s.name}</T><T className="text-sm" style={{ color: '#fff' }}>{s.right}/{s.total}</T></View>
                 <View className="mt-1 h-2.5 overflow-hidden rounded-full bg-white">
-                  <View className="h-full rounded-full" style={{ width: `${(s.right / s.total) * 100}%`, backgroundColor: s.right / s.total < 0.6 ? C.warn : C.honey }} />
+                  <SubjectFill k={s.right / s.total} />
                   <View className="absolute bottom-0 top-0 w-0.5" style={{ left: '60%', backgroundColor: C.cocoa, opacity: 0.4 }} />
                 </View>
               </View>
@@ -447,5 +450,21 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
         ))}
       </View>
     </View>
+  );
+}
+
+/** A subject's bar on the result card, growing from 0 once. */
+function SubjectFill({ k }: { k: number }) {
+  const g = useGrow(250);
+  return <Animated.View style={{ height: '100%', borderRadius: 999, width: g.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${k * 100}%`] }), backgroundColor: k < 0.6 ? C.warn : C.honey }} />;
+}
+
+/** The score, counting up from 0 when the result shows. */
+function Score({ pct, className, testID }: { pct: number; className: string; testID?: string }) {
+  const v = useCountUp(pct);
+  return (
+    <T className={className} style={{ color: C.honey }} testID={testID}>
+      {v}%
+    </T>
   );
 }
