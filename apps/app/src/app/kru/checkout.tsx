@@ -8,7 +8,7 @@ import {
   bangkokDay,
   formatThaiDate,
 } from '@beeready/shared';
-import type { Stripe, StripeElements } from '@stripe/stripe-js';
+import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, View } from 'react-native';
@@ -16,7 +16,7 @@ import { ActivityIndicator, Image, Pressable, View } from 'react-native';
 import { Loading, NoticePopup, Sticker } from '@/components/bee';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { ApiError, api } from '@/lib/api';
-import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 
 import { PT } from './plans';
 
@@ -116,9 +116,11 @@ function CardPay({ plan, price, userId, onPaid }: { plan: PassPlan; price: numbe
 
   useEffect(() => {
     let alive = true;
+    let el: StripePaymentElement | null = null;
     (async () => {
       try {
         const intent = await api.billingIntent(plan, userId, key);
+        if (!alive) return;
         const { loadStripe } = await import('@stripe/stripe-js');
         const stripe = await loadStripe(intent.publishableKey, { locale: 'th' });
         if (!stripe || !alive) return;
@@ -135,7 +137,12 @@ function CardPay({ plan, price, userId, onPaid }: { plan: PassPlan; price: numbe
             },
           },
         });
-        const el = elements.create('payment', { layout: 'tabs', fields: { billingDetails: { name: 'auto' } } });
+        const paymentEl = elements.create('payment', { layout: 'tabs', fields: { billingDetails: { name: 'auto' } } });
+        if (!alive || !host.current) {
+          paymentEl.destroy();
+          return;
+        }
+        el = paymentEl;
         el.mount(host.current as unknown as HTMLElement);
         el.on('ready', () => alive && setReady(true));
         stripeRef.current = { stripe, elements };
@@ -145,6 +152,12 @@ function CardPay({ plan, price, userId, onPaid }: { plan: PassPlan; price: numbe
     })();
     return () => {
       alive = false;
+      stripeRef.current = null;
+      if (el) {
+        el.unmount();
+        el.destroy();
+        el = null;
+      }
     };
   }, [plan, userId, key]);
 
@@ -353,12 +366,24 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
 /** In-app checkout (approved design B): order summary left, card / PromptPay right. */
 export default function CheckoutPage() {
   const me = useKruMe();
-  const params = useLocalSearchParams<{ plan?: string; paid?: string }>();
+  const params = useLocalSearchParams<{ plan?: string; paid?: string; redirect_status?: string }>();
   const plan: PassPlan = params.plan === 'month' ? 'month' : 'year';
+  const redirectStatus = params.redirect_status;
+  const isReturnFail =
+    params.paid === '1' &&
+    redirectStatus != null &&
+    redirectStatus !== 'succeeded' &&
+    redirectStatus !== 'processing';
+  const isCardWait = params.paid === '1' && !isReturnFail;
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [tab, setTab] = useState<'card' | 'pp' | null>(null);
-  const [popup, setPopup] = useState<'paid' | 'wait' | null>(params.paid === '1' ? 'paid' : null);
+  const [popup, setPopup] = useState<'paid' | 'wait' | null>(null);
+  const [redirectError, setRedirectError] = useState<string | null>(
+    isReturnFail ? 'ชำระเงินไม่สำเร็จ ลองอีกครั้งหรือใช้พร้อมเพย์' : null,
+  );
   const [until, setUntil] = useState<number | null>(null);
+  const handledReturn = useRef<string | null>(null);
+  const meLoaded = Boolean(me);
 
   useEffect(() => {
     api
@@ -370,6 +395,62 @@ export default function CheckoutPage() {
       .catch(() => setTab('card'));
   }, []);
 
+  useEffect(() => {
+    if (params.paid !== '1') {
+      handledReturn.current = null;
+      setRedirectError(null);
+      return;
+    }
+    const returnKey = `${params.paid}:${redirectStatus ?? ''}`;
+    if (isReturnFail) {
+      setPopup(null);
+      setRedirectError('ชำระเงินไม่สำเร็จ ลองอีกครั้งหรือใช้พร้อมเพย์');
+      handledReturn.current = returnKey;
+      return;
+    }
+    if (!meLoaded || handledReturn.current === returnKey) return;
+    setRedirectError(null);
+
+    let alive = true;
+    const initial = getKruMe();
+    const baseline = initial?.passUntil ?? initial?.trial.passUntil ?? null;
+    const isConfirmed = (cur: ReturnType<typeof getKruMe>) => {
+      const p = cur?.passUntil ?? cur?.trial.passUntil ?? null;
+      if (typeof p !== 'number' || p <= Date.now()) return { ok: false as const, until: null };
+      if (baseline !== null && baseline > Date.now()) {
+        return { ok: p > baseline || redirectStatus === 'succeeded', until: p };
+      }
+      return { ok: true as const, until: p };
+    };
+
+    (async () => {
+      const maxAttempts = redirectStatus === 'processing' ? 1 : 4;
+      for (let i = 0; i < maxAttempts; i++) {
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, 1500));
+          if (!alive) return;
+        }
+        await refreshKruMe().catch(() => undefined);
+        if (!alive) return;
+        const check = isConfirmed(getKruMe());
+        if (check.ok) {
+          handledReturn.current = returnKey;
+          if (check.until) setUntil(check.until);
+          setPopup('paid');
+          return;
+        }
+      }
+      if (alive) {
+        handledReturn.current = returnKey;
+        setPopup('wait');
+      }
+    })();
+
+    return () => {
+      alive = false;
+    };
+  }, [params.paid, redirectStatus, isReturnFail, meLoaded]);
+
   if (!me) return <KruPage testID="kru-checkout"><Loading /></KruPage>;
 
   const price = status ? status.prices[plan].price : plan === 'year' ? DEFAULT_PRICING.year : DEFAULT_PRICING.month;
@@ -378,6 +459,7 @@ export default function CheckoutPage() {
   const newUntil = until ?? from + PASS_DAYS[plan] * DAY;
 
   const paid = (o?: PromptPayOrder) => {
+    setRedirectError(null);
     if (o?.passUntil) setUntil(o.passUntil);
     void refreshKruMe().catch(() => undefined);
     if (!o) setPopup('paid');
@@ -415,6 +497,11 @@ export default function CheckoutPage() {
 
         <View testID="checkout-form" className="rounded-[28px] border-2 border-cocoa-900 bg-white p-5 md:flex-1 md:p-7">
           <PT className="font-head text-[24px] font-bold">ชำระเงิน</PT>
+          {redirectError ? (
+            <View testID="checkout-redirect-error" className="mt-4 rounded-[16px] border-2 border-[#E5484D] bg-[#FDEEEE] px-4 py-3">
+              <PT className="text-[15px] font-bold text-[#B42318]">{redirectError}</PT>
+            </View>
+          ) : null}
           {tabs.length > 1 ? (
             <View className="mt-[18px] flex-row gap-3">
               {tabs.map(([k, label]) => (
@@ -450,7 +537,7 @@ export default function CheckoutPage() {
         visible={popup === 'wait'}
         onClose={() => setPopup(null)}
         sticker="bee-hourglass"
-        title="รอยืนยันพร้อมเพย์"
+        title={isCardWait ? 'รอยืนยันการชำระเงิน' : 'รอยืนยันพร้อมเพย์'}
         line="เปิดสิทธิ์ให้อัตโนมัติภายในไม่กี่นาที"
         action={{ label: 'กลับหน้าแรก', onPress: () => router.replace('/kru'), testID: 'checkout-wait-home' }}
         testID="checkout-wait"
