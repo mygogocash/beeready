@@ -4,14 +4,16 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { MeAccountSection, useInAppGate } from '@/components/account/me-account-section';
+import { DisplayNameCard } from '@/components/display-name-card';
 import { CardsSkeleton } from '@/components/home/skeleton';
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Button, Card, Screen, Sheet, T } from '@/components/ui';
+import { useAccess } from '@/lib/access';
 import { getExam } from '@/lib/content';
 import { type StoreState, resetProgress, signInWithGoogle, signOut, useStore } from '@/lib/store';
 
-/** Me (tab ฉัน): account, stats, exam settings, reset and the sync status. */
+/** Me (tab ฉัน): account, the name on the weekly board, stats, exam settings, reset and the sync status. */
 export default function Me() {
   const hydrated = useStore((s) => s.hydrated);
   return (
@@ -36,6 +38,7 @@ function MeContent() {
   const profile = useStore((s) => s.profile);
   const summary = useStore((s) => s.summary);
   const sync = useStore((s) => s.sync);
+  const locked = useAccess()?.analysisLocked ?? false;
   const exam = getExam(profile?.examId);
   const signedIn = !!user && !user.isAnonymous;
 
@@ -159,6 +162,8 @@ function MeContent() {
         )}
       </Card>
 
+      <DisplayNameCard />
+
       {/* Stats */}
       <View className="gap-2" testID="me-stats">
         <T className="px-1 font-bold text-navy-900">สถิติของฉัน</T>
@@ -166,9 +171,9 @@ function MeContent() {
           <Stat icon="star" label="XP สะสม" value={summary.xp.toLocaleString('th-TH')} />
           <Stat icon="flame" label="ฝึกต่อเนื่อง" value={`${streak.current} วัน`} sub={`สูงสุด ${streak.longest} วัน`} />
           <Stat icon="book" label="ข้อที่ทำ" value={totals.questions.toLocaleString('th-TH')} sub={`ถูก ${totals.correct.toLocaleString('th-TH')} ข้อ`} />
-          <Stat icon="target" label="ความแม่นยำ" value={accuracy === null ? '–' : `${accuracy}%`} />
+          <Stat icon="target" label="ความแม่นยำ" value={locked ? '🔒' : accuracy === null ? '–' : `${accuracy}%`} />
           <Stat icon="clock" label="สอบเสมือนจริง" value={`${totals.mocks} ครั้ง`} />
-          <Stat icon="sparkle" label="ความพร้อม" value={`${summary.readiness?.pct ?? 0}%`} />
+          <Stat icon="sparkle" label="ความพร้อม" value={locked ? '🔒' : `${summary.readiness?.pct ?? 0}%`} />
         </View>
       </View>
 

@@ -22,7 +22,12 @@ apps/admin/.cloudflare/
 apps/admin/.next/
 apps/admin/.open-next/
 apps/admin/next-env.d.ts
+# Written by next dev (Next.js 16)
+apps/admin/AGENTS.md
 
 # Playwright
 test-results/
 playwright-report/
+
+# Local cache (Drive Golden Seed JSONL, importer scratch)
+.cache/

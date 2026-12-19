@@ -61,6 +61,10 @@ export interface ProgressSummary {
   topics: TopicStat[];
   readiness: Readiness | null;
   recentMocks: AttemptSummary[];
+  /** The name chosen for the weekly board (tab อันดับ), or null to use `nickname`. */
+  displayName: string | null;
+  /** The generated board name, such as "ผึ้งขยัน 1234" (nicknameFor). */
+  nickname: string;
   updatedAt: number;
 }
 
@@ -111,6 +115,7 @@ export interface FeaturesResponse {
   line: boolean;
   /** The AI tutor buttons: on when the Worker has its ANTHROPIC_API_KEY secret. */
   tutor: boolean;
+  emailVerification?: boolean;
   env: string;
 }
 

@@ -42,6 +42,11 @@ const checkable: ReadonlySet<string> = new Set(
     .flatMap((e) => (e.subjects ?? []).flatMap((s) => PACKS[s.pack]?.questions.map((q) => q.id) ?? [])),
 );
 
+/** IDs of the practice questions, sorted: the pool the free round draws from. */
+export function practicePool(): string[] {
+  return [...checkable].sort();
+}
+
 export function checkableQuestion(id: string): KeyedQuestion | undefined {
   return checkable.has(id) ? questions.get(id) : undefined;
 }

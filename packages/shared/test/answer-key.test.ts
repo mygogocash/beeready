@@ -32,12 +32,16 @@ function files(dir: string, ext: RegExp): string[] {
   });
 }
 
+/** Answer-only fields plus snake_case aliases that must never leak in public JSON or HTML. */
+const FORBIDDEN_ANSWER_FIELDS = [...ANSWER_FIELDS, 'ref_rule', 'trap_note'] as const;
+const FORBIDDEN_HTML_FIELD_RE = /\b(?:refRule|trapNote|ref_rule|trap_note)\b/;
+
 /** Paths (like "questions[3].answerIndex") of every answer field anywhere in a JSON value. */
 function answerFieldPaths(value: unknown, path = ''): string[] {
   if (Array.isArray(value)) return value.flatMap((v, i) => answerFieldPaths(v, `${path}[${i}]`));
   if (!value || typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([k, v]) => [
-    ...((ANSWER_FIELDS as readonly string[]).includes(k) ? [`${path}.${k}`] : []),
+    ...((FORBIDDEN_ANSWER_FIELDS as readonly string[]).includes(k) ? [`${path}.${k}`] : []),
     ...answerFieldPaths(v, `${path}.${k}`),
   ]);
 }
@@ -63,7 +67,27 @@ function packProblems(file: string): string[] {
 const catalog = JSON.parse(readFileSync(join(PUBLIC, 'packs/catalog.v1.json'), 'utf8')) as Catalog;
 const packPaths = catalog.exams.flatMap((e) => [...(e.subjects ?? []).map((s) => s.pack), ...(e.mocks ?? []).map((m) => m.pack)]);
 const sources = packPaths.map((p) => JSON.parse(readFileSync(join(CONTENT, p), 'utf8')) as KeyedPack);
-const explanations = sources.flatMap((p) => p.questions.map((q) => ({ id: q.id, text: q.explanation })));
+const kruQuestionsDir = join(CONTENT, 'kru/questions');
+type RawAnswerRecord = { id: string; explanation?: string; refRule?: string; trapNote?: string };
+function extractAnswerTexts(q: RawAnswerRecord): { id: string; text: string }[] {
+  const out: { id: string; text: string }[] = [];
+  for (const field of ['explanation', 'refRule', 'trapNote'] as const) {
+    const text = q[field];
+    if (typeof text === 'string' && text.trim().length > 0) out.push({ id: `${q.id}.${field}`, text });
+  }
+  return out;
+}
+const kruExplanations = existsSync(kruQuestionsDir)
+  ? files(kruQuestionsDir, /\.json$/).flatMap((f) => {
+      const bank = JSON.parse(readFileSync(f, 'utf8')) as { questions?: RawAnswerRecord[] };
+      return (bank.questions ?? []).flatMap(extractAnswerTexts);
+    })
+  : [];
+const explanations = [
+  ...sources.flatMap((p) => p.questions.flatMap(extractAnswerTexts)),
+  ...kruExplanations,
+];
+const requireDist = Boolean(process.env.CI && process.env.CI !== 'false' && process.env.CI !== '0');
 
 /** How a string can appear in a bundle: as is, JSON-escaped, or with non-ASCII as \uXXXX escapes. */
 function spellings(s: string): string[] {
@@ -82,6 +106,24 @@ describe('packs served to the browser', () => {
   it('detects an answer field (the check itself works)', () => {
     expect(answerFieldPaths({ questions: [{ id: 'x', choices: [], answerIndex: 1 }] })).toEqual(['.questions[0].answerIndex']);
     expect(answerFieldPaths({ a: { b: [{ explanation: 'why' }] } })).toEqual(['.a.b[0].explanation']);
+    expect(answerFieldPaths({ questions: [{ refRule: 'ม.10', trapNote: 'ระวัง' }] })).toEqual([
+      '.questions[0].refRule',
+      '.questions[0].trapNote',
+    ]);
+    expect(answerFieldPaths({ questions: [{ ref_rule: 'ม.10', trap_note: 'ระวัง' }] })).toEqual([
+      '.questions[0].ref_rule',
+      '.questions[0].trap_note',
+    ]);
+  });
+
+  it('excludes refRule/trapNote from PUBLIC_QUESTION_FIELDS and includes them in ANSWER_FIELDS', () => {
+    const pubFields = PUBLIC_QUESTION_FIELDS as readonly string[];
+    const answerFields = ANSWER_FIELDS as readonly string[];
+    for (const field of ['refRule', 'trapNote', 'ref_rule', 'trap_note']) {
+      expect(pubFields).not.toContain(field);
+    }
+    expect(answerFields).toContain('refRule');
+    expect(answerFields).toContain('trapNote');
   });
 
   it('are exactly the public copy of content/packs (run `bun run packs` after editing content)', () => {
@@ -103,12 +145,34 @@ describe('packs served to the browser', () => {
   });
 });
 
+if (requireDist && !existsSync(DIST)) {
+  describe('built site (apps/app/dist)', () => {
+    it('must exist when CI is set', () => {
+      expect(existsSync(DIST), 'apps/app/dist is missing under CI; run `bun run build` before scanning').toBe(true);
+    });
+  });
+}
+
 describe.skipIf(!existsSync(DIST))('built site (apps/app/dist)', () => {
+  it('excludes dev-only /kru/ui-kit.html from the production web export', () => {
+    expect(existsSync(join(DIST, 'kru/ui-kit.html'))).toBe(false);
+  });
+
   it('serves no pack with answers', () => {
     expect(files(DIST, /\.json$/).flatMap(packProblems)).toEqual([]);
   });
 
+  it('contains no refRule/trapNote fields in built HTML payloads', () => {
+    const htmlLeaks = files(DIST, /\.html$/).flatMap((f) => {
+      const body = readFileSync(f, 'utf8');
+      const match = FORBIDDEN_HTML_FIELD_RE.exec(body);
+      return match ? [`${match[0]} in ${relative(ROOT, f)}`] : [];
+    });
+    expect(htmlLeaks).toEqual([]);
+  });
+
   it('has no explanation text in any script or page', () => {
+    expect(kruExplanations.length).toBeGreaterThan(0);
     const texts = files(DIST, /\.(js|html)$/).map((f) => ({ f, body: readFileSync(f, 'utf8') }));
     expect(texts.length).toBeGreaterThan(0);
     // Positive control: catalog text that is bundled must be found by the same search.

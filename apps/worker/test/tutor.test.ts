@@ -554,7 +554,7 @@ describe("questions a user has been shown (UserProgress schema v3)", () => {
 		const version = await runInDurableObject(userProgress(id), (_i, state) =>
 			state.storage.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).one().value,
 		);
-		expect(version).toBe("3");
+		expect(version).toBe("4");
 		expect((await userProgress(id).exportData()).revealed).toHaveLength(mock1Pack.questions.length);
 	});
 

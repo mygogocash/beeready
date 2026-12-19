@@ -1,0 +1,256 @@
+import { type KruReviewItem, type Question, splitHighlights } from '@beeready/shared';
+import type { ReactNode } from 'react';
+import { Text as RNText, Pressable, View } from 'react-native';
+
+import { Card, Highlight, Pop, Shake, StatusTag, Text, type TextVariant, color } from '@/components/bee';
+import { spaceActivates } from '@/components/bee/keys';
+import { CHOICE_LETTERS } from '@/components/question';
+
+/** Text with **key term** markup: the term is bold on a honey highlight (same size as the text). */
+export function KruRichText({ text, variant = 'body', className = '', testID }: { text: string; variant?: TextVariant; className?: string; testID?: string }) {
+  return (
+    <Text variant={variant} className={className} testID={testID}>
+      {splitHighlights(text).map((run, i) =>
+        run.highlight ? (
+          <RNText key={i} className="rounded bg-hive-500 px-1 font-bold">
+            {run.text}
+          </RNText>
+        ) : (
+          run.text
+        ),
+      )}
+    </Text>
+  );
+}
+
+/** Label & tint for a question's difficulty level (1-2 easy, 3 medium, 4-5 hard). */
+export function difficultyMeta(difficulty: Question['difficulty']): { label: string; bg: string; border: string } | null {
+  if (difficulty === undefined || difficulty === null) return null;
+  if (difficulty <= 2) return { label: 'ง่าย', bg: '#D7F0E0', border: color.success };
+  if (difficulty === 3) return { label: 'กลาง', bg: color.cream, border: color.honey700 };
+  return { label: 'ยาก', bg: '#FBE0E1', border: color.danger };
+}
+
+/** Subtle Thai difficulty pill shown when `difficulty` (1-5) is present. */
+export function DifficultyPill({ difficulty, testID }: { difficulty?: Question['difficulty']; testID?: string }) {
+  const meta = difficultyMeta(difficulty);
+  if (!meta) return null;
+  return (
+    <View
+      testID={testID}
+      accessibilityLabel={`ระดับความยาก ${meta.label}`}
+      style={{ backgroundColor: meta.bg, borderColor: meta.border }}
+      className="self-start rounded-full border px-2.5 py-0.5"
+    >
+      <Text variant="caption" weight="bold" tone="ink">
+        {`ระดับ${meta.label}`}
+      </Text>
+    </View>
+  );
+}
+
+/** Post-submit / card-back legal reference and amber trap-note callouts. */
+export function ReviewCallouts({ refRule, trapNote, idPrefix }: { refRule?: string; trapNote?: string; idPrefix?: string }) {
+  const rule = refRule?.trim();
+  const trap = trapNote?.trim();
+  if (!rule && !trap) return null;
+  return (
+    <View className="mt-2 gap-2">
+      {rule ? (
+        <View
+          testID={idPrefix ? `review-ref-rule-${idPrefix}` : undefined}
+          className="gap-1 rounded-[14px] border border-cocoa-200 bg-white px-3.5 py-2.5"
+        >
+          <Text variant="caption" weight="bold" tone="cocoa">
+            อ้างอิงกฎหมาย/หลักการ
+          </Text>
+          <KruRichText variant="small" text={rule} />
+        </View>
+      ) : null}
+      {trap ? (
+        <View
+          testID={idPrefix ? `review-trap-note-${idPrefix}` : undefined}
+          className="gap-1 rounded-[14px] border-2 border-warning bg-[#FFF4D6] px-3.5 py-2.5"
+        >
+          <Text variant="caption" weight="bold" tone="ink">
+            จุดระวัง/ข้อควรจำ
+          </Text>
+          <KruRichText variant="small" text={trap} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** The question: optional difficulty pill, passage, table, then the prompt (bold key words). */
+export function KruQuestionBody({ question, testID = 'question', variant = 'lead' }: { question: Question; testID?: string; variant?: TextVariant }) {
+  return (
+    <View className="gap-4" testID={testID}>
+      {question.difficulty !== undefined ? (
+        <DifficultyPill difficulty={question.difficulty} testID={`${testID}-difficulty`} />
+      ) : null}
+      {question.passage ? (
+        <View className="rounded-[18px] border border-cocoa-200 bg-white p-4">
+          <Text variant="body">{question.passage}</Text>
+        </View>
+      ) : null}
+      {question.table ? (
+        <View className="overflow-hidden rounded-[18px] border border-cocoa-900 bg-white">
+          {question.table.caption ? (
+            <Text variant="small" weight="bold" className="bg-hive-200 px-3 py-2">
+              {question.table.caption}
+            </Text>
+          ) : null}
+          <View className="flex-row border-b border-cocoa-900 bg-hive-200">
+            {question.table.header.map((h, i) => (
+              <Text key={i} variant="small" weight="bold" className="flex-1 px-2 py-2 text-center">
+                {h}
+              </Text>
+            ))}
+          </View>
+          {question.table.rows.map((row, r) => (
+            <View key={r} className="flex-row border-t border-cocoa-200">
+              {row.map((cell, c) => (
+                <Text key={c} variant="small" className="flex-1 px-2 py-2 text-center">
+                  {cell}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <KruRichText text={question.prompt} variant={variant} testID={`${testID}-prompt`} />
+    </View>
+  );
+}
+
+/**
+ * Text-only choices (test design 5): Thai letter, then the words; the picked one gets a sky tag.
+ * After scoring, the right choice is green and the learner's wrong one red and struck through, and
+ * the เฉลย sits under them.
+ */
+export function ChoiceList({
+  question,
+  choice,
+  onChoose,
+  review,
+  showExplanation = true,
+  inline = false,
+}: {
+  question: Question;
+  choice: number | null | undefined;
+  onChoose?: (i: number) => void;
+  review?: KruReviewItem;
+  showExplanation?: boolean;
+  /** Choices side by side in a smaller size (the lesson's ลองทำ list in the design). */
+  inline?: boolean;
+}) {
+  return (
+    <View className="gap-1">
+      <View className={inline ? 'flex-row flex-wrap gap-x-3 gap-y-1' : 'gap-1'} accessibilityRole="radiogroup" accessibilityLabel={question.prompt}>
+      {question.choices.map((c, i) => {
+        const picked = choice === i;
+        const right = review && review.answerIndex === i;
+        const wrongPick = review && picked && !review.correct;
+        const bg = !review && picked ? color.sky : right ? '#D7F0E0' : wrongPick ? '#FBE0E1' : 'transparent';
+        return (
+          <Pressable
+            key={i}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: picked, disabled: !onChoose }}
+            aria-checked={picked}
+            disabled={!onChoose}
+            onPress={() => onChoose?.(i)}
+            {...spaceActivates(() => onChoose?.(i), !onChoose)}
+            testID={`choice-${question.id}-${i}`}
+            className={`min-h-[44px] flex-row items-center rounded-[12px] px-2 active:bg-hive-200 ${inline ? 'max-w-full gap-1' : 'gap-4'}`}
+          >
+            <Text variant={inline ? 'small' : 'body'} weight="bold" className={inline ? '' : 'w-6'}>
+              {inline ? `${CHOICE_LETTERS[i]}.` : CHOICE_LETTERS[i]}
+            </Text>
+            <ChoiceMotion pop={!review && picked} shake={!!wrongPick}>
+              <View style={{ backgroundColor: bg }} className="flex-shrink rounded-[8px] px-2 py-0.5">
+                <Text variant={inline ? 'small' : 'lead'} weight={picked || right ? 'medium' : 'regular'} className={wrongPick ? 'line-through' : ''}>
+                  {c}
+                </Text>
+              </View>
+            </ChoiceMotion>
+            {right ? <StatusTag status="ok" label="คำตอบที่ถูก" /> : null}
+            {wrongPick ? <StatusTag status="error" label="ผิด" /> : null}
+          </Pressable>
+        );
+      })}
+      </View>
+      {review && showExplanation ? <Explanation question={question} review={review} /> : null}
+    </View>
+  );
+}
+
+/** Picking bounces the sky tag a little; the learner's wrong pick shakes once in the เฉลย. */
+function ChoiceMotion({ pop, shake, children }: { pop: boolean; shake: boolean; children: ReactNode }) {
+  if (shake) return <Shake style={{ flexShrink: 1 }}>{children}</Shake>;
+  return (
+    <Pop trigger={pop} style={{ flexShrink: 1 }}>
+      {children}
+    </Pop>
+  );
+}
+
+function Explanation({ question, review }: { question: Question; review: KruReviewItem }) {
+  return (
+    <View className="mt-3 gap-2 border-t border-cocoa-900 pt-3">
+      <View className="flex-row gap-3">
+        <Highlight size="small">เฉลย</Highlight>
+        <KruRichText className="flex-1" variant="small" text={`${CHOICE_LETTERS[review.answerIndex]}. ${question.choices[review.answerIndex]} — ${review.explanation}`} />
+      </View>
+      <ReviewCallouts refRule={review.refRule} trapNote={review.trapNote} idPrefix={question.id} />
+    </View>
+  );
+}
+
+/** A question card with its number and choices (lesson ลองทำ quiz, results review). */
+export function NumberedQuestion(props: Parameters<typeof ChoiceList>[0] & { n: number }) {
+  const r = props.review;
+  return (
+    <Card tone={r ? 'cream' : 'white'} size="card" className="gap-4" testID={`q-${props.question.id}`}>
+      <View className="flex-row gap-4">
+        <Text variant="h3" className="w-12">
+          {String(props.n).padStart(2, '0')}
+        </Text>
+        <View className="flex-1">
+          <KruQuestionBody question={props.question} testID={`qb-${props.question.id}`} />
+        </View>
+        {r ? <StatusTag status={r.correct ? 'ok' : 'error'} label={r.correct ? 'ถูก' : 'ผิด'} /> : null}
+      </View>
+      <View className="md:pl-16">
+        <ChoiceList {...props} />
+      </View>
+    </Card>
+  );
+}
+
+
+/**
+ * One question of the lesson's ลองทำ list (design: one card, numbered rows, choices side by side,
+ * a line between rows). The card itself is the caller's.
+ */
+export function QuizRow(props: Parameters<typeof ChoiceList>[0] & { n: number; last?: boolean }) {
+  const r = props.review;
+  const { n, last, ...list } = props;
+  return (
+    <View testID={`q-${props.question.id}`} className={`gap-2 py-4 ${last ? '' : 'border-b border-cocoa-200'}`}>
+      <View className="flex-row items-start gap-2">
+        <Text variant="body" weight="bold">
+          {n}.
+        </Text>
+        <View className="flex-1">
+          <KruQuestionBody question={props.question} testID={`qb-${props.question.id}`} variant="body" />
+        </View>
+        {r ? <StatusTag status={r.correct ? 'ok' : 'error'} label={r.correct ? 'ถูก' : 'ผิด'} /> : null}
+      </View>
+      <View className="pl-4">
+        <ChoiceList {...list} inline />
+      </View>
+    </View>
+  );
+}

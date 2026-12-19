@@ -85,8 +85,8 @@ export async function cleanupGuests(
 ): Promise<GuestCleanupResult> {
   const now = opts.now ?? Date.now();
   const cutoff = now - GUEST_INACTIVE_DAYS * DAY_MS;
-  const batchSize = opts.batchSize ?? 100;
-  const maxBatches = opts.maxBatches ?? 5;
+  const batchSize = opts.batchSize ?? 50;
+  const maxBatches = opts.maxBatches ?? 4;
   const concurrency = opts.eraseConcurrency ?? 6;
 
   const candidates = await countInactiveGuests(db, cutoff);

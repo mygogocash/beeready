@@ -9,11 +9,17 @@ import {
   type DataExport,
   type DeleteAccountRequest,
   type DeleteAccountResponse,
+  type DisplayNameRequest,
   type ExportedAccount,
   type FeaturesResponse,
   type MeResponse,
   type Profile,
+  RANKING_DAILY_XP_CAP,
+  RANKING_TOP,
+  RANKING_WEEKS,
   REPORT_REASONS,
+  type RankingResponse,
+  type RankingWeekParam,
   type RecordAttemptResponse,
   type ReportRequest,
   type ReviewItem,
@@ -24,25 +30,45 @@ import {
   checkAnswerSet,
   isDayKey,
   isTutorKind,
+  previousWeekId,
   scoreAnswers,
+  validateDisplayName,
+  weekFinal,
+  weekIdOf,
+  weekRange,
   xpFor,
 } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
-import { createAuth } from './auth';
+import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } from './auth';
+import { accessOf, accessRoutes, paywallOn } from './access';
+import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
+import { freeRoundRoutes } from './free-round';
+import { readJsonLimited } from './http';
+import { promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
 import { countingD1 } from './counting-d1';
-import { type Env, googleEnabled, lineEnabled } from './env';
+import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
+import { type Standings, leaderboards } from './leaderboard-do';
+import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
+import { kruRoutes } from './kru/routes';
+import { SETTING_KEYS, type SettingKey, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
+import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from './reports';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
-import { type ScoredAttempt, type UserProgress, isUserDeleted } from './progress-do';
+import { type ScoredAttempt, type StoredAnswer, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
+import { withSecurityHeaders } from './security-headers';
 import { readTutorAnswer, tutorEnabled, tutorKey, tutorKeyName } from './tutor';
 import type { TutorGenerator } from './tutor-do';
 import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
+export { WeeklyLeaderboard } from './leaderboard-do';
 export { UserProgress } from './progress-do';
 export { TutorGenerator } from './tutor-do';
+
+const JSON_MAX_BYTES = 64 * 1024;
+const DAY_MS = 86_400_000;
 
 /**
  * One Worker:
@@ -59,10 +85,17 @@ const app = new Hono<AppEnv>().basePath('/api');
 // A call to a deleted user's progress object (a request admitted just before the account was
 // deleted, or a 5-minute session cookie cache on another device): the user is gone, so 401.
 app.onError((err, c) => {
-  if (isUserDeleted(err)) return c.json({ error: 'unauthorized' }, 401, { 'Cache-Control': 'private, no-store' });
+  if (isUserDeleted(err)) return c.json({ error: 'unauthorized' }, 401, noStore);
   if (err instanceof HTTPException) return err.getResponse();
-  console.error(err);
-  return c.text('Internal Server Error', 500);
+  console.error(
+    JSON.stringify({
+      event: 'unhandled_error',
+      method: c.req.method,
+      path: c.req.path,
+      error: err instanceof Error ? err.message : String(err),
+    }),
+  );
+  return c.json({ error: 'internal_error' }, 500, noStore);
 });
 
 const ATTEMPT_KINDS: readonly AttemptKind[] = ['lesson', 'drill', 'placement', 'mock'];
@@ -112,14 +145,26 @@ const noStore = { 'Cache-Control': 'private, no-store' };
  * choices costs no request. One hour matches the browser cache of the packs themselves.
  */
 const checkCache = { 'Cache-Control': 'private, max-age=3600' };
+/**
+ * The board: short, browser-only caching (never a shared cache, and per signed-in user). The app
+ * adds its own attempt count to the URL, so a set it has just finished is never hidden by it. A
+ * settled (final) week cannot change any more, so it is cached a little longer.
+ */
+const rankingCache = {
+  open: { 'Cache-Control': 'private, max-age=30', Vary: 'Cookie' },
+  final: { 'Cache-Control': 'private, max-age=300', Vary: 'Cookie' },
+};
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
 app.use('*', async (c, next) => {
-  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.path !== '/api/billing/webhook') {
     const origin = c.req.header('origin');
     if (origin && origin !== new URL(c.env.BETTER_AUTH_URL).origin) {
       return c.json({ error: 'invalid_origin' }, 403);
+    }
+    if (c.req.header('sec-fetch-site') === 'cross-site') {
+      return c.json({ error: 'cross_site_forbidden' }, 403);
     }
   }
   await next();
@@ -133,13 +178,81 @@ app.post('/auth/sign-in/anonymous', async (c, next) => {
   await next();
 });
 
+billingRoutes(app, async (c, opts) => {
+  const user = await requireUser(c, opts);
+  return user as { id: string; email: string; name?: string | null; isAnonymous?: boolean | null } | null;
+});
+
+promoRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
+
+accessRoutes(
+  app,
+  async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null,
+  (c, userId, day) => progressNs(c).getByName(userId).questionsOn(day),
+);
+
+freeRoundRoutes(app);
+
+// Email sign-up and sign-in (the ครูผู้ช่วย register page): each sign-up creates a D1 user and each
+// sign-in costs a password hash, so both share the per-IP limit of guest sign-up.
+app.post('/auth/sign-up/email', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+app.post('/auth/sign-in/email', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  const peek = await readJsonLimited<{ email?: unknown }>(c.req.raw.clone(), JSON_MAX_BYTES);
+  if (peek.ok && typeof peek.data?.email === 'string') {
+    const normalized = peek.data.email.trim().toLowerCase();
+    if (normalized.length > 0 && normalized.length <= 254) {
+      const emailLimit = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email-addr:${normalized}` });
+      if (!emailLimit.success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+    }
+  }
+  await next();
+});
+app.post('/auth/send-verification-email', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `verify:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+app.post('/auth/request-password-reset', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwreset:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+app.post('/auth/reset-password', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwreset-submit:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+
 app.on(['GET', 'POST'], '/auth/*', (c) => authFor(c).handler(c.req.raw));
+
+// The ครูผู้ช่วย app (src/kru/routes.ts).
+app.route(
+  '/kru',
+  kruRoutes({
+    user: (c, opts) => requireUser(c, opts),
+    userSession: async (c, opts) => {
+      const session = await requireSession(c, opts);
+      return session ? { user: session.user, sessionId: session.session.id } : null;
+    },
+    isSessionEvicted,
+    listSessions: listUserSessions,
+    revokeSession: revokeUserSession,
+    progress: progressOf,
+  }),
+);
 
 app.get('/features', (c) => {
   const body: FeaturesResponse = {
     google: googleEnabled(c.env),
     line: lineEnabled(c.env),
     tutor: tutorEnabled(c.env),
+    emailVerification: emailVerificationOn(c.env),
     env: new URL(c.env.BETTER_AUTH_URL).hostname,
   };
   return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
@@ -165,17 +278,32 @@ app.get('/me', async (c) => {
 app.get('/progress', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  const summary = await progressNs(c).getByName(user.id).getSummary(user.id, Date.now());
+  const now = Date.now();
+  const summary = await progressNs(c).getByName(user.id).getSummary(user.id, now);
+  if (paywallOn(c.env)) {
+    const access = await accessOf({
+      env: c.env,
+      user: user as { id: string; email: string; isAnonymous?: boolean | null },
+      now,
+      usedToday: async () => 0,
+    });
+    if (access.analysisLocked) {
+      return c.json({ ...summary, topics: [], readiness: null, recentMocks: [] }, 200, noStore);
+    }
+  }
   return c.json(summary, 200, noStore);
 });
 
 app.put('/profile', async (c) => {
   const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  const body = await c.req.json().catch(() => null);
-  const profile = parseProfile(body);
+  const parsed = await readJsonLimited(c.req.raw, JSON_MAX_BYTES);
+  if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_profile' }, parsed.tooLarge ? 413 : 400, noStore);
+  const profile = parseProfile(parsed.data);
   if (!profile) return c.json({ error: 'invalid_profile' }, 400, noStore);
   const summary = await progressNs(c).getByName(user.id).saveProfile(user.id, profile, Date.now());
+  // A guest being moved to (or already moved to) an account: the app saves it to the account.
+  if ('error' in summary) return c.json({ error: 'session_moved' }, 401, noStore);
   return c.json(summary, 200, noStore);
 });
 
@@ -194,6 +322,19 @@ app.get('/check', async (c) => {
   const raw = c.req.query('c') ?? '';
   const choice = /^\d{1,2}$/.test(raw) ? Number(raw) : -1;
   if (choice < 0 || choice >= question.choices.length) return c.json({ error: 'invalid_choice' }, 400, noStore);
+  if (paywallOn(c.env)) {
+    const now = Date.now();
+    const access = await accessOf({
+      env: c.env,
+      user: user as { id: string; email: string; isAnonymous?: boolean | null },
+      now,
+      usedToday: async () => 0,
+    });
+    if (!access.entitled) {
+      const allowed = await progressNs(c).getByName(user.id).consumeCheck(bangkokDay(now), question.id, access.dailyLimit);
+      if (!allowed) return c.json({ error: 'daily_limit', limit: access.dailyLimit }, 402, noStore);
+    }
+  }
   // The AI tutor explains only answers the user has been shown: remember this one. A failure here
   // must not cost the learner their feedback; the app checks again if the tutor then says 403. A
   // deleted user's object refuses the call (USER_DELETED): there is no learner, so 401 (app.onError).
@@ -216,25 +357,60 @@ app.get('/check', async (c) => {
 app.post('/attempts', async (c) => {
   const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  const body = (await c.req.json().catch(() => null)) as AttemptRequest | null;
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `attempts:${user.id}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+  const parsed = await readJsonLimited<AttemptRequest>(c.req.raw, JSON_MAX_BYTES);
+  if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_body' }, parsed.tooLarge ? 413 : 400, noStore);
+  const body = parsed.data;
   const now = Date.now();
   const result = scoreRequest(body, now);
   if ('error' in result) return c.json({ error: result.error }, 400, noStore);
-  const saved = await progressNs(c).getByName(user.id).recordAttempt(user.id, result.attempt, now);
-  if ('error' in saved) return c.json({ error: saved.error }, 409, noStore);
+  // Free tier (only when PAYWALL is on): no full mocks, and a daily question limit. Placement is always open.
+  // Enforced inside UserProgress.recordAttempt AFTER the duplicate check so retries never fail 402.
+  const kind = result.attempt.kind;
+  const stub = progressNs(c).getByName(user.id);
+  let recordOpts: { enforceDailyLimit?: number; quotaDay?: string; locked?: boolean } | undefined;
+  if (kind !== 'placement' && paywallOn(c.env)) {
+    const access = await accessOf({
+      env: c.env,
+      user: user as { id: string; email: string; isAnonymous?: boolean | null },
+      now,
+      usedToday: async () => 0,
+    });
+    if (!access.entitled) {
+      recordOpts =
+        kind === 'mock'
+          ? { locked: true }
+          : { enforceDailyLimit: access.dailyLimit, quotaDay: bangkokDay(now) };
+    }
+  }
+  const saved = await stub.recordAttempt(user.id, result.attempt, now, recordOpts);
+  // A guest being moved to their account: the app checks its session and sends the set again.
+  if ('error' in saved && saved.error === 'moved') return c.json({ error: 'session_moved' }, 401, noStore);
+  if ('error' in saved) {
+    if (saved.error === 'locked') return c.json({ error: 'locked', feature: 'mock' }, 402, noStore);
+    if (saved.error === 'daily_limit') return c.json({ error: 'daily_limit', limit: saved.limit, used: saved.used }, 402, noStore);
+    return c.json({ error: saved.error }, 409, noStore);
+  }
+  const { storedAnswers, ...publicSaved } = saved;
   // Mock exams and placement get no feedback until submit, and the browser cannot score them: send
-  // the scored questions with their answers now that the set is in. A retry of the same attempt ID
-  // sends the same answers, so the review is rebuilt from this request's scoring.
+  // the scored questions with their answers now that the set is in. On duplicate retries, rebuild
+  // the review from the stored answers (never from this request's answers, closing the key leak).
   const response: RecordAttemptResponse = SERVER_SCORED_KINDS.includes(result.attempt.kind)
-    ? { ...saved, review: reviewOf(result.attempt) }
-    : saved;
+    ? {
+        ...publicSaved,
+        review: saved.duplicate ? reviewOfStoredAnswers(storedAnswers ?? []) : reviewOf(result.attempt),
+      }
+    : publicSaved;
   return c.json(response, saved.duplicate ? 200 : 201, noStore);
 });
 
 app.post('/reports', async (c) => {
   const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  const body = (await c.req.json().catch(() => null)) as ReportRequest | null;
+  const parsed = await readJsonLimited<ReportRequest>(c.req.raw, JSON_MAX_BYTES);
+  if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_report' }, parsed.tooLarge ? 413 : 400, noStore);
+  const body = parsed.data;
   if (
     !body ||
     typeof body.questionId !== 'string' ||
@@ -250,9 +426,13 @@ app.post('/reports', async (c) => {
   const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
   const outcome = await progressNs(c).getByName(user.id).addReport(report);
   if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
-  // Structured log, once per user and question: Workers Logs (observability) is where reports are
-  // reviewed until the admin exists.
-  if (outcome === 'created') console.log(JSON.stringify({ event: 'question_report', ...report, userId: user.id }));
+  // Structured log, once per user and question (no user ID): Workers Logs (observability) is where
+  // reports are reviewed until the admin exists.
+  if (outcome === 'created') {
+    console.log(JSON.stringify({ event: 'question_report', ...report }));
+    // The admin's inbox copy has no user ID. A failure here never fails the learner's report.
+    await saveReportCopy(c.env.DB, report).catch((e: unknown) => console.error(JSON.stringify({ event: 'question_report_copy_failed', error: String(e) })));
+  }
   return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
 });
 
@@ -304,11 +484,104 @@ app.post('/tutor', async (c) => {
   return c.json(response, 200, noStore);
 });
 
+/**
+ * The reports inbox feed for the admin studio: newest first, no user IDs. Bearer REPORTS_READ_TOKEN;
+ * without that secret the route does not exist (404).
+ */
+app.get('/admin/reports', async (c) => {
+  const token = c.env.REPORTS_READ_TOKEN;
+  if (!token) return c.json({ error: 'not_found' }, 404, noStore);
+  if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const since = Number(c.req.query('since'));
+  return c.json({ reports: await listReports(c.env.DB, Number.isFinite(since) && since > 0 ? since : 0) }, 200, noStore);
+});
+
+/**
+ * PUT /api/admin/kru-settings { key, value }: the admin pushes settings (requires
+ * SETTINGS_WRITE_TOKEN; 404 without it).
+ */
+app.put('/admin/kru-settings', async (c) => {
+  const token = c.env.SETTINGS_WRITE_TOKEN;
+  if (!token) return c.json({ error: 'not_found' }, 404, noStore);
+  if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const parsed = await readJsonLimited<{ key?: unknown; value?: unknown }>(c.req.raw, JSON_MAX_BYTES);
+  if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid' }, parsed.tooLarge ? 413 : 400, noStore);
+  const body = parsed.data;
+  const key = body?.key;
+  if (typeof key !== 'string' || !(SETTING_KEYS as readonly string[]).includes(key) || !parseSetting(key, body?.value)) {
+    return c.json({ error: 'invalid' }, 400, noStore);
+  }
+  await saveKruSetting(c.env.DB, key as SettingKey, body!.value);
+  return c.json({ ok: true }, 200, noStore);
+});
+
 app.post('/progress/reset', async (c) => {
   const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  await progressNs(c).getByName(user.id).erase();
+  // The weekly-league ledger stays (see UserProgress.erase): a reset cannot earn ranked XP again.
+  const result = await progressNs(c).getByName(user.id).erase({ keepRanking: true });
+  if ('error' in result) return c.json({ error: 'session_moved' }, 401, noStore);
   return c.json({ ok: true }, 200, noStore);
+});
+
+/**
+ * The weekly XP league: the top 50 of the current or previous Bangkok week, the caller's own place
+ * (even outside the top 50) and the time left. Names only: no user ID, email or Google name.
+ */
+app.get('/ranking', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const which = (c.req.query('week') ?? 'current') as RankingWeekParam;
+  if (!RANKING_WEEKS.includes(which)) return c.json({ error: 'invalid_week' }, 400, noStore);
+  const now = Date.now();
+  const current = weekIdOf(now);
+  const week = which === 'current' ? current : previousWeekId(current);
+  // Sends this user's queued XP and name first, so a set they just finished (also one just before
+  // Monday 00:00, for the previous week) is on the board they see.
+  const { name } = await progressNs(c).getByName(user.id).prepareRanking(user.id);
+  const standings = await leaderboards(c.executionCtx.exports).getByName(week).standings(week, user.id, RANKING_TOP);
+  const { body, headers } = rankingBody(week, now, standings, name);
+  return c.json(body, 200, headers);
+});
+
+/** GET /api/ranking's body and caching for a week's standings read at `now` (exported for tests). */
+export function rankingBody(
+  week: string,
+  now: number,
+  standings: Standings,
+  name: string,
+): { body: RankingResponse; headers: Record<string, string> } {
+  const range = weekRange(week);
+  const final = weekFinal(week, now);
+  const body: RankingResponse = {
+    week: { id: week, startsAt: range.start, endsAt: range.end, final },
+    msLeft: Math.max(0, range.end - now),
+    dailyCap: RANKING_DAILY_XP_CAP,
+    players: standings.players,
+    top: standings.top,
+    me: standings.me
+      ? { rank: standings.me.rank, xp: standings.me.xp, name, inTop: standings.top.some((r) => r.me) }
+      : { rank: null, xp: 0, name, inTop: false },
+  };
+  return { body, headers: final ? rankingCache.final : rankingCache.open };
+}
+
+/** The name on the weekly board: validated here (length, characters, profanity) and in the object. */
+app.put('/display-name', async (c) => {
+  const user = await requireUser(c, { fresh: true });
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const body = (await c.req.json().catch(() => null)) as DisplayNameRequest | null;
+  if (!body || typeof body !== 'object' || !('name' in body)) return c.json({ error: 'invalid_name', reason: 'empty' }, 400, noStore);
+  let name: string | null = null;
+  if (body.name !== null) {
+    const check = validateDisplayName(body.name);
+    if (!check.ok) return c.json({ error: 'invalid_name', reason: check.error }, 400, noStore);
+    name = check.name;
+  }
+  const result = await progressNs(c).getByName(user.id).setDisplayName(user.id, name, Date.now());
+  if ('error' in result && result.error === 'moved') return c.json({ error: 'session_moved' }, 401, noStore);
+  if ('error' in result) return c.json({ error: result.error }, 429, { ...noStore, 'Retry-After': '3600' });
+  return c.json(result, 200, noStore);
 });
 
 /**
@@ -324,7 +597,9 @@ app.post('/progress/reset', async (c) => {
  * erased object refuses any call (USER_DELETED → 401).
  */
 app.post('/account/delete', async (c) => {
-  const body = (await c.req.json().catch(() => null)) as Partial<Record<keyof DeleteAccountRequest, unknown>> | null;
+  const parsed = await readJsonLimited<Partial<Record<keyof DeleteAccountRequest, unknown>>>(c.req.raw, JSON_MAX_BYTES);
+  if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'confirm_required' }, parsed.tooLarge ? 413 : 400, noStore);
+  const body = parsed.data;
   const confirm = typeof body?.confirm === 'string' ? body.confirm.normalize('NFC').trim() : '';
   if (confirm !== DELETE_CONFIRM_WORD) return c.json({ error: 'confirm_required' }, 400, noStore);
   const requestId = typeof body?.requestId === 'string' && DELETE_REQUEST_ID_PATTERN.test(body.requestId) ? body.requestId : null;
@@ -334,10 +609,10 @@ app.post('/account/delete', async (c) => {
   const user = await requireUser(c, { fresh: true });
   const receipt = await deletionReceipt(c.env.DB, requestId);
   if (receipt) {
-    // A retry of a deletion that went through. If the browser is signed in as someone else by now,
-    // say so: the app must not wipe that account's data on this device.
-    if (user && user.id !== userId) return c.json({ error: 'account_changed' }, 409, noStore);
-    if (!user) await appendClearedCookies(c);
+    // A retry of a deletion that went through. If the browser has any active session, refuse with
+    // 409 so a receipt can never be replayed while signed in.
+    if (user) return c.json({ error: 'account_changed' }, 409, noStore);
+    await appendClearedCookies(c);
     const response: DeleteAccountResponse = { ok: true, progressErased: receipt.progressErased };
     return c.json(response, 200, noStore);
   }
@@ -407,9 +682,10 @@ app.get('/account/export', async (c) => {
   if (!success) return c.json({ error: 'too_many_exports' }, 429, { ...noStore, 'Retry-After': '60' });
 
   const now = Date.now();
-  const [account, progress] = await Promise.all([
+  const [account, progress, kru] = await Promise.all([
     exportAccount(c.env.DB, user.id, session.session.id),
     progressNs(c).getByName(user.id).exportForLearner(now),
+    progressNs(c).getByName(kruObjectName(user.id)).exportKru(),
   ]);
   if (!account) return c.json({ error: 'unauthorized' }, 401, noStore);
   const body: DataExport = {
@@ -419,6 +695,7 @@ app.get('/account/export', async (c) => {
     about: EXPORT_ABOUT,
     account,
     ...progress,
+    kru,
   };
   return c.body(JSON.stringify(body, null, 2), 200, {
     ...noStore,
@@ -432,16 +709,37 @@ app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL)
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (maintenanceOn(env.MAINTENANCE)) {
+    const closed = maintenanceResponse(request);
+    if (closed) return closed;
+  }
+  const { pathname } = new URL(request.url);
+  // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
+  if (env.ASSETS && pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+  return app.fetch(request, env, ctx);
+}
+
 export default {
   async fetch(request, env, ctx) {
-    if (maintenanceOn(env.MAINTENANCE)) {
-      const closed = maintenanceResponse(request);
-      if (closed) return closed;
+    try {
+      return withSecurityHeaders(await route(request, env, ctx), request);
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: 'fetch_error',
+          method: request.method,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return withSecurityHeaders(
+        new Response(JSON.stringify({ error: 'internal_error' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', ...noStore },
+        }),
+        request,
+      );
     }
-    const { pathname } = new URL(request.url);
-    // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
-    if (env.ASSETS && pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    return app.fetch(request, env, ctx);
   },
   /**
    * Cron Triggers (cloudflare.config.ts). Every hour ("47 * * * *"): finish deletions whose erase
@@ -470,8 +768,47 @@ export default {
         // renew: the clean-up waits until maintenance is over.
         console.log(JSON.stringify({ event: 'guest_cleanup', skipped: 'maintenance' }));
       } else {
-        const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
-        console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+        try {
+          const result = await cleanupGuests(env.DB, progressOf(ctx), { dryRun: isDryRun(env.GUEST_CLEANUP_DRY_RUN), failed });
+          console.log(JSON.stringify({ event: 'guest_cleanup', inactiveDays: GUEST_INACTIVE_DAYS, ...result }));
+        } catch (e) {
+          purgeError = purgeError ?? e;
+          console.error(JSON.stringify({ event: 'guest_cleanup_failed', error: String(e) }));
+        }
+        // Email sign-ups never verified (they can't sign in, so hold no data): free the address.
+        // Only accounts made after verification went live (EMAIL_VERIFY_SINCE): earlier ones signed in at once.
+        const verifySince = Number(env.EMAIL_VERIFY_SINCE);
+        if (emailVerificationOn(env) && verifySince > 0 && !isDryRun(env.GUEST_CLEANUP_DRY_RUN)) {
+          // A failure still fails the invocation (so it shows in the Cron history), as the purge's does.
+          const unverified = await cleanupUnverified(env.DB, { since: verifySince }).catch((e: unknown) => {
+            purgeError = purgeError ?? e;
+            console.error(JSON.stringify({ event: 'unverified_cleanup_failed', error: String(e) }));
+            return 0;
+          });
+          if (unverified) console.log(JSON.stringify({ event: 'unverified_cleanup', deleted: unverified, days: UNVERIFIED_DAYS }));
+        }
+      }
+      // Prune stale D1 rows regardless of maintenance mode.
+      try {
+        const now = Date.now();
+        const [reports, verifications, bindings, evictions] = await env.DB.batch([
+          env.DB.prepare(`DELETE FROM question_report WHERE created_at < ?`).bind(now - QUESTION_REPORT_DAYS * DAY_MS),
+          env.DB.prepare(`DELETE FROM verification WHERE expires_at < ?`).bind(now),
+          env.DB.prepare(`DELETE FROM email_verify_binding WHERE expires_at < ?`).bind(now),
+          env.DB.prepare(`DELETE FROM session_eviction WHERE evicted_at < ?`).bind(now - DAY_MS),
+        ]);
+        const pruned = {
+          reports: reports?.meta.changes ?? 0,
+          verifications: verifications?.meta.changes ?? 0,
+          bindings: bindings?.meta.changes ?? 0,
+          evictions: evictions?.meta.changes ?? 0,
+        };
+        if (pruned.reports + pruned.verifications + pruned.bindings + pruned.evictions > 0) {
+          console.log(JSON.stringify({ event: 'd1_prune', ...pruned }));
+        }
+      } catch (e) {
+        purgeError = purgeError ?? e;
+        console.error(JSON.stringify({ event: 'd1_prune_failed', error: String(e) }));
       }
     }
     if (purgeError) throw purgeError;
@@ -483,22 +820,24 @@ export default {
 const EXPORT_ABOUT =
   'ไฟล์นี้คือข้อมูลทั้งหมดที่ BeeReady เก็บเกี่ยวกับคุณ ณ เวลาที่ดาวน์โหลด ได้แก่ บัญชีและอุปกรณ์ที่เข้าสู่ระบบ การตั้งค่าการสอบ สถิติ ' +
   'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
-  'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง และรหัสข้อที่คุณเคยเห็นเฉลยแล้ว ' +
-  '(ผู้ช่วย AI อธิบายได้เฉพาะข้อเหล่านี้) ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
+  'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง รหัสข้อที่คุณเคยเห็นเฉลยแล้ว ' +
+  '(ผู้ช่วย AI อธิบายได้เฉพาะข้อเหล่านี้) และชื่อกับ XP ของคุณในตารางอันดับรายสัปดาห์ ' +
+  'ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
   'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
-
-/** Placeholder addresses Better Auth needs (guests, LINE without the email permission): not real. */
-const PLACEHOLDER_EMAIL = /@[a-z0-9.-]+\.beeready\.invalid$/i;
 
 /** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
 async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
-  const [users, accounts, sessions] = await db.batch([
+  const [users, accounts, sessions, passRows, promoRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
       .prepare(`SELECT id, created_at, updated_at, expires_at, ip_address, user_agent FROM session WHERE user_id = ? ORDER BY created_at`)
       .bind(userId),
+    db.prepare(`SELECT plan, amount_thb, created_at, expires_at FROM pass WHERE user_id = ? ORDER BY created_at`).bind(userId),
+    db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(userId),
   ]);
+  const pr = (promoRows!.results as { kind: string; ref: string | null; claimed_at: number; expires_at: number }[])[0];
+  type PassRow = { plan: string; amount_thb: number; created_at: number; expires_at: number };
   type UserRow = { id: string; name: string; email: string; image: string | null; created_at: number; updated_at: number; is_anonymous: number | null };
   const u = (users!.results as UserRow[])[0];
   if (!u) return null;
@@ -511,6 +850,8 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     image: u.image,
     createdAt: iso(u.created_at),
     updatedAt: iso(u.updated_at),
+    passes: (passRows!.results as PassRow[]).map((p) => ({ plan: p.plan, amountThb: p.amount_thb, purchasedAt: iso(p.created_at), expiresAt: iso(p.expires_at) })),
+    promo: pr ? { kind: pr.kind, ref: pr.ref, claimedAt: new Date(pr.claimed_at).toISOString(), expiresAt: new Date(pr.expires_at).toISOString() } : null,
     signInMethods: (accounts!.results as { provider_id: string; account_id: string; created_at: number }[]).map((a) => ({
       provider: a.provider_id,
       accountId: a.account_id,
@@ -615,4 +956,20 @@ function answerKeyFor(id: string) {
 function reviewOf(attempt: ScoredAttempt): ReviewItem[] {
   // Every ID was scored from the bundled packs, so each has a reveal.
   return attempt.answers.map((a) => ({ ...a, ...revealOf(a.questionId)! }));
+}
+
+function reviewOfStoredAnswers(answers: StoredAnswer[]): ReviewItem[] {
+  return answers
+    .map((a) => {
+      const key = answerKey.get(a.questionId);
+      const reveal = revealOf(a.questionId);
+      if (!key || !reveal) return null;
+      return {
+        ...a,
+        subjectId: key.subjectId,
+        topicId: key.topicId,
+        ...reveal,
+      };
+    })
+    .filter((item): item is ReviewItem => item !== null);
 }

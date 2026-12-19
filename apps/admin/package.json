@@ -11,10 +11,12 @@
     "payload:importmap": "payload generate:importmap",
     "import:packs": "bun run scripts/import-packs.ts",
     "import:packs:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/import-packs.ts",
+    "import:kru": "bun run scripts/import-kru.ts",
+    "import:kru:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/import-kru.ts",
     "export:packs": "bun run scripts/export-packs.ts",
     "export:packs:preview:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/export-packs.ts preview",
     "test": "vitest run",
-    "types": "cf workers types",
+    "types": "wrangler types --config wrangler.jsonc",
     "typecheck": "bun run types && next typegen && tsc --noEmit",
     "build:worker": "bunx opennextjs-cloudflare build",
     "migrate:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload migrate",
@@ -22,17 +24,23 @@
     "smoke:first-user:local": "bun run scripts/smoke-first-user-local.ts"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@beeready/shared": "workspace:*",
     "@payloadcms/db-d1-sqlite": "3.96.0",
     "@payloadcms/next": "3.96.0",
     "@payloadcms/richtext-lexical": "3.96.0",
     "@payloadcms/storage-r2": "3.96.0",
     "@payloadcms/ui": "3.96.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "file-type": "21.3.4",
+    "jose": "5.10.0",
+    "geist": "1.10.0",
     "graphql": "16.12.0",
     "next": "16.5.1",
     "payload": "3.96.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "4.5.2",

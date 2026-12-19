@@ -1,0 +1,63 @@
+# Production deploys only on demand: Actions > "Deploy production" > Run workflow (branch: main),
+# or `gh workflow run deploy-production.yml --ref main`. The "production" environment accepts main
+# only and should require an approval from the owner (Settings > Environments > production).
+#
+# Promotion rule: the same commit must already be live on staging (a successful "Deploy staging"
+# run on this SHA) and the four required CI checks must have passed on it.
+name: Deploy production
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  promotion-gate:
+    name: commit passed CI and is verified on staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: main only; CI green and staging deployed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Deploy production runs from main only (got $GITHUB_REF)."
+            exit 1
+          fi
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+          passed="$(for id in $runs; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
+          done | sort -u)"
+          missing=()
+          for check in typecheck test build "e2e smoke"; do
+            grep -qxF "$check" <<<"$passed" || missing+=("$check")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Not passed on $GITHUB_SHA yet: ${missing[*]}."
+            exit 1
+          fi
+          staged="$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[].databaseId')"
+          if [[ -z "$staged" ]]; then
+            echo "::error::$GITHUB_SHA has no successful 'Deploy staging' run. Deploy and verify staging first."
+            exit 1
+          fi
+          echo "CI passed and staging deployed on $GITHUB_SHA (run $staged)."
+
+  deploy:
+    name: deploy app to production
+    needs: promotion-gate
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      mode: prod
+    secrets: inherit

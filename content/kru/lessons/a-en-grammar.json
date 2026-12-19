@@ -1,0 +1,122 @@
+{
+ "id": "a-en-grammar",
+ "version": 1,
+ "kicker": "English · Grammar",
+ "title": "Active และ Passive Voice",
+ "subtitle": "ดูให้ออกว่าใครเป็นผู้ทำ ใครถูกทำ แล้วเลือก be + V.3 ให้ถูก tense",
+ "sections": [
+  {
+   "id": "diff",
+   "title": "Active กับ Passive ต่างกันยังไง",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "ดูที่ **ประธาน** ของประโยค ถ้าประธานเป็น **ผู้ทำ** เรียกว่า Active ถ้าประธานเป็น **ผู้ถูกทำ** เรียกว่า Passive"
+    },
+    {
+     "type": "example",
+     "label": "Active",
+     "text": "The teacher checks the homework.",
+     "gloss": "ครูตรวจการบ้าน (ครูเป็นผู้ทำ)"
+    },
+    {
+     "type": "example",
+     "label": "Passive",
+     "text": "The homework is checked by the teacher.",
+     "gloss": "การบ้านถูกตรวจโดยครู (การบ้านเป็นผู้ถูกทำ)"
+    },
+    {
+     "type": "paragraph",
+     "text": "ใช้ Passive เมื่อสิ่งที่ถูกทำสำคัญกว่าคนทำ หรือไม่รู้ว่าใครทำ เช่น ประกาศ ข่าว และหนังสือราชการ"
+    }
+   ]
+  },
+  {
+   "id": "formula",
+   "title": "สูตร Passive",
+   "blocks": [
+    {
+     "type": "formula",
+     "text": "ประธาน + be + V.3 (+ by ผู้ทำ)"
+    },
+    {
+     "type": "paragraph",
+     "text": "กริยาหลักต้องเป็น V.3 เสมอ ส่วน be จะเปลี่ยนรูปตาม tense และตามประธาน (เอกพจน์ หรือ พหูพจน์)"
+    }
+   ]
+  },
+  {
+   "id": "tense",
+   "title": "be ตาม tense",
+   "blocks": [
+    {
+     "type": "table",
+     "header": [
+      "Tense",
+      "Active",
+      "Passive"
+     ],
+     "rows": [
+      [
+       "Present Simple",
+       "clean / cleans",
+       "is / are + cleaned"
+      ],
+      [
+       "Present Continuous",
+       "is / are cleaning",
+       "is / are + being + cleaned"
+      ],
+      [
+       "Present Perfect",
+       "has / have cleaned",
+       "has / have + been + cleaned"
+      ],
+      [
+       "Past Simple",
+       "cleaned",
+       "was / were + cleaned"
+      ],
+      [
+       "Past Continuous",
+       "was / were cleaning",
+       "was / were + being + cleaned"
+      ],
+      [
+       "Future (will)",
+       "will clean",
+       "will + be + cleaned"
+      ]
+     ]
+    },
+    {
+     "type": "tip",
+     "text": "ทริก: มองหา be + V.3 ก่อน ถ้าเจอคือ Passive แล้วเช็กว่า be ตรงกับ tense และประธานของประโยค"
+    }
+   ]
+  },
+  {
+   "id": "exam",
+   "title": "จุดที่ออกสอบบ่อย",
+   "blocks": [
+    {
+     "type": "list",
+     "items": [
+      "ดูคำบอกเวลา last week, yesterday ใช้ was / were ส่วน next year ใช้ will be",
+      "เห็น by + คน มักเป็น Passive ให้หาช้อยส์ที่มี be + V.3",
+      "กริยาที่ไม่มีกรรม เช่น happen, arrive, die ทำเป็น Passive ไม่ได้ (ห้ามตอบ was happened)"
+     ]
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  "kru-qz-gr-1",
+  "kru-qz-gr-2",
+  "kru-qz-gr-3",
+  "kru-qz-gr-4",
+  "kru-qz-gr-5"
+ ],
+ "practiceSetId": "a-english-1",
+ "nextLessonId": "a-en-reading"
+}

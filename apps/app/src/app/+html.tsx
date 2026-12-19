@@ -4,6 +4,9 @@ import { type PropsWithChildren } from 'react';
 /**
  * Runs only in Node during static rendering.
  *
+ * Production (beeready.formulal.cc) is the ครูผู้ช่วย app only: the old ก.พ. v1 pages redirect to /kru/
+ * there (they stay reachable on dev, staging and in e2e).
+ *
  * The inline script runs before first paint and routes by the onboarding profile in localStorage
  * (written by src/lib/store.ts): first-time visitors go from the app pages to /welcome, onboarded
  * users skip /welcome (unless ?edit=1). #root stays hidden while the redirect happens, so the wrong
@@ -18,7 +21,7 @@ import { type PropsWithChildren } from 'react';
  * no service worker: the app already copes with being offline, and a cached app shell would outlive
  * deploys (see REPORT.md on pack versions).
  */
-const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
+const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;try{var r0=new URLSearchParams(q).get('ref');if(r0&&!localStorage.getItem('beeready.ref')){var r=r0.trim().toLowerCase();if(/^[a-z0-9_-]{1,40}$/.test(r))localStorage.setItem('beeready.ref',r)}}catch(e){}var legacy={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1,'/welcome':1,'/placement':1,'/account':1};if(location.hostname==='beeready.formulal.cc'&&legacy[p]){d.classList.add('bee-redirecting');location.replace('/kru/');return}var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
 
 const INSTALL_SCRIPT = `(function(){try{window.__beeInstall=null;var n=function(){dispatchEvent(new Event('bee:install'))};addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__beeInstall=e;n()});addEventListener('appinstalled',function(){window.__beeInstall=null;n()})}catch(e){}})();`;
 
@@ -39,8 +42,8 @@ export default function Root({ children }: PropsWithChildren) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#FBF7EF" />
-        <title>BeeReady · เตรียมสอบ ก.พ. ภาค ก</title>
-        <meta name="description" content="ฝึกข้อสอบ ก.พ. ภาค ก วันละนิด พร้อมข้อสอบเสมือนจริงแบบจับเวลา (ข้อสอบตัวอย่างที่เขียนขึ้นใหม่)" />
+        <title>BeeReady · เตรียมสอบครูผู้ช่วย</title>
+        <meta name="description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
         <meta name="application-name" content="BeeReady" />

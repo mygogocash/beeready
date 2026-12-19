@@ -1,0 +1,273 @@
+import { env } from "cloudflare:workers";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import Stripe from "stripe";
+
+import { stripeFactory } from "../src/billing";
+import { type FakeGoogle, createFakeGoogle, mockGoogleCerts, signGoogleIdToken } from "./google";
+import { Client, signInGuest } from "./helpers";
+
+const SECRET = "whsec_beeready_test";
+const real = new Stripe("sk_test_beeready_fake", { httpClient: Stripe.createFetchHttpClient() });
+const DAY = 86_400_000;
+
+const state = { checkoutParams: [] as any[], checkoutKeys: [] as string[] };
+
+function installFakeStripe() {
+	const fake = Object.create(real) as Stripe;
+	const loose = fake as any;
+	loose.checkout = {
+		sessions: {
+			create: async (p: unknown, o?: { idempotencyKey?: string }) => {
+				state.checkoutParams.push(p);
+				state.checkoutKeys.push(o?.idempotencyKey ?? "");
+				return { id: "cs_test_1", url: "https://checkout.stripe.test/c/cs_test_1" };
+			},
+		},
+	};
+	stripeFactory.make = () => fake;
+}
+
+async function sendEvent(client: Client, type: string, object: unknown) {
+	const payload = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, object: "event", type, data: { object } });
+	const header = await real.webhooks.generateTestHeaderStringAsync({ payload, secret: SECRET });
+	return client.request("POST", "/api/billing/webhook", undefined, { raw: payload, headers: { "stripe-signature": header } });
+}
+
+function paid(id: string, userId: string, plan: "month" | "year", amount: number, over: Record<string, unknown> = {}) {
+	return {
+		id,
+		mode: "payment",
+		payment_status: "paid",
+		currency: "thb",
+		amount_total: amount * 100,
+		client_reference_id: userId,
+		metadata: { user_id: userId, plan },
+		...over,
+	};
+}
+
+let google: FakeGoogle;
+beforeAll(async () => {
+	google = await createFakeGoogle();
+});
+beforeEach(async () => {
+	mockGoogleCerts([google.publicJwk]);
+	state.checkoutParams = [];
+	state.checkoutKeys = [];
+	await env.DB.prepare("DELETE FROM pass").run();
+	await env.DB.prepare("DELETE FROM pass_sale").run();
+	installFakeStripe();
+});
+afterEach(() => vi.restoreAllMocks());
+
+async function signedInUser(tag: string): Promise<{ client: Client; id: string }> {
+	const client = new Client();
+	const token = await signGoogleIdToken(google, { sub: `4000${tag}`, email: `bill-${tag}@example.com`, name: `Bill ${tag}` });
+	const res = await client.post("/api/auth/sign-in/social", { provider: "google", idToken: { token } });
+	expect(res.status, JSON.stringify(res.body)).toBe(200);
+	return { client, id: (await client.me()).id };
+}
+
+async function passes(id: string) {
+	return (await env.DB.prepare("SELECT plan, amount_thb, starts_at, expires_at FROM pass WHERE user_id = ? ORDER BY created_at").bind(id).all()).results as { plan: string; amount_thb: number; starts_at: number; expires_at: number }[];
+}
+
+describe("pass prices", () => {
+	it("shows launch prices and live seat counters without signing in", async () => {
+		const res = await new Client().get("/api/billing/status");
+		expect(res.status).toBe(200);
+		expect(res.body).toMatchObject({
+			enabled: true,
+			passUntil: null,
+			prices: { month: { list: 45, price: 45 }, year: { list: 540, price: 245 } },
+		});
+	});
+
+});
+
+describe("checkout", () => {
+	it("starts a one-time payment at the price now, with no payment_method_types", async () => {
+		const { client, id } = await signedInUser("co1");
+		const res = await client.post("/api/billing/checkout", { plan: "year", userId: id });
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		expect(res.body).toMatchObject({ url: "https://checkout.stripe.test/c/cs_test_1", price: 245 });
+		const p = state.checkoutParams[0];
+		expect(p.mode).toBe("payment");
+		expect(p.payment_method_types).toBeUndefined();
+		expect(p.line_items[0].price_data).toMatchObject({ currency: "thb", unit_amount: 24_500 });
+		expect(p.metadata).toEqual({ user_id: id, plan: "year" });
+		expect(p.client_reference_id).toBe(id);
+		expect(p.integration_identifier).toMatch(/^beeready_web_[a-z]{8}$/);
+	});
+
+	it("charges 45 for a month pass", async () => {
+		const { client } = await signedInUser("co2");
+		expect(((await client.post("/api/billing/checkout", { plan: "month" })).body as { price: number }).price).toBe(45);
+		expect(state.checkoutParams[0].line_items[0].price_data.unit_amount).toBe(4_500);
+	});
+
+	it("refuses guests, bad plans, a changed account and signed-out callers", async () => {
+		const guest = await signInGuest();
+		expect((await guest.post("/api/billing/checkout", { plan: "month" })).status).toBe(400);
+		const { client } = await signedInUser("co3");
+		expect((await client.post("/api/billing/checkout", { plan: "forever" })).status).toBe(400);
+		expect((await client.post("/api/billing/checkout", { plan: "month", userId: "someone-else" })).status).toBe(409);
+		expect((await new Client().post("/api/billing/checkout", { plan: "month" })).status).toBe(401);
+	});
+
+	it("uses one session for a double click with the same checkoutKey, and distinct keys otherwise", async () => {
+		const { client } = await signedInUser("co4");
+		const key = crypto.randomUUID();
+		await client.post("/api/billing/checkout", { plan: "month", checkoutKey: key });
+		await client.post("/api/billing/checkout", { plan: "month", checkoutKey: key });
+		expect(new Set(state.checkoutKeys).size).toBe(1);
+		expect(state.checkoutKeys[0]).toContain(key);
+
+		await client.post("/api/billing/checkout", { plan: "month" });
+		await client.post("/api/billing/checkout", { plan: "month" });
+		expect(new Set(state.checkoutKeys).size).toBe(3);
+	});
+
+	it("omits customer_email for placeholder LINE addresses and allowlists returnTo", async () => {
+		const { client, id } = await signedInUser("co5");
+		await env.DB.prepare("UPDATE user SET email = ? WHERE id = ?").bind(`line-${id}@line.beeready.invalid`, id).run();
+		const res = await client.post("/api/billing/checkout", { plan: "year", returnTo: "/kru/plans" });
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		expect(state.checkoutParams[0].customer_email).toBeUndefined();
+		expect(state.checkoutParams[0].success_url).toMatch(/\/kru\/plans\?checkout=success$/);
+		expect(state.checkoutParams[0].cancel_url).toMatch(/\/kru\/plans\?checkout=cancel$/);
+
+		expect((await client.post("/api/billing/checkout", { plan: "year", returnTo: "https://evil.example" })).status).toBe(400);
+		expect((await client.post("/api/billing/checkout", { plan: "year", checkoutKey: "not-a-uuid" })).status).toBe(400);
+	});
+
+	it("returns 502 with structured log when Stripe throws", async () => {
+		const { client } = await signedInUser("co6");
+		const fake = Object.create(real) as Stripe;
+		(fake as any).checkout = {
+			sessions: {
+				create: async () => {
+					const err = new Error("secret leak sk_live_123 bill@example.com") as Error & { type: string; code: string; statusCode: number };
+					err.type = "StripeAPIError";
+					err.code = "api_error";
+					err.statusCode = 500;
+					throw err;
+				},
+			},
+		};
+		stripeFactory.make = () => fake;
+		const errLog = vi.spyOn(console, "error");
+		const res = await client.post("/api/billing/checkout", { plan: "month" });
+		expect(res.status).toBe(502);
+		expect(res.body).toEqual({ error: "stripe_error" });
+		const logged = errLog.mock.calls.map((c) => String(c[0])).join("\n");
+		expect(logged).toContain("stripe_checkout_failed");
+		expect(logged).not.toContain("sk_live_123");
+		expect(logged).not.toContain("bill@example.com");
+	});
+});
+
+describe("webhook", () => {
+	it("rejects a bad signature", async () => {
+		const res = await new Client().request("POST", "/api/billing/webhook", undefined, { raw: "{}", headers: { "stripe-signature": "t=1,v1=bad" } });
+		expect(res.status).toBe(400);
+	});
+
+	it("grants a month pass for a paid session, once", async () => {
+		const { client, id } = await signedInUser("wh1");
+		const session = paid("cs_a", id, "month", 45);
+		expect((await sendEvent(client, "checkout.session.completed", session)).status).toBe(200);
+		expect((await sendEvent(client, "checkout.session.completed", session)).status).toBe(200); // redelivery
+		const rows = await passes(id);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ plan: "month", amount_thb: 45 });
+		expect(rows[0]!.expires_at - rows[0]!.starts_at).toBe(30 * DAY);
+		const sold = await env.DB.prepare("SELECT COUNT(*) AS n FROM pass_sale").first<{ n: number }>();
+		expect(sold!.n).toBe(1);
+	});
+
+	it("waits for PromptPay: an unpaid completed session grants nothing until the async event", async () => {
+		const { client, id } = await signedInUser("wh2");
+		await sendEvent(client, "checkout.session.completed", paid("cs_b", id, "year", 245, { payment_status: "unpaid" }));
+		expect(await passes(id)).toHaveLength(0);
+		await sendEvent(client, "checkout.session.async_payment_succeeded", paid("cs_b", id, "year", 245));
+		const rows = await passes(id);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.expires_at - rows[0]!.starts_at).toBe(365 * DAY);
+	});
+
+	it("stacks a second pass after the first", async () => {
+		const { client, id } = await signedInUser("wh3");
+		await sendEvent(client, "checkout.session.completed", paid("cs_c1", id, "month", 45));
+		await sendEvent(client, "checkout.session.completed", paid("cs_c2", id, "month", 45));
+		const [a, b] = await passes(id);
+		expect(b!.starts_at).toBe(a!.expires_at);
+		const status = (await client.get("/api/billing/status")).body as { passUntil: number };
+		expect(status.passUntil).toBe(b!.expires_at);
+	});
+
+	it("ignores sessions that are not paid one-time THB passes or have zero amount", async () => {
+		const { client, id } = await signedInUser("wh4");
+		await sendEvent(client, "checkout.session.completed", paid("cs_d1", id, "month", 45, { mode: "subscription" }));
+		await sendEvent(client, "checkout.session.completed", paid("cs_d2", id, "month", 45, { currency: "usd" }));
+		await sendEvent(client, "checkout.session.completed", paid("cs_d3", id, "lifetime" as never, 45));
+		await sendEvent(client, "checkout.session.completed", paid("cs_d4", id, "month", 0));
+		expect(await passes(id)).toHaveLength(0);
+	});
+
+	it("stores payment_intent_id and revokes passes on charge.refunded and charge.dispute.created", async () => {
+		const { client, id } = await signedInUser("wh_rev");
+		await sendEvent(client, "checkout.session.completed", paid("cs_r1", id, "month", 45, { payment_intent: "pi_refund_1" }));
+		await sendEvent(client, "checkout.session.completed", paid("cs_r2", id, "month", 45, { payment_intent: { id: "pi_dispute_2" } }));
+		const stored = (await env.DB.prepare("SELECT id, payment_intent_id, revoked_at FROM pass WHERE user_id = ? ORDER BY id").bind(id).all()).results as {
+			id: string;
+			payment_intent_id: string | null;
+			revoked_at: number | null;
+		}[];
+		expect(stored.map((r) => [r.id, r.payment_intent_id, r.revoked_at])).toEqual([
+			["cs_r1", "pi_refund_1", null],
+			["cs_r2", "pi_dispute_2", null],
+		]);
+
+		// Unrefunded charge event should not revoke.
+		await sendEvent(client, "charge.refunded", { payment_intent: "pi_refund_1", refunded: false, amount_refunded: 0 });
+		expect(((await client.get("/api/billing/status")).body as { passUntil: number | null }).passUntil).not.toBeNull();
+
+		// Refund revokes pi_refund_1, dispute revokes pi_dispute_2.
+		await sendEvent(client, "charge.refunded", { payment_intent: "pi_refund_1", refunded: false, amount_refunded: 4500 });
+		await sendEvent(client, "charge.dispute.created", { payment_intent: "pi_dispute_2" });
+		expect(((await client.get("/api/billing/status")).body as { passUntil: number | null }).passUntil).toBeNull();
+		const revoked = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pass WHERE user_id = ? AND revoked_at IS NOT NULL").bind(id).first<{ n: number }>())!.n;
+		expect(revoked).toBe(2);
+	});
+
+	it("returns 413 for oversized webhook and checkout bodies", async () => {
+		const { client } = await signedInUser("wh_big");
+		const bigWebhook = "x".repeat(256 * 1024 + 10);
+		const whRes = await client.request("POST", "/api/billing/webhook", undefined, {
+			raw: bigWebhook,
+			headers: { "stripe-signature": "t=1,v1=sig" },
+		});
+		expect(whRes.status).toBe(413);
+
+		const bigCheckout = JSON.stringify({ plan: "month", pad: "a".repeat(64 * 1024 + 10) });
+		const coRes = await client.request("POST", "/api/billing/checkout", undefined, { raw: bigCheckout });
+		expect(coRes.status).toBe(413);
+	});
+
+	it("counts the sale but grants no pass if the account is gone", async () => {
+		const { client } = await signedInUser("wh5");
+		expect((await sendEvent(client, "checkout.session.completed", paid("cs_e", "no-such-user", "year", 245))).status).toBe(200);
+		const sold = await env.DB.prepare("SELECT COUNT(*) AS n FROM pass_sale WHERE id = 'cs_e'").first<{ n: number }>();
+		expect(sold!.n).toBe(1);
+		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pass WHERE id = 'cs_e'").first<{ n: number }>())!.n).toBe(0);
+	});
+
+	it("keeps the sale count when the account is deleted", async () => {
+		const { client, id } = await signedInUser("wh6");
+		await sendEvent(client, "checkout.session.completed", paid("cs_f", id, "year", 245));
+		expect((await client.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() })).status).toBe(200);
+		expect(await passes(id)).toHaveLength(0);
+		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pass_sale WHERE id = 'cs_f'").first<{ n: number }>())!.n).toBe(1);
+	});
+});

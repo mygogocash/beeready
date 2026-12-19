@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "37ae2c10-7819-4e64-83a3-92df6a94e84d",
+  "id": "3877c241-acba-416a-a91b-7e7348ea0be3",
   "prevId": "33888a1a-70bc-4566-af76-1c6c7accfe25",
   "tables": {
     "account": {
@@ -381,6 +381,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "kru_erased": {
+          "name": "kru_erased",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -419,93 +427,35 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "tutor_answers": {
-      "name": "tutor_answers",
+    "kru_learner": {
+      "name": "kru_learner",
       "columns": {
-        "question_id": {
-          "name": "question_id",
+        "user_id": {
+          "name": "user_id",
           "type": "text",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true,
           "autoincrement": false
         },
-        "pack_version": {
-          "name": "pack_version",
+        "added_at": {
+          "name": "added_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "prompt_version": {
-          "name": "prompt_version",
+        "retry_at": {
+          "name": "retry_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "agrees_with_key": {
-          "name": "agrees_with_key",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "input_tokens": {
-          "name": "input_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "output_tokens": {
-          "name": "output_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": 0
         }
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "tutor_answers_question_id_pack_version_kind_prompt_version_pk": {
-          "columns": [
-            "question_id",
-            "pack_version",
-            "kind",
-            "prompt_version"
-          ],
-          "name": "tutor_answers_question_id_pack_version_kind_prompt_version_pk"
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     }

@@ -1,0 +1,309 @@
+{
+ "id": "a-analysis",
+ "version": 1,
+ "sample": true,
+ "questions": [
+  {
+   "id": "kru-an-01",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-series",
+   "prompt": "2, 4, 8, 16, ...",
+   "choices": [
+    "18",
+    "24",
+    "32",
+    "36"
+   ],
+   "answerIndex": 2,
+   "explanation": "แต่ละตัวคูณ 2 จากตัวก่อนหน้า 16 × 2 = 32",
+   "sample": true
+  },
+  {
+   "id": "kru-an-02",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-series",
+   "prompt": "3, 6, 11, 18, ...",
+   "choices": [
+    "25",
+    "27",
+    "29",
+    "31"
+   ],
+   "answerIndex": 1,
+   "explanation": "ผลต่างคือ 3, 5, 7 ตัวต่อไปจึงเพิ่ม 9 ได้ 18 + 9 = 27",
+   "sample": true
+  },
+  {
+   "id": "kru-an-03",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-series",
+   "prompt": "1, 1, 2, 3, 5, 8, ...",
+   "choices": [
+    "11",
+    "12",
+    "13",
+    "16"
+   ],
+   "answerIndex": 2,
+   "explanation": "ตัวถัดไปเท่ากับผลบวกของสองตัวก่อนหน้า 5 + 8 = 13",
+   "sample": true
+  },
+  {
+   "id": "kru-an-04",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-math",
+   "prompt": "ร้อยละ 25 ของ 480 เท่ากับเท่าใด",
+   "choices": [
+    "100",
+    "120",
+    "140",
+    "160"
+   ],
+   "answerIndex": 1,
+   "explanation": "25% คือ หนึ่งในสี่ 480 ÷ 4 = 120",
+   "sample": true
+  },
+  {
+   "id": "kru-an-05",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-math",
+   "prompt": "ห้องเรียนหนึ่งมีนักเรียน 40 คน อัตราส่วนชายต่อหญิงเป็น 3 : 2 มีนักเรียนหญิงกี่คน",
+   "choices": [
+    "12",
+    "16",
+    "20",
+    "24"
+   ],
+   "answerIndex": 1,
+   "explanation": "รวมได้ 3 + 2 = 5 ส่วน ส่วนละ 40 ÷ 5 = 8 คน หญิง 2 ส่วน = 16 คน",
+   "sample": true
+  },
+  {
+   "id": "kru-an-06",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-math",
+   "prompt": "หนังสือราคา 500 บาท ลดราคา 20% ต้องจ่ายกี่บาท",
+   "choices": [
+    "380",
+    "400",
+    "420",
+    "480"
+   ],
+   "answerIndex": 1,
+   "explanation": "ลด 20% ของ 500 = 100 บาท จ่าย 500 − 100 = 400 บาท",
+   "sample": true
+  },
+  {
+   "id": "kru-an-07",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-conditions",
+   "prompt": "ครูทุกคนชอบอ่านหนังสือ และสมชายเป็นครู ข้อใดสรุปได้ถูกต้อง",
+   "choices": [
+    "สมชายชอบอ่านหนังสือ",
+    "คนที่ชอบอ่านหนังสือทุกคนเป็นครู",
+    "สมชายไม่ชอบอ่านหนังสือ",
+    "สรุปไม่ได้"
+   ],
+   "answerIndex": 0,
+   "explanation": "สมชายอยู่ในกลุ่มครู และครูทุกคนชอบอ่านหนังสือ จึงสรุปได้ว่าสมชายชอบอ่านหนังสือ ส่วนข้อ ข. สรุปย้อนกลับซึ่งไม่ได้",
+   "sample": true
+  },
+  {
+   "id": "kru-an-08",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-conditions",
+   "prompt": "แดงสูงกว่าดำ และดำสูงกว่าขาว ข้อใดสรุปได้ถูกต้อง",
+   "choices": [
+    "ขาวสูงที่สุด",
+    "ดำสูงที่สุด",
+    "แดงสูงกว่าขาว",
+    "ขาวสูงกว่าแดง"
+   ],
+   "answerIndex": 2,
+   "explanation": "เรียงจากสูงไปต่ำได้ แดง > ดำ > ขาว จึงสรุปได้ว่าแดงสูงกว่าขาว",
+   "sample": true
+  },
+  {
+   "id": "kru-an-09",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-summary",
+   "passage": "นักเรียนที่อ่านหนังสือวันละ 15 นาทีอย่างสม่ำเสมอ มักรู้คำศัพท์มากขึ้นและเขียนเรียงความได้ดีขึ้น แม้จะอ่านเพียงครั้งละไม่นาน แต่ความต่อเนื่องสำคัญกว่าระยะเวลาที่อ่านในแต่ละครั้ง",
+   "prompt": "ใจความสำคัญของข้อความนี้คืออะไร",
+   "choices": [
+    "เด็กไม่ชอบอ่านหนังสือ",
+    "การอ่านทุกวันช่วยให้ทักษะภาษาดีขึ้น",
+    "ห้องสมุดควรเปิดทุกวัน",
+    "ครูควรอ่านหนังสือให้นักเรียนฟัง"
+   ],
+   "answerIndex": 1,
+   "explanation": "ข้อความเน้นว่าการอ่านสม่ำเสมอวันละนิดทำให้คำศัพท์และการเขียนดีขึ้น จึงเป็นใจความสำคัญ",
+   "sample": true
+  },
+  {
+   "id": "kru-an-10",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-summary",
+   "passage": "นักเรียนที่อ่านหนังสือวันละ 15 นาทีอย่างสม่ำเสมอ มักรู้คำศัพท์มากขึ้นและเขียนเรียงความได้ดีขึ้น แม้จะอ่านเพียงครั้งละไม่นาน แต่ความต่อเนื่องสำคัญกว่าระยะเวลาที่อ่านในแต่ละครั้ง",
+   "prompt": "จากข้อความ ข้อใดสำคัญที่สุดในการอ่าน",
+   "choices": [
+    "อ่านครั้งละนาน ๆ",
+    "อ่านต่อเนื่องทุกวัน",
+    "อ่านเฉพาะเรียงความ",
+    "อ่านกับครูเท่านั้น"
+   ],
+   "answerIndex": 1,
+   "explanation": "ประโยคสุดท้ายบอกว่าความต่อเนื่องสำคัญกว่าระยะเวลาที่อ่านแต่ละครั้ง",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-se-1",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-series",
+   "prompt": "5, 10, 15, 20, ...",
+   "choices": [
+    "22",
+    "24",
+    "25",
+    "30"
+   ],
+   "answerIndex": 2,
+   "explanation": "เพิ่มทีละ 5 จึงได้ 20 + 5 = 25",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-se-2",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-series",
+   "prompt": "81, 27, 9, 3, ...",
+   "choices": [
+    "0",
+    "1",
+    "2",
+    "3"
+   ],
+   "answerIndex": 1,
+   "explanation": "หารด้วย 3 ทุกครั้ง 3 ÷ 3 = 1",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-se-3",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-series",
+   "prompt": "2, 5, 10, 17, ...",
+   "choices": [
+    "24",
+    "26",
+    "28",
+    "30"
+   ],
+   "answerIndex": 1,
+   "explanation": "ผลต่างคือ 3, 5, 7 (เลขคี่เรียงกัน) ตัวต่อไปเพิ่ม 9 ได้ 26",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-se-4",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-series",
+   "prompt": "1, 4, 9, 16, ...",
+   "choices": [
+    "20",
+    "23",
+    "25",
+    "36"
+   ],
+   "answerIndex": 2,
+   "explanation": "เป็นเลขยกกำลังสอง 1², 2², 3², 4² ตัวต่อไปคือ 5² = 25",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-se-5",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-series",
+   "prompt": "3, 5, 9, 17, ...",
+   "choices": [
+    "25",
+    "31",
+    "33",
+    "35"
+   ],
+   "answerIndex": 2,
+   "explanation": "ผลต่างคือ 2, 4, 8 (คูณ 2) ตัวต่อไปเพิ่ม 16 ได้ 33",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-ma-1",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-math",
+   "prompt": "ร้อยละ 10 ของ 750 เท่ากับเท่าใด",
+   "choices": [
+    "7.5",
+    "75",
+    "70",
+    "85"
+   ],
+   "answerIndex": 1,
+   "explanation": "10% คือ หนึ่งในสิบ 750 ÷ 10 = 75",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-ma-2",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-math",
+   "prompt": "ซื้อของมา 200 บาท ขายไป 250 บาท ได้กำไรกี่เปอร์เซ็นต์",
+   "choices": [
+    "20%",
+    "25%",
+    "50%",
+    "40%"
+   ],
+   "answerIndex": 1,
+   "explanation": "กำไร 50 บาท คิดเทียบทุน 200 บาท ได้ 50 ÷ 200 × 100 = 25%",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-ma-3",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-math",
+   "prompt": "แบ่งเงิน 900 บาท ให้ ก : ข = 4 : 5 ข ได้กี่บาท",
+   "choices": [
+    "400",
+    "450",
+    "500",
+    "540"
+   ],
+   "answerIndex": 2,
+   "explanation": "รวม 9 ส่วน ส่วนละ 100 บาท ข ได้ 5 ส่วน = 500 บาท",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-ma-4",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-math",
+   "prompt": "สอบได้ 36 ข้อ จาก 60 ข้อ คิดเป็นกี่เปอร์เซ็นต์",
+   "choices": [
+    "50%",
+    "55%",
+    "60%",
+    "65%"
+   ],
+   "answerIndex": 2,
+   "explanation": "36 ÷ 60 × 100 = 60% พอดีเกณฑ์ผ่าน",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-ma-5",
+   "subjectId": "a-analysis",
+   "topicId": "a-analysis-math",
+   "prompt": "เสื้อลดราคา 30% เหลือ 350 บาท ราคาเดิมกี่บาท",
+   "choices": [
+    "455",
+    "480",
+    "500",
+    "520"
+   ],
+   "answerIndex": 2,
+   "explanation": "เหลือ 70% ของราคาเดิม = 350 บาท ราคาเดิม 350 ÷ 0.7 = 500 บาท",
+   "sample": true
+  }
+ ]
+}
