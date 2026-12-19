@@ -37,7 +37,7 @@ export type PromptPayDecideResult =
   | { state: 'error'; message: string }
   | { state: 'ok'; status: 'paid' | 'rejected'; reason?: string }
 
-const ALLOWED_SLIP_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+const ALLOWED_SLIP_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'])
 
 export const isValidOrderId = (id: string): boolean => ORDER_ID_RE.test(id)
 
@@ -217,7 +217,18 @@ export async function decidePromptPayReview(
       redirect: 'manual',
       signal: AbortSignal.timeout(5_000),
     })
-    if (!res.ok) return { state: 'error', message: `The app answered ${res.status}.` }
+    if (!res.ok) {
+      if (res.status === 409) {
+        const err = (await res.json().catch((): null => null)) as { error?: unknown } | null
+        if (err?.error === 'duplicate_slip') {
+          return { state: 'error', message: 'This slip was already used on another order (duplicate).' }
+        }
+        if (err?.error === 'not_in_review') {
+          return { state: 'error', message: 'This order is no longer waiting for review. Reload the page.' }
+        }
+      }
+      return { state: 'error', message: `The app answered ${res.status}.` }
+    }
     const body = (await res.json()) as { ok?: unknown; status?: unknown; reason?: unknown }
     if (!body || body.ok !== true || (body.status !== 'paid' && body.status !== 'rejected')) {
       return { state: 'error', message: 'The app sent an unexpected answer.' }

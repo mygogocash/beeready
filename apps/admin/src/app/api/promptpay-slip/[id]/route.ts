@@ -33,11 +33,16 @@ export const GET = async (request: Request, context: { params: Promise<{ id: str
     return Response.json({ error: result.message }, { status, headers: NO_STORE })
   }
 
+  const headers: Record<string, string> = {
+    'Content-Type': result.contentType,
+    ...NO_STORE,
+  }
+  if (result.contentType === 'image/heic') {
+    headers['Content-Disposition'] = `attachment; filename="${id}.heic"`
+  }
+
   return new Response(result.bytes, {
     status: 200,
-    headers: {
-      'Content-Type': result.contentType,
-      ...NO_STORE,
-    },
+    headers,
   })
 }

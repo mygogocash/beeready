@@ -180,6 +180,18 @@ describe('promptpay queue client', () => {
       ),
     ).toEqual({ state: 'error', status: 502, message: 'The app sent an unexpected image type.' })
 
+    const heicBytes = new Uint8Array([0x00, 0x00, 0x00, 0x18])
+    const heic = await fetchPromptPaySlip(
+      envFromSettings,
+      VALID_ID,
+      (async () => new Response(heicBytes, { headers: { 'content-type': 'image/heic; charset=binary' } })) as unknown as typeof fetch,
+    )
+    expect(heic.state).toBe('ok')
+    if (heic.state === 'ok') {
+      expect(heic.contentType).toBe('image/heic')
+      expect(new Uint8Array(heic.bytes)).toEqual(heicBytes)
+    }
+
     expect(
       await fetchPromptPaySlip(
         envFromSettings,
@@ -264,5 +276,32 @@ describe('promptpay queue client', () => {
         (async () => new Response('', { status: 302 })) as unknown as typeof fetch,
       ),
     ).toEqual({ state: 'error', message: 'The app answered 302.' })
+
+    expect(
+      await decidePromptPayReview(
+        envFromSettings,
+        VALID_ID,
+        { action: 'approve' },
+        (async () => new Response(JSON.stringify({ error: 'duplicate_slip' }), { status: 409 })) as unknown as typeof fetch,
+      ),
+    ).toEqual({ state: 'error', message: 'This slip was already used on another order (duplicate).' })
+
+    expect(
+      await decidePromptPayReview(
+        envFromSettings,
+        VALID_ID,
+        { action: 'approve' },
+        (async () => new Response(JSON.stringify({ error: 'not_in_review' }), { status: 409 })) as unknown as typeof fetch,
+      ),
+    ).toEqual({ state: 'error', message: 'This order is no longer waiting for review. Reload the page.' })
+
+    expect(
+      await decidePromptPayReview(
+        envFromSettings,
+        VALID_ID,
+        { action: 'approve' },
+        (async () => new Response('conflict', { status: 409 })) as unknown as typeof fetch,
+      ),
+    ).toEqual({ state: 'error', message: 'The app answered 409.' })
   })
 })

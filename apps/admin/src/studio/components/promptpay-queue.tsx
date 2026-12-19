@@ -44,6 +44,7 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState<{ tone: 'negative' | 'positive'; text: string } | null>(null)
   const [pickedReasons, setPickedReasons] = useState<Record<string, RejectReason>>({})
+  const [failedSlips, setFailedSlips] = useState<Record<string, true>>({})
 
   const reasonOf = (order: PromptPayReviewOrder): RejectReason => pickedReasons[order.id] ?? defaultReasonFor(order)
 
@@ -106,31 +107,53 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
               <td className="py-3 pr-3">
                 <div className="flex items-start gap-3">
                   {slipSrc ? (
-                    <Dialog
-                      title={`Slip · ${order.id}`}
-                      description={`${order.email || order.userId} · ${order.plan} · ฿${order.amountThb.toLocaleString()}`}
-                      trigger={
-                        <button
-                          type="button"
-                          className="group relative shrink-0 overflow-hidden rounded-fu-xs border border-fu-line bg-fu-sunken focus-visible:outline-2 focus-visible:outline-fu-accent"
-                          aria-label={`View slip for ${order.id}`}
+                    failedSlips[order.id] ? (
+                      <div className="flex flex-col items-start gap-1">
+                        <a
+                          href={slipSrc}
+                          download
+                          className="inline-flex h-8 items-center rounded-fu-xs border border-fu-line-strong bg-fu-surface px-2.5 text-xs font-medium text-fu-ink hover:bg-fu-hover"
                         >
+                          Download slip
+                        </a>
+                        <span className="text-[11px] text-fu-muted">HEIC/preview unavailable in this browser</span>
+                      </div>
+                    ) : (
+                      <Dialog
+                        title={`Slip · ${order.id}`}
+                        description={`${order.email || order.userId} · ${order.plan} · ฿${order.amountThb.toLocaleString()}`}
+                        trigger={
+                          <button
+                            type="button"
+                            className="group relative shrink-0 overflow-hidden rounded-fu-xs border border-fu-line bg-fu-sunken focus-visible:outline-2 focus-visible:outline-fu-accent"
+                            aria-label={`View slip for ${order.id}`}
+                          >
+                            <img
+                              src={slipSrc}
+                              alt={`PromptPay slip for ${order.id}`}
+                              className="h-14 w-12 object-cover transition-transform group-hover:scale-105"
+                              onError={() => setFailedSlips((prev) => ({ ...prev, [order.id]: true }))}
+                            />
+                          </button>
+                        }
+                      >
+                        <div className="flex flex-col items-center gap-3 rounded-fu-sm bg-fu-sunken p-2">
                           <img
                             src={slipSrc}
-                            alt={`PromptPay slip for ${order.id}`}
-                            className="h-14 w-12 object-cover transition-transform group-hover:scale-105"
+                            alt={`Full PromptPay slip for ${order.id}`}
+                            className="max-h-[70vh] w-auto rounded-fu-xs object-contain"
+                            onError={() => setFailedSlips((prev) => ({ ...prev, [order.id]: true }))}
                           />
-                        </button>
-                      }
-                    >
-                      <div className="flex justify-center rounded-fu-sm bg-fu-sunken p-2">
-                        <img
-                          src={slipSrc}
-                          alt={`Full PromptPay slip for ${order.id}`}
-                          className="max-h-[70vh] w-auto rounded-fu-xs object-contain"
-                        />
-                      </div>
-                    </Dialog>
+                          <a
+                            href={slipSrc}
+                            download
+                            className="text-xs font-medium text-fu-accent-text hover:underline"
+                          >
+                            Download original slip
+                          </a>
+                        </div>
+                      </Dialog>
+                    )
                   ) : (
                     <span className="text-xs text-fu-muted">No slip</span>
                   )}
