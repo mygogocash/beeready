@@ -1,12 +1,13 @@
 import { type BillingStatus, DEFAULT_PRICING, type PassPlan, bangkokDay, formatThaiDate } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Pressable, Text as RNText, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, Text as RNText, View, useWindowDimensions } from 'react-native';
 
 import { Loading, NoticePopup, Sticker } from '@/components/bee';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
-import { useKruMe } from '@/lib/kru-hooks';
+import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { COMPANION_SITE_LABEL, isNativeCompanionMode, startCheckout } from '@/lib/native-checkout';
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH')}`;
 
@@ -75,12 +76,87 @@ function PlanCard({
         testID={`plans-buy-${plan}`}
         accessibilityRole="button"
         disabled={disabled}
-        onPress={() => router.push(`/kru/checkout?plan=${plan}`)}
+        onPress={() => startCheckout(plan, (href) => router.push(href as never))}
         className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-2 border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
       >
         <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
       </Pressable>
     </View>
+  );
+}
+
+type CompanionMe = NonNullable<ReturnType<typeof useKruMe>>;
+
+/** Neutral access status for the native companion screens: no prices, no purchase wording. */
+function accessStatusLine(me: CompanionMe): string {
+  const passUntil = me.passUntil ?? me.trial.passUntil ?? null;
+  if (typeof passUntil === 'number' && passUntil > Date.now()) {
+    return `สิทธิ์การใช้งานของคุณใช้ได้ถึง ${formatThaiDate(bangkokDay(passUntil))}`;
+  }
+  if (me.trial.state === 'trial') return 'ขณะนี้คุณอยู่ในช่วงทดลองใช้ฟรี';
+  return 'ขณะนี้บัญชีนี้ยังไม่มีสิทธิ์การใช้งานที่ใช้งานอยู่';
+}
+
+/**
+ * Option A (Reader / companion) body for iOS/Android, shared by plans and checkout. Shows the account's
+ * access status and a refresh button only: no prices, no Buy buttons, no checkout form, no purchase link.
+ */
+export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; page: 'plans' | 'checkout'; title: string }) {
+  const testID = `${page}-native-companion`;
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const refresh = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await refreshKruMe();
+      setFeedback({ ok: true, text: 'อัปเดตสถานะสิทธิ์แล้ว' });
+    } catch {
+      setFeedback({ ok: false, text: 'อัปเดตสถานะไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <KruPage testID={`kru-${page}`}>
+      <View testID={testID} className="w-full max-w-[560px] self-center">
+        <BackLink href="/kru/profile" label="กลับ" />
+        <View className="mt-2 items-center">
+          <Sticker name="bee-thumbs-up" size={96} />
+          <PT className="mt-2 text-center font-head text-[24px] font-bold leading-[34px]">{title}</PT>
+        </View>
+        <View className="mt-6 rounded-[24px] border-2 border-cocoa-900 bg-[#FFF1CC] px-5 py-5" testID={`${testID}-status`}>
+          <PT className="text-[16px] font-bold leading-[26px]">{accessStatusLine(me)}</PT>
+        </View>
+        <PT className="mt-5 text-[16px] leading-[26px]">
+          BeeReady บน iOS และ Android เป็นแอปสำหรับเรียนและฝึกเตรียมสอบ สิทธิ์การใช้งานที่เปิดใช้บนเว็บไซต์ {COMPANION_SITE_LABEL} จะซิงก์มายังบัญชีนี้โดยอัตโนมัติ
+        </PT>
+        <PT className="mt-2 text-[16px] leading-[26px]">หลังอัปเดตสิทธิ์ที่เว็บไซต์แล้ว กลับมาที่แอปนี้หรือกดรีเฟรชเพื่อตรวจสอบสถานะล่าสุด</PT>
+        <Pressable
+          testID={`${page}-native-refresh`}
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={refresh}
+          className={`mt-6 min-h-[44px] flex-row items-center justify-center gap-2 rounded-[12px] border-2 border-cocoa-900 bg-cocoa-900 ${busy ? 'opacity-60' : ''}`}
+        >
+          {busy ? <ActivityIndicator color="#fff" /> : null}
+          <PT className="text-[16px] font-bold text-white">รีเฟรชสถานะสิทธิ์</PT>
+        </Pressable>
+        {feedback ? (
+          <PT testID={`${page}-native-feedback`} className={`mt-3 text-center text-[15px] ${feedback.ok ? 'text-[#1F7A43]' : 'text-[#B42318]'}`}>
+            {feedback.text}
+          </PT>
+        ) : null}
+        <Pressable
+          testID={`${page}-native-profile`}
+          accessibilityRole="button"
+          onPress={() => router.push('/kru/profile')}
+          className="mt-3 min-h-[44px] items-center justify-center rounded-[12px] border-2 border-cocoa-900 bg-white"
+        >
+          <PT className="text-[16px] font-bold">กลับโปรไฟล์</PT>
+        </Pressable>
+      </View>
+    </KruPage>
   );
 }
 
@@ -92,7 +168,10 @@ export default function PlansPage() {
   const [cancelled, setCancelled] = useState(checkout === 'cancel');
   const narrow = useWindowDimensions().width < 700;
 
+  const native = isNativeCompanionMode();
+
   useEffect(() => {
+    if (native) return;
     let alive = true;
     api
       .billingStatus()
@@ -101,9 +180,10 @@ export default function PlansPage() {
     return () => {
       alive = false;
     };
-  }, [me?.user.id]);
+  }, [me?.user.id, native]);
 
   if (!me) return <KruPage testID="kru-plans"><Loading /></KruPage>;
+  if (native) return <NativeCompanionNotice me={me} page="plans" title="สถานะสิทธิ์การใช้งาน" />;
 
   const prices = status?.prices ?? {
     month: { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month },
