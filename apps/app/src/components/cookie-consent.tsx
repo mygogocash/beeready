@@ -3,11 +3,16 @@ import { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { NoticeToast, Sticker, Text } from '@/components/bee';
+import { setConsent, useConsent } from '@/lib/consent';
 
 /**
  * Cookie consent, the approved design (L, 2026-12-19): cocoa, at the bottom. Desktop is bar A
  * (bee, text, ตั้งค่า / ไม่ยอมรับ / ยอมรับทั้งหมด); phones get card B. After a choice: the cocoa
  * toast and a "คุกกี้" chip bottom-left to change it. Web only; the choice stays in this browser.
+ *
+ * Shown on the kru pages and the free exam only: the ก.พ. app has its own ConsentBanner. Both write
+ * the same PDPA choice (lib/consent), so analytics follows whichever banner was answered, and a
+ * choice made on one never brings the other back.
  */
 const KEY = 'bee-cookie-consent';
 type Choice = { necessary: true; analytics: boolean; marketing: boolean; at: number };
@@ -138,6 +143,8 @@ export function CookieConsent() {
   // The free exam's buttons and the full ranking's own row sit at the bottom: no chip over them.
   const path = usePathname();
   const noChip = path === '/free-rank' || path === '/free' || path === '/kru/receipt' || path === '/kru/lesson';
+  const ours = path.startsWith('/kru') || path.startsWith('/free');
+  const shared = useConsent();
   const [ready, setReady] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [prefs, setPrefs] = useState(false);
@@ -153,10 +160,13 @@ export function CookieConsent() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  if (Platform.OS !== 'web' || !ready) return null;
+  if (Platform.OS !== 'web' || !ready || !ours || shared === undefined) return null;
+  // A choice from the ก.พ. banner counts too (marketing stays off until set here).
+  const known = choice ?? (shared ? { necessary: true as const, analytics: shared.choice === 'all', marketing: false, at: shared.at } : null);
 
   const decide = (c: { analytics: boolean; marketing: boolean }) => {
     saveChoice(c);
+    setConsent(c.analytics ? 'all' : 'essential');
     setChoice(readChoice() ?? { necessary: true, ...c, at: Date.now() });
     setPrefs(false);
     setToast(true);
@@ -166,7 +176,7 @@ export function CookieConsent() {
 
   return (
     <>
-      {!choice ? (
+      {!known ? (
         <View
           testID="cookie-banner"
           style={[{ position: 'fixed', backgroundColor: COCOA, borderColor: '#2a160b' } as object, SHADOW]}
@@ -230,7 +240,7 @@ export function CookieConsent() {
       {prefs ? (
         <Prefs
           visible
-          initial={{ analytics: choice?.analytics ?? true, marketing: choice?.marketing ?? false }}
+          initial={{ analytics: known?.analytics ?? true, marketing: known?.marketing ?? false }}
           onSave={decide}
           onAll={all}
           onClose={() => setPrefs(false)}
