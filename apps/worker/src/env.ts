@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  /** Private R2 bucket holding the live ครูผู้ช่วย question bank and flashcards (optional: falls back to bundled content). */
+  KRU_CONTENT_R2?: R2Bucket;
   /** Absent in the Vitest runtime, which does not serve static assets. */
   ASSETS?: Fetcher;
   /** Public origin of this environment, e.g. https://beeready-dev.<subdomain>.workers.dev */
