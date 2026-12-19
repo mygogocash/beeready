@@ -1,0 +1,39 @@
+BeeReady Proprietary License
+
+Copyright (c) 2026 Formula L. All rights reserved.
+
+This repository and everything in it, including the source code, question
+and lesson content, designs, artwork, text and documentation (together, the
+"Software"), is the confidential and proprietary property of Formula L.
+
+The Software is made visible on GitHub for reference only. Being able to see
+it does not give you any licence or right to use it.
+
+Without prior written permission from Formula L, you may not:
+
+  1. copy, reproduce, clone, download for reuse or mirror the Software, in
+     whole or in part;
+  2. modify, adapt, translate, edit or create derivative works from it;
+  3. use it, run it, deploy it or host it, for commercial or personal
+     purposes;
+  4. distribute, publish, sublicense, sell, rent or otherwise make it
+     available to anyone else;
+  5. use any part of it, including its question and lesson content, to train,
+     fine-tune or evaluate a machine-learning or AI model, or to build a
+     competing product or dataset.
+
+Any permission granted must be in writing and signed or sent by Formula L.
+Permission given for one purpose does not cover any other.
+
+To ask for permission, email: info@formulal.cc
+
+Third-party components (for example the open-source packages listed in the
+package manifests, and fonts) remain under their own licences. This licence
+does not change those licences and does not claim ownership of them.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL FORMULA L BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+Any use of the Software without permission is an infringement of Formula L's
+rights and may result in legal action.

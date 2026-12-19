@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { moveProgress } from "../src/auth";
 import worker from "../src/index";
 import type { UserProgress } from "../src/progress-do";
-import { PER_USER_TABLES, deleteAccount, finishPurges } from "../src/user-deletion";
+import { PER_USER_TABLES, deleteAccount, deletionReceipt, finishPurges } from "../src/user-deletion";
 import { type FakeGoogle, createFakeGoogle, mockGoogleCerts, signGoogleIdToken } from "./google";
 import {
 	Client,
@@ -174,6 +174,10 @@ describe("delete my account", () => {
 		expect((await laptop.post("/api/reports", { questionId: "ana-003", reason: "typo" })).status).toBe(401);
 		expect((await laptop.post("/api/progress/reset", {})).status).toBe(401);
 		expect((await laptop.get(exportPath(id))).status).toBe(401);
+		// A practice check records the reveal for the AI tutor, and the tutor reads it: the erased
+		// object refuses both, so neither answers.
+		expect((await laptop.get("/api/check?q=ana-003&c=0")).status).toBe(401);
+		expect((await laptop.post("/api/tutor", { questionId: "ana-003", kind: "explain" })).status).toBe(401);
 		await expectProgressErased(id);
 		// Its own delete attempt (a new request) finds no session: 401, and its cookies are cleared.
 		expect((await laptop.post("/api/account/delete", deleteBody(id))).status).toBe(401);
@@ -250,12 +254,16 @@ describe("delete my account", () => {
 		// A request this server never saw (another request ID) and no session: 401.
 		expect((await stale.post("/api/account/delete", deleteBody(id))).status).toBe(401);
 
-		// A receipt never answers for a browser now signed in as someone else: 409, so the app does
-		// not wipe that account's data on the device, and its session stays.
+		// A receipt never answers for a browser now signed in as someone else (or even if a live
+		// session somehow matches userId): always 409 when user is non-null.
 		const next = await signInGuest();
 		const replay = await next.post("/api/account/delete", deleteBody(id, requestId));
 		expect(replay.status).toBe(409);
 		expect(replay.body).toEqual({ error: "account_changed" });
+		const nextId = (await next.me()).id;
+		const sameUserReplay = await next.post("/api/account/delete", deleteBody(nextId, requestId));
+		expect(sameUserReplay.status).toBe(409);
+		expect(sameUserReplay.body).toEqual({ error: "account_changed" });
 		expect((await next.get("/api/me")).body.user).not.toBeNull();
 
 		// The deletion itself can run again: nothing left in D1, the object already erased.
@@ -497,6 +505,14 @@ describe("the purge queue", () => {
 		expect(events.find((e) => e.event === "guest_cleanup")).toMatchObject({ event: "guest_cleanup", inactiveDays: 90 });
 	});
 
+	it("trusts a receipt only when it covers the ครูผู้ช่วย object too", async () => {
+		// A receipt from a Worker before ครูผู้ช่วย (after a rollback) marks only the ก.พ. object erased.
+		await env.DB.prepare("INSERT INTO account_deletion (request_id, progress_erased, created_at) VALUES (?, 1, ?)").bind("legacy-receipt-001", Date.now()).run();
+		expect(await deletionReceipt(env.DB, "legacy-receipt-001")).toEqual({ progressErased: false });
+		await env.DB.prepare("UPDATE account_deletion SET kru_erased = 1 WHERE request_id = ?").bind("legacy-receipt-001").run();
+		expect(await deletionReceipt(env.DB, "legacy-receipt-001")).toEqual({ progressErased: true });
+	});
+
 	it("drops deletion receipts after 7 days", async () => {
 		const now = Date.now();
 		await env.DB.batch([
@@ -560,6 +576,13 @@ describe("download my data", () => {
 		for (const a of data.attempts.flatMap((x) => x.answers)) expect(Object.keys(a).sort()).toEqual(["choice", "correct", "questionId", "timeMs"]);
 
 		expect(data.reports).toEqual([{ id: expect.any(String), questionId: "ana-003", reason: "unclear", note: "ตัวเลือกกำกวม", createdAt: expect.any(String) }]);
+
+		// The AI tutor's gate: the submitted mock's review showed every one of its answers; the lesson
+		// was never checked through /api/check, so none of its questions.
+		expect(data.revealed.map((r) => r.questionId).sort()).toEqual(mock1Pack.questions.map((q) => q.id).sort());
+		for (const r of data.revealed) expect(Object.keys(r).sort()).toEqual(["questionId", "revealedAt"]);
+		// Revealed when the mock was submitted (just now), not when the set says it finished.
+		for (const r of data.revealed) expect(new Date(r.revealedAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
 	});
 
 	it("carries no answer key and no token or secret", async () => {
@@ -582,6 +605,7 @@ describe("download my data", () => {
 		expect(data.account.signInMethods).toEqual([{ provider: "google", accountId: "3000export", createdAt: expect.any(String) }]);
 		expect(data.attempts).toEqual([]);
 		expect(data.reports).toEqual([]);
+		expect(data.revealed).toEqual([]);
 	});
 
 	it("needs a session, and is rate-limited per user: 3 a minute, then 429 with Retry-After", async () => {

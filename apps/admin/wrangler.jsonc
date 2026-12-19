@@ -2,11 +2,24 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "beeready-admin-dev",
   "account_id": "187ab61ed9dbc6e616cb23e6b95aa8f1",
-  "main": ".open-next/worker.js",
+  // worker.mjs checks Cloudflare Access, then serves a static file or hands over to OpenNext.
+  "main": "worker.mjs",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "disable_nodejs_console_module"],
-  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // No per-version Preview URLs: they are extra hostnames that Cloudflare Access may not cover.
+  "preview_urls": false,
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "none" },
   "d1_databases": [{ "binding": "D1", "database_name": "beeready-admin-dev", "database_id": "3e8063c7-33d0-4ed8-aec4-8dd67fc16252", "remote": true }],
   "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-dev" }],
-  "observability": { "enabled": true }
+  // Cloudflare Access ("BeeReady Admin (dev)" application): src/middleware.ts refuses any request
+  // without a valid Access token for this team and AUD. Neither value is a secret.
+  "vars": {
+    "CF_ACCESS_TEAM_DOMAIN": "gogocash.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "2315594c832bdc54015db242e9f1b1f802fa7b0fbb793372331d52d5c78e0786",
+    "REPORTS_FEED_URL": "https://beeready-dev.myinternal.workers.dev/api/admin/reports"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  }
 }

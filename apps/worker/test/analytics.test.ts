@@ -115,7 +115,14 @@ describe("GET /api/analytics/id", () => {
 	it("is not in the progress dump until it was asked for (older dumps import unchanged)", async () => {
 		const guest = await signInGuest();
 		const guestId = (await guest.me()).id;
-		expect(await userProgress(guestId).exportData()).toEqual({ version: 1, profile: null, attempts: [], reports: [] });
+		expect(await userProgress(guestId).exportData()).toEqual({
+			version: 1,
+			profile: null,
+			attempts: [],
+			reports: [],
+			revealed: [],
+			ranking: { days: [], displayName: null, mocks: [], receipts: [], userId: guestId },
+		});
 		await idOf(guest);
 		expect((await userProgress(guestId).exportData()).analyticsSeed).toBe(guestId);
 	});

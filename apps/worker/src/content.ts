@@ -3,7 +3,8 @@
  * browser downloads the public copies from /packs, which have no answers or explanations (see
  * toPublicPack and scripts/build-packs.ts). So the server is the only place that can:
  * - score attempts (POST /api/attempts), and reveal a mock exam's answers after it is submitted;
- * - check one practice answer (GET /api/check).
+ * - check one practice answer (GET /api/check);
+ * - ground the AI tutor in a question's answer and explanation (POST /api/tutor), once it is revealed.
  */
 import type { AnswerKey, AnswerReveal, Catalog, ExamInfo, KeyedPack, KeyedQuestion } from '@beeready/shared';
 
@@ -41,6 +42,11 @@ const checkable: ReadonlySet<string> = new Set(
     .flatMap((e) => (e.subjects ?? []).flatMap((s) => PACKS[s.pack]?.questions.map((q) => q.id) ?? [])),
 );
 
+/** IDs of the practice questions, sorted: the pool the free round draws from. */
+export function practicePool(): string[] {
+  return [...checkable].sort();
+}
+
 export function checkableQuestion(id: string): KeyedQuestion | undefined {
   return checkable.has(id) ? questions.get(id) : undefined;
 }
@@ -49,6 +55,28 @@ export function checkableQuestion(id: string): KeyedQuestion | undefined {
 export function revealOf(id: string): AnswerReveal | undefined {
   const q = questions.get(id);
   return q ? { answerIndex: q.answerIndex, explanation: q.explanation } : undefined;
+}
+
+/** A question with what the AI tutor needs around it (src/tutor.ts). Server only: it holds the key. */
+export interface QuestionContext {
+  question: KeyedQuestion;
+  /** Version of the pack that holds the question: a changed question gets a new pack version. */
+  packVersion: number;
+  subjectTitle: string | null;
+  topicTitle: string | null;
+}
+
+const packVersions: ReadonlyMap<string, number> = new Map(
+  Object.values(PACKS).flatMap((p) => p.questions.map((q) => [q.id, p.version] as const)),
+);
+
+export function questionContext(id: string): QuestionContext | undefined {
+  const question = questions.get(id);
+  const packVersion = packVersions.get(id);
+  if (!question || packVersion === undefined) return undefined;
+  const subject = catalog.exams.flatMap((e) => e.subjects ?? []).find((s) => s.id === question.subjectId);
+  const topic = subject?.topics.find((t) => t.id === question.topicId);
+  return { question, packVersion, subjectTitle: subject?.title ?? null, topicTitle: topic?.title ?? null };
 }
 
 export function getExam(examId: string): ExamInfo | undefined {

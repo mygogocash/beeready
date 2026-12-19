@@ -6,6 +6,7 @@ import {
   Pressable,
   type PressableProps,
   ScrollView,
+  type ScrollViewProps,
   Text,
   type TextProps,
   View,
@@ -188,6 +189,7 @@ export function Screen({
   className = '',
   inTabs = false,
   testID,
+  scrollProps,
 }: {
   children: ReactNode;
   footer?: ReactNode;
@@ -199,13 +201,19 @@ export function Screen({
   /** Inside the tab layout: the tab bar already handles the bottom safe area. */
   inTabs?: boolean;
   testID?: string;
+  /** For the page's ScrollView (when `scroll`), e.g. to follow scrolling. */
+  scrollProps?: Pick<ScrollViewProps, 'onScroll' | 'onLayout' | 'scrollEventThrottle'>;
 }) {
   const column = width === 'lesson' ? 'max-w-[600px]' : 'max-w-[1100px]';
   return (
     <SafeAreaView testID={testID} className="flex-1 bg-cream" edges={inTabs ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
       {header ? <View className={`mx-auto w-full ${column} px-4`}>{header}</View> : null}
       {scroll ? (
-        <ScrollView className="flex-1" contentContainerClassName={`mx-auto w-full ${column} grow px-4 pb-6 ${className}`}>
+        <ScrollView
+          {...scrollProps}
+          className="flex-1"
+          contentContainerClassName={`mx-auto w-full ${column} grow px-4 pb-6 ${className}`}
+        >
           {children}
         </ScrollView>
       ) : (

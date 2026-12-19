@@ -53,6 +53,9 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Shared unit tests
         working-directory: packages/shared
+        env:
+          # apps/app/dist is not built in this job; the built-bundle scan runs with CI=true in `build`.
+          CI: "false"
         run: bun run test
       - name: Worker API tests (Vitest pool on workerd, local D1 and Durable Objects)
         working-directory: apps/worker
@@ -73,16 +76,26 @@ jobs:
       - name: Public packs match content/packs
         run: bun run packs:check
       # The app's D1 migrations target the database its Worker binds in each mode, read from
-      # cloudflare.config.ts (scripts/d1-migrate.ts). A dry run proves both resolve; nothing is applied.
+      # cloudflare.config.ts (scripts/d1-migrate.ts). A dry run proves all three resolve; nothing is applied.
       - name: D1 migration targets come from the Worker config
         working-directory: apps/worker
         run: |
           bun scripts/d1-migrate.ts dev --dry-run
           bun scripts/d1-migrate.ts staging --dry-run
+          bun scripts/d1-migrate.ts prod --dry-run
       - name: Web build (Expo static export)
         run: bun run build
+      - name: Answer-key leak scan on built bundle
+        working-directory: packages/shared
+        env:
+          CI: "true"
+        run: bunx vitest run test/answer-key.test.ts
       - name: The build changed no tracked file
         run: git diff --exit-code
+      - name: Admin types and Next.js build
+        run: |
+          (cd apps/admin && bunx wrangler types --config wrangler.jsonc)
+          bun run --filter @beeready/admin build
       - name: Keep the web export for the e2e smoke and the dev deploy
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -198,7 +211,7 @@ jobs:
         uses: ./.github/actions/dev-gate
         with:
           target: admin
-          paths: 'apps/admin/'
+          paths: 'apps/admin/|apps/app/public/packs/catalog\.v1\.json$'
       - name: Check the credentials
         if: env.DEPLOY == 'true'
         env:
@@ -211,22 +224,13 @@ jobs:
         uses: ./.github/actions/setup
       - if: env.DEPLOY == 'true'
         uses: ./.github/actions/playwright
-      # next build type-checks against .cloudflare/types (gitignored; the typecheck script writes it).
+      # next build type-checks against generated Wrangler types (gitignored).
       - name: Worker types for the Next.js build
         if: env.DEPLOY == 'true'
         working-directory: apps/admin
-        run: bunx cf workers types
-      # Recorded before the migrations: from here on, a failure leaves the dev admin pending.
-      - name: Record the release as deploying
-        if: env.DEPLOY == 'true'
-        uses: ./.github/actions/dev-record
-        with:
-          target: admin
-          state: deploying
-      # deploy:dev = Payload migrations on the remote D1, OpenNext build, wrangler deploy. The
-      # migrations and the build reach the remote D1 through Wrangler's proxy, which is behind
-      # Cloudflare Access, hence the service token. wrangler deploy keeps PAYLOAD_SECRET.
-      - name: Migrate, build and deploy beeready-admin-dev
+        run: bunx wrangler types --config wrangler.jsonc
+      # Build before migrating remote D1 so a broken build never mutates the database.
+      - name: Build beeready-admin-dev (OpenNext)
         if: env.DEPLOY == 'true'
         working-directory: apps/admin
         env:
@@ -234,7 +238,26 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: bun run deploy:dev
+        run: bunx opennextjs-cloudflare build
+      # Recorded before the migrations: from here on, a failure leaves the dev admin pending.
+      - name: Record the release as deploying
+        if: env.DEPLOY == 'true'
+        uses: ./.github/actions/dev-record
+        with:
+          target: admin
+          state: deploying
+      # Payload migrations on the remote D1, then wrangler deploy (build ran above). The
+      # migrations reach the remote D1 through Wrangler's proxy, which is behind
+      # Cloudflare Access, hence the service token. wrangler deploy keeps PAYLOAD_SECRET.
+      - name: Migrate and deploy beeready-admin-dev
+        if: env.DEPLOY == 'true'
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: bun run migrate:dev && bunx wrangler deploy --config wrangler.jsonc
       # smoke:admin reads the service token from apps/admin/.env.access-smoke (mode 600). It sends
       # the token to the admin origin only and never to a redirect; the browser never holds it.
       - name: smoke:admin

@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  /** Private R2 bucket holding the live ครูผู้ช่วย question bank and flashcards (optional: falls back to bundled content). */
+  KRU_CONTENT_R2?: R2Bucket;
   /** Absent in the Vitest runtime, which does not serve static assets. */
   ASSETS?: Fetcher;
   /** Public origin of this environment, e.g. https://beeready-dev.<subdomain>.workers.dev */
@@ -20,6 +22,27 @@ export interface Env {
   ANSWER_CHECK_LIMIT: RateLimit;
   /** "false": the guest clean-up cron deletes. Anything else (or unset): it only logs counts. */
   GUEST_CLEANUP_DRY_RUN?: string;
+  /** Launch promo size and length (src/promo.ts); defaults 1000 spots, 60 days. */
+  PROMO_SPOTS?: string;
+  PROMO_DAYS?: string;
+  /** "on": learners without a pass or free period get the free tier only (src/access.ts). Anything else: no limits. */
+  PAYWALL?: string;
+  /** Rate limiter for POST /api/billing/checkout (it reaches Stripe), keyed by user ID. */
+  BILLING_LIMIT: RateLimit;
+  /**
+   * Secret, optional: the Anthropic API key for the AI tutor (POST /api/tutor). The tutor is on only
+   * when it is set. It is not declared in cloudflare.config.ts for deployed modes, so a deploy never
+   * fails without it; `cf deploy` keeps it once it is set on the Worker.
+   */
+  ANTHROPIC_API_KEY?: string;
+  /** Anthropic's base URL through Cloudflare AI Gateway (the gateway "beeready"). */
+  TUTOR_GATEWAY_URL: string;
+  /** Secret, optional: the gateway's token, needed only when "Authenticated Gateway" is on. */
+  AI_GATEWAY_TOKEN?: string;
+  /** Rate limiter for POST /api/tutor, keyed by user ID (bursts only; normal use is unlimited). */
+  TUTOR_USER_LIMIT: RateLimit;
+  /** Rate limiter for POST /api/tutor from guests, keyed by client IP (many guests from one script). */
+  TUTOR_IP_LIMIT: RateLimit;
   /** PostHog project API key (public client token, phc_…). Empty = PostHog off (src/analytics.ts). */
   POSTHOG_KEY?: string;
   /** PostHog ingestion host, e.g. https://us.i.posthog.com or https://eu.i.posthog.com. */
@@ -31,6 +54,42 @@ export interface Env {
    * and removed with `cf workers secrets`, not declared in cloudflare.config.ts (see maintenance.ts).
    */
   MAINTENANCE?: string;
+  /**
+   * Stripe billing (src/billing.ts). Both are undeclared Worker secrets (like MAINTENANCE), so a
+   * deploy needs none of them; without both, buying is off and /api/billing/* answers 503.
+   * Set with `cf workers secrets update`. Use a restricted key (rk_...), not a full-access one.
+   */
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  /**
+   * Resend API key (send-only), an undeclared Worker secret like MAINTENANCE. Set: email sign-ups
+   * must verify their address before they can sign in (see auth.ts). Unset (local, tests): no mail
+   * is sent and sign-up signs in at once.
+   */
+  RESEND_API_KEY?: string;
+  /**
+   * Epoch ms (digits) when email verification went live on this Worker: set it with RESEND_API_KEY.
+   * Only email sign-ups created after it are ever cleaned up as "unverified"; accounts made before
+   * (when sign-up signed in at once) are never touched. Unset: no clean-up runs.
+   */
+  EMAIL_VERIFY_SINCE?: string;
+  /**
+   * Bearer token the admin studio uses to read GET /api/admin/reports (an undeclared Worker secret
+   * like MAINTENANCE). Unset: that route answers 404, as if it did not exist.
+   */
+  REPORTS_READ_TOKEN?: string;
+  /**
+   * Bearer token the admin studio uses to write admin settings (PUT /api/admin/kru-settings).
+   * Separate from REPORTS_READ_TOKEN, which stays read-only for reports.
+   */
+  SETTINGS_WRITE_TOKEN?: string;
+  /** Sender for account mail; default noreply@formulal.cc. */
+  MAIL_FROM?: string;
+}
+
+/** Email sign-ups verify their address (a mail sender is configured). */
+export function emailVerificationOn(env: Env): boolean {
+  return !!env.RESEND_API_KEY;
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';

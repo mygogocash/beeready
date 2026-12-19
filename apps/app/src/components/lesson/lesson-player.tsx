@@ -66,6 +66,7 @@ export function LessonPlayer({
   const [hintOpen, setHintOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [tutorOpen, setTutorOpen] = useState(false);
   const [result, setResult] = useState<LocalResult | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
@@ -160,7 +161,7 @@ export function LessonPlayer({
   };
 
   useLessonKeys((key) => {
-    if (result || reportOpen || leaveOpen) return false;
+    if (result || reportOpen || leaveOpen || tutorOpen) return false;
     if (key >= '1' && key <= '9') {
       const i = Number(key) - 1;
       if (checked || checking || i >= q.choices.length) return false;
@@ -187,12 +188,14 @@ export function LessonPlayer({
             key={q.id}
             question={q}
             reveal={reveal}
+            choice={choice!}
             correct={correct}
             index={index}
             combo={combo}
             isLast={isLast}
             onContinue={next}
             onReport={() => setReportOpen(true)}
+            onTutorOpenChange={setTutorOpen}
           />
         ) : (
           <View className="gap-2">

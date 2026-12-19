@@ -32,6 +32,8 @@ test.use({
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
 });
 test.beforeEach(async ({ context }) => {
+  // A test never reports to Cloudflare Web Analytics, even where the beacon belongs (including second tabs).
+  await context.route(/cloudflareinsights\.com/, (route) => route.abort());
   // On the context, so a second tab looks the same.
   await context.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
@@ -756,18 +758,35 @@ test.describe('consent', () => {
       await expect(id(other, 'tab-learn')).toBeVisible();
       await expect.poll(() => otherRec.events.some((e) => e.properties.distinct_id === guestId), { timeout: 20_000 }).toBe(true);
 
-      // "Google": the sign-in URL comes straight back to ฉัน, where the session is now a Google account.
+      // "Google": keep this tab parked on an external stub while the other open tab syncs first
+      // (claiming google_link_done before this tab returns to /me).
+      await page.route('**/google-oauth-stub', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Google</title>' }));
       await page.route('**/api/auth/sign-in/social', async (route) => {
         await context.route('**/api/me', (r) => r.fulfill({ json: { user: googleUser } }));
         await context.route('**/api/analytics/id', (r) => r.fulfill({ json: { id: googleId, userId: googleUser.id } }));
-        await route.fulfill({ json: { url: '/me', redirect: true } });
+        await route.fulfill({ json: { url: '/google-oauth-stub', redirect: false } });
       });
       await id(page, 'tab-me').click();
       await id(page, 'google-signin').click();
-      await expect.poll(() => rec.events.filter((e) => e.event === 'google_link_done').length, { timeout: 20_000 }).toBe(1);
-      expect(rec.events.find((e) => e.event === 'google_link_done')!.properties.distinct_id).toBe(googleId);
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.analytics.google-link')), { timeout: 10_000 }).not.toBeNull();
 
-      // Back from Google, the learner finishes the guest's mock exam.
+      // The other tab adopts the Google session first, before the returning tab finishes the draft.
+      await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect.poll(() => otherRec.events.filter((e) => e.event === 'google_link_done').length, { timeout: 20_000 }).toBe(1);
+      expect(otherRec.events.find((e) => e.event === 'google_link_done')!.properties.distinct_id).toBe(googleId);
+      await expect
+        .poll(() => otherRec.events.some((e) => e.event === '$set' && (e.properties.$set as { account?: string } | undefined)?.account === 'google'), {
+          timeout: 20_000,
+        })
+        .toBe(true);
+      await id(other, 'tab-ranking').click();
+      await expect
+        .poll(() => otherRec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === googleId), { timeout: 20_000 })
+        .toBe(true);
+
+      // Now the returning tab comes back from Google and still resumes/submits the guest's mock exam.
+      await page.goto('/me');
+      await expect(id(page, 'tab-practice')).toBeVisible();
       await id(page, 'tab-practice').click();
       await id(page, 'mock-start-mock-1').click();
       await id(page, 'exam-next').click();
@@ -780,18 +799,6 @@ test.describe('consent', () => {
         .poll(() => rec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === googleId), { timeout: 20_000 })
         .toBe(true);
       expect(rec.events.filter((e) => e.event === 'mock_submit').map((e) => e.properties.distinct_id)).toEqual(sameId ? [guestId] : []);
-
-      // The other tab adopts the Google session at its next sync: that is not a second sign-in.
-      await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-      await expect
-        .poll(() => otherRec.events.some((e) => e.event === '$set' && (e.properties.$set as { account?: string } | undefined)?.account === 'google'), {
-          timeout: 20_000,
-        })
-        .toBe(true);
-      await id(other, 'tab-ranking').click();
-      await expect
-        .poll(() => otherRec.events.some((e) => e.event === 'ranking_view' && e.properties.distinct_id === googleId), { timeout: 20_000 })
-        .toBe(true);
       expect([...rec.events, ...otherRec.events].filter((e) => e.event === 'google_link_done')).toHaveLength(1);
       for (const e of [...rec.events, ...otherRec.events]) expect([guestId, googleId], e.event).toContain(e.properties.distinct_id);
     });
@@ -801,6 +808,12 @@ test.describe('consent', () => {
     await onboard(page);
     await id(page, 'tab-me').click();
     await expect(id(page, 'reset-progress')).toBeVisible();
+    // Wait until the onboarded profile is persisted on the server before holding the GET response.
+    await expect
+      .poll(async () => ((await (await page.request.get('/api/progress')).json()) as { profile: unknown }).profile, {
+        timeout: 10_000,
+      })
+      .not.toBeNull();
 
     // A sync asks for the progress before the reset; its answer (the old profile) arrives after it.
     let release!: () => void;
@@ -814,6 +827,8 @@ test.describe('consent', () => {
       const res = await route.fetch();
       if (hold) {
         hold = false;
+        expect(res.status()).toBe(200);
+        expect(((await res.json()) as { profile: unknown }).profile).not.toBeNull();
         asked();
         await released;
       }
@@ -979,8 +994,6 @@ test.describe('Cloudflare Web Analytics', () => {
     // This host's token as committed: none locally and in CI; dev and staging once the owner adds them.
     const token = WEB_ANALYTICS_TOKEN_BY_HOST[new URL(baseURL!).hostname] ?? '';
     const rec = await record(page, { posthog: false });
-    // A test never reports to Web Analytics, even where the beacon belongs.
-    await page.route(/cloudflareinsights\.com/, (route) => route.abort());
     await page.goto('/welcome');
     await expect(id(page, 'onboarding-step-intro')).toBeVisible();
     const beacon = page.locator('script[src*="cloudflareinsights"]');

@@ -1,4 +1,4 @@
-import type { UserProgress } from './progress-do';
+import { kruObjectName, type UserProgress } from './progress-do';
 
 /**
  * Deleting users and everything BeeReady keeps about them. One path, two callers:
@@ -10,8 +10,11 @@ import type { UserProgress } from './progress-do';
  * - D1, Better Auth: `user`, `session` (devices, with IP address and user agent), `account`
  *   (sign-in methods such as Google, with their tokens). `verification` holds short-lived OAuth
  *   state keyed by the state value, not by user, and expires within minutes.
- * - D1, BeeReady: the tables in PER_USER_TABLES (none yet).
- * - The user's UserProgress Durable Object: profile, attempts, stats and question reports.
+ * - D1, BeeReady: the tables in PER_USER_TABLES (none yet). `tutor_answers` (the AI tutor's texts)
+ *   is shared by every learner and holds no user ID.
+ * - The user's UserProgress Durable Object: profile, attempts, stats, question reports and the
+ *   questions whose answer they were shown (`revealed`, the AI tutor's gate).
+ * - TutorGenerator Durable Objects (one per AI tutor cache key) store nothing about a user.
  * test/user-data.test.ts fails when a D1 table, a table of the progress object or a new Durable
  * Object class is not accounted for here (deleted, exported or explicitly not per-user).
  *
@@ -37,7 +40,10 @@ const DAY_MS = 86_400_000;
  * e.g. the weekly ranking's entries, so that account deletion and the guest clean-up delete its
  * rows in the same transaction as the user. Rows are matched on `column` = the user ID.
  */
-export const PER_USER_TABLES: readonly { table: string; column: string }[] = [];
+export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
+  { table: 'pass', column: 'user_id' },
+  { table: 'promo_claim', column: 'user_id' },
+];
 
 /** Better Auth tables with a user_id column; the user row itself is deleted last. */
 const AUTH_USER_TABLES: readonly { table: string; column: string }[] = [
@@ -118,11 +124,20 @@ async function eraseQueued(
   const failedIds: string[] = [];
   for (let i = 0; i < ids.length; i += concurrency) {
     const chunk = ids.slice(i, i + concurrency);
-    const outcomes = await Promise.allSettled(chunk.map((id) => progress.getByName(id).eraseDeleted()));
-    outcomes.forEach((o, j) => (o.status === 'fulfilled' ? done : failedIds).push(chunk[j]!));
+    // Both of the user's objects: the ก.พ. one and the ครูผู้ช่วย one (kruObjectName).
+    // Both erases settle before the next chunk (a failure of one never leaves the other running),
+    // and the user counts as done only when both succeeded.
+    const outcomes = await Promise.all(
+      chunk.map((id) => Promise.allSettled([progress.getByName(id).eraseDeleted(), progress.getByName(kruObjectName(id)).eraseDeleted()])),
+    );
+    outcomes.forEach((o, j) => (o.every((x) => x.status === 'fulfilled') ? done : failedIds).push(chunk[j]!));
   }
   if (done.length > 0) {
-    await db.prepare(`DELETE FROM guest_purge WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)).run();
+    await db.batch([
+      db.prepare(`DELETE FROM guest_purge WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)),
+      // Both objects are erased: nothing is left for the orphan sweep (eraseOrphanKru).
+      db.prepare(`DELETE FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)),
+    ]);
   }
   if (failedIds.length > 0) {
     // To the back of the queue: rows that keep failing never take every slot of the next runs.
@@ -161,18 +176,67 @@ export async function finishPurges(
     total.skipped += r.skipped;
     if (r.erased + r.eraseFailed < batchSize) break; // the queue is drained (failed IDs aside)
   }
+  const orphans = await eraseOrphanKru(db, progress, { limit: batchSize, failed, now: opts.now ?? Date.now() });
+  total.erased += orphans.erased;
+  total.eraseFailed += orphans.failed;
   const now = opts.now ?? Date.now();
   await db.prepare(`DELETE FROM account_deletion WHERE created_at < ?`).bind(now - DELETION_RECEIPT_DAYS * DAY_MS).run();
   return total;
 }
 
+/**
+ * Erases the ครูผู้ช่วย object of listed learners whose user no longer exists, then unlists them.
+ * Covers deletions that erased only the ก.พ. object: one made by a Worker from before ครูผู้ช่วย
+ * (after a rollback), or a purge-queue row such a Worker consumed. A row whose erase failed waits
+ * ORPHAN_RETRY_MS before it is tried again, so rows that keep failing never block newer ones.
+ */
+export async function eraseOrphanKru(
+  db: D1Database,
+  progress: DurableObjectNamespace<UserProgress>,
+  opts: { limit: number; failed: Set<string>; now: number },
+): Promise<{ erased: number; failed: number }> {
+  const { results } = await db
+    .prepare(
+      `SELECT user_id FROM kru_learner
+       WHERE retry_at <= ? AND user_id NOT IN (SELECT id FROM user) AND user_id NOT IN (SELECT value FROM json_each(?))
+       ORDER BY retry_at, added_at LIMIT ?`,
+    )
+    .bind(opts.now, JSON.stringify([...opts.failed]), opts.limit)
+    .all<{ user_id: string }>();
+  const ids = results.map((r) => r.user_id);
+  const done: string[] = [];
+  const failedIds: string[] = [];
+  const concurrency = 6;
+  for (let i = 0; i < ids.length; i += concurrency) {
+    const chunk = ids.slice(i, i + concurrency);
+    const outcomes = await Promise.allSettled(chunk.map((id) => progress.getByName(kruObjectName(id)).eraseDeleted()));
+    outcomes.forEach((o, j) => (o.status === 'fulfilled' ? done : failedIds).push(chunk[j]!));
+  }
+  failedIds.forEach((id) => opts.failed.add(id));
+  const writes = [];
+  if (done.length > 0) writes.push(db.prepare(`DELETE FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)));
+  // Still eligible, but behind every row not yet tried.
+  if (failedIds.length > 0) {
+    writes.push(
+      db.prepare(`UPDATE kru_learner SET retry_at = ? WHERE user_id IN (SELECT value FROM json_each(?))`).bind(opts.now + ORPHAN_RETRY_MS, JSON.stringify(failedIds)),
+    );
+  }
+  if (writes.length > 0) await db.batch(writes);
+  return { erased: done.length, failed: failedIds.length };
+}
+
+/** How long an orphan whose erase failed waits before the sweep tries it again. */
+export const ORPHAN_RETRY_MS = 6 * 60 * 60 * 1000;
+
 /** What a retried deletion request learns from its receipt, or null when there is none. */
 export async function deletionReceipt(db: D1Database, requestId: string): Promise<{ progressErased: boolean } | null> {
   const row = await db
-    .prepare(`SELECT progress_erased FROM account_deletion WHERE request_id = ?`)
+    .prepare(`SELECT progress_erased, kru_erased FROM account_deletion WHERE request_id = ?`)
     .bind(requestId)
-    .first<{ progress_erased: number }>();
-  return row ? { progressErased: row.progress_erased === 1 } : null;
+    .first<{ progress_erased: number; kru_erased: number }>();
+  // Erased only when both objects were: a receipt from a Worker before ครูผู้ช่วย covers only the
+  // ก.พ. one (kru_erased stays 0), and the orphan sweep finishes the other later.
+  return row ? { progressErased: row.progress_erased === 1 && row.kru_erased === 1 } : null;
 }
 
 /**
@@ -199,10 +263,9 @@ export async function deleteAccount(
     ...deleteUsersStatements(db, '?', [userId]),
   ]);
   const usersDeleted = steps[steps.length - 1]?.meta.changes ?? 0;
-  // Hook for shared Durable Objects with per-user rows (the weekly ranking): remove this user's
-  // rows here, before the progress object is erased, e.g. removeUser() on the current and previous
-  // week boards. Guests deleted by the clean-up are inactive for 90 days, longer than any board is
-  // kept, so only this path needs it.
+  // The weekly boards (shared Durable Objects with per-user rows): the progress object takes the
+  // user off the current and previous week's boards before it erases itself (eraseDeleted, which
+  // the purge queue retries until the boards could be reached).
   // Erase now rather than waiting for the purge queue; one quick retry for a transient failure.
   let progressErased = false;
   try {
@@ -210,7 +273,7 @@ export async function deleteAccount(
     if (erased === 0) erased = (await eraseQueued(db, progress, [userId], 1)).erased;
     progressErased = erased === 1;
     if (progressErased) {
-      await db.prepare(`UPDATE account_deletion SET progress_erased = 1 WHERE request_id = ?`).bind(requestId).run();
+      await db.prepare(`UPDATE account_deletion SET progress_erased = 1, kru_erased = 1 WHERE request_id = ?`).bind(requestId).run();
     }
   } catch (e) {
     // D1 failed after the deletion (unqueueing or the receipt): the purge queue finishes the erase.

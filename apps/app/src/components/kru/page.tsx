@@ -1,0 +1,314 @@
+import { type Avatar, trialPillText } from '@beeready/shared';
+import { type Href, router } from 'expo-router';
+import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+
+import {
+  AvatarButton,
+  AvatarCircle,
+  BackButton,
+  Button,
+  Card,
+  FooterBar,
+  HeaderBar,
+  MenuPanel,
+  PAGE_COLUMN,
+  Popup,
+  Reveal,
+  SectionHeading,
+  SlideUp,
+  Sticker,
+  Text,
+  ToastView,
+  TrialPill,
+} from '@/components/bee';
+import { errorMessage, kruApi } from '@/lib/kru-api';
+import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
+import { hideToast, useKruToast } from '@/lib/kru-toast';
+import { useTrialDays } from '@/lib/trial-days';
+
+/**
+ * Page frame of the ครูผู้ช่วย app: the real header (logo, trial pill, avatar menu) and the footer
+ * on every page, one centred column (1240 at desktop). Built from the UI kit (components/bee).
+ */
+
+export function AvatarBadge({ avatar, size = 36 }: { avatar: Avatar; size?: number }) {
+  return <AvatarCircle id={avatar.id} bg={avatar.color} size={size} />;
+}
+
+function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
+  const trialDays = useTrialDays();
+  const me = useKruMe(auth ? { redirect: false, requireProfile: false } : undefined);
+  const [open, setOpen] = useState(false);
+  const pill = me ? trialPillText(me.trial) : null;
+  const name = me?.profile?.nickname ?? me?.user.name ?? '';
+  return (
+    <HeaderBar
+      homeHref="/kru"
+      right={
+        auth === 'login' ? (
+          <>
+            <Text variant="small" tone="muted" className="hidden md:flex">
+              ยังไม่มีบัญชี?
+            </Text>
+            <Button href="/kru/register" variant="honey" size="sm" label={`สมัครฟรี ${trialDays} วัน`} />
+          </>
+        ) : auth === 'register' ? (
+          <>
+            <Text variant="small" tone="muted" className="hidden md:flex">
+              มีบัญชีแล้ว?
+            </Text>
+            <Button href="/kru/login" variant="outline" size="sm" label="เข้าสู่ระบบ" />
+          </>
+        ) : auth === 'public' && !me ? (
+          <Button href="/kru/login" variant="outline" size="sm" label="เข้าสู่ระบบ" />
+        ) : me ? (
+          <View className="flex-row items-center gap-2 md:gap-3">
+            {pill ? (
+              <View className="hidden md:flex">
+                <TrialPill text={pill} testID="trial-pill" />
+              </View>
+            ) : null}
+            <View>
+              <AvatarButton avatar={me.profile ? <AvatarBadge avatar={me.profile.avatar} size={34} /> : null} name={name} open={open} onPress={() => setOpen((o) => !o)} />
+              {open ? <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} /> : null}
+              {open ? <MenuDismiss onClose={() => setOpen(false)} /> : null}
+            </View>
+          </View>
+        ) : null
+      }
+    />
+  );
+}
+
+/** Closes the open account menu on Escape or on a tap anywhere outside it. */
+function MenuDismiss({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener?.('keydown', onKey);
+    return () => window.removeEventListener?.('keydown', onKey);
+  }, [onClose]);
+  // A clear layer under the menu (fixed to the screen on web): a tap on it closes the menu.
+  return <Pressable accessible={false} onPress={onClose} style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40 }} />;
+}
+
+const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
+
+function AccountMenu({ name, provider, trial, onClose }: { name: string; provider: keyof typeof PROVIDER_TEXT | null; trial: string | null; onClose: () => void }) {
+  const [signOutFailed, setSignOutFailed] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const go = (href: Href) => {
+    onClose();
+    router.push(href);
+  };
+  const signOut = async () => {
+    if (signingOut) return;
+    // Leave only once the server ended the session: on a shared device, a sign-out that never
+    // arrived would leave the account open. The menu stays open to try again.
+    setSigningOut(true);
+    setSignOutFailed(null);
+    try {
+      await kruApi.signOut();
+    } catch (e) {
+      setSignOutFailed(errorMessage(e, 'ออกจากระบบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง'));
+      return;
+    } finally {
+      setSigningOut(false);
+    }
+    onClose();
+    setKruMe(null);
+    router.replace('/kru/login');
+  };
+  return (
+    <MenuPanel
+      title={name}
+      subtitle={provider ? `เข้าสู่ระบบด้วย ${PROVIDER_TEXT[provider]}` : undefined}
+      // Phones have no room for the trial pill in the header: it shows here instead.
+      note={trial ?? undefined}
+      items={[
+        { label: 'โปรไฟล์ของฉัน', onPress: () => go('/kru/profile') },
+        { label: 'ประวัติการฝึก', onPress: () => go('/kru/history?part=a') },
+        { label: 'ช่วยเหลือ', onPress: () => go('/kru/faq') },
+        { label: 'ออกจากระบบ', onPress: () => void signOut() },
+      ]}
+      footer={
+        signOutFailed ? (
+          <Text testID="signout-error" variant="small" tone="danger" className="px-3 pb-2">
+            {signOutFailed}
+          </Text>
+        ) : null
+      }
+    />
+  );
+}
+
+function Footer() {
+  return (
+    <FooterBar
+      links={[
+        { label: 'เกี่ยวกับเรา', href: '/kru/about' },
+        { label: 'คำถามที่พบบ่อย', href: '/kru/faq' },
+        { label: 'ติดต่อเรา', href: '/kru/contact' },
+        { label: 'นโยบายความเป็นส่วนตัว', href: '/kru/privacy' },
+        { label: 'เงื่อนไขการใช้งาน', href: '/kru/terms' },
+      ]}
+      tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
+      copyright="© 2026 BeeReady"
+    />
+  );
+}
+
+/** The page's toast (lib/kru-toast): pinned to the bottom of the screen, above the content. */
+function KruToast() {
+  const t = useKruToast();
+  if (!t) return null;
+  return (
+    <View pointerEvents="box-none" className="absolute inset-x-0 bottom-6 z-50 items-center px-4">
+      <SlideUp key={t.id}>
+        <ToastView text={t.text} tone={t.tone === 'error' ? 'error' : 'info'} onClose={hideToast} />
+      </SlideUp>
+    </View>
+  );
+}
+
+/**
+ * The page's blocks, with fragments opened up, so each block keeps the page's gap. Each block is
+ * keyed by where it stands in the page's source (Children.toArray keys, prefixed by the fragment's),
+ * not by its count from the top: a block appearing above another (e.g. analysis loaded) never
+ * remounts the ones below it (an open calendar editor keeps its draft).
+ */
+function blocks(children: ReactNode, prefix = ''): { key: string; node: ReactNode }[] {
+  return Children.toArray(children).flatMap((c, i) => {
+    const key = `${prefix}${isValidElement(c) && c.key != null ? String(c.key) : i}`;
+    return isValidElement(c) && c.type === Fragment ? blocks((c as ReactElement<{ children?: ReactNode }>).props.children, `${key}/`) : [{ key, node: c }];
+  });
+}
+
+export function KruPage({
+  children,
+  auth,
+  testID,
+  onScroll,
+}: {
+  children: ReactNode;
+  /**
+   * Log-in and register pages: the header links to the other one instead of the account menu.
+   * 'public' (privacy, terms): open without signing in; the account menu when signed in.
+   */
+  auth?: 'login' | 'register' | 'public';
+  testID?: string;
+  onScroll?: (y: number, height: number) => void;
+}) {
+  // Pages read the query string (?id=) and the session, which the static HTML cannot know: render
+  // the content after mount only, so hydration always matches the exported page.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return (
+    <View className="flex-1 bg-white">
+      <ScrollView
+        testID={testID}
+        className="flex-1 bg-white"
+        contentContainerClassName={PAGE_COLUMN}
+        scrollEventThrottle={200}
+        onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
+      >
+        <Header auth={auth} />
+        {mounted && auth === undefined ? <MeRetry /> : null}
+        {/* Blocks fade up into place top to bottom when the page opens (off with reduced motion). */}
+        <View className="gap-6 pt-4 md:gap-8 md:pt-8">
+          {mounted
+            ? blocks(children).map(({ key, node: c }, i) =>
+                // A popup is a layer, not a block: leave it unwrapped so it adds no gap.
+                isValidElement(c) && c.type === Popup ? (
+                  <Fragment key={key}>{c}</Fragment>
+                ) : (
+                  <Reveal key={key} index={i}>
+                    {c}
+                  </Reveal>
+                ),
+              )
+            : null}
+        </View>
+        <Footer />
+      </ScrollView>
+      <KruToast />
+      {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
+    </View>
+  );
+}
+
+/** Shown when any /api/kru/* call fails with 401 session_evicted (#50). */
+function SessionEvictedPopup() {
+  const evicted = useKruSessionEvicted();
+  const goLogin = () => {
+    clearKruSessionEvicted();
+    router.replace('/kru/login');
+  };
+  return (
+    <Popup visible={evicted} onClose={goLogin} title="ออกจากระบบอัตโนมัติ" testID="session-evicted-popup">
+      <View className="items-center gap-4">
+        <Sticker name="state-lock" size={88} />
+        <Text className="text-center">
+          บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่นเกินจำนวนที่กำหนด ระบบจึงออกจากระบบในอุปกรณ์นี้เพื่อความปลอดภัย
+        </Text>
+        <Button label="เข้าสู่ระบบอีกครั้ง" variant="honey" onPress={goLogin} testID="session-evicted-login" />
+      </View>
+    </Popup>
+  );
+}
+
+/**
+ * Loading the learner failed (offline, a server error, not a sign-in problem): say so with a retry,
+ * so a page waiting on the learner never stays on "Loading" (it also retries when back online).
+ */
+function MeRetry() {
+  const failed = useKruMeFailed();
+  const [busy, setBusy] = useState(false);
+  if (!failed) return null;
+  return (
+    <Card testID="kru-me-failed" tone="cream" size="box" outline={false} className="flex-row flex-wrap items-center gap-3" accessibilityRole="alert">
+      <Text variant="small" tone="danger" className="flex-1">
+        โหลดข้อมูลบัญชีไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง
+      </Text>
+      <Button
+        variant="outline"
+        size="sm"
+        label="ลองอีกครั้ง"
+        busy={busy}
+        onPress={() => {
+          setBusy(true);
+          void refreshKruMe()
+            .catch(() => undefined)
+            .finally(() => setBusy(false));
+        }}
+      />
+    </Card>
+  );
+}
+
+/** A section heading with its highlight tag ("Parts", "Overall Lessons"). */
+export function SectionTitle({ title, sub, right, testID }: { title: string; sub?: string; right?: ReactNode; testID?: string }) {
+  return <SectionHeading title={title} sub={sub} right={right} testID={testID} />;
+}
+
+export function BackLink({ href, label = 'กลับ' }: { href: Href; label?: string }) {
+  return <BackButton href={href} label={label} />;
+}
+
+/** Shown instead of a lesson or set after the free trial ends. */
+export function TrialGate() {
+  const trialDays = useTrialDays();
+  return (
+    <Card testID="trial-gate" tone="cream" size="panel" className="items-center gap-4">
+      <Sticker name="state-lock" size={104} />
+      <Text variant="h3" className="text-center">
+        {`ทดลองใช้ฟรีครบ ${trialDays} วันแล้ว`}
+      </Text>
+      <Text className="max-w-[520px] text-center">เลือกแพ็กเกจเพื่อเรียนและฝึกต่อ ผลการฝึกและเฉลยที่ทำไว้ยังดูได้ตามเดิม</Text>
+      <Button href="/kru/plans" label="ดูแพ็กเกจ" className="self-center" testID="trial-gate-plans" />
+    </Card>
+  );
+}

@@ -109,6 +109,8 @@ export function track<E extends AnalyticsEventName>(
 export function updateAnalytics(next: AnalyticsContext): void {
   ctx = next;
   if (Platform.OS !== 'web') return;
+  // Discard queued events immediately on withdrawal, even while an earlier reconciliation is in flight.
+  if (!allowed()) queue = [];
   // Events tracked before any account was known (onboarding on a first visit) belong to the first
   // one seen.
   if (next.user) for (const q of queue) q.owner ??= next.user.id;
@@ -199,7 +201,7 @@ export function beginGoogleLink(guestId: string): void {
   if (Platform.OS !== 'web') return;
   const id = allowed() ? (knownIds.get(guestId) ?? null) : null;
   try {
-    window.localStorage.setItem(LINK_KEY, JSON.stringify({ guest: guestId, id, at: Date.now() }));
+    window.localStorage.setItem(LINK_KEY, JSON.stringify({ guest: guestId, id, at: Date.now(), done: false }));
   } catch {
     // blocked storage: the sign-in still works, without its google_link_done
   }
@@ -207,30 +209,36 @@ export function beginGoogleLink(guestId: string): void {
 
 /**
  * The session became a Google account after `guestId`: true once per sign-in this device started
- * from that guest (the marker is removed, so another tab that adopts the session gets false). The
- * guest's analytics ID from before the redirect is known again, so the guest's own events (a mock
- * exam finished after signing in) still count when the server kept that ID for the Google account,
- * and are still dropped when the account has another one.
+ * from that guest (marks `done: true` so another tab that adopts the session gets false, while
+ * keeping the guest's analytics ID readable for tabs that adopt afterwards). The guest's analytics ID
+ * from before the redirect is known again, so the guest's own events (a mock exam finished after
+ * signing in) still count when the server kept that ID for the Google account, and are still dropped
+ * when the account has another one.
  */
 export function completeGoogleLink(guestId: string): boolean {
   if (Platform.OS !== 'web') return false;
-  let link: { guest?: unknown; id?: unknown; at?: unknown } | null;
+  let link: { guest?: unknown; id?: unknown; at?: unknown; done?: unknown } | null;
   try {
     const raw = window.localStorage.getItem(LINK_KEY);
     link = raw ? (JSON.parse(raw) as typeof link) : null;
     if (!link || link.guest !== guestId) return false;
-    window.localStorage.removeItem(LINK_KEY);
+    if (typeof link.at !== 'number' || Date.now() - link.at > LINK_TTL_MS) {
+      window.localStorage.removeItem(LINK_KEY);
+      return false;
+    }
+    if (typeof link.id === 'string' && link.id && !knownIds.has(guestId)) knownIds.set(guestId, link.id);
+    if (link.done) return false;
+    window.localStorage.setItem(LINK_KEY, JSON.stringify({ ...link, done: true }));
+    return true;
   } catch {
     return false;
   }
-  if (typeof link.at !== 'number' || Date.now() - link.at > LINK_TTL_MS) return false;
-  if (typeof link.id === 'string' && link.id && !knownIds.has(guestId)) knownIds.set(guestId, link.id);
-  return true;
 }
 
 /** At most one check of a running identity per this many ms (focus, online). */
 const REVALIDATE_MS = 60_000;
 let revalidatedAt = 0;
+let revalidating = false;
 
 /**
  * A running identity is checked again when the tab comes back or the network returns: a reset on
@@ -238,21 +246,24 @@ let revalidatedAt = 0;
  * changed ID is installed like any other account boundary.
  */
 async function revalidate(): Promise<void> {
-  if (!identity || !client || !active || running || !allowed()) return;
+  if (!identity || !client || !active || running || revalidating || !allowed()) return;
   const now = Date.now();
   if (now - revalidatedAt < REVALIDATE_MS) return;
-  revalidatedAt = now;
+  revalidating = true;
   const { userId, id } = identity;
   const started = epoch;
   try {
     const res = await api.analyticsId();
     if (epoch !== started || identity?.userId !== userId || res.userId !== userId) return;
+    revalidatedAt = Date.now();
     if (res.id !== id) {
       dropIdentity();
       updateAnalytics(ctx);
     }
   } catch {
-    // offline again: the next focus or reconnect checks
+    // offline again: the next focus or reconnect checks (cooldown advances only on success)
+  } finally {
+    revalidating = false;
   }
 }
 
@@ -275,7 +286,9 @@ async function reconcile(): Promise<void> {
   const { posthog: cfg, user } = ctx;
   if (!allowed()) {
     queue = [];
+    account = null;
     if (client) withdraw(client);
+    else removePosthogStorage(clientKey ?? cfg?.key ?? null);
     return;
   }
   if (cfg === null || (client && cfg && (cfg.key !== clientKey || cfg.host !== clientHost))) {

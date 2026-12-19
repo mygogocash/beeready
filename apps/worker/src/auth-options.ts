@@ -17,7 +17,7 @@ export function lineProvider(channelId: string, channelSecret: string): LineOpti
     // Better Auth requires an email on every user. LINE only returns one with the email
     // permission, so fall back to a stable, non-routable placeholder keyed by the LINE user ID.
     mapProfileToUser: (profile) => ({
-      email: profile.email ?? `${profile.sub}@line.beeready.invalid`,
+      email: profile.email?.trim() || `${profile.sub}@line.beeready.invalid`,
     }),
   };
 }

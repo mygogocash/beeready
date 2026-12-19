@@ -4,6 +4,7 @@ import { Animated, Platform, Pressable, ScrollView, View } from 'react-native';
 
 import { Icon } from '@/components/icons';
 import { CHOICE_LETTERS } from '@/components/question';
+import { TutorButtons } from '@/components/tutor';
 import { Button } from '@/components/ui';
 
 import { RichTxt, Txt } from './txt';
@@ -17,16 +18,20 @@ const PRAISE = ['เก่งมาก ไปต่อกันเลย', 'แ�
 export function FeedbackPanel({
   question,
   reveal,
+  choice,
   correct,
   index,
   combo,
   isLast,
   onContinue,
   onReport,
+  onTutorOpenChange,
 }: {
   question: Question;
   /** The right choice and the explanation, from the server's check. */
   reveal: AnswerReveal;
+  /** The answer that was checked. */
+  choice: number;
   correct: boolean;
   /** Question position, used to vary the praise. */
   index: number;
@@ -34,6 +39,8 @@ export function FeedbackPanel({
   isLast: boolean;
   onContinue: () => void;
   onReport: () => void;
+  /** The AI tutor's sheet opened or closed. */
+  onTutorOpenChange?: (open: boolean) => void;
 }) {
   const [showWhy, setShowWhy] = useState(!correct);
   const anim = useRef(new Animated.Value(0)).current;
@@ -107,6 +114,8 @@ export function FeedbackPanel({
             <Txt className="text-sm font-bold text-ok-700">ดูคำอธิบาย</Txt>
           </Pressable>
         )}
+
+        <TutorButtons questionId={question.id} choice={choice} onOpenChange={onTutorOpenChange} />
 
         <Button
           testID="continue-button"

@@ -7,6 +7,7 @@ import { Icon } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import type { BeeMood } from '@/components/mascot.types';
 import { CHOICE_LETTERS } from '@/components/question';
+import { TutorButtons } from '@/components/tutor';
 import { Button, Card, ProgressBar, Screen } from '@/components/ui';
 import type { LocalResult } from '@/lib/store';
 import { useStore } from '@/lib/store';
@@ -154,6 +155,7 @@ export function LessonSummary({
                   คำตอบที่ถูก: {CHOICE_LETTERS[r.answerIndex]}. {q.choices[r.answerIndex]}
                 </Txt>
                 <RichTxt text={r.explanation} className="text-sm text-ink-700" />
+                <TutorButtons questionId={a.questionId} choice={a.choice} testID={`summary-tutor-${a.questionId}`} />
               </Card>
             );
           })}

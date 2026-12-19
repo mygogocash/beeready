@@ -1,0 +1,813 @@
+import {
+  CELEBRATION_MS,
+  EMPTY_ATTEMPT_STATE,
+  type KruAttemptResponse,
+  type KruAttemptState,
+  type KruOpenAttemptResponse,
+  type KruSnapshotChanged,
+  type KruSnapshotRef,
+  type KruResultResponse,
+  PASS_BADGE_TEXT,
+  attemptPct,
+  formatClock,
+  holdsNewer,
+  kruPart,
+  mergeAttemptStates,
+  remainingSeconds,
+  stampChanges,
+} from '@beeready/shared';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
+
+import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Sticker, type StickerName, Text, onDarkSurface } from '@/components/bee';
+import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
+import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
+import { ApiError } from '@/lib/api';
+import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
+import { takeStarted } from '@/lib/kru-handoff';
+import { kruMeReady, refreshKruMe, useKruCatalog, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { clearKruUnsaved, kruWritesBlocked, onKruWritesChange, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
+
+/** One attempt: the test while open, then the celebration (on a pass) and the results. */
+export default function AttemptPage() {
+  const { id, view } = useLocalSearchParams<{ id: string; view?: string }>();
+  // Loaded for the learner this tab shows at that moment, and refused by the server if the session
+  // belongs to someone else by then: the test (and its device copy) is bound to that learner.
+  const loaded = useKruData(
+    async () => {
+      // Waits for the learner, so the attempt is opened once, already for the right one.
+      const owner = (await kruMeReady())?.user.id ?? null;
+      // Just started on the set screen: its answer is already this page's opening (no second request).
+      const started = takeStarted(id ?? '', owner);
+      if (started) return { data: started.open as KruAttemptResponse, owner, sentAt: started.sentAt, receivedAt: started.receivedAt };
+      // When the request left: the Worker's clock reading (serverNow) was taken after it.
+      const sentAt = Date.now();
+      // No learner known (the account lookup failed): nothing is opened, since the opening would
+      // advance this attempt's page number without a page to use it. It loads again once known.
+      if (!owner) throw new Error('me_unavailable');
+      const data = await kruApi.openAttempt(id ?? '', owner);
+      return { data, owner, sentAt, receivedAt: Date.now() };
+    },
+    [id],
+    { toast: false },
+  );
+  const attempt = { ...loaded, data: loaded.data?.data ?? null, owner: loaded.data?.owner ?? null, sentAt: loaded.data?.sentAt ?? Date.now(), receivedAt: loaded.data?.receivedAt ?? Date.now() };
+  // A result shows only for the learner it was scored for (see below).
+  const [result, setResult] = useState<{ r: KruResultResponse; owner: string } | null>(null);
+  const [celebrate, setCelebrate] = useState(false);
+  useEffect(() => {
+    setResult(null);
+    setCelebrate(false);
+  }, [id]);
+  const me = useKruMe();
+  const meFailed = useKruMeFailed();
+  // The learner the test page runs for. Once shown, the test stays mounted when the account fails
+  // to refresh (a remount would reuse this page's number and restart its save count). Another
+  // learner signing in (or an attempt loaded before the learner was known) loads the attempt again
+  // first, for that learner, which gives a new page number.
+  const [learner, setLearner] = useState<string | null>(null);
+  const meId = me?.user.id ?? null;
+  useEffect(() => {
+    if (meId && meId !== learner) setLearner(meId);
+  }, [meId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (learner && !loaded.loading && loaded.data && loaded.data.owner !== learner) loaded.reload();
+  }, [learner, loaded.loading, loaded.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (learner && (loaded.error as Error | null)?.message === 'me_unavailable') loaded.reload();
+  }, [learner, loaded.error]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (attempt.loading) return <KruPage><Loading /></KruPage>;
+  if (!attempt.data && trialEnded(attempt.error)) return <KruPage><TrialGate /></KruPage>;
+  if (!attempt.data) {
+    // Another account signed in on this browser: learn which one first, then load for it.
+    const retry = () =>
+      attempt.error instanceof ApiError && attempt.error.code === 'account_changed'
+        ? void refreshKruMe().then(attempt.reload, attempt.reload)
+        : attempt.reload();
+    return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={retry} /></KruPage>;
+  }
+  // Scores and answers are private: shown only while the learner they belong to is signed in here
+  // (signed out, or another learner, and they are gone, also after going Back to this screen).
+  const mine = (owner: string | null) => !!meId && owner === meId;
+  const shown = result && mine(result.owner) ? result.r : attempt.data.status === 'finished' && mine(attempt.owner) ? attempt.data : null;
+  if (!shown && (result || attempt.data.status === 'finished')) return <KruPage><Loading /></KruPage>;
+  if (shown) {
+    return (
+      <>
+        <Results result={shown} openAll={view === 'review'} />
+        {celebrate && shown.celebration ? <Celebration result={shown} onDone={() => setCelebrate(false)} /> : null}
+      </>
+    );
+  }
+  // Signed out here (the account did not just fail to refresh): the previous learner's unfinished
+  // test and answers are not shown, also after going Back to this screen.
+  if (learner && !meId && !meFailed) return <KruPage><Loading /></KruPage>;
+  // The test keeps its unsaved answers on this device per learner, so it waits for the learner.
+  if (!learner || attempt.owner !== learner) {
+    if (!meFailed || learner) return <KruPage><Loading /></KruPage>;
+    return <KruPage><ErrorState message="โหลดข้อมูลบัญชีไม่สำเร็จ ลองอีกครั้ง" onRetry={() => void refreshKruMe().catch(() => undefined)} /></KruPage>;
+  }
+  const openAttempt = attempt.data as KruOpenAttemptResponse;
+  return (
+    <TestPage
+      key={`${learner}:${openAttempt.attemptId}:${openAttempt.pageEpoch}`}
+      userId={learner}
+      open={openAttempt}
+      sentAt={attempt.sentAt}
+      receivedAt={attempt.receivedAt}
+      onFinished={(r) => {
+        setResult({ r, owner: learner });
+        setCelebrate(!!r.celebration);
+      }}
+    />
+  );
+}
+
+/**
+ * Answers this device gave on earlier pages that the server may not hold, e.g. the last save was
+ * still on its way when the learner reopened the test. Every copy is merged with the server's state
+ * by the later change per question (mergeAttemptStates), so a copy can't undo a newer answer.
+ * Read only, and the copies are never removed on recovery: an older tab may still be open and
+ * write a later version of its copy at any moment, and localStorage has no locking across tabs, so
+ * a read-then-remove could lose it. Merging a copy again is harmless (every change carries its
+ * time); all copies go when the attempt is submitted or finished.
+ */
+function restoreUnsaved(userId: string | null, open: KruOpenAttemptResponse): KruAttemptState | null {
+  if (!userId) return null;
+  // Copies from this page or a later one belong to other tabs and stay.
+  const sources = readKruUnsavedAll(userId, open.attemptId, open.pageEpoch);
+  let state: KruAttemptState | null = open.state;
+  for (const k of sources) state = mergeAttemptStates(k.state as KruAttemptState, state);
+  if (!state) return null;
+  // The question shown: from the newest copy made on top of what the server holds now (it moved on
+  // after that save), else the server's. An older copy kept from before can't move it back.
+  const onTop = [...sources].reverse().find((k) => k.base?.epoch === open.savedEpoch && k.base?.seq === open.savedSeq);
+  const saved = open.state ?? EMPTY_ATTEMPT_STATE;
+  const current = onTop ? (onTop.state as KruAttemptState).current : saved.current;
+  state = { ...state, current };
+  const changed = holdsNewer(state, open.state) || current !== saved.current;
+  return changed ? state : null;
+}
+
+function snapshotOf(e: unknown): KruSnapshotChanged | null {
+  if (!(e instanceof ApiError) || e.code !== 'snapshot_changed') return null;
+  const b = (e as ApiError & { body?: unknown }).body as KruSnapshotChanged | null;
+  return b && Number.isInteger(b.epoch) && Number.isInteger(b.seq) ? b : null;
+}
+
+function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; sentAt: number; receivedAt: number; onFinished: (r: KruResultResponse) => void }) {
+  const [restored] = useState(() => restoreUnsaved(userId, open));
+  const [state, setStateRaw] = useState<KruAttemptState>(restored ?? open.state ?? EMPTY_ATTEMPT_STATE);
+  // The latest state, for merging when another page's save is found (mergeAttemptStates).
+  const stateRef = useRef(state);
+  const setState = (next: KruAttemptState) => {
+    stateRef.current = next;
+    setStateRaw(next);
+  };
+  // The saved state this page's answers build on: what it opened with, or a newer one it merged.
+  // A newer page takes over only from it, so answers the page before saved meanwhile are not lost.
+  const base = useRef<KruSnapshotRef>({ epoch: open.savedEpoch, seq: open.savedSeq });
+  // Submitted and scored: a save answered late must not write a device copy again.
+  const finished = useRef(false);
+  /** The device copy of this page's answers (for restoreUnsaved); false if it could not be kept. */
+  const keep = (n: number, next: KruAttemptState) =>
+    !!userId && !finished.current && writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: n, state: next, base: base.current });
+  const [merged, setMerged] = useState(false);
+  // The attempt is gone (a restart in another tab dropped it): nothing more is saved from here.
+  const [gone, setGone] = useState(false);
+  // A submit found answers saved on another page and merged them: the learner sends again, also
+  // when the time is up (no automatic send of answers they haven't seen).
+  const holdAuto = useRef(false);
+  const [now, setNow] = useState(Date.now());
+  // How far the Worker's clock is ahead of this device's (from the open answer; 0 if not sent). The
+  // reading was taken somewhere between the request leaving (sentAt) and now, so it is matched to
+  // sentAt: the estimate is never behind the Worker, and the countdown never shows more time than
+  // is left, however slow the answer was (the Worker's own cutoff still decides). Change times use
+  // the same clock, so two devices order their edits by the Worker's time, not their own.
+  const skew = useRef(typeof open.serverNow === 'number' ? open.serverNow - sentAt : 0);
+  // For ordering edits across devices: the Worker's reading matched to when its answer arrived, so
+  // the open request's outbound delay is not added to this device's edit times.
+  const editSkew = useRef(typeof open.serverNow === 'number' ? open.serverNow - receivedAt : 0);
+  // This device's clock, advanced by elapsed time that a wall-clock change (a timezone or manual
+  // adjustment) can't move, for the countdown and for edit times.
+  const clock = useRef({ wall: Date.now(), mono: typeof performance !== 'undefined' ? performance.now() : 0 });
+  const nowMs = () => (typeof performance !== 'undefined' ? clock.current.wall + (performance.now() - clock.current.mono) : Date.now());
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submitted = useRef(false);
+  // Autosave, one request at a time: the newest unsaved state waits while a save is in flight and
+  // goes next, so an older save can never land after a newer one. A failed save keeps the state
+  // unsaved, says so, and tries again (and when the connection comes back).
+  const pending = useRef<{ state: KruAttemptState; seq: number } | null>(null);
+  const inFlight = useRef(false);
+  // Saves are numbered within this page (open.pageEpoch, given by the server when it opened the
+  // attempt): a page opened later elsewhere wins, whatever the device clocks say.
+  const seq = useRef(0);
+  const [takenOver, setTakenOver] = useState(false);
+  // The trial ended while the test was open: no more saves or sends, and the device copy stays.
+  const [trialOver, setTrialOver] = useState(false);
+  // Set at once (state updates later): once the trial ended, nothing more is sent from this page.
+  const ended = useRef(false);
+  const endTrial = () => {
+    ended.current = true;
+    if (save.current) clearTimeout(save.current);
+    setTrialOver(true);
+  };
+  const [unsaved, setUnsaved] = useState(false);
+  // The latest answers are in memory only: the device copy could not be written (storage full or blocked).
+  const [memoryOnly, setMemoryOnly] = useState(false);
+  const [timeUp, setTimeUp] = useState(false);
+  // Scored already (see loadResult): the test is replaced by the result, or by a retry while it can't load.
+  const [finishedState, setFinishedState] = useState<'loading' | 'failed' | null>(null);
+  const alive = useRef(true);
+  // final: one last send after the page closed (no retries then, see below).
+  const flush = useCallback(async (final = false) => {
+    if ((!alive.current && !final) || ended.current || inFlight.current || !pending.current || submitted.current) return;
+    const snapshot = pending.current;
+    pending.current = null;
+    inFlight.current = true;
+    try {
+      await kruApi.saveState(open.attemptId, snapshot.state, open.pageEpoch, snapshot.seq, base.current, userId ?? undefined);
+      inFlight.current = false;
+      // The server's saved state is now this save: later answers (and their device copies) build
+      // on it, so a change back to an earlier answer still counts as a change on reopen.
+      base.current = { epoch: open.pageEpoch, seq: snapshot.seq };
+      // (pending may have been set again while the save was in flight: TypeScript can't see that.)
+      const later = pending.current as { state: KruAttemptState; seq: number } | null;
+      if (later) keep(later.seq, later.state);
+      if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: snapshot.seq });
+      if (pending.current) void flush(!alive.current);
+      else if (alive.current) {
+        setUnsaved(false);
+        setMemoryOnly(false);
+      }
+    } catch (e) {
+      inFlight.current = false;
+      if (trialEnded(e)) {
+        ended.current = true;
+        if (save.current) clearTimeout(save.current);
+        if (alive.current) setTrialOver(true);
+        return;
+      }
+      // Time is up: answers changed after it are not counted, and a late submit scores the last
+      // saved ones. Say so; nothing more can be saved. (Already sent: nothing to save either.)
+      // The page before saved after this one opened: merge, then save the merged answers.
+      const snap = snapshotOf(e);
+      if (snap) {
+        if (open.deadline !== null && remainingSeconds(open.deadline, nowMs() + skew.current) === 0) {
+          holdAuto.current = true;
+        }
+        adopt(snap);
+        if (alive.current || pending.current) void flush(!alive.current);
+        return;
+      }
+      // Dropped ("เริ่มใหม่" in another tab or device): no retry, and the copy goes with it.
+      if (e instanceof ApiError && e.status === 404) {
+        ended.current = true;
+        if (save.current) clearTimeout(save.current);
+        if (userId) clearKruUnsaved(userId, open.attemptId);
+        if (alive.current) setGone(true);
+        return;
+      }
+      // Signed out or another account here: no retry loop. The device copy stays under this learner,
+      // and the account is checked (this page leaves when the learner is no longer the same).
+      if (e instanceof ApiError && (e.status === 401 || e.code === 'account_changed')) {
+        if (save.current) clearTimeout(save.current);
+        pending.current = pending.current ?? snapshot;
+        if (alive.current) setUnsaved(true);
+        void refreshKruMe().catch(() => undefined);
+        return;
+      }
+      // Already scored (a send whose answer was lost went through): nothing more is saved; show
+      // the stored result for this learner.
+      if (e instanceof ApiError && e.code === 'already_finished') {
+        ended.current = true;
+        if (save.current) clearTimeout(save.current);
+        if (userId) clearKruUnsaved(userId, open.attemptId);
+        if (alive.current) setFinishedState('loading');
+        loadResult();
+        return;
+      }
+      if (e instanceof ApiError && e.status === 409) {
+        if (e.code === 'time_up') setTimeUp(true);
+        // A later page took over: keep the copy. The next open restores it unless a later page has
+        // saved (restoreUnsaved compares with the server's savedEpoch), since the page that took
+        // over may never have received its answer or saved anything.
+        if (e.code === 'stale_page') {
+          setTakenOver(true);
+          return;
+        }
+        // Another account signed in on this browser: the copy stays for this learner's return.
+        // Time up: a submit may still use these answers (and clears the copy once it went through).
+        if (e.code === 'account_changed' || e.code === 'time_up') return;
+        // Refused for good otherwise: drop only this page's copy (a page opened since on this
+        // device may have written its own).
+        if (userId) clearKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: Infinity });
+        return;
+      }
+      // Left the page: no retry of this snapshot, but newer answers given before leaving still go
+      // once (their higher seq keeps them in order; a page opened since makes the server refuse it).
+      if (!alive.current) {
+        if (pending.current) void flush(true);
+        return;
+      }
+      pending.current = pending.current ?? snapshot;
+      setUnsaved(true);
+      if (save.current) clearTimeout(save.current);
+      save.current = setTimeout(() => void flush(), 5000);
+    }
+  }, [open.attemptId, open.pageEpoch, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The stored result of an attempt scored elsewhere (a send whose answer was lost): retried on failure. */
+  function loadResult() {
+    void kruApi.openAttempt(open.attemptId, userId ?? undefined).then(
+      (r) => {
+        if (r.status === 'finished' && alive.current) {
+          finished.current = true;
+          onFinished(r as KruResultResponse);
+        } else if (alive.current) setFinishedState('failed');
+      },
+      () => {
+        if (alive.current) setFinishedState('failed');
+      },
+    );
+  }
+
+  /** Takes another page's newer saved state as the base and queues this page's answers merged on it. */
+  function adopt(snap: KruSnapshotChanged) {
+    const next = mergeAttemptStates(stateRef.current, snap.state);
+    base.current = { epoch: snap.epoch, seq: snap.seq };
+    seq.current += 1;
+    pending.current = { state: next, seq: seq.current };
+    setMemoryOnly(!keep(seq.current, next));
+    // Kept even after the page closed: a later merge builds on it.
+    stateRef.current = next;
+    if (alive.current) {
+      setState(next);
+      setMerged(true);
+    }
+  }
+  useEffect(() => {
+    const retry = () => void flush();
+    window.addEventListener?.('online', retry);
+    return () => window.removeEventListener?.('online', retry);
+  }, [flush]);
+  // A device copy held back while a deletion of this account was unsettled: once that check clears
+  // it, the answers the server hasn't confirmed are kept again (the newest, under the newest number).
+  useEffect(
+    () =>
+      onKruWritesChange(() => {
+        if (!userId || kruWritesBlocked(userId) || ended.current || submitted.current) return;
+        if (pending.current || inFlight.current) keep(seq.current, stateRef.current);
+      }),
+    [userId], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => {
+    alive.current = true;
+    // Answers restored from the page before: save them now, as this page's first change.
+    if (restored) {
+      seq.current += 1;
+      pending.current = { state: restored, seq: seq.current };
+      setMemoryOnly(!keep(seq.current, restored));
+      void flushRef.current();
+    }
+
+    return () => {
+      // Leaving the test page sends the latest answers once (also the ones the 800 ms autosave was
+      // still waiting on), right away or after the save in flight, and stops every retry: a late
+      // retry could overwrite answers given since in a resumed attempt.
+      alive.current = false;
+      if (save.current) clearTimeout(save.current);
+      save.current = null;
+      void flushRef.current(true);
+    };
+  }, []);
+  const q = open.questions[state.current]!;
+  const answered = open.questions.filter((x) => state.answers[x.id] !== undefined && state.answers[x.id] !== null).length;
+  // The deadline is on the Worker's clock: count down on it (a slow device clock would otherwise
+  // show time left after the Worker has stopped counting answers).
+  const left = open.deadline === null ? null : remainingSeconds(open.deadline, now + skew.current);
+
+  const update = (next: KruAttemptState) => {
+    // Sent already (a submit in flight): answers are fixed until it fails.
+    if (submitted.current || gone) return;
+    // Time is up: the answers are fixed as they were (a failed automatic send retries with them).
+    if (open.deadline !== null && remainingSeconds(open.deadline, nowMs() + skew.current) === 0) return;
+    // Each changed answer and flag gets the time of this change, for merging pages.
+    next = stampChanges(stateRef.current, next, Math.round(nowMs() + editSkew.current));
+    setState(next);
+    // Strictly increasing, so two changes in the same millisecond keep their order.
+    seq.current += 1;
+    pending.current = { state: next, seq: seq.current };
+    // Also kept on this device until the server confirms it, for a reopen that beats the last save.
+    setMemoryOnly(!keep(seq.current, next));
+    if (save.current) clearTimeout(save.current);
+    save.current = setTimeout(() => void flush(), 800);
+  };
+
+  const submit = useCallback(async () => {
+    // Another page runs this attempt now: its answers are the ones that count, not this page's.
+    if (submitted.current || takenOver || ended.current) return;
+    submitted.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (save.current) clearTimeout(save.current);
+      const r = await kruApi.submit(
+        open.attemptId,
+        open.questions.map((x) => ({ questionId: x.id, choice: stateRef.current.answers[x.id] ?? null })),
+        open.pageEpoch,
+        base.current,
+        userId ?? undefined,
+      );
+      finished.current = true;
+      if (userId) clearKruUnsaved(userId, open.attemptId);
+      onFinished(r);
+    } catch (e) {
+      submitted.current = false;
+      if (trialEnded(e)) {
+        endTrial();
+        return;
+      }
+      if (e instanceof ApiError && e.code === 'stale_page') {
+        setTakenOver(true);
+        return;
+      }
+      if (e instanceof ApiError && e.status === 404) {
+        ended.current = true;
+        if (userId) clearKruUnsaved(userId, open.attemptId);
+        setGone(true);
+        return;
+      }
+      // Answers saved on another page after this one opened: merged in, shown, and sent only when
+      // the learner presses ส่งคำตอบ again (they may want to look first).
+      const snap = snapshotOf(e);
+      if (snap) {
+        holdAuto.current = true;
+        adopt(snap);
+        void flush();
+        setError('มีคำตอบที่บันทึกจากอีกหน้าหลังจากเปิดหน้านี้ รวมเข้ามาแล้ว ตรวจแล้วกดส่งคำตอบอีกครั้ง');
+        return;
+      }
+      // The session is gone or someone else's: learn who is signed in now. The draft stays under its
+      // own learner (never replayed under the new session).
+      if (e instanceof ApiError && (e.status === 401 || e.code === 'account_changed')) void refreshKruMe().catch(() => undefined);
+      setError(errorMessage(e, 'ส่งคำตอบไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง'));
+      // The send cancelled the pending autosave: save the latest answers again in the meantime.
+      if (pending.current) {
+        setUnsaved(true);
+        void flush();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [open, onFinished, flush, takenOver, trialOver, userId]);
+
+  useEffect(() => {
+    if (open.deadline === null) return;
+    const t = setInterval(() => setNow(nowMs()), 1000);
+    return () => clearInterval(t);
+  }, [open.deadline]);
+  useEffect(() => {
+    if (left === 0 && !holdAuto.current) void submit(); // time is up: send what was answered
+  }, [left, submit]);
+
+  const go = (i: number) => {
+    const current = Math.max(0, Math.min(open.questions.length - 1, i));
+    // After the deadline (or once the attempt is gone) the learner may still look at other questions,
+    // e.g. the answers a send merged in: moving changes no answer or flag and saves nothing.
+    if (gone || (open.deadline !== null && remainingSeconds(open.deadline, nowMs() + skew.current) === 0)) {
+      setState({ ...stateRef.current, current });
+      return;
+    }
+    update({ ...state, current });
+  };
+  const flagged = state.flagged.includes(q.id);
+
+  if (trialOver) return <KruPage><TrialGate /></KruPage>;
+  if (finishedState === 'loading') return <KruPage><Loading /></KruPage>;
+  if (finishedState === 'failed') {
+    return (
+      <KruPage>
+        <ErrorState
+          message="ชุดนี้ส่งคำตอบและได้คะแนนแล้ว แต่โหลดผลไม่สำเร็จ ลองอีกครั้ง"
+          onRetry={() => {
+            setFinishedState('loading');
+            loadResult();
+          }}
+        />
+      </KruPage>
+    );
+  }
+  return (
+    <KruPage testID="kru-test">
+      <View className="flex-row flex-wrap items-start gap-10">
+        <View className="min-w-full sm:min-w-[300px] flex-[2] gap-5">
+          <View className="flex-row flex-wrap items-center gap-3">
+            <Highlight size="small">{open.set.title}</Highlight>
+            <Text variant="small" tone="muted">
+              {open.questions.length} ข้อ
+            </Text>
+          </View>
+          <Text variant="small" tone="muted">
+            ข้อ {state.current + 1} / {open.questions.length}
+          </Text>
+          <KruQuestionBody question={q} testID="test-question" />
+          {/* Fixed while the submit is on its way: a change then could no longer be sent. */}
+          <ChoiceList question={q} choice={state.answers[q.id]} onChoose={busy || gone || left === 0 ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
+          {error ? <Text tone="danger">{error}</Text> : null}
+          {timeUp ? (
+            <Text testID="test-time-up" variant="small" tone="danger">
+              หมดเวลาแล้ว ระบบจะนับเฉพาะคำตอบที่บันทึกไว้ก่อนหมดเวลา คำตอบที่ยังไม่ได้บันทึก (รวมถึงที่ตอบก่อนหมดเวลาแต่เน็ตหลุด) และคำตอบที่เปลี่ยนหลังหมดเวลาอาจไม่ถูกนับ กดส่งคำตอบได้เลย
+            </Text>
+          ) : null}
+          {gone ? (
+            <View testID="test-gone" className="flex-row flex-wrap items-center gap-2">
+              <Text variant="small" tone="danger">ชุดนี้ถูกเริ่มใหม่ในหน้าอื่นหรืออุปกรณ์อื่นแล้ว คำตอบในหน้านี้จะไม่ถูกบันทึก</Text>
+              <Button variant="outline" size="sm" label="กลับไปที่ชุดนี้" onPress={() => router.replace(`/kru/set?id=${open.set.id}`)} />
+            </View>
+          ) : null}
+          {takenOver ? (
+            <View testID="test-taken-over" className="flex-row flex-wrap items-center gap-2">
+              <Text variant="small" tone="danger">{errorMessage(new ApiError(409, 'stale_page'))}</Text>
+              <Button variant="outline" size="sm" label="โหลดหน้าใหม่" onPress={() => { if (typeof window !== 'undefined') window.location.reload(); }} />
+            </View>
+          ) : null}
+          {merged && !error ? (
+            <Text testID="test-merged" variant="small" tone="muted">
+              รวมคำตอบที่บันทึกจากอีกหน้าเข้ามาแล้ว ข้อที่ตอบในหน้านี้ใช้คำตอบของหน้านี้
+            </Text>
+          ) : null}
+          {memoryOnly && !unsaved && !timeUp && !takenOver && !gone ? (
+            <Text variant="small" tone="warning" testID="test-memory-only">
+              เครื่องนี้เก็บสำเนาคำตอบไม่ได้ (พื้นที่เต็มหรือถูกบล็อก) ถ้าปิดหน้านี้ก่อนบันทึกสำเร็จ คำตอบล่าสุดอาจหาย
+            </Text>
+          ) : null}
+          {unsaved && !timeUp && !takenOver && !gone ? (
+            <View testID="test-unsaved" className="flex-row flex-wrap items-center gap-2">
+              <Text variant="small" tone="warning">
+                ยังบันทึกคำตอบล่าสุดไม่ได้ (ตรวจอินเทอร์เน็ต) คำตอบยังอยู่ในหน้านี้
+              </Text>
+              <Button variant="outline" size="sm" label="ลองบันทึกอีกครั้ง" onPress={() => void flush()} />
+            </View>
+          ) : null}
+          <View className="mt-2 flex-row flex-wrap items-center justify-between gap-3">
+            <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} disabled={takenOver || gone || busy} testID="test-submit" />
+            <View className="flex-row gap-2">
+              <Button variant="outline" label="ย้อนกลับ" onPress={() => go(state.current - 1)} disabled={state.current === 0} />
+              <Button variant="outline" label="ถัดไป" onPress={() => go(state.current + 1)} disabled={state.current === open.questions.length - 1} testID="test-next" />
+            </View>
+          </View>
+        </View>
+        <Card testID="test-panel" tone="cream" size="card" outline={false} className="min-w-full sm:min-w-[280px] flex-1 gap-4 lg:max-w-[360px]">
+          {left !== null ? (
+            <View>
+              <Text variant="num" testID="test-timer">
+                {formatClock(left)}
+              </Text>
+              <Text variant="small" tone="muted">
+                เหลือเวลา
+              </Text>
+            </View>
+          ) : (
+            <Text variant="h4">ไม่จับเวลา</Text>
+          )}
+          <ProgressLine pct={Math.round((answered / open.questions.length) * 100)} />
+          <Text variant="small">
+            ตอบแล้ว {answered} / {open.questions.length}
+          </Text>
+          <View className="flex-row flex-wrap gap-1" testID="test-grid">
+            {open.questions.map((x, i) => {
+              const isAnswered = state.answers[x.id] !== undefined && state.answers[x.id] !== null;
+              const isFlagged = state.flagged.includes(x.id);
+              const current = i === state.current;
+              return (
+                <Pressable
+                  key={x.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`ข้อ ${i + 1}${isAnswered ? ' ตอบแล้ว' : ''}${isFlagged ? ' ทำเครื่องหมาย' : ''}`}
+                  accessibilityState={{ selected: current }}
+                  onPress={() => go(i)}
+                  className={`h-11 w-11 items-center justify-center rounded-[10px] ${current ? 'bg-white' : 'active:bg-white/60'}`}
+                >
+                  <Text variant="h4" weight={isAnswered ? 'bold' : 'regular'} tone={isAnswered ? 'ink' : 'muted'} className={current ? 'underline' : ''}>
+                    {i + 1}
+                  </Text>
+                  {isFlagged ? <View style={{ backgroundColor: color.sky }} className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-cocoa-900" /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text variant="caption" tone="muted">
+            ตัวบาง ยังไม่ตอบ · ตัวหนา ตอบแล้ว · จุดฟ้า ทำเครื่องหมาย
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: takenOver || gone || busy }}
+            disabled={takenOver || gone || busy}
+            onPress={() => update({ ...state, flagged: flagged ? state.flagged.filter((f) => f !== q.id) : [...state.flagged, q.id] })}
+            testID="test-flag"
+            className={`min-h-[40px] flex-row items-center gap-2 self-start ${takenOver || gone || busy ? 'opacity-40' : ''}`}
+          >
+            <Pop trigger={flagged}>
+              <Flag size={18} color={flagged ? color.sky700 : color.ink} />
+            </Pop>
+            <Text variant="small" weight="medium" className="underline">
+              {flagged ? 'เอาเครื่องหมายออก' : 'ทำเครื่องหมายข้อนี้'}
+            </Text>
+          </Pressable>
+        </Card>
+      </View>
+      <Popup visible={confirm} onClose={() => setConfirm(false)} title="ส่งคำตอบทั้งชุด?">
+        <Text>
+          ตอบแล้ว {answered} จาก {open.questions.length} ข้อ{answered < open.questions.length ? ' ข้อที่ยังไม่ตอบจะนับว่าผิด' : ''}
+        </Text>
+        <View className="flex-row flex-wrap justify-end gap-2">
+          <Button variant="outline" label="กลับไปทำต่อ" onPress={() => setConfirm(false)} />
+          <Button label="ส่งคำตอบ" busy={busy} onPress={() => (setConfirm(false), void submit())} testID="test-confirm" />
+        </View>
+      </Popup>
+    </KruPage>
+  );
+}
+
+/** Confetti pieces of the celebration (sticker set), placed once. */
+const CONFETTI_PIECES: StickerName[] = [
+  'reward-confetti-yellow-square',
+  'reward-confetti-coral-curl',
+  'reward-confetti-pink-square',
+  'reward-confetti-teal-streamer',
+  'reward-confetti-violet-twist',
+  'reward-sparkle',
+];
+const CONFETTI = Array.from({ length: 22 }, (_, i) => ({
+  left: `${(i * 37) % 100}%` as const,
+  top: `${(i * 53) % 70}%` as const,
+  name: CONFETTI_PIECES[i % CONFETTI_PIECES.length]!,
+  tilt: (i * 47) % 180,
+  size: 26 + (i % 3) * 10,
+}));
+
+function Coin({ delay }: { delay: number }) {
+  const y = useRef(new Animated.Value(-320)).current;
+  useEffect(() => {
+    let stopped = false;
+    // Reduced motion: the coins are simply there, no slam.
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (stopped) return;
+      if (reduce) y.setValue(0);
+      else Animated.sequence([Animated.delay(delay), Animated.timing(y, { toValue: 0, duration: 420, easing: Easing.bounce, useNativeDriver: true })]).start();
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [delay, y]);
+  return (
+    <Animated.View style={{ transform: [{ translateY: y }] }}>
+      <Sticker name="reward-coin" size={104} />
+    </Animated.View>
+  );
+}
+
+/** The ~3 s pass celebration: 3 coins slam down and colour confetti, then the results. Tap to skip. */
+function Celebration({ result, onDone }: { result: KruResultResponse; onDone: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(onDone, CELEBRATION_MS);
+    // Escape skips it too (keyboard users).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onDone();
+    };
+    if (typeof window !== 'undefined') window.addEventListener?.('keydown', onKey);
+    return () => {
+      clearTimeout(t);
+      if (typeof window !== 'undefined') window.removeEventListener?.('keydown', onKey);
+    };
+  }, [onDone]);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="แตะเพื่อข้าม" onPress={onDone} testID="celebration" style={{ backgroundColor: color.backdrop }} className="absolute inset-0 items-center justify-center gap-6 overflow-hidden p-6">
+      {CONFETTI.map((c, i) => (
+        <View key={i} pointerEvents="none" style={{ position: 'absolute', left: c.left, top: c.top }}>
+          <Sticker name={c.name} size={c.size} tilt={c.tilt} />
+        </View>
+      ))}
+      <View className="flex-row gap-4">
+        <Coin delay={0} />
+        <Coin delay={220} />
+        <Coin delay={440} />
+      </View>
+      <Text variant="h2" tone="white" className="text-center">
+        ยินดีด้วย! ผ่านชุดนี้แล้ว
+      </Text>
+      <View className="flex-row flex-wrap justify-center gap-2">
+        {result.celebration!.badges.map((b) => (
+          <Highlight key={b} size="small" tone="white">
+            {PASS_BADGE_TEXT[b]}
+          </Highlight>
+        ))}
+      </View>
+      <Text tone="white">{result.celebration!.pct}% · แตะเพื่อข้าม</Text>
+    </Pressable>
+  );
+}
+
+function Results({ result, openAll }: { result: KruResultResponse; openAll: boolean }) {
+  const { catalog } = useKruCatalog();
+  const [all, setAll] = useState(openAll);
+  const a = result.attempt;
+  const kind = a.kind;
+  const isSpecial = kind === 'mistakes' || kind === 'daily';
+  const part = kruPart(catalog, result.set.partId);
+  const backHref = kind === 'mistakes' ? '/kru/mistakes' : kind === 'daily' ? '/kru' : part ? `/kru/part?id=${part.id}` : '/kru';
+  // The attempt's score: a full set weights subjects by their marks (not correct / total).
+  const pct = attemptPct(a);
+  const wrong = result.review.filter((r) => !r.correct);
+  const list = all ? result.review : wrong;
+  return (
+    <KruPage testID="kru-results">
+      <BackLink href={backHref} />
+      <View className="flex-row flex-wrap items-center gap-3">
+        <Highlight size="small">ผลการฝึก</Highlight>
+        <Text variant="small" tone="muted">
+          {result.set.title}
+        </Text>
+      </View>
+      <View testID="result-score" {...onDarkSurface} className="flex-row flex-wrap gap-10 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
+        <View className="min-w-full sm:min-w-[220px] flex-1 gap-3">
+          <View className="flex-row items-center justify-between gap-3">
+            <Highlight size="small">คะแนน</Highlight>
+            {/* Pass: thumbs up. Below the pass line: "try again" (kind, never a sad face). */}
+            <View className="items-center justify-center rounded-full border border-cocoa-ink bg-hive-200 p-1.5">
+              <Sticker name={result.passed ? 'bee-thumbs-up' : 'bee-try-again'} size={92} testID="result-bee" />
+            </View>
+          </View>
+          <Text variant="display" tone="honey" testID="result-pct">
+            {pct}%
+          </Text>
+          <Text tone="white">
+            ถูก {a.correct} จาก {a.total} ข้อ · {result.passed ? 'ผ่าน' : 'ยังไม่ผ่าน'}เกณฑ์ {result.passPct}%
+          </Text>
+          <Text variant="small" tone="white70">
+            ใช้เวลา {formatClock(a.usedSec)}
+            {a.limitSec ? ` จาก ${formatClock(a.limitSec)}` : ''}
+          </Text>
+        </View>
+        <View className="min-w-full sm:min-w-[260px] flex-[1.4] gap-4">
+          <Highlight size="small">คะแนนรายหัวข้อ</Highlight>
+          {result.byTopic.map((t) => (
+            <View key={t.topicId} className="gap-1.5">
+              <View className="flex-row justify-between">
+                <Text variant="small" tone="white">
+                  {t.title}
+                </Text>
+                <Text variant="small" tone="white">
+                  {t.correct}/{t.total}
+                </Text>
+              </View>
+              <PassBar pct={t.pct} passPct={result.passPct} tone="dark" showLabel={false} />
+            </View>
+          ))}
+          <Text variant="caption" tone="white70">
+            เส้นฟ้า = เกณฑ์ผ่าน {result.passPct}% · แถบสีน้ำผึ้ง = ควรฝึกเพิ่ม
+          </Text>
+        </View>
+      </View>
+      <View className="mt-6 flex-row flex-wrap items-center justify-between gap-3">
+        <Highlight size="h2">{all ? `เฉลยทั้งหมด (${result.review.length} ข้อ)` : `เฉลยข้อที่ผิด (${wrong.length} ข้อ)`}</Highlight>
+        <Button variant="outline" label={all ? 'ดูเฉพาะข้อที่ผิด' : 'ดูเฉลยทั้งหมด'} onPress={() => setAll((x) => !x)} testID="toggle-all" />
+      </View>
+      <View className="gap-5" testID="review-list">
+        {list.map((r) => {
+          const i = result.questions.findIndex((q) => q.id === r.questionId);
+          return <NumberedQuestion key={r.questionId} n={i + 1} question={result.questions[i]!} choice={r.choice} review={r} />;
+        })}
+        {list.length === 0 ? (
+          <Card tone="white" size="card">
+            <Text variant="h4">ถูกทุกข้อ เก่งมาก!</Text>
+          </Card>
+        ) : null}
+      </View>
+      <View className="flex-row flex-wrap gap-3">
+        {!isSpecial ? (
+          <Button label="ฝึกชุดนี้อีกครั้ง" onPress={() => router.push(`/kru/set?id=${result.set.id}`)} />
+        ) : kind === 'mistakes' ? (
+          <Button href="/kru/mistakes" label="กลับไปสมุดข้อผิด" />
+        ) : (
+          <Button href="/kru" label="กลับหน้าแรก" />
+        )}
+        {wrong.length > 0 && kind !== 'mistakes' ? (
+          <Button variant="honey" href="/kru/mistakes" label="ทบทวนข้อที่ผิดทั้งหมด" testID="result-mistakes-link" />
+        ) : null}
+        {part && !isSpecial ? (
+          <Button variant="outline" href={`/kru/part?id=${part.id}`} label={`กลับหน้า ${part.title}`} />
+        ) : null}
+      </View>
+    </KruPage>
+  );
+}

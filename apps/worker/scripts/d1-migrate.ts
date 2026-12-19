@@ -4,9 +4,9 @@
  * The migration and the deploy therefore share one database identity: a deploy cannot migrate one
  * database and then publish the Worker bound to another.
  *
- *   bun scripts/d1-migrate.ts dev|staging            # the remote database, as `cf deploy --mode` binds it
+ *   bun scripts/d1-migrate.ts dev|staging|prod            # the remote database, as `cf deploy --mode` binds it
  *   bun scripts/d1-migrate.ts dev --local            # the local simulation `cf dev` uses
- *   bun scripts/d1-migrate.ts dev|staging --dry-run  # print the database and the command, run nothing
+ *   bun scripts/d1-migrate.ts dev|staging|prod --dry-run  # print the database and the command, run nothing
  */
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
@@ -18,8 +18,8 @@ const [mode, ...flags] = process.argv.slice(2);
 const local = flags.includes("--local");
 const dryRun = flags.includes("--dry-run");
 const unknown = flags.filter((flag) => flag !== "--local" && flag !== "--dry-run");
-if ((mode !== "dev" && mode !== "staging") || unknown.length > 0 || (local && mode !== "dev")) {
-	console.error("usage: bun scripts/d1-migrate.ts dev|staging [--dry-run], or dev --local [--dry-run]");
+if ((mode !== "dev" && mode !== "staging" && mode !== "prod") || unknown.length > 0 || (local && mode !== "dev")) {
+	console.error("usage: bun scripts/d1-migrate.ts dev|staging|prod [--dry-run], or dev --local [--dry-run]");
 	process.exit(2);
 }
 

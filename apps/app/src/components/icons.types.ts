@@ -28,6 +28,12 @@ export type IconName =
   | 'trash'
   | 'phone'
   | 'external'
+  | 'arrow-left'
+  | 'arrow-right'
+  | 'arrow-up-right'
+  | 'chevron-down'
+  | 'pencil'
+  | 'plus'
   | 'google';
 
 export interface IconProps {

@@ -327,9 +327,8 @@ describe("POST /api/reports", () => {
 		const guest = await signInGuest();
 		const res = await guest.post("/api/reports", { questionId: "ana-001", reason: "wrong-answer", note: "x".repeat(600) });
 		expect(res.status).toBe(201);
-		expect(res.body).toEqual({ ok: true });
-
 		const { id } = await guest.me();
+		expect(res.body).toEqual({ ok: true, userId: id });
 		const dump = await userProgress(id).exportData();
 		expect(dump.reports).toHaveLength(1);
 		expect(dump.reports[0]).toMatchObject({ question_id: "ana-001", reason: "wrong-answer" });

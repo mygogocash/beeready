@@ -1,0 +1,234 @@
+{
+ "id": "a-english",
+ "version": 1,
+ "sample": true,
+ "questions": [
+  {
+   "id": "kru-en-01",
+   "subjectId": "a-english",
+   "topicId": "a-english-grammar",
+   "prompt": "She ___ to school by bus every day.",
+   "choices": [
+    "go",
+    "goes",
+    "going",
+    "gone"
+   ],
+   "answerIndex": 1,
+   "explanation": "every day บอก Present Simple และประธาน She เป็นเอกพจน์บุรุษที่ 3 จึงเติม -es เป็น goes",
+   "sample": true
+  },
+  {
+   "id": "kru-en-02",
+   "subjectId": "a-english",
+   "topicId": "a-english-grammar",
+   "prompt": "If it rains tomorrow, we ___ the school trip.",
+   "choices": [
+    "cancel",
+    "cancelled",
+    "will cancel",
+    "would cancel"
+   ],
+   "answerIndex": 2,
+   "explanation": "If + Present Simple (rains) คู่กับ will + V.1 ในประโยคหลัก (If แบบที่ 1) จึงตอบ will cancel",
+   "sample": true
+  },
+  {
+   "id": "kru-en-03",
+   "subjectId": "a-english",
+   "topicId": "a-english-grammar",
+   "prompt": "Neither the manager nor his assistants ___ at the meeting yesterday.",
+   "choices": [
+    "is",
+    "was",
+    "were",
+    "has been"
+   ],
+   "answerIndex": 2,
+   "explanation": "Neither ... nor ... ให้กริยาผันตามประธานตัวที่อยู่ใกล้ที่สุด คือ his assistants (พหูพจน์) และ yesterday เป็นอดีต จึงใช้ were",
+   "sample": true
+  },
+  {
+   "id": "kru-en-04",
+   "subjectId": "a-english",
+   "topicId": "a-english-vocab",
+   "prompt": "Which word is the **opposite** of \"increase\"?",
+   "choices": [
+    "raise",
+    "decrease",
+    "expand",
+    "grow"
+   ],
+   "answerIndex": 1,
+   "explanation": "increase แปลว่า เพิ่มขึ้น คำตรงข้ามคือ decrease (ลดลง) ส่วน raise, expand และ grow มีความหมายไปทางเพิ่มขึ้น",
+   "sample": true
+  },
+  {
+   "id": "kru-en-05",
+   "subjectId": "a-english",
+   "topicId": "a-english-vocab",
+   "prompt": "A **punctual** teacher is one who ___.",
+   "choices": [
+    "is always on time",
+    "is very strict",
+    "teaches many subjects",
+    "likes to travel"
+   ],
+   "answerIndex": 0,
+   "explanation": "punctual แปลว่า ตรงต่อเวลา จึงตรงกับ is always on time",
+   "sample": true
+  },
+  {
+   "id": "kru-en-06",
+   "subjectId": "a-english",
+   "topicId": "a-english-vocab",
+   "prompt": "The principal asked all teachers to ___ the new curriculum next term.",
+   "choices": [
+    "implement",
+    "imply",
+    "import",
+    "impress"
+   ],
+   "answerIndex": 0,
+   "explanation": "implement แปลว่า นำไปใช้หรือนำไปปฏิบัติ ใช้กับ curriculum หรือ policy ได้พอดี ส่วนคำอื่นความหมายไม่เข้ากับประโยค",
+   "sample": true
+  },
+  {
+   "id": "kru-en-07",
+   "subjectId": "a-english",
+   "topicId": "a-english-conversation",
+   "prompt": "A: \"Thank you so much for your help.\"\nB: \"___\"",
+   "choices": [
+    "You're welcome.",
+    "Yes, please.",
+    "Never mind.",
+    "Me too."
+   ],
+   "answerIndex": 0,
+   "explanation": "การตอบรับคำขอบคุณที่เหมาะที่สุดคือ You're welcome. ส่วน Never mind ใช้ตอบคำขอโทษ",
+   "sample": true
+  },
+  {
+   "id": "kru-en-08",
+   "subjectId": "a-english",
+   "topicId": "a-english-conversation",
+   "prompt": "A: \"Could you open the window, please?\"\nB: \"___\"",
+   "choices": [
+    "Sure, no problem.",
+    "No, I could.",
+    "Yes, I am.",
+    "I open it."
+   ],
+   "answerIndex": 0,
+   "explanation": "Could you ...? เป็นการขอร้องอย่างสุภาพ ตอบรับด้วย Sure, no problem. ได้เป็นธรรมชาติที่สุด",
+   "sample": true
+  },
+  {
+   "id": "kru-en-09",
+   "subjectId": "a-english",
+   "topicId": "a-english-reading",
+   "passage": "Many teachers feel tired at the end of a long school day. A recent study found that short breaks of five to ten minutes between lessons helped teachers stay focused. However, the breaks only worked when teachers used them to rest, not to check messages.",
+   "prompt": "What is the **main idea** of the passage?",
+   "choices": [
+    "Teachers should check messages during breaks.",
+    "Short breaks can help teachers focus, if they really rest.",
+    "Tired teachers never make mistakes.",
+    "School days should be shorter."
+   ],
+   "answerIndex": 1,
+   "explanation": "ย่อหน้าพูดถึงการพักสั้น ๆ ที่ช่วยให้ครูมีสมาธิ และมีเงื่อนไขว่าต้องใช้เวลาพักจริง ๆ จึงตอบข้อนี้",
+   "sample": true
+  },
+  {
+   "id": "kru-en-10",
+   "subjectId": "a-english",
+   "topicId": "a-english-reading",
+   "passage": "Many teachers feel tired at the end of a long school day. A recent study found that short breaks of five to ten minutes between lessons helped teachers stay focused. However, the breaks only worked when teachers used them to rest, not to check messages.",
+   "prompt": "According to the passage, when did the breaks **not** work?",
+   "choices": [
+    "When they were longer than ten minutes",
+    "When teachers used them to check messages",
+    "When lessons were short",
+    "When the study was finished"
+   ],
+   "answerIndex": 1,
+   "explanation": "ประโยคสุดท้ายบอกว่าการพักได้ผลเฉพาะเมื่อใช้พักจริง ไม่ใช่ใช้เช็กข้อความ (not to check messages)",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-gr-1",
+   "subjectId": "a-english",
+   "topicId": "a-english-grammar",
+   "prompt": "The new bridge ___ next year.",
+   "choices": [
+    "builds",
+    "is building",
+    "will be built",
+    "was built"
+   ],
+   "answerIndex": 2,
+   "explanation": "สะพานถูกสร้าง (Passive) และ next year บอกอนาคต จึงใช้ will + be + V.3",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-gr-2",
+   "subjectId": "a-english",
+   "topicId": "a-english-grammar",
+   "prompt": "These rooms ___ every morning.",
+   "choices": [
+    "clean",
+    "are cleaned",
+    "is cleaned",
+    "cleaning"
+   ],
+   "answerIndex": 1,
+   "explanation": "ห้องถูกทำความสะอาด ประธาน rooms เป็นพหูพจน์ และ every morning คือ Present Simple จึงใช้ are + V.3",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-gr-3",
+   "subjectId": "a-english",
+   "topicId": "a-english-grammar",
+   "prompt": "The letter ___ by the director yesterday.",
+   "choices": [
+    "signed",
+    "was signing",
+    "was signed",
+    "has signed"
+   ],
+   "answerIndex": 2,
+   "explanation": "มี by + ผู้ทำ และ yesterday คืออดีต จึงใช้ was + V.3",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-gr-4",
+   "subjectId": "a-english",
+   "topicId": "a-english-grammar",
+   "prompt": "The accident ___ at 8 a.m.",
+   "choices": [
+    "happened",
+    "was happened",
+    "is happened",
+    "has been happened"
+   ],
+   "answerIndex": 0,
+   "explanation": "happen ไม่มีกรรม ทำเป็น Passive ไม่ได้ จึงตอบ happened",
+   "sample": true
+  },
+  {
+   "id": "kru-qz-gr-5",
+   "subjectId": "a-english",
+   "topicId": "a-english-grammar",
+   "prompt": "The new rules ___ already ___ to all staff.",
+   "choices": [
+    "have / sent",
+    "have / been sent",
+    "are / sending",
+    "were / send"
+   ],
+   "answerIndex": 1,
+   "explanation": "already คู่กับ Present Perfect และกฎถูกส่ง จึงใช้ have + been + V.3",
+   "sample": true
+  }
+ ]
+}

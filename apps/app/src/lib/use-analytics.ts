@@ -17,6 +17,9 @@ export function useAnalytics(): void {
   const posthog = features ? (features.posthog ?? null) : undefined;
 
   useEffect(() => {
+    if (choice !== undefined && typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('bee-consent-set', choice !== null);
+    }
     updateAnalytics({ consent: choice, posthog, user: userId ? { id: userId, isAnonymous } : null });
   }, [choice, posthog, userId, isAnonymous]);
 }

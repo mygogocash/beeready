@@ -15,7 +15,7 @@ on:
   workflow_call:
     inputs:
       mode:
-        description: dev or staging
+        description: dev, staging or prod
         type: string
         required: true
       web-artifact:
@@ -36,8 +36,8 @@ jobs:
       contents: read
       actions: read
     environment:
-      name: ${{ inputs.mode }}
-      url: https://beeready-${{ inputs.mode }}.myinternal.workers.dev/
+      name: ${{ inputs.mode == 'prod' && 'production' || inputs.mode }}
+      url: ${{ inputs.mode == 'prod' && 'https://beeready.formulal.cc/' || format('https://beeready-{0}.myinternal.workers.dev/', inputs.mode) }}
     # One deploy at a time per mode. queue: max keeps every waiting job (up to 100) in arrival order;
     # the default would cancel a waiting job whenever another arrives, even a newer commit's.
     concurrency:
@@ -50,7 +50,7 @@ jobs:
     steps:
       - name: Check the mode
         run: |
-          case "$MODE" in dev | staging) ;; *) echo "::error::mode must be dev or staging, got '$MODE'"; exit 1 ;; esac
+          case "$MODE" in dev | staging | prod) ;; *) echo "::error::mode must be dev, staging or prod, got '$MODE'"; exit 1 ;; esac
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,15 +123,18 @@ jobs:
 
       - name: Smoke check (HTTP)
         if: env.DEPLOY == 'true'
-        run: apps/worker/scripts/smoke.sh "https://beeready-$MODE.myinternal.workers.dev"
+        run: |
+          if [[ "$MODE" == prod ]]; then url="https://beeready.formulal.cc"; else url="https://beeready-$MODE.myinternal.workers.dev"; fi
+          apps/worker/scripts/smoke.sh "$url"
 
-      - if: env.DEPLOY == 'true'
+      # Production gets the read-only HTTP smoke only: the Playwright flow signs up guests.
+      - if: env.DEPLOY == 'true' && inputs.mode != 'prod'
         uses: ./.github/actions/playwright
 
       # The same flow as CI's e2e smoke, on the deployed Worker. It signs in as a new guest, as
       # any visitor would; guests are deleted after 90 days without activity.
       - name: Smoke check (Playwright, 360x800 and 820x1180)
-        if: env.DEPLOY == 'true'
+        if: env.DEPLOY == 'true' && inputs.mode != 'prod'
         env:
           BASE_URL: https://beeready-${{ inputs.mode }}.myinternal.workers.dev
           PLAYWRIGHT_BROWSER: chromium

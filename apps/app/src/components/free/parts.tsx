@@ -1,0 +1,105 @@
+import { splitHighlights } from '@beeready/shared';
+import type { ReactNode } from 'react';
+import { Image, Pressable, Text, View } from 'react-native';
+
+import { T } from '@/components/ui';
+
+import { C } from './tokens';
+
+/** Header: the BeeReady logo and the "free, no sign-up" pill. */
+export function FreeHeader() {
+  return (
+    <View className="flex-row items-center justify-between py-5">
+      <Image source={require('../../../assets/free/logo.png')} accessibilityLabel="BeeReady" style={{ width: 138, height: 38 }} resizeMode="contain" />
+      <View style={{ backgroundColor: C.honey, borderColor: C.cocoa }} className="rounded-full border-[1.5px] px-3.5 py-1.5">
+        <T className="text-sm font-bold" style={{ color: C.cocoa }}>ลองฟรี ไม่ต้องสมัคร</T>
+      </View>
+    </View>
+  );
+}
+
+export function Bee({ size }: { size: number }) {
+  return <Image source={require('../../../assets/free/bee.webp')} style={{ width: size, height: size * 0.745 }} resizeMode="contain" accessibilityElementsHidden />;
+}
+
+export function Tag({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <View style={{ backgroundColor: C.honey }} className={`self-start rounded-md px-2.5 py-0.5 ${className}`}>
+      <T className="text-sm font-bold" style={{ color: C.cocoa }}>{children}</T>
+    </View>
+  );
+}
+
+/** Cocoa solid button (primary) or outlined (ghost); 56 px high for a thumb. */
+export function FreeButton({
+  label,
+  onPress,
+  variant = 'solid',
+  disabled,
+  testID,
+  className = '',
+}: {
+  label: string;
+  onPress?: () => void;
+  variant?: 'solid' | 'ghost' | 'honey';
+  disabled?: boolean;
+  testID?: string;
+  className?: string;
+}) {
+  const bg = variant === 'solid' ? C.cocoa : variant === 'honey' ? C.honey : 'transparent';
+  const fg = variant === 'solid' ? '#fff' : C.cocoa;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      testID={testID}
+      onPress={onPress}
+      style={{ backgroundColor: bg, borderColor: C.cocoa, borderWidth: variant === 'solid' ? 0 : 2, opacity: disabled ? 0.4 : 1, ...(variant === 'honey' ? { boxShadow: `0 4px 0 ${C.cocoa}` } : null) }}
+      className={`min-h-14 items-center justify-center rounded-2xl px-6 ${className}`}
+    >
+      <Text className="font-thai text-base font-bold" style={{ color: fg }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Prompt with the **key term** highlighted, plus the optional passage; tables go through QuestionBody. */
+export function Prompt({ passage, prompt }: { passage?: string; prompt: string }) {
+  return (
+    <View className="gap-3">
+      {passage ? (
+        <View style={{ backgroundColor: C.card }} className="rounded-2xl p-4">
+          <T className="text-base" style={{ color: C.cocoa }}>{passage}</T>
+        </View>
+      ) : null}
+      <T className="text-xl font-bold" style={{ color: C.cocoa }} testID="free-prompt">
+        {splitHighlights(prompt).map((run, i) =>
+          run.highlight ? (
+            <Text key={i} style={{ backgroundColor: C.honeySoft, borderRadius: 4 }} className="px-1 font-bold">{run.text}</Text>
+          ) : (
+            run.text
+          ),
+        )}
+      </T>
+    </View>
+  );
+}
+
+/** One answer row, text only: Thai letter and text; the picked one gets the sky tag. 64 px high so a thumb lands easily. */
+export function ChoiceRow({ letter, text, picked, onPress, testID }: { letter: string; text: string; picked: boolean; onPress: () => void; testID?: string }) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: picked, selected: picked }}
+      aria-checked={picked}
+      testID={testID}
+      onPress={onPress}
+      className="min-h-16 flex-row items-center gap-4 px-1.5 py-2"
+    >
+      <T className="w-6 text-lg font-bold" style={{ color: C.muted }}>{letter}</T>
+      <View className="flex-1 flex-row">
+        <T className={`rounded-lg px-3 py-1.5 text-lg ${picked ? 'font-bold' : ''}`} style={{ color: C.cocoa, backgroundColor: picked ? C.sky : 'transparent' }}>{text}</T>
+      </View>
+    </Pressable>
+  );
+}

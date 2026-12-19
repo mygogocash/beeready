@@ -91,9 +91,18 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
   const userId = useStore((s) => s.user?.id ?? null);
   const hydrated = useStore((s) => s.hydrated);
 
-  // Resume a saved exam (reload, or coming back after leaving), otherwise show the intro.
+  // Resume a saved exam (reload, or coming back after leaving), otherwise show the intro. When
+  // another account has taken over this tab, the exam on screen is dropped first (it is not this
+  // account's), and the account's own saved exam, if any, is resumed instead of the intro.
   useEffect(() => {
-    if (!hydrated || sessionRef.current || finishedRef.current) return;
+    if (!hydrated || finishedRef.current) return;
+    const cur = sessionRef.current;
+    if (cur && !sessionStillMine(cur, userId)) {
+      sessionRef.current = null;
+      setSession(null);
+      setDialog(null);
+    }
+    if (sessionRef.current) return;
     const saved = readSession(mock.id, pack, userId);
     if (saved && !(Date.now() >= saved.deadline && saved.answers.every((a) => a === null))) {
       sessionRef.current = saved;
@@ -215,6 +224,8 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
         abandon();
         return;
       }
+      // A timeout ends only a session whose deadline has passed (guards a same-render account switch).
+      if (reason === 'timeup' && remainingSeconds(s.deadline, Date.now()) > 0) return;
       finishedRef.current = true;
       const t = Date.now();
       const end = Math.min(t, s.deadline);

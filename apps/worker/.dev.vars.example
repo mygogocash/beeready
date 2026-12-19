@@ -1,5 +1,5 @@
 # Copy to .dev.vars (gitignored) for `cf dev` (bun run dev). In local mode cloudflare.config.ts
-# reads these values from here; the Google pair is optional (empty = Google sign-in off).
+# reads these values from here; the Google pair and the AI tutor key are optional (empty = off).
 # Deployed modes: BETTER_AUTH_URL, LINE_CHANNEL_ID and the Google client ID live in
 # cloudflare.config.ts. scripts/provision.sh uploads the secrets (LINE_CHANNEL_SECRET and
 # GOOGLE_CLIENT_SECRET from this file) through `cf deploy --secrets-file`.
@@ -13,6 +13,10 @@ GOOGLE_CLIENT_SECRET=
 # PostHog (optional): a project API key (phc_…, public) and its host. Empty = PostHog off locally.
 POSTHOG_KEY=
 POSTHOG_HOST=https://us.i.posthog.com
+# AI tutor (optional): an Anthropic API key. Calls go through the Cloudflare AI Gateway "beeready";
+# AI_GATEWAY_TOKEN only if that gateway has "Authenticated Gateway" on. Never commit real values.
+ANTHROPIC_API_KEY=
+AI_GATEWAY_TOKEN=
 # Maintenance mode, local only (optional): uncomment, then restart cf dev. Deployed Workers: see
 # README.md, "Maintenance mode".
 # MAINTENANCE=true
