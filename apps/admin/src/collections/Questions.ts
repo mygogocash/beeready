@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 import type { Catalog } from '@beeready/shared'
 import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
 import { APIError, type Access, type CollectionConfig, type Field, type FieldAccess, type PayloadRequest } from 'payload'
@@ -122,6 +124,7 @@ export const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((e
 
 const idOf = (value: unknown) => (value && typeof value === 'object' ? (value as { id?: unknown }).id : value)
 const stemKey = (stem: unknown) => lexicalText(stem).trim().replace(/\s+/g, ' ').toLocaleLowerCase('th')
+const CONTENT_FIELDS = ['questionId', 'stem', 'passage', 'table', 'choices', 'explanation', 'hint', 'difficulty', 'exam', 'subject', 'topic', 'mock', 'tags', 'sample'] as const
 
 export const Questions: CollectionConfig = {
   slug: 'questions',
@@ -148,7 +151,16 @@ export const Questions: CollectionConfig = {
             throw new APIError('Reload the page and try again.', 409, null, true)
           }
         }
-        if (operation === 'create') data.createdBy = req.user?.id ?? null
+        if (operation === 'create') {
+          data.createdBy = req.user?.id ?? null
+          data.lastEditedBy = req.user?.id ?? null
+        } else if (
+          prev === 'draft' &&
+          hasRole(req.user, 'admin', 'editor') &&
+          CONTENT_FIELDS.some((field) => data[field] !== undefined && !isDeepStrictEqual(idOf(data[field]), idOf(originalDoc?.[field])))
+        ) {
+          data.lastEditedBy = req.user?.id ?? null
+        }
         const imported = operation === 'create' && next === 'published' && !req.user && context[IMPORT_PACKS_CONTEXT] === true
         if (operation === 'create' && next === 'published' && !imported) throw new APIError('A new question starts as a draft.', 400, null, true)
 
@@ -159,8 +171,9 @@ export const Questions: CollectionConfig = {
             throw new APIError(`Only ${allowed.join(' or ')} users may move a question from ${prev} to ${next}.`, 403, null, true)
           }
           const author = idOf(operation === 'create' ? data.createdBy : originalDoc?.createdBy)
-          if (next === 'published' && author != null && author === req.user?.id) {
-            throw new APIError('Nobody can publish a question they wrote; another reviewer or admin must approve it.', 403, null, true)
+          const lastEditor = idOf(operation === 'create' ? data.lastEditedBy : (data.lastEditedBy ?? originalDoc?.lastEditedBy))
+          if (next === 'published' && req.user?.id != null && ((author != null && author === req.user.id) || (lastEditor != null && lastEditor === req.user.id))) {
+            throw new APIError('Nobody can publish a question they wrote or last edited; another reviewer or admin must approve it.', 403, null, true)
           }
         }
         if (next === 'in-review' || next === 'published') {
@@ -171,7 +184,14 @@ export const Questions: CollectionConfig = {
 
         const stem = stemKey(data.stem ?? originalDoc?.stem)
         if (stem) {
-          const existing = await req.payload.find({ collection: 'questions', pagination: false, depth: 0, req })
+          const existing = await req.payload.find({
+            collection: 'questions',
+            depth: 0,
+            limit: 500,
+            where: originalDoc?.id != null ? { id: { not_equals: originalDoc.id } } : undefined,
+            select: { id: true, stem: true },
+            req,
+          })
           if (existing.docs.some((q) => q.id !== originalDoc?.id && stemKey(q.stem) === stem)) {
             req.payload.logger.warn({ questionId: data.questionId ?? originalDoc?.questionId }, 'Duplicate question stem detected')
           }
@@ -235,6 +255,13 @@ export const Questions: CollectionConfig = {
       type: 'relationship',
       relationTo: 'users',
       // Set by the hook from the signed-in user; never from the request.
+      access: { create: () => false, update: () => false },
+      admin: { readOnly: true, position: 'sidebar' },
+    },
+    {
+      name: 'lastEditedBy',
+      type: 'relationship',
+      relationTo: 'users',
       access: { create: () => false, update: () => false },
       admin: { readOnly: true, position: 'sidebar' },
     },

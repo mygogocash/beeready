@@ -150,7 +150,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
 
   function remove() {
     attempt(async () => {
-      const res = await deleteQuestion(id!, initial.questionId, shown ?? '')
+      const res = await deleteQuestion(id!, v.questionId, shown ?? '')
       if (!res.ok) return setError(res.error)
       router.replace('/questions')
       router.refresh()

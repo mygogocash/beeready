@@ -18,6 +18,7 @@ export default async function QuestionPage({ params }: { params: Promise<{ id: s
   const catalog = await loadCatalog(staff)
   const author = q.createdBy && typeof q.createdBy === 'object' ? q.createdBy : null
   const authorId = idOf(q.createdBy)
+  const lastEditorId = idOf(q.lastEditedBy)
   return (
     <>
       <PageHeader title={q.questionId} description="Edit while it is a draft; reviewers approve or send back." />
@@ -25,7 +26,7 @@ export default async function QuestionPage({ params }: { params: Promise<{ id: s
         id={q.id}
         status={q.status as Status}
         role={staff.role}
-        isAuthor={authorId != null && authorId === staff.user.id}
+        isAuthor={(authorId != null && authorId === staff.user.id) || (lastEditorId != null && lastEditorId === staff.user.id)}
         authorLabel={author ? author.name || author.email : authorId != null ? 'Another staff member' : null}
         reported={q.reportedByUsers ?? 0}
         catalog={catalog}
