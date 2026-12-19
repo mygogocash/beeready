@@ -83,7 +83,7 @@ export function RankLock({ rank }: { rank: FreeRankResponse }) {
     <View testID="free-rank-lock" style={{ borderColor: C.cocoa }} className={`gap-5 rounded-[24px] border-2 bg-white p-5 md:p-6 ${narrow ? 'items-center' : 'flex-row items-center'}`}>
       <Sticker name="bee-hourglass" size={96} />
       <View className={`flex-1 ${narrow ? 'w-full items-center' : ''}`}>
-        <T className="text-xl font-bold md:text-[22px]" style={{ color: C.cocoa }}>
+        <T className="text-xl font-bold md:text-[18px]" style={{ color: C.cocoa }}>
           ครบ {rank.minPlayers} คน เปิดอันดับ
         </T>
         <T className="mt-1 text-center md:text-left" style={{ color: C.cocoa }}>
@@ -111,10 +111,10 @@ function YouCard({ rank }: { rank: FreeRankResponse }) {
   return (
     <View testID="free-rank-you" style={{ borderColor: C.cocoa }} className="mb-3.5 flex-row items-center gap-3.5 rounded-[24px] border-2 bg-white p-4 md:gap-5 md:px-6 md:py-5">
       <View className="flex-row items-baseline">
-        <T className="text-[44px] font-bold leading-none md:text-[56px]" style={{ color: C.cocoa }}>
+        <T className="text-[34px] font-bold leading-none md:text-[40px]" style={{ color: C.cocoa }}>
           #{me.rank}
         </T>
-        <T className="ml-1 text-lg font-bold md:text-[22px]" style={{ color: C.cocoa }}>
+        <T className="ml-1 text-lg font-bold md:text-[18px]" style={{ color: C.cocoa }}>
           /{rank.total}
         </T>
       </View>
@@ -224,7 +224,7 @@ export function RankBoard({ rank }: { rank: FreeRankResponse }) {
           </>
         ) : null}
         <Link href="/free-rank" asChild>
-          <Pressable accessibilityRole="link" testID="free-rank-all" style={{ borderTopColor: LINE }} className="min-h-[52px] items-center justify-center border-t">
+          <Pressable accessibilityRole="link" testID="free-rank-all" style={{ borderTopColor: LINE }} className="min-h-[44px] items-center justify-center border-t">
             <T className="font-bold underline" style={{ color: C.cocoa }}>
               ดูทั้งหมด {rank.total} คน
             </T>
