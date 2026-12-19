@@ -10,7 +10,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
+import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
@@ -192,14 +192,6 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
         <Text variant="small" tone="muted">
           {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${trialDays} วัน`}
         </Text>
-        {signedIn ? null : (
-          <>
-            <SocialButtons verb="สมัคร" />
-            <Text variant="small" tone="muted" className="text-center">
-              หรือใช้อีเมล
-            </Text>
-          </>
-        )}
         <Field label="ชื่อเล่น" value={nickname} onChange={setNickname} placeholder="เช่น มายด์" error={errors.nickname} testID="reg-nickname" />
         <View className="gap-1.5">
           <Text variant="small" weight="medium">
@@ -250,6 +242,12 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
           </Text>
         ) : null}
         <Button block size="lg" variant="honey" label="ถัดไป" onPress={submit} busy={busy} testID="reg-next" />
+        {signedIn ? null : (
+          <>
+            <OrDivider />
+            <SocialButtons verb="สมัคร" />
+          </>
+        )}
         <View className="flex-row items-center justify-center gap-1">
           <Text variant="small">มีบัญชีแล้ว?</Text>
           <TextLink href="/kru/login" label="เข้าสู่ระบบ" />

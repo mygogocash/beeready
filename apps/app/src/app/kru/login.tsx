@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { AuthIntro, Field, SocialButtons } from '@/components/kru/auth';
+import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { Button, Card, Text, TextLink } from '@/components/bee';
 import { errorMessage, kruApi } from '@/lib/kru-api';
@@ -52,10 +52,6 @@ export default function Login() {
         <AuthIntro />
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
           <Text variant="h4">เข้าสู่ระบบ</Text>
-          <SocialButtons verb="เข้าสู่ระบบ" />
-          <Text variant="small" tone="muted" className="text-center">
-            หรือ
-          </Text>
           <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
           <Field label="รหัสผ่าน" value={password} onChange={setPassword} secure testID="login-password" />
           {error ? (
@@ -64,6 +60,8 @@ export default function Login() {
             </Text>
           ) : null}
           <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
+          <OrDivider />
+          <SocialButtons verb="เข้าสู่ระบบ" />
           <View className="items-center">
             <TextLink href="/kru/register" label={`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`} size="body" />
           </View>

@@ -49,6 +49,19 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
   );
 }
 
+/** A thin line with "หรือ" in the middle: between the default email method and the optional ones. */
+export function OrDivider() {
+  return (
+    <View className="flex-row items-center gap-3" accessibilityRole="none">
+      <View className="h-px flex-1 bg-cocoa-200" />
+      <Text variant="small" tone="muted">
+        หรือ
+      </Text>
+      <View className="h-px flex-1 bg-cocoa-200" />
+    </View>
+  );
+}
+
 export function Field({
   label,
   value,
