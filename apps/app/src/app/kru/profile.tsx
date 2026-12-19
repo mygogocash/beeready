@@ -68,16 +68,18 @@ export default function Profile() {
           </Text>
         </View>
         {me.trial.state === 'paid' ? null : (
-          <View testID="trial-countdown" className="w-full gap-2 md:w-auto md:min-w-[280px] md:max-w-[560px] md:flex-1">
-            <Text variant="body" tone="muted">
-              {me.trial.state === 'trial' ? 'ทดลองฟรี เหลืออีก' : 'ทดลองฟรีหมดแล้ว'}
-            </Text>
-            <View className="flex-row flex-wrap items-baseline gap-x-2">
-              <Text variant="h2">{me.trial.daysLeft}</Text>
-              <Text variant="h4">{`วัน จาก ${me.trial.totalDays} วัน`}</Text>
-              <Text variant="body" tone="muted" className="ml-auto">
-                หมดวันที่ {formatThaiDate(me.trial.lastDay)}
+          <View testID="trial-countdown" className="w-full gap-2 md:w-auto md:min-w-[280px] md:max-w-[600px] md:flex-1">
+            <View>
+              <Text variant="small" tone="muted">
+                {me.trial.state === 'trial' ? 'ทดลองฟรี เหลืออีก' : 'ทดลองฟรีหมดแล้ว'}
               </Text>
+              <View className="flex-row flex-wrap items-baseline gap-x-2">
+                <Text variant="num">{me.trial.daysLeft}</Text>
+                <Text variant="h4">{`วัน จาก ${me.trial.totalDays} วัน`}</Text>
+                <Text variant="small" tone="muted" className="ml-auto">
+                  หมดวันที่ {formatThaiDate(me.trial.lastDay)}
+                </Text>
+              </View>
             </View>
             <View className="rounded-full border border-cocoa-900 bg-white p-1">
               <ProgressLine pct={Math.round(((me.trial.totalDays - me.trial.daysLeft) / Math.max(1, me.trial.totalDays)) * 100)} />
