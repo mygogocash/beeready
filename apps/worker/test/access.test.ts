@@ -92,4 +92,68 @@ describe("free tier limits", () => {
 		await client.get("/api/access");
 		for (const u of ["ana-u1", "ana-u2", "ana-u3"]) expect((await client.post("/api/attempts", lesson(u))).status).toBe(201);
 	});
+
+	it("allows duplicate retry after daily limit, rejects backdated bypass and reset bypass, and locks analysis on /api/progress", async () => {
+		const guest = await signInGuest();
+		const first = lesson("ana-u1");
+		expect((await guest.post("/api/attempts", first)).status).toBe(201);
+		// Backdating finishedAt to yesterday must still charge today's daily_quota.
+		const yesterday = Date.now() - 86_400_000;
+		const backdated = attempt("lesson", "ana-u2", answersFor(unit("ana-u2").questionIds), {
+			startedAt: yesterday - 60_000,
+			finishedAt: yesterday,
+		});
+		expect((await guest.post("/api/attempts", backdated)).status).toBe(201);
+		// Now at 10/10 today: a new lesson fails 402.
+		expect((await guest.post("/api/attempts", lesson("ana-u3"))).status).toBe(402);
+		// Duplicate retry of an already-saved attempt still returns 200 (never 402).
+		const retry = await guest.post("/api/attempts", first);
+		expect(retry.status).toBe(200);
+		expect(retry.body.duplicate).toBe(true);
+		// Reusing an existing attempt ID with a different kind/setId returns 409.
+		const conflict = await guest.post("/api/attempts", { ...lesson("ana-u2"), id: first.id });
+		expect(conflict.status).toBe(409);
+		expect(conflict.body).toEqual({ error: "attempt_conflict" });
+		// Resetting progress must not reset today's daily_quota.
+		expect((await guest.post("/api/progress/reset")).status).toBe(200);
+		expect((await guest.post("/api/attempts", lesson("ana-u1"))).status).toBe(402);
+		// Analysis fields are cleared on /api/progress when analysisLocked is true.
+		const prog = await guest.progress();
+		expect(prog.topics).toEqual([]);
+		expect(prog.readiness).toBeNull();
+		expect(prog.recentMocks).toEqual([]);
+	});
+
+	it("limits distinct GET /api/check questions without double-charging attempts or re-checks", async () => {
+		const guest = await signInGuest();
+		const pool = (exam.subjects ?? []).flatMap((s) => s.units.flatMap((u) => u.questionIds)).slice(0, 11);
+		// Checking 10 distinct questions works; re-checking the first does not consume an 11th slot.
+		for (let i = 0; i < 10; i++) {
+			expect((await guest.get(`/api/check?q=${pool[i]}&c=0`)).status).toBe(200);
+		}
+		expect((await guest.get(`/api/check?q=${pool[0]}&c=1`)).status).toBe(200);
+		// The 11th distinct question is blocked with 402.
+		expect((await guest.get(`/api/check?q=${pool[10]}&c=0`)).status).toBe(402);
+		// Attempt submit still has its own quota (not double-charged by /api/check).
+		expect((await guest.post("/api/attempts", lesson("ana-u1"))).status).toBe(201);
+	});
+
+	it("rebuilds duplicate mock review from stored answers (does not leak key for altered choices)", async () => {
+		const { client, id } = await user("m_dup");
+		await client.get("/api/access");
+		const mock = exam.mocks![0]!;
+		const ids = mock1Pack.questions.map((q) => q.id);
+		const first = attempt("mock", mock.id, answersFor(ids));
+		const res1 = await client.post("/api/attempts", first);
+		expect(res1.status).toBe(201);
+		// Lock access afterwards: duplicate retry must still succeed from stored answers.
+		await env.DB.prepare("UPDATE promo_claim SET expires_at = 1 WHERE user_id = ?").bind(id).run();
+		const wrongAnswers = answersFor(ids, new Set(ids));
+		const res2 = await client.post("/api/attempts", { ...first, answers: wrongAnswers });
+		expect(res2.status).toBe(200);
+		expect(res2.body.duplicate).toBe(true);
+		expect(res2.body.storedAnswers).toBeUndefined();
+		// Review reflects the ORIGINAL stored attempt (all correct), not the altered retry choices.
+		expect(res2.body.review.every((r: { correct: boolean }) => r.correct)).toBe(true);
+	});
 });

@@ -57,9 +57,36 @@ D1 has no transactions. A studio save or status move sends the version the user 
 
 ### Lessons, practice sets, exam settings and reports
 
-The studio also edits the ครูผู้ช่วย content: `/lessons` and `/sets` (drafts by editors, published by an admin or reviewer; a published set needs published questions), `/settings` (official dates and full-set times, admin only) and `/reports` (what learners reported). Nothing writes to `content/kru` from the studio: the Export page previews `content/kru/lessons/*.json`, `sets.json` and `settings.json`, and a developer commits them. `bun run import:kru` copies the app's current lessons and sets into the CMS (idempotent). The app still reads official dates and full-set times from code until it is changed to read `settings.json`.
+The studio also edits the ครูผู้ช่วย content: `/lessons` and `/sets` (drafts by editors, published by an admin or reviewer; a published set needs published questions), `/settings` (admin only), and `/reports` (what learners reported). `bun run import:kru` copies the app's current lessons, practice sets, and `content/kru/questions/*.json` question bank into the CMS (idempotent, questions imported first as published). Nothing writes to `content/kru` directly from the studio: the Export page previews `content/kru/lessons/*.json`, `sets.json`, and `settings.json` for review and commit.
+
+**Live settings push (`PUT /api/admin/kru-settings`).** Saving a setting on `/settings` stores it in the admin D1 and pushes it live to the app Worker (`PUT /api/admin/kru-settings`), which serves all 6 keys from D1 (cached per isolate for 30 s):
+
+| Key | Purpose |
+|---|---|
+| `official-dates` | Official exam dates shown on the study calendar |
+| `full-sets` | Full mock-exam time limits |
+| `pricing` | Flat one-time pass prices (month / year, cut-from list price; minimum 10 THB) |
+| `promo` | Trial days, launch-promo spots and promo duration |
+| `sessions` | Max concurrent signed-in devices per user (`maxDevices`, 1–20; default `2`) |
+| `learning` | Daily plan question target (`dailyPlanSize`, 1–50; default `10`) and per-subject pass percentages (`subjectPassPct`) |
+
+Configure the push with a dedicated `SETTINGS_WRITE_TOKEN` secret (separate from `REPORTS_READ_TOKEN`) on both the app Worker and this admin Worker, and `SETTINGS_PUSH_URL` (the full `https://<host>/api/admin/kru-settings` URL) on the admin Worker. Without `SETTINGS_WRITE_TOKEN`, the Worker route returns 404.
 
 The reports inbox reads the app Worker's `GET /api/admin/reports` (bearer token, no learner identity, 180 days). Turn it on by setting the same random `REPORTS_READ_TOKEN` secret on the app Worker and this admin Worker, and `REPORTS_FEED_URL` (the app's full feed URL) as an admin var. Without them the app route answers 404 and the inbox says it is not connected.
+
+### Wave 2 R2 question bank and Drive importer
+
+The app Worker can serve an expanded ครูผู้ช่วย question bank directly from a private R2 bucket (`KRU_CONTENT_R2`: `beeready-kru-content-{dev,staging,prod}`) while keeping the 4 bundled sets as a fallback:
+
+- **Object layout:** `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, and `kru/live/flashcards.json`. Never upload these shards to public/static hosting: they contain `answerIndex`, `explanation`, `refRule`, and `trapNote`.
+- **Field separation:** `difficulty` (1–5) is in `PUBLIC_QUESTION_FIELDS` (sent to the browser); `refRule` and `trapNote` are in `ANSWER_FIELDS` (returned only in post-submit review items).
+- **Syllabus & majors:** 14 teaching majors (`major-01`–`major-14` / `MAJOR_01`–`MAJOR_14`) via `profile.majorId`; expanded `CAT01`, `CAT03` (keeping legacy `a-teacher-*` IDs), `CAT04`, `CAT05`, and Part C `c-sjt` topics; endpoints `GET /api/kru/catalog` and `GET /api/kru/flashcards` (`/kru/flashcards`).
+- **Importer CLI (`scripts/import-drive-qbank.ts`):** validate and build shards locally with `bun run qbank:fixture` or `--source <golden.jsonl> --engine <engine_600m.py> --major-count 100 --verify` (outputs to gitignored `.cache/kru-r2`; `--seed-local` handles local R2 seeding). Remote upload is always explicit and manual:
+  ```sh
+  bunx cf r2 buckets create --name beeready-kru-content-dev --location-hint apac --mode dev
+  bun run scripts/import-drive-qbank.ts --source <golden.jsonl> --flashcards <flashcards.jsonl> --engine <engine_600m.py> --major-count 100 --verify --upload --bucket beeready-kru-content-dev
+  ```
+- **Admin CMS note:** `apps/admin` continues to manage D1/R2 editorial workflows and `content/packs` exports. Live R2 question bank shards are produced by the importer CLI rather than auto-pushed by the admin UI.
 
 ## Cloudflare Access
 
@@ -85,17 +112,20 @@ An editor sends a question for review; a reviewer (or an admin) other than its a
 
 GitHub Actions runs these steps on `main` whenever `apps/admin/`, `packages/shared/` or `content/` change, and again after a release that was not verified ([CONTRIBUTING.md](CONTRIBUTING.md), "CD"). Use the manual steps below only when Actions cannot deploy, and not while a CI deploy is running. Afterwards, run CI on `main` by hand (Actions > CI > Run workflow), so that the dev release record matches what is live.
 
-The admin is the exception to BeeReady's `cf` deployment flow. `cf` 1.1 reports that OpenNext builds are unsupported and directs users to migrate to vinext; this project keeps Payload's official OpenNext Cloudflare path, so deploy this Worker with OpenNext's Wrangler adapter. The rest of BeeReady continues to use `cf`.
+The admin is the exception to BeeReady's `cf` deployment flow. `cf` 1.1 reports that OpenNext builds are unsupported and directs users to migrate to vinext; this project keeps Payload's official OpenNext Cloudflare path, so deploy this Worker with OpenNext's Wrangler adapter (the stale `apps/admin/cloudflare.config.ts` is removed and type generation uses `bunx wrangler types --config wrangler.jsonc`). The rest of BeeReady continues to use `cf`.
 
-The dedicated D1 database and R2 bucket are `beeready-admin-dev`; the Wrangler config includes the GoGoCash account ID and D1 ID. To migrate and deploy:
+The dedicated D1 database and R2 bucket are `beeready-admin-dev`; the Wrangler config includes the GoGoCash account ID and D1 ID. In CI (`deploy-admin-dev`), the build runs **before** migrations so a broken build never mutates remote D1:
 
 ```sh
 bun install
-bun run --filter @beeready/admin migrate:dev
-bun run --filter @beeready/admin deploy:dev
+cd apps/admin
+bunx wrangler types --config wrangler.jsonc
+bunx opennextjs-cloudflare build
+bun run migrate:dev
+bunx wrangler deploy --config wrangler.jsonc
 ```
 
-`migrate:dev` runs Payload migrations against the configured remote D1. `deploy:dev` builds with `bunx opennextjs-cloudflare` and uploads the resulting OpenNext Worker with `bunx wrangler deploy`. OpenNext's deploy wrapper tries to open a remote runtime proxy, which cannot authenticate when the Worker is protected by Cloudflare Access; direct Wrangler deployment avoids that proxy and uses the same generated Worker/config. The Worker needs a `PAYLOAD_SECRET`; set it once if provisioning a fresh environment without exposing its value:
+For manual deploys, `bun run --filter @beeready/admin deploy:dev` is also available (run `migrate:dev` only once — `deploy:dev` already runs migrations before building and deploying; do not run `migrate:dev` separately right before `deploy:dev`). OpenNext's deploy wrapper tries to open a remote runtime proxy, which cannot authenticate when the Worker is protected by Cloudflare Access; direct Wrangler deployment avoids that proxy and uses the same generated Worker/config. The Worker needs a `PAYLOAD_SECRET`; set it once if provisioning a fresh environment without exposing its value:
 
 ```sh
 openssl rand -hex 32 | bunx wrangler secret put PAYLOAD_SECRET --config apps/admin/wrangler.jsonc

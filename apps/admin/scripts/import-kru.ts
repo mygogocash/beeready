@@ -13,7 +13,7 @@ import config from '../src/payload.config'
 const payload = await getPayload({ config })
 try {
   const r = await importKruContent(payload)
-  console.log(`lessons: ${r.lessons} created, sets: ${r.sets} created, ${r.existing} already in the CMS`)
+  console.log(`questions: ${r.questions} created, lessons: ${r.lessons} created, sets: ${r.sets} created, ${r.existing} already in the CMS`)
 } catch (error) {
   console.error(error)
   process.exitCode = 1

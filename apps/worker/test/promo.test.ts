@@ -75,4 +75,12 @@ describe("launch promo", () => {
 		const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM promo_claim WHERE kind = 'promo'").first<{ n: number }>();
 		expect(n!.n).toBe(3);
 	});
+
+	it("does not write a promo claim on cross-site GET requests", async () => {
+		const c = await user("cs1");
+		const res = await c.request("GET", "/api/promo?ref=evil", undefined, { headers: { "sec-fetch-site": "cross-site" } });
+		expect(res.status).toBe(200);
+		expect((res.body as { mine: unknown }).mine).toBeNull();
+		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM promo_claim").first<{ n: number }>())!.n).toBe(0);
+	});
 });

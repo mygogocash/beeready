@@ -49,8 +49,13 @@ describe("free round", () => {
 		const { current } = (await client.get<FreeRoundResponse>("/api/free-round")).body;
 		const zeros = current.questions.map(() => 0);
 		expect((await client.post("/api/free-round/grade", { round: current.round + 50, answers: zeros })).status).toBe(404);
+		expect((await client.post("/api/free-round/grade", { round: -1, answers: zeros })).status).toBe(404);
 		expect((await client.post("/api/free-round/grade", { round: current.round, answers: [0] })).status).toBe(400);
 		expect((await client.post("/api/free-round/grade", { round: current.round, answers: zeros.map(() => 99) })).status).toBe(400);
 		expect((await client.post("/api/free-round/grade", { round: current.round })).status).toBe(400);
+		const big = await client.request("POST", "/api/free-round/grade", undefined, {
+			raw: JSON.stringify({ round: current.round, pad: "x".repeat(16 * 1024 + 10) }),
+		});
+		expect(big.status).toBe(413);
 	});
 });

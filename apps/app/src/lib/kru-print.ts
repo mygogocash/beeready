@@ -46,15 +46,26 @@ export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: st
   } catch {
     // Some browsers refuse; the tab only shows our own document anyway.
   }
-  writeDoc(w, WAIT_HTML);
+  if (!w.closed) writeDoc(w, WAIT_HTML);
   let data: KruPrintResponse;
   try {
     data = 'all' in target ? await kruApi.printAll(owner) : await kruApi.printLesson(target.lessonId, owner);
   } catch (e) {
-    w.close();
+    if (!w.closed) w.close();
     if (e instanceof ApiError && e.code === 'paid_only') return 'พิมพ์ทั้งชุดได้เฉพาะแพ็กเกจแบบชำระเงิน';
     return loadErrorMessage(e, 'เปิดหน้าพิมพ์ไม่สำเร็จ ลองอีกครั้ง');
   }
-  writeDoc(w, renderPrintHtml(data.lessons, { mode, userName: data.userName, assets: printAssets() }));
+  if (w.closed) return 'หน้าต่างพิมพ์ถูกปิดก่อนข้อมูลโหลดเสร็จ ลองอีกครั้ง';
+  try {
+    const html = renderPrintHtml(data.lessons, { mode, userName: data.userName, assets: printAssets() });
+    writeDoc(w, html);
+  } catch (e) {
+    try {
+      if (!w.closed) w.close();
+    } catch {
+      // ignore close errors
+    }
+    return loadErrorMessage(e, 'เตรียมหน้าพิมพ์ไม่สำเร็จ ลองอีกครั้ง');
+  }
   return null;
 }

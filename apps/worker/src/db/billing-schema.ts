@@ -16,8 +16,16 @@ export const pass = sqliteTable(
     createdAt: integer('created_at').notNull(),
     startsAt: integer('starts_at').notNull(),
     expiresAt: integer('expires_at').notNull(),
+    /** Stripe PaymentIntent ID when paid, used for refund/dispute lookups. */
+    paymentIntentId: text('payment_intent_id'),
+    /** Unix ms when a refunded/disputed pass was revoked, or null while valid. */
+    revokedAt: integer('revoked_at'),
   },
-  (t) => [index('pass_user_id_idx').on(t.userId), index('pass_plan_idx').on(t.plan)],
+  (t) => [
+    index('pass_user_id_idx').on(t.userId),
+    index('pass_plan_idx').on(t.plan),
+    index('pass_payment_intent_idx').on(t.paymentIntentId),
+  ],
 );
 
 /** Anonymous sales ledger (no user ID): the seat counters read it, and it survives account deletion. */
@@ -32,10 +40,14 @@ export const passSale = sqliteTable('pass_sale', {
  * Launch promo / no-card trial claims (promo.ts): one per user. kind 'promo' = free access for the
  * first N sign-ups, 'trial' = the 7-day trial after they are gone. `ref` is the QR / link source tag.
  */
-export const promoClaim = sqliteTable('promo_claim', {
-  userId: text('user_id').primaryKey(),
-  kind: text('kind').notNull(),
-  ref: text('ref'),
-  claimedAt: integer('claimed_at').notNull(),
-  expiresAt: integer('expires_at').notNull(),
-});
+export const promoClaim = sqliteTable(
+  'promo_claim',
+  {
+    userId: text('user_id').primaryKey(),
+    kind: text('kind').notNull(),
+    ref: text('ref'),
+    claimedAt: integer('claimed_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (t) => [index('promo_claim_kind_idx').on(t.kind)],
+);

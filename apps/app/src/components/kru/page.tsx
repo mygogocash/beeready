@@ -23,7 +23,7 @@ import {
   TrialPill,
 } from '@/components/bee';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { refreshKruMe, setKruMe, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
 import { useTrialDays } from '@/lib/trial-days';
 
@@ -235,7 +235,28 @@ export function KruPage({
         <Footer />
       </ScrollView>
       <KruToast />
+      {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
     </View>
+  );
+}
+
+/** Shown when any /api/kru/* call fails with 401 session_evicted (#50). */
+function SessionEvictedPopup() {
+  const evicted = useKruSessionEvicted();
+  const goLogin = () => {
+    clearKruSessionEvicted();
+    router.replace('/kru/login');
+  };
+  return (
+    <Popup visible={evicted} onClose={goLogin} title="ออกจากระบบอัตโนมัติ" testID="session-evicted-popup">
+      <View className="items-center gap-4">
+        <Sticker name="state-lock" size={88} />
+        <Text className="text-center">
+          บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่นเกินจำนวนที่กำหนด ระบบจึงออกจากระบบในอุปกรณ์นี้เพื่อความปลอดภัย
+        </Text>
+        <Button label="เข้าสู่ระบบอีกครั้ง" variant="honey" onPress={goLogin} testID="session-evicted-login" />
+      </View>
+    </Popup>
   );
 }
 
@@ -287,7 +308,7 @@ export function TrialGate() {
         {`ทดลองใช้ฟรีครบ ${trialDays} วันแล้ว`}
       </Text>
       <Text className="max-w-[520px] text-center">เลือกแพ็กเกจเพื่อเรียนและฝึกต่อ ผลการฝึกและเฉลยที่ทำไว้ยังดูได้ตามเดิม</Text>
-      <Button href="/kru/profile" label="ดูแพ็กเกจ" className="self-center" />
+      <Button href="/kru/plans" label="ดูแพ็กเกจ" className="self-center" testID="trial-gate-plans" />
     </Card>
   );
 }

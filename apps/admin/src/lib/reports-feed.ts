@@ -14,7 +14,12 @@ export async function fetchReports(env: Record<string, string | undefined>, fetc
   const token = env.REPORTS_READ_TOKEN?.trim()
   if (!url || !token) return { state: 'off' }
   try {
-    const res = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' })
+    const res = await fetcher(url, {
+      headers: { authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5_000),
+    })
     if (!res.ok) return { state: 'error', message: `The app answered ${res.status}.` }
     const body = (await res.json()) as { reports?: FeedReport[] }
     if (!Array.isArray(body.reports)) return { state: 'error', message: 'The app sent an unexpected answer.' }
@@ -28,7 +33,7 @@ export async function fetchReports(env: Record<string, string | undefined>, fetc
 export function groupReports(reports: FeedReport[]): QuestionReports[] {
   const by = new Map<string, QuestionReports>()
   for (const r of reports) {
-    const g = by.get(r.questionId) ?? { questionId: r.questionId, count: 0, latest: 0, reasons: {}, notes: [] }
+    const g = by.get(r.questionId) ?? { questionId: r.questionId, count: 0, latest: 0, reasons: Object.create(null) as Record<string, number>, notes: [] }
     g.count++
     g.latest = Math.max(g.latest, r.createdAt)
     g.reasons[r.reason] = (g.reasons[r.reason] ?? 0) + 1

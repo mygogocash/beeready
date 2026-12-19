@@ -15,6 +15,13 @@ const key = new Map<string, KeyedQuestion>(
 
 /** A new email learner with a profile (register step 1 done), signed in on this page. */
 async function signUp(page: import('@playwright/test').Page, baseURL: string) {
+  // Check features before signing up so we never create unverified @example.com users or trigger
+  // bounced Resend mail when email verification is enabled on the target Worker.
+  const featuresRes = await page.request.get('/api/features');
+  if (featuresRes.ok()) {
+    const features = (await featuresRes.json()) as { emailVerification?: boolean };
+    test.skip(features.emailVerification === true, 'email verification is on: skipping @example.com sign-up');
+  }
   await page.goto('/kru/login');
   // Writes from a page carry its Origin (the Worker and Better Auth check it).
   const headers = { origin: new URL(baseURL).origin };
@@ -24,8 +31,7 @@ async function signUp(page: import('@playwright/test').Page, baseURL: string) {
   });
   expect(res.status(), await res.text()).toBe(200);
   const body = (await res.json()) as { token: string | null; user: { id: string } };
-  // Where sign-up needs a verified email (the deployed Workers send mail), it issues no session:
-  // these tests need one, so they run on a Worker without a mail sender (local, CI) only.
+  // Fallback for older servers that do not expose emailVerification on /api/features.
   test.skip(body.token === null, 'email verification is on: sign-up gives no session here');
   const userId = body.user.id;
   const profile = await page.request.put('/api/kru/profile', {
@@ -92,6 +98,16 @@ test('the privacy and terms pages open without signing in', async ({ page }) => 
   expect(new URL(page.url()).pathname).toBe('/kru/terms');
 });
 
+test('the login page links to forgot-password and the forgot-password page opens publicly', async ({ page }) => {
+  await page.goto('/kru/login');
+  const forgotLink = page.getByRole('link', { name: 'ลืมรหัสผ่าน?' });
+  await expect(forgotLink).toBeVisible();
+  await expect(forgotLink).toHaveAttribute('href', '/kru/forgot-password');
+  await forgotLink.click();
+  await expect(page).toHaveURL(/\/kru\/forgot-password$/);
+  await expect(page.getByRole('textbox')).toBeVisible();
+});
+
 test('Profile deletes the account and its data after typing the word', async ({ page, baseURL }) => {
   await signUp(page, baseURL!);
   await page.goto('/kru/profile');
@@ -125,4 +141,39 @@ test('All lessons searches, filters with live counts, and clears an empty result
   // A search that matches nothing shows the no-results state too.
   await page.getByTestId('lesson-search').fill('zzzz-no-such-lesson');
   await expect(page.getByTestId('lessons-empty')).toBeVisible();
+});
+
+test('Profile picks major-06 and persists it after reload', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/profile');
+  await page.getByTestId('edit-info').click();
+  await expect(page.getByTestId('major-picker')).toBeVisible();
+  const majorOption = page.getByTestId('major-option-major-06');
+  await expect(majorOption).toContainText('คอมพิวเตอร์');
+  await majorOption.click();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/kru/profile') && r.request().method() === 'PUT');
+  await page.getByTestId('info-save').click();
+  expect((await saved).status()).toBe(200);
+  await expect(page.getByTestId('profile-major-value')).toContainText('คอมพิวเตอร์');
+  await page.reload();
+  await expect(page.getByTestId('profile-major-value')).toContainText('คอมพิวเตอร์');
+});
+
+test('Flashcards page loads cleanly without errors', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  const res = await page.goto('/kru/flashcards');
+  expect(res?.status()).toBe(200);
+  await expect(page.getByTestId('kru-flashcards')).toBeVisible();
+  // Bundled mode serves an empty state; R2-seeded mode renders interactive flashcards.
+  const readyState = page.getByTestId('flashcards-empty').or(page.getByTestId('flashcard-card'));
+  await expect(readyState).toBeVisible();
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
 });

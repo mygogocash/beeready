@@ -67,16 +67,16 @@ describe('first user on the Workers runtime', () => {
     const body = (await res.json()) as { token?: string; user?: User }
     expect(res.status, JSON.stringify(body)).toBe(200)
     expect(body.user).toMatchObject({ email: EMAIL, name: 'First Admin', role: 'admin' })
-    expect(body.token).toBeTruthy()
+    // Token is removed from JSON responses (removeTokenFromResponses: true); only the httpOnly cookie is set.
+    expect(body.token).toBeUndefined()
 
-    // Signed in: the cookie the admin panel keeps, and the token, both resolve to the new admin.
+    // Signed in: the cookie the admin panel keeps resolves to the new admin.
     const cookie = res.headers.get('set-cookie') ?? ''
     expect(cookie).toMatch(/^payload-token=[^;]+;/)
     expect(cookie).toMatch(/HttpOnly/i)
-    for (const headers of [{ Cookie: cookie.split(';')[0] }, { Authorization: `JWT ${body.token}` }]) {
-      const me = (await (await api('GET', '/users/me', { headers })).json()) as { user?: User | null }
-      expect(me.user).toMatchObject({ id: body.user!.id, email: EMAIL, role: 'admin' })
-    }
+    expect(cookie).toMatch(/SameSite=Strict/i)
+    const me = (await (await api('GET', '/users/me', { headers: { Cookie: cookie.split(';')[0] } })).json()) as { user?: User | null }
+    expect(me.user).toMatchObject({ id: body.user!.id, email: EMAIL, role: 'admin' })
 
     const stored = await users()
     expect(stored).toHaveLength(1)
@@ -90,7 +90,8 @@ describe('first user on the Workers runtime', () => {
     const body = (await res.json()) as { token?: string; user?: User }
     expect(res.status, JSON.stringify(body)).toBe(200)
     expect(body.user?.role).toBe('admin')
-    expect(body.token).toBeTruthy()
+    expect(body.token).toBeUndefined()
+    expect(res.headers.get('set-cookie') ?? '').toMatch(/^payload-token=[^;]+;/)
   })
 
   it('refuses a second first-register', async () => {

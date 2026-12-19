@@ -43,13 +43,31 @@ export const as = (staff: Staff) => ({ user: staff.user, overrideAccess: false a
 /** A server action's answer (one shape: this package compiles without strictNullChecks). */
 export type ActionResult<T = undefined> = { ok: boolean; data?: T; error?: string }
 
-/** The message to show for a refused or failed write (Payload's APIError and ValidationError). */
+const INTERNAL_ERROR_RE = /SQLITE|D1_ERROR|no such (?:table|column)|UNIQUE constraint|FOREIGN KEY constraint|NOT NULL constraint|CHECK constraint|syntax error/i
+
+/** The message to show for a refused or failed write without leaking internal SQLite/runtime errors. */
 export function errorMessage(error: unknown): string {
   if (error && typeof error === 'object') {
-    const e = error as { message?: string; data?: { errors?: { message?: string; path?: string }[] } }
-    const details = e.data?.errors?.map((x) => (x.path ? `${x.path}: ${x.message}` : x.message)).filter(Boolean)
+    const e = error as {
+      name?: string
+      message?: string
+      status?: number
+      isPublic?: boolean
+      data?: { errors?: { message?: string; path?: string }[] }
+    }
+    const isRuntimeError =
+      e.name === 'TypeError' ||
+      e.name === 'ReferenceError' ||
+      e.name === 'RangeError' ||
+      e.name === 'SyntaxError'
+    if (isRuntimeError || (typeof e.status === 'number' && e.status >= 500) || e.isPublic === false) {
+      return 'Something went wrong. Please try again.'
+    }
+    const details = e.data?.errors
+      ?.map((x) => (x.path ? `${x.path}: ${x.message}` : x.message))
+      .filter((msg): msg is string => Boolean(msg) && !INTERNAL_ERROR_RE.test(msg))
     if (details?.length) return details.join(' · ')
-    if (e.message) return e.message
+    if (e.message && !INTERNAL_ERROR_RE.test(e.message)) return e.message
   }
   return 'Something went wrong. Please try again.'
 }

@@ -105,6 +105,7 @@ export interface ReportRequest {
 export interface FeaturesResponse {
   google: boolean;
   line: boolean;
+  emailVerification?: boolean;
   env: string;
 }
 

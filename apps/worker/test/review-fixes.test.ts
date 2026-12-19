@@ -5,11 +5,14 @@
  * 3. question reports could be flooded;
  * 4. the summary scanned every attempt (scale benchmark with a 5,000-attempt user).
  */
-import { runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, runInDurableObject, waitOnExecutionContext } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
+import { readJsonLimited, readTextLimited } from "../src/http";
+import worker from "../src/index";
 import { REPORTS_PER_DAY } from "../src/progress-do";
-import { answersFor, attempt, exam, mock1Pack, signInGuest, unit, userProgress, validProfile } from "./helpers";
+import { ORIGIN, answersFor, attempt, exam, mock1Pack, signInGuest, unit, userProgress, validProfile } from "./helpers";
 
 const DAY_MS = 86_400_000;
 const PLACEMENT_IDS = exam.placement!;
@@ -226,5 +229,72 @@ describe("review 4: the summary reads a bounded number of rows", () => {
 		expect(after.totals).toEqual(before.totals);
 		expect(after.xp).toBe(before.xp);
 		expect(after.streak).toEqual(before.streak);
+	});
+});
+
+describe("sprint 1 hardening", () => {
+	it("readTextLimited cancels the stream on overflow and readJsonLimited handles empty/invalid JSON", async () => {
+		let canceled = false;
+		const stream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new Uint8Array(100));
+				controller.enqueue(new Uint8Array(100));
+			},
+			cancel() {
+				canceled = true;
+			},
+		});
+		const req = new Request(`${ORIGIN}/test`, { method: "POST", body: stream });
+		expect(await readTextLimited(req, 50)).toEqual({ ok: false, tooLarge: true });
+		expect(canceled).toBe(true);
+
+		expect(await readJsonLimited(new Request(`${ORIGIN}/test`, { method: "POST", body: "" }), 50, { empty: true })).toEqual({
+			ok: true,
+			data: { empty: true },
+		});
+		expect(await readJsonLimited(new Request(`${ORIGIN}/test`, { method: "POST", body: "{" }), 50)).toEqual({
+			ok: false,
+			tooLarge: false,
+		});
+	});
+
+	it("rejects Sec-Fetch-Site: cross-site on mutating API requests", async () => {
+		const guest = await signInGuest();
+		const res = await guest.request("PUT", "/api/profile", validProfile, { headers: { "sec-fetch-site": "cross-site" } });
+		expect(res.status).toBe(403);
+		expect(res.body).toEqual({ error: "cross_site_forbidden" });
+	});
+
+	it("exposes emailVerification on GET /api/features", async () => {
+		const guest = await signInGuest();
+		const res = await guest.get<{ emailVerification?: boolean }>("/api/features");
+		expect(res.status).toBe(200);
+		expect(res.body.emailVerification).toBe(false);
+	});
+
+	it("PUT /api/admin/kru-settings requires SETTINGS_WRITE_TOKEN (not REPORTS_READ_TOKEN) and accepts sessions & learning", async () => {
+		type WorkerEnv = Parameters<typeof worker.fetch>[1] & { SETTINGS_WRITE_TOKEN?: string };
+		type IncomingRequest = Parameters<typeof worker.fetch>[0];
+		const put = async (extra: Partial<WorkerEnv>, auth: string | undefined, body: unknown) => {
+			const ctx = createExecutionContext();
+			Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+			const headers: Record<string, string> = { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) };
+			const res = await worker.fetch(
+				new Request(`${ORIGIN}/api/admin/kru-settings`, { method: "PUT", headers, body: JSON.stringify(body) }) as IncomingRequest,
+				{ ...(env as unknown as WorkerEnv), ...extra },
+				ctx,
+			);
+			await waitOnExecutionContext(ctx);
+			return res;
+		};
+		// REPORTS_READ_TOKEN alone does NOT grant write access (404).
+		expect((await put({ REPORTS_READ_TOKEN: "r" }, "Bearer r", { key: "sessions", value: { maxDevices: 3 } })).status).toBe(404);
+		// Wrong token gets 401.
+		expect((await put({ SETTINGS_WRITE_TOKEN: "w" }, "Bearer r", { key: "sessions", value: { maxDevices: 3 } })).status).toBe(401);
+		// Accepts sessions and learning with valid SETTINGS_WRITE_TOKEN.
+		expect((await put({ SETTINGS_WRITE_TOKEN: "w" }, "Bearer w", { key: "sessions", value: { maxDevices: 3 } })).status).toBe(200);
+		expect(
+			(await put({ SETTINGS_WRITE_TOKEN: "w" }, "Bearer w", { key: "learning", value: { dailyPlanSize: 12, subjectPassPct: { thai: 65 } } })).status,
+		).toBe(200);
 	});
 });

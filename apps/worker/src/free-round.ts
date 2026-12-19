@@ -10,6 +10,7 @@ import type { Hono } from 'hono';
 
 import { checkableQuestion, practicePool } from './content';
 import type { Env } from './env';
+import { readJsonLimited } from './http';
 
 /**
  * The free round: one permanent public link / QR, no sign-in. Ten practice questions a day. The
@@ -80,9 +81,15 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     if (!(await c.env.ANSWER_CHECK_LIMIT.limit({ key: `free:${ip}` })).success) {
       return c.json({ error: 'too_many_checks' }, 429, { 'Retry-After': '60' });
     }
-    const body = (await c.req.json().catch(() => null)) as Partial<FreeRoundGradeRequest> | null;
+    const parsed = await readJsonLimited<Partial<FreeRoundGradeRequest>>(c.req.raw, 16 * 1024);
+    if (!parsed.ok) {
+      return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_answers' }, parsed.tooLarge ? 413 : 400);
+    }
+    const body = parsed.data;
     const r = roundAt(Date.now());
-    if (typeof body?.round !== 'number' || (body.round !== r && body.round !== r - 1)) return c.json({ error: 'round_over' }, 404);
+    if (typeof body?.round !== 'number' || !Number.isInteger(body.round) || body.round < 0 || (body.round !== r && body.round !== r - 1)) {
+      return c.json({ error: 'round_over' }, 404);
+    }
     const ids = roundIds(body.round);
     const answers = body.answers;
     if (!Array.isArray(answers) || answers.length !== ids.length) return c.json({ error: 'invalid_answers' }, 400);

@@ -71,6 +71,10 @@ export function setContent(setId: string): { info: KruSetInfo; questionIds: stri
   return info && questionIds ? { info: withSetting(info), questionIds } : undefined;
 }
 
+export function bundledSetQuestionIds(setId: string): string[] | undefined {
+  return SETS[setId];
+}
+
 /** Problems in the bundled content (empty when fine). Checked by the tests. */
 export function validateKruContent(): string[] {
   const errors: string[] = [];

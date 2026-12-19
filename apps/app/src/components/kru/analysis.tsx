@@ -1,4 +1,4 @@
-import { type FocusItem, SCORE_STATUS_TEXT, type ScoreLine } from '@beeready/shared';
+import { type FocusItem, SCORE_STATUS_TEXT, type ScoreLine, type SubjectAnalysis } from '@beeready/shared';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
@@ -43,13 +43,18 @@ export function AnalysisBlock({
       <View className="min-w-full sm:min-w-[280px] flex-[1.4] pt-6">
         <ScoreColumns
           passPct={passPct}
-          columns={columns.map((c) => ({
-            label: c.label,
-            pct: c.line.pct,
-            status: COLUMN_STATUS[c.line.status],
-            statusText: SCORE_STATUS_TEXT[c.line.status],
-            testID: `score-${c.label}`,
-          }))}
+          columns={columns.map((c) => {
+            const subPass = (c.line as Partial<SubjectAnalysis>).passPct;
+            return {
+              label: c.label,
+              pct: c.line.pct,
+              status: COLUMN_STATUS[c.line.status],
+              statusText: SCORE_STATUS_TEXT[c.line.status],
+              passPct: typeof subPass === 'number' ? subPass : undefined,
+              gap: c.line.gap,
+              testID: `score-${c.label}`,
+            };
+          })}
         />
       </View>
     </View>

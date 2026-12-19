@@ -1,19 +1,19 @@
-import { DELETE_CONFIRM_WORD, type Avatar, type KruProfile, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
+import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Card, Divider, Download, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Popup, ProgressLine, Text, TextField, TextLink } from '@/components/bee';
+import { Button, Card, Divider, Download, ErrorState, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Pill, Popup, ProgressLine, Text, TextField, TextLink } from '@/components/bee';
 
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
-import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
+import { AvatarPicker, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { ApiError } from '@/lib/api';
-import { fieldErrors, formError, kruApi } from '@/lib/kru-api';
+import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { showToast, toastError } from '@/lib/kru-toast';
 import { saveFile } from '@/lib/save-file';
 import { deleteAccount, exportMyData } from '@/lib/store';
-import { getKruMe, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
+import { getKruMe, refreshKruMe, setKruMe, useKruData, useKruMe } from '@/lib/kru-hooks';
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
 
@@ -56,6 +56,11 @@ export default function Profile() {
     }
   };
   const empty = isNotebookEmpty(p.notebook);
+  const providers = me.user.providers?.length ? me.user.providers : me.user.provider ? [me.user.provider] : [];
+  const providerLabels = providers.length ? providers.map((pr) => PROVIDER_TEXT[pr]).join(', ') : null;
+  const passUntil = me.passUntil ?? me.trial.passUntil ?? null;
+  const planSource = me.planSource ?? me.trial.planSource ?? (me.trial.state === 'paid' ? 'pass' : me.trial.state);
+  const hasActivePass = planSource === 'pass' && typeof passUntil === 'number' && passUntil > Date.now();
   return (
     <KruPage testID="kru-profile">
       <BackLink href="/kru" label="กลับหน้าแรก" />
@@ -64,7 +69,7 @@ export default function Profile() {
         <View className="flex-1">
           <Text variant="h1">{p.fullName || p.nickname}</Text>
           <Text variant="small" tone="muted">
-            {me.user.provider ? `เข้าสู่ระบบด้วย ${PROVIDER_TEXT[me.user.provider]} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
+            {providerLabels ? `เข้าสู่ระบบด้วย ${providerLabels} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
           </Text>
         </View>
         {me.trial.state === 'paid' ? null : (
@@ -124,6 +129,7 @@ export default function Profile() {
             )}
           </NotebookPaper>
           {/* Keyed by learner: another account signing in drops a confirmation typed for this one. */}
+          <DevicesCard key={`dev-${me.user.id}`} userId={me.user.id} />
           <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
         </View>
 
@@ -138,6 +144,7 @@ export default function Profile() {
                 if (n.nickname !== b.nickname) patch.nickname = n.nickname;
                 if (n.fullName !== b.fullName) patch.fullName = n.fullName;
                 if (n.birthday !== b.birthday) patch.birthday = n.birthday;
+                if ((n.majorId ?? null) !== (b.majorId ?? null)) patch.majorId = n.majorId ?? null;
                 if (JSON.stringify(n.avatar) !== JSON.stringify(b.avatar)) patch.avatar = n.avatar;
                 if (Object.keys(patch).length) await save(me.user.id, patch);
                 setEditInfo(false);
@@ -149,8 +156,9 @@ export default function Profile() {
                     ['ชื่อ', p.fullName || '–'],
                     ['ชื่อเล่น', p.nickname],
                     ['วันเกิด', p.birthday ? formatThaiDate(p.birthday) : '–'],
+                    ['วิชาเอก', p.majorId ? (kruMajor(p.majorId)?.title ?? p.majorId) : 'ยังไม่ระบุ'],
                     ['อีเมล', me.user.email ?? '–'],
-                    ['เข้าสู่ระบบด้วย', me.user.provider ? PROVIDER_TEXT[me.user.provider] : '–'],
+                    ['เข้าสู่ระบบด้วย', providerLabels ?? '–'],
                   ] as const
                 ).map(([k, v]) => (
                   <View key={k} className="flex-row gap-3">
@@ -158,7 +166,13 @@ export default function Profile() {
                       {k}
                     </Text>
                     {/* A long email breaks anywhere instead of pushing past a narrow screen. */}
-                    <Text variant="body" weight="medium" className="flex-1" style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}>
+                    <Text
+                      variant="body"
+                      weight="medium"
+                      className="flex-1"
+                      testID={k === 'วิชาเอก' ? 'profile-major-value' : undefined}
+                      style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}
+                    >
                       {v}
                     </Text>
                   </View>
@@ -178,14 +192,26 @@ export default function Profile() {
             <Highlight size="small" tone="white">
               แผนของฉัน
             </Highlight>
-            {me.trial.state === 'paid' ? (
-              <Text variant="h2">สมาชิก</Text>
+            {hasActivePass || me.trial.state === 'paid' ? (
+              <View className="gap-1">
+                <Text variant="h2">สมาชิก</Text>
+                {passUntil && passUntil > Date.now() ? (
+                  <Text variant="small" testID="plan-pass-until">
+                    {`ใช้งานเต็มรูปแบบได้ถึง ${formatThaiDate(bangkokDay(passUntil))}`}
+                  </Text>
+                ) : null}
+              </View>
+            ) : planSource === 'promo' ? (
+              <View className="gap-1">
+                <Text variant="h2">สิทธิ์โปรโมชัน</Text>
+                <Text variant="small">
+                  {`ใช้งานได้ถึง ${formatThaiDate(me.trial.lastDay)}`}
+                </Text>
+              </View>
             ) : (
-              <>
-                <Text variant="h2">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</Text>
-              </>
+              <Text variant="h2">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</Text>
             )}
-            <Button label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled />
+            <Button href="/kru/plans" label="ดูแพ็กเกจ" testID="profile-plans-link" />
           </Card>
 
         </View>
@@ -241,6 +267,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   const base = useRef(profile);
   const [nickname, setNickname] = useState(profile.nickname);
   const [fullName, setFullName] = useState(profile.fullName);
+  const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
   const [bd, setBd] = useState(() => {
     if (!profile.birthday) return { d: '', m: '', y: '' };
@@ -259,7 +286,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     if (any && !birthday) return setErrors({ birthday: 'วันเกิดไม่ถูกต้อง' });
     setBusy(true);
     try {
-      await onSave({ ...profile, nickname, fullName, birthday, avatar }, base.current);
+      await onSave({ ...profile, nickname, fullName, birthday, majorId, avatar }, base.current);
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
@@ -285,6 +312,12 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
           </Text>
         ) : null}
       </View>
+      <View className="gap-1.5">
+        <Text variant="small" weight="medium">
+          วิชาเอกเป้าหมาย
+        </Text>
+        <MajorPicker value={majorId} onChange={when(setMajorId)} error={errors.majorId} disabled={busy || disabled} />
+      </View>
       <Text variant="small" weight="medium">
         รูปโปรไฟล์
       </Text>
@@ -299,6 +332,114 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
         <Button label="บันทึก" busy={busy} disabled={disabled} onPress={submit} testID="info-save" />
       </View>
     </View>
+  );
+}
+
+function describeUserAgent(ua: string | null): string {
+  if (!ua) return 'เบราว์เซอร์ไม่ทราบชนิด';
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Chrome\//.test(ua) && !/Chromium\//.test(ua)
+      ? 'Chrome'
+      : /Safari\//.test(ua) && !/Chrome\//.test(ua)
+        ? 'Safari'
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /Line\//i.test(ua)
+            ? 'LINE Browser'
+            : 'เบราว์เซอร์';
+  const os = /iPhone|iPad|iPod/.test(ua)
+    ? 'iOS'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /Mac OS X|Macintosh/.test(ua)
+        ? 'macOS'
+        : /Windows/.test(ua)
+          ? 'Windows'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : '';
+  return os ? `${browser} บน ${os}` : browser;
+}
+
+/** Active devices card (#50): lists current sessions with limit and per-device sign-out. */
+function DevicesCard({ userId }: { userId: string }) {
+  const sessions = useKruData(() => kruApi.sessions(userId), [userId], { toast: false });
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const revoke = async (s: KruSessionItem) => {
+    if (revokingId) return;
+    setRevokingId(s.id);
+    try {
+      await kruApi.revokeSession(s.id, userId);
+      if (s.current) {
+        setKruMe(null);
+        router.replace('/kru/login');
+        return;
+      }
+      showToast('ออกจากระบบอุปกรณ์นั้นแล้ว');
+      sessions.reload();
+    } catch (e) {
+      toastError(e, 'ออกจากระบบอุปกรณ์ไม่สำเร็จ ลองอีกครั้ง');
+    } finally {
+      setRevokingId(null);
+    }
+  };
+  const list = sessions.data?.sessions ?? [];
+  const max = sessions.data?.maxDevices ?? 2;
+  return (
+    <Card testID="active-devices-card" tone="white" size="card" className="gap-4">
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Highlight size="small">อุปกรณ์ที่เข้าสู่ระบบอยู่</Highlight>
+        <Pill testID="devices-limit-pill">
+          <Text variant="caption" weight="bold">{`${list.length} / ${max} เครื่อง`}</Text>
+        </Pill>
+      </View>
+      <Text variant="small" tone="muted">
+        {`เข้าสู่ระบบพร้อมกันได้สูงสุด ${max} อุปกรณ์ หากเกินจำนวนระบบจะออกจากระบบเครื่องเก่าให้อัตโนมัติ`}
+      </Text>
+      {sessions.loading && !sessions.data ? <Loading /> : null}
+      {sessions.error && !sessions.data ? (
+        <ErrorState message={errorMessage(sessions.error, 'โหลดรายการอุปกรณ์ไม่สำเร็จ')} onRetry={sessions.reload} />
+      ) : null}
+      {sessions.data ? (
+        <View className="gap-3" testID="devices-list">
+          {list.length === 0 ? (
+            <Text variant="small" tone="muted">ไม่พบอุปกรณ์อื่นที่เข้าสู่ระบบอยู่</Text>
+          ) : (
+            list.map((s) => (
+              <View
+                key={s.id}
+                testID={`device-row-${s.id}`}
+                className="flex-row flex-wrap items-center justify-between gap-3 rounded-[16px] border border-cocoa-200 bg-hive-100 p-4"
+              >
+                <View className="min-w-[180px] flex-1 gap-1">
+                  <View className="flex-row flex-wrap items-center gap-2">
+                    <Text weight="bold">{describeUserAgent(s.userAgent)}</Text>
+                    {s.current ? (
+                      <Pill>
+                        <Text variant="caption" weight="bold">เครื่องนี้</Text>
+                      </Pill>
+                    ) : null}
+                  </View>
+                  <Text variant="caption" tone="muted">
+                    {`เข้าสู่ระบบเมื่อ ${formatThaiDate(bangkokDay(s.createdAt))}`}
+                  </Text>
+                </View>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  label="ออกจากระบบ"
+                  busy={revokingId === s.id}
+                  disabled={!!revokingId && revokingId !== s.id}
+                  onPress={() => void revoke(s)}
+                  testID={`device-revoke-${s.id}`}
+                />
+              </View>
+            ))
+          )}
+        </View>
+      ) : null}
+    </Card>
   );
 }
 

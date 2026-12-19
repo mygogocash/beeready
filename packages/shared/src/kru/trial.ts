@@ -20,6 +20,10 @@ export interface TrialStatus {
   lastDay: string;
   /** May the learner open lessons and practice sets? */
   hasAccess: boolean;
+  /** Latest paid pass expiry (Unix ms), if any. */
+  passUntil?: number | null;
+  /** Source of the learner's current plan state. */
+  planSource?: 'pass' | 'promo' | 'trial' | 'expired';
 }
 
 export function trialStatus(signedUpAtMs: number, nowMs: number, paid = false, trialDays = TRIAL_DAYS): TrialStatus {

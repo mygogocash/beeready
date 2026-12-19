@@ -1,21 +1,32 @@
-import { PORTFOLIO_NOTE, PORTFOLIO_SECTIONS, portfolioPct, sectionDone } from '@beeready/shared';
+import { PORTFOLIO_NOTE, PORTFOLIO_SECTIONS, kruPart, portfolioPct, sectionDone } from '@beeready/shared';
 import { View } from 'react-native';
 
-import { Card, DarkStrip, NumberedRow, PartBannerCard, Pill, ProgressLine, Sticker, Text } from '@/components/bee';
+import { Button, Card, DarkStrip, Loading, NumberedRow, PartBannerCard, Pill, ProgressLine, Sticker, Text } from '@/components/bee';
 import { BackLink, KruPage, SectionTitle, TrialGate } from '@/components/kru/page';
-import { useKruMe } from '@/lib/kru-hooks';
+import { useKruCatalog, useKruMe } from '@/lib/kru-hooks';
 import { useKruPortfolio } from '@/lib/kru-portfolio';
 
 /** ภาค ค guideline: the portfolio sections with the learner's own checklist progress. */
 export default function Portfolio() {
   const me = useKruMe();
-  const { progress } = useKruPortfolio();
-  if (me && !me.trial.hasAccess) return <KruPage><TrialGate /></KruPage>;
+  const { catalog, source: catalogSource } = useKruCatalog();
+  const { progress } = useKruPortfolio(me?.user.id ?? null);
+  if (!me) return <KruPage testID="kru-portfolio"><Loading /></KruPage>;
+  if (!me.trial.hasAccess) return <KruPage><TrialGate /></KruPage>;
   const pct = portfolioPct(progress);
+  const partC = kruPart(catalog, 'c');
+  const sjtSets = catalog.sets.filter(
+    (s) => s.partId === 'c' && (s.subjectId === 'c-sjt' || s.topicIds.some((t) => t.startsWith('c-sjt'))),
+  );
   return (
     <KruPage testID="kru-portfolio">
-      <BackLink href="/kru" label="Back" />
-      <PartBannerCard kicker="ครูผู้ช่วย · ภาค ค." title="แฟ้มสะสมงาน" subtitle="แนวทางทำแฟ้มทีละหมวด พร้อมตัวอย่างและรายการเช็กของตัวเอง" art="part-c">
+      <BackLink href="/kru/part?id=c" label="กลับ ภาค ค." />
+      <PartBannerCard
+        kicker={`ครูผู้ช่วย · ${partC?.title ?? 'ภาค ค.'}`}
+        title="แฟ้มสะสมงาน"
+        subtitle={partC?.subtitle ?? 'แนวทางทำแฟ้มทีละหมวด พร้อมตัวอย่างและรายการเช็กของตัวเอง'}
+        art="part-c"
+      >
         <View className="flex-row flex-wrap items-center gap-2">
           <Pill>
             <Text variant="small">
@@ -51,6 +62,24 @@ export default function Portfolio() {
           );
         })}
       </View>
+      {sjtSets.length > 0 ? (
+        <View className="gap-4" testID="portfolio-sjt-sets">
+          <SectionTitle
+            title="ฝึกสถานการณ์จำลอง (SJT)"
+            sub="เตรียมพร้อมสอบสัมภาษณ์และสมรรถนะวิชาชีพด้วยชุดฝึกจากคลังข้อสอบ"
+            right={catalogSource === 'r2' ? <Pill tone="cream">{`${sjtSets.length} ชุด · คลังออนไลน์`}</Pill> : undefined}
+          />
+          <View className="flex-row flex-wrap gap-3">
+            {sjtSets.map((s) => (
+              <Card key={s.id} tone="cream" size="box" className="min-w-full flex-1 gap-3 sm:min-w-[260px]">
+                <Pill tone="white">{`${s.questionCount} ข้อ`}</Pill>
+                <Text variant="h4">{s.title}</Text>
+                <Button href={`/kru/set?id=${s.id}`} variant="dark" size="sm" label="เริ่มฝึก SJT" testID={`portfolio-sjt-set-${s.id}`} />
+              </Card>
+            ))}
+          </View>
+        </View>
+      ) : null}
       <DarkStrip title="ข้อมูลที่ติ๊กและโน้ตเก็บไว้ในเครื่องนี้เท่านั้น" />
     </KruPage>
   );

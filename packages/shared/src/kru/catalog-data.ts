@@ -1,4 +1,5 @@
 import type { KruCatalog } from './catalog';
+import { KRU_MAJORS } from './majors';
 
 /**
  * The ครูผู้ช่วย catalog, bundled into the app and the Worker.
@@ -36,6 +37,9 @@ export const KRU_CATALOG: KruCatalog = {
             { id: 'a-analysis-math', title: 'โจทย์คณิตพื้นฐาน' },
             { id: 'a-analysis-conditions', title: 'เงื่อนไขภาษา' },
             { id: 'a-analysis-summary', title: 'สรุปความ' },
+            { id: 'a-analysis-inequalities', title: 'เงื่อนไขสัญลักษณ์และอสมการ' },
+            { id: 'a-analysis-tables', title: 'การวิเคราะห์ตารางและกราฟ' },
+            { id: 'a-analysis-logic', title: 'อุปมาอุปไมยและการสรุปเหตุผล' },
           ],
         },
         {
@@ -62,6 +66,10 @@ export const KRU_CATALOG: KruCatalog = {
             { id: 'a-teacher-ethics', title: 'จรรยาบรรณครู' },
             { id: 'a-teacher-rules', title: 'ระเบียบข้าราชการครู' },
             { id: 'a-teacher-current', title: 'ความรู้รอบตัว' },
+            { id: 'a-teacher-admin', title: 'พ.ร.บ.ระเบียบบริหารราชการแผ่นดิน' },
+            { id: 'a-teacher-governance', title: 'หลักธรรมาภิบาลและการบริหารกิจการบ้านเมืองที่ดี' },
+            { id: 'a-teacher-procedure', title: 'วิธีปฏิบัติราชการทางปกครองและความรับผิดทางละเมิด' },
+            { id: 'a-teacher-conduct', title: 'มาตรฐานทางจริยธรรมและวินัยข้าราชการ' },
           ],
         },
       ],
@@ -74,9 +82,41 @@ export const KRU_CATALOG: KruCatalog = {
       contentReady: false,
       format: 'study',
       subjects: [
-        { id: 'b-major', partId: 'b', title: 'วิชาเอก', shortTitle: 'วิชาเอก', fullMarks: 100, topics: [] },
-        { id: 'b-teaching', partId: 'b', title: 'การจัดการเรียนการสอน', shortTitle: 'การสอน', fullMarks: 75, topics: [] },
-        { id: 'b-law', partId: 'b', title: 'กฎหมายและระเบียบที่เกี่ยวข้อง', shortTitle: 'กฎหมาย', fullMarks: 25, topics: [] },
+        {
+          id: 'b-major',
+          partId: 'b',
+          title: 'วิชาเอก',
+          shortTitle: 'วิชาเอก',
+          fullMarks: 100,
+          topics: [
+            { id: 'b-major-stem', title: 'กลุ่มวิทยาศาสตร์และคณิตศาสตร์' },
+            { id: 'b-major-humanities', title: 'กลุ่มภาษาและมนุษยศาสตร์' },
+            { id: 'b-major-early', title: 'ปฐมวัยและประถมศึกษา' },
+            ...KRU_MAJORS.map((m) => ({ id: `b-${m.id}`, title: m.title })),
+          ],
+        },
+        {
+          id: 'b-teaching',
+          partId: 'b',
+          title: 'การจัดการเรียนการสอน',
+          shortTitle: 'การสอน',
+          fullMarks: 75,
+          topics: [
+            { id: 'b-teaching-curriculum', title: 'หลักสูตรและการจัดการเรียนรู้' },
+            { id: 'b-teaching-psychology', title: 'จิตวิทยาการศึกษาและการแนะแนว' },
+            { id: 'b-teaching-assessment', title: 'การวัดและประเมินผลการศึกษา' },
+          ],
+        },
+        {
+          id: 'b-law',
+          partId: 'b',
+          title: 'กฎหมายและระเบียบที่เกี่ยวข้อง',
+          shortTitle: 'กฎหมาย',
+          fullMarks: 25,
+          topics: [
+            { id: 'b-law-education', title: 'กฎหมายและระเบียบที่เกี่ยวข้องกับการศึกษา' },
+          ],
+        },
       ],
     },
     {
@@ -86,7 +126,19 @@ export const KRU_CATALOG: KruCatalog = {
       fullMarks: 100,
       contentReady: false,
       format: 'portfolio',
-      subjects: [],
+      subjects: [
+        {
+          id: 'c-sjt',
+          partId: 'c',
+          title: 'สถานการณ์จำลองและสมรรถนะวิชาชีพ',
+          shortTitle: 'SJT',
+          fullMarks: 100,
+          topics: [
+            { id: 'c-sjt-ethics', title: 'คุณธรรม จริยธรรม และอุดมการณ์ความเป็นครู' },
+            { id: 'c-sjt-demo', title: 'การสาธิตการสอนและสัมภาษณ์' },
+          ],
+        },
+      ],
     },
   ],
   lessons: [

@@ -1,4 +1,5 @@
 import { isDayKey } from '../dates';
+import { type KruMajorId, isKruMajorId } from './majors';
 
 /**
  * The learner's profile in the ครูผู้ช่วย app: register step 1 (nickname, birthday), register step 2
@@ -40,6 +41,8 @@ export interface KruProfile {
   fullName: string;
   /** Gregorian day key, or null when not given. */
   birthday: string | null;
+  /** Optional target teaching major (วิชาเอก) from KRU_MAJORS. */
+  majorId?: KruMajorId | null;
   avatar: Avatar;
   notebook: Notebook;
 }
@@ -63,7 +66,7 @@ export function birthdayFromThai(day: number, month: number, beYear: number): st
   return isDayKey(key) ? key : null;
 }
 
-export type ProfileField = 'nickname' | 'fullName' | 'birthday' | 'avatar' | 'goal' | 'why' | 'affirmation';
+export type ProfileField = 'nickname' | 'fullName' | 'birthday' | 'majorId' | 'avatar' | 'goal' | 'why' | 'affirmation';
 
 /** Collapses runs of spaces and trims. */
 export function cleanLine(s: unknown): string {
@@ -97,6 +100,13 @@ export function parseKruProfile(
     }
   }
 
+  let majorId: KruMajorId | null | undefined = undefined;
+  if (o.majorId !== undefined) {
+    if (o.majorId === null || o.majorId === '') majorId = null;
+    else if (isKruMajorId(o.majorId)) majorId = o.majorId;
+    else errors.majorId = 'เลือกวิชาเอกจากที่มีให้';
+  }
+
   const a = (o.avatar ?? DEFAULT_AVATAR) as Partial<Avatar>;
   const avatarOk = AVATAR_IDS.includes(a.id as AvatarId) && AVATAR_COLORS.includes(a.color as AvatarColor);
   if (!avatarOk) errors.avatar = 'เลือกรูปโปรไฟล์จากที่มีให้';
@@ -108,7 +118,15 @@ export function parseKruProfile(
   }
 
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, profile: { nickname, fullName, birthday, avatar: { id: a.id as AvatarId, color: a.color as AvatarColor }, notebook } };
+  const profile: KruProfile = {
+    nickname,
+    fullName,
+    birthday,
+    avatar: { id: a.id as AvatarId, color: a.color as AvatarColor },
+    notebook,
+  };
+  if (majorId !== undefined) profile.majorId = majorId;
+  return { ok: true, profile };
 }
 
 /** The Home greeting: "สวัสดี มายด์" plus the affirmation in quotes when there is one. */

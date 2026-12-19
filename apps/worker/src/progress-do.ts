@@ -36,6 +36,14 @@ import { getExam } from './content';
 import type { Env } from './env';
 import { KRU_OPS, KruStore, type KruOp } from './kru/store';
 
+/** A minimal scored answer persisted in attempts.answers JSON. */
+export interface StoredAnswer {
+  questionId: string;
+  choice: number | null;
+  correct: boolean;
+  timeMs: number;
+}
+
 /** A set scored by the Worker, ready to store. */
 export interface ScoredAttempt {
   id: string;
@@ -117,6 +125,7 @@ const SCHEMA = [
      pct INTEGER NOT NULL, xp INTEGER NOT NULL,
      by_subject TEXT NOT NULL, by_topic TEXT NOT NULL, answers TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS attempts_kind_finished ON attempts (kind, finished_at)`,
+  `CREATE INDEX IF NOT EXISTS attempts_day ON attempts (day)`,
   `CREATE TABLE IF NOT EXISTS topic_stats (
      topic_id TEXT PRIMARY KEY, subject_id TEXT NOT NULL,
      attempts INTEGER NOT NULL, correct INTEGER NOT NULL, last_at INTEGER NOT NULL)`,
@@ -132,6 +141,9 @@ const SCHEMA = [
      id INTEGER PRIMARY KEY CHECK (id = 1), xp INTEGER NOT NULL, questions INTEGER NOT NULL,
      correct INTEGER NOT NULL, seconds INTEGER NOT NULL, attempts INTEGER NOT NULL, mocks INTEGER NOT NULL,
      longest_streak INTEGER NOT NULL)`,
+  // Free-tier quota counters (excluded from erase() so resetting progress cannot bypass limits).
+  `CREATE TABLE IF NOT EXISTS daily_quota (day TEXT PRIMARY KEY, questions INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS daily_checks (day TEXT PRIMARY KEY, question_ids TEXT NOT NULL)`,
 ];
 
 type TotalsRow = {
@@ -174,7 +186,6 @@ export class UserProgress extends DurableObject<Env> {
     super(ctx, env);
     this.deleted =
       ctx.storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, TOMBSTONE_TABLE).toArray().length > 0;
-    if (!this.deleted) this.ensureSchema();
   }
 
   /**
@@ -257,10 +268,26 @@ export class UserProgress extends DurableObject<Env> {
     userId: string,
     attempt: ScoredAttempt,
     nowMs: number = Date.now(),
-  ): RecordAttemptResponse | { error: 'unit_locked' } {
+    opts?: { enforceDailyLimit?: number; quotaDay?: string; locked?: boolean },
+  ):
+    | (RecordAttemptResponse & { storedAnswers?: StoredAnswer[] })
+    | { error: 'unit_locked' | 'attempt_conflict' }
+    | { error: 'daily_limit'; used: number; limit: number }
+    | { error: 'locked' } {
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
-    if (existing) return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
+    if (existing) {
+      if (existing.kind !== attempt.kind || existing.set_id !== attempt.setId) {
+        return { error: 'attempt_conflict' };
+      }
+      return {
+        attempt: toSummary(existing),
+        summary: this.summary(userId, nowMs),
+        duplicate: true,
+        storedAnswers: parseStoredAnswers(existing.answers),
+      };
+    }
+    if (opts?.locked) return { error: 'locked' };
     // Progression: a lesson only counts for a unit that is open on the user's path (done, skipped
     // by placement, or the current one).
     if (attempt.kind === 'lesson') {
@@ -285,11 +312,27 @@ export class UserProgress extends DurableObject<Env> {
       by_topic: JSON.stringify(attempt.byTopic),
       answers: JSON.stringify(attempt.answers.map((a) => [a.questionId, a.choice, a.correct ? 1 : 0, a.timeMs])),
     };
+    let quotaError: { error: 'daily_limit'; used: number; limit: number } | null = null;
     this.ctx.storage.transactionSync(() => {
+      if (opts?.enforceDailyLimit !== undefined && attempt.kind !== 'placement') {
+        const qDay = opts.quotaDay ?? bangkokDay(nowMs);
+        const used = this.questionsOn(qDay);
+        if (used + attempt.total > opts.enforceDailyLimit) {
+          quotaError = { error: 'daily_limit', used, limit: opts.enforceDailyLimit };
+          return;
+        }
+        this.sql.exec(
+          `INSERT INTO daily_quota (day, questions) VALUES (?, ?)
+           ON CONFLICT (day) DO UPDATE SET questions = excluded.questions`,
+          qDay,
+          used + attempt.total,
+        );
+      }
       this.insertAttempt(row);
       this.applyToDerived(row);
       if (attempt.kind === 'placement') this.applyPlacement(attempt, nowMs);
     });
+    if (quotaError) return quotaError;
     return { attempt: toSummary(row), summary: this.summary(userId, nowMs), duplicate: false };
   }
 
@@ -298,6 +341,7 @@ export class UserProgress extends DurableObject<Env> {
    * at most REPORTS_PER_DAY new ones per 24 hours, kept 180 days and at most MAX_REPORTS.
    */
   addReport(report: { id: string; questionId: string; reason: string; note: string | null; createdAt: number }): ReportOutcome {
+    this.ensureSchema();
     return this.ctx.storage.transactionSync((): ReportOutcome => {
       this.sql.exec(`DELETE FROM reports WHERE created_at < ?`, report.createdAt - REPORT_RETENTION_MS);
       const existing = this.sql
@@ -374,6 +418,7 @@ export class UserProgress extends DurableObject<Env> {
 
   /** Merges another user's data into this one (guest → signed-in account). Safe to repeat. */
   importData(dump: ProgressDump, nowMs: number = Date.now()): { attemptsAdded: number } {
+    this.ensureSchema();
     let added = 0;
     this.ctx.storage.transactionSync(() => {
       const mine = this.getMeta<Profile>('profile');
@@ -411,8 +456,43 @@ export class UserProgress extends DurableObject<Env> {
 
   /** Questions answered on a Bangkok day, not counting the placement test (the free daily limit, access.ts). */
   questionsOn(day: string): number {
-    const row = this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(total), 0) AS n FROM attempts WHERE day = ? AND kind != 'placement'`, day).toArray()[0];
-    return row?.n ?? 0;
+    const quota = this.sql.exec<{ q: number }>(`SELECT questions AS q FROM daily_quota WHERE day = ?`, day).toArray()[0]?.q ?? 0;
+    const attempts =
+      this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(total), 0) AS n FROM attempts WHERE day = ? AND kind != 'placement'`, day).toArray()[0]
+        ?.n ?? 0;
+    return Math.max(quota, attempts);
+  }
+
+  /**
+   * Free-tier quota for GET /api/check: tracks distinct practice question IDs checked today in a
+   * separate table so checking a set doesn't double-charge the attempt submit, and re-checking the
+   * same question doesn't burn quota twice.
+   */
+  consumeCheck(day: string, questionId: string, limit: number): boolean {
+    this.ensureSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const row = this.sql.exec<{ question_ids: string }>(`SELECT question_ids FROM daily_checks WHERE day = ?`, day).toArray()[0];
+      let ids: string[] = [];
+      if (row) {
+        try {
+          const parsed = JSON.parse(row.question_ids);
+          if (Array.isArray(parsed)) ids = parsed.filter((x): x is string => typeof x === 'string');
+        } catch {
+          ids = [];
+        }
+      }
+      const set = new Set(ids);
+      if (set.has(questionId)) return true;
+      if (set.size >= limit) return false;
+      set.add(questionId);
+      this.sql.exec(
+        `INSERT INTO daily_checks (day, question_ids) VALUES (?, ?)
+         ON CONFLICT (day) DO UPDATE SET question_ids = excluded.question_ids`,
+        day,
+        JSON.stringify([...set]),
+      );
+      return true;
+    });
   }
 
   /**
@@ -427,7 +507,10 @@ export class UserProgress extends DurableObject<Env> {
 
   /** The ครูผู้ช่วย part of the data export (on the ครูผู้ช่วย object), or null before any. */
   exportKru(): DataExport['kru'] {
-    return this.kruTablesExist() ? this.kruStore().exportAll() : null;
+    if (this.deleted) throw new Error(USER_DELETED);
+    const hasKru =
+      this.ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
+    return hasKru ? this.kruStore().exportAll() : null;
   }
 
   /** Made once per object instance (its constructor runs the schema checks); dropped on erase. */
@@ -440,22 +523,24 @@ export class UserProgress extends DurableObject<Env> {
     return this.kruCache;
   }
 
-  private kruTablesExist(): boolean {
-    return this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
-  }
-
   /**
    * "Reset progress" of the ก.พ. app: erases its tables but keeps the user. ครูผู้ช่วย data (kru_*
-   * tables: profile, notebook, calendar, attempts, and when the free trial began) is not part of
-   * that reset, so a reset can neither wipe it nor start a new free trial. Only account deletion
-   * (eraseDeleted) erases it.
+   * tables: profile, notebook, calendar, attempts, and when the free trial began) and free-tier
+   * quota counters (daily_quota, daily_checks) are not part of that reset, so a reset can neither
+   * wipe ครูผู้ช่วย data nor bypass daily limits. Only account deletion (eraseDeleted) erases them.
    */
   async erase(): Promise<void> {
     if (this.deleted) throw new Error(USER_DELETED);
     const sql = this.ctx.storage.sql;
     this.ctx.storage.transactionSync(() => {
       const tables = sql
-        .exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'kru\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`)
+        .exec<{ name: string }>(
+          `SELECT name FROM sqlite_master WHERE type = 'table'
+           AND name NOT LIKE 'kru\\_%' ESCAPE '\\'
+           AND name NOT IN ('daily_quota', 'daily_checks')
+           AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+           AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`,
+        )
         .toArray()
         .map((t) => t.name);
       for (const t of tables) sql.exec(`DROP TABLE "${t.replace(/"/g, '""')}"`);
@@ -475,16 +560,18 @@ export class UserProgress extends DurableObject<Env> {
    * The tombstone is not part of SCHEMA: live objects never have it, so no schema version bump.
    */
   async eraseDeleted(nowMs: number = Date.now()): Promise<void> {
-    if (this.deleted) return;
-    this.kruCache = null;
-    await this.ctx.storage.deleteAll();
-    this.schemaReady = false;
-    const sql = this.ctx.storage.sql;
-    this.ctx.storage.transactionSync(() => {
-      sql.exec(`CREATE TABLE ${TOMBSTONE_TABLE} (deleted_at INTEGER NOT NULL)`);
-      sql.exec(`INSERT INTO ${TOMBSTONE_TABLE} (deleted_at) VALUES (?)`, nowMs);
+    await this.ctx.blockConcurrencyWhile(async () => {
+      if (this.deleted) return;
+      this.kruCache = null;
+      await this.ctx.storage.deleteAll();
+      this.schemaReady = false;
+      const sql = this.ctx.storage.sql;
+      this.ctx.storage.transactionSync(() => {
+        sql.exec(`CREATE TABLE ${TOMBSTONE_TABLE} (deleted_at INTEGER NOT NULL)`);
+        sql.exec(`INSERT INTO ${TOMBSTONE_TABLE} (deleted_at) VALUES (?)`, nowMs);
+      });
+      this.deleted = true;
     });
-    this.deleted = true;
   }
 
   // ---- internals ---------------------------------------------------------------------------------
@@ -735,6 +822,16 @@ export class UserProgress extends DurableObject<Env> {
 function iso(ms: number): string {
   const d = new Date(ms);
   return Number.isNaN(d.getTime()) ? String(ms) : d.toISOString();
+}
+
+function parseStoredAnswers(raw: string): StoredAnswer[] {
+  const rows = JSON.parse(raw) as [string, number | null, number, number][];
+  return rows.map(([questionId, choice, correct, timeMs]) => ({
+    questionId,
+    choice,
+    correct: correct === 1,
+    timeMs,
+  }));
 }
 
 /** An attempt row for the learner's data export: the stored answers become readable objects. */

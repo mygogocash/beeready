@@ -1,8 +1,13 @@
 import type { FeaturesResponse, MeResponse, ProgressSummary } from "@beeready/shared";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createAuth } from "../src/auth";
+import { lineProvider, sharedOptions } from "../src/auth-options";
+import type { Env } from "../src/env";
 import { Client, answersFor, attempt, signInGuest, unit, validProfile } from "./helpers";
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("guest sign-in", () => {
 	it("POST /api/auth/sign-in/anonymous sets a session cookie, and /api/me shows an anonymous user", async () => {
@@ -85,7 +90,7 @@ describe("GET /api/features", () => {
 	it("reports Google on and LINE off in test mode", async () => {
 		const res = await new Client().get<FeaturesResponse>("/api/features");
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ google: true, line: false, env: "localhost" });
+		expect(res.body).toEqual({ google: true, line: false, emailVerification: false, env: "localhost" });
 	});
 });
 
@@ -127,5 +132,102 @@ describe("origin check", () => {
 		const guest = await signInGuest();
 		const res = await guest.request<ProgressSummary>("GET", "/api/progress", undefined, { origin: "https://evil.example" });
 		expect(res.status).toBe(200);
+	});
+});
+
+describe("LINE Login provider invariants", () => {
+	const LINE_CHANNEL_ID = "line-test-channel";
+	const LINE_CHANNEL_SECRET = "line-test-secret";
+
+	function fakeUnsignedIdToken(payload: Record<string, unknown>): string {
+		const b64u = (obj: unknown) => {
+			const bytes = new TextEncoder().encode(JSON.stringify(obj));
+			return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+		};
+		return `${b64u({ alg: "HS256", typ: "JWT" })}.${b64u(payload)}.sig`;
+	}
+
+	it("keeps accountLinking disabled and handles real vs missing/empty email safely", () => {
+		expect(sharedOptions.account.accountLinking.enabled).toBe(false);
+		const opts = lineProvider(LINE_CHANNEL_ID, LINE_CHANNEL_SECRET);
+		expect(opts.disableDefaultScope).toBe(true);
+		expect(opts.scope).toEqual(["openid", "profile"]);
+		expect(opts.mapProfileToUser?.({ sub: "U123", name: "A", email: "real@example.com" } as never)).toEqual({
+			email: "real@example.com",
+		});
+		expect(opts.mapProfileToUser?.({ sub: "U123", name: "A" } as never)).toEqual({
+			email: "U123@line.beeready.invalid",
+		});
+		expect(opts.mapProfileToUser?.({ sub: "U456", name: "B", email: "   " } as never)).toEqual({
+			email: "U456@line.beeready.invalid",
+		});
+	});
+
+	it("creates a LINE user with placeholder email when LINE omits email", async () => {
+		const sub = `U${crypto.randomUUID().slice(0, 8)}`;
+		const idToken = fakeUnsignedIdToken({ sub, name: "ครูไลน์", picture: "https://example.com/p.png" });
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+			if (url === "https://api.line.me/oauth2/v2.1/verify") {
+				return new Response(JSON.stringify({ aud: LINE_CHANNEL_ID, sub }), { status: 200 });
+			}
+			throw new Error(`unexpected fetch: ${url}`);
+		});
+		const auth = createAuth({
+			...(env as unknown as Env),
+			LINE_CHANNEL_ID,
+			LINE_CHANNEL_SECRET,
+		});
+		const res = await auth.handler(
+			new Request("http://localhost/api/auth/sign-in/social", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+				body: JSON.stringify({ provider: "line", idToken: { token: idToken } }),
+			}),
+		);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { user: { id: string; email: string } };
+		expect(body.user.email).toBe(`${sub.toLowerCase()}@line.beeready.invalid`);
+	});
+
+	it("does not silently link a LINE login to an existing password user with the same email", async () => {
+		const email = `line-nolink-${crypto.randomUUID()}@example.com`;
+		const sub = `U${crypto.randomUUID().slice(0, 8)}`;
+		const lineEnv = {
+			...(env as unknown as Env),
+			LINE_CHANNEL_ID,
+			LINE_CHANNEL_SECRET,
+		};
+		const auth = createAuth(lineEnv);
+		const pwRes = await auth.handler(
+			new Request("http://localhost/api/auth/sign-up/email", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+				body: JSON.stringify({ name: "existing", email, password: "correct horse 8" }),
+			}),
+		);
+		expect(pwRes.status).toBe(200);
+		const pwUserId = ((await pwRes.json()) as { user: { id: string } }).user.id;
+
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+			if (url === "https://api.line.me/oauth2/v2.1/verify") {
+				return new Response(JSON.stringify({ aud: LINE_CHANNEL_ID, sub }), { status: 200 });
+			}
+			throw new Error(`unexpected fetch: ${url}`);
+		});
+
+		const lineRes = await auth.handler(
+			new Request("http://localhost/api/auth/sign-in/social", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+				body: JSON.stringify({ provider: "line", idToken: { token: fakeUnsignedIdToken({ sub, name: "LINE", email }) } }),
+			}),
+		);
+		expect(lineRes.status).not.toBe(200);
+		const lineAccounts = await env.DB.prepare("SELECT COUNT(*) AS n FROM account WHERE user_id = ? AND provider_id = 'line'")
+			.bind(pwUserId)
+			.first<{ n: number }>();
+		expect(lineAccounts?.n).toBe(0);
 	});
 });

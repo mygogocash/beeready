@@ -1,4 +1,4 @@
-import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, KRU_CATALOG, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
+import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -11,7 +11,7 @@ import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
 import { openPrint } from '@/lib/kru-print';
 import { showToast, toastError } from '@/lib/kru-toast';
-import { refreshKruMe, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
+import { refreshKruMe, useKruCatalog, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
 
 function Block({ block }: { block: LessonBlock }) {
   switch (block.type) {
@@ -104,6 +104,7 @@ function viewportRect(node: unknown): { top: number; bottom: number } | null {
 
 function LessonView({ id }: { id: string }) {
   const lesson = useKruOwnedData((o) => kruApi.lesson(id, o), [id], { toast: false });
+  const { catalog } = useKruCatalog();
   const me = useKruMe();
   const meFailed = useKruMeFailed();
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -161,11 +162,11 @@ function LessonView({ id }: { id: string }) {
   if (!lesson.data) return <KruPage><ErrorState message={loadErrorMessage(lesson.error, 'ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ')} onRetry={lesson.reload} /></KruPage>;
 
   const { info, doc, quiz, quizRev } = lesson.data;
-  const part = KRU_CATALOG.parts.find((p) => p.id === info.partId)!;
+  const part = catalog.parts.find((p) => p.id === info.partId)!;
   const outline = lessonOutline(doc);
   const progress = readingProgress(doc, seen);
-  const practice = doc.practiceSetId ? kruSet(KRU_CATALOG, doc.practiceSetId) : undefined;
-  const next = doc.nextLessonId ? kruLesson(KRU_CATALOG, doc.nextLessonId) : undefined;
+  const practice = doc.practiceSetId ? kruSet(catalog, doc.practiceSetId) : undefined;
+  const next = doc.nextLessonId ? kruLesson(catalog, doc.nextLessonId) : undefined;
 
   const sendReading = () => {
     if (timer.current) clearTimeout(timer.current);

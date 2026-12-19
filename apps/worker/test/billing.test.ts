@@ -115,11 +115,55 @@ describe("checkout", () => {
 		expect((await new Client().post("/api/billing/checkout", { plan: "month" })).status).toBe(401);
 	});
 
-	it("uses one session for a double click", async () => {
+	it("uses one session for a double click with the same checkoutKey, and distinct keys otherwise", async () => {
 		const { client } = await signedInUser("co4");
-		await client.post("/api/billing/checkout", { plan: "month" });
-		await client.post("/api/billing/checkout", { plan: "month" });
+		const key = crypto.randomUUID();
+		await client.post("/api/billing/checkout", { plan: "month", checkoutKey: key });
+		await client.post("/api/billing/checkout", { plan: "month", checkoutKey: key });
 		expect(new Set(state.checkoutKeys).size).toBe(1);
+		expect(state.checkoutKeys[0]).toContain(key);
+
+		await client.post("/api/billing/checkout", { plan: "month" });
+		await client.post("/api/billing/checkout", { plan: "month" });
+		expect(new Set(state.checkoutKeys).size).toBe(3);
+	});
+
+	it("omits customer_email for placeholder LINE addresses and allowlists returnTo", async () => {
+		const { client, id } = await signedInUser("co5");
+		await env.DB.prepare("UPDATE user SET email = ? WHERE id = ?").bind(`line-${id}@line.beeready.invalid`, id).run();
+		const res = await client.post("/api/billing/checkout", { plan: "year", returnTo: "/kru/plans" });
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		expect(state.checkoutParams[0].customer_email).toBeUndefined();
+		expect(state.checkoutParams[0].success_url).toMatch(/\/kru\/plans\?checkout=success$/);
+		expect(state.checkoutParams[0].cancel_url).toMatch(/\/kru\/plans\?checkout=cancel$/);
+
+		expect((await client.post("/api/billing/checkout", { plan: "year", returnTo: "https://evil.example" })).status).toBe(400);
+		expect((await client.post("/api/billing/checkout", { plan: "year", checkoutKey: "not-a-uuid" })).status).toBe(400);
+	});
+
+	it("returns 502 with structured log when Stripe throws", async () => {
+		const { client } = await signedInUser("co6");
+		const fake = Object.create(real) as Stripe;
+		(fake as any).checkout = {
+			sessions: {
+				create: async () => {
+					const err = new Error("secret leak sk_live_123 bill@example.com") as Error & { type: string; code: string; statusCode: number };
+					err.type = "StripeAPIError";
+					err.code = "api_error";
+					err.statusCode = 500;
+					throw err;
+				},
+			},
+		};
+		stripeFactory.make = () => fake;
+		const errLog = vi.spyOn(console, "error");
+		const res = await client.post("/api/billing/checkout", { plan: "month" });
+		expect(res.status).toBe(502);
+		expect(res.body).toEqual({ error: "stripe_error" });
+		const logged = errLog.mock.calls.map((c) => String(c[0])).join("\n");
+		expect(logged).toContain("stripe_checkout_failed");
+		expect(logged).not.toContain("sk_live_123");
+		expect(logged).not.toContain("bill@example.com");
 	});
 });
 
@@ -162,12 +206,53 @@ describe("webhook", () => {
 		expect(status.passUntil).toBe(b!.expires_at);
 	});
 
-	it("ignores sessions that are not paid one-time THB passes", async () => {
+	it("ignores sessions that are not paid one-time THB passes or have zero amount", async () => {
 		const { client, id } = await signedInUser("wh4");
 		await sendEvent(client, "checkout.session.completed", paid("cs_d1", id, "month", 45, { mode: "subscription" }));
 		await sendEvent(client, "checkout.session.completed", paid("cs_d2", id, "month", 45, { currency: "usd" }));
 		await sendEvent(client, "checkout.session.completed", paid("cs_d3", id, "lifetime" as never, 45));
+		await sendEvent(client, "checkout.session.completed", paid("cs_d4", id, "month", 0));
 		expect(await passes(id)).toHaveLength(0);
+	});
+
+	it("stores payment_intent_id and revokes passes on charge.refunded and charge.dispute.created", async () => {
+		const { client, id } = await signedInUser("wh_rev");
+		await sendEvent(client, "checkout.session.completed", paid("cs_r1", id, "month", 45, { payment_intent: "pi_refund_1" }));
+		await sendEvent(client, "checkout.session.completed", paid("cs_r2", id, "month", 45, { payment_intent: { id: "pi_dispute_2" } }));
+		const stored = (await env.DB.prepare("SELECT id, payment_intent_id, revoked_at FROM pass WHERE user_id = ? ORDER BY id").bind(id).all()).results as {
+			id: string;
+			payment_intent_id: string | null;
+			revoked_at: number | null;
+		}[];
+		expect(stored.map((r) => [r.id, r.payment_intent_id, r.revoked_at])).toEqual([
+			["cs_r1", "pi_refund_1", null],
+			["cs_r2", "pi_dispute_2", null],
+		]);
+
+		// Unrefunded charge event should not revoke.
+		await sendEvent(client, "charge.refunded", { payment_intent: "pi_refund_1", refunded: false, amount_refunded: 0 });
+		expect(((await client.get("/api/billing/status")).body as { passUntil: number | null }).passUntil).not.toBeNull();
+
+		// Refund revokes pi_refund_1, dispute revokes pi_dispute_2.
+		await sendEvent(client, "charge.refunded", { payment_intent: "pi_refund_1", refunded: false, amount_refunded: 4500 });
+		await sendEvent(client, "charge.dispute.created", { payment_intent: "pi_dispute_2" });
+		expect(((await client.get("/api/billing/status")).body as { passUntil: number | null }).passUntil).toBeNull();
+		const revoked = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pass WHERE user_id = ? AND revoked_at IS NOT NULL").bind(id).first<{ n: number }>())!.n;
+		expect(revoked).toBe(2);
+	});
+
+	it("returns 413 for oversized webhook and checkout bodies", async () => {
+		const { client } = await signedInUser("wh_big");
+		const bigWebhook = "x".repeat(256 * 1024 + 10);
+		const whRes = await client.request("POST", "/api/billing/webhook", undefined, {
+			raw: bigWebhook,
+			headers: { "stripe-signature": "t=1,v1=sig" },
+		});
+		expect(whRes.status).toBe(413);
+
+		const bigCheckout = JSON.stringify({ plan: "month", pad: "a".repeat(64 * 1024 + 10) });
+		const coRes = await client.request("POST", "/api/billing/checkout", undefined, { raw: bigCheckout });
+		expect(coRes.status).toBe(413);
 	});
 
 	it("counts the sale but grants no pass if the account is gone", async () => {

@@ -13,8 +13,9 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *   cf deploy --mode prod      -> https://beeready.formulal.cc (Worker beeready-prod, D1 beeready-prod)
  *   Planned custom domains (README.md, "Planned domains and email"): production
  *   beeready.formulal.cc, staging.beeready.formulal.cc, dev.beeready.formulal.cc.
- *   Email will send from noreply@formulal.cc (verified in Resend). RESEND_API_KEY is set as an
- *   undeclared secret on dev and staging; the Resend integration in src/auth.ts is not built yet.
+ *   Email sends from noreply@formulal.cc (verified in Resend). RESEND_API_KEY is integrated via
+ *   src/kru/mail.ts and src/auth.ts for email verification and password reset, and is set as an
+ *   undeclared secret on dev and staging (pair with EMAIL_VERIFY_SINCE on new deployments).
  *   vitest (mode "test")       -> API tests in the Workers runtime, fixed test values
  *
  * Static assets: with the Vite bundler there is no assets.directory field.
@@ -36,6 +37,11 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * secrets too; buying stays off (503) until both are set (README.md, "Payments (Stripe)").
  * Locally, put them in .dev.vars. PAYWALL ("off" by default) switches the free-tier limits on.
  *
+ * Admin integration secrets (undeclared, set via `cf workers secrets update`):
+ *   - REPORTS_READ_TOKEN: lets the admin reports inbox read GET /api/admin/reports.
+ *   - SETTINGS_WRITE_TOKEN: separate token letting the admin push PUT /api/admin/kru-settings.
+ *   - EMAIL_VERIFY_SINCE: epoch ms cutoff paired with RESEND_API_KEY for unverified-account cleanup.
+ *
  * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
  * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it
  * (see README.md, "Maintenance mode"). Locally, put MAINTENANCE=true in .dev.vars.
@@ -53,6 +59,7 @@ const MODES = {
 		name: "beeready-dev",
 		url: "https://beeready-dev.myinternal.workers.dev",
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
+		r2: { name: "beeready-kru-content-dev" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
@@ -69,6 +76,7 @@ const MODES = {
 		name: "beeready-staging",
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
+		r2: { name: "beeready-kru-content-staging" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
@@ -83,6 +91,7 @@ const MODES = {
 		name: "beeready-prod",
 		url: "https://beeready.formulal.cc",
 		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
+		r2: { name: "beeready-kru-content-prod" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
 		rateLimitNamespace: "7104",
@@ -192,6 +201,7 @@ export default defineConfig((ctx) => {
 					GOOGLE_CLIENT_ID: bindings.text("beeready-test.apps.googleusercontent.com"),
 					GOOGLE_CLIENT_SECRET: bindings.text("test-google-client-secret"),
 					DB: bindings.d1({ name: "beeready-test" }),
+					KRU_CONTENT_R2: bindings.r2({ name: "beeready-kru-content-test" }),
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
@@ -246,7 +256,11 @@ export default defineConfig((ctx) => {
 			workersDev: ctx.mode !== "prod",
 			...(ctx.mode === "prod" ? { domains: [new URL(mode.url).hostname] } : {}),
 			previewUrls: false,
-			observability: { enabled: true },
+			observability: {
+				enabled: true,
+				logs: { enabled: true },
+				traces: { enabled: true, headSamplingRate: 0.1 },
+			},
 			assets: {
 				htmlHandling: "auto-trailing-slash",
 				notFoundHandling: "404-page",
@@ -262,6 +276,7 @@ export default defineConfig((ctx) => {
 				...lineSecret,
 				...googleSecret,
 				DB: bindings.d1(mode.d1),
+				KRU_CONTENT_R2: bindings.r2(mode.r2),
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({
 					namespace: mode.rateLimitNamespace,
@@ -273,7 +288,7 @@ export default defineConfig((ctx) => {
 				...maintenance,
 				...stripeLocal,
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
-				// Launch promo (src/promo.ts): first N sign-ups free for D days, then a 7-day trial.
+				// Launch promo (src/promo.ts): first N sign-ups free for D days, then a 30-day trial (admin-configurable).
 				PROMO_SPOTS: bindings.text("0"),
 				PROMO_DAYS: bindings.text("60"),
 				// Free-tier limits (10 questions a day, mocks and analysis locked): "on" switches them on.

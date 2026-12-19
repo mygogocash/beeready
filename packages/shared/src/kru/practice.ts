@@ -45,7 +45,7 @@ export function timeLimitSec(set: KruSetInfo, choice: { timerOn: boolean; minute
   return Math.round(m) * 60;
 }
 
-export type KruAttemptKind = 'set' | 'quiz';
+export type KruAttemptKind = 'set' | 'quiz' | 'mistakes' | 'daily';
 
 /** One try at a practice set, a full set, or a lesson's ลองทำ quiz, as the server keeps it. */
 export interface KruAttempt {

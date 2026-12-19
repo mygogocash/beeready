@@ -23,10 +23,10 @@ export interface Pricing {
 export const DEFAULT_PRICING: Pricing = { month: 45, year: 245, yearList: 540 };
 export const MAX_PRICE = 100_000;
 
-/** True when the value is a valid Pricing (whole baht, 1 to MAX_PRICE, list at least the year price). */
+/** True when the value is a valid Pricing (whole baht, 10 to MAX_PRICE, list at least the year price). */
 export function isPricing(v: unknown): v is Pricing {
   const p = v as Partial<Pricing> | null;
-  const ok = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_PRICE;
+  const ok = (n: unknown) => Number.isInteger(n) && (n as number) >= 10 && (n as number) <= MAX_PRICE;
   return !!p && typeof p === 'object' && ok(p.month) && ok(p.year) && ok(p.yearList) && p.yearList! >= p.year!;
 }
 
@@ -44,6 +44,40 @@ export function isPromoSetting(v: unknown): v is PromoSetting {
   const p = v as Partial<PromoSetting> | null;
   const ok = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
   return !!p && typeof p === 'object' && ok(p.spots, 0, 1_000_000) && ok(p.days, 1, 3650) && ok(p.trialDays, 1, 3650);
+}
+
+/** Sign-in limit (admin /settings): how many devices may be signed in to one account at once. */
+export interface SessionSetting {
+  maxDevices: number;
+}
+export const DEFAULT_SESSIONS: SessionSetting = { maxDevices: 2 };
+export function isSessionSetting(v: unknown): v is SessionSetting {
+  const p = v as Partial<SessionSetting> | null;
+  return !!p && typeof p === 'object' && !Array.isArray(p) && Number.isInteger(p.maxDevices) && p.maxDevices! >= 1 && p.maxDevices! <= 20;
+}
+
+/** Learning settings (admin /settings): daily practice target and per-subject pass thresholds. */
+export interface LearningSetting {
+  dailyPlanSize: number;
+  subjectPassPct: Record<string, number>;
+}
+export const DEFAULT_LEARNING: LearningSetting = { dailyPlanSize: 10, subjectPassPct: {} };
+const SUBJECT_ID_RE = /^[a-z0-9-]+$/;
+export function isLearningSetting(v: unknown): v is LearningSetting {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const p = v as Partial<LearningSetting>;
+  if (!Number.isInteger(p.dailyPlanSize) || p.dailyPlanSize! < 1 || p.dailyPlanSize! > 50) return false;
+  const sp = p.subjectPassPct;
+  if (!sp || typeof sp !== 'object' || Array.isArray(sp)) return false;
+  const proto = Object.getPrototypeOf(sp);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const entries = Object.entries(sp);
+  if (entries.length > 50) return false;
+  for (const [key, val] of entries) {
+    if (!SUBJECT_ID_RE.test(key)) return false;
+    if (!Number.isInteger(val) || val < 1 || val > 100) return false;
+  }
+  return true;
 }
 
 /** GET /api/billing/status */

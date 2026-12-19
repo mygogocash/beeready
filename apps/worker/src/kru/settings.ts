@@ -3,27 +3,47 @@
  * /api/admin/kru-settings); the Worker keeps them in D1 and, per isolate, for 30 seconds. Without
  * a row the built-in values in @beeready/shared apply.
  */
-import { DEFAULT_PRICING, DEFAULT_PROMO, isPricing, isPromoSetting, type PromoSetting, OFFICIAL_DATES, type KruSetInfo, type OfficialDate, type Pricing, MAX_SET_MINUTES } from '@beeready/shared';
+import {
+  DEFAULT_LEARNING,
+  DEFAULT_PRICING,
+  DEFAULT_PROMO,
+  DEFAULT_SESSIONS,
+  MAX_SET_MINUTES,
+  OFFICIAL_DATES,
+  isDayKey,
+  isLearningSetting,
+  isPricing,
+  isPromoSetting,
+  isSessionSetting,
+  type KruSetInfo,
+  type LearningSetting,
+  type OfficialDate,
+  type Pricing,
+  type PromoSetting,
+  type SessionSetting,
+} from '@beeready/shared';
 
-export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo'] as const;
+export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo', 'sessions', 'learning'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 export type FullSetTime = { setId: string; minutes: number; confirmed: boolean };
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const validDay = (d: unknown): d is string => typeof d === 'string' && DAY.test(d) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
-
-/** The parsed value, or null when it is not a valid list for the key. */
-export function parseSetting(key: string, value: unknown): OfficialDate[] | FullSetTime[] | Pricing | PromoSetting | null {
+/** The parsed value, or null when it is not a valid value for the key. */
+export function parseSetting(
+  key: string,
+  value: unknown,
+): OfficialDate[] | FullSetTime[] | Pricing | PromoSetting | SessionSetting | LearningSetting | null {
   if (key === 'pricing') return isPricing(value) ? value : null;
   if (key === 'promo') return isPromoSetting(value) ? value : null;
+  if (key === 'sessions') return isSessionSetting(value) ? value : null;
+  if (key === 'learning') return isLearningSetting(value) ? value : null;
   if (!Array.isArray(value) || value.length > 100) return null;
   if (key === 'official-dates') {
     const ids = new Set<string>();
     for (const d of value as Partial<OfficialDate>[]) {
       if (!d || typeof d.id !== 'string' || !d.id || ids.has(d.id)) return null;
       ids.add(d.id);
-      if ((d.type !== 'apply' && d.type !== 'exam') || !validDay(d.day) || typeof d.note !== 'string' || !d.note.trim() || typeof d.confirmed !== 'boolean') return null;
-      if (d.until !== undefined && d.until !== '' && (!validDay(d.until) || d.until < d.day)) return null;
+      if ((d.type !== 'apply' && d.type !== 'exam') || !isDayKey(d.day) || typeof d.note !== 'string' || !d.note.trim() || typeof d.confirmed !== 'boolean') return null;
+      if (d.until !== undefined && d.until !== '' && (!isDayKey(d.until) || d.until < d.day)) return null;
     }
     return value as OfficialDate[];
   }
@@ -43,6 +63,8 @@ let dates: OfficialDate[] | null = null;
 let fullSets: Map<string, FullSetTime> = new Map();
 let pricing: Pricing | null = null;
 let promo: PromoSetting | null = null;
+let sessions: SessionSetting | null = null;
+let learning: LearningSetting | null = null;
 let loadedAt = 0;
 const TTL_MS = 30_000;
 
@@ -55,18 +77,30 @@ export async function loadSettings(db: D1Database, now = Date.now()) {
     let nextSets = new Map<string, FullSetTime>();
     let nextPricing: Pricing | null = null;
     let nextPromo: PromoSetting | null = null;
+    let nextSessions: SessionSetting | null = null;
+    let nextLearning: LearningSetting | null = null;
     for (const row of results) {
-      const parsed = parseSetting(row.key, JSON.parse(row.value));
+      let raw: unknown;
+      try {
+        raw = JSON.parse(row.value);
+      } catch {
+        continue;
+      }
+      const parsed = parseSetting(row.key, raw);
       if (!parsed) continue;
       if (row.key === 'official-dates') nextDates = parsed as OfficialDate[];
       else if (row.key === 'promo') nextPromo = parsed as PromoSetting;
+      else if (row.key === 'sessions') nextSessions = parsed as SessionSetting;
+      else if (row.key === 'learning') nextLearning = parsed as LearningSetting;
       else if (row.key === 'pricing') nextPricing = parsed as Pricing;
-      else nextSets = new Map((parsed as FullSetTime[]).map((t) => [t.setId, t]));
+      else if (row.key === 'full-sets') nextSets = new Map((parsed as FullSetTime[]).map((t) => [t.setId, t]));
     }
     dates = nextDates;
     fullSets = nextSets;
     pricing = nextPricing;
     promo = nextPromo;
+    sessions = nextSessions;
+    learning = nextLearning;
     loadedAt = now;
   } catch {
     loadedAt = now - TTL_MS + 5_000; // try again in 5 s
@@ -79,10 +113,16 @@ export const forgetSettings = () => {
 
 /** The free-period numbers saved in the admin, or null (then the Worker's own variables apply). */
 export const savedPromo = (): PromoSetting | null => promo;
-export { DEFAULT_PROMO };
+export { DEFAULT_PROMO, DEFAULT_SESSIONS, DEFAULT_LEARNING };
 
 /** The pass prices set in the admin (the built-in ones until then). */
 export const activePricing = (): Pricing => pricing ?? DEFAULT_PRICING;
+
+/** How many devices may be signed in to one account at once (admin setting, built-in 2). */
+export const maxDevices = (): number => (sessions ?? DEFAULT_SESSIONS).maxDevices;
+
+/** Daily practice size and per-subject pass thresholds set in the admin (built-in defaults until then). */
+export const activeLearning = (): LearningSetting => learning ?? DEFAULT_LEARNING;
 
 export const activeOfficialDates = (): OfficialDate[] => dates ?? OFFICIAL_DATES;
 
