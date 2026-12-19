@@ -1,0 +1,394 @@
+import { KRU_CATALOG, type KruCatalog, type KruMeResponse } from '@beeready/shared';
+import { router } from 'expo-router';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+
+import { ApiError } from './api';
+import { isSessionEvicted, kruApi, needsSignIn, onKruSessionEvicted, setKruExpectedUser, setSessionsEvictedNotifier, trialEnded } from './kru-api';
+import { showToast, toastError } from './kru-toast';
+
+setSessionsEvictedNotifier((msg) => showToast(msg));
+
+/** Loads `load()` once (and on reload()), sending signed-out visitors to the log-in page. */
+/**
+ * Loads page data. A failure the page has no place for (a block of the page, not the whole page)
+ * shows a toast; pass `toast: false` where the page shows its own ErrorState. Sign-in problems go
+ * to log-in, and trial_ended / not_found are the page's to show (plan gate, "not found").
+ */
+export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts: { toast?: boolean } = {}) {
+  const [state, setState] = useState<{ data: T | null; error: unknown; loading: boolean }>({ data: null, error: null, loading: true });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setState((s) => ({ ...s, loading: true, error: null }));
+    load().then(
+      (data) => alive && setState({ data, error: null, loading: false }),
+      (error) => {
+        if (!alive) return;
+        const dropData =
+          needsSignIn(error) ||
+          isSessionEvicted(error) ||
+          (error instanceof ApiError && error.code === 'account_changed');
+        if (needsSignIn(error)) router.replace('/kru/login');
+        else if (
+          opts.toast !== false &&
+          !isSessionEvicted(error) &&
+          !trialEnded(error) &&
+          !(error instanceof ApiError && error.code === 'not_found')
+        ) {
+          toastError(error, 'โหลดข้อมูลบางส่วนไม่สำเร็จ ลองโหลดหน้าใหม่');
+        }
+        setState((s) => ({ data: dropData ? null : s.data, error, loading: false }));
+      },
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, ...deps]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { ...state, reload };
+}
+
+// The signed-in learner (header pill, avatar menu, greetings), shared by every page.
+let me: KruMeResponse | null = null;
+let meLoading: Promise<void> | null = null;
+/** The last load failed (not a sign-in problem: those redirect to log-in). */
+let meFailed = false;
+/**
+ * The last load was refused for sign-in (session over), whichever load it was: the page's own, a
+ * retry from MeRetry, a refresh after a save. Pages that need a learner go to log-in on it.
+ */
+let meSignedOut = false;
+/** True when any /api/kru/* request returned 401 session_evicted (#50). */
+let meSessionEvicted = false;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+
+onKruSessionEvicted(() => {
+  meSessionEvicted = true;
+  meFailed = false;
+  meSignedOut = true;
+  me = null;
+  setKruExpectedUser(null);
+  emit();
+});
+
+export function clearKruSessionEvicted() {
+  if (!meSessionEvicted) return;
+  meSessionEvicted = false;
+  emit();
+}
+
+export function useKruSessionEvicted(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meSessionEvicted,
+    () => false,
+  );
+}
+
+/** The learner as last loaded (for building a save from the newest data). */
+export function getKruMe(): KruMeResponse | null {
+  return me;
+}
+
+/** Bumped by every load and every direct set: only the latest one may publish the learner. */
+let meGen = 0;
+
+function applyKruMe(value: KruMeResponse | null) {
+  me = value;
+  setKruExpectedUser(value?.user.id ?? null);
+  emit();
+}
+
+export function setKruMe(value: KruMeResponse | null) {
+  meGen += 1;
+  if (value) {
+    meSignedOut = false;
+    meSessionEvicted = false;
+  }
+  // No learner set on purpose (signed out, or about to load the new one): an earlier failed load
+  // says nothing about it, and must not keep pages that wait for a learner showing the old one.
+  else meFailed = false;
+  applyKruMe(value);
+}
+
+/**
+ * A sign-in or sign-up the server accepted: the learner shown before is dropped, and an earlier
+ * "not signed in" answer no longer counts (a failed reload then shows a retry, not the login page).
+ */
+export function kruSignedIn() {
+  meSignedOut = false;
+  meSessionEvicted = false;
+  setKruMe(null);
+}
+
+// Another tab may have signed out or in as someone else: a tab coming back to the front reloads the
+// learner, so the cached profile is not shown for an account that is no longer the session's.
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  const revalidate = () => {
+    if (document.visibilityState !== 'visible') return;
+    const onKru = window.location?.pathname?.startsWith('/kru');
+    if (me || (meSignedOut && onKru && !meSessionEvicted)) refreshKruMe().catch(() => undefined);
+  };
+  document.addEventListener('visibilitychange', revalidate);
+  window.addEventListener('focus', revalidate);
+}
+
+export function refreshKruMe(): Promise<void> {
+  const gen = ++meGen;
+  const loading: Promise<void> = kruApi
+    .me()
+    .then(
+      (value) => {
+        // An older load answering late (say the header's, after a sign-in's newer one) changes nothing.
+        if (gen !== meGen) return;
+        meFailed = false;
+        meSignedOut = false;
+        meSessionEvicted = false;
+        applyKruMe(value);
+      },
+      (e) => {
+        if (gen !== meGen) throw e;
+        // Only a sign-in rejection ends the learner shown. A failed refresh (offline, a server
+        // error) keeps the learner already known; the page offers a retry (useKruMeFailed), and the
+        // load runs again when the connection comes back.
+        if (isSessionEvicted(e)) {
+          meFailed = false;
+          meSignedOut = true;
+          meSessionEvicted = true;
+          applyKruMe(null);
+        } else if (needsSignIn(e)) {
+          meFailed = false;
+          meSignedOut = true;
+          applyKruMe(null);
+        } else {
+          meFailed = true;
+          emit();
+        }
+        throw e;
+      },
+    )
+    .finally(() => {
+      // Settled: a later page may load again (after a failed load, it would otherwise wait forever).
+      if (meLoading === loading) meLoading = null;
+    });
+  meLoading = loading;
+  return loading;
+}
+
+// Back online after a failed load: load the learner (and catalog) again.
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('online', () => {
+    if (meFailed && !meLoading) refreshKruMe().catch(() => undefined);
+    if (catalogState.failed && !catalogLoading) void refreshKruCatalog();
+  });
+}
+
+/** The learner once loaded (starting the load if none runs); null if it failed. */
+export async function kruMeReady(): Promise<KruMeResponse | null> {
+  if (me) return me;
+  if (!meLoading) refreshKruMe().catch(() => undefined);
+  await meLoading?.catch(() => undefined);
+  return me;
+}
+
+/** True when loading the learner failed (offline, server error): show a retry with refreshKruMe(). */
+export function useKruMeFailed(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meFailed,
+    () => false,
+  );
+}
+
+/** The learner, loaded once per page load. `requireProfile` sends sign-ups without one to register step 1. */
+export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean } = { redirect: true, requireProfile: true }) {
+  const value = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => me,
+    () => null,
+  );
+  const signedOut = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meSignedOut,
+    () => false,
+  );
+  const evicted = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meSessionEvicted,
+    () => false,
+  );
+  useEffect(() => {
+    if (me || meLoading) return;
+    refreshKruMe().catch(() => undefined);
+  }, [opts.redirect]);
+  // Any load refused for sign-in (also a later refresh or a retry) ends at log-in; public pages
+  // (redirect: false) stay open, and other failures keep the retry banner (useKruMeFailed).
+  // Wait for any in-flight refresh to settle before redirecting on stale meSignedOut.
+  // When session_evicted, stay put so KruPage can show the #50 signed-out Popup.
+  useEffect(() => {
+    if (!signedOut || evicted || value || opts.redirect === false) return;
+    if (meLoading) {
+      let alive = true;
+      void meLoading.then(
+        () => undefined,
+        () => {
+          if (alive && meSignedOut && !meSessionEvicted && !me) router.replace('/kru/login');
+        },
+      );
+      return () => {
+        alive = false;
+      };
+    }
+    router.replace('/kru/login');
+  }, [signedOut, evicted, value, opts.redirect]);
+  useEffect(() => {
+    if (value && !value.profile && opts.requireProfile !== false) router.replace('/kru/register?step=1');
+  }, [value, opts.requireProfile]);
+  return value;
+}
+
+/**
+ * useKruData for one learner's data: loads only once the learner is known, sends them as the
+ * expected owner (the Worker answers 409 account_changed for another session), and shows nothing
+ * of a learner who is no longer the one signed in: another learner signing in drops the old data
+ * and loads theirs. An account_changed answer reloads the learner first.
+ */
+export function useKruOwnedData<T>(load: (owner: string) => Promise<T>, deps: unknown[] = [], opts: { toast?: boolean } = {}) {
+  const current = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => me,
+    () => null,
+  );
+  const owner = current?.user.id ?? null;
+  const r = useKruData<{ owner: string; data: T }>(
+    // No learner yet: stays loading (the header loads the learner, or offers a retry).
+    () => (owner ? load(owner).then((data) => ({ owner, data })) : new Promise<never>(() => undefined)),
+    [owner, ...deps],
+    opts,
+  );
+  const changed = r.error instanceof ApiError && r.error.code === 'account_changed';
+  useEffect(() => {
+    if (changed) refreshKruMe().catch(() => undefined);
+  }, [changed]);
+  const mine = r.data && r.data.owner === owner ? r.data.data : null;
+  return { data: mine, error: mine ? null : r.error, loading: !mine && (r.loading || !owner || !!r.data), reload: r.reload };
+}
+
+// Dynamic catalog (GET /api/kru/catalog) with graceful fallback to bundled KRU_CATALOG so
+// first-paint and offline usage never break.
+interface KruCatalogState {
+  catalog: KruCatalog;
+  source: 'r2' | 'bundled';
+  version?: string;
+  updatedAt?: string;
+  totalQuestions?: number;
+  flashcardCount?: number;
+  lessonCount?: number;
+  loading: boolean;
+  loaded: boolean;
+  failed: boolean;
+}
+
+const DEFAULT_CATALOG_STATE: KruCatalogState = {
+  catalog: KRU_CATALOG,
+  source: 'bundled',
+  loading: false,
+  loaded: false,
+  failed: false,
+};
+
+let catalogState: KruCatalogState = DEFAULT_CATALOG_STATE;
+let catalogLoading: Promise<void> | null = null;
+let catalogRetryAfter = 0;
+const CATALOG_RETRY_COOLDOWN_MS = 10_000;
+const catalogListeners = new Set<() => void>();
+const emitCatalog = () => catalogListeners.forEach((l) => l());
+
+export function refreshKruCatalog(): Promise<void> {
+  if (catalogLoading) return catalogLoading;
+  catalogState = { ...catalogState, loading: true };
+  emitCatalog();
+  const loading = kruApi
+    .catalog()
+    .then(
+      (res) => {
+        const valid =
+          res?.catalog &&
+          Array.isArray(res.catalog.parts) &&
+          res.catalog.parts.length > 0 &&
+          Array.isArray(res.catalog.sets);
+        if (valid) {
+          catalogRetryAfter = 0;
+          catalogState = {
+            catalog: res.catalog,
+            source: res.source === 'r2' ? 'r2' : 'bundled',
+            version: res.version,
+            updatedAt: res.updatedAt,
+            totalQuestions: res.totalQuestions,
+            flashcardCount: res.flashcardCount,
+            lessonCount: res.lessonCount,
+            loading: false,
+            loaded: true,
+            failed: false,
+          };
+        } else {
+          catalogRetryAfter = Date.now() + CATALOG_RETRY_COOLDOWN_MS;
+          catalogState = { ...catalogState, loading: false, loaded: false, failed: true };
+        }
+        emitCatalog();
+      },
+      () => {
+        // Keep static KRU_CATALOG (or last valid catalog), mark failed so UI/mounts can retry.
+        catalogRetryAfter = Date.now() + CATALOG_RETRY_COOLDOWN_MS;
+        catalogState = { ...catalogState, loading: false, loaded: false, failed: true };
+        emitCatalog();
+      },
+    )
+    .finally(() => {
+      if (catalogLoading === loading) catalogLoading = null;
+    });
+  catalogLoading = loading;
+  return loading;
+}
+
+/** Shared dynamic Kru catalog hook; always returns a usable catalog (bundled fallback). */
+export function useKruCatalog() {
+  const state = useSyncExternalStore(
+    (l) => {
+      catalogListeners.add(l);
+      return () => catalogListeners.delete(l);
+    },
+    () => catalogState,
+    () => DEFAULT_CATALOG_STATE,
+  );
+  useEffect(() => {
+    if (!catalogState.loaded && !catalogLoading && Date.now() >= catalogRetryAfter) {
+      void refreshKruCatalog();
+    }
+  }, []);
+  const reload = useCallback(() => {
+    catalogRetryAfter = 0;
+    void refreshKruCatalog();
+  }, []);
+  return { ...state, reload };
+}

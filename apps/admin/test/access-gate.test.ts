@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { accessRefusal } from '../src/lib/access-gate'
+import { accessConfig, accessToken, verifyAccessToken } from '../src/lib/cloudflare-access'
+
+describe('access-gate fail-closed', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('fails closed (403) in production when Access config is missing', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const res = await accessRefusal(new URL('https://admin.example/'), new Headers(), {})
+    expect(res?.status).toBe(403)
+    expect(res?.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('does not bypass loopback hosts in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const res = await accessRefusal(new URL('http://localhost:3001/'), new Headers(), {
+      CF_ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
+      CF_ACCESS_AUD: 'aud-tag',
+    })
+    expect(res?.status).toBe(403)
+  })
+
+  it('allows missing config or loopback outside production', async () => {
+    vi.stubEnv('NODE_ENV', 'test')
+    expect(await accessRefusal(new URL('http://localhost:3001/'), new Headers(), {})).toBeNull()
+    expect(
+      await accessRefusal(new URL('http://localhost:3001/'), new Headers(), {
+        CF_ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
+        CF_ACCESS_AUD: 'aud-tag',
+      }),
+    ).toBeNull()
+  })
+})
+
+describe('cloudflare-access hardening', () => {
+  it('validates teamDomain strictly against *.cloudflareaccess.com', () => {
+    expect(accessConfig({ CF_ACCESS_TEAM_DOMAIN: 'gogocash.cloudflareaccess.com', CF_ACCESS_AUD: 'abc' })).toEqual({
+      teamDomain: 'gogocash.cloudflareaccess.com',
+      aud: 'abc',
+    })
+    expect(accessConfig({ CF_ACCESS_TEAM_DOMAIN: 'https://GoGoCash.cloudflareaccess.com/', CF_ACCESS_AUD: 'abc' })).toEqual({
+      teamDomain: 'gogocash.cloudflareaccess.com',
+      aud: 'abc',
+    })
+    expect(accessConfig({ CF_ACCESS_TEAM_DOMAIN: 'evil.example.com', CF_ACCESS_AUD: 'abc' })).toBeNull()
+    expect(accessConfig({ CF_ACCESS_TEAM_DOMAIN: 'a.b.cloudflareaccess.com', CF_ACCESS_AUD: 'abc' })).toBeNull()
+    expect(accessConfig({ CF_ACCESS_TEAM_DOMAIN: 'gogocash.cloudflareaccess.com/evil', CF_ACCESS_AUD: 'abc' })).toBeNull()
+  })
+
+  it('trims cf-access-jwt-assertion header', () => {
+    const headers = new Headers({ 'cf-access-jwt-assertion': '  my.jwt.token  ' })
+    expect(accessToken(headers)).toBe('my.jwt.token')
+  })
+
+  it('logs non-JWT errors without logging tokens', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      // Syntactically valid compact RS256 JWS so jwtVerify calls the key fetcher.
+      const secret = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzZWNyZXQtdXNlciJ9.c2lnbmF0dXJl'
+      const ok = await verifyAccessToken(secret, { teamDomain: 'team.cloudflareaccess.com', aud: 'aud' }, async () => {
+        throw new TypeError('fetch failed')
+      })
+      expect(ok).toBe(false)
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(String(spy.mock.calls[0]?.[0])).not.toContain(secret)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})

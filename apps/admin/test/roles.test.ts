@@ -4,6 +4,9 @@
  * local-payload.ts): nothing here can reach Cloudflare. Password hashing is held to the Workers
  * PBKDF2 limit, as in production.
  */
+import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { type Payload, canAccessAdmin as adminGate, createLocalReq, getAccessResults, registerFirstUserOperation } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -111,9 +114,13 @@ describe('users and roles', () => {
     await payload.delete({ collection: 'users', id: noRole.id })
   })
 
-  it('never lets an editor change their own role, but lets them change their name and password', async () => {
-    const updated = await payload.update({ collection: 'users', id: people.editor.id, data: { role: 'admin', name: 'บรรณาธิการ' }, ...as(people.editor) })
+  it('never lets an editor change their own role or email, enforces 12-char passwords, and lets them change name and password', async () => {
+    await expect(
+      payload.update({ collection: 'users', id: people.editor.id, data: { password: 'short' }, ...as(people.editor) }),
+    ).rejects.toThrow(/at least 12 characters/)
+    const updated = await payload.update({ collection: 'users', id: people.editor.id, data: { role: 'admin', email: 'hijack@example.test', name: 'บรรณาธิการ' }, ...as(people.editor) })
     expect(updated.role).toBe('editor')
+    expect(updated.email).toBe('editor@example.test')
     expect(updated.name).toBe('บรรณาธิการ')
     await payload.update({ collection: 'users', id: people.editor.id, data: { password: `${PASSWORD} 2` }, ...as(people.editor) })
     const login = await payload.login({ collection: 'users', data: { email: 'editor@example.test', password: `${PASSWORD} 2` } })
@@ -133,6 +140,17 @@ describe('users and roles', () => {
     const promoted = await payload.update({ collection: 'users', id: people.editor2.id, data: { role: 'reviewer' }, ...as(people.owner) })
     expect(promoted.role).toBe('reviewer')
     await payload.update({ collection: 'users', id: people.editor2.id, data: { role: 'editor' }, ...as(people.owner) })
+  })
+
+  it('lets only admins unlock an account (unlocking resets the failed-login counter)', async () => {
+    for (const key of ['editor', 'reviewer'] as const) {
+      await expect(
+        payload.unlock({ collection: 'users', data: { email: people.owner.email } as never, overrideAccess: false, req: { user: session(people[key]) } }),
+      ).rejects.toThrow()
+    }
+    await expect(
+      payload.unlock({ collection: 'users', data: { email: people.editor.email } as never, overrideAccess: false, req: { user: session(people.owner) } }),
+    ).resolves.toBe(true)
   })
 
   it('shows admins every user, and editors and reviewers only themselves', async () => {
@@ -206,13 +224,21 @@ describe('question workflow: draft → review → publish', () => {
     expect(q.status).toBe('draft')
   })
 
-  it('never lets anyone publish a question they wrote', async () => {
+  it('never lets anyone publish a question they wrote or last edited', async () => {
     let q = await payload.create({ collection: 'questions', data: questionData(), ...as(people.owner) })
     expect(authorId(q)).toBe(people.owner.id)
     q = await setStatus(q, 'in-review', people.owner)
     await expect(setStatus(q, 'published', people.owner)).rejects.toThrow(/Nobody can publish a question they wrote/)
     q = await setStatus(q, 'published', people.admin2)
     expect(q.status).toBe('published')
+
+    // Last-editor tracking blocks self-approval even when someone else created the draft.
+    let q2 = await payload.create({ collection: 'questions', data: questionData(), ...as(people.editor) })
+    q2 = await payload.update({ collection: 'questions', id: q2.id, data: { hint: 'edited by admin2' }, ...as(people.admin2) })
+    q2 = await setStatus(q2, 'in-review', people.admin2)
+    await expect(setStatus(q2, 'published', people.admin2)).rejects.toThrow(/Nobody can publish a question they wrote or last edited/)
+    q2 = await setStatus(q2, 'published', people.reviewer)
+    expect(q2.status).toBe('published')
   })
 
   it('lets a reviewer publish a question that has no author (imported samples)', async () => {
@@ -237,6 +263,79 @@ describe('question workflow: draft → review → publish', () => {
     await payload.delete({ collection: 'users', id: people.editor2.id, ...as(people.owner) })
     expect(authorId(await reload(q)) ?? null).toBeNull()
     await payload.delete({ collection: 'questions', id: q.id, ...as(people.owner) })
+  })
+})
+
+describe('media', () => {
+  // A 1x1 PNG; sharp is off, so Payload stores the bytes as they are.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+  const file = (name: string) => ({ data: png, mimetype: 'image/png', name: `roles-test-${name}`, size: png.length })
+  // No storage plugin in tests, so Payload writes files to ./media: remove only the ones made here.
+  afterAll(() => {
+    const dir = join(process.cwd(), 'media')
+    if (!existsSync(dir)) return
+    for (const f of readdirSync(dir)) if (f.startsWith('roles-test-')) rmSync(join(dir, f))
+    if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true })
+  })
+
+  it('lets editors upload images and edit alt text, but only admins replace a file', async () => {
+    const doc = await payload.create({ collection: 'media', data: { alt: 'a' }, file: file(`m-${Date.now()}-a.png`), ...as(people.editor) })
+    const edited = await payload.update({ collection: 'media', id: doc.id, data: { alt: 'b' }, ...as(people.editor) })
+    expect(edited.alt).toBe('b')
+    const stored = () => existsSync(join(process.cwd(), 'media', String(doc.filename)))
+    expect(stored()).toBe(true)
+    const refused = `m-${Date.now()}-b.png`
+    await expect(
+      payload.update({ collection: 'media', id: doc.id, data: {}, file: file(refused), ...as(people.editor) }),
+    ).rejects.toThrow(/Only an admin/)
+    // Refused before Payload touches files: the stored file is kept and the new one not written.
+    expect(stored()).toBe(true)
+    expect(existsSync(join(process.cwd(), 'media', `roles-test-${refused}`))).toBe(false)
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+    await expect(
+      payload.update({ collection: 'media', id: doc.id, data: {}, file: { data: svg, mimetype: 'image/svg+xml', name: 'roles-test-r.svg', size: svg.length }, ...as(people.owner) }),
+    ).rejects.toThrow(/not a PNG, JPEG, WebP or GIF/)
+    expect(stored()).toBe(true)
+    // The type is read from the bytes, not the label: PNG bytes named .jpg are refused first...
+    const mislabelled = `m-${Date.now()}-d.jpg`
+    await expect(
+      payload.update({ collection: 'media', id: doc.id, data: {}, file: { ...file(mislabelled), mimetype: 'image/jpeg' }, ...as(people.owner) }),
+    ).rejects.toThrow(/must end in \.png/)
+    expect(stored()).toBe(true)
+    expect(existsSync(join(process.cwd(), 'media', `roles-test-${mislabelled}`))).toBe(false)
+    // An animated PNG is stored as image/apng, which is not allowed: refused before any file work.
+    const apng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAACGFjVEwAAAABAAAAAAAAAAAAAAALSURBVHjaY2RgAAAABgACMIHQLwAAAABJRU5ErkJggg==', 'base64')
+    const animated = `roles-test-m-${Date.now()}-f.png`
+    await expect(
+      payload.update({ collection: 'media', id: doc.id, data: {}, file: { data: apng, mimetype: 'image/png', name: animated, size: apng.length }, ...as(people.owner) }),
+    ).rejects.toThrow(/image\/apng is not allowed/)
+    expect(stored()).toBe(true)
+    expect(existsSync(join(process.cwd(), 'media', animated))).toBe(false)
+    // ...and a real PNG with a generic label is still accepted.
+    const generic = await payload.update({ collection: 'media', id: doc.id, data: {}, file: { ...file(`m-${Date.now()}-e.png`), mimetype: 'application/octet-stream' }, ...as(people.owner) })
+    expect(generic.mimeType).toBe('image/png')
+    const replaced = await payload.update({ collection: 'media', id: doc.id, data: {}, file: file(`m-${Date.now()}-c.png`), ...as(people.owner) })
+    expect(replaced.filename).not.toBe(doc.filename)
+    await payload.delete({ collection: 'media', id: doc.id, ...as(people.owner) })
+  })
+
+  it('lets editors edit alt text on an older non-raster record', async () => {
+    // Written straight to the database, as records from before the raster-only rule were.
+    const legacy = await payload.db.create({
+      collection: 'media',
+      data: { alt: 'old', filename: `roles-test-legacy-${Date.now()}.svg`, mimeType: 'image/svg+xml', filesize: 10 },
+    })
+    const edited = await payload.update({ collection: 'media', id: legacy.id, data: { alt: 'new' }, ...as(people.editor) })
+    expect(edited.alt).toBe('new')
+    expect(edited.mimeType).toBe('image/svg+xml')
+    await payload.db.deleteOne({ collection: 'media', where: { id: { equals: legacy.id } } })
+  })
+
+  it('refuses a non-raster upload', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+    await expect(
+      payload.create({ collection: 'media', data: { alt: 'x' }, file: { data: svg, mimetype: 'image/svg+xml', name: 'x.svg', size: svg.length }, ...as(people.editor) }),
+    ).rejects.toThrow()
   })
 })
 

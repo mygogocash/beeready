@@ -5,12 +5,14 @@ import { TextInput, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icons';
 import { Bee } from '@/components/mascot';
+import { PlanCard } from '@/components/plan-card';
+import { PromoCard } from '@/components/promo-card';
 import { Button, Card, IconButton, Screen, Sheet, T } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { useDevice } from '@/lib/device';
 import { saveFile } from '@/lib/save-file';
 import { copyText } from '@/lib/share';
-import { deleteAccount, exportMyData, resumeSync, sync, useStore } from '@/lib/store';
+import { UNSENT_SETS, deleteAccount, exportMyData, resumeSync, sync, useStore } from '@/lib/store';
 
 /**
  * บัญชีและข้อมูล (/account, from ฉัน): the learner's PDPA rights.
@@ -58,6 +60,10 @@ function AccountContent({ onDeleted }: { onDeleted: (r: { progressErased: boolea
         {signedIn ? `บัญชี Google: ${user.name || 'ผู้ใช้ Google'}` : 'บัญชีผู้เยี่ยมชม (เก็บไว้ในเบราว์เซอร์นี้)'}
       </T>
 
+      <PromoCard signedIn={signedIn} userId={signedIn ? user.id : null} />
+
+      {signedIn ? <PlanCard userId={user.id} /> : null}
+
       <DownloadCard userId={user?.id ?? null} />
 
       <Card className="gap-3" testID="delete-card">
@@ -81,7 +87,7 @@ function AccountContent({ onDeleted }: { onDeleted: (r: { progressErased: boolea
         ) : null}
         <T className="text-sm text-ink-500">
           ลบแล้วกู้คืนไม่ได้ ถ้าอยากเก็บไว้ดู ดาวน์โหลดข้อมูลของฉันก่อนได้{' '}
-          <Link href="/privacy" asChild>
+          <Link href="/kru/privacy" asChild>
             <T className="text-sm font-bold text-navy-700 underline" testID="privacy-link" accessibilityRole="link">
               อ่านนโยบายความเป็นส่วนตัว
             </T>
@@ -159,11 +165,13 @@ function DownloadCard({ userId }: { userId: string | null }) {
       setMessage({
         ok: false,
         text:
-          e instanceof ApiError && e.status === 429
-            ? 'ดาวน์โหลดบ่อยเกินไป รอสักครู่แล้วลองอีกครั้ง'
-            : e instanceof ApiError && (e.status === 401 || e.status === 409)
-              ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว โหลดหน้าใหม่แล้วตรวจสอบอีกครั้ง'
-              : 'ดาวน์โหลดไม่สำเร็จ ต้องเชื่อมต่ออินเทอร์เน็ตก่อน แล้วลองอีกครั้ง',
+          e instanceof ApiError && e.code === UNSENT_SETS
+            ? 'ยังมีชุดที่ทำในเครื่องนี้ที่ยังไม่ได้ส่งขึ้นระบบ ไฟล์จึงยังไม่ครบ เชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง'
+            : e instanceof ApiError && e.status === 429
+              ? 'ดาวน์โหลดบ่อยเกินไป รอสักครู่แล้วลองอีกครั้ง'
+              : e instanceof ApiError && (e.status === 401 || e.status === 409)
+                ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว โหลดหน้าใหม่แล้วตรวจสอบอีกครั้ง'
+                : 'ดาวน์โหลดไม่สำเร็จ ต้องเชื่อมต่ออินเทอร์เน็ตก่อน แล้วลองอีกครั้ง',
       });
     } finally {
       setBusy(false);
@@ -235,6 +243,8 @@ function DeleteDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ready = typed.normalize('NFC').trim() === DELETE_CONFIRM_WORD;
+  // Sets finished on this device but not on the server yet: no download holds them.
+  const unsent = useStore((s) => s.pending.length);
 
   // A new opening (or another account) starts from an empty box: the word is typed every time.
   useEffect(() => {
@@ -279,6 +289,11 @@ function DeleteDialog({
           บัญชีและข้อมูลในเครื่องนี้จะถูกลบทันที ความคืบหน้าที่เก็บไว้ในระบบจะลบพร้อมกัน ถ้าระบบขัดข้องจะลบตามให้อัตโนมัติ
           ปกติภายใน 1 ชั่วโมง กู้คืนไม่ได้
         </T>
+        {unsent > 0 ? (
+          <T className="text-center text-sm text-bad-700" testID="delete-unsent">
+            {`ยังมี ${unsent} ชุดในเครื่องนี้ที่ยังไม่ได้ส่งขึ้นระบบ ถ้าลบตอนนี้ ชุดเหล่านี้จะหายไปด้วย และไม่อยู่ในไฟล์ที่ดาวน์โหลดไว้`}
+          </T>
+        ) : null}
         <View className="w-full gap-1.5">
           <T className="text-sm text-ink-700">{`พิมพ์คำว่า "${DELETE_CONFIRM_WORD}" เพื่อยืนยัน`}</T>
           <TextInput

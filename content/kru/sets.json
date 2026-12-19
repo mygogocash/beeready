@@ -1,0 +1,73 @@
+{
+ "version": 1,
+ "sets": {
+  "a-english-1": [
+   "kru-en-01",
+   "kru-en-02",
+   "kru-en-03",
+   "kru-en-04",
+   "kru-en-05",
+   "kru-en-06",
+   "kru-en-07",
+   "kru-en-08",
+   "kru-en-09",
+   "kru-en-10"
+  ],
+  "a-analysis-1": [
+   "kru-an-01",
+   "kru-an-02",
+   "kru-an-03",
+   "kru-an-04",
+   "kru-an-05",
+   "kru-an-06",
+   "kru-an-07",
+   "kru-an-08",
+   "kru-an-09",
+   "kru-an-10"
+  ],
+  "a-teacher-1": [
+   "kru-gt-01",
+   "kru-gt-02",
+   "kru-gt-03",
+   "kru-gt-04",
+   "kru-gt-05",
+   "kru-gt-06",
+   "kru-gt-07",
+   "kru-gt-08",
+   "kru-gt-09",
+   "kru-gt-10"
+  ],
+  "a-full-1": [
+   "kru-an-01",
+   "kru-en-01",
+   "kru-gt-01",
+   "kru-an-02",
+   "kru-en-02",
+   "kru-gt-02",
+   "kru-an-03",
+   "kru-en-03",
+   "kru-gt-03",
+   "kru-an-04",
+   "kru-en-04",
+   "kru-gt-04",
+   "kru-an-05",
+   "kru-en-05",
+   "kru-gt-05",
+   "kru-an-06",
+   "kru-en-06",
+   "kru-gt-06",
+   "kru-an-07",
+   "kru-en-07",
+   "kru-gt-07",
+   "kru-an-08",
+   "kru-en-08",
+   "kru-gt-08",
+   "kru-an-09",
+   "kru-en-09",
+   "kru-gt-09",
+   "kru-an-10",
+   "kru-en-10",
+   "kru-gt-10"
+  ]
+ }
+}

@@ -10,6 +10,12 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *   cf dev                     -> local (reads .dev.vars)
  *   cf deploy --mode dev       -> beeready-dev.myinternal.workers.dev
  *   cf deploy --mode staging   -> beeready-staging.myinternal.workers.dev
+ *   cf deploy --mode prod      -> https://beeready.formulal.cc (Worker beeready-prod, D1 beeready-prod)
+ *   Planned custom domains (README.md, "Planned domains and email"): production
+ *   beeready.formulal.cc, staging.beeready.formulal.cc, dev.beeready.formulal.cc.
+ *   Email sends from noreply@formulal.cc (verified in Resend). RESEND_API_KEY is integrated via
+ *   src/kru/mail.ts and src/auth.ts for email verification and password reset, and is set as an
+ *   undeclared secret on dev and staging (pair with EMAIL_VERIFY_SINCE on new deployments).
  *   vitest (mode "test")       -> API tests in the Workers runtime, fixed test values
  *
  * Static assets: with the Vite bundler there is no assets.directory field.
@@ -28,6 +34,15 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only. Every
  * hour, the purge queue finishes deletions whose erase failed (src/user-deletion.ts).
  *
+ * Stripe billing (src/billing.ts): STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are undeclared
+ * secrets too; buying stays off (503) until both are set (README.md, "Payments (Stripe)").
+ * Locally, put them in .dev.vars. PAYWALL ("off" by default) switches the free-tier limits on.
+ *
+ * Admin integration secrets (undeclared, set via `cf workers secrets update`):
+ *   - REPORTS_READ_TOKEN: lets the admin reports inbox read GET /api/admin/reports.
+ *   - SETTINGS_WRITE_TOKEN: separate token letting the admin push PUT /api/admin/kru-settings.
+ *   - EMAIL_VERIFY_SINCE: epoch ms cutoff paired with RESEND_API_KEY for unverified-account cleanup.
+ *
  * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
  * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it
  * (see README.md, "Maintenance mode"). Locally, put MAINTENANCE=true in .dev.vars.
@@ -45,6 +60,7 @@ const MODES = {
 		name: "beeready-dev",
 		url: "https://beeready-dev.myinternal.workers.dev",
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
+		r2: { name: "beeready-kru-content-dev" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
@@ -53,6 +69,7 @@ const MODES = {
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
 		exportLimitNamespace: "7121",
+		billingLimitNamespace: "7131",
 		// "false" = the guest clean-up deletes; anything else only logs counts.
 		guestCleanupDryRun: "false" as string,
 	},
@@ -60,11 +77,28 @@ const MODES = {
 		name: "beeready-staging",
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
+		r2: { name: "beeready-kru-content-staging" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
 		exportLimitNamespace: "7122",
+		billingLimitNamespace: "7132",
+		guestCleanupDryRun: "false" as string,
+	},
+	// Production. The mode key is "prod", not "production": cf's default mode is "production", and
+	// a bare `cf deploy` must never reach the live site. Served only on its custom domain.
+	prod: {
+		name: "beeready-prod",
+		url: "https://beeready.formulal.cc",
+		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
+		r2: { name: "beeready-kru-content-prod" },
+		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
+		googleClientId: "" as string,
+		rateLimitNamespace: "7104",
+		checkLimitNamespace: "7114",
+		exportLimitNamespace: "7124",
+		billingLimitNamespace: "7134",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
@@ -79,9 +113,10 @@ const WORKER_EXPORTS = {
 // cap it. 30 a minute leaves room for many devices behind one carrier-grade NAT or school network.
 // Namespace IDs are account-wide integers chosen by us; one per mode keeps the counters apart.
 const GUEST_SIGNUP_LIMIT = { limit: 30, period: 60 } as const;
-// Local runs (cf dev): the e2e smoke signs up a new guest in each of its browser tests, all from one
-// address, more than 30 a minute. Deployed modes keep the limit above.
-const LOCAL_GUEST_SIGNUP_LIMIT = { limit: 300, period: 60 } as const;
+// `cf dev` has no cf-connecting-ip, so every local browser shares one key ("local"). The e2e smoke
+// signs up a fresh guest in almost every test, from parallel workers, and went past 30 a minute.
+// Local runs only: deployed modes keep the limit above.
+const LOCAL_GUEST_SIGNUP_LIMIT = { limit: 1000, period: 60 } as const;
 
 // Practice answer checks (GET /api/check) per user. The browser's packs carry no answers, so each
 // check reveals one; 60 a minute is far above a person answering (one every few seconds) and
@@ -91,6 +126,10 @@ const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
 // "Download my data" (GET /api/account/export) per user: each export reads the user's whole history.
 // A person needs one; a few a minute covers a retry. The Vitest mode uses the same limit.
 const EXPORT_LIMIT = { limit: 3, period: 60 } as const;
+
+// Checkout and portal creation (POST /api/billing/*) per user: each call creates a Stripe object, so
+// cap it. A person clicks once; ten a minute covers retries and a double click.
+const BILLING_LIMIT = { limit: 10, period: 60 } as const;
 
 // 20:17 UTC = 03:17 in Bangkok, the quietest hour. Off the hour, so it does not queue behind the
 // many cron jobs that start at :00. A short purge-queue pass, then the guest clean-up.
@@ -107,6 +146,7 @@ const RUN_WORKER_FIRST = [
 	"!/_expo/*",
 	"!/assets/*",
 	"!/packs/*",
+	"!/print/*",
 	"!/icons/*",
 	"!/favicon.ico",
 	"!/manifest.webmanifest",
@@ -164,10 +204,18 @@ export default defineConfig((ctx) => {
 					GOOGLE_CLIENT_ID: bindings.text("beeready-test.apps.googleusercontent.com"),
 					GOOGLE_CLIENT_SECRET: bindings.text("test-google-client-secret"),
 					DB: bindings.d1({ name: "beeready-test" }),
+					KRU_CONTENT_R2: bindings.r2({ name: "beeready-kru-content-test" }),
 					GUEST_SIGNUP_LIMIT: bindings.rateLimit({ namespace: "7103", simple: { limit: 1000, period: 60 } }),
 					ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: "7113", simple: ANSWER_CHECK_LIMIT }),
 					EXPORT_LIMIT: bindings.rateLimit({ namespace: "7123", simple: EXPORT_LIMIT }),
+					BILLING_LIMIT: bindings.rateLimit({ namespace: "7133", simple: BILLING_LIMIT }),
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
+					PROMO_SPOTS: bindings.text("3"),
+					PROMO_DAYS: bindings.text("60"),
+					// Fixed fake Stripe values; the tests replace the Stripe client (test/billing.test.ts).
+					STRIPE_SECRET_KEY: bindings.text("sk_test_beeready_fake"),
+					STRIPE_WEBHOOK_SECRET: bindings.text("whsec_beeready_test"),
+					PAYWALL: bindings.text("off"),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -178,7 +226,7 @@ export default defineConfig((ctx) => {
 	const mode = MODES[(local ? "dev" : ctx.mode) as keyof typeof MODES];
 	if (!mode) {
 		throw new Error(
-			`Unknown mode "${ctx.mode}". Pass --mode dev or --mode staging.`,
+			`Unknown mode "${ctx.mode}". Pass --mode dev, staging or prod.`,
 		);
 	}
 	const devVars = local ? readDevVars() : {};
@@ -194,15 +242,28 @@ export default defineConfig((ctx) => {
 	// Local only, and only when .dev.vars has it: deployed Workers get MAINTENANCE as an undeclared
 	// secret (a declared one would have to be set before every deploy).
 	const maintenance = local && devVars.MAINTENANCE ? { MAINTENANCE: bindings.secret() } : {};
+	// Same for Stripe: local only, and only the names .dev.vars has (src/billing.ts).
+	const stripeLocal = Object.fromEntries(
+		["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+			.filter((k) => local && devVars[k])
+			.map((k) => [k, bindings.secret()]),
+	);
 	return {
 		accountId: ACCOUNT_ID,
 		worker: {
 			name: mode.name,
 			...COMPAT,
 			entrypoint: "src/index.ts",
-			workersDev: true,
+			// Production answers on its custom domain only (the auth origin check would refuse
+			// workers.dev anyway). The zone formulal.cc is in the same account.
+			workersDev: ctx.mode !== "prod",
+			...(ctx.mode === "prod" ? { domains: [new URL(mode.url).hostname] } : {}),
 			previewUrls: false,
-			observability: { enabled: true },
+			observability: {
+				enabled: true,
+				logs: { enabled: true },
+				traces: { enabled: true, headSamplingRate: 0.1 },
+			},
 			assets: {
 				htmlHandling: "auto-trailing-slash",
 				notFoundHandling: "404-page",
@@ -218,6 +279,7 @@ export default defineConfig((ctx) => {
 				...lineSecret,
 				...googleSecret,
 				DB: bindings.d1(mode.d1),
+				KRU_CONTENT_R2: bindings.r2(mode.r2),
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({
 					namespace: mode.rateLimitNamespace,
@@ -225,8 +287,15 @@ export default defineConfig((ctx) => {
 				}),
 				ANSWER_CHECK_LIMIT: bindings.rateLimit({ namespace: mode.checkLimitNamespace, simple: ANSWER_CHECK_LIMIT }),
 				EXPORT_LIMIT: bindings.rateLimit({ namespace: mode.exportLimitNamespace, simple: EXPORT_LIMIT }),
+				BILLING_LIMIT: bindings.rateLimit({ namespace: mode.billingLimitNamespace, simple: BILLING_LIMIT }),
 				...maintenance,
+				...stripeLocal,
 				// Local runs default to a dry run, so a scheduled-handler test cannot wipe local data.
+				// Launch promo (src/promo.ts): first N sign-ups free for D days, then a 30-day trial (admin-configurable).
+				PROMO_SPOTS: bindings.text("0"),
+				PROMO_DAYS: bindings.text("60"),
+				// Free-tier limits (10 questions a day, mocks and analysis locked): "on" switches them on.
+				PAYWALL: bindings.text("off"),
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 			},
 			exports: WORKER_EXPORTS,

@@ -48,6 +48,15 @@ import { DurableObject } from 'cloudflare:workers';
 import { getExam } from './content';
 import type { Env } from './env';
 import { leaderboards } from './leaderboard-do';
+import { KRU_OPS, KruStore, type KruOp } from './kru/store';
+
+/** A minimal scored answer persisted in attempts.answers JSON. */
+export interface StoredAnswer {
+  questionId: string;
+  choice: number | null;
+  correct: boolean;
+  timeMs: number;
+}
 
 /** A set scored by the Worker, ready to store. */
 export interface ScoredAttempt {
@@ -175,6 +184,7 @@ const SCHEMA = [
      pct INTEGER NOT NULL, xp INTEGER NOT NULL,
      by_subject TEXT NOT NULL, by_topic TEXT NOT NULL, answers TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS attempts_kind_finished ON attempts (kind, finished_at)`,
+  `CREATE INDEX IF NOT EXISTS attempts_day ON attempts (day)`,
   `CREATE TABLE IF NOT EXISTS topic_stats (
      topic_id TEXT PRIMARY KEY, subject_id TEXT NOT NULL,
      attempts INTEGER NOT NULL, correct INTEGER NOT NULL, last_at INTEGER NOT NULL)`,
@@ -205,6 +215,9 @@ const SCHEMA = [
   // source as in rank_mocks.
   `CREATE TABLE IF NOT EXISTS rank_attempts (
      id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, set_id TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0, source TEXT)`,
+  // Free-tier quota counters (excluded from erase() so resetting progress cannot bypass limits).
+  `CREATE TABLE IF NOT EXISTS daily_quota (day TEXT PRIMARY KEY, questions INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS daily_checks (day TEXT PRIMARY KEY, question_ids TEXT NOT NULL)`,
 ];
 
 type OutboxRow = { id: string; week: string; xp: number; at: number; from_user: string | null; days: string | null };
@@ -218,6 +231,16 @@ type TotalsRow = {
   mocks: number;
   longest_streak: number;
 };
+
+/**
+ * The name of a learner's ครูผู้ช่วย object: a UserProgress of its own, apart from the ก.พ. object
+ * (named by the user ID). A Worker without ครูผู้ช่วย (say a rollback to before it) never opens it,
+ * so its "reset progress", which deletes all of the ก.พ. object's storage, can't touch this data.
+ * Account deletion and the purge queue erase both objects (user-deletion.ts).
+ */
+export function kruObjectName(userId: string): string {
+  return `kru:${userId}`;
+}
 
 /** The error message of every call to a deleted user's object (see eraseDeleted). */
 export const USER_DELETED = 'user_deleted';
@@ -239,7 +262,6 @@ export class UserProgress extends DurableObject<Env> {
     super(ctx, env);
     this.deleted =
       ctx.storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, TOMBSTONE_TABLE).toArray().length > 0;
-    if (!this.deleted) this.ensureSchema();
   }
 
   /**
@@ -332,7 +354,13 @@ export class UserProgress extends DurableObject<Env> {
     userId: string,
     attempt: ScoredAttempt,
     nowMs: number = Date.now(),
-  ): Promise<RecordAttemptResponse | { error: 'unit_locked' | 'id_conflict' | 'moved' }> {
+    opts?: { enforceDailyLimit?: number; quotaDay?: string; locked?: boolean },
+  ): Promise<
+    | (RecordAttemptResponse & { storedAnswers?: StoredAnswer[] })
+    | { error: 'unit_locked' | 'attempt_conflict' | 'moved' }
+    | { error: 'daily_limit'; used: number; limit: number }
+    | { error: 'locked' }
+  > {
     if (this.closed()) return { error: 'moved' };
     this.setUser(userId);
     const existing = this.sql.exec<AttemptRow>(`SELECT * FROM attempts WHERE id = ?`, attempt.id).toArray()[0];
@@ -340,14 +368,20 @@ export class UserProgress extends DurableObject<Env> {
       // A retry sends the same set (the stored attempt wins, whatever its answers). Another set
       // under a used ID is refused: the Worker would otherwise send that set's review (a mock's
       // answers) without recording it, leaving its first ranked attempt unused.
-      if (!sameSet(existing, attempt)) return { error: 'id_conflict' };
-      return { attempt: toSummary(existing), summary: this.summary(userId, nowMs), duplicate: true };
+      if (!sameSet(existing, attempt)) return { error: 'attempt_conflict' };
+      return {
+        attempt: toSummary(existing),
+        summary: this.summary(userId, nowMs),
+        duplicate: true,
+        storedAnswers: parseStoredAnswers(existing.answers),
+      };
     }
     // The attempt row can be gone (reset) while its ranked receipt stays: the ID still belongs to that set.
     const receipt = this.sql
       .exec<{ kind: string; set_id: string }>(`SELECT kind, set_id FROM rank_attempts WHERE id = ?`, attempt.id)
       .toArray()[0];
-    if (receipt && (receipt.kind !== attempt.kind || receipt.set_id !== attempt.setId)) return { error: 'id_conflict' };
+    if (receipt && (receipt.kind !== attempt.kind || receipt.set_id !== attempt.setId)) return { error: 'attempt_conflict' };
+    if (opts?.locked) return { error: 'locked' };
     // Progression: a lesson only counts for a unit that is open on the user's path (done, skipped
     // by placement, or the current one).
     if (attempt.kind === 'lesson') {
@@ -372,12 +406,28 @@ export class UserProgress extends DurableObject<Env> {
       by_topic: JSON.stringify(attempt.byTopic),
       answers: JSON.stringify(attempt.answers.map((a) => [a.questionId, a.choice, a.correct ? 1 : 0, a.timeMs])),
     };
+    let quotaError: { error: 'daily_limit'; used: number; limit: number } | null = null;
     const ranked = this.ctx.storage.transactionSync(() => {
+      if (opts?.enforceDailyLimit !== undefined && attempt.kind !== 'placement') {
+        const qDay = opts.quotaDay ?? bangkokDay(nowMs);
+        const used = this.questionsOn(qDay);
+        if (used + attempt.total > opts.enforceDailyLimit) {
+          quotaError = { error: 'daily_limit', used, limit: opts.enforceDailyLimit };
+          return 0;
+        }
+        this.sql.exec(
+          `INSERT INTO daily_quota (day, questions) VALUES (?, ?)
+           ON CONFLICT (day) DO UPDATE SET questions = excluded.questions`,
+          qDay,
+          used + attempt.total,
+        );
+      }
       this.insertAttempt(row);
       this.applyToDerived(row);
       if (attempt.kind === 'placement') this.applyPlacement(attempt, nowMs);
       return this.queueRanked(attempt, nowMs);
     });
+    if (quotaError) return quotaError;
     if (ranked > 0) await this.sendRankedSoon(nowMs);
     return { attempt: toSummary(row), summary: this.summary(userId, nowMs), duplicate: false };
   }
@@ -537,6 +587,7 @@ export class UserProgress extends DurableObject<Env> {
    * at most REPORTS_PER_DAY new ones per 24 hours, kept 180 days and at most MAX_REPORTS.
    */
   addReport(report: { id: string; questionId: string; reason: string; note: string | null; createdAt: number }): ReportOutcome {
+    this.ensureSchema();
     return this.ctx.storage.transactionSync((): ReportOutcome => {
       this.sql.exec(`DELETE FROM reports WHERE created_at < ?`, report.createdAt - REPORT_RETENTION_MS);
       const existing = this.sql
@@ -805,11 +856,80 @@ export class UserProgress extends DurableObject<Env> {
     return { attemptsAdded: added };
   }
 
+  /** Questions answered on a Bangkok day, not counting the placement test (the free daily limit, access.ts). */
+  questionsOn(day: string): number {
+    const quota = this.sql.exec<{ q: number }>(`SELECT questions AS q FROM daily_quota WHERE day = ?`, day).toArray()[0]?.q ?? 0;
+    const attempts =
+      this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(total), 0) AS n FROM attempts WHERE day = ? AND kind != 'placement'`, day).toArray()[0]
+        ?.n ?? 0;
+    return Math.max(quota, attempts);
+  }
+
   /**
-   * Erases everything (guest clean-up, a guest moved to an account). With keepRanking ("reset
-   * progress"), the weekly-league ledger and the display name stay: the XP already on this week's
-   * board stays there, and a reset cannot be used to earn the day's capped XP again or to retake
-   * a mock exam for ranked XP.
+   * Free-tier quota for GET /api/check: tracks distinct practice question IDs checked today in a
+   * separate table so checking a set doesn't double-charge the attempt submit, and re-checking the
+   * same question doesn't burn quota twice.
+   */
+  consumeCheck(day: string, questionId: string, limit: number): boolean {
+    this.ensureSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const row = this.sql.exec<{ question_ids: string }>(`SELECT question_ids FROM daily_checks WHERE day = ?`, day).toArray()[0];
+      let ids: string[] = [];
+      if (row) {
+        try {
+          const parsed = JSON.parse(row.question_ids);
+          if (Array.isArray(parsed)) ids = parsed.filter((x): x is string => typeof x === 'string');
+        } catch {
+          ids = [];
+        }
+      }
+      const set = new Set(ids);
+      if (set.has(questionId)) return true;
+      if (set.size >= limit) return false;
+      set.add(questionId);
+      this.sql.exec(
+        `INSERT INTO daily_checks (day, question_ids) VALUES (?, ?)
+         ON CONFLICT (day) DO UPDATE SET question_ids = excluded.question_ids`,
+        day,
+        JSON.stringify([...set]),
+      );
+      return true;
+    });
+  }
+
+  /**
+   * ครูผู้ช่วย data (src/kru/store.ts), called only on the learner's ครูผู้ช่วย object
+   * (kruObjectName). Deletion erases that object too, and its tombstone then blocks every op.
+   */
+  kru(op: KruOp, input?: unknown): unknown {
+    if (!KRU_OPS.includes(op)) throw new Error(`unknown kru op: ${String(op)}`);
+    const store = this.kruStore();
+    return (store[op] as (input: unknown) => unknown).call(store, input);
+  }
+
+  /** The ครูผู้ช่วย part of the data export (on the ครูผู้ช่วย object), or null before any. */
+  exportKru(): DataExport['kru'] {
+    if (this.deleted) throw new Error(USER_DELETED);
+    const hasKru =
+      this.ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
+    return hasKru ? this.kruStore().exportAll() : null;
+  }
+
+  /** Made once per object instance (its constructor runs the schema checks); dropped on erase. */
+  private kruCache: KruStore | null = null;
+
+  private kruStore(): KruStore {
+    // this.sql first, every time: it refuses once the object is erased (the tombstone).
+    const sql = this.sql;
+    this.kruCache ??= new KruStore(sql, (fn) => this.ctx.storage.transactionSync(fn));
+    return this.kruCache;
+  }
+
+  /**
+   * "Reset progress" of the ก.พ. app: erases its tables while keeping ครูผู้ช่วย data (kru_*),
+   * free-tier quota counters (daily_quota, daily_checks), and — when keepRanking is true — the
+   * weekly-league ledger and display name (so a reset cannot earn capped XP again or retake a mock
+   * for ranked XP).
    */
   async erase(opts: { keepRanking?: boolean } = {}): Promise<{ ok: true } | { error: 'moved' }> {
     if (this.deleted) throw new Error(USER_DELETED);
@@ -845,10 +965,22 @@ export class UserProgress extends DurableObject<Env> {
         receipts: all(`SELECT id, day, kind, set_id, xp, source FROM rank_attempts`),
       };
     }
-    await this.ctx.storage.deleteAll();
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      const tables = sql
+        .exec<{ name: string }>(
+          `SELECT name FROM sqlite_master WHERE type = 'table'
+           AND name NOT LIKE 'kru\\_%' ESCAPE '\\'
+           AND name NOT IN ('daily_quota', 'daily_checks')
+           AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+           AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`,
+        )
+        .toArray()
+        .map((t) => t.name);
+      for (const t of tables) sql.exec(`DROP TABLE "${t.replace(/"/g, '""')}"`);
+    });
     if (!kept) await this.ctx.storage.deleteAlarm();
-    // deleteAll() also drops the SQL tables, but this instance stays alive: recreate them on the
-    // next call.
+    // The ก.พ. tables come back empty on the next call.
     this.schemaReady = false;
     if (kept) {
       const k = kept;
@@ -882,20 +1014,23 @@ export class UserProgress extends DurableObject<Env> {
    * The tombstone is not part of SCHEMA: live objects never have it, so no schema version bump.
    */
   async eraseDeleted(nowMs: number = Date.now()): Promise<void> {
-    if (this.deleted) return;
-    // Off the weekly boards first: when a board cannot be reached this throws before anything is
-    // erased, and the purge queue calls it again.
-    await this.leaveBoards(nowMs);
-    await this.ctx.storage.deleteAll();
-    // A pending ranking retry or a moved guest's clean-up: nothing is left for it to do.
-    await this.ctx.storage.deleteAlarm();
-    this.schemaReady = false;
-    const sql = this.ctx.storage.sql;
-    this.ctx.storage.transactionSync(() => {
-      sql.exec(`CREATE TABLE ${TOMBSTONE_TABLE} (deleted_at INTEGER NOT NULL)`);
-      sql.exec(`INSERT INTO ${TOMBSTONE_TABLE} (deleted_at) VALUES (?)`, nowMs);
+    await this.ctx.blockConcurrencyWhile(async () => {
+      if (this.deleted) return;
+      // Off the weekly boards first: when a board cannot be reached this throws before anything is
+      // erased, and the purge queue calls it again.
+      await this.leaveBoards(nowMs);
+      this.kruCache = null;
+      await this.ctx.storage.deleteAll();
+      // A pending ranking retry or a moved guest's clean-up: nothing is left for it to do.
+      await this.ctx.storage.deleteAlarm();
+      this.schemaReady = false;
+      const sql = this.ctx.storage.sql;
+      this.ctx.storage.transactionSync(() => {
+        sql.exec(`CREATE TABLE ${TOMBSTONE_TABLE} (deleted_at INTEGER NOT NULL)`);
+        sql.exec(`INSERT INTO ${TOMBSTONE_TABLE} (deleted_at) VALUES (?)`, nowMs);
+      });
+      this.deleted = true;
     });
-    this.deleted = true;
   }
 
   // ---- internals ---------------------------------------------------------------------------------
@@ -1396,6 +1531,16 @@ function sameSet(stored: AttemptRow, a: ScoredAttempt): boolean {
 function iso(ms: number): string {
   const d = new Date(ms);
   return Number.isNaN(d.getTime()) ? String(ms) : d.toISOString();
+}
+
+function parseStoredAnswers(raw: string): StoredAnswer[] {
+  const rows = JSON.parse(raw) as [string, number | null, number, number][];
+  return rows.map(([questionId, choice, correct, timeMs]) => ({
+    questionId,
+    choice,
+    correct: correct === 1,
+    timeMs,
+  }));
 }
 
 /** An attempt row for the learner's data export: the stored answers become readable objects. */

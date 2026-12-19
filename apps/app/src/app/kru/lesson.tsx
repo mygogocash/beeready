@@ -1,0 +1,388 @@
+import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
+
+import { Button, Card, Highlight, LessonBanner, Loading, NumberDot, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
+import { KruRichText, QuizRow } from '@/components/kru/choices';
+import { LessonInk } from '@/components/kru/ink';
+import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
+import { ApiError } from '@/lib/api';
+import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
+import { openPrint } from '@/lib/kru-print';
+import { showToast, toastError } from '@/lib/kru-toast';
+import { refreshKruMe, useKruCatalog, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
+
+function Block({ block }: { block: LessonBlock }) {
+  switch (block.type) {
+    case 'paragraph':
+      return <KruRichText text={block.text} />;
+    case 'example':
+      return (
+        <View className="gap-1 border-l-[3px] border-cocoa-900 py-1 pl-4">
+          {block.label ? (
+            <View className="self-start rounded-[6px] border border-cocoa-900 bg-hive-500 px-1.5">
+              <Text variant="caption" weight="medium">
+                {block.label}
+              </Text>
+            </View>
+          ) : null}
+          <KruRichText text={block.text} variant="lead" />
+          {block.gloss ? (
+            <Text variant="small" tone="muted">
+              {block.gloss}
+            </Text>
+          ) : null}
+        </View>
+      );
+    case 'formula':
+      return (
+        <View className="items-center rounded-[18px] border border-cocoa-900 bg-white px-5 py-5">
+          <KruRichText text={block.text} variant="h4" className="text-center" />
+        </View>
+      );
+    case 'tip':
+      return (
+        <View style={{ borderStyle: 'dashed' }} className="flex-row gap-3 rounded-[18px] border border-cocoa-900 bg-hive-50 p-4">
+          <Highlight size="caption">ทริก</Highlight>
+          <KruRichText text={block.text} variant="small" className="flex-1" />
+        </View>
+      );
+    case 'trap':
+      return (
+        <View style={{ borderStyle: 'dashed' }} className="flex-row gap-3 rounded-[18px] border-2 border-warning bg-[#FFF4D6] p-4" testID="lesson-trap-block">
+          <Highlight size="caption" tone="white">จุดระวัง</Highlight>
+          <KruRichText text={block.text} variant="small" className="flex-1" />
+        </View>
+      );
+    case 'list':
+      return (
+        <View className="gap-2">
+          {block.items.map((item, i) => (
+            <View key={i} className="flex-row gap-3">
+              <Text weight="bold">{i + 1}.</Text>
+              <KruRichText text={item} className="flex-1" />
+            </View>
+          ))}
+        </View>
+      );
+    case 'table':
+      return (
+        <View className="overflow-hidden">
+          <View className="flex-row border-b border-cocoa-900">
+            {block.header.map((h) => (
+              <Text key={h} variant="small" weight="bold" className="flex-1 p-2.5">
+                {h}
+              </Text>
+            ))}
+          </View>
+          {block.rows.map((r, i) => (
+            <View key={i} className="flex-row border-b border-cocoa-200">
+              {r.map((cell, j) => (
+                <Text key={j} variant="small" weight={j === r.length - 1 ? 'medium' : 'regular'} className="flex-1 p-2.5">
+                  {cell}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      );
+  }
+}
+
+/**
+ * The lesson (knowledge) page: outline, sections, the 5-question ลองทำ quiz with เฉลย, then the
+ * practice set and the next lesson. Reading progress is saved as sections scroll into view. On iPad
+ * the whole page is paper (LessonInk).
+ */
+export default function LessonPage() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const me = useKruMe();
+  // A new lesson (บทถัดไป reuses this route) or another learner starts afresh: its own quiz and
+  // reading. The old one sends its queued reading as it goes (LessonView's cleanup).
+  return <LessonView key={`${id ?? ''}|${me?.user.id ?? ''}`} id={id ?? ''} />;
+}
+
+/** Where a lesson section starts, in the viewport's coordinates (null when not laid out). */
+function viewportRect(node: unknown): { top: number; bottom: number } | null {
+  const el = node as { getBoundingClientRect?: () => { top: number; bottom: number } } | null;
+  return el?.getBoundingClientRect ? el.getBoundingClientRect() : null;
+}
+
+function LessonView({ id }: { id: string }) {
+  const lesson = useKruOwnedData((o) => kruApi.lesson(id, o), [id], { toast: false });
+  const { catalog } = useKruCatalog();
+  const me = useKruMe();
+  const meFailed = useKruMeFailed();
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const submission = useRef<{ key: string; id: string } | null>(null);
+  const [result, setResult] = useState<KruQuizResponse | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [seen, setSeen] = useState<string[]>([]);
+  // The trial ended while the lesson was open: no more reading saves or checks from this page.
+  const [trialOver, setTrialOver] = useState(false);
+  const trialDone = useRef(false);
+  // The section views (DOM nodes on web): measured against the viewport when the page scrolls, so
+  // a section counts as read only once it is really on screen.
+  const offsets = useRef<Record<string, unknown>>({});
+  const pending = useRef<Set<string>>(new Set());
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingReader = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (lesson.data) setSeen(lesson.data.seen);
+  }, [lesson.data]);
+  // The quiz was updated while the lesson was open (409 quiz_changed): the learner reloads it, and
+  // the new questions start with no choices (none of the old answers or check id carry over).
+  const [outdated, setOutdated] = useState(false);
+  const quizRevNow = lesson.data?.quizRev;
+  useEffect(() => {
+    setOutdated(false);
+    setAnswers({});
+    setResult(null);
+    setShowAll(false);
+    submission.current = null;
+  }, [quizRevNow]);
+  // Leaving the lesson sends what is still queued, once (no retry after that).
+  const sendRef = useRef<(() => void) | null>(null);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      if (pending.current.size) sendRef.current?.();
+    },
+    [],
+  );
+
+  if (!me && meFailed) {
+    const retry = () => {
+      refreshKruMe().catch(() => undefined);
+      lesson.reload();
+    };
+    return <KruPage><ErrorState message="โหลดข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง" onRetry={retry} /></KruPage>;
+  }
+  if (lesson.loading || !me) return <KruPage><Loading /></KruPage>;
+  if (trialEnded(lesson.error) || trialOver) return <KruPage><TrialGate /></KruPage>;
+  if (!lesson.data) return <KruPage><ErrorState message={loadErrorMessage(lesson.error, 'ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ')} onRetry={lesson.reload} /></KruPage>;
+
+  const { info, doc, quiz, quizRev } = lesson.data;
+  const part = catalog.parts.find((p) => p.id === info.partId)!;
+  const outline = lessonOutline(doc);
+  const progress = readingProgress(doc, seen);
+  const practice = doc.practiceSetId ? kruSet(catalog, doc.practiceSetId) : undefined;
+  const next = doc.nextLessonId ? kruLesson(catalog, doc.nextLessonId) : undefined;
+
+  const sendReading = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const reader = pendingReader.current;
+    const batch = [...pending.current];
+    pending.current.clear();
+    pendingReader.current = null;
+    if (!reader || !batch.length || trialDone.current) return;
+    kruApi.reading(info.id, batch, reader).catch((e) => {
+      // The trial is over: refused for good, so no retry; the page shows the plan gate.
+      if (trialEnded(e)) {
+        endTrial();
+        return;
+      }
+      // Signed out (the session expired): no timed retry, which would fail the same way; the
+      // learner signs in again (the page header and the next request lead there).
+      if (needsSignIn(e)) {
+        if (!alive.current) return;
+        // Not saved: those sections don't count as read here either, so reading them again after
+        // signing in queues them again (for whoever is signed in then, never for this batch's reader).
+        setSeen((s) => s.filter((x) => !batch.includes(x)));
+        toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ');
+        // Learn that the session is gone: the page then leads to signing in.
+        refreshKruMe().catch(() => undefined);
+        return;
+      }
+      // Put the sections back (for the same learner) so the next scroll sends them again; not
+      // when that learner is no longer the one signed in.
+      const gone = e instanceof ApiError && e.code === 'account_changed';
+      if (!gone && (!pendingReader.current || pendingReader.current === reader)) {
+        pendingReader.current = reader;
+        batch.forEach((b) => pending.current.add(b));
+        // Try again later on its own too (the learner may not scroll to anything new).
+        if (!timer.current && alive.current) timer.current = setTimeout(sendReading, 15000);
+      }
+      // Only while this lesson is open: a failure after leaving must not show on the next page.
+      if (alive.current) toastError(e, 'บันทึกความคืบหน้าการอ่านไม่สำเร็จ จะลองใหม่เมื่ออ่านต่อ');
+    });
+  };
+
+  sendRef.current = sendReading;
+
+  function endTrial() {
+    trialDone.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    pending.current.clear();
+    if (alive.current) setTrialOver(true);
+  }
+
+  const onScroll = (_y: number, height: number) => {
+    const view = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : height;
+    const fresh = Object.entries(offsets.current)
+      .filter(([sid, node]) => {
+        // On screen now: its top above 80% of the view and its bottom not yet scrolled past the top
+        // (a jump to the end skips the sections in between, which are not read).
+        const r = viewportRect(node);
+        return r !== null && r.top < view * 0.8 && r.bottom > 0 && !seen.includes(sid);
+      })
+      .map(([sid]) => sid);
+    if (!fresh.length) return;
+    setSeen((s) => [...new Set([...s, ...fresh])]);
+    // The queue belongs to the learner who read it: if the account changed, send the old queue
+    // under its own learner first (the server refuses it if that learner is gone), then start anew.
+    const reader = me.user.id;
+    if (pendingReader.current && pendingReader.current !== reader) sendReading();
+    pendingReader.current = reader;
+    fresh.forEach((f) => pending.current.add(f));
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(sendReading, 1500);
+  };
+
+  const check = async () => {
+    setBusy(true);
+    // One id per check: a retry of the same answers after a lost reply sends the same id, so the
+    // server records the check once; new answers (or ทำอีกครั้ง) get a new one.
+    const key = JSON.stringify(answers);
+    if (submission.current?.key !== key) submission.current = { key, id: newClientId() };
+    try {
+      setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null })), submission.current.id, quizRev));
+      submission.current = null;
+    } catch (e) {
+      if (trialEnded(e)) {
+        endTrial();
+        return;
+      }
+      if (!alive.current) return;
+      if (e instanceof ApiError && e.code === 'quiz_changed') setOutdated(true);
+      // An expired or changed session: learn who is signed in now (the retry id stays for the same answers).
+      if (needsSignIn(e) || (e instanceof ApiError && e.code === 'account_changed')) refreshKruMe().catch(() => undefined);
+      toastError(e, 'ตรวจคำตอบไม่สำเร็จ ลองอีกครั้ง');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <KruPage testID="kru-lesson" onScroll={onScroll}>
+      <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id}>
+        <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
+        <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} />
+        <PrintRow lessonId={info.id} owner={me.user.id} />
+        <View className="flex-row flex-wrap gap-10 md:mt-6">
+          <View className="w-full gap-1 md:w-60" testID="lesson-outline">
+            <Text variant="h4" className="mb-2">
+              ในบทนี้
+            </Text>
+            {outline.map((s) => (
+              <Text key={s.id} variant="small" weight={seen.includes(s.id) ? 'medium' : 'regular'} tone={seen.includes(s.id) ? 'ink' : 'muted'} className="border-b border-cocoa-200 py-2">
+                {s.title}
+              </Text>
+            ))}
+            <View className="mt-4 gap-2">
+              <ProgressLine pct={progress} />
+              <Text variant="caption" tone="muted" testID="reading-progress">
+                อ่านไปแล้ว {progress}%
+              </Text>
+            </View>
+          </View>
+          <View className="min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12">
+            {doc.sections.map((s, i) => (
+              <View key={s.id} className="gap-4" ref={(n) => void (offsets.current[s.id] = n)}>
+                <View className="flex-row items-center gap-3">
+                  <NumberDot n={i + 1} size={30} />
+                  <Text variant="h3" className="flex-1">
+                    {s.title}
+                  </Text>
+                </View>
+                {s.blocks.map((b, j) => (
+                  <Block key={j} block={b} />
+                ))}
+              </View>
+            ))}
+            <View className="gap-5" ref={(n) => void (offsets.current.quiz = n)} testID="lesson-quiz">
+              <View className="flex-row items-center gap-3">
+                <NumberDot n={doc.sections.length + 1} size={30} />
+                <Text variant="h3">ลองทำ {LESSON_QUIZ_SIZE} ข้อ</Text>
+              </View>
+              <Card tone="white" size="card" shadow={false} testID="lesson-quiz-card">
+                {quiz.map((q, i) => {
+                  const review = result?.review.find((r) => r.questionId === q.id);
+                  return (
+                    <QuizRow
+                      key={q.id}
+                      n={i + 1}
+                      last={i === quiz.length - 1}
+                      question={q}
+                      choice={answers[q.id]}
+                      // Fixed while the check is on its way, so the เฉลย shown matches the answer sent.
+                      onChoose={result || busy ? undefined : (c) => setAnswers((a) => ({ ...a, [q.id]: c }))}
+                      review={review}
+                      showExplanation={!!review && (showAll || !review.correct)}
+                    />
+                  );
+                })}
+              </Card>
+              {result ? (
+                <View className="flex-row flex-wrap items-center gap-3">
+                  <Text variant="h4" testID="quiz-score">
+                    ถูก {result.correct} จาก {result.total} ข้อ · ความเข้าใจ {result.pct}%
+                  </Text>
+                  <Button variant="outline" size="sm" label={showAll ? 'ซ่อนเฉลยข้อที่ถูก' : `ดูเฉลยทั้ง ${LESSON_QUIZ_SIZE} ข้อ`} onPress={() => setShowAll((s) => !s)} />
+                  <Button variant="outline" size="sm" label="ทำอีกครั้ง" onPress={() => (setResult(null), setAnswers({}), setShowAll(false))} />
+                </View>
+              ) : outdated ? (
+                <View className="flex-row flex-wrap items-center gap-3" testID="quiz-outdated">
+                  <Text tone="danger">คำถามชุดนี้มีการปรับปรุง โหลดคำถามใหม่แล้วทำอีกครั้ง</Text>
+                  <Button label="โหลดคำถามใหม่" onPress={lesson.reload} testID="quiz-reload" />
+                </View>
+              ) : (
+                <Button label="ตรวจคำตอบ" onPress={check} busy={busy} disabled={Object.keys(answers).length < quiz.length} testID="quiz-check" />
+              )}
+            </View>
+            <View {...onDarkSurface} className="gap-4 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-12 md:py-10">
+              <Text variant="h3" tone="white">
+                จบบทนี้แล้ว
+              </Text>
+              <Text tone="white">ลองใช้สิ่งที่เรียนกับชุดฝึก {practice?.questionCount ?? ''} ข้อ ทำครบแล้วค่อยดูเฉลย</Text>
+              <View className="flex-row flex-wrap gap-3">
+                {practice ? <Button href={`/kru/set?id=${practice.id}`} variant="honey" label={`ไป${practice.title}`} /> : null}
+                {next ? <Button href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} variant="light" label={`บทถัดไป: ${next.title}`} /> : null}
+              </View>
+            </View>
+          </View>
+        </View>
+      </LessonInk>
+    </KruPage>
+  );
+}
+
+/** "พิมพ์บทนี้": the lesson as A4 pages (lesson, ลองทำ 5 ข้อ, เฉลย) in colour or black and white. */
+function PrintRow({ lessonId, owner }: { lessonId: string; owner: string }) {
+  const [busy, setBusy] = useState<'color' | 'bw' | null>(null);
+  const print = (mode: 'color' | 'bw') => {
+    setBusy(mode);
+    openPrint({ lessonId }, mode, owner)
+      .then((err) => {
+        if (err) showToast(err, 'error');
+      })
+      .finally(() => setBusy(null));
+  };
+  return (
+    <View className="mt-3 flex-row flex-wrap items-center gap-2" testID="lesson-print">
+      <Text variant="small" tone="muted">
+        พิมพ์บทนี้ (A4)
+      </Text>
+      <Button variant="outline" size="sm" label="ฉบับสี" busy={busy === 'color'} onPress={() => print('color')} testID="print-color" />
+      <Button variant="outline" size="sm" label="ฉบับขาวดำ" busy={busy === 'bw'} onPress={() => print('bw')} testID="print-bw" />
+    </View>
+  );
+}

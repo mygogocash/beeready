@@ -1,0 +1,211 @@
+import { Link, type Href } from 'expo-router';
+import type { ReactNode } from 'react';
+import { Pressable, View } from 'react-native';
+
+import { Art, type ArtName, BrandMark } from './art';
+import { ChevronDown } from './icons';
+import { spaceActivates } from './keys';
+import { Text } from './text';
+import { hardShadow, onDarkSurface } from './tokens';
+
+/**
+ * Page-level pieces: header bar, avatar menu, footer, section heading, the ภาค banner, the lesson
+ * banner, the info-page hero and the dark panel. All responsive: one column on phones, the
+ * designed 1440 layout from `lg`.
+ */
+
+/** Width of every page's content column (1240 at 1440, like the designs) with side padding. */
+export const PAGE_COLUMN = 'mx-auto w-full max-w-[1304px] px-4 md:px-8';
+
+export function HeaderBar({ homeHref, right }: { homeHref: Href; right?: ReactNode }) {
+  return (
+    <View testID="kru-header" className="z-30 flex-row items-center justify-between gap-3 py-4 md:py-8">
+      <Link href={homeHref} asChild>
+        <Pressable accessibilityRole="link" accessibilityLabel="BeeReady หน้าแรก">
+          <BrandMark />
+        </Pressable>
+      </Link>
+      <View className="flex-row items-center gap-2 md:gap-3">{right}</View>
+    </View>
+  );
+}
+
+/** The avatar button of the header ("มายด์ ▾"). */
+export function AvatarButton({ avatar, name, open, onPress }: { avatar: ReactNode; name: string; open: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="เมนูบัญชี"
+      accessibilityState={{ expanded: open }}
+      aria-expanded={open}
+      onPress={onPress}
+      className="min-h-[44px] flex-row items-center gap-2 rounded-full border border-cocoa-900 bg-white py-1 pl-1 pr-3 active:bg-hive-200"
+    >
+      {avatar}
+      <Text variant="small" weight="medium" numberOfLines={1} className="hidden max-w-[120px] md:flex">
+        {name}
+      </Text>
+      <ChevronDown size={16} />
+    </Pressable>
+  );
+}
+
+/** The avatar menu panel (opens under the avatar button). */
+export function MenuPanel({
+  title,
+  subtitle,
+  note,
+  items,
+  footer,
+}: {
+  title: string;
+  subtitle?: string;
+  /** Phone-only line under the name (e.g. the trial days, which the header hides on phones). */
+  note?: string;
+  items: { label: string; onPress: () => void; danger?: boolean }[];
+  footer?: ReactNode;
+}) {
+  return (
+    <View testID="account-menu" style={hardShadow(5)} className="absolute right-0 top-14 z-50 w-64 rounded-[24px] border border-cocoa-900 bg-white p-2">
+      <View className="border-b border-cocoa-200 px-3 pb-2 pt-1">
+        <Text weight="bold">{title}</Text>
+        {subtitle ? (
+          <Text variant="caption" tone="muted">
+            {subtitle}
+          </Text>
+        ) : null}
+        {note ? (
+          <View className="mt-1 self-start rounded-full bg-hive-500 px-2 md:hidden">
+            <Text variant="caption" weight="medium">
+              {note}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      {items.map((it) => (
+        <Pressable key={it.label} accessibilityRole="menuitem" onPress={it.onPress} {...spaceActivates(it.onPress)} className="min-h-[44px] justify-center rounded-[14px] px-3 active:bg-sky-100">
+          <Text tone={it.danger ? 'danger' : 'ink'}>{it.label}</Text>
+        </Pressable>
+      ))}
+      {footer}
+    </View>
+  );
+}
+
+export function FooterBar({ links, lineLabel = 'แอดไลน์ @beeready', tagline, copyright }: { links: { label: string; href: Href }[]; lineLabel?: string; tagline: string; copyright: string }) {
+  return (
+    <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
+      <View className="flex-row flex-wrap items-center justify-between gap-6">
+        <View className="min-w-0 flex-shrink flex-row flex-wrap items-center gap-x-8 gap-y-3">
+          <BrandMark onDark />
+          {links.map((l) => (
+            <Link key={l.label} href={l.href} asChild>
+              <Pressable accessibilityRole="link" hitSlop={6}>
+                <Text tone="white" className="underline">
+                  {l.label}
+                </Text>
+              </Pressable>
+            </Link>
+          ))}
+        </View>
+        <View className="rounded-full bg-hive-500 px-5 py-2.5">
+          <Text weight="medium">{lineLabel}</Text>
+        </View>
+      </View>
+      <Text variant="lead" tone="white" className="max-w-[420px]">
+        {tagline}
+      </Text>
+      <View className="border-t border-white/40 pt-6">
+        <Text variant="small" tone="white">
+          {copyright}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** Section heading: highlighted title tag + a short line beside it ("Parts", "Overall Lessons"). */
+export function SectionHeading({ title, sub, right, testID }: { title: string; sub?: string; right?: ReactNode; testID?: string }) {
+  return (
+    <View testID={testID} className="mt-10 flex-row flex-wrap items-center justify-between gap-4 md:mt-[70px]">
+      <View className="min-w-full flex-1 flex-row flex-wrap items-center gap-x-10 gap-y-3 sm:min-w-0">
+        <View className="rounded-[7px] bg-hive-500 px-2">
+          <Text variant="h2">{title}</Text>
+        </View>
+        {sub ? (
+          <Text variant="body" className="max-w-[580px] flex-grow basis-[260px]">
+            {sub}
+          </Text>
+        ) : null}
+      </View>
+      {right ? <View className="flex-shrink-0">{right}</View> : null}
+    </View>
+  );
+}
+
+/** The ภาค banner (grey storybook card in the designs, cream here): kicker, title, line, extras, art. */
+export function PartBannerCard({ kicker, title, subtitle, children, art = 'banner-a', testID }: { kicker: string; title: string; subtitle: string; children?: ReactNode; art?: ArtName; testID?: string }) {
+  return (
+    <View testID={testID} style={hardShadow(5)} className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] border border-cocoa-900 bg-hive-200 px-6 py-6 md:rounded-[45px] md:px-[60px] md:py-8">
+      <View className="min-w-full sm:min-w-[260px] flex-1 gap-2">
+        <Text variant="small" tone="muted">
+          {kicker}
+        </Text>
+        <Text variant="h1">{title}</Text>
+        <Text variant="body">{subtitle}</Text>
+        {children ? <View className="mt-2 gap-3">{children}</View> : null}
+      </View>
+      <View className="hidden md:flex">
+        <Art name={art} width={300} />
+      </View>
+    </View>
+  );
+}
+
+/** The lesson study-page banner (dark, no time): kicker, headline, sub-title, small art. */
+export function LessonBanner({ kicker, title, subtitle }: { kicker: string; title: string; subtitle?: string }) {
+  return (
+    <View testID="lesson-banner" {...onDarkSurface} className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
+      <View className="min-w-full sm:min-w-[260px] max-w-[680px] flex-1 gap-3">
+        <Text variant="small" tone="honey">
+          {kicker}
+        </Text>
+        <Text variant="h1" tone="white">
+          {title}
+        </Text>
+        {subtitle ? <Text tone="white">{subtitle}</Text> : null}
+      </View>
+      <View className="hidden lg:flex">
+        <Art name="lesson" width={300} />
+      </View>
+    </View>
+  );
+}
+
+/** Hero of About / FAQ / Contact: cream panel, big title, line, art on the right. */
+export function InfoHero({ title, subtitle, art }: { title: string; subtitle: string; art: ArtName }) {
+  return (
+    <View className="mt-4 flex-row flex-wrap items-center justify-between gap-6 rounded-[32px] bg-hive-200 px-6 py-8 md:mt-10 md:rounded-[45px] md:px-[60px] md:py-10">
+      <View className="min-w-full sm:min-w-[260px] max-w-[620px] flex-1 gap-3">
+        <Text variant="h1">{title}</Text>
+        <Text variant="lead" tone="muted">
+          {subtitle}
+        </Text>
+      </View>
+      <Art name={art} width={320} className="self-center" />
+    </View>
+  );
+}
+
+/** The cocoa call-to-action strip ("พร้อมเริ่มเตรียมสอบแล้วหรือยัง"). */
+export function DarkStrip({ title, action }: { title: string; action?: ReactNode }) {
+  return (
+    <View {...onDarkSurface} className="flex-row flex-wrap items-center justify-between gap-5 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-11">
+      <Text variant="h3" tone="white" className="flex-1">
+        {title}
+      </Text>
+      {action}
+    </View>
+  );
+}
+

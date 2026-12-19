@@ -2,6 +2,9 @@
   "name": "beeready",
   "private": true,
   "version": "0.0.0",
+  "description": "BeeReady: Thai government-exam practice app (ครูผู้ช่วย and ก.พ.) on Cloudflare",
+  "license": "UNLICENSED",
+  "author": "Formula L",
   "packageManager": "bun@1.4.5",
   "engines": {
     "node": ">=26.14.0 <27",
@@ -23,10 +26,14 @@
     "build": "bun run app:export",
     "typecheck": "bun run --filter '*' typecheck",
     "packs": "bun scripts/build-packs.ts",
-    "packs:check": "bun scripts/build-packs.ts --check"
+    "packs:check": "bun scripts/build-packs.ts --check",
+    "qbank:fixture": "bun run scripts/import-drive-qbank.ts --fixture --verify",
+    "qbank:verify": "bun run scripts/import-drive-qbank.ts --verify",
+    "qbank:seed:local": "bun run scripts/import-drive-qbank.ts --seed-local"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
-    "jiti": "^2.7.0"
+    "jiti": "^2.7.0",
+    "tailwindcss": "3.4.19"
   }
 }

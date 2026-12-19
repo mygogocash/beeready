@@ -1,0 +1,199 @@
+import type { KeyedQuestion } from '../content';
+import type { KruFlashcard } from './api';
+import type { KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
+import { type LessonDoc, validateLesson } from './lesson';
+import { type KruMajorId, isKruMajorId } from './majors';
+
+/**
+ * Private R2 object layout and runtime validators for the Wave 2 ครูผู้ช่วย live question bank.
+ *
+ * The Worker reads these server-only shards from R2 and strips answer keys (`refRule`, `trapNote`,
+ * `answerIndex`, `explanation`) before serving questions to the browser.
+ */
+
+export const KRU_R2_PREFIX = 'kru/live';
+export const KRU_R2_MANIFEST_KEY = 'kru/live/manifest.json';
+export const KRU_R2_FLASHCARDS_KEY = 'kru/live/flashcards.json';
+
+/** Same slug rule enforced by Payload Admin `Lessons` collection. */
+export const KRU_LESSON_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+
+export function kruTrackKey(trackId: string): string {
+  return `${KRU_R2_PREFIX}/tracks/${trackId}.json`;
+}
+
+export function kruLessonKey(lessonId: string): string {
+  return `${KRU_R2_PREFIX}/lessons/${lessonId}.json`;
+}
+
+export interface KruR2LessonFile {
+  version: string;
+  lessonId: string;
+  updatedAt: string;
+  doc: LessonDoc;
+}
+
+export interface KruR2TrackSummary {
+  id: string;
+  key: string;
+  partId: KruPartId;
+  subjectId: string;
+  majorId?: KruMajorId;
+  title?: string;
+  questionCount: number;
+  topicIds?: string[];
+}
+
+export interface KruR2Manifest {
+  version: string;
+  updatedAt: string;
+  source: string;
+  totalQuestions: number;
+  flashcardCount: number;
+  lessonCount?: number;
+  tracks: KruR2TrackSummary[];
+  sets: KruSetInfo[];
+  lessons?: KruLessonInfo[];
+}
+
+export interface KruR2TrackShard {
+  version: string;
+  trackId: string;
+  partId: KruPartId;
+  subjectId: string;
+  majorId?: KruMajorId;
+  questions: KeyedQuestion[];
+}
+
+export interface KruR2FlashcardsFile {
+  version: string;
+  updatedAt: string;
+  source?: string;
+  cards: KruFlashcard[];
+}
+
+const PART_IDS = new Set<string>(['a', 'b', 'c']);
+const SET_KINDS = new Set<string>(['subject', 'full']);
+const LESSON_TIERS = new Set<string>(['prestudy', 'textbook', 'atlas']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === 'string');
+}
+
+function isOptionalMajorId(value: unknown): boolean {
+  return value === undefined || isKruMajorId(value);
+}
+
+function isTrackSummary(value: unknown): value is KruR2TrackSummary {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.id)) return false;
+  if (!isNonEmptyString(value.key)) return false;
+  if (typeof value.partId !== 'string' || !PART_IDS.has(value.partId)) return false;
+  if (!isNonEmptyString(value.subjectId)) return false;
+  if (!isOptionalMajorId(value.majorId)) return false;
+  if (value.title !== undefined && typeof value.title !== 'string') return false;
+  if (!isNonNegativeInt(value.questionCount)) return false;
+  if (value.topicIds !== undefined && !isStringArray(value.topicIds)) return false;
+  return true;
+}
+
+function isSetInfo(value: unknown): value is KruSetInfo {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.id)) return false;
+  if (typeof value.partId !== 'string' || !PART_IDS.has(value.partId)) return false;
+  if (typeof value.kind !== 'string' || !SET_KINDS.has(value.kind)) return false;
+  if (value.subjectId !== undefined && !isNonEmptyString(value.subjectId)) return false;
+  if (!isOptionalMajorId(value.majorId)) return false;
+  if (typeof value.number !== 'number' || !Number.isInteger(value.number) || value.number < 0) return false;
+  if (!isNonEmptyString(value.title)) return false;
+  if (!isNonNegativeInt(value.questionCount)) return false;
+  if (!isStringArray(value.topicIds)) return false;
+  if (value.minutes !== undefined && (typeof value.minutes !== 'number' || !Number.isFinite(value.minutes) || value.minutes <= 0)) return false;
+  if (value.minutesConfirmed !== undefined && typeof value.minutesConfirmed !== 'boolean') return false;
+  return true;
+}
+
+function isDifficulty(value: unknown): boolean {
+  return value === undefined || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5);
+}
+
+function isKeyedQuestion(value: unknown): value is KeyedQuestion {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.id)) return false;
+  if (!isNonEmptyString(value.subjectId)) return false;
+  if (!isNonEmptyString(value.topicId)) return false;
+  if (!isNonEmptyString(value.prompt)) return false;
+  if (!Array.isArray(value.choices) || value.choices.length < 2 || !value.choices.every((c) => typeof c === 'string')) return false;
+  if (typeof value.answerIndex !== 'number' || !Number.isInteger(value.answerIndex)) return false;
+  if (value.answerIndex < 0 || value.answerIndex >= value.choices.length) return false;
+  if (typeof value.explanation !== 'string') return false;
+  if (value.sample !== undefined && typeof value.sample !== 'boolean') return false;
+  if (!isDifficulty(value.difficulty)) return false;
+  if (value.refRule !== undefined && typeof value.refRule !== 'string') return false;
+  if (value.trapNote !== undefined && typeof value.trapNote !== 'string') return false;
+  if (value.hint !== undefined && typeof value.hint !== 'string') return false;
+  if (value.passage !== undefined && typeof value.passage !== 'string') return false;
+  return true;
+}
+
+export function isKruLessonInfo(value: unknown): value is KruLessonInfo {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.id) || !KRU_LESSON_SLUG_RE.test(value.id)) return false;
+  if (typeof value.partId !== 'string' || !PART_IDS.has(value.partId)) return false;
+  if (!isNonEmptyString(value.subjectId)) return false;
+  if (!isOptionalMajorId(value.majorId)) return false;
+  if (value.tier !== undefined && (typeof value.tier !== 'string' || !LESSON_TIERS.has(value.tier))) return false;
+  if (!isNonNegativeInt(value.order)) return false;
+  if (!isNonEmptyString(value.title)) return false;
+  if (typeof value.description !== 'string') return false;
+  if (!isStringArray(value.topicIds)) return false;
+  if (typeof value.ready !== 'boolean') return false;
+  return true;
+}
+
+export function isKruR2Manifest(value: unknown): value is KruR2Manifest {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.version)) return false;
+  if (!isNonEmptyString(value.updatedAt)) return false;
+  if (!isNonEmptyString(value.source)) return false;
+  if (!isNonNegativeInt(value.totalQuestions)) return false;
+  if (!isNonNegativeInt(value.flashcardCount)) return false;
+  if (value.lessonCount !== undefined && !isNonNegativeInt(value.lessonCount)) return false;
+  if (!Array.isArray(value.tracks) || !value.tracks.every(isTrackSummary)) return false;
+  if (!Array.isArray(value.sets) || !value.sets.every(isSetInfo)) return false;
+  if (value.lessons !== undefined && (!Array.isArray(value.lessons) || !value.lessons.every(isKruLessonInfo))) return false;
+  return true;
+}
+
+export function isKruR2LessonFile(value: unknown): value is KruR2LessonFile {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.version)) return false;
+  if (!isNonEmptyString(value.lessonId) || !KRU_LESSON_SLUG_RE.test(value.lessonId)) return false;
+  if (!isNonEmptyString(value.updatedAt)) return false;
+  if (!isRecord(value.doc)) return false;
+  if (value.doc.id !== value.lessonId) return false;
+  return validateLesson(value.doc as unknown as LessonDoc).length === 0;
+}
+
+export function isKruR2TrackShard(value: unknown): value is KruR2TrackShard {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.version)) return false;
+  if (!isNonEmptyString(value.trackId)) return false;
+  if (typeof value.partId !== 'string' || !PART_IDS.has(value.partId)) return false;
+  if (!isNonEmptyString(value.subjectId)) return false;
+  if (!isOptionalMajorId(value.majorId)) return false;
+  if (!Array.isArray(value.questions) || !value.questions.every(isKeyedQuestion)) return false;
+  return true;
+}

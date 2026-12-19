@@ -1,10 +1,16 @@
 import type {
+  AccessResponse,
   AttemptRequest,
+  BillingStatus,
   CheckResponse,
   DeleteAccountRequest,
   DeleteAccountResponse,
   DisplayNameResponse,
   FeaturesResponse,
+  FreeRoundGradeResponse,
+  FreeRoundResponse,
+  PassPlan,
+  PromoResponse,
   MeResponse,
   Profile,
   ProgressSummary,
@@ -54,9 +60,16 @@ function errorOf(res: Response, data: unknown): ApiError {
  */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
-async function request<T>(method: string, path: string, body?: unknown, init: { cache?: RequestCache } = {}): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts?: number | { cache?: RequestCache; timeoutMs?: number },
+): Promise<T> {
+  const timeoutMs = typeof opts === 'number' ? opts : (opts?.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const cache = typeof opts === 'object' ? opts?.cache : undefined;
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
   let res: Response;
   let text: string;
   try {
@@ -65,15 +78,15 @@ async function request<T>(method: string, path: string, body?: unknown, init: { 
       credentials: 'include',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal,
-      ...(init.cache ? { cache: init.cache } : {}),
+      signal: ctl?.signal,
+      ...(cache ? { cache } : {}),
     });
     text = await res.text();
   } catch (e) {
-    if (controller.signal.aborted) throw new Error(`${method} ${path} timed out`);
+    if (ctl?.signal.aborted) throw new Error(`${method} ${path} timed out`);
     throw e;
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
   }
   const data = parse(text);
   if (!res.ok) throw errorOf(res, data);
@@ -108,11 +121,11 @@ export const api = {
   setDisplayName: (name: string | null) => request<DisplayNameResponse>('PUT', '/api/display-name', { name }),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
   /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
-  deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body),
+  deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body, 30_000),
   /** Whether a deletion whose answer was lost went through: its outcome, or null if it did not. */
   deletionStatus: async (requestId: string) => {
     try {
-      const result = await request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`);
+      const result = await request<DeleteAccountResponse>('GET', `/api/account/deletion?requestId=${encodeURIComponent(requestId)}`, undefined, 30_000);
       if (result?.ok !== true || typeof result.progressErased !== 'boolean') throw new Error('invalid_deletion_receipt');
       return result;
     } catch (e) {
@@ -137,5 +150,25 @@ export const api = {
       callbackURL,
       errorCallbackURL: `${callbackURL}${callbackURL.includes('?') ? '&' : '?'}signin=error`,
     }),
+  /** The free-period counter and (signed in) the user's own free period; `ref` tags a first visit. */
+  promo: (userId?: string | null, ref?: string | null) => {
+    const q = new URLSearchParams(userId ? { userId } : { guest: '1' });
+    if (userId && ref) q.set('ref', ref);
+    return request<PromoResponse>('GET', `/api/promo?${q}`);
+  },
+  /** Full access now, or the free tier limits. */
+  access: (userId: string, ref?: string | null) => {
+    const q = new URLSearchParams({ userId });
+    if (ref) q.set('ref', ref);
+    return request<AccessResponse>('GET', `/api/access?${q}`);
+  },
+  billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
+  /** Stripe Checkout URL for a one-time pass: the app sends the browser there. */
+  billingCheckout: (plan: PassPlan, userId: string, opts?: { returnTo?: '/kru/plans' | '/account'; checkoutKey?: string }) =>
+    request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId, ...opts }),
+  /** The public free round: no sign-in. */
+  freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
+  freeRoundGrade: (round: number, answers: (number | null)[]) =>
+    request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers }),
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
 };

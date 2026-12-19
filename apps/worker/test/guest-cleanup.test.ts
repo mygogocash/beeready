@@ -310,4 +310,26 @@ describe("guest clean-up (90 days without activity)", () => {
 		expect(isDryRun(undefined)).toBe(true);
 		expect(isDryRun("no")).toBe(true);
 	});
+
+	it("daily cron prunes stale question_report, verification, email_verify_binding, and session_eviction rows", async () => {
+		const now = Date.now();
+		const activeUser = await guestWithProgress();
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO question_report (id, question_id, reason, note, created_at) VALUES (?, 'ana-001', 'typo', null, ?)").bind("qr-old", now - 181 * DAY),
+			env.DB.prepare("INSERT INTO question_report (id, question_id, reason, note, created_at) VALUES (?, 'ana-001', 'typo', null, ?)").bind("qr-new", now - DAY),
+			env.DB.prepare("INSERT INTO verification (id, identifier, value, expires_at, created_at, updated_at) VALUES (?, 'id1', 'v1', ?, ?, ?)").bind("ver-old", now - 1000, now - DAY, now - DAY),
+			env.DB.prepare("INSERT INTO verification (id, identifier, value, expires_at, created_at, updated_at) VALUES (?, 'id2', 'v2', ?, ?, ?)").bind("ver-new", now + DAY, now, now),
+			env.DB.prepare("INSERT INTO email_verify_binding (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind("evb-old", activeUser.id, now - 1000),
+			env.DB.prepare("INSERT INTO email_verify_binding (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind("evb-new", activeUser.id, now + DAY),
+			env.DB.prepare("INSERT INTO session_eviction (token_hash, evicted_at) VALUES (?, ?)").bind("se-old", now - DAY - 1000),
+			env.DB.prepare("INSERT INTO session_eviction (token_hash, evicted_at) VALUES (?, ?)").bind("se-new", now - 1000),
+		]);
+		const worker = exports.default as unknown as { scheduled(o: { cron: string; scheduledTime: number }): Promise<unknown> };
+		await worker.scheduled({ cron: "17 20 * * *", scheduledTime: now });
+
+		expect((await env.DB.prepare("SELECT id FROM question_report WHERE id IN ('qr-old', 'qr-new')").all<{ id: string }>()).results.map((r) => r.id)).toEqual(["qr-new"]);
+		expect((await env.DB.prepare("SELECT id FROM verification WHERE id IN ('ver-old', 'ver-new')").all<{ id: string }>()).results.map((r) => r.id)).toEqual(["ver-new"]);
+		expect((await env.DB.prepare("SELECT token_hash FROM email_verify_binding WHERE token_hash IN ('evb-old', 'evb-new')").all<{ token_hash: string }>()).results.map((r) => r.token_hash)).toEqual(["evb-new"]);
+		expect((await env.DB.prepare("SELECT token_hash FROM session_eviction WHERE token_hash IN ('se-old', 'se-new')").all<{ token_hash: string }>()).results.map((r) => r.token_hash)).toEqual(["se-new"]);
+	});
 });

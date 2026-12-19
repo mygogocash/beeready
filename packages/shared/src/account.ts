@@ -74,6 +74,8 @@ export interface DataExport {
   reports: ExportedReport[];
   /** The weekly league: the name on the board and the ranked XP. */
   ranking: ExportedRanking;
+  /** The ครูผู้ช่วย app's data (profile, notebook, calendar, reading, practice), or null if never used. */
+  kru: import('./kru/api').KruDataExport | null;
 }
 
 export interface ExportedAccount {
@@ -87,6 +89,10 @@ export interface ExportedAccount {
   updatedAt: string;
   /** Sign-in methods linked to the account (e.g. Google), without any token. */
   signInMethods: { provider: string; accountId: string; createdAt: string }[];
+  /** Passes the learner bought (no card data is kept here; Stripe holds the payment record). */
+  passes: { plan: string; amountThb: number; purchasedAt: string; expiresAt: string }[];
+  /** Launch promo or trial claim, with the link source tag (`ref`) it came from. */
+  promo: { kind: string; ref: string | null; claimedAt: string; expiresAt: string } | null;
   /** Signed-in devices, without the session token. */
   sessions: {
     createdAt: string;

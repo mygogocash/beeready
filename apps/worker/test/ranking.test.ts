@@ -280,10 +280,10 @@ describe("XP deltas are idempotent by attempt ID", () => {
 		const reused = { ...perfectMock(), id: lesson.id };
 		const res = await guest.post("/api/attempts", reused);
 		expect(res.status).toBe(409);
-		expect(res.body).toEqual({ error: "id_conflict" });
+		expect(res.body).toEqual({ error: "attempt_conflict" });
 		// Another unit's lesson under the same ID is refused too; the same lesson again is a retry.
 		const otherUnit = attempt("lesson", "ana-u2", answersFor(unit("ana-u2").questionIds), { id: lesson.id });
-		expect((await guest.post("/api/attempts", otherUnit)).body).toEqual({ error: "id_conflict" });
+		expect((await guest.post("/api/attempts", otherUnit)).body).toEqual({ error: "attempt_conflict" });
 		expect((await guest.post("/api/attempts", lesson)).status).toBe(200);
 		// The mock was not used up: its first real attempt still counts.
 		await guest.record(perfectMock());
@@ -446,7 +446,7 @@ describe(`daily cap: ${RANKING_DAILY_XP_CAP} ranked XP a Bangkok day`, () => {
 		// A mock under the lesson's ID gets no review and does not use up the mock.
 		const reused = await guest.post("/api/attempts", { ...perfectMock(), id: lesson.id });
 		expect(reused.status).toBe(409);
-		expect(reused.body).toEqual({ error: "id_conflict" });
+		expect(reused.body).toEqual({ error: "attempt_conflict" });
 		await guest.record(perfectMock());
 		expect(await myBoard(guest)).toMatchObject({ xp: LESSON_XP + MOCK_XP });
 	});

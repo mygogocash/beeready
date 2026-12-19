@@ -1,12 +1,18 @@
+import type { KruSessionItem } from '@beeready/shared';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { anonymous } from 'better-auth/plugins';
 import { drizzle } from 'drizzle-orm/d1';
 
 import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import * as schema from './db/schema';
-import { type Env, googleEnabled, lineEnabled } from './env';
+import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
+import { resetPasswordMail, verificationMail } from './kru/mail';
+import { hashPassword, verifyPassword } from './kru/password';
+import { loadSettings, maxDevices } from './kru/settings';
 import { isUserDeleted, type UserProgress } from './progress-do';
+import { replaceUnverifiedByEmail } from './unverified-cleanup';
 import { retireLinkedGuest } from './user-deletion';
 
 export interface AuthDeps {
@@ -16,7 +22,124 @@ export interface AuthDeps {
   progress?: DurableObjectNamespace<UserProgress>;
 }
 
+const VERIFY_BINDING_TTL_MS = 24 * 60 * 60 * 1000;
+const SESSION_COOKIES = ['__Secure-better-auth.session_token', 'better-auth.session_token'] as const;
+
+/** Account id each verify-email request was checked against (see beforeEmailVerification). */
+const checkedForVerification = new WeakMap<Request, string>();
+
+/** Number of older sessions evicted during the current request (see databaseHooks & hooks.after). */
+const evictedSessions = new WeakMap<object, number>();
+
+/** SHA-256 hex digest of a session or verification token (never store raw tokens in audit tables). */
+export async function hashToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function parseCookieHeader(header: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const name = part.slice(0, eq).trim();
+    if (!name) continue;
+    const raw = part.slice(eq + 1).trim();
+    let value = raw;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      // Keep raw value if malformed percent-encoding.
+    }
+    if (!out.has(name)) out.set(name, value);
+  }
+  return out;
+}
+
+function extractSessionToken(headers: Headers): string | null {
+  const cookieHeader = headers.get('cookie');
+  if (!cookieHeader) return null;
+  const cookies = parseCookieHeader(cookieHeader);
+  for (const name of SESSION_COOKIES) {
+    const signed = cookies.get(name);
+    if (!signed) continue;
+    const dot = signed.indexOf('.');
+    const token = dot === -1 ? signed : signed.slice(0, dot);
+    return token || null;
+  }
+  return null;
+}
+
+/** Returns true if the request's Better Auth session cookie belongs to a session evicted by maxDevices. */
+export async function isSessionEvicted(db: D1Database, headers: Headers): Promise<boolean> {
+  const token = extractSessionToken(headers);
+  if (!token) return false;
+  const tokenHash = await hashToken(token);
+  const row = await db.prepare('SELECT 1 FROM session_eviction WHERE token_hash = ? LIMIT 1').bind(tokenHash).first();
+  return row !== null;
+}
+
+/** Lists active (non-expired) sessions for a user, newest first. Never returns raw tokens. */
+export async function listUserSessions(
+  db: D1Database,
+  userId: string,
+  currentSessionId: string,
+): Promise<KruSessionItem[]> {
+  const now = Date.now();
+  const { results } = await db
+    .prepare(
+      `SELECT id, created_at, updated_at, ip_address, user_agent
+       FROM session
+       WHERE user_id = ?1 AND expires_at > ?2
+       ORDER BY created_at DESC, id DESC`,
+    )
+    .bind(userId, now)
+    .all<{
+      id: string;
+      created_at: number;
+      updated_at: number;
+      ip_address: string | null;
+      user_agent: string | null;
+    }>();
+  return results.map((row) => ({
+    id: row.id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ipAddress: row.ip_address ?? null,
+    userAgent: row.user_agent ?? null,
+    current: row.id === currentSessionId,
+  }));
+}
+
+/** Deletes a single session belonging to `userId`. Returns true if a row was deleted. */
+export async function revokeUserSession(db: D1Database, userId: string, sessionId: string): Promise<boolean> {
+  const res = await db.prepare('DELETE FROM session WHERE id = ?1 AND user_id = ?2').bind(sessionId, userId).run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+function isValidCallbackURL(value: unknown, baseURL: string): boolean {
+  if (typeof value !== 'string' || !value) return false;
+  if (value.startsWith('/')) return !value.startsWith('//') && !value.startsWith('/\\');
+  try {
+    return new URL(value).origin === new URL(baseURL).origin;
+  } catch {
+    return false;
+  }
+}
+
+function extractVerifyToken(url: string | undefined, fallbackToken?: string): string | null {
+  if (fallbackToken) return fallbackToken;
+  if (!url) return null;
+  try {
+    return new URL(url).searchParams.get('token') || null;
+  } catch {
+    return null;
+  }
+}
+
 export function createAuth(env: Env, deps: AuthDeps = {}) {
+  const db = deps.db ?? env.DB;
+  const verify = emailVerificationOn(env);
   const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {};
   if (googleEnabled(env)) socialProviders.google = googleProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET!);
   if (lineEnabled(env)) socialProviders.line = lineProvider(env.LINE_CHANNEL_ID, env.LINE_CHANNEL_SECRET!);
@@ -25,13 +148,181 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
     ...sharedOptions,
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
-    database: drizzleAdapter(drizzle(deps.db ?? env.DB, { schema }), {
+    database: drizzleAdapter(drizzle(db, { schema }), {
       provider: 'sqlite',
       schema,
       // D1 has no interactive transactions; Better Auth runs the steps sequentially.
       transaction: false,
     }),
     socialProviders,
+    // The ครูผู้ช่วย register page: email and password. PBKDF2 through WebCrypto instead of the
+    // default scrypt (src/kru/password.ts). With a mail sender (RESEND_API_KEY), the address must be
+    // verified before signing in: nobody can hold an address they don't own, and sign-up answers a
+    // taken address like a new one (Better Auth's generic answer), so it no longer tells which
+    // addresses have accounts. Without one (local runs, tests), sign-up signs in at once.
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+      autoSignIn: !verify,
+      requireEmailVerification: verify,
+      resetPasswordTokenExpiresIn: 3600,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => {
+        if (!verify) {
+          console.warn(JSON.stringify({ event: 'reset_password_mail_skipped', reason: 'resend_unconfigured' }));
+          return;
+        }
+        await resetPasswordMail(env, user, url);
+      },
+      password: { hash: hashPassword, verify: verifyPassword },
+    },
+    ...(verify
+      ? {
+          emailVerification: {
+            sendOnSignUp: true,
+            // Signing in before verifying sends a fresh link.
+            sendOnSignIn: true,
+            // Never: the browser that opens the link is not proof of who chose the password (someone
+            // may have signed up with this address and their own password). The owner signs in.
+            autoSignInAfterVerification: false,
+            expiresIn: 24 * 60 * 60,
+            // Better Auth checks the link's account, then writes "verified" by email. Bind every
+            // issued token hash to the user it was sent for so a stale link from a replaced account
+            // can never verify a newer replacement account (C-1).
+            beforeEmailVerification: async (checked: { id: string }, request?: Request) => {
+              const token = extractVerifyToken(request?.url);
+              if (!token) throw new APIError('BAD_REQUEST', { message: 'invalid_token' });
+              const tokenHash = await hashToken(token);
+              const row = await db
+                .prepare('SELECT user_id, expires_at FROM email_verify_binding WHERE token_hash = ?1')
+                .bind(tokenHash)
+                .first<{ user_id: string; expires_at: number }>();
+              if (!row || row.user_id !== checked.id || row.expires_at <= Date.now()) {
+                throw new APIError('BAD_REQUEST', { message: 'invalid_token' });
+              }
+              if (request) checkedForVerification.set(request, checked.id);
+            },
+            afterEmailVerification: async (updated: { id: string }, request?: Request) => {
+              const token = extractVerifyToken(request?.url);
+              const checkedId = request ? checkedForVerification.get(request) : undefined;
+              const stmts: D1PreparedStatement[] = [];
+              if (token) {
+                const tokenHash = await hashToken(token);
+                stmts.push(db.prepare('DELETE FROM email_verify_binding WHERE token_hash = ?1').bind(tokenHash));
+              }
+              if (checkedId !== updated.id) {
+                stmts.push(db.prepare('UPDATE user SET email_verified = 0 WHERE id = ?1').bind(updated.id));
+                stmts.push(db.prepare('DELETE FROM session WHERE user_id = ?1').bind(updated.id));
+              }
+              if (stmts.length) await db.batch(stmts);
+            },
+            sendVerificationEmail: async ({
+              user,
+              url,
+              token,
+            }: {
+              user: { id: string; email: string; name: string };
+              url: string;
+              token?: string;
+            }) => {
+              const verifyToken = extractVerifyToken(url, token);
+              if (verifyToken) {
+                const tokenHash = await hashToken(verifyToken);
+                await db
+                  .prepare(
+                    `INSERT INTO email_verify_binding (token_hash, user_id, expires_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT (token_hash) DO UPDATE SET user_id = excluded.user_id, expires_at = excluded.expires_at`,
+                  )
+                  .bind(tokenHash, user.id, Date.now() + VERIFY_BINDING_TTL_MS)
+                  .run();
+              }
+              await verificationMail(env, user, url);
+            },
+          },
+        }
+      : {}),
+    databaseHooks: {
+      session: {
+        create: {
+          after: async (created, ctx) => {
+            await loadSettings(db);
+            const limit = maxDevices();
+            const now = Date.now();
+            const keepOthers = Math.max(0, limit - 1);
+            // Purge expired sessions first so dead rows never consume a device slot.
+            await db
+              .prepare('DELETE FROM session WHERE user_id = ?1 AND expires_at <= ?2')
+              .bind(created.userId, now)
+              .run();
+            // Explicitly pin created.id so a same-ms tie-breaker can never evict the newest session.
+            const { results: toEvict } = await db
+              .prepare(
+                `SELECT id, token FROM session
+                 WHERE user_id = ?1 AND id != ?2
+                   AND id NOT IN (
+                     SELECT id FROM session
+                     WHERE user_id = ?1 AND id != ?2
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ?3
+                   )`,
+              )
+              .bind(created.userId, created.id, keepOthers)
+              .all<{ id: string; token: string }>();
+            if (!toEvict.length) return;
+            const stmts: D1PreparedStatement[] = [];
+            for (const s of toEvict) {
+              const tokenHash = await hashToken(s.token);
+              stmts.push(
+                db
+                  .prepare(
+                    `INSERT INTO session_eviction (token_hash, evicted_at)
+                     VALUES (?1, ?2)
+                     ON CONFLICT (token_hash) DO UPDATE SET evicted_at = excluded.evicted_at`,
+                  )
+                  .bind(tokenHash, now),
+              );
+              stmts.push(db.prepare('DELETE FROM session WHERE id = ?1').bind(s.id));
+            }
+            await db.batch(stmts);
+            if (ctx) {
+              const key = ctx.request ?? ctx;
+              evictedSessions.set(key, (evictedSessions.get(key) ?? 0) + toEvict.length);
+            }
+          },
+        },
+      },
+    },
+    // Sign-up for an address held by an unverified account replaces that account (see
+    // replaceUnverifiedByEmail): the person who proves the inbox is the one who last chose a password.
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (!verify || ctx.path !== '/sign-up/email') return;
+        const b = ctx.body as { email?: unknown; password?: unknown; name?: unknown; callbackURL?: unknown } | undefined;
+        if (b?.callbackURL !== undefined && b?.callbackURL !== null && !isValidCallbackURL(b.callbackURL, env.BETTER_AUTH_URL)) {
+          throw new APIError('BAD_REQUEST', { message: 'invalid_callback_url' });
+        }
+        const since = Number(env.EMAIL_VERIFY_SINCE);
+        // Only a request Better Auth would accept replaces anything: a malformed one (an over-long
+        // password, say) is refused later, and must not have deleted the pending account first.
+        const ok =
+          typeof b?.email === 'string' && b.email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email) &&
+          typeof b.password === 'string' && b.password.length >= 8 && b.password.length <= 128 &&
+          typeof b.name === 'string' && b.name.trim().length > 0 && b.name.length <= 100;
+        if (ok && since > 0) await replaceUnverifiedByEmail(db, b!.email as string, since);
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const path = ctx.path ?? '';
+        if (!path.startsWith('/sign-in/') && !path.startsWith('/callback/')) return;
+        const key = ctx.request ?? ctx;
+        const count = evictedSessions.get(key) ?? 0;
+        if (count > 0) {
+          ctx.setHeader('X-Bee-Sessions-Evicted', String(count));
+          evictedSessions.delete(key);
+        }
+      }),
+    },
     plugins: [
       anonymous({
         ...anonymousBase,
@@ -40,7 +331,7 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
         onLinkAccount: async ({ anonymousUser, newUser }) => {
           if (newUser.user.isAnonymous || newUser.user.id === anonymousUser.user.id) return;
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
-          await moveProgress(deps.db ?? env.DB, deps.progress, anonymousUser.user.id, newUser.user.id);
+          await moveProgress(db, deps.progress, anonymousUser.user.id, newUser.user.id);
         },
       }),
     ],

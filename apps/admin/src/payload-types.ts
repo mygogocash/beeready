@@ -72,6 +72,9 @@ export interface Config {
     subjects: Subject;
     topics: Topic;
     questions: Question;
+    lessons: Lesson;
+    'practice-sets': PracticeSet;
+    'kru-settings': KruSetting;
     media: Media;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -85,6 +88,9 @@ export interface Config {
     subjects: SubjectsSelect<false> | SubjectsSelect<true>;
     topics: TopicsSelect<false> | TopicsSelect<true>;
     questions: QuestionsSelect<false> | QuestionsSelect<true>;
+    lessons: LessonsSelect<false> | LessonsSelect<true>;
+    'practice-sets': PracticeSetsSelect<false> | PracticeSetsSelect<true>;
+    'kru-settings': KruSettingsSelect<false> | KruSettingsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -260,6 +266,80 @@ export interface Question {
   sample?: boolean | null;
   reportedByUsers?: number | null;
   createdBy?: (number | null) | User;
+  lastEditedBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lessons".
+ */
+export interface Lesson {
+  id: number;
+  /**
+   * The lesson id in the catalog, e.g. a-an-math. Never changes.
+   */
+  lessonId: string;
+  status: 'draft' | 'published';
+  doc:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  createdBy?: (number | null) | User;
+  lastEditedBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "practice-sets".
+ */
+export interface PracticeSet {
+  id: number;
+  /**
+   * The set id in the catalog, e.g. a-english-1. Never changes.
+   */
+  setId: string;
+  title: string;
+  status: 'draft' | 'published';
+  /**
+   * Ordered question ids (a list of text).
+   */
+  questionIds:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  createdBy?: (number | null) | User;
+  lastEditedBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "kru-settings".
+ */
+export interface KruSetting {
+  id: number;
+  key: 'official-dates' | 'full-sets' | 'pricing' | 'promo' | 'sessions' | 'learning';
+  value:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -324,6 +404,18 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'questions';
         value: number | Question;
+      } | null)
+    | ({
+        relationTo: 'lessons';
+        value: number | Lesson;
+      } | null)
+    | ({
+        relationTo: 'practice-sets';
+        value: number | PracticeSet;
+      } | null)
+    | ({
+        relationTo: 'kru-settings';
+        value: number | KruSetting;
       } | null)
     | ({
         relationTo: 'media';
@@ -470,6 +562,44 @@ export interface QuestionsSelect<T extends boolean = true> {
   sample?: T;
   reportedByUsers?: T;
   createdBy?: T;
+  lastEditedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lessons_select".
+ */
+export interface LessonsSelect<T extends boolean = true> {
+  lessonId?: T;
+  status?: T;
+  doc?: T;
+  createdBy?: T;
+  lastEditedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "practice-sets_select".
+ */
+export interface PracticeSetsSelect<T extends boolean = true> {
+  setId?: T;
+  title?: T;
+  status?: T;
+  questionIds?: T;
+  createdBy?: T;
+  lastEditedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "kru-settings_select".
+ */
+export interface KruSettingsSelect<T extends boolean = true> {
+  key?: T;
+  value?: T;
   updatedAt?: T;
   createdAt?: T;
 }
