@@ -59,31 +59,31 @@ export default function Profile() {
   return (
     <KruPage testID="kru-profile">
       <BackLink href="/kru" label="กลับหน้าแรก" />
-      <Card tone="cream" size="panel" outline={false} className="flex-row flex-wrap items-center gap-5">
-        <AvatarBadge avatar={p.avatar} size={84} />
+      <Card tone="cream" size="panel" outline={false} padded={false} className="flex-row flex-wrap items-center gap-6 p-6 md:px-[60px] md:py-11">
+        <AvatarBadge avatar={p.avatar} size={108} />
         <View className="flex-1">
-          <Text variant="h2">{p.fullName || p.nickname}</Text>
+          <Text variant="h1">{p.fullName || p.nickname}</Text>
           <Text variant="small" tone="muted">
             {me.user.provider ? `เข้าสู่ระบบด้วย ${PROVIDER_TEXT[me.user.provider]} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
           </Text>
         </View>
         {me.trial.state === 'paid' ? null : (
-          <View testID="trial-countdown" className="min-w-full gap-2 sm:min-w-[280px] md:max-w-[380px] md:flex-1">
-            <Text variant="small" tone="muted">
-              {me.trial.state === 'trial' ? 'ทดลองฟรี เหลืออีก' : 'ทดลองฟรีหมดแล้ว'}
-            </Text>
-            <View className="flex-row items-end gap-2">
-              <Text variant="h1">{me.trial.daysLeft}</Text>
-              <Text variant="h4" className="pb-1">
-                {`วัน จาก ${me.trial.totalDays} วัน`}
+          <View testID="trial-countdown" className="w-full gap-2 md:w-auto md:min-w-[280px] md:max-w-[600px] md:flex-1">
+            <View>
+              <Text variant="small" tone="muted">
+                {me.trial.state === 'trial' ? 'ทดลองฟรี เหลืออีก' : 'ทดลองฟรีหมดแล้ว'}
               </Text>
+              <View className="flex-row flex-wrap items-baseline gap-x-2">
+                <Text variant="num">{me.trial.daysLeft}</Text>
+                <Text variant="h4">{`วัน จาก ${me.trial.totalDays} วัน`}</Text>
+                <Text variant="small" tone="muted" className="ml-auto">
+                  หมดวันที่ {formatThaiDate(me.trial.lastDay)}
+                </Text>
+              </View>
             </View>
-            <View className="rounded-full border border-cocoa-900 bg-white p-0.5">
+            <View className="rounded-full border border-cocoa-900 bg-white p-1">
               <ProgressLine pct={Math.round(((me.trial.totalDays - me.trial.daysLeft) / Math.max(1, me.trial.totalDays)) * 100)} />
             </View>
-            <Text variant="small" tone="muted">
-              หมดวันที่ {formatThaiDate(me.trial.lastDay)}
-            </Text>
           </View>
         )}
       </Card>
