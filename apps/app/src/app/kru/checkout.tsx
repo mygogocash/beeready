@@ -201,12 +201,14 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
   const [sending, setSending] = useState(false);
   const [savingQr, setSavingQr] = useState(false);
   const [savedHint, setSavedHint] = useState<string | null>(null);
+  const [qrError, setQrError] = useState<string | null>(null);
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
 
   const make = useCallback(async () => {
     setError(null);
+    setQrError(null);
     setSavedHint(null);
     setQrPreviewUrl(null);
     try {
@@ -275,6 +277,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
   const saveQr = async () => {
     if (!order || !qr || savingQr) return;
     setSavingQr(true);
+    setQrError(null);
     setSavedHint(null);
     try {
       const result = await savePromptPayQr({
@@ -285,7 +288,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
       });
       if (result === 'downloaded') setSavedHint('บันทึกรูปแล้ว เปิดแอปธนาคาร > สแกนจากรูป');
     } catch {
-      setError('บันทึกรูป QR ไม่สำเร็จ ลองแคปหน้าจอแทน');
+      setQrError('บันทึกรูป QR ไม่สำเร็จ ลองแคปหน้าจอแทน');
     } finally {
       setSavingQr(false);
     }
@@ -319,6 +322,11 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
             {savedHint ? (
               <PT className="text-center text-[13px] font-bold text-[#2E9E5B]" testID="checkout-pp-saved-hint">
                 {savedHint}
+              </PT>
+            ) : null}
+            {qrError ? (
+              <PT className="text-center text-[13px] text-[#B42318]" testID="checkout-pp-qr-error">
+                {qrError}
               </PT>
             ) : null}
           </>
@@ -423,7 +431,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
           <View
             testID="checkout-pp-preview-modal"
             accessibilityViewIsModal
-            style={{ maxWidth: 380, boxShadow: '0px 7px 0px 0px #4A2C1C' } as object}
+            style={{ maxWidth: 380, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0px 7px 0px 0px #4A2C1C' } as object}
             className="w-full items-center gap-3 rounded-[28px] border-2 border-cocoa-900 bg-white p-5"
           >
             {qrPreviewUrl ? (
@@ -431,7 +439,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
                 src={qrPreviewUrl}
                 alt="PromptPay QR"
                 data-testid="checkout-pp-preview-img"
-                style={{ width: '100%', maxWidth: 320, height: 'auto', borderRadius: 16, display: 'block', WebkitTouchCallout: 'default' } as CSSProperties}
+                style={{ width: 'auto', maxWidth: '100%', maxHeight: '60vh', height: 'auto', objectFit: 'contain', borderRadius: 16, display: 'block', WebkitTouchCallout: 'default' } as CSSProperties}
               />
             ) : null}
             <PT className="text-center text-[17px] font-bold">แตะค้างที่รูปเพื่อบันทึกลงอัลบั้ม</PT>

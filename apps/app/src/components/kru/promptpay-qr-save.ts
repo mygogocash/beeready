@@ -1,5 +1,5 @@
 export const PROMPTPAY_CARD_WIDTH = 720;
-export const PROMPTPAY_CARD_HEIGHT = 960;
+export const PROMPTPAY_CARD_HEIGHT = 992;
 
 export interface PromptPayCardOptions {
   qrSvg: string;
@@ -159,7 +159,8 @@ export function buildPromptPayCardSvg(opts: { qrSvg: string; amount: number; ord
     `<text x="360" y="832" text-anchor="middle" fill="#2B1A10" font-family="${font}" font-size="56" font-weight="700">${amountText}</text>`,
     `<line x1="160" y1="858" x2="560" y2="858" stroke="#DCC5B6" stroke-width="2" stroke-dasharray="8 8"/>`,
     `<text x="360" y="892" text-anchor="middle" fill="#5E3B26" font-family="${font}" font-size="22" font-weight="700">Ref: ${orderRefText}</text>`,
-    `<text x="360" y="924" text-anchor="middle" fill="#8A7767" font-family="${font}" font-size="18" font-weight="400">เปิดแอปธนาคาร &gt; สแกนจากรูป</text>`,
+    `<text x="360" y="924" text-anchor="middle" fill="#8A5A3B" font-family="${font}" font-size="18" font-weight="700">สแกนและชำระภายใน 15 นาที</text>`,
+    `<text x="360" y="952" text-anchor="middle" fill="#8A7767" font-family="${font}" font-size="18" font-weight="400">เปิดแอปธนาคาร &gt; สแกนจากรูป</text>`,
     `</svg>`,
   ].join('');
 }
@@ -261,11 +262,7 @@ export async function savePromptPayQr(opts: SavePromptPayOptions): Promise<SaveP
 
   const notifyPreview = async (): Promise<'preview'> => {
     if (opts.onPreview) {
-      try {
-        opts.onPreview(await blobToDataUrl(blob));
-      } catch {
-        // Leave caller free to render fallback UI.
-      }
+      opts.onPreview(await blobToDataUrl(blob));
     }
     return 'preview';
   };

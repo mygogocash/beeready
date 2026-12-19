@@ -1,9 +1,10 @@
+import { useEffect } from 'react';
 import { Pressable } from 'react-native';
 
 import { Text } from '@/components/bee';
 import { ArrowUpRight } from '@/components/bee/icons';
 import { color } from '@/components/bee/tokens';
-import { openExternalUrl } from '@/lib/liff';
+import { openExternalUrl, startLiff } from '@/lib/liff';
 import { useLiffStatus } from '@/lib/use-liff';
 
 export interface LiffBrowserFallbackProps {
@@ -19,6 +20,9 @@ export interface LiffBrowserFallbackProps {
  * the external browser handles card 3DS and file saves more reliably.
  */
 export function LiffBrowserFallback({ path, label = 'เปิดในเบราว์เซอร์' }: LiffBrowserFallbackProps) {
+  useEffect(() => {
+    startLiff();
+  }, []);
   const status = useLiffStatus();
   if (status.state !== 'ready' || !status.inClient) return null;
 

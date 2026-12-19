@@ -31,6 +31,7 @@ describe('buildPromptPayCardSvg', () => {
     expect(svg).toContain('M0,0l6,0 0,6 -6,0 0,-6z');
     expect(svg).toContain('฿45.00');
     expect(svg).toContain('Ref: pp_12345');
+    expect(svg).toContain('สแกนและชำระภายใน 15 นาที');
     expect(svg).toContain('#FFF6DC');
   });
 
