@@ -1,0 +1,1007 @@
+{
+  "schemaVersion": 1,
+  "catalogueId": "maths-series",
+  "title": "อนุกรมตัวเลข เศษส่วน ทศนิยม และตัวอักษร (26 วิธี)",
+  "subjectId": "a-analysis",
+  "partId": "a",
+  "description": "แคตตาล็อก 26 วิธีหลักสำหรับโจทย์อนุกรม พร้อมตัวอย่างที่แต่งขึ้นใหม่และตรวจคำนวณอิสระครบทุกข้อ และข้อสอบผสม 2 วิธี",
+  "sourcePolicy": "100% original examples written for BeeReady; zero copied commercial book text or images; every answer independently verified by scripts/verify-question-catalogues.ts.",
+  "rulesCovered": [1, 2, 3, 6, 7, 8, 9, 10],
+  "setSlicingRule": {
+    "fullSetSource": "a-full-*",
+    "perSubjectNote": "ข้อสอบอนุกรมที่ใช้ในชุดฝึก a-analysis-* ต้องถูกตัด (slice) มาจากชุดเต็ม a-full-* เท่านั้น"
+  },
+  "methods": [
+    {
+      "id": "ms-m01",
+      "name": "ผลต่างคงที่ (บวกเพิ่ม)",
+      "nameEn": "Constant positive difference",
+      "category": "difference",
+      "pattern": "a(n) = a(n-1) + d, d > 0",
+      "whenToUse": "ตัวเลขค่อย ๆ เพิ่มขึ้นด้วยช่วงห่างเท่ากันทุกคู่",
+      "commonMistakes": ["นับช่วงห่างพลาดไป 1", "บวกช่วงห่างเป็นสองเท่า"]
+    },
+    {
+      "id": "ms-m02",
+      "name": "ผลต่างคงที่ (ลบลด)",
+      "nameEn": "Constant negative difference",
+      "category": "difference",
+      "pattern": "a(n) = a(n-1) - d, d > 0",
+      "whenToUse": "ตัวเลขลดลงอย่างสม่ำเสมอเป็นช่วงเท่า ๆ กัน",
+      "commonMistakes": ["ลบช่วงห่างผิดขนาด", "ลบซ้ำสองรอบ"]
+    },
+    {
+      "id": "ms-m03",
+      "name": "อัตราส่วนคงที่ (คูณเพิ่ม)",
+      "nameEn": "Constant ratio (geometric growth)",
+      "category": "ratio",
+      "pattern": "a(n) = a(n-1) * r, r > 1",
+      "whenToUse": "ตัวเลขโตเร็วมากและหารคู่ติดกันได้ค่าเท่ากัน",
+      "commonMistakes": ["ใช้ผลต่างแทนอัตราส่วน", "คูณด้วยตัวคูณผิดตัว"]
+    },
+    {
+      "id": "ms-m04",
+      "name": "อัตราส่วนคงที่ (หารลด)",
+      "nameEn": "Constant ratio (geometric decay)",
+      "category": "ratio",
+      "pattern": "a(n) = a(n-1) / r, r > 1",
+      "whenToUse": "ตัวเลขลดลงเร็วและแบ่งครึ่งหรือหารค่าคงที่ได้ลงตัวทุกคู่",
+      "commonMistakes": ["หารเกินหนึ่งรอบ", "ใช้การลบเชิงเส้นแทนการหาร"]
+    },
+    {
+      "id": "ms-m05",
+      "name": "ผลต่างชั้นที่ 2 คงที่",
+      "nameEn": "Constant second-level difference",
+      "category": "difference",
+      "pattern": "d1(n) = d1(n-1) + c",
+      "whenToUse": "ผลต่างชั้นแรกไม่เท่ากัน แต่เมื่อหาผลต่างอีกรอบได้ค่าคงที่",
+      "commonMistakes": ["นำผลต่างชั้นแรกตัวสุดท้ายมาบวกซ้ำ", "บวกเพิ่มแค่ 1 แทนค่าคงที่ c"]
+    },
+    {
+      "id": "ms-m06",
+      "name": "ผลต่างชั้นที่ 3 คงที่",
+      "nameEn": "Constant third-level difference",
+      "category": "difference",
+      "pattern": "d2(n) = d2(n-1) + k",
+      "whenToUse": "ต้องหาผลต่างถึง 3 ชั้นจึงจะเห็นค่าคงที่",
+      "commonMistakes": ["หยุดคิดแค่ชั้นที่ 2", "ลืมบวก d2 ตัวใหม่เข้ากับ d1"]
+    },
+    {
+      "id": "ms-m07",
+      "name": "ผลต่างเป็นอนุกรมเรขาคณิต",
+      "nameEn": "Geometric differences",
+      "category": "difference",
+      "pattern": "d1(n) = d1(n-1) * r",
+      "whenToUse": "ผลต่างระหว่างพจน์โตเป็นเท่าตัว เช่น +2, +4, +8, +16",
+      "commonMistakes": ["เดาผลต่างเพิ่มแบบเชิงเส้น", "คูณ 2 ที่พจน์หลักโดยตรงแทนผลต่าง"]
+    },
+    {
+      "id": "ms-m08",
+      "name": "ฟีโบนัชชี (บวก 2 พจน์ก่อนหน้า)",
+      "nameEn": "Fibonacci / sum of previous two",
+      "category": "recurrence",
+      "pattern": "a(n) = a(n-1) + a(n-2)",
+      "whenToUse": "พจน์ถัดไปเท่ากับผลรวมของ 2 พจน์ติดกันก่อนหน้า",
+      "commonMistakes": ["ข้ามไปบวกพจน์ที่ n-3", "คิดเป็นผลต่างเชิงเส้น"]
+    },
+    {
+      "id": "ms-m09",
+      "name": "ไตรโบนัชชี (บวก 3 พจน์ก่อนหน้า)",
+      "nameEn": "Tribonacci / sum of previous three",
+      "category": "recurrence",
+      "pattern": "a(n) = a(n-1) + a(n-2) + a(n-3)",
+      "whenToUse": "บวก 2 พจน์ก่อนหน้าไม่ตรง แต่บวก 3 พจน์ก่อนหน้าตรงทุกตัว",
+      "commonMistakes": ["บวกแค่ 2 พจน์ก่อนหน้า", "คูณ 2 พจน์สุดท้าย"]
+    },
+    {
+      "id": "ms-m10",
+      "name": "คูณแล้วบวกค่าคงที่ (×a + b)",
+      "nameEn": "Affine recurrence (multiply then add)",
+      "category": "recurrence",
+      "pattern": "a(n) = a * a(n-1) + b",
+      "whenToUse": "พจน์ถัดไปเกือบเป็นจำนวนเท่าของพจน์ก่อนหน้า แต่เกินมาเล็กน้อยเท่า ๆ กัน",
+      "commonMistakes": ["ลืมบวก b", "ใช้เครื่องหมายลบแทนบวก"]
+    },
+    {
+      "id": "ms-m11",
+      "name": "คูณแล้วลบค่าคงที่ (×a - b)",
+      "nameEn": "Affine recurrence (multiply then subtract)",
+      "category": "recurrence",
+      "pattern": "a(n) = a * a(n-1) - b",
+      "whenToUse": "พจน์ถัดไปใกล้จำนวนเท่าของพจน์ก่อนหน้า แต่น้อยกว่าอยู่ค่าคงที่",
+      "commonMistakes": ["ลืมลบ b", "นำค่า b ไปบวกแทนลบ"]
+    },
+    {
+      "id": "ms-m12",
+      "name": "ตัวคูณเพิ่มทีละ 1 (×2, ×3, ×4, ...)",
+      "nameEn": "Increasing multiplier",
+      "category": "ratio",
+      "pattern": "a(n) = a(n-1) * (n + k)",
+      "whenToUse": "อัตราส่วนระหว่างพจน์ติดกันเป็นเลขเรียงตัว เช่น 2, 3, 4",
+      "commonMistakes": ["ใช้ตัวคูณเดิมซ้ำ", "ข้ามตัวคูณไป 1 ขั้น"]
+    },
+    {
+      "id": "ms-m13",
+      "name": "กำลังสองสมบูรณ์ (n²)",
+      "nameEn": "Perfect squares",
+      "category": "powers",
+      "pattern": "a(n) = (n + k)^2",
+      "whenToUse": "เห็นเลขกำลังสองที่คุ้นเคย เช่น 9, 16, 25, 36, 49",
+      "commonMistakes": ["ลืมขยับฐาน n", "ข้ามไปฐาน n+2"]
+    },
+    {
+      "id": "ms-m14",
+      "name": "กำลังสองบวก/ลบค่าคงที่ (n² + c)",
+      "nameEn": "Shifted squares",
+      "category": "powers",
+      "pattern": "a(n) = n^2 + c",
+      "whenToUse": "ตัวเลขใกล้เคียงกำลังสองสมบูรณ์โดยคลาดเคลื่อนเท่ากันทุกตัว",
+      "commonMistakes": ["ลืมบวก/ลบค่าคงที่ c", "สลับเครื่องหมายของ c"]
+    },
+    {
+      "id": "ms-m15",
+      "name": "กำลังสามสมบูรณ์ (n³)",
+      "nameEn": "Perfect cubes",
+      "category": "powers",
+      "pattern": "a(n) = n^3",
+      "whenToUse": "เห็นลำดับ 1, 8, 27, 64, 125",
+      "commonMistakes": ["สับสนกับเลขกำลังสอง", "คำนวณ 6³ ผิดเป็น 206"]
+    },
+    {
+      "id": "ms-m16",
+      "name": "กำลังสามบวก/ลบค่าคงที่ (n³ - c)",
+      "nameEn": "Shifted cubes",
+      "category": "powers",
+      "pattern": "a(n) = n^3 - c",
+      "whenToUse": "ตัวเลขอยู่ติดกับกำลังสามสมบูรณ์ในระยะคงที่",
+      "commonMistakes": ["ตอบเป็น n³ ตรง ๆ โดยไม่ปรับ c", "บวก c แทนลบ"]
+    },
+    {
+      "id": "ms-m17",
+      "name": "เลขสามเหลี่ยม (Triangular)",
+      "nameEn": "Triangular numbers",
+      "category": "figurate",
+      "pattern": "a(n) = n(n + 1) / 2",
+      "whenToUse": "ผลต่างเป็นเลขเรียงตัว +2, +3, +4, +5, +6",
+      "commonMistakes": ["ใช้ผลต่างสุดท้ายซ้ำ", "ข้ามไปพจน์ถัดไปอีก 1 ขั้น"]
+    },
+    {
+      "id": "ms-m18",
+      "name": "ผลคูณจำนวนเต็มติดกัน (Pronic)",
+      "nameEn": "Pronic numbers n(n+1)",
+      "category": "figurate",
+      "pattern": "a(n) = n(n + 1)",
+      "whenToUse": "แยกตัวประกอบได้เป็นเลขติดกัน เช่น 1×2, 2×3, 3×4, 4×5",
+      "commonMistakes": ["ใช้ผลต่างเดิมซ้ำ", "บวกเพิ่มเป็นเลขคู่ผิดขั้น"]
+    },
+    {
+      "id": "ms-m19",
+      "name": "จำนวนเฉพาะ (Prime numbers)",
+      "nameEn": "Prime numbers",
+      "category": "number-theory",
+      "pattern": "ลำดับจำนวนเต็ม > 1 ที่มีตัวประกอบเพียง 1 และตัวมันเอง",
+      "whenToUse": "ผลต่างไม่สม่ำเสมอ แต่ทุกตัวเป็นจำนวนเฉพาะเรียงลำดับ",
+      "commonMistakes": ["หลงคิดว่าเลขคี่ประกอบอย่าง 25 หรือ 27 เป็นจำนวนเฉพาะ", "ข้ามจำนวนเฉพาะถัดไป"]
+    },
+    {
+      "id": "ms-m20",
+      "name": "สลับเลขชี้กำลัง (ฐานเพิ่มกำลังสลับ 2, 3)",
+      "nameEn": "Base progression with alternating exponent",
+      "category": "powers",
+      "pattern": "n^2 (n คี่), n^3 (n คู่)",
+      "whenToUse": "พจน์สลับเล็ก-ใหญ่ชัดเจนเมื่อเทียบกับตำแหน่งที่ 1, 2, 3, 4",
+      "commonMistakes": ["ใช้กำลัง 2 กับพจน์คู่", "ลืมเลื่อนฐาน n"]
+    },
+    {
+      "id": "ms-m21",
+      "name": "อนุกรมซ้อนสลับตำแหน่ง (2 ชุด)",
+      "nameEn": "Alternating interleaved series",
+      "category": "alternating",
+      "pattern": "พจน์คี่กับพจน์คู่เดินคนละกฎ",
+      "whenToUse": "ตัวเลขกระโดดขึ้นลงกว้างเป็นช่วงคู่-คี่",
+      "commonMistakes": ["ตอบจากอนุกรมย่อยผิดชุด", "ใช้ผลต่างของชุดคู่กับพจน์คี่"]
+    },
+    {
+      "id": "ms-m22",
+      "name": "สลับเครื่องหมายดำเนินการ (+, ×)",
+      "nameEn": "Alternating operations",
+      "category": "alternating",
+      "pattern": "สลับทำ +a แล้ว ×b ต่อเนื่อง",
+      "whenToUse": "คู่หนึ่งเพิ่มเล็กน้อย คู่ถัดไปกระโดดเป็นจำนวนเท่า",
+      "commonMistakes": ["ทำ +a ซ้ำสองครั้งติดกัน", "คูณผิดพจน์"]
+    },
+    {
+      "id": "ms-m23",
+      "name": "สลับเครื่องหมายบวก-ลบพร้อมขนาดเพิ่ม",
+      "nameEn": "Alternating sign with growing step",
+      "category": "alternating",
+      "pattern": "d(n) = (-1)^n * 2n",
+      "whenToUse": "ค่าแกว่งสลับต่ำ-สูง-ต่ำ-สูงและกว้างขึ้นเรื่อย ๆ",
+      "commonMistakes": ["ลืมกลับเครื่องหมาย", "ใช้ขนาดผลต่างตัวเดิมซ้ำ"]
+    },
+    {
+      "id": "ms-m24",
+      "name": "เศษส่วนแยกกฎ (เศษกับส่วน)",
+      "nameEn": "Coupled fractions",
+      "category": "composite",
+      "pattern": "numerator(n) และ denominator(n) เดินตามกฎของตัวเอง",
+      "whenToUse": "โจทย์อยู่ในรูปเศษส่วนที่ยังไม่ได้ทอนหรือมีแบบแผนชัดแยกบน-ล่าง",
+      "commonMistakes": ["ใช้ผลต่างของเศษไปบวกที่ส่วน", "บวกเศษพลาดไป 1"]
+    },
+    {
+      "id": "ms-m25",
+      "name": "อนุกรมทศนิยม",
+      "nameEn": "Decimal series",
+      "category": "difference",
+      "pattern": "ผลต่างทศนิยมเพิ่มคงที่ (+0.7, +0.9, +1.1, ...)",
+      "whenToUse": "โจทย์เป็นทศนิยมที่มีช่วงห่างขยายขึ้นทีละเท่ากัน",
+      "commonMistakes": ["บวกช่วงห่างเดิมซ้ำ", "ทดเลขทศนิยมคลาดเคลื่อน"]
+    },
+    {
+      "id": "ms-m26",
+      "name": "อนุกรมตัวอักษรภาษาอังกฤษ",
+      "nameEn": "Alphabet letter series",
+      "category": "symbolic",
+      "pattern": "แปลงอักษร A=1..Z=26 แล้วหาแบบแผนระยะห่าง",
+      "whenToUse": "โจทย์เป็นชุดตัวอักษร A–Z เรียงข้ามตำแหน่ง",
+      "commonMistakes": ["นับข้ามตำแหน่งพลาดไป 1 ตัว", "ใช้ระยะห่างเดิมซ้ำ"]
+    }
+  ],
+  "questions": [
+    {
+      "id": "ms-01",
+      "kind": "single",
+      "methodIds": ["ms-m01"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 7, 13, 19, 25, 31, ...",
+      "choices": ["37", "36", "38", "43"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "off-by-minus-one", "mistakeReason": "บวก 5 แทน 6 เพราะนับช่วงห่างพลาดไป 1" },
+        { "choiceIndex": 2, "mistakeType": "off-by-plus-one", "mistakeReason": "บวก 7 แทน 6" },
+        { "choiceIndex": 3, "mistakeType": "double-step", "mistakeReason": "บวก 12 (สองเท่าของช่วงห่าง 6)" }
+      ],
+      "explanation": "ผลต่างของทุกคู่ที่ติดกันคงที่เท่ากับ +6 ดังนั้นพจน์ถัดไปคือ 31 + 6 = 37",
+      "steps": ["หาผลต่างคู่ติดกัน: 13−7, 19−13, 25−19, 31−25", "พบว่าคงที่ +6 ทุกคู่", "นำ 31 + 6 = 37"],
+      "calc": ["31 + 6 = 37"],
+      "verify": {
+        "type": "expr",
+        "expr": "31 + 6",
+        "sequence": [7, 13, 19, 25, 31, 37],
+        "expectedNumber": 37,
+        "formulaNote": "Arithmetic progression with a1 = 7, d = 6; a6 = 7 + 5*6 = 37",
+        "distractorExprs": { "1": "31 + 5", "2": "31 + 7", "3": "31 + 12" }
+      },
+      "variants": [
+        { "variantNumber": 1, "kind": "numbers-or-form", "rule": "เปลี่ยนค่าเริ่มต้นและผลต่างคงที่ d", "exampleStem": "จงหาจำนวนถัดไปของอนุกรม: 12, 21, 30, 39, 48, ..." },
+        { "variantNumber": 2, "kind": "target-or-noun", "rule": "เปลี่ยนไปถามพจน์ที่ 8 แทนพจน์ถัดไป", "exampleStem": "อนุกรม 7, 13, 19, 25, ... มีพจน์ที่ 8 เท่ากับเท่าใด" },
+        { "variantNumber": 3, "kind": "longer-story-or-move-blank", "rule": "ย้ายช่องว่างมาไว้กลางลำดับ", "exampleStem": "จงเติมจำนวนที่หายไป: 7, 13, ?, 25, 31, 37" }
+      ]
+    },
+    {
+      "id": "ms-02",
+      "kind": "single",
+      "methodIds": ["ms-m02"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 94, 86, 78, 70, 62, ...",
+      "choices": ["56", "54", "52", "46"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "wrong-step-size-small", "mistakeReason": "ลบออก 6 แทนที่จะลบ 8" },
+        { "choiceIndex": 2, "mistakeType": "wrong-step-size-large", "mistakeReason": "ลบออก 10 แทนที่จะลบ 8" },
+        { "choiceIndex": 3, "mistakeType": "double-step", "mistakeReason": "ลบออก 16 (สองเท่าของช่วงห่าง)" }
+      ],
+      "explanation": "ทุกพจน์ลดลงคงที่ทีละ 8 ดังนั้นพจน์ถัดไปคือ 62 − 8 = 54",
+      "steps": ["หาผลต่างคู่ติดกัน: 86−94 = −8", "ตรวจยืนยันทุกคู่ลดลง 8 เท่ากัน", "นำ 62 − 8 = 54"],
+      "calc": ["62 − 8 = 54"],
+      "verify": {
+        "type": "expr",
+        "expr": "62 - 8",
+        "sequence": [94, 86, 78, 70, 62, 54],
+        "expectedNumber": 54,
+        "formulaNote": "Arithmetic progression with a1 = 94, d = -8; a6 = 94 - 40 = 54",
+        "distractorExprs": { "0": "62 - 6", "2": "62 - 10", "3": "62 - 16" }
+      }
+    },
+    {
+      "id": "ms-03",
+      "kind": "single",
+      "methodIds": ["ms-m03"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 3, 9, 27, 81, ...",
+      "choices": ["135", "162", "243", "324"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "linear-diff-instead-of-ratio", "mistakeReason": "นำผลต่างล่าสุด (81−27 = 54) มาบวกแทนการคูณ 3" },
+        { "choiceIndex": 1, "mistakeType": "wrong-ratio-2", "mistakeReason": "คูณ 2 แทนคูณ 3" },
+        { "choiceIndex": 3, "mistakeType": "wrong-ratio-4", "mistakeReason": "คูณ 4 แทนคูณ 3" }
+      ],
+      "explanation": "เป็นอนุกรมเรขาคณิตที่มีอัตราส่วนร่วมเท่ากับ 3 (คูณ 3 ทุกครั้ง) ดังนั้นพจน์ถัดไปคือ 81 × 3 = 243",
+      "steps": ["หารคู่ติดกัน: 9÷3 = 3, 27÷9 = 3, 81÷27 = 3", "คูณพจน์สุดท้ายด้วย 3: 81 × 3 = 243"],
+      "calc": ["81 × 3 = 243"],
+      "verify": {
+        "type": "expr",
+        "expr": "81 * 3",
+        "sequence": [3, 9, 27, 81, 243],
+        "expectedNumber": 243,
+        "formulaNote": "Geometric progression a_n = 3^n; a5 = 3^5 = 243",
+        "distractorExprs": { "0": "81 + 54", "1": "81 * 2", "3": "81 * 4" }
+      }
+    },
+    {
+      "id": "ms-04",
+      "kind": "single",
+      "methodIds": ["ms-m04"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 320, 160, 80, 40, ...",
+      "choices": ["10", "25", "30", "20"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "divided-twice", "mistakeReason": "หาร 2 ซ้ำสองครั้ง (40 ÷ 4)" },
+        { "choiceIndex": 1, "mistakeType": "arbitrary-minus-15", "mistakeReason": "ลบออก 15 โดยไม่ตรวจอัตราส่วน" },
+        { "choiceIndex": 2, "mistakeType": "minus-10-instead-of-half", "mistakeReason": "ลบออก 10 แทนการหาร 2" }
+      ],
+      "explanation": "แต่ละพจน์ลดลงครึ่งหนึ่ง (÷2) อย่างต่อเนื่อง ดังนั้นพจน์ถัดไปคือ 40 ÷ 2 = 20",
+      "steps": ["เทียบอัตราส่วน: 160÷320 = 0.5, 80÷160 = 0.5, 40÷80 = 0.5", "หาร 40 ด้วย 2 ได้ 20"],
+      "calc": ["40 ÷ 2 = 20"],
+      "verify": {
+        "type": "expr",
+        "expr": "40 / 2",
+        "sequence": [320, 160, 80, 40, 20],
+        "expectedNumber": 20,
+        "formulaNote": "Geometric decay with ratio 1/2: 320 / 2^4 = 20",
+        "distractorExprs": { "0": "40 / 4", "1": "40 - 15", "2": "40 - 10" }
+      }
+    },
+    {
+      "id": "ms-05",
+      "kind": "single",
+      "methodIds": ["ms-m05"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 4, 7, 12, 19, 28, ...",
+      "choices": ["39", "37", "38", "41"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "repeated-last-diff", "mistakeReason": "นำผลต่างเดิม (+9) มาบวกซ้ำโดยไม่เพิ่มอีก 2" },
+        { "choiceIndex": 2, "mistakeType": "incremented-diff-by-1", "mistakeReason": "เพิ่มผลต่างแค่ +1 (+10) แทน +2 (+11)" },
+        { "choiceIndex": 3, "mistakeType": "skipped-one-odd-diff", "mistakeReason": "ข้ามไปบวก 13 แทน 11" }
+      ],
+      "explanation": "ผลต่างชั้นแรกคือ +3, +5, +7, +9 และผลต่างชั้นที่ 2 คงที่ +2 ดังนั้นผลต่างถัดไปคือ 9 + 2 = 11 ได้พจน์ 28 + 11 = 39",
+      "steps": ["หาผลต่างชั้นแรก: 3, 5, 7, 9", "หาผลต่างชั้นที่ 2: +2 คงที่", "ผลต่างถัดไป = 9 + 2 = 11", "คำนวณ 28 + 11 = 39"],
+      "calc": ["28 + (9 + 2) = 39"],
+      "verify": {
+        "type": "expr",
+        "expr": "28 + (9 + 2)",
+        "sequence": [4, 7, 12, 19, 28, 39],
+        "expectedNumber": 39,
+        "formulaNote": "a_n = n^2 + 3 for n=1..6; 6^2 + 3 = 39",
+        "distractorExprs": { "1": "28 + 9", "2": "28 + 10", "3": "28 + 13" }
+      }
+    },
+    {
+      "id": "ms-06",
+      "kind": "single",
+      "methodIds": ["ms-m06"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 2, 5, 11, 21, 36, ...",
+      "choices": ["51", "57", "56", "63"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "repeated-d1", "mistakeReason": "บวก d1 ล่าสุด (15) ซ้ำโดยไม่ขยับชั้นที่ 2 และ 3" },
+        { "choiceIndex": 2, "mistakeType": "constant-d2-error", "mistakeReason": "คิดว่า d2 คงที่ 5 จึงได้ d1 = 20 แล้วบวก 36+20" },
+        { "choiceIndex": 3, "mistakeType": "doubled-d2-jump", "mistakeReason": "เพิ่ม d2 เป็น 12 แทน 6" }
+      ],
+      "explanation": "ผลต่างชั้นที่ 1 คือ 3, 6, 10, 15 ผลต่างชั้นที่ 2 คือ 3, 4, 5 และผลต่างชั้นที่ 3 คงที่ +1 ดังนั้น d2 ถัดไป = 6, d1 ถัดไป = 15 + 6 = 21, พจน์ถัดไป = 36 + 21 = 57",
+      "steps": ["ชั้นที่ 1: 3, 6, 10, 15", "ชั้นที่ 2: 3, 4, 5 (เพิ่มทีละ +1)", "d2 ถัดไป = 6, d1 ถัดไป = 15 + 6 = 21", "พจน์ถัดไป = 36 + 21 = 57"],
+      "calc": ["36 + (15 + 5 + 1) = 57"],
+      "verify": {
+        "type": "expr",
+        "expr": "36 + (15 + 5 + 1)",
+        "sequence": [2, 5, 11, 21, 36, 57],
+        "expectedNumber": 57,
+        "formulaNote": "Third-level constant difference d3 = 1: d2=[3,4,5,6], d1=[3,6,10,15,21], a6=36+21=57",
+        "distractorExprs": { "0": "36 + 15", "2": "36 + 20", "3": "36 + 27" }
+      }
+    },
+    {
+      "id": "ms-07",
+      "kind": "single",
+      "methodIds": ["ms-m07"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 5, 7, 11, 19, 35, ...",
+      "choices": ["51", "59", "67", "70"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "repeated-last-diff", "mistakeReason": "บวกผลต่างล่าสุด (+16) ซ้ำโดยไม่คูณ 2" },
+        { "choiceIndex": 1, "mistakeType": "linear-diff-guess", "mistakeReason": "คิดว่าผลต่างเพิ่มทีละ 8 จึงได้ +24" },
+        { "choiceIndex": 3, "mistakeType": "doubled-main-term", "mistakeReason": "คูณ 2 พจน์หลัก (35×2) แทนการคูณ 2 ที่ผลต่าง" }
+      ],
+      "explanation": "ผลต่างระหว่างพจน์คือ +2, +4, +8, +16 ซึ่งเพิ่มขึ้นเป็น 2 เท่าทุกครั้ง ผลต่างถัดไปคือ 32 จึงได้ 35 + 32 = 67",
+      "steps": ["หาผลต่าง: 2, 4, 8, 16", "สังเกตว่าผลต่างคูณ 2 ทุกครั้ง", "ผลต่างถัดไป = 16 × 2 = 32", "พจน์ถัดไป = 35 + 32 = 67"],
+      "calc": ["35 + (16 × 2) = 67"],
+      "verify": {
+        "type": "expr",
+        "expr": "35 + (16 * 2)",
+        "sequence": [5, 7, 11, 19, 35, 67],
+        "expectedNumber": 67,
+        "formulaNote": "a_n = 3 + 2^n for n=1..6; 3 + 2^6 = 67",
+        "distractorExprs": { "0": "35 + 16", "1": "35 + 24", "3": "35 * 2" }
+      }
+    },
+    {
+      "id": "ms-08",
+      "kind": "single",
+      "methodIds": ["ms-m08"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 2, 3, 5, 8, 13, 21, ...",
+      "choices": ["29", "32", "36", "34"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "wrong-previous-term", "mistakeReason": "บวก 21 กับ 8 แทนที่จะบวกกับ 13" },
+        { "choiceIndex": 1, "mistakeType": "linear-diff-error", "mistakeReason": "เดาผลต่างถัดไปเป็น +11 (3+8)" },
+        { "choiceIndex": 2, "mistakeType": "off-by-plus-two", "mistakeReason": "บวกเลขคลาดเคลื่อนเกินไป 2" }
+      ],
+      "explanation": "แต่ละพจน์เกิดจากผลบวกของ 2 พจน์ก่อนหน้า (2+3=5, 3+5=8, 5+8=13, 8+13=21) ดังนั้นพจน์ถัดไปคือ 13 + 21 = 34",
+      "steps": ["ตรวจกฎผลบวก 2 พจน์ก่อนหน้า", "ยืนยัน 8 + 13 = 21", "คำนวณ 13 + 21 = 34"],
+      "calc": ["13 + 21 = 34"],
+      "verify": {
+        "type": "expr",
+        "expr": "13 + 21",
+        "sequence": [2, 3, 5, 8, 13, 21, 34],
+        "expectedNumber": 34,
+        "formulaNote": "Fibonacci-type recurrence: a_n = a_(n-1) + a_(n-2)",
+        "distractorExprs": { "0": "21 + 8", "1": "21 + 11", "2": "13 + 21 + 2" }
+      }
+    },
+    {
+      "id": "ms-09",
+      "kind": "single",
+      "methodIds": ["ms-m09"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 1, 1, 2, 4, 7, 13, ...",
+      "choices": ["24", "20", "22", "26"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "sum-only-two", "mistakeReason": "บวกเพียง 2 พจน์ก่อนหน้า (7 + 13) แทน 3 พจน์" },
+        { "choiceIndex": 2, "mistakeType": "linear-diff-plus-3", "mistakeReason": "เดาผลต่างเป็น +9 (6+3) จาก 13" },
+        { "choiceIndex": 3, "mistakeType": "doubled-last-term", "mistakeReason": "คูณ 2 พจน์สุดท้าย (13 × 2)" }
+      ],
+      "explanation": "แต่ละพจน์เป็นผลบวกของ 3 พจน์ก่อนหน้า: 1+1+2=4, 1+2+4=7, 2+4+7=13 ดังนั้นพจน์ถัดไปคือ 4 + 7 + 13 = 24",
+      "steps": ["ลองบวก 2 พจน์ก่อนหน้าแล้วไม่ตรง (4+7=11 ≠ 13)", "ลองบวก 3 พจน์ก่อนหน้า (2+4+7=13 ตรง!)", "คำนวณ 4 + 7 + 13 = 24"],
+      "calc": ["4 + 7 + 13 = 24"],
+      "verify": {
+        "type": "expr",
+        "expr": "4 + 7 + 13",
+        "sequence": [1, 1, 2, 4, 7, 13, 24],
+        "expectedNumber": 24,
+        "formulaNote": "Tribonacci recurrence: a_n = a_(n-1) + a_(n-2) + a_(n-3)",
+        "distractorExprs": { "1": "7 + 13", "2": "13 + 9", "3": "13 * 2" }
+      }
+    },
+    {
+      "id": "ms-10",
+      "kind": "single",
+      "methodIds": ["ms-m10"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 3, 7, 15, 31, 63, ...",
+      "choices": ["126", "127", "125", "129"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "forgot-plus-1", "mistakeReason": "คูณ 2 อย่างเดียวแต่ลืมบวก 1" },
+        { "choiceIndex": 2, "mistakeType": "wrong-sign-minus-1", "mistakeReason": "คูณ 2 แล้วลบ 1 แทนที่จะบวก 1" },
+        { "choiceIndex": 3, "mistakeType": "wrong-constant-plus-3", "mistakeReason": "คูณ 2 แล้วบวก 3 แทนบวก 1" }
+      ],
+      "explanation": "แต่ละพจน์เกิดจากคูณ 2 แล้วบวก 1: 3×2+1=7, 7×2+1=15, 15×2+1=31, 31×2+1=63 ดังนั้นพจน์ถัดไปคือ 63×2+1 = 127",
+      "steps": ["เทียบ 2 เท่าของแต่ละพจน์กับพจน์ถัดไป", "พบว่าขาดอยู่ +1 ทุกครั้ง", "คำนวณ 63 × 2 + 1 = 127"],
+      "calc": ["63 × 2 + 1 = 127"],
+      "verify": {
+        "type": "expr",
+        "expr": "63 * 2 + 1",
+        "sequence": [3, 7, 15, 31, 63, 127],
+        "expectedNumber": 127,
+        "formulaNote": "Recurrence a_n = 2*a_(n-1) + 1 (also 2^(n+1) - 1)",
+        "distractorExprs": { "0": "63 * 2", "2": "63 * 2 - 1", "3": "63 * 2 + 3" }
+      }
+    },
+    {
+      "id": "ms-11",
+      "kind": "single",
+      "methodIds": ["ms-m11"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 5, 12, 33, 96, ...",
+      "choices": ["189", "288", "285", "291"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "wrong-multiplier-2", "mistakeReason": "ใช้ตัวคูณ 2 แทน 3 (96×2−3)" },
+        { "choiceIndex": 1, "mistakeType": "forgot-minus-3", "mistakeReason": "คูณ 3 แล้วลืมลบ 3" },
+        { "choiceIndex": 3, "mistakeType": "wrong-sign-plus-3", "mistakeReason": "คูณ 3 แล้วบวก 3 แทนลบ 3" }
+      ],
+      "explanation": "กฎคือคูณ 3 แล้วลบ 3: 5×3−3=12, 12×3−3=33, 33×3−3=96 ดังนั้นพจน์ถัดไปคือ 96×3−3 = 285",
+      "steps": ["เทียบ 3 เท่าของพจน์ก่อนหน้ากับพจน์ถัดไป", "พบว่าน้อยกว่าอยู่ 3 ทุกคู่ (×3−3)", "คำนวณ 96 × 3 − 3 = 285"],
+      "calc": ["96 × 3 − 3 = 288 − 3 = 285"],
+      "verify": {
+        "type": "expr",
+        "expr": "96 * 3 - 3",
+        "sequence": [5, 12, 33, 96, 285],
+        "expectedNumber": 285,
+        "formulaNote": "Recurrence a_n = 3*a_(n-1) - 3",
+        "distractorExprs": { "0": "96 * 2 - 3", "1": "96 * 3", "3": "96 * 3 + 3" }
+      }
+    },
+    {
+      "id": "ms-12",
+      "kind": "single",
+      "methodIds": ["ms-m12"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 2, 4, 12, 48, ...",
+      "choices": ["96", "192", "288", "240"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "reset-multiplier-2", "mistakeReason": "วนกลับไปคูณ 2" },
+        { "choiceIndex": 1, "mistakeType": "repeated-multiplier-4", "mistakeReason": "ใช้ตัวคูณเดิม ×4 ซ้ำ" },
+        { "choiceIndex": 2, "mistakeType": "skipped-multiplier-6", "mistakeReason": "ข้ามไปคูณ 6 แทนคูณ 5" }
+      ],
+      "explanation": "ตัวคูณเพิ่มขึ้นทีละ 1: 2×2=4, 4×3=12, 12×4=48 ดังนั้นตัวคูณถัดไปคือ ×5 ได้ 48 × 5 = 240",
+      "steps": ["หาอัตราส่วนทีละคู่: 2, 3, 4", "อัตราส่วนถัดไปคือ 5", "คำนวณ 48 × 5 = 240"],
+      "calc": ["48 × 5 = 240"],
+      "verify": {
+        "type": "expr",
+        "expr": "48 * 5",
+        "sequence": [2, 4, 12, 48, 240],
+        "expectedNumber": 240,
+        "formulaNote": "a_n = 2 * n! for n=1..5; 2 * 120 = 240",
+        "distractorExprs": { "0": "48 * 2", "1": "48 * 4", "2": "48 * 6" }
+      }
+    },
+    {
+      "id": "ms-13",
+      "kind": "single",
+      "methodIds": ["ms-m13"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 9, 16, 25, 36, 49, ...",
+      "choices": ["64", "62", "63", "81"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "repeated-last-diff", "mistakeReason": "บวกผลต่างเดิม (+13) ซ้ำ" },
+        { "choiceIndex": 2, "mistakeType": "subtracted-1-from-square", "mistakeReason": "คำนวณ 8²−1 แทน 8²" },
+        { "choiceIndex": 3, "mistakeType": "skipped-base-8", "mistakeReason": "ข้าม 8² ไปตอบ 9²" }
+      ],
+      "explanation": "อนุกรมคือเลขกำลังสองสมบูรณ์เริ่มจาก 3²: 3², 4², 5², 6², 7² ดังนั้นพจน์ถัดไปคือ 8² = 64",
+      "steps": ["เขียนแต่ละพจน์ในรูปกำลังสอง: 3², 4², 5², 6², 7²", "พจน์ถัดไปคือ 8² = 64"],
+      "calc": ["8² = 64"],
+      "verify": {
+        "type": "expr",
+        "expr": "8 ^ 2",
+        "sequence": [9, 16, 25, 36, 49, 64],
+        "expectedNumber": 64,
+        "formulaNote": "Squares (n+2)^2 for n=1..6",
+        "distractorExprs": { "1": "49 + 13", "2": "8 ^ 2 - 1", "3": "9 ^ 2" }
+      }
+    },
+    {
+      "id": "ms-14",
+      "kind": "single",
+      "methodIds": ["ms-m14"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 2, 5, 10, 17, 26, ...",
+      "choices": ["35", "37", "36", "39"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "wrong-sign-minus-1", "mistakeReason": "คำนวณ 6²−1 แทน 6²+1" },
+        { "choiceIndex": 2, "mistakeType": "forgot-plus-1", "mistakeReason": "ตอบ 6² ตรง ๆ ลืมบวก 1" },
+        { "choiceIndex": 3, "mistakeType": "skipped-odd-diff", "mistakeReason": "ข้ามไปบวก 13 แทน 11" }
+      ],
+      "explanation": "แต่ละพจน์เท่ากับ n² + 1 (n=1..5): 1²+1=2, 2²+1=5, 3²+1=10, 4²+1=17, 5²+1=26 ดังนั้นพจน์ที่ 6 คือ 6² + 1 = 37",
+      "steps": ["เทียบกับเลขกำลังสอง 1, 4, 9, 16, 25", "พบว่าเกินอยู่ +1 ทุกตัว", "พจน์ที่ 6 คือ 6² + 1 = 37"],
+      "calc": ["6² + 1 = 36 + 1 = 37"],
+      "verify": {
+        "type": "expr",
+        "expr": "6 ^ 2 + 1",
+        "sequence": [2, 5, 10, 17, 26, 37],
+        "expectedNumber": 37,
+        "formulaNote": "Shifted squares n^2 + 1 for n=1..6",
+        "distractorExprs": { "0": "6 ^ 2 - 1", "2": "6 ^ 2", "3": "26 + 13" }
+      }
+    },
+    {
+      "id": "ms-15",
+      "kind": "single",
+      "methodIds": ["ms-m15"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 1, 8, 27, 64, 125, ...",
+      "choices": ["196", "206", "216", "343"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "confused-with-square", "mistakeReason": "สับสนไปใช้เลขกำลังสอง (14² = 196)" },
+        { "choiceIndex": 1, "mistakeType": "multiplication-slip", "mistakeReason": "คูณ 36×6 คลาดเคลื่อนเป็น 206" },
+        { "choiceIndex": 3, "mistakeType": "skipped-base-6", "mistakeReason": "ข้าม 6³ ไปตอบ 7³" }
+      ],
+      "explanation": "อนุกรมคือเลขกำลังสามสมบูรณ์: 1³, 2³, 3³, 4³, 5³ ดังนั้นพจน์ถัดไปคือ 6³ = 216",
+      "steps": ["จดจำและตรวจ 1³=1, 2³=8, 3³=27, 4³=64, 5³=125", "คำนวณ 6³ = 6 × 6 × 6 = 216"],
+      "calc": ["6 × 6 × 6 = 216"],
+      "verify": {
+        "type": "expr",
+        "expr": "6 ^ 3",
+        "sequence": [1, 8, 27, 64, 125, 216],
+        "expectedNumber": 216,
+        "formulaNote": "Perfect cubes n^3 for n=1..6",
+        "distractorExprs": { "0": "14 ^ 2", "1": "216 - 10", "3": "7 ^ 3" }
+      }
+    },
+    {
+      "id": "ms-16",
+      "kind": "single",
+      "methodIds": ["ms-m16"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 0, 7, 26, 63, 124, ...",
+      "choices": ["185", "216", "217", "215"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "repeated-last-diff", "mistakeReason": "นำผลต่างล่าสุด (+61) มาบวกซ้ำกับ 124" },
+        { "choiceIndex": 1, "mistakeType": "forgot-minus-1", "mistakeReason": "ตอบ 6³ ตรง ๆ ลืมลบ 1" },
+        { "choiceIndex": 2, "mistakeType": "wrong-sign-plus-1", "mistakeReason": "คำนวณ 6³+1 แทน 6³−1" }
+      ],
+      "explanation": "แต่ละพจน์เท่ากับ n³ − 1: 1³−1=0, 2³−1=7, 3³−1=26, 4³−1=63, 5³−1=124 ดังนั้นพจน์ถัดไปคือ 6³ − 1 = 215",
+      "steps": ["บวก 1 ทุกตัวจะได้ 1, 8, 27, 64, 125", "คือเลขกำลังสามสมบูรณ์ n³", "พจน์ถัดไปคือ 6³ − 1 = 215"],
+      "calc": ["6³ − 1 = 216 − 1 = 215"],
+      "verify": {
+        "type": "expr",
+        "expr": "6 ^ 3 - 1",
+        "sequence": [0, 7, 26, 63, 124, 215],
+        "expectedNumber": 215,
+        "formulaNote": "Shifted cubes n^3 - 1 for n=1..6",
+        "distractorExprs": { "0": "124 + 61", "1": "6 ^ 3", "2": "6 ^ 3 + 1" }
+      }
+    },
+    {
+      "id": "ms-17",
+      "kind": "single",
+      "methodIds": ["ms-m17"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 1, 3, 6, 10, 15, 21, ...",
+      "choices": ["28", "27", "29", "36"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "repeated-last-diff", "mistakeReason": "บวกผลต่างล่าสุด (+6) ซ้ำ" },
+        { "choiceIndex": 2, "mistakeType": "skipped-to-plus-8", "mistakeReason": "บวก 8 แทนที่จะบวก 7" },
+        { "choiceIndex": 3, "mistakeType": "skipped-one-term", "mistakeReason": "ข้ามไปพจน์ที่ 8 (8×9÷2)" }
+      ],
+      "explanation": "เป็นเลขสามเหลี่ยม ผลต่างคือ +2, +3, +4, +5, +6 ผลต่างถัดไปคือ +7 ได้ 21 + 7 = 28 (หรือ 7×8÷2 = 28)",
+      "steps": ["หาผลต่าง: 2, 3, 4, 5, 6", "ผลต่างถัดไปคือ 7", "คำนวณ 21 + 7 = 28"],
+      "calc": ["7 × 8 ÷ 2 = 28"],
+      "verify": {
+        "type": "expr",
+        "expr": "7 * 8 / 2",
+        "sequence": [1, 3, 6, 10, 15, 21, 28],
+        "expectedNumber": 28,
+        "formulaNote": "Triangular numbers T_n = n(n+1)/2; T_7 = 28",
+        "distractorExprs": { "1": "21 + 6", "2": "21 + 8", "3": "8 * 9 / 2" }
+      }
+    },
+    {
+      "id": "ms-18",
+      "kind": "single",
+      "methodIds": ["ms-m18"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 2, 6, 12, 20, 30, ...",
+      "choices": ["40", "42", "44", "56"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "repeated-last-diff", "mistakeReason": "นำผลต่างล่าสุด (+10) มาบวกซ้ำ" },
+        { "choiceIndex": 2, "mistakeType": "wrong-even-diff", "mistakeReason": "บวก 14 แทน 12" },
+        { "choiceIndex": 3, "mistakeType": "skipped-one-term", "mistakeReason": "ข้ามไปคำนวณ 7×8 แทน 6×7" }
+      ],
+      "explanation": "แต่ละพจน์คือผลคูณจำนวนเต็มติดกัน: 1×2, 2×3, 3×4, 4×5, 5×6 ดังนั้นพจน์ถัดไปคือ 6 × 7 = 42",
+      "steps": ["แยกตัวประกอบ: 1×2, 2×3, 3×4, 4×5, 5×6", "พจน์ที่ 6 คือ 6 × 7 = 42"],
+      "calc": ["6 × 7 = 42"],
+      "verify": {
+        "type": "expr",
+        "expr": "6 * 7",
+        "sequence": [2, 6, 12, 20, 30, 42],
+        "expectedNumber": 42,
+        "formulaNote": "Pronic numbers n(n+1) for n=1..6",
+        "distractorExprs": { "0": "30 + 10", "2": "30 + 14", "3": "7 * 8" }
+      }
+    },
+    {
+      "id": "ms-19",
+      "kind": "single",
+      "methodIds": ["ms-m19"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 11, 13, 17, 19, 23, ...",
+      "choices": ["25", "27", "29", "31"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "odd-composite-25", "mistakeReason": "เข้าใจผิดว่า 25 เป็นจำนวนเฉพาะ (แต่ 25 = 5×5)" },
+        { "choiceIndex": 1, "mistakeType": "odd-composite-27", "mistakeReason": "เข้าใจผิดว่า 27 เป็นจำนวนเฉพาะ (แต่ 27 = 3×9)" },
+        { "choiceIndex": 3, "mistakeType": "skipped-prime-29", "mistakeReason": "ข้าม 29 ไปตอบจำนวนเฉพาะตัวถัดไปคือ 31" }
+      ],
+      "explanation": "อนุกรมคือจำนวนเฉพาะเรียงลำดับจาก 11 (25 และ 27 หารลงตัวด้วย 5 และ 3 ตามลำดับ) ดังนั้นจำนวนเฉพาะถัดไปจาก 23 คือ 29",
+      "steps": ["ตรวจเลขคี่ถัดจาก 23: 25 = 5×5 (ไม่ใช่), 27 = 3×9 (ไม่ใช่)", "29 ไม่มีตัวประกอบนอกจาก 1 และ 29"],
+      "calc": ["prime > 23 = 29"],
+      "verify": {
+        "type": "expr",
+        "expr": "29",
+        "sequence": [11, 13, 17, 19, 23, 29],
+        "expectedNumber": 29,
+        "formulaNote": "Consecutive primes starting at 11: 11, 13, 17, 19, 23, 29"
+      }
+    },
+    {
+      "id": "ms-20",
+      "kind": "single",
+      "methodIds": ["ms-m20"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 1, 8, 9, 64, 25, ...",
+      "choices": ["36", "49", "125", "216"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "used-square-on-even-pos", "mistakeReason": "ใช้ 6² แทน 6³ สำหรับตำแหน่งคู่" },
+        { "choiceIndex": 1, "mistakeType": "used-next-odd-square", "mistakeReason": "ข้ามไปใช้ 7² โดยละเลยตำแหน่งที่ 6" },
+        { "choiceIndex": 2, "mistakeType": "wrong-base-5-cubed", "mistakeReason": "นำฐาน 5 มายกกำลัง 3 แทนฐาน 6" }
+      ],
+      "explanation": "ฐานเรียง 1, 2, 3, 4, 5, 6 แต่เลขชี้กำลังสลับกัน: ตำแหน่งคี่ยกกำลัง 2 และตำแหน่งคู่ยกกำลัง 3 → 1², 2³, 3², 4³, 5², 6³ = 216",
+      "steps": ["จับคู่พจน์กับฐาน: 1²=1, 2³=8, 3²=9, 4³=64, 5²=25", "พจน์ที่ 6 เป็นตำแหน่งคู่ จึงเป็น 6³ = 216"],
+      "calc": ["6³ = 216"],
+      "verify": {
+        "type": "expr",
+        "expr": "6 ^ 3",
+        "sequence": [1, 8, 9, 64, 25, 216],
+        "expectedNumber": 216,
+        "formulaNote": "n^2 for odd n, n^3 for even n; n=6 -> 6^3 = 216",
+        "distractorExprs": { "0": "6 ^ 2", "1": "7 ^ 2", "2": "5 ^ 3" }
+      }
+    },
+    {
+      "id": "ms-21",
+      "kind": "single",
+      "methodIds": ["ms-m21"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 10, 50, 14, 45, 18, 40, ...",
+      "choices": ["22", "35", "20", "26"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "wrong-subseries-even", "mistakeReason": "ตอบพจน์ถัดไปของชุดตำแหน่งคู่ (40−5 = 35) แทนตำแหน่งคี่" },
+        { "choiceIndex": 2, "mistakeType": "half-step-increment", "mistakeReason": "บวก 2 แทน 4 ในชุดตำแหน่งคี่" },
+        { "choiceIndex": 3, "mistakeType": "double-step-increment", "mistakeReason": "บวก 8 แทน 4 ในชุดตำแหน่งคี่" }
+      ],
+      "explanation": "แยกเป็น 2 อนุกรมซ้อน: ตำแหน่งคี่คือ 10, 14, 18 (+4) และตำแหน่งคู่คือ 50, 45, 40 (−5) ช่องที่ถามคือตำแหน่งที่ 7 (คี่) จึงได้ 18 + 4 = 22",
+      "steps": ["แยกชุดตำแหน่งคี่: 10, 14, 18 (+4)", "แยกชุดตำแหน่งคู่: 50, 45, 40 (−5)", "ช่องที่ 7 อยู่ชุดคี่: 18 + 4 = 22"],
+      "calc": ["18 + 4 = 22"],
+      "verify": {
+        "type": "expr",
+        "expr": "18 + 4",
+        "sequence": [10, 50, 14, 45, 18, 40, 22],
+        "expectedNumber": 22,
+        "formulaNote": "Odd indices: 10 + 4*(k-1); index 7 is k=4 -> 10 + 12 = 22",
+        "distractorExprs": { "1": "40 - 5", "2": "18 + 2", "3": "18 + 8" }
+      }
+    },
+    {
+      "id": "ms-22",
+      "kind": "single",
+      "methodIds": ["ms-m22"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 2, 5, 10, 13, 26, 29, ...",
+      "choices": ["32", "58", "52", "64"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "repeated-plus-3", "mistakeReason": "ทำ +3 ซ้ำอีกครั้งแทนสลับเป็น ×2" },
+        { "choiceIndex": 2, "mistakeType": "applied-op-to-prev-term", "mistakeReason": "นำ 26 ไปคูณ 2 แทนพจน์ล่าสุด 29" },
+        { "choiceIndex": 3, "mistakeType": "applied-both-ops", "mistakeReason": "บวก 3 แล้วคูณ 2 ในขั้นตอนเดียว ((29+3)×2)" }
+      ],
+      "explanation": "การดำเนินการสลับกันระหว่าง +3 และ ×2: 2+3=5, 5×2=10, 10+3=13, 13×2=26, 26+3=29 ดังนั้นขั้นถัดไปคือ 29 × 2 = 58",
+      "steps": ["ตรวจคู่ติดกัน: +3, ×2, +3, ×2, +3", "ขั้นถัดไปต้องเป็น ×2", "คำนวณ 29 × 2 = 58"],
+      "calc": ["29 × 2 = 58"],
+      "verify": {
+        "type": "expr",
+        "expr": "29 * 2",
+        "sequence": [2, 5, 10, 13, 26, 29, 58],
+        "expectedNumber": 58,
+        "formulaNote": "Alternating +3, *2; next step after +3 is 29 * 2 = 58",
+        "distractorExprs": { "0": "29 + 3", "2": "26 * 2", "3": "(29 + 3) * 2" }
+      }
+    },
+    {
+      "id": "ms-23",
+      "kind": "single",
+      "methodIds": ["ms-m23"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 10, 8, 12, 6, 14, 4, ...",
+      "choices": ["2", "12", "16", "18"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "forgot-sign-flip", "mistakeReason": "ลบออก 2 ต่อจาก 4 โดยลืมกลับเครื่องหมาย" },
+        { "choiceIndex": 1, "mistakeType": "repeated-plus-8", "mistakeReason": "บวก 8 ซ้ำ (4+8) แทน +12" },
+        { "choiceIndex": 3, "mistakeType": "wrong-step-14", "mistakeReason": "บวก 14 แทน +12" }
+      ],
+      "explanation": "ผลต่างสลับเครื่องหมายและเพิ่มขนาดทีละ 2: −2, +4, −6, +8, −10 ดังนั้นผลต่างถัดไปคือ +12 ได้ 4 + 12 = 16 (สอดคล้องกับตำแหน่งคี่ 10, 12, 14, 16)",
+      "steps": ["หาผลต่าง: −2, +4, −6, +8, −10", "ขั้นถัดไปสลับเป็นบวกและขนาดเพิ่มเป็น +12", "4 + 12 = 16"],
+      "calc": ["4 + 12 = 16"],
+      "verify": {
+        "type": "expr",
+        "expr": "4 + 12",
+        "sequence": [10, 8, 12, 6, 14, 4, 16],
+        "expectedNumber": 16,
+        "formulaNote": "Signed differences -2, +4, -6, +8, -10, +12 -> 4 + 12 = 16",
+        "distractorExprs": { "0": "4 - 2", "1": "4 + 8", "3": "4 + 14" }
+      }
+    },
+    {
+      "id": "ms-24",
+      "kind": "single",
+      "methodIds": ["ms-m24"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรมเศษส่วน: 1/2, 3/5, 5/8, 7/11, ...",
+      "choices": ["9/13", "8/14", "11/14", "9/14"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "applied-num-diff-to-den", "mistakeReason": "นำผลต่างตัวเศษ (+2) ไปบวกกับตัวส่วน (11+2)" },
+        { "choiceIndex": 1, "mistakeType": "wrong-numerator-step-1", "mistakeReason": "เพิ่มตัวเศษเพียง +1 แทน +2" },
+        { "choiceIndex": 2, "mistakeType": "wrong-numerator-step-4", "mistakeReason": "เพิ่มตัวเศษไป +4 (7+4)" }
+      ],
+      "explanation": "ตัวเศษเพิ่มทีละ +2 (1, 3, 5, 7 → 9) และตัวส่วนเพิ่มทีละ +3 (2, 5, 8, 11 → 14) ดังนั้นพจน์ถัดไปคือ 9/14",
+      "steps": ["แยกพิจารณาตัวเศษ: 1, 3, 5, 7 → 9 (+2)", "แยกพิจารณาตัวส่วน: 2, 5, 8, 11 → 14 (+3)", "รวมกลับเป็นเศษส่วน 9/14"],
+      "calc": ["(7+2) / (11+3) = 9/14"],
+      "verify": {
+        "type": "fraction",
+        "expr": "(7 + 2) / (11 + 3)",
+        "expectedText": "9/14",
+        "formulaNote": "Numerator a_n = 2n - 1 (9), Denominator b_n = 3n - 1 (14)"
+      }
+    },
+    {
+      "id": "ms-25",
+      "kind": "single",
+      "methodIds": ["ms-m25"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 0.5, 1.2, 2.1, 3.2, 4.5, ...",
+      "choices": ["6.0", "5.8", "5.9", "6.2"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "repeated-last-diff", "mistakeReason": "บวกผลต่างเดิม (+1.3) ซ้ำ" },
+        { "choiceIndex": 2, "mistakeType": "wrong-diff-increment-0.1", "mistakeReason": "เพิ่มผลต่างเพียง +0.1 (+1.4) แทน +0.2 (+1.5)" },
+        { "choiceIndex": 3, "mistakeType": "skipped-diff-to-1.7", "mistakeReason": "ข้ามผลต่างไปเป็น +1.7" }
+      ],
+      "explanation": "ผลต่างคือ +0.7, +0.9, +1.1, +1.3 ซึ่งเพิ่มทีละ +0.2 ดังนั้นผลต่างถัดไปคือ +1.5 ได้ 4.5 + 1.5 = 6.0",
+      "steps": ["หาผลต่าง: 0.7, 0.9, 1.1, 1.3", "ผลต่างถัดไป = 1.3 + 0.2 = 1.5", "คำนวณ 4.5 + 1.5 = 6.0"],
+      "calc": ["4.5 + 1.5 = 6.0"],
+      "verify": {
+        "type": "expr",
+        "expr": "4.5 + 1.5",
+        "sequence": [0.5, 1.2, 2.1, 3.2, 4.5, 6.0],
+        "expectedNumber": 6.0,
+        "formulaNote": "Second-level decimal diff +0.2: 4.5 + (1.3 + 0.2) = 6.0",
+        "distractorExprs": { "1": "4.5 + 1.3", "2": "4.5 + 1.4", "3": "4.5 + 1.7" }
+      }
+    },
+    {
+      "id": "ms-26",
+      "kind": "single",
+      "methodIds": ["ms-m26"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาตัวอักษรถัดไปของอนุกรม: B, D, G, K, P, ...",
+      "choices": ["U", "V", "W", "T"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "repeated-step-5", "mistakeReason": "บวก 5 ซ้ำจากตำแหน่ง P (16+5=21 = U)" },
+        { "choiceIndex": 2, "mistakeType": "off-by-plus-one-letter", "mistakeReason": "นับเพิ่มเกินไป 1 ตัวเป็น W (ตำแหน่ง 23)" },
+        { "choiceIndex": 3, "mistakeType": "step-4-instead-of-6", "mistakeReason": "บวก 4 จากตำแหน่ง P ได้ T (ตำแหน่ง 20)" }
+      ],
+      "explanation": "แปลงเป็นลำดับในภาษาอังกฤษ (A=1..Z=26): B=2, D=4, G=7, K=11, P=16 ระยะห่างคือ +2, +3, +4, +5 ดังนั้นระยะถัดไปคือ +6 ได้ 16 + 6 = 22 ตรงกับตัว V",
+      "steps": ["แปลงเป็นเลขลำดับ: 2, 4, 7, 11, 16", "ระยะห่าง: +2, +3, +4, +5 → ถัดไป +6", "16 + 6 = 22 = V"],
+      "calc": ["16 + 6 = 22 → V"],
+      "verify": {
+        "type": "letter-sequence",
+        "expr": "16 + 6",
+        "expectedNumber": 22,
+        "expectedText": "V",
+        "formulaNote": "Alphabet positions A=1..Z=26: 2(B), 4(D), 7(G), 11(K), 16(P), 22(V)"
+      }
+    },
+    {
+      "id": "ms-27",
+      "kind": "combined",
+      "methodIds": ["ms-m13", "ms-m19", "ms-m24"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรมเศษส่วน: 2/4, 3/9, 5/16, 7/25, ...",
+      "choices": ["9/36", "11/32", "11/36", "13/36"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "odd-composite-numerator", "mistakeReason": "หลงคิดว่าตัวเศษเป็นเลขคี่จึงตอบ 9 แทนจำนวนเฉพาะ 11" },
+        { "choiceIndex": 1, "mistakeType": "wrong-denominator-diff", "mistakeReason": "เพิ่มตัวส่วนเพียง +7 (25+7) แทนใช้กำลังสอง 6²=36" },
+        { "choiceIndex": 3, "mistakeType": "skipped-prime-11", "mistakeReason": "ข้ามจำนวนเฉพาะ 11 ไปตอบ 13/36" }
+      ],
+      "explanation": "ข้อนี้ผสม 3 วิธี: (1) เศษส่วนแยกกฎ (2) ตัวเศษเป็นจำนวนเฉพาะ 2, 3, 5, 7 → 11 (3) ตัวส่วนเป็นเลขกำลังสอง 2², 3², 4², 5² → 6² = 36 คำตอบจึงเป็น 11/36",
+      "steps": ["ตัวเศษเป็นจำนวนเฉพาะ: 2, 3, 5, 7 → ถัดไป 11", "ตัวส่วนเป็นเลขกำลังสอง: 4, 9, 16, 25 → ถัดไป 6² = 36", "รวมเป็น 11/36"],
+      "calc": ["prime(5) / 6² = 11/36"],
+      "verify": {
+        "type": "fraction",
+        "expr": "11 / (6 ^ 2)",
+        "expectedText": "11/36",
+        "formulaNote": "Numerator: 5th prime = 11; Denominator: 6^2 = 36"
+      }
+    },
+    {
+      "id": "ms-28",
+      "kind": "combined",
+      "methodIds": ["ms-m01", "ms-m03", "ms-m21"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-series",
+      "lessonIds": ["a-an-series"],
+      "prompt": "จงหาจำนวนถัดไปของอนุกรม: 3, 10, 6, 15, 12, 20, 24, ...",
+      "choices": ["48", "26", "30", "25"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "applied-odd-ratio-to-even", "mistakeReason": "คูณ 2 ต่อจากพจน์ 24 ซึ่งเป็นกฎของชุดตำแหน่งคี่" },
+        { "choiceIndex": 1, "mistakeType": "wrong-diff-from-24", "mistakeReason": "บวก 2 จาก 24 แทนการตามชุดตำแหน่งคู่" },
+        { "choiceIndex": 2, "mistakeType": "double-step-even-subseries", "mistakeReason": "บวก 10 แทน 5 ในชุดตำแหน่งคู่" }
+      ],
+      "explanation": "ข้อนี้ผสมอนุกรมซ้อนสลับตำแหน่งกับเรขาคณิตและเลขคณิต: ตำแหน่งคี่คือ 3, 6, 12, 24 (×2) และตำแหน่งคู่คือ 10, 15, 20 (+5) ช่องที่ถามคือตำแหน่งที่ 8 (คู่) จึงได้ 20 + 5 = 25",
+      "steps": ["แยกชุดตำแหน่งคี่: 3, 6, 12, 24 (×2)", "แยกชุดตำแหน่งคู่: 10, 15, 20 (+5)", "ช่องที่ 8 อยู่ชุดคู่: 20 + 5 = 25"],
+      "calc": ["20 + 5 = 25"],
+      "verify": {
+        "type": "expr",
+        "expr": "20 + 5",
+        "sequence": [3, 10, 6, 15, 12, 20, 24, 25],
+        "expectedNumber": 25,
+        "formulaNote": "Interleaved: odd = 3*2^(k-1), even = 10 + 5*(k-1); index 8 is even k=4 -> 25",
+        "distractorExprs": { "0": "24 * 2", "1": "24 + 2", "2": "20 + 10" }
+      }
+    }
+  ]
+}

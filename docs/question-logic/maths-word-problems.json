@@ -1,0 +1,473 @@
+{
+  "schemaVersion": 1,
+  "catalogueId": "maths-word-problems",
+  "title": "โจทย์ปัญหาคณิตศาสตร์พื้นฐาน Re-skin และข้อสอบเชื่อม 2 บทเรียน",
+  "subjectId": "a-analysis",
+  "partId": "a",
+  "description": "ครอบคลุม 8 วิธีโจทย์ปัญหาหลัก กติกา Re-skin รูปแบบ 3 variants ต่อข้อตั้งต้น และข้อสอบเชื่อม 2 บทเรียน (chained) พร้อม verifyExpr คำนวณอิสระทุกข้อ",
+  "sourcePolicy": "100% original examples written for BeeReady; zero copied commercial book text or images; every answer independently verified by scripts/verify-question-catalogues.ts.",
+  "rulesCovered": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "setSlicingRule": {
+    "fullSetSource": "a-full-*",
+    "perSubjectNote": "ข้อสอบโจทย์ปัญหาในชุดฝึก a-analysis-* ต้อง slice มาจากชุดเต็ม a-full-* เท่านั้น"
+  },
+  "methods": [
+    {
+      "id": "mw-m01",
+      "name": "อัตราการทำงานร่วมกัน",
+      "nameEn": "Work rate",
+      "category": "rate",
+      "pattern": "1/T = 1/t1 + 1/t2",
+      "whenToUse": "โจทย์ให้เวลาทำงานของแต่ละคน/เครื่องแล้วถามเวลารวมเมื่อทำพร้อมกัน",
+      "commonMistakes": ["นำเวลามาหาค่าเฉลี่ย", "นำเวลามาบวกกันตรง ๆ", "หารเวลาที่เร็วที่สุดด้วย 2"]
+    },
+    {
+      "id": "mw-m02",
+      "name": "ความเร็ว ระยะทาง เวลา",
+      "nameEn": "Speed, distance, and time",
+      "category": "rate",
+      "pattern": "s = v * t",
+      "whenToUse": "เดินทางเป็นช่วง ๆ ด้วยความเร็วและเวลาต่างกัน",
+      "commonMistakes": ["ใช้ค่าเฉลี่ยเลขคณิตของความเร็ว", "สลับเวลาของแต่ละช่วง", "ปัดทศนิยมเวลาทิ้ง"]
+    },
+    {
+      "id": "mw-m03",
+      "name": "ร้อยละ กำไร ขาดทุน และส่วนลด",
+      "nameEn": "Percent, profit, loss, and discount",
+      "category": "percent",
+      "pattern": "ราคาขายสุทธิ = ทุน × (1 + กำไร%) × (1 - ส่วนลด%)",
+      "whenToUse": "ตั้งราคาเผื่อกำไรแล้วลดเปอร์เซ็นต์จากราคาป้าย",
+      "commonMistakes": ["นำเปอร์เซ็นต์กำไรและส่วนลดมาหักลบกันตรง ๆ", "คิดส่วนลดจากทุนแทนราคาป้าย", "ลืมคิดส่วนลด"]
+    },
+    {
+      "id": "mw-m04",
+      "name": "อัตราส่วนและสัดส่วน",
+      "nameEn": "Ratio and proportion",
+      "category": "proportion",
+      "pattern": "ส่วนที่ i = รวม × r_i / Σr",
+      "whenToUse": "แบ่งจำนวนรวมตามอัตราส่วน a : b",
+      "commonMistakes": ["ตอบส่วนผิดฝั่ง", "หารครึ่งเท่า ๆ กัน", "นำ a/b ไปคูณจำนวนรวมตรง ๆ"]
+    },
+    {
+      "id": "mw-m05",
+      "name": "โจทย์อายุ",
+      "nameEn": "Age problem",
+      "category": "algebra",
+      "pattern": "กำหนดตัวแปรอายุปัจจุบัน แล้วขยับเวลา +k หรือ -k ทั้งสองคน",
+      "whenToUse": "เปรียบเทียบอัตราส่วนอายุระหว่างปัจจุบันกับอนาคตหรืออดีต",
+      "commonMistakes": ["ตอบอายุในอนาคตแทนปัจจุบัน", "ตอบอายุอีกคนแทนคนที่โจทย์ถาม", "ลืมบวก k ทั้งสองข้าง"]
+    },
+    {
+      "id": "mw-m06",
+      "name": "การเงินและดอกเบี้ยอย่างง่าย",
+      "nameEn": "Simple interest",
+      "category": "finance",
+      "pattern": "I = P × r × t, รวม = P + I",
+      "whenToUse": "ฝาก/กู้เงินด้วยอัตราดอกเบี้ยอย่างง่ายต่อปีเป็นเวลา t ปี",
+      "commonMistakes": ["ตอบเฉพาะดอกเบี้ยเมื่อโจทย์ถามเงินรวม", "ลืมคูณจำนวนปี", "ใช้สูตรดอกเบี้ยทบต้นแทนอย่างง่าย"]
+    },
+    {
+      "id": "mw-m07",
+      "name": "ค่าเฉลี่ยเลขคณิต",
+      "nameEn": "Arithmetic mean",
+      "category": "statistics",
+      "pattern": "ผลรวม = ค่าเฉลี่ย × จำนวนข้อมูล",
+      "whenToUse": "มีข้อมูลชุดใหม่เพิ่มเข้ามาแล้วค่าเฉลี่ยเปลี่ยนไป",
+      "commonMistakes": ["ตอบค่าเฉลี่ยใหม่ตรง ๆ", "บวกผลต่างค่าเฉลี่ยเพียงครั้งเดียว", "คูณจำนวนข้อมูลเก่าแทนใหม่"]
+    },
+    {
+      "id": "mw-m08",
+      "name": "สมการเชิงเส้นและเลขเรียงติดกัน",
+      "nameEn": "Linear equations",
+      "category": "algebra",
+      "pattern": "จำนวนคู่เรียงติดกัน: (x-2) + x + (x+2) = S",
+      "whenToUse": "โจทย์ให้ผลรวมของจำนวนเรียงติดกันแล้วถามจำนวนที่มากสุดหรือน้อยสุด",
+      "commonMistakes": ["ตอบค่ากลางหรือค่าน้อยสุดแทนค่ามากสุด", "ใช้ช่วงห่าง +1 แทน +2 สำหรับเลขคู่"]
+    }
+  ],
+  "questions": [
+    {
+      "id": "mw-01",
+      "kind": "single",
+      "methodIds": ["mw-m01"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "ช่างทาสีคนแรกทาสีห้องหนึ่งเสร็จใน 6 ชั่วโมง ช่างคนที่สองทาสีห้องเดียวกันเสร็จใน 12 ชั่วโมง หากช่วยกันทำพร้อมกันจะเสร็จในกี่ชั่วโมง",
+      "choices": ["4 ชั่วโมง", "9 ชั่วโมง", "18 ชั่วโมง", "3 ชั่วโมง"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "averaged-times", "mistakeReason": "นำเวลามาหาค่าเฉลี่ย (6+12)/2 แทนการรวมอัตราการทำงาน" },
+        { "choiceIndex": 2, "mistakeType": "summed-times", "mistakeReason": "นำเวลาของทั้งสองคนมาบวกกันตรง ๆ (6+12)" },
+        { "choiceIndex": 3, "mistakeType": "halved-fastest-time", "mistakeReason": "หารเวลาคนเร็วที่สุดด้วย 2 โดยสมมติว่าทั้งคู่เร็วเท่ากัน" }
+      ],
+      "explanation": "อัตราการทำงานรวมต่อชั่วโมงคือ 1/6 + 1/12 = 3/12 = 1/4 ของห้อง ดังนั้นช่วยกันทำจะเสร็จใน 4 ชั่วโมง",
+      "steps": ["อัตราของช่างคนที่ 1 = 1/6 ห้อง/ชม., คนที่ 2 = 1/12 ห้อง/ชม.", "รวมอัตรา = 2/12 + 1/12 = 3/12 = 1/4 ห้อง/ชม.", "เวลารวม = 1 ÷ (1/4) = 4 ชั่วโมง"],
+      "calc": ["1 / (1/6 + 1/12) = 4"],
+      "verify": {
+        "type": "expr",
+        "expr": "1 / (1/6 + 1/12)",
+        "expectedNumber": 4,
+        "formulaNote": "Combined work rate: T = (6*12)/(6+12) = 4",
+        "distractorExprs": { "1": "(6 + 12) / 2", "2": "6 + 12", "3": "6 / 2" }
+      },
+      "variants": [
+        { "variantNumber": 1, "kind": "numbers-or-form", "rule": "เปลี่ยนตัวเลขเวลาเป็นคู่ที่ ค.ร.น. ลงตัว", "exampleStem": "ช่างปูกระเบื้อง A เสร็จใน 4 ชั่วโมง และ B เสร็จใน 12 ชั่วโมง หากทำพร้อมกันจะเสร็จในกี่ชั่วโมง" },
+        { "variantNumber": 2, "kind": "target-or-noun", "rule": "เปลี่ยนสิ่งที่ถามเป็นส่วนของงานที่ทำได้ใน 2 ชั่วโมง", "exampleStem": "ช่าง A และ B ซึ่งทำงานเสร็จใน 6 และ 12 ชั่วโมงตามลำดับ หากช่วยกันทำ 2 ชั่วโมงจะได้งานกี่เปอร์เซ็นต์" },
+        { "variantNumber": 3, "kind": "longer-story-or-move-blank", "rule": "เพิ่มบริบทให้คนหนึ่งหยุดพักแล้วย้ายช่องว่างไปหาเวลาที่คนแรกทำ", "exampleStem": "ช่าง A เสร็จใน 6 ชม. ช่วยกับ B ทำอยู่ 2 ชม. แล้ว A หยุด ให้ B ทำต่อจนเสร็จ หาก B เสร็จงานเดี่ยวใน 12 ชม. B ต้องทำต่อกี่ชั่วโมง" }
+      ]
+    },
+    {
+      "id": "mw-02",
+      "kind": "single",
+      "methodIds": ["mw-m02"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "รถยนต์วิ่งด้วยความเร็วเฉลี่ย 60 กม./ชม. เป็นเวลา 2 ชั่วโมง จากนั้นลดความเร็วเหลือ 40 กม./ชม. วิ่งต่ออีก 1.5 ชั่วโมง ระยะทางรวมทั้งหมดกี่กิโลเมตร",
+      "choices": ["160 กม.", "180 กม.", "170 กม.", "200 กม."],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "truncated-decimal-time", "mistakeReason": "ตัดทศนิยม 1.5 ชั่วโมงเหลือ 1 ชั่วโมง (60×2 + 40×1)" },
+        { "choiceIndex": 2, "mistakeType": "swapped-time-intervals", "mistakeReason": "สลับเวลาของทั้งสองช่วงความเร็ว (60×1.5 + 40×2)" },
+        { "choiceIndex": 3, "mistakeType": "rounded-up-time", "mistakeReason": "ปัดเวลาช่วงที่สองจาก 1.5 เป็น 2 ชั่วโมง (60×2 + 40×2)" }
+      ],
+      "explanation": "ระยะทางช่วงแรก = 60 × 2 = 120 กม. ระยะทางช่วงที่สอง = 40 × 1.5 = 60 กม. รวมทั้งหมด 120 + 60 = 180 กม.",
+      "steps": ["ช่วงที่ 1: 60 × 2 = 120 กม.", "ช่วงที่ 2: 40 × 1.5 = 60 กม.", "รวมระยะทาง: 120 + 60 = 180 กม."],
+      "calc": ["60 × 2 + 40 × 1.5 = 120 + 60 = 180"],
+      "verify": {
+        "type": "expr",
+        "expr": "60 * 2 + 40 * 1.5",
+        "expectedNumber": 180,
+        "formulaNote": "Total distance = v1*t1 + v2*t2 = 120 + 60 = 180",
+        "distractorExprs": { "0": "60 * 2 + 40 * 1", "2": "60 * 1.5 + 40 * 2", "3": "60 * 2 + 40 * 2" }
+      },
+      "variants": [
+        { "variantNumber": 1, "kind": "numbers-or-form", "rule": "เปลี่ยนความเร็วและเวลาเป็นหน่วยนาที", "exampleStem": "รถจักรยานยนต์วิ่ง 50 กม./ชม. นาน 90 นาที แล้ววิ่ง 60 กม./ชม. อีก 30 นาที ได้ระยะทางรวมกี่กิโลเมตร" },
+        { "variantNumber": 2, "kind": "target-or-noun", "rule": "เปลี่ยนไปถามความเร็วเฉลี่ยตลอดการเดินทาง", "exampleStem": "รถวิ่ง 60 กม./ชม. นาน 2 ชม. และ 40 กม./ชม. อีก 1.5 ชม. ความเร็วเฉลี่ยตลอดเส้นทางประมาณกี่ กม./ชม." },
+        { "variantNumber": 3, "kind": "longer-story-or-move-blank", "rule": "บอกระยะทางรวมแล้วย้ายช่องว่างไปถามเวลาช่วงที่สอง", "exampleStem": "การเดินทางรวมระยะทาง 180 กม. ช่วงแรกวิ่ง 60 กม./ชม. นาน 2 ชม. ช่วงที่สองวิ่ง 40 กม./ชม. ต้องใช้เวลากี่ชั่วโมง" }
+      ]
+    },
+    {
+      "id": "mw-03",
+      "kind": "single",
+      "methodIds": ["mw-m03"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "ร้านค้าซื้อกระเป๋าต้นทุนใบละ 800 บาท ตั้งราคาป้ายเผื่อกำไร 25% จากนั้นจัดโปรโมชันลดราคา 10% จากราคาป้าย ราคาขายจริงกี่บาท",
+      "choices": ["920 บาท", "880 บาท", "900 บาท", "1000 บาท"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "subtracted-percentages-directly", "mistakeReason": "นำ 25% − 10% = 15% แล้วคูณกับทุน 800 ได้ 920" },
+        { "choiceIndex": 1, "mistakeType": "wrong-net-10-percent", "mistakeReason": "ลดราคาผิดฐานโดยคิดแค่ +10% จากทุน (800×1.10)" },
+        { "choiceIndex": 3, "mistakeType": "forgot-discount-step", "mistakeReason": "ตอบราคาป้าย 1,000 บาท โดยลืมหักส่วนลด 10%" }
+      ],
+      "explanation": "ราคาป้าย = 800 × 1.25 = 1,000 บาท เมื่อลด 10% จากราคาป้าย ราคาขายจริง = 1,000 × 0.90 = 900 บาท",
+      "steps": ["หาราคาป้าย: 800 × 1.25 = 1,000 บาท", "หักส่วนลด 10%: 1,000 × 0.90 = 900 บาท"],
+      "calc": ["800 × 1.25 × 0.9 = 900"],
+      "verify": {
+        "type": "expr",
+        "expr": "800 * 1.25 * 0.9",
+        "expectedNumber": 900,
+        "formulaNote": "Marked price 1000, after 10% discount = 900",
+        "distractorExprs": { "0": "800 * 1.15", "1": "800 * 1.10", "3": "800 * 1.25" }
+      },
+      "variants": [
+        { "variantNumber": 1, "kind": "numbers-or-form", "rule": "เปลี่ยนต้นทุนและอัตรากำไร/ส่วนลด", "exampleStem": "เสื้อต้นทุน 500 บาท ตั้งราคาป้ายเผื่อกำไร 40% แล้วลด 20% จากราคาป้าย ขายได้กี่บาท" },
+        { "variantNumber": 2, "kind": "target-or-noun", "rule": "เปลี่ยนคำถามจากราคาขายเป็นร้อยละกำไรสุทธิ", "exampleStem": "ซื้อสินค้ามาตั้งราคาเผื่อกำไร 25% แล้วลด 10% จากราคาป้าย สุดท้ายได้กำไรสุทธิกี่เปอร์เซ็นต์" },
+        { "variantNumber": 3, "kind": "longer-story-or-move-blank", "rule": "ย้ายช่องว่างกลับมาถามราคาต้นทุน", "exampleStem": "ร้านตั้งราคาเผื่อกำไร 25% แล้วลด 10% จากราคาป้าย ขายจริงได้ 900 บาท ต้นทุนสินค้านี้กี่บาท" }
+      ]
+    },
+    {
+      "id": "mw-04",
+      "kind": "single",
+      "methodIds": ["mw-m04"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "แบ่งทุนการศึกษารวม 4,500 บาท ให้นักเรียนสองกลุ่มในอัตราส่วน 2 : 3 กลุ่มที่ได้รับมากกว่าจะได้รับกี่บาท",
+      "choices": ["1,800 บาท", "2,250 บาท", "3,000 บาท", "2,700 บาท"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "picked-smaller-share", "mistakeReason": "คำนวณส่วนของกลุ่มที่น้อยกว่า (2/5 ของ 4,500)" },
+        { "choiceIndex": 1, "mistakeType": "split-equally", "mistakeReason": "หารแบ่งครึ่งเท่า ๆ กัน (4,500 ÷ 2)" },
+        { "choiceIndex": 2, "mistakeType": "used-ratio-as-fraction", "mistakeReason": "นำ 2/3 มาคูณจำนวนรวมโดยตรงแทน 3/(2+3)" }
+      ],
+      "explanation": "ผลรวมอัตราส่วนเท่ากับ 2 + 3 = 5 ส่วน กลุ่มที่ได้มากกว่าคือ 3/5 ของ 4,500 บาท = 2,700 บาท",
+      "steps": ["รวมจำนวนส่วน: 2 + 3 = 5 ส่วน", "ค่า 1 ส่วน = 4,500 ÷ 5 = 900 บาท", "กลุ่มที่มากกว่าได้ 3 × 900 = 2,700 บาท"],
+      "calc": ["4500 × 3 / (2 + 3) = 2700"],
+      "verify": {
+        "type": "expr",
+        "expr": "4500 * 3 / (2 + 3)",
+        "expectedNumber": 2700,
+        "formulaNote": "Larger share = 4500 * 3 / 5 = 2700",
+        "distractorExprs": { "0": "4500 * 2 / 5", "1": "4500 / 2", "2": "4500 * 2 / 3" }
+      }
+    },
+    {
+      "id": "mw-05",
+      "kind": "single",
+      "methodIds": ["mw-m05"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "ปัจจุบันแม่มีอายุเป็น 3 เท่าของลูก อีก 10 ปีข้างหน้า แม่จะมีอายุเป็น 2 เท่าของลูก ปัจจุบันลูกอายุกี่ปี",
+      "choices": ["10 ปี", "15 ปี", "20 ปี", "30 ปี"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "solved-equation-half", "mistakeReason": "แก้สมการคลาดเคลื่อนเป็น 30 ÷ 2 = 15" },
+        { "choiceIndex": 2, "mistakeType": "answered-future-age", "mistakeReason": "ตอบอายุของลูกในอีก 10 ปีข้างหน้า (10 + 10 = 20)" },
+        { "choiceIndex": 3, "mistakeType": "answered-mothers-age", "mistakeReason": "ตอบอายุปัจจุบันของแม่ (3 × 10 = 30) แทนอายุลูก" }
+      ],
+      "explanation": "ให้ปัจจุบันลูกอายุ x ปี แม่จะอายุ 3x ปี อีก 10 ปีข้างหน้า: 3x + 10 = 2(x + 10) → 3x + 10 = 2x + 20 → x = 10 ปี",
+      "steps": ["ตั้งสมการ: 3x + 10 = 2(x + 10)", "กระจายวงเล็บ: 3x + 10 = 2x + 20", "ย้ายข้างได้ x = 10 ปี"],
+      "calc": ["20 - 10 = 10"],
+      "verify": {
+        "type": "expr",
+        "expr": "2 * 10 - 10",
+        "expectedNumber": 10,
+        "formulaNote": "3x + 10 = 2(x + 10) => x = 10",
+        "distractorExprs": { "1": "30 / 2", "2": "10 + 10", "3": "3 * 10" }
+      }
+    },
+    {
+      "id": "mw-06",
+      "kind": "single",
+      "methodIds": ["mw-m06"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "ฝากเงิน 12,000 บาท ในอัตราดอกเบี้ยอย่างง่ายร้อยละ 5 ต่อปี เป็นเวลา 2 ปี เมื่อครบกำหนดจะได้เงินรวมกี่บาท",
+      "choices": ["1,200 บาท", "13,200 บาท", "12,600 บาท", "13,230 บาท"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "interest-only", "mistakeReason": "ตอบเฉพาะดอกเบี้ยโดยลืมบวกเงินต้นกลับเข้าไป" },
+        { "choiceIndex": 2, "mistakeType": "forgot-time-years", "mistakeReason": "คิดดอกเบี้ยเพียง 1 ปี (12,000 × 1.05)" },
+        { "choiceIndex": 3, "mistakeType": "used-compound-interest", "mistakeReason": "คำนวณแบบดอกเบี้ยทบต้น (12,000 × 1.05²) แทนดอกเบี้ยอย่างง่าย" }
+      ],
+      "explanation": "ดอกเบี้ย = 12,000 × 0.05 × 2 = 1,200 บาท เงินรวม = เงินต้น + ดอกเบี้ย = 12,000 + 1,200 = 13,200 บาท",
+      "steps": ["หาดอกเบี้ย I = P × r × t = 12,000 × 0.05 × 2 = 1,200 บาท", "บวกเงินต้น: 12,000 + 1,200 = 13,200 บาท"],
+      "calc": ["12000 + 12000 × 0.05 × 2 = 13200"],
+      "verify": {
+        "type": "expr",
+        "expr": "12000 + 12000 * 0.05 * 2",
+        "expectedNumber": 13200,
+        "formulaNote": "Simple interest total = P*(1 + r*t) = 13200",
+        "distractorExprs": { "0": "12000 * 0.05 * 2", "2": "12000 * 1.05", "3": "12000 * (1.05 ^ 2)" }
+      }
+    },
+    {
+      "id": "mw-07",
+      "kind": "single",
+      "methodIds": ["mw-m07"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "คะแนนสอบเฉลี่ยของนักเรียน 4 คน เท่ากับ 75 คะแนน เมื่อรวมนักเรียนคนที่ 5 เข้ามา ค่าเฉลี่ยเพิ่มเป็น 78 คะแนน นักเรียนคนที่ 5 ได้กี่คะแนน",
+      "choices": ["78 คะแนน", "81 คะแนน", "90 คะแนน", "87 คะแนน"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "repeated-new-average", "mistakeReason": "ตอบค่าเฉลี่ยใหม่ 78 โดยไม่คำนวณผลรวมคะแนน" },
+        { "choiceIndex": 1, "mistakeType": "added-diff-once", "mistakeReason": "นำส่วนเพิ่มค่าเฉลี่ย (+3) ไปบวก 78 เพียงครั้งเดียว" },
+        { "choiceIndex": 3, "mistakeType": "multiplied-by-old-count", "mistakeReason": "นำส่วนเพิ่ม (+3) ไปคูณจำนวนคนเดิม 4 คน (75 + 12)" }
+      ],
+      "explanation": "ผลรวม 4 คน = 75 × 4 = 300 คะแนน ผลรวม 5 คน = 78 × 5 = 390 คะแนน ดังนั้นคนที่ 5 ได้ 390 − 300 = 90 คะแนน",
+      "steps": ["ผลรวมเดิม = 75 × 4 = 300", "ผลรวมใหม่ = 78 × 5 = 390", "คะแนนคนที่ 5 = 390 − 300 = 90"],
+      "calc": ["78 × 5 - 75 × 4 = 390 - 300 = 90"],
+      "verify": {
+        "type": "expr",
+        "expr": "78 * 5 - 75 * 4",
+        "expectedNumber": 90,
+        "formulaNote": "New score = newSum - oldSum = 390 - 300 = 90",
+        "distractorExprs": { "0": "78", "1": "78 + 3", "3": "75 + 3 * 4" }
+      }
+    },
+    {
+      "id": "mw-08",
+      "kind": "single",
+      "methodIds": ["mw-m08"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "ผลบวกของจำนวนเต็มคู่ที่เรียงติดกัน 3 จำนวนเท่ากับ 96 จำนวนที่มากที่สุดมีค่าเท่าใด",
+      "choices": ["30", "32", "33", "34"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "answered-smallest", "mistakeReason": "ตอบจำนวนที่น้อยที่สุด (32 − 2) แทนจำนวนมากที่สุด" },
+        { "choiceIndex": 1, "mistakeType": "answered-middle", "mistakeReason": "ตอบค่ากลาง (96 ÷ 3 = 32) โดยลืมบวก 2" },
+        { "choiceIndex": 2, "mistakeType": "used-consecutive-integers", "mistakeReason": "บวก 1 แทนบวก 2 เพราะลืมเงื่อนไขว่าเป็นจำนวนคู่" }
+      ],
+      "explanation": "ให้จำนวนคู่ 3 ตัวคือ (x−2), x, (x+2) ผลรวม = 3x = 96 → x = 32 ดังนั้นจำนวนมากที่สุดคือ 32 + 2 = 34",
+      "steps": ["ค่ากลาง x = 96 ÷ 3 = 32", "จำนวนคู่เรียงติดกันคือ 30, 32, 34", "จำนวนมากที่สุดคือ 34"],
+      "calc": ["96 / 3 + 2 = 34"],
+      "verify": {
+        "type": "expr",
+        "expr": "96 / 3 + 2",
+        "expectedNumber": 34,
+        "formulaNote": "Three consecutive even numbers summing to 96: 30, 32, 34",
+        "distractorExprs": { "0": "96 / 3 - 2", "1": "96 / 3", "2": "96 / 3 + 1" }
+      }
+    },
+    {
+      "id": "mw-09",
+      "kind": "reskin",
+      "methodIds": ["mw-m01"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math"],
+      "prompt": "เครื่องพิมพ์เอกสารรุ่นเล็กพิมพ์รายงานครบชุดได้ใน 30 นาที เครื่องพิมพ์รุ่นใหญ่พิมพ์ครบชุดเดียวกันได้ใน 60 นาที หากสั่งพิมพ์แบ่งงานพร้อมกันทั้งสองเครื่องจะเสร็จในกี่นาที",
+      "choices": ["20 นาที", "45 นาที", "90 นาที", "15 นาที"],
+      "answerIndex": 0,
+      "distractors": [
+        { "choiceIndex": 1, "mistakeType": "averaged-times", "mistakeReason": "เฉลี่ยเวลา (30+60)/2 แทนรวมอัตราการทำงาน" },
+        { "choiceIndex": 2, "mistakeType": "summed-times", "mistakeReason": "นำเวลาทั้งสองเครื่องมาบวกกันตรง ๆ" },
+        { "choiceIndex": 3, "mistakeType": "halved-fastest-time", "mistakeReason": "หารเวลาเครื่องเร็วสุดด้วย 2" }
+      ],
+      "explanation": "ข้อนี้เป็น re-skin ของโจทย์อัตราการทำงาน (mw-01): อัตรารวม = 1/30 + 1/60 = 3/60 = 1/20 ชุดต่อนาที จึงใช้เวลา 20 นาที",
+      "steps": ["อัตรารุ่นเล็ก = 1/30, รุ่นใหญ่ = 1/60", "รวม = 2/60 + 1/60 = 3/60 = 1/20", "เวลารวม = 20 นาที"],
+      "calc": ["1 / (1/30 + 1/60) = 20"],
+      "reskin": {
+        "seedId": "mw-01",
+        "keptStructure": "1/T = 1/t1 + 1/t2 (t2 = 2 * t1)",
+        "changedElements": ["setting: ช่างทาสี → เครื่องพิมพ์เอกสาร", "unit: ชั่วโมง → นาที", "numbers: 6, 12 → 30, 60"]
+      },
+      "verify": {
+        "type": "expr",
+        "expr": "1 / (1/30 + 1/60)",
+        "expectedNumber": 20,
+        "formulaNote": "Reskinned work-rate: (30*60)/(30+60) = 20",
+        "distractorExprs": { "1": "(30 + 60) / 2", "2": "30 + 60", "3": "30 / 2" }
+      }
+    },
+    {
+      "id": "mw-10",
+      "kind": "chained",
+      "methodIds": ["ms-m05", "mw-m03"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-series", "a-an-math"],
+      "prompt": "ยอดเงินออมรายสัปดาห์ของต้นเรียงตามอนุกรม 40, 60, 85, 115, ... บาท หากต้นนำเงินออมเฉพาะสัปดาห์ที่ 5 ไปซื้อหนังสือที่ได้ส่วนลด 20% ต้นจะจ่ายเงินจริงกี่บาท",
+      "choices": ["150 บาท", "120 บาท", "130 บาท", "112 บาท"],
+      "answerIndex": 1,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "stopped-at-step-1", "mistakeReason": "หาเงินออมสัปดาห์ที่ 5 ได้ 150 บาท แต่ลืมทำขั้นลดราคา 20%" },
+        { "choiceIndex": 2, "mistakeType": "subtracted-flat-20", "mistakeReason": "นำ 20 บาทมาลบตรง ๆ (150−20) แทนลด 20%" },
+        { "choiceIndex": 3, "mistakeType": "step-1-repeated-diff", "mistakeReason": "หาพจน์ที่ 5 ผิดเป็น 140 (บวก +30 ซ้ำ) แล้วคูณ 0.8 ได้ 112" }
+      ],
+      "explanation": "ข้อนี้เชื่อม 2 บทเรียน: [ขั้นที่ 1 — บทเรียนอนุกรมและตัวเลข (a-an-series)] ผลต่างคือ +20, +25, +30 จึงเพิ่มทีละ +5 ได้ผลต่างถัดไป +35 เงินสัปดาห์ที่ 5 = 115 + 35 = 150 บาท [ขั้นที่ 2 — บทเรียนโจทย์คณิตพื้นฐาน (a-an-math)] คิดส่วนลด 20% จาก 150 บาท ได้ 150 × 0.8 = 120 บาท",
+      "steps": [
+        "ขั้นที่ 1 (a-an-series / ms-m05): หาผลต่าง 20, 25, 30 → ถัดไป 35 → สัปดาห์ที่ 5 ได้ 115 + 35 = 150 บาท",
+        "ขั้นที่ 2 (a-an-math / mw-m03): หักส่วนลด 20% → 150 × 0.80 = 120 บาท"
+      ],
+      "calc": ["115 + 35 = 150", "150 × 0.8 = 120"],
+      "chain": {
+        "step1": {
+          "lessonId": "a-an-series",
+          "methodId": "ms-m05",
+          "intermediate": "150",
+          "note": "ผลต่างชั้นที่ 2 คงที่ +5 ทำให้พจน์ที่ 5 เท่ากับ 150 บาท"
+        },
+        "step2": {
+          "lessonId": "a-an-math",
+          "methodId": "mw-m03",
+          "finalAnswer": "120",
+          "note": "นำ 150 บาทมาหักส่วนลด 20% ได้ราคาจ่ายจริง 120 บาท"
+        }
+      },
+      "verify": {
+        "type": "expr",
+        "expr": "(115 + 35) * 0.8",
+        "expectedNumber": 120,
+        "formulaNote": "Chained: Step1=150 (series d2=+5), Step2=150*0.8=120 (20% discount)",
+        "distractorExprs": { "0": "115 + 35", "2": "150 - 20", "3": "(115 + 25) * 0.8" }
+      }
+    },
+    {
+      "id": "mw-11",
+      "kind": "chained",
+      "methodIds": ["mw-m04", "ms-m01"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math", "a-an-series"],
+      "prompt": "ห้องประชุมมีเก้าอี้รวม 80 ตัว แบ่งเป็นโซนหน้าและโซนหลังในอัตราส่วน 3 : 5 ถ้าจำนวนเก้าอี้โซนหน้าเท่ากับจำนวนเก้าอี้ในแถวที่ 4 ของการจัดแบบเพิ่มเท่ากันแถวละ 4 ตัว แถวที่ 1 มีเก้าอี้กี่ตัว",
+      "choices": ["30 ตัว", "50 ตัว", "18 ตัว", "14 ตัว"],
+      "answerIndex": 2,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "stopped-at-step-1", "mistakeReason": "ได้จำนวนเก้าอี้โซนหน้า 30 ตัว แต่ลืมย้อนกลับไปหาแถวที่ 1" },
+        { "choiceIndex": 1, "mistakeType": "picked-larger-zone", "mistakeReason": "ใช้ส่วนของโซนหลัง (5/8 × 80 = 50) แทนโซนหน้า" },
+        { "choiceIndex": 3, "mistakeType": "subtracted-four-steps", "mistakeReason": "ลบออก 4×4 = 16 แทน 3×4 = 12 เพราะนับจำนวนช่วงพลาด" }
+      ],
+      "explanation": "ข้อนี้เชื่อม 2 บทเรียน: [ขั้นที่ 1 — บทเรียนโจทย์คณิตพื้นฐาน (a-an-math)] แบ่งเก้าอี้โซนหน้าได้ 80 × 3 / (3+5) = 30 ตัว [ขั้นที่ 2 — บทเรียนอนุกรมและตัวเลข (a-an-series)] โซนหน้าคือพจน์ที่ 4 ของอนุกรมผลต่างคงที่ d = 4 ดังนั้นแถวที่ 1 = 30 − (4−1)×4 = 30 − 12 = 18 ตัว",
+      "steps": [
+        "ขั้นที่ 1 (a-an-math / mw-m04): เก้าอี้โซนหน้า = 80 × 3 / 8 = 30 ตัว",
+        "ขั้นที่ 2 (a-an-series / ms-m01): a4 = a1 + 3d → 30 = a1 + 3(4) → a1 = 18 ตัว"
+      ],
+      "calc": ["80 × 3 / 8 = 30", "30 - 3 × 4 = 18"],
+      "chain": {
+        "step1": {
+          "lessonId": "a-an-math",
+          "methodId": "mw-m04",
+          "intermediate": "30",
+          "note": "อัตราส่วน 3 : 5 จากรวม 80 ได้โซนหน้า 30 ตัว"
+        },
+        "step2": {
+          "lessonId": "a-an-series",
+          "methodId": "ms-m01",
+          "finalAnswer": "18",
+          "note": "ย้อนกลับ 3 ช่วงจากแถวที่ 4 ด้วย d = 4 ได้แถวที่ 1 เท่ากับ 18 ตัว"
+        }
+      },
+      "verify": {
+        "type": "expr",
+        "expr": "(80 * 3 / (3 + 5)) - 3 * 4",
+        "expectedNumber": 18,
+        "formulaNote": "Chained: Step1=30 (ratio), Step2=30-12=18 (arithmetic progression reverse)",
+        "distractorExprs": { "0": "80 * 3 / 8", "1": "80 * 5 / 8", "3": "30 - 4 * 4" }
+      }
+    },
+    {
+      "id": "mw-12",
+      "kind": "chained",
+      "methodIds": ["mw-m07", "mw-m06"],
+      "subjectId": "a-analysis",
+      "topicId": "a-analysis-math",
+      "lessonIds": ["a-an-math", "a-an-math"],
+      "prompt": "สหกรณ์นักเรียนขายสินค้าได้ยอดขายเฉลี่ย 3 วัน วันละ 2,000 บาท หากนำเงินยอดขายรวมทั้ง 3 วันไปฝากรับดอกเบี้ยอย่างง่ายร้อยละ 4 ต่อปี เป็นเวลา 2 ปี จะได้ดอกเบี้ยกี่บาท",
+      "choices": ["160 บาท", "240 บาท", "6,480 บาท", "480 บาท"],
+      "answerIndex": 3,
+      "distractors": [
+        { "choiceIndex": 0, "mistakeType": "forgot-3-day-total", "mistakeReason": "นำค่าเฉลี่ยต่อวัน 2,000 ไปคิดดอกเบี้ยแทนยอดรวม 3 วัน" },
+        { "choiceIndex": 1, "mistakeType": "forgot-2-years", "mistakeReason": "คิดดอกเบี้ยเพียง 1 ปี (6,000 × 0.04)" },
+        { "choiceIndex": 2, "mistakeType": "answered-total-not-interest", "mistakeReason": "ตอบเงินรวม (6,000 + 480) ทั้งที่โจทย์ถามเฉพาะดอกเบี้ย" }
+      ],
+      "explanation": "ข้อนี้เชื่อม 2 วิธีในบทเรียนโจทย์คณิตพื้นฐาน (a-an-math): [ขั้นที่ 1 — ค่าเฉลี่ยเลขคณิต (mw-m07)] ยอดขายรวม 3 วัน = 2,000 × 3 = 6,000 บาท [ขั้นที่ 2 — ดอกเบี้ยอย่างง่าย (mw-m06)] ดอกเบี้ย = 6,000 × 0.04 × 2 = 480 บาท",
+      "steps": [
+        "ขั้นที่ 1 (mw-m07): ยอดขายรวม 3 วัน = 2,000 × 3 = 6,000 บาท",
+        "ขั้นที่ 2 (mw-m06): ดอกเบี้ย I = 6,000 × 0.04 × 2 = 480 บาท"
+      ],
+      "calc": ["2000 × 3 = 6000", "6000 × 0.04 × 2 = 480"],
+      "chain": {
+        "step1": {
+          "lessonId": "a-an-math",
+          "methodId": "mw-m07",
+          "intermediate": "6000",
+          "note": "หายอดรวมจากค่าเฉลี่ย 3 วันได้ 6,000 บาท"
+        },
+        "step2": {
+          "lessonId": "a-an-math",
+          "methodId": "mw-m06",
+          "finalAnswer": "480",
+          "note": "นำเงินต้น 6,000 บาทคำนวณดอกเบี้ยอย่างง่าย 4% นาน 2 ปี ได้ 480 บาท"
+        }
+      },
+      "verify": {
+        "type": "expr",
+        "expr": "(2000 * 3) * 0.04 * 2",
+        "expectedNumber": 480,
+        "formulaNote": "Chained: Step1=6000 (average sum), Step2=6000*0.04*2=480 (simple interest)",
+        "distractorExprs": { "0": "2000 * 0.04 * 2", "1": "6000 * 0.04", "2": "6000 + 6000 * 0.04 * 2" }
+      }
+    }
+  ]
+}
