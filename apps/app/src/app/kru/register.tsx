@@ -2,6 +2,7 @@ import {
   type Avatar,
   DEFAULT_AVATAR,
   EMPTY_NOTEBOOK,
+  type KruMajorId,
   type KruProfile,
   type Notebook,
   birthdayFromThai,
@@ -12,7 +13,7 @@ import { View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
-import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
+import { AvatarPicker, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
@@ -283,6 +284,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
   const base = useRef(profile);
   const [notebook, setNotebook] = useState<Notebook>(profile.notebook);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
+  const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const save = async (withNotebook: boolean) => {
@@ -296,6 +298,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
         const nb: Partial<Notebook> = {};
         for (const k of ['goal', 'why', 'affirmation'] as const) if (notebook[k] !== base.current.notebook[k]) nb[k] = notebook[k];
         if (Object.keys(nb).length) patch.notebook = nb as Notebook;
+        if ((majorId ?? null) !== (base.current.majorId ?? null)) patch.majorId = majorId;
       }
       if (Object.keys(patch).length) await kruApi.patchProfile(userId, patch);
       // Saved: Home loads the account again itself (and offers a retry) if this reload fails.
@@ -336,6 +339,10 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
           <AvatarPicker value={avatar} onChange={(a) => { if (!busy) setAvatar(a); }} />
         </Card>
       </View>
+      <Card tone="cream" size="card" className="gap-4">
+        <Highlight size="small">วิชาเอกเป้าหมาย (ไม่บังคับ)</Highlight>
+        <MajorPicker value={majorId} onChange={(m) => { if (!busy) setMajorId(m); }} error={errors.majorId} disabled={busy} />
+      </Card>
       {errors.form ? (
         <Text variant="small" tone="danger" testID="reg-form-error">
           {errors.form}

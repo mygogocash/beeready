@@ -1,4 +1,4 @@
-import { DELETE_CONFIRM_WORD, type Avatar, type KruProfile, type KruSessionItem, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty } from '@beeready/shared';
+import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -7,7 +7,7 @@ import { Button, Card, Divider, Download, ErrorState, Highlight, Loading, Pencil
 
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
-import { AvatarPicker, NotebookFields } from '@/components/kru/profile-fields';
+import { AvatarPicker, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { showToast, toastError } from '@/lib/kru-toast';
@@ -144,6 +144,7 @@ export default function Profile() {
                 if (n.nickname !== b.nickname) patch.nickname = n.nickname;
                 if (n.fullName !== b.fullName) patch.fullName = n.fullName;
                 if (n.birthday !== b.birthday) patch.birthday = n.birthday;
+                if ((n.majorId ?? null) !== (b.majorId ?? null)) patch.majorId = n.majorId ?? null;
                 if (JSON.stringify(n.avatar) !== JSON.stringify(b.avatar)) patch.avatar = n.avatar;
                 if (Object.keys(patch).length) await save(me.user.id, patch);
                 setEditInfo(false);
@@ -155,6 +156,7 @@ export default function Profile() {
                     ['ชื่อ', p.fullName || '–'],
                     ['ชื่อเล่น', p.nickname],
                     ['วันเกิด', p.birthday ? formatThaiDate(p.birthday) : '–'],
+                    ['วิชาเอก', p.majorId ? (kruMajor(p.majorId)?.title ?? p.majorId) : 'ยังไม่ระบุ'],
                     ['อีเมล', me.user.email ?? '–'],
                     ['เข้าสู่ระบบด้วย', providerLabels ?? '–'],
                   ] as const
@@ -164,7 +166,13 @@ export default function Profile() {
                       {k}
                     </Text>
                     {/* A long email breaks anywhere instead of pushing past a narrow screen. */}
-                    <Text variant="body" weight="medium" className="flex-1" style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}>
+                    <Text
+                      variant="body"
+                      weight="medium"
+                      className="flex-1"
+                      testID={k === 'วิชาเอก' ? 'profile-major-value' : undefined}
+                      style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}
+                    >
                       {v}
                     </Text>
                   </View>
@@ -259,6 +267,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   const base = useRef(profile);
   const [nickname, setNickname] = useState(profile.nickname);
   const [fullName, setFullName] = useState(profile.fullName);
+  const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
   const [bd, setBd] = useState(() => {
     if (!profile.birthday) return { d: '', m: '', y: '' };
@@ -277,7 +286,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     if (any && !birthday) return setErrors({ birthday: 'วันเกิดไม่ถูกต้อง' });
     setBusy(true);
     try {
-      await onSave({ ...profile, nickname, fullName, birthday, avatar }, base.current);
+      await onSave({ ...profile, nickname, fullName, birthday, majorId, avatar }, base.current);
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
@@ -302,6 +311,12 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
             {errors.birthday}
           </Text>
         ) : null}
+      </View>
+      <View className="gap-1.5">
+        <Text variant="small" weight="medium">
+          วิชาเอกเป้าหมาย
+        </Text>
+        <MajorPicker value={majorId} onChange={when(setMajorId)} error={errors.majorId} disabled={busy || disabled} />
       </View>
       <Text variant="small" weight="medium">
         รูปโปรไฟล์

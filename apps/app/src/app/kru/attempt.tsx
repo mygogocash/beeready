@@ -1,6 +1,5 @@
 import {
   CELEBRATION_MS,
-  KRU_CATALOG,
   EMPTY_ATTEMPT_STATE,
   type KruAttemptResponse,
   type KruAttemptState,
@@ -27,7 +26,7 @@ import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
 import { takeStarted } from '@/lib/kru-handoff';
-import { kruMeReady, refreshKruMe, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { kruMeReady, refreshKruMe, useKruCatalog, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { clearKruUnsaved, kruWritesBlocked, onKruWritesChange, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
@@ -719,11 +718,12 @@ function Celebration({ result, onDone }: { result: KruResultResponse; onDone: ()
 }
 
 function Results({ result, openAll }: { result: KruResultResponse; openAll: boolean }) {
+  const { catalog } = useKruCatalog();
   const [all, setAll] = useState(openAll);
   const a = result.attempt;
   const kind = a.kind;
   const isSpecial = kind === 'mistakes' || kind === 'daily';
-  const part = kruPart(KRU_CATALOG, result.set.partId);
+  const part = kruPart(catalog, result.set.partId);
   const backHref = kind === 'mistakes' ? '/kru/mistakes' : kind === 'daily' ? '/kru' : part ? `/kru/part?id=${part.id}` : '/kru';
   // The attempt's score: a full set weights subjects by their marks (not correct / total).
   const pct = attemptPct(a);
