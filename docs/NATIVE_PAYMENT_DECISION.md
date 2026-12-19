@@ -43,7 +43,9 @@ Consequently the iOS and Android binaries ship with **zero prices, zero Buy/Subs
 | `apps/app/src/app/kru/plans.tsx` | Web unchanged (cards route through `startCheckout`). Native shows `plans-native-companion`: neutral access status, plain-text explanation, `รีเฟรชสถานะสิทธิ์` (`refreshKruMe()`), back to profile. No `billingStatus()` call on native |
 | `apps/app/src/app/kru/checkout.tsx` | Native short-circuits to `checkout-native-companion` before `CardPay` / `PromptPayPay` mount and without `billingStatus()` |
 | `apps/app/src/app/kru/receipt.tsx` | Print CSS and web-relative logo are web-only; native shows a Back button and `แชร์ใบเสร็จ` (`Share.share`) instead of print/PDF |
-| `apps/app/src/app/kru/profile.tsx`, `apps/app/src/components/kru/page.tsx` | Native labels become `ตรวจสอบสิทธิ์การใช้งาน`; `history-buy` (ซื้อเพิ่ม/ต่ออายุ) hidden on native, `history-receipt` kept |
+| `apps/app/src/app/kru/profile.tsx`, `apps/app/src/components/kru/page.tsx` | Native labels become `ตรวจสอบสิทธิ์การใช้งาน` (and TrialGate body copy is neutral); `history-buy` (ซื้อเพิ่ม/ต่ออายุ) hidden on native, `history-receipt` kept |
+| `apps/app/src/components/plan-card.tsx` | `/account` PlanCard renders nothing and skips `billingStatus()` on native |
+| `apps/app/src/app/free.tsx` | Native skips `billingStatus()` and hides the paid price cards (free-trial block stays) |
 | `apps/app/src/app/kru/_layout.tsx` | Native-only `AppState` (→ active) and `Linking` `url` listeners call `refreshKruMe()`; validated `beeready://kru/...` links navigate in-app |
 
 Web behavior and test IDs are unchanged.

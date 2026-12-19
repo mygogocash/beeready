@@ -25,6 +25,7 @@ import { api } from '@/lib/api';
 import { findSubject, getExam } from '@/lib/content';
 import { useKruFonts } from '@/lib/fonts';
 import { freePlayerId, saveFreeProfile, savedFreeProfile } from '@/lib/free-player';
+import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { captureRef } from '@/lib/ref';
 
 /** "04:05:09" until the round ends. */
@@ -281,7 +282,7 @@ function Result({
   const rank = given ?? graded?.rank ?? null;
   useEffect(() => {
     api.promo(null).then(setPromo).catch(() => setPromo(null));
-    api.billingStatus().then((b) => setPrices(b.prices)).catch(() => setPrices(null));
+    if (!isNativeCompanionMode()) api.billingStatus().then((b) => setPrices(b.prices)).catch(() => setPrices(null));
   }, []);
 
   if (failed) return <ErrorState message="ตรวจคำตอบไม่สำเร็จ" onRetry={grade} />;
@@ -401,6 +402,7 @@ function SignupBox({ title, sub, button }: { title: string; sub: string; button:
  * heading, line; no button, L removed it), then the two paid passes as landing-page price cards side by side.
  */
 function Plans({ promo, prices }: { promo: PromoResponse | null; prices: BillingStatus['prices'] | null }) {
+  const native = isNativeCompanionMode(); // Option A: no paid prices or buy buttons on iOS/Android
   const year = prices?.year ?? { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year };
   const month = prices?.month ?? { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month };
   const days = promo && promo.left > 0 ? promo.days : (promo?.trialDays ?? 30);
@@ -420,6 +422,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
         <T className="text-center text-2xl font-bold md:text-3xl" style={{ color: C.cocoa }}>ฝึกต่อได้ไม่จำกัด ฟรี {days} วันแรก</T>
         <T className="text-center" style={{ color: C.cocoa }}>สมัครวันนี้ รับสิทธิ์ใช้ครบทุกภาค ก ข ค ไม่ต้องใส่บัตร</T>
       </View>
+      {native ? null : (
       <View className="gap-6 md:flex-row md:gap-5">
         {cards.map((p) => (
           <View
@@ -449,6 +452,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
           </View>
         ))}
       </View>
+      )}
     </View>
   );
 }
