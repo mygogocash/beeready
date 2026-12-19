@@ -11,6 +11,7 @@ import GetIDToken from '@line/liff/get-id-token';
 import GetOS from '@line/liff/get-os';
 import IsInClient from '@line/liff/is-in-client';
 import IsLoggedIn from '@line/liff/is-logged-in';
+import OpenWindow from '@line/liff/open-window';
 
 import { getLiffId } from './config';
 import type { LiffStatus, LiffTokens } from './liff.types';
@@ -23,6 +24,7 @@ liff.use(new GetIDToken());
 liff.use(new GetDecodedIDToken());
 liff.use(new GetAccessToken());
 liff.use(new GetOS());
+liff.use(new OpenWindow());
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -96,6 +98,45 @@ export function getServerLiffStatus(): LiffStatus {
 export function subscribeLiff(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** Returns true only after liff.init() completes inside the LINE in-app browser. */
+export function isInsideLineClient(): boolean {
+  return status.state === 'ready' && status.inClient;
+}
+
+/** Validates an http(s) URL (allowing single-slash same-origin paths). Returns null if unsafe or invalid. */
+function toSafeHttpUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  try {
+    const isSameOriginPath = trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\');
+    const parsed = isSameOriginPath
+      ? new URL(trimmed, isBrowser ? window.location.origin : undefined)
+      : new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Opens an http(s) URL in the external system browser when inside LINE, or a new tab in regular browsers.
+ * Rejects non-http(s) schemes such as `javascript:` or `data:`.
+ */
+export function openExternalUrl(url: string): void {
+  if (!isBrowser) return;
+  const safeUrl = toSafeHttpUrl(url);
+  if (!safeUrl) {
+    console.warn('[liff] refused to open unsafe URL');
+    return;
+  }
+  if (isInsideLineClient()) {
+    liff.openWindow({ url: safeUrl, external: true });
+    return;
+  }
+  window.open(safeUrl, '_blank', 'noopener,noreferrer');
 }
 
 /** Tokens for Better Auth's idToken sign-in. Only valid inside the LINE app after init. */

@@ -10,11 +10,13 @@ import {
 } from '@beeready/shared';
 import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js';
 import { router, useLocalSearchParams } from 'expo-router';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, View } from 'react-native';
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Modal, Pressable, View } from 'react-native';
 
 import { Loading, NoticePopup, Sticker } from '@/components/bee';
+import { LiffBrowserFallback } from '@/components/kru/liff-browser-fallback';
 import { BackLink, KruPage } from '@/components/kru/page';
+import { savePromptPayQr } from '@/components/kru/promptpay-qr-save';
 import { ApiError, api } from '@/lib/api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 
@@ -197,11 +199,18 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
   const [now, setNow] = useState(Date.now());
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
+  const [savingQr, setSavingQr] = useState(false);
+  const [savedHint, setSavedHint] = useState<string | null>(null);
+  const [qrError, setQrError] = useState<string | null>(null);
+  const [qrPreviewUrl, setQrPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
 
   const make = useCallback(async () => {
     setError(null);
+    setQrError(null);
+    setSavedHint(null);
+    setQrPreviewUrl(null);
     try {
       const o = await api.promptpayOrder(plan);
       setOrder(o);
@@ -265,6 +274,26 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
     }
   };
 
+  const saveQr = async () => {
+    if (!order || !qr || savingQr) return;
+    setSavingQr(true);
+    setQrError(null);
+    setSavedHint(null);
+    try {
+      const result = await savePromptPayQr({
+        qrSvg: qr,
+        amount: order.amount,
+        orderId: order.id,
+        onPreview: (url) => setQrPreviewUrl(url),
+      });
+      if (result === 'downloaded') setSavedHint('บันทึกรูปแล้ว เปิดแอปธนาคาร > สแกนจากรูป');
+    } catch {
+      setQrError('บันทึกรูป QR ไม่สำเร็จ ลองแคปหน้าจอแทน');
+    } finally {
+      setSavingQr(false);
+    }
+  };
+
   if (!order) return error ? <PT className="mt-4 text-[15px] text-[#B42318]">{error}</PT> : <ActivityIndicator className="mt-6" color={COCOA} />;
   const left = order.qrExpiresAt - now;
   const status = sending ? 'checking' : order.status;
@@ -276,10 +305,31 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
           <PT className="text-[15px] font-bold text-white">PromptPay</PT>
         </View>
         {left > 0 && qr ? (
-          // eslint-disable-next-line react/no-danger
-          <View className="h-[200px] w-[200px] rounded-[16px] border-2 border-cocoa-900 bg-white p-[10px]" testID="checkout-qr">
-            <div style={{ width: '100%', height: '100%' }} dangerouslySetInnerHTML={{ __html: qr }} />
-          </View>
+          <>
+            {/* eslint-disable-next-line react/no-danger */}
+            <View className="h-[200px] w-[200px] rounded-[16px] border-2 border-cocoa-900 bg-white p-[10px]" testID="checkout-qr">
+              <div style={{ width: '100%', height: '100%' }} dangerouslySetInnerHTML={{ __html: qr }} />
+            </View>
+            <Btn
+              label="บันทึก QR"
+              solid={false}
+              busy={savingQr}
+              onPress={() => void saveQr()}
+              className="min-h-[44px] w-full max-w-[220px] px-4"
+              testID="checkout-pp-save-qr"
+            />
+            <PT className="text-center text-[13px] text-[#8A7767]">บันทึกรูป แล้วเปิดแอปธนาคาร &gt; สแกนจากรูป</PT>
+            {savedHint ? (
+              <PT className="text-center text-[13px] font-bold text-[#2E9E5B]" testID="checkout-pp-saved-hint">
+                {savedHint}
+              </PT>
+            ) : null}
+            {qrError ? (
+              <PT className="text-center text-[13px] text-[#B42318]" testID="checkout-pp-qr-error">
+                {qrError}
+              </PT>
+            ) : null}
+          </>
         ) : (
           <View className="h-[200px] w-[200px] items-center justify-center gap-3 rounded-[16px] border-2 border-[#EADBBE] bg-[#FFFCF5] p-4">
             <PT className="text-center text-[16px] font-bold">QR หมดอายุแล้ว</PT>
@@ -364,6 +414,46 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
         </>
       )}
       {error ? <PT className="mt-3 text-[15px] text-[#B42318]">{error}</PT> : null}
+      <Modal
+        visible={qrPreviewUrl !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setQrPreviewUrl(null)}
+        accessibilityLabel="บันทึก QR พร้อมเพย์"
+      >
+        <View className="flex-1 items-center justify-center p-4">
+          <Pressable
+            accessibilityLabel="ปิด"
+            onPress={() => setQrPreviewUrl(null)}
+            style={{ backgroundColor: 'rgba(0,0,0,0.55)' }}
+            className="absolute inset-0"
+          />
+          <View
+            testID="checkout-pp-preview-modal"
+            accessibilityViewIsModal
+            style={{ maxWidth: 380, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0px 7px 0px 0px #4A2C1C' } as object}
+            className="w-full items-center gap-3 rounded-[28px] border-2 border-cocoa-900 bg-white p-5"
+          >
+            {qrPreviewUrl ? (
+              <img
+                src={qrPreviewUrl}
+                alt="PromptPay QR"
+                data-testid="checkout-pp-preview-img"
+                style={{ width: 'auto', maxWidth: '100%', maxHeight: '60vh', height: 'auto', objectFit: 'contain', borderRadius: 16, display: 'block', WebkitTouchCallout: 'default' } as CSSProperties}
+              />
+            ) : null}
+            <PT className="text-center text-[17px] font-bold">แตะค้างที่รูปเพื่อบันทึกลงอัลบั้ม</PT>
+            <PT className="text-center text-[13px] text-[#8A7767]">บันทึกรูป แล้วเปิดแอปธนาคาร &gt; สแกนจากรูป</PT>
+            <Btn
+              label="ปิด"
+              solid={false}
+              onPress={() => setQrPreviewUrl(null)}
+              className="mt-1 min-h-[48px] w-full"
+              testID="checkout-pp-preview-close"
+            />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -528,6 +618,9 @@ export default function CheckoutPage() {
           {tab === 'card' ? <CardPay plan={plan} price={price} userId={me.user.id} email={realEmail} onPaid={() => paid()} /> : null}
           {tab === 'pp' ? <PromptPayPay plan={plan} onPaid={(o) => paid(o)} onReview={() => setPopup('wait')} /> : null}
           <PT className="mt-3 text-center text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
+          <View className="mt-2">
+            <LiffBrowserFallback path={`/kru/checkout?plan=${plan}`} />
+          </View>
         </View>
       </View>
       </View>

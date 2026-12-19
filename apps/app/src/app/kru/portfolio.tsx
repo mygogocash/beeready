@@ -34,7 +34,7 @@ export default function Portfolio() {
             </Text>
           </Pill>
         </View>
-        <View className="w-[260px]">
+        <View className="w-full max-w-[260px]">
           <ProgressLine pct={pct} tone="sky" label="ความคืบหน้าแฟ้ม" />
         </View>
       </PartBannerCard>

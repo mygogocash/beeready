@@ -1,7 +1,7 @@
 import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Image, View } from 'react-native';
+import { Image, ScrollView, View } from 'react-native';
 
 import { Button, Card, Highlight, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
 import { KruRichText, QuizRow } from '@/components/kru/choices';
@@ -68,24 +68,26 @@ function Block({ block }: { block: LessonBlock }) {
       );
     case 'table':
       return (
-        <View className="overflow-hidden">
-          <View className="flex-row border-b border-cocoa-900">
-            {block.header.map((h) => (
-              <Text key={h} variant="small" weight="bold" className="flex-1 p-2.5">
-                {h}
-              </Text>
-            ))}
-          </View>
-          {block.rows.map((r, i) => (
-            <View key={i} className="flex-row border-b border-cocoa-200">
-              {r.map((cell, j) => (
-                <Text key={j} variant="small" weight={j === r.length - 1 ? 'medium' : 'regular'} className="flex-1 p-2.5">
-                  {cell}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="min-w-full">
+          <View className="min-w-full overflow-hidden">
+            <View className="flex-row border-b border-cocoa-900">
+              {block.header.map((h) => (
+                <Text key={h} variant="small" weight="bold" className="min-w-[96px] flex-1 p-2.5">
+                  {h}
                 </Text>
               ))}
             </View>
-          ))}
-        </View>
+            {block.rows.map((r, i) => (
+              <View key={i} className="flex-row border-b border-cocoa-200">
+                {r.map((cell, j) => (
+                  <Text key={j} variant="small" weight={j === r.length - 1 ? 'medium' : 'regular'} className="min-w-[96px] flex-1 p-2.5">
+                    {cell}
+                  </Text>
+                ))}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
       );
   }
 }
@@ -379,8 +381,8 @@ function LessonView({ id }: { id: string }) {
  */
 function WritingHeader({ tags, title, subtitle }: { tags: string[]; title: string; subtitle?: string }) {
   return (
-    <View className="w-full max-w-[760px] flex-row items-end gap-4 self-center pb-6" style={{ borderBottomWidth: 2, borderStyle: 'dashed', borderColor: '#4A2C1C' }} testID="writing-header">
-      <View className="flex-1 gap-3">
+    <View className="w-full max-w-[760px] flex-row flex-wrap items-end gap-4 self-center pb-6" style={{ borderBottomWidth: 2, borderStyle: 'dashed', borderColor: '#4A2C1C' }} testID="writing-header">
+      <View className="min-w-[200px] flex-1 gap-3">
         <View className="flex-row flex-wrap gap-2">
           {tags.filter(Boolean).map((t) => (
             <Text key={t} variant="small" weight="bold" className="rounded-full bg-sky-100 px-3 py-1">

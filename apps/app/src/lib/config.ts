@@ -1,12 +1,15 @@
 /**
  * LIFF IDs are public identifiers (they appear in https://liff.line.me/<id> links), so they live in
  * code. Each deployed environment has its own LIFF app because the endpoint URL differs.
- * EXPO_PUBLIC_LIFF_ID (inlined at build time) overrides the host lookup, e.g. for local testing.
+ * Precedence: EXPO_PUBLIC_LIFF_ID (build-time) -> window.__BEE_CONFIG__.liffId (runtime) -> host map.
  */
 const LIFF_ID_BY_HOST: Record<string, string> = {
-  // Filled in after the owner creates the LIFF apps in the LINE Developers Console.
-  // 'beeready-dev.myinternal.workers.dev': '<dev LIFF ID>',
-  // 'beeready-staging.myinternal.workers.dev': '<staging LIFF ID>',
+  // Filled in after the owner creates the LIFF apps in the LINE Developers Console (no fabricated IDs).
+  // dev:     'beeready-dev.myinternal.workers.dev': '<dev LIFF ID>',
+  // dev:     'dev.beeready.formulal.cc': '<dev LIFF ID>',
+  // staging: 'beeready-staging.myinternal.workers.dev': '<staging LIFF ID>',
+  // staging: 'staging.beeready.formulal.cc': '<staging LIFF ID>',
+  // prod:    'beeready.formulal.cc': '<prod LIFF ID>',
 };
 
 /**
@@ -23,9 +26,11 @@ export const WEB_ANALYTICS_TOKEN_BY_HOST: Record<string, string> = {
 };
 
 export function getLiffId(): string | undefined {
-  const fromEnv = process.env.EXPO_PUBLIC_LIFF_ID;
+  const fromEnv = process.env.EXPO_PUBLIC_LIFF_ID?.trim();
   if (fromEnv) return fromEnv;
   if (typeof window === 'undefined') return undefined;
+  const fromRuntime = (window as { __BEE_CONFIG__?: { liffId?: string } }).__BEE_CONFIG__?.liffId?.trim();
+  if (fromRuntime) return fromRuntime;
   return LIFF_ID_BY_HOST[window.location.hostname];
 }
 
