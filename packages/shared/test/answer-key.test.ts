@@ -63,7 +63,20 @@ function packProblems(file: string): string[] {
 const catalog = JSON.parse(readFileSync(join(PUBLIC, 'packs/catalog.v1.json'), 'utf8')) as Catalog;
 const packPaths = catalog.exams.flatMap((e) => [...(e.subjects ?? []).map((s) => s.pack), ...(e.mocks ?? []).map((m) => m.pack)]);
 const sources = packPaths.map((p) => JSON.parse(readFileSync(join(CONTENT, p), 'utf8')) as KeyedPack);
-const explanations = sources.flatMap((p) => p.questions.map((q) => ({ id: q.id, text: q.explanation })));
+const kruQuestionsDir = join(CONTENT, 'kru/questions');
+const kruExplanations = existsSync(kruQuestionsDir)
+  ? files(kruQuestionsDir, /\.json$/).flatMap((f) => {
+      const bank = JSON.parse(readFileSync(f, 'utf8')) as { questions?: { id: string; explanation?: string }[] };
+      return (bank.questions ?? [])
+        .filter((q): q is { id: string; explanation: string } => typeof q.explanation === 'string' && q.explanation.trim().length > 0)
+        .map((q) => ({ id: q.id, text: q.explanation }));
+    })
+  : [];
+const explanations = [
+  ...sources.flatMap((p) => p.questions.map((q) => ({ id: q.id, text: q.explanation }))),
+  ...kruExplanations,
+];
+const requireDist = Boolean(process.env.CI && process.env.CI !== 'false' && process.env.CI !== '0');
 
 /** How a string can appear in a bundle: as is, JSON-escaped, or with non-ASCII as \uXXXX escapes. */
 function spellings(s: string): string[] {
@@ -103,12 +116,25 @@ describe('packs served to the browser', () => {
   });
 });
 
+if (requireDist && !existsSync(DIST)) {
+  describe('built site (apps/app/dist)', () => {
+    it('must exist when CI is set', () => {
+      expect(existsSync(DIST), 'apps/app/dist is missing under CI; run `bun run build` before scanning').toBe(true);
+    });
+  });
+}
+
 describe.skipIf(!existsSync(DIST))('built site (apps/app/dist)', () => {
+  it('excludes dev-only /kru/ui-kit.html from the production web export', () => {
+    expect(existsSync(join(DIST, 'kru/ui-kit.html'))).toBe(false);
+  });
+
   it('serves no pack with answers', () => {
     expect(files(DIST, /\.json$/).flatMap(packProblems)).toEqual([]);
   });
 
   it('has no explanation text in any script or page', () => {
+    expect(kruExplanations.length).toBeGreaterThan(0);
     const texts = files(DIST, /\.(js|html)$/).map((f) => ({ f, body: readFileSync(f, 'utf8') }));
     expect(texts.length).toBeGreaterThan(0);
     // Positive control: catalog text that is bundled must be found by the same search.

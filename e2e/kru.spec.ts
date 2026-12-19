@@ -15,6 +15,13 @@ const key = new Map<string, KeyedQuestion>(
 
 /** A new email learner with a profile (register step 1 done), signed in on this page. */
 async function signUp(page: import('@playwright/test').Page, baseURL: string) {
+  // Check features before signing up so we never create unverified @example.com users or trigger
+  // bounced Resend mail when email verification is enabled on the target Worker.
+  const featuresRes = await page.request.get('/api/features');
+  if (featuresRes.ok()) {
+    const features = (await featuresRes.json()) as { emailVerification?: boolean };
+    test.skip(features.emailVerification === true, 'email verification is on: skipping @example.com sign-up');
+  }
   await page.goto('/kru/login');
   // Writes from a page carry its Origin (the Worker and Better Auth check it).
   const headers = { origin: new URL(baseURL).origin };
@@ -24,8 +31,7 @@ async function signUp(page: import('@playwright/test').Page, baseURL: string) {
   });
   expect(res.status(), await res.text()).toBe(200);
   const body = (await res.json()) as { token: string | null; user: { id: string } };
-  // Where sign-up needs a verified email (the deployed Workers send mail), it issues no session:
-  // these tests need one, so they run on a Worker without a mail sender (local, CI) only.
+  // Fallback for older servers that do not expose emailVerification on /api/features.
   test.skip(body.token === null, 'email verification is on: sign-up gives no session here');
   const userId = body.user.id;
   const profile = await page.request.put('/api/kru/profile', {
@@ -90,6 +96,16 @@ test('the privacy and terms pages open without signing in', async ({ page }) => 
   await page.goto('/kru/terms');
   await expect(page.getByTestId('terms-doc')).toContainText('กฎหมายที่ใช้บังคับ');
   expect(new URL(page.url()).pathname).toBe('/kru/terms');
+});
+
+test('the login page links to forgot-password and the forgot-password page opens publicly', async ({ page }) => {
+  await page.goto('/kru/login');
+  const forgotLink = page.getByRole('link', { name: 'ลืมรหัสผ่าน?' });
+  await expect(forgotLink).toBeVisible();
+  await expect(forgotLink).toHaveAttribute('href', '/kru/forgot-password');
+  await forgotLink.click();
+  await expect(page).toHaveURL(/\/kru\/forgot-password$/);
+  await expect(page.getByRole('textbox')).toBeVisible();
 });
 
 test('Profile deletes the account and its data after typing the word', async ({ page, baseURL }) => {

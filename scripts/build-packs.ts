@@ -7,7 +7,7 @@
  *
  * The app's export:web runs it first, so a deploy always serves packs that match content/packs.
  */
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +36,7 @@ for (const path of paths) {
   if (current === text) continue;
   if (check) problems.push(`${relative(ROOT, target)} is ${current === null ? 'missing' : 'out of date'}: run \`bun run packs\``);
   else {
+    mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, text);
     console.log(`wrote ${relative(ROOT, target)}`);
   }
