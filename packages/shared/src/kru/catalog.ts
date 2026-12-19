@@ -45,6 +45,8 @@ export interface KruSubject {
   /** Short label for chips and filters, e.g. "Analysis". */
   shortTitle: string;
   fullMarks: number;
+  /** Optional subject-specific pass mark (percent); falls back to catalog.passPct. */
+  passPct?: number;
   topics: { id: string; title: string }[];
 }
 

@@ -54,6 +54,7 @@ export interface SubjectAnalysis extends ScoreLine {
   subjectId: string;
   title: string;
   shortTitle: string;
+  passPct: number;
   topics: (ScoreLine & { topicId: string; title: string })[];
 }
 
@@ -108,7 +109,13 @@ function weightedExact(items: { exact: number | null; weight: number }[]): numbe
   return weight ? started.reduce((n, i) => n + (i.exact as number) * i.weight, 0) / weight : null;
 }
 
-export function kruAnalysis(catalog: KruCatalog, answers: AnsweredQuestion[], nowMs: number, windowDays = 7): KruAnalysis {
+export function kruAnalysis(
+  catalog: KruCatalog,
+  answers: AnsweredQuestion[],
+  nowMs: number,
+  windowDays = 7,
+  subjectPassPct?: Record<string, number>,
+): KruAnalysis {
   const passPct = catalog.passPct;
   const since = nowMs - windowDays * 24 * 60 * 60 * 1000;
   const recent = answers.filter((a) => a.at >= since && a.at <= nowMs);
@@ -130,17 +137,21 @@ export function kruAnalysis(catalog: KruCatalog, answers: AnsweredQuestion[], no
     const t = tally.get(key);
     return exactShare(t?.c ?? 0, t?.n ?? 0);
   };
-  const lineOf = (key: string) => fromExact(exactOf(key), tally.get(key)?.n ?? 0, passPct);
+  const lineOf = (key: string, linePassPct: number) => fromExact(exactOf(key), tally.get(key)?.n ?? 0, linePassPct);
 
   const partExact = new Map<KruPartId, number | null>();
   const parts: PartAnalysis[] = catalog.parts.map((p) => {
-    const subjects: SubjectAnalysis[] = p.subjects.map((s) => ({
-      subjectId: s.id,
-      title: s.title,
-      shortTitle: s.shortTitle,
-      ...lineOf(`s:${s.id}`),
-      topics: s.topics.map((t) => ({ topicId: t.id, title: t.title, ...lineOf(`t:${t.id}`) })),
-    }));
+    const subjects: SubjectAnalysis[] = p.subjects.map((s) => {
+      const sPass = subjectPassPct?.[s.id] ?? s.passPct ?? passPct;
+      return {
+        subjectId: s.id,
+        title: s.title,
+        shortTitle: s.shortTitle,
+        passPct: sPass,
+        ...lineOf(`s:${s.id}`, sPass),
+        topics: s.topics.map((t) => ({ topicId: t.id, title: t.title, ...lineOf(`t:${t.id}`, sPass) })),
+      };
+    });
     const exact = weightedExact(p.subjects.map((s) => ({ exact: exactOf(`s:${s.id}`), weight: s.fullMarks })));
     partExact.set(p.id, exact);
     const total = fromExact(exact, subjects.reduce((n, s) => n + s.answered, 0), passPct);

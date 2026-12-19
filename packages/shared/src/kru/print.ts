@@ -69,7 +69,7 @@ export interface PrintOptions {
  * http(s) or same-origin paths, with no quotes, brackets, angle brackets, spaces or backslashes.
  */
 export function safeAssetUrl(u: string): string {
-  if (!/^(https?:\/\/|\/)[^"'()<>\s\\]*$/.test(u)) throw new Error(`unsafe print asset url: ${u}`);
+  if (!/^(https?:\/\/|\/(?!\/))[^"'()<>\s\\]*$/.test(u)) throw new Error(`unsafe print asset url: ${u}`);
   return u;
 }
 
@@ -287,6 +287,11 @@ function questionUnits(l: PrintLesson): Unit[] {
 }
 
 function answerUnits(l: PrintLesson, a: PrintAssets): Unit[] {
+  for (const q of l.questions) {
+    if (!Number.isInteger(q.answerIndex) || q.answerIndex < 0 || q.answerIndex >= q.choices.length) {
+      throw new Error(`invalid answerIndex for question ${q.id}: ${q.answerIndex}`);
+    }
+  }
   const short = l.questions.map((q, i) => `${i + 1}. <b>${CHOICE_LABELS[q.answerIndex] ?? q.answerIndex + 1}</b>`).join(' &nbsp; ');
   const units: Unit[] = [
     { html: '<p class="gl0">เฉลยละเอียด : ตอบ + วิธีคิด + ดูทุกตัวเลือก</p>' },
@@ -316,22 +321,40 @@ function answerUnits(l: PrintLesson, a: PrintAssets): Unit[] {
     });
   });
   const n = l.questions.length;
-  units.push({
-    html: `<div class="rv"><div><h3 class="ok">${ICON.check} ทำถูกกี่ข้อ?</h3><div class="pts"><span>${n} ข้อ → เยี่ยมมาก ไปบทถัดไปได้เลย</span><span>${Math.max(
-      n - 2,
-      1,
-    )}–${n - 1} ข้อ → อ่านวิธีคิดข้อที่ผิดอีกรอบ</span><span>0–${Math.max(n - 3, 0)} ข้อ → กลับไปอ่านบทเรียนหน้าแรก แล้วลองใหม่</span></div></div><img src="${escapeHtml(
-      a.bees['thumbs-up'],
-    )}" alt=""></div>`,
-  });
+  const scoreLines =
+    n >= 3
+      ? [
+          `${n} ข้อ → เยี่ยมมาก ไปบทถัดไปได้เลย`,
+          `${n - 2}–${n - 1} ข้อ → อ่านวิธีคิดข้อที่ผิดอีกรอบ`,
+          `0–${n - 3} ข้อ → กลับไปอ่านบทเรียนหน้าแรก แล้วลองใหม่`,
+        ]
+      : n === 2
+        ? [
+            '2 ข้อ → เยี่ยมมาก ไปบทถัดไปได้เลย',
+            '1 ข้อ → อ่านวิธีคิดข้อที่ผิดอีกรอบ',
+            '0 ข้อ → กลับไปอ่านบทเรียนหน้าแรก แล้วลองใหม่',
+          ]
+        : n === 1
+          ? [
+              '1 ข้อ → เยี่ยมมาก ไปบทถัดไปได้เลย',
+              '0 ข้อ → กลับไปอ่านบทเรียนหน้าแรก แล้วลองใหม่',
+            ]
+          : [];
+  if (scoreLines.length) {
+    units.push({
+      html: `<div class="rv"><div><h3 class="ok">${ICON.check} ทำถูกกี่ข้อ?</h3><div class="pts">${scoreLines
+        .map((line) => `<span>${line}</span>`)
+        .join('')}</div></div><img src="${escapeHtml(a.bees['thumbs-up'])}" alt=""></div>`,
+    });
+  }
   return units;
 }
 
 /** The strip at the bottom of a page that continues, per group: [label when the group goes on, label at its end]. */
-const STRIPS: Record<Group, { bee: PrintBee; more: string; end: string | null }> = {
-  lesson: { bee: 'hold-pencil', more: 'บทเรียนต่อ', end: 'ลองทำ 5 ข้อ' },
-  questions: { bee: 'review', more: 'ลองทำต่อ', end: 'ดูเฉลยละเอียด' },
-  answers: { bee: 'review', more: 'เฉลยละเอียดต่อ', end: null },
+const STRIPS: Record<Group, { bee: PrintBee; more: string; end: (l: PrintLesson) => string | null }> = {
+  lesson: { bee: 'hold-pencil', more: 'บทเรียนต่อ', end: (l) => `ลองทำ ${l.questions.length} ข้อ` },
+  questions: { bee: 'review', more: 'ลองทำต่อ', end: () => 'ดูเฉลยละเอียด' },
+  answers: { bee: 'review', more: 'เฉลยละเอียดต่อ', end: () => null },
 };
 
 /**
@@ -370,7 +393,7 @@ const PAGINATE_SCRIPT = `
         var placed=0;
         main.appendChild(head);head.classList.add('u');
         for(var b=0;b<blocks.length;b++){head.appendChild(blocks[b].cloneNode(true));if(used()>avail-stripH+0.5){head.removeChild(head.lastElementChild);break;}placed++;}
-        if(placed===0)main.removeChild(head);
+        if(placed===0){if(main.children.length===0){head.appendChild(blocks[0].cloneNode(true));placed=1;}else{main.removeChild(head);}}
         if(placed>0&&placed<blocks.length){
           var rest=u.cloneNode(true);var rh=rest.querySelector(':scope>h2');if(rh)rest.removeChild(rh);
           var rb=rest.querySelectorAll(':scope>.blk');for(var x=0;x<placed;x++)rest.removeChild(rb[x]);
@@ -414,8 +437,9 @@ export function renderPrintHtml(lessons: PrintLesson[], o: PrintOptions): string
     const meta = escapeHtml([l.doc.kicker, l.doc.title].filter(Boolean).join(' · '));
     const add = (g: Group, units: Unit[]) => {
       const s = STRIPS[g];
+      const end = s.end(l);
       groups.push(
-        `<div class="grp" data-meta="${meta}" data-more="${escapeHtml(s.more)}"${s.end ? ` data-end="${escapeHtml(s.end)}"` : ''} data-bee="${escapeHtml(
+        `<div class="grp" data-meta="${meta}" data-more="${escapeHtml(s.more)}"${end ? ` data-end="${escapeHtml(end)}"` : ''} data-bee="${escapeHtml(
           a.bees[s.bee],
         )}">${units.map((u) => u.html).join('')}</div>`,
       );

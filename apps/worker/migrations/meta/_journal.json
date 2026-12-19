@@ -71,6 +71,13 @@
       "when": 1797500000000,
       "tag": "0009_kru_setting",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797600000000,
+      "tag": "0010_sprint1_hardening",
+      "breakpoints": true
     }
   ]
 }

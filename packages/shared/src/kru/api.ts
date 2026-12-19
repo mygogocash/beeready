@@ -3,7 +3,7 @@ import type { CalendarMark } from './calendar';
 import type { KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
 import type { LessonDoc } from './lesson';
 import type { PrintLesson } from './print';
-import type { KruAttempt, PassBadge, PracticeHistory } from './practice';
+import type { KruAttempt, KruAttemptKind, PassBadge, PracticeHistory } from './practice';
 import type { KruProfile } from './profile';
 import type { TrialStatus } from './trial';
 import type { Question } from '../content';
@@ -13,8 +13,17 @@ import type { Question } from '../content';
 export type SignInProvider = 'email' | 'line' | 'google';
 
 export interface KruMeResponse {
-  user: { id: string; name: string; email: string | null; createdAt: number; provider: SignInProvider | null };
+  user: {
+    id: string;
+    name: string;
+    email: string | null;
+    createdAt: number;
+    provider: SignInProvider | null;
+    providers?: SignInProvider[];
+  };
   trial: TrialStatus;
+  passUntil?: number | null;
+  planSource?: 'pass' | 'promo' | 'trial' | 'expired';
   /** null until register step 1 is saved (a LINE or Google sign-up still fills it in). */
   profile: KruProfile | null;
 }
@@ -183,6 +192,53 @@ export interface KruCalendarResponse {
   officialConfirmed: boolean;
 }
 
+export interface KruMistakeItem {
+  questionId: string;
+  partId: KruPartId;
+  subjectId: string;
+  topicId?: string;
+  wrongCount: number;
+  updatedAt: number;
+}
+
+export interface KruMistakesResponse {
+  total: number;
+  byPart: Record<KruPartId, number>;
+  bySubject: Record<string, number>;
+  items: KruMistakeItem[];
+}
+
+export interface KruStartMistakesRequest {
+  partId?: KruPartId;
+  subjectId?: string;
+  limit?: number;
+}
+
+export interface KruDailyPlanResponse {
+  day: string;
+  target: number;
+  doneToday: number;
+  completed: boolean;
+  streak: number;
+  longestStreak: number;
+  openAttemptId: string | null;
+  questionCount: number;
+}
+
+export interface KruSessionItem {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  ipAddress: string | null;
+  userAgent: string | null;
+  current: boolean;
+}
+
+export interface KruSessionsResponse {
+  maxDevices: number;
+  sessions: KruSessionItem[];
+}
+
 /** The ครูผู้ช่วย part of the learner's data download (GET /api/account/export). No answer key. */
 export interface KruDataExport {
   profile: import('./profile').KruProfile | null;
@@ -190,9 +246,10 @@ export interface KruDataExport {
   enrolledAt: string | null;
   calendar: import('./calendar').CalendarMark[];
   reading: { lessonId: string; seen: string[]; updatedAt: string | null }[];
+  mistakes?: { questionId: string; partId: string; subjectId: string; wrongCount: number; updatedAt: string }[];
   attempts: {
     id: string;
-    kind: 'set' | 'quiz';
+    kind: KruAttemptKind;
     refId: string;
     startedAt: string | null;
     finishedAt: string | null;
