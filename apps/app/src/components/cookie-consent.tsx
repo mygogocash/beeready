@@ -1,0 +1,238 @@
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Modal, Platform, Pressable, useWindowDimensions, View } from 'react-native';
+
+import { NoticeToast, Sticker, Text } from '@/components/bee';
+
+/**
+ * Cookie consent, the approved design (L, 2026-12-19): cocoa, at the bottom. Desktop is bar A
+ * (bee, text, ตั้งค่า / ไม่ยอมรับ / ยอมรับทั้งหมด); phones get card B. After a choice: the cocoa
+ * toast and a "คุกกี้" chip bottom-left to change it. Web only; the choice stays in this browser.
+ */
+const KEY = 'bee-cookie-consent';
+type Choice = { necessary: true; analytics: boolean; marketing: boolean; at: number };
+
+function readChoice(): Choice | null {
+  try {
+    const raw = window.localStorage.getItem(KEY);
+    return raw ? (JSON.parse(raw) as Choice) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveChoice(c: Omit<Choice, 'necessary' | 'at'>) {
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify({ necessary: true, ...c, at: Date.now() }));
+  } catch {
+    // Private mode: the banner shows again next visit.
+  }
+}
+
+const COCOA = '#4A2C1C';
+const HONEY = '#FFD24D';
+const SHADOW = { boxShadow: '0 18px 34px -12px rgba(40,22,12,.45)' } as object;
+
+function Btn({ label, kind, onPress, dark, testID }: { label: string; kind: 'fill' | 'line' | 'ghost'; onPress: () => void; dark?: boolean; testID?: string }) {
+  const narrow = useWindowDimensions().width < 700;
+  const box =
+    kind === 'fill'
+      ? { backgroundColor: dark ? HONEY : COCOA, borderColor: dark ? HONEY : COCOA }
+      : kind === 'line'
+        ? { backgroundColor: dark ? 'transparent' : '#fff', borderColor: dark ? '#fff' : COCOA }
+        : { backgroundColor: 'transparent', borderColor: 'transparent' };
+  const ink = kind === 'fill' ? (dark ? COCOA : '#fff') : dark ? '#fff' : COCOA;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      testID={testID}
+      style={[box, { borderWidth: 2, borderRadius: 999, minHeight: 50, paddingHorizontal: kind === 'ghost' ? 12 : narrow ? 8 : 22, alignItems: 'center', justifyContent: 'center' }]}
+    >
+      <Text weight="bold" style={{ color: ink, fontSize: narrow ? 18 : 19, textDecorationLine: kind === 'ghost' ? 'underline' : 'none', textAlign: 'center' }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Copy({ dark }: { dark: boolean }) {
+  const ink = dark ? '#fff' : COCOA;
+  return (
+    <View className="gap-1.5">
+      <Text variant="h4" style={{ color: ink }}>
+        BeeReady ใช้คุกกี้
+      </Text>
+      <Text style={{ color: ink }}>
+        คุกกี้ที่จำเป็นช่วยให้คุณเข้าสู่ระบบและเก็บความคืบหน้าไว้ ส่วนคุกกี้เสริมช่วยให้เรารู้ว่าอะไรควรปรับปรุง คุณเลือกได้ว่าจะเปิดอะไร{' '}
+        <Text weight="bold" style={{ color: dark ? HONEY : COCOA, textDecorationLine: 'underline' }} onPress={() => router.push('/kru/privacy')}>
+          อ่านนโยบายความเป็นส่วนตัว
+        </Text>
+      </Text>
+    </View>
+  );
+}
+
+function Toggle({ on, locked, onChange, label }: { on: boolean; locked?: boolean; onChange?: (v: boolean) => void; label: string }) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: on, disabled: locked }}
+      disabled={locked}
+      onPress={() => onChange?.(!on)}
+      style={{ width: 56, height: 32, borderRadius: 999, borderWidth: 2, borderColor: COCOA, backgroundColor: on ? HONEY : '#fff', opacity: locked ? 0.6 : 1 }}
+    >
+      <View style={{ position: 'absolute', top: 3, left: on ? 27 : 3, width: 22, height: 22, borderRadius: 11, backgroundColor: COCOA }} />
+    </Pressable>
+  );
+}
+
+function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean; initial: { analytics: boolean; marketing: boolean }; onSave: (c: { analytics: boolean; marketing: boolean }) => void; onAll: () => void; onClose: () => void }) {
+  const [analytics, setAnalytics] = useState(initial.analytics);
+  const [marketing, setMarketing] = useState(initial.marketing);
+  const rows: { title: string; line: string; on: boolean; locked?: boolean; set?: (v: boolean) => void }[] = [
+    { title: 'จำเป็น', line: 'เข้าสู่ระบบและเก็บความคืบหน้า ปิดไม่ได้', on: true, locked: true },
+    { title: 'วิเคราะห์การใช้งาน', line: 'นับการใช้งานแบบไม่ระบุตัวตน เพื่อปรับปรุงเว็บ', on: analytics, set: setAnalytics },
+    { title: 'การตลาด', line: 'วัดผลโฆษณา เช่น Facebook', on: marketing, set: setMarketing },
+  ];
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View className="flex-1 items-center justify-center p-4">
+        <Pressable accessibilityLabel="ปิด" onPress={onClose} style={{ backgroundColor: 'rgba(40,22,12,.55)' }} className="absolute inset-0" />
+        <View testID="cookie-prefs" style={[{ maxWidth: 640, boxShadow: '0 5px 0 rgba(74,44,28,.9),0 22px 34px -14px rgba(74,44,28,.3)' } as object]} className="w-full gap-3.5 rounded-[28px] border-2 border-cocoa-900 bg-white px-[18px] py-[22px] md:gap-5 md:rounded-[32px] md:p-8">
+          <View className="flex-row items-center gap-4">
+            <Sticker name="bee-wave" size={64} />
+            <View className="flex-1 gap-1">
+              <Text variant="h4">ตั้งค่าคุกกี้</Text>
+              <Text variant="small">เปิดเฉพาะที่คุณสบายใจ เปลี่ยนได้ทุกเมื่อ</Text>
+            </View>
+          </View>
+          {rows.map((r) => (
+            <View key={r.title} className="flex-row items-center justify-between gap-4 rounded-[24px] border-2 border-cocoa-900 bg-[#FFF8E6] px-3.5 py-3 md:px-5 md:py-4">
+              <View className="flex-1">
+                <Text weight="bold" className="text-[18px] md:text-[20px]">
+                  {r.title}
+                </Text>
+                <Text variant="small">{r.line}</Text>
+              </View>
+              <Toggle on={r.on} locked={r.locked} onChange={r.set} label={r.title} />
+            </View>
+          ))}
+          <View className="flex-row gap-2.5 md:gap-3">
+            <View className="flex-1">
+              <Btn label="บันทึกการตั้งค่า" kind="line" onPress={() => onSave({ analytics, marketing })} testID="cookie-save" />
+            </View>
+            <View className="flex-1">
+              <Btn label="ยอมรับทั้งหมด" kind="fill" onPress={onAll} />
+            </View>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function CookieConsent() {
+  const wide = useWindowDimensions().width >= 700;
+  const [ready, setReady] = useState(false);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [prefs, setPrefs] = useState(false);
+  const [toast, setToast] = useState(false);
+
+  useEffect(() => {
+    setChoice(readChoice());
+    setReady(true);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(false), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  if (Platform.OS !== 'web' || !ready) return null;
+
+  const decide = (c: { analytics: boolean; marketing: boolean }) => {
+    saveChoice(c);
+    setChoice(readChoice() ?? { necessary: true, ...c, at: Date.now() });
+    setPrefs(false);
+    setToast(true);
+  };
+  const all = () => decide({ analytics: true, marketing: true });
+  const none = () => decide({ analytics: false, marketing: false });
+
+  return (
+    <>
+      {!choice ? (
+        <View
+          testID="cookie-banner"
+          style={[{ position: 'fixed', backgroundColor: COCOA, borderColor: '#2a160b' } as object, SHADOW]}
+          className={
+            wide
+              ? 'bottom-6 left-1/2 z-40 w-[min(1240px,calc(100%-40px))] -translate-x-1/2 flex-row items-center gap-6 rounded-[32px] border-2 px-8 py-6'
+              : 'bottom-3 left-3 right-3 z-40 gap-4 rounded-[28px] border-2 p-5'
+          }
+        >
+          {wide ? (
+            <>
+              <Sticker name="bee-wave" size={84} />
+              <View className="flex-1">
+                <Copy dark />
+              </View>
+              <View className="flex-row items-center gap-3">
+                <Btn label="ตั้งค่า" kind="ghost" dark onPress={() => setPrefs(true)} />
+                <Btn label="ไม่ยอมรับ" kind="line" dark onPress={none} testID="cookie-reject" />
+                <Btn label="ยอมรับทั้งหมด" kind="fill" dark onPress={all} testID="cookie-accept" />
+              </View>
+            </>
+          ) : (
+            <>
+              <View className="flex-row items-start gap-4">
+                <Sticker name="bee-wave" size={64} />
+                <View className="flex-1">
+                  <Copy dark />
+                </View>
+              </View>
+              <View className="flex-row gap-3">
+                <View className="flex-1">
+                  <Btn label="ไม่ยอมรับ" kind="line" dark onPress={none} testID="cookie-reject" />
+                </View>
+                <View className="flex-1">
+                  <Btn label="ยอมรับทั้งหมด" kind="fill" dark onPress={all} testID="cookie-accept" />
+                </View>
+              </View>
+              <Btn label="ตั้งค่าคุกกี้" kind="ghost" dark onPress={() => setPrefs(true)} />
+            </>
+          )}
+        </View>
+      ) : (
+        <Pressable
+          testID="cookie-chip"
+          accessibilityRole="button"
+          accessibilityLabel="ตั้งค่าคุกกี้"
+          onPress={() => setPrefs(true)}
+          style={[{ position: 'fixed', boxShadow: '0 4px 0 rgba(74,44,28,.9)' } as object]}
+          className="bottom-3 left-3 z-30 min-h-[48px] flex-row items-center gap-2 rounded-full border-2 border-cocoa-900 bg-white px-5 md:bottom-6 md:left-6"
+        >
+          <Text weight="bold" className="text-[18px]">
+            🍪 คุกกี้
+          </Text>
+        </Pressable>
+      )}
+      {toast ? (
+        <View pointerEvents="none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
+          <NoticeToast title="บันทึกแล้ว" line="เปลี่ยนได้ที่ปุ่มคุกกี้มุมซ้ายล่าง" testID="cookie-toast" />
+        </View>
+      ) : null}
+      {prefs ? (
+        <Prefs
+          visible
+          initial={{ analytics: choice?.analytics ?? true, marketing: choice?.marketing ?? false }}
+          onSave={decide}
+          onAll={all}
+          onClose={() => setPrefs(false)}
+        />
+      ) : null}
+    </>
+  );
+}
