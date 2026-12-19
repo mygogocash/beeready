@@ -116,7 +116,7 @@ function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean;
           {rows.map((r) => (
             <View key={r.title} className="flex-row items-center justify-between gap-4 rounded-[24px] border-2 border-cocoa-900 bg-[#FFF8E6] px-3.5 py-3 md:px-5 md:py-4">
               <View className="flex-1">
-                <Text weight="bold" className="text-[18px] md:text-[20px]">
+                <Text weight="bold" className="text-[16px] md:text-[17px]">
                   {r.title}
                 </Text>
                 <Text variant="small">{r.line}</Text>

@@ -49,7 +49,7 @@ export function Prescreen({ onDone }: { onDone: (p: FreePlayerProfile) => void }
       </View>
       <View className="my-auto items-center py-6">
         <Sticker name="bee-wave" size={narrow ? 120 : 150} />
-        <T className="mt-2 text-center text-3xl font-bold leading-tight md:text-[40px]" style={{ color: C.cocoa }} accessibilityRole="header">
+        <T className="mt-2 text-center text-2xl font-bold leading-tight md:text-[32px]" style={{ color: C.cocoa }} accessibilityRole="header">
           {step.title}
         </T>
         <T className="mt-2 text-center text-base md:text-lg" style={{ color: C.cocoa }}>
@@ -68,7 +68,7 @@ export function Prescreen({ onDone }: { onDone: (p: FreePlayerProfile) => void }
                   style={[{ borderColor: C.cocoa, backgroundColor: on ? C.skyPale : '#fff' }, two ? { width: '48.4%' } : null]}
                   className="items-center rounded-[18px] border-[1.5px] px-5 py-[18px] md:py-[22px]"
                 >
-                  <T className={`text-[20px] ${on ? 'font-bold' : 'font-medium'}`} style={{ color: C.cocoa }}>
+                  <T className={`text-[17px] ${on ? 'font-bold' : 'font-medium'}`} style={{ color: C.cocoa }}>
                     {o}
                   </T>
                 </Pressable>
@@ -86,7 +86,7 @@ export function Prescreen({ onDone }: { onDone: (p: FreePlayerProfile) => void }
               accessibilityLabel="ชื่อเล่น"
               testID="free-pre-nickname"
               onSubmitEditing={() => next({ nickname: name.trim() || undefined })}
-              style={{ borderColor: C.cocoa, color: C.cocoa, fontFamily: 'Sarabun', fontWeight: '500', fontSize: 20, textAlign: 'center' }}
+              style={{ borderColor: C.cocoa, color: C.cocoa, fontFamily: 'Sarabun', fontWeight: '500', fontSize: 17, textAlign: 'center' }}
               className="rounded-[18px] border-[1.5px] bg-white px-4 py-[18px]"
             />
             <FreeButton label="ต่อไป" onPress={() => next({ nickname: name.trim() || undefined })} disabled={!name.trim()} testID="free-pre-next" className="w-full" />

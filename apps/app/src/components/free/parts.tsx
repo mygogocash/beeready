@@ -56,7 +56,7 @@ export function FreeButton({
       testID={testID}
       onPress={onPress}
       style={{ backgroundColor: bg, borderColor: C.cocoa, borderWidth: variant === 'solid' ? 0 : 2, opacity: disabled ? 0.4 : 1, ...(variant === 'honey' ? { boxShadow: `0 4px 0 ${C.cocoa}` } : null) }}
-      className={`min-h-14 items-center justify-center rounded-2xl px-6 ${className}`}
+      className={`min-h-11 items-center justify-center rounded-xl px-5 ${className}`}
     >
       <Text className="font-body text-base font-bold" style={{ color: fg }}>{label}</Text>
     </Pressable>
@@ -72,7 +72,7 @@ export function Prompt({ passage, prompt }: { passage?: string; prompt: string }
           <T className="text-base" style={{ color: C.cocoa }}>{passage}</T>
         </View>
       ) : null}
-      <T className="text-xl font-bold" style={{ color: C.cocoa }} testID="free-prompt">
+      <T className="text-lg font-bold" style={{ color: C.cocoa }} testID="free-prompt">
         {splitHighlights(prompt).map((run, i) =>
           run.highlight ? (
             <Text key={i} style={{ backgroundColor: C.honeySoft, borderRadius: 4 }} className="px-1 font-bold">{run.text}</Text>
@@ -96,9 +96,9 @@ export function ChoiceRow({ letter, text, picked, onPress, testID }: { letter: s
       onPress={onPress}
       className="min-h-16 flex-row items-center gap-4 px-1.5 py-2"
     >
-      <T className="w-6 text-lg font-bold" style={{ color: C.muted }}>{letter}</T>
+      <T className="w-6 text-base font-bold" style={{ color: C.muted }}>{letter}</T>
       <View className="flex-1 flex-row">
-        <T className={`rounded-lg px-3 py-1.5 text-lg ${picked ? 'font-bold' : ''}`} style={{ color: C.cocoa, backgroundColor: picked ? C.skyPale : 'transparent' }}>{text}</T>
+        <T className={`rounded-lg px-3 py-1.5 text-base ${picked ? 'font-bold' : ''}`} style={{ color: C.cocoa, backgroundColor: picked ? C.skyPale : 'transparent' }}>{text}</T>
       </View>
     </Pressable>
   );
