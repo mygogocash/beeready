@@ -14,8 +14,8 @@ import { hardShadow, onDarkSurface } from './tokens';
  * designed 1440 layout from `lg`.
  */
 
-/** Width of every page's content column (1240 at 1440, like the designs) with side padding. */
-export const PAGE_COLUMN = 'mx-auto w-full max-w-[1304px] px-4 md:px-8';
+/** Width of every page's content column (1120 at desktop, L 2026-12-19: narrower, standard size) with side padding. */
+export const PAGE_COLUMN = 'mx-auto w-full max-w-[1184px] px-4 md:px-8';
 
 export function HeaderBar({ homeHref, right }: { homeHref: Href; right?: ReactNode }) {
   return (

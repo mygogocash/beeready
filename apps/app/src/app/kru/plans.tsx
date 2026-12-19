@@ -57,9 +57,9 @@ function PlanCard({
           <PT className="text-[16px] font-bold text-[#FFD24D]">คุ้มสุด</PT>
         </View>
       ) : null}
-      <PT className="text-[22px] font-bold">{plan === 'year' ? 'รายปี' : 'รายเดือน'}</PT>
+      <PT className="text-[18px] font-bold">{plan === 'year' ? 'รายปี' : 'รายเดือน'}</PT>
       <View className="mt-[18px] flex-row flex-wrap items-baseline gap-[10px]">
-        <PT testID={`plans-${plan}-price`} className="font-head text-[40px] font-bold leading-[48px] md:text-[44px] md:leading-[52px]">
+        <PT testID={`plans-${plan}-price`} className="font-head text-[30px] font-bold leading-[38px] md:text-[34px] md:leading-[42px]">
           {baht(price)}
         </PT>
         {list && list > price ? <PT className="text-[18px] text-[#8a6a3a] line-through">{baht(list)}</PT> : null}
@@ -119,7 +119,7 @@ export default function PlansPage() {
       <BackLink href="/kru/profile" label="กลับ" />
       <View className="mt-2 items-center">
         <Sticker name="bee-thumbs-up" size={narrow ? 96 : 120} />
-        <PT className="mt-2 text-center font-head text-[30px] font-bold leading-[40px] md:text-[44px] md:leading-[55px]">
+        <PT className="mt-2 text-center font-head text-[26px] font-bold leading-[36px] md:text-[32px] md:leading-[46px]">
           {`เตรียมสอบง่ายๆ ${narrow ? '\n' : ''}สบายกระเป๋า`}
         </PT>
         <PT className="mt-2 text-center text-[16px] md:text-[19px]">จ่ายครั้งเดียว ใช้ครบทุกภาค ไม่ตัดเงินอัตโนมัติ</PT>

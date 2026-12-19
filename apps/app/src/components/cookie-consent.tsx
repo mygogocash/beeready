@@ -52,9 +52,9 @@ function Btn({ label, kind, onPress, dark, testID }: { label: string; kind: 'fil
       accessibilityRole="button"
       onPress={onPress}
       testID={testID}
-      style={[box, { borderWidth: 2, borderRadius: 999, minHeight: 50, paddingHorizontal: kind === 'ghost' ? 12 : narrow ? 8 : 22, alignItems: 'center', justifyContent: 'center' }]}
+      style={[box, { borderWidth: 2, borderRadius: 999, minHeight: 40, paddingHorizontal: kind === 'ghost' ? 10 : narrow ? 8 : 18, alignItems: 'center', justifyContent: 'center' }]}
     >
-      <Text weight="bold" style={{ color: ink, fontSize: narrow ? 18 : 19, textDecorationLine: kind === 'ghost' ? 'underline' : 'none', textAlign: 'center' }}>
+      <Text weight="bold" style={{ color: ink, fontSize: 15, textDecorationLine: kind === 'ghost' ? 'underline' : 'none', textAlign: 'center' }}>
         {label}
       </Text>
     </Pressable>
@@ -68,7 +68,7 @@ function Copy({ dark }: { dark: boolean }) {
       <Text variant="h4" style={{ color: ink }}>
         BeeReady ใช้คุกกี้
       </Text>
-      <Text style={{ color: ink }}>
+      <Text variant="small" style={{ color: ink }}>
         คุกกี้ที่จำเป็นช่วยให้คุณเข้าสู่ระบบและเก็บความคืบหน้าไว้ ส่วนคุกกี้เสริมช่วยให้เรารู้ว่าอะไรควรปรับปรุง คุณเลือกได้ว่าจะเปิดอะไร{' '}
         <Text weight="bold" style={{ color: dark ? HONEY : COCOA, textDecorationLine: 'underline' }} onPress={() => router.push('/kru/privacy')}>
           อ่านนโยบายความเป็นส่วนตัว
@@ -182,13 +182,13 @@ export function CookieConsent() {
           style={[{ position: 'fixed', backgroundColor: COCOA, borderColor: '#2a160b' } as object, SHADOW]}
           className={
             wide
-              ? 'bottom-6 left-1/2 z-40 w-[min(1240px,calc(100%-40px))] -translate-x-1/2 flex-row items-center gap-6 rounded-[32px] border-2 px-8 py-6'
-              : 'bottom-3 left-3 right-3 z-40 gap-4 rounded-[28px] border-2 p-5'
+              ? 'bottom-6 left-1/2 z-40 w-[min(1120px,calc(100%-40px))] -translate-x-1/2 flex-row items-center gap-5 rounded-[24px] border-2 px-6 py-4'
+              : 'bottom-3 left-3 right-3 z-40 gap-3 rounded-[22px] border-2 p-4'
           }
         >
           {wide ? (
             <>
-              <Sticker name="bee-wave" size={84} />
+              <Sticker name="bee-wave" size={56} />
               <View className="flex-1">
                 <Copy dark />
               </View>
@@ -201,7 +201,7 @@ export function CookieConsent() {
           ) : (
             <>
               <View className="flex-row items-start gap-4">
-                <Sticker name="bee-wave" size={64} />
+                <Sticker name="bee-wave" size={48} />
                 <View className="flex-1">
                   <Copy dark />
                 </View>
@@ -225,9 +225,9 @@ export function CookieConsent() {
           accessibilityLabel="ตั้งค่าคุกกี้"
           onPress={() => setPrefs(true)}
           style={[{ position: 'fixed', boxShadow: '0 4px 0 rgba(74,44,28,.9)' } as object]}
-          className="bottom-3 left-3 z-30 min-h-[48px] flex-row items-center gap-2 rounded-full border-2 border-cocoa-900 bg-white px-5 md:bottom-6 md:left-6"
+          className="bottom-3 left-3 z-30 min-h-[40px] flex-row items-center gap-2 rounded-full border-2 border-cocoa-900 bg-white px-4 md:bottom-6 md:left-6"
         >
-          <Text weight="bold" className="text-[18px]">
+          <Text weight="bold" className="text-[15px]">
             🍪 คุกกี้
           </Text>
         </Pressable>

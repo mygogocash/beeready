@@ -15,16 +15,16 @@ export type TextTone = 'ink' | 'muted' | 'white' | 'white70' | 'honey' | 'cocoa'
 export type TextWeight = 'regular' | 'medium' | 'bold';
 
 const VARIANT: Record<TextVariant, string> = {
-  display: 'font-head text-[64px] leading-[72px] md:text-[96px] md:leading-[104px]',
-  h1: 'font-head text-[34px] leading-[48px] md:text-[48px] md:leading-[64px] lg:text-[60px] lg:leading-[78px]',
-  h2: 'font-head text-[28px] leading-[40px] md:text-[40px] md:leading-[54px]',
-  h3: 'font-head text-[24px] leading-[36px] md:text-[30px] md:leading-[44px]',
-  h4: 'font-head text-[20px] leading-[30px]',
-  num: 'font-head text-[44px] leading-[52px] md:text-[56px] md:leading-[64px]',
-  lead: 'font-body text-[18px] leading-[30px] md:text-[20px] md:leading-[32px]',
-  body: 'font-body text-[17px] leading-[28px]',
-  small: 'font-body text-[15px] leading-[24px]',
-  caption: 'font-body text-[13px] leading-[20px]',
+  display: 'font-head text-[40px] leading-[50px] md:text-[56px] md:leading-[66px]',
+  h1: 'font-head text-[26px] leading-[38px] md:text-[32px] md:leading-[46px]',
+  h2: 'font-head text-[22px] leading-[34px] md:text-[26px] md:leading-[38px]',
+  h3: 'font-head text-[19px] leading-[30px] md:text-[21px] md:leading-[32px]',
+  h4: 'font-head text-[17px] leading-[26px]',
+  num: 'font-head text-[32px] leading-[40px] md:text-[40px] md:leading-[48px]',
+  lead: 'font-body text-[16px] leading-[26px] md:text-[17px] md:leading-[28px]',
+  body: 'font-body text-[16px] leading-[26px]',
+  small: 'font-body text-[14px] leading-[22px]',
+  caption: 'font-body text-[12px] leading-[18px]',
 };
 
 const DEFAULT_WEIGHT: Record<TextVariant, TextWeight> = {
