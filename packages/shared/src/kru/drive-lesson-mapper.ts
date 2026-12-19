@@ -638,7 +638,14 @@ function pickQuizIdsForLesson(
     }
   }
 
-  const orderedPool = [...exactMajor, ...topicMatch, ...subjectMatch];
+  // Restrict major-specific lessons to their own major when enough questions exist,
+  // and prefer matching topics for non-major lessons so rotation never leaks other majors.
+  const orderedPool =
+    info.majorId && exactMajor.length >= LESSON_QUIZ_SIZE
+      ? exactMajor
+      : !info.majorId && topicMatch.length >= LESSON_QUIZ_SIZE
+        ? topicMatch
+        : [...exactMajor, ...topicMatch, ...subjectMatch];
   if (orderedPool.length < LESSON_QUIZ_SIZE) {
     throw new Error(
       `Lesson ${info.id} (subject=${info.subjectId}${info.majorId ? `, major=${info.majorId}` : ''}) needs ${LESSON_QUIZ_SIZE} quiz questions, found only ${orderedPool.length}`,

@@ -121,6 +121,9 @@ export async function importKruContent(payload: Payload, options: ImportKruOptio
   }
 
   const lessonDir = options.lessonsDir ? path.resolve(options.lessonsDir) : path.join(KRU_DIR, 'lessons')
+  if (options.lessonsDir && !existsSync(lessonDir)) {
+    throw new Error(`Lessons directory not found: ${lessonDir}`)
+  }
   if (existsSync(lessonDir)) {
     for (const file of readdirSync(lessonDir).filter((f) => f.endsWith('.json')).sort()) {
       const parsed = JSON.parse(readFileSync(path.join(lessonDir, file), 'utf8')) as LessonDoc | { doc: LessonDoc }

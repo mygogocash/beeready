@@ -508,16 +508,29 @@ function writeBundle(bundle: DriveImportBundle, outDir: string): void {
   }
 }
 
-function exportAdminLessonDocs(bundle: DriveImportBundle, targetDir: string): void {
+function exportAdminLessonDocs(bundle: DriveImportBundle, targetDir: string, outDir: string): void {
   const lessons = bundle.lessons ?? [];
   if (!lessons.length) {
     throw new Error('--export-admin-lessons requested, but bundle contains no lessons');
   }
-  mkdirSync(targetDir, { recursive: true });
-  for (const lesson of lessons) {
-    writeFileSync(join(targetDir, `${lesson.lessonId}.json`), `${JSON.stringify(lesson.doc, null, 2)}\n`);
+  const resolvedTarget = resolve(targetDir);
+  const resolvedOut = resolve(outDir);
+  const r2LessonsDir = resolve(outDir, 'lessons');
+  if (resolvedTarget === resolvedOut || resolvedTarget === r2LessonsDir) {
+    throw new Error(
+      `--export-admin-lessons (${resolvedTarget}) must be separate from R2 bundle directory (${r2LessonsDir}) to avoid overwriting KruR2LessonFile shards.`,
+    );
   }
-  console.log(`Exported ${lessons.length} LessonDoc files for Payload Admin -> ${targetDir}`);
+  mkdirSync(resolvedTarget, { recursive: true });
+  for (const file of readdirSync(resolvedTarget)) {
+    if (file.endsWith('.json')) {
+      rmSync(join(resolvedTarget, file), { force: true });
+    }
+  }
+  for (const lesson of lessons) {
+    writeFileSync(join(resolvedTarget, `${lesson.lessonId}.json`), `${JSON.stringify(lesson.doc, null, 2)}\n`);
+  }
+  console.log(`Exported ${lessons.length} LessonDoc files for Payload Admin -> ${resolvedTarget}`);
 }
 
 function readBundleFromDisk(outDir: string): DriveImportBundle {
@@ -715,7 +728,7 @@ function main(): void {
   }
 
   if (args.exportAdminLessons) {
-    exportAdminLessonDocs(bundle, args.exportAdminLessons);
+    exportAdminLessonDocs(bundle, args.exportAdminLessons, args.out);
   }
 
   if (args.seedLocal) {

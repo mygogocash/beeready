@@ -566,13 +566,18 @@ function findInCachedShards(id: string): KeyedQuestion | undefined {
 /**
  * Looks up multiple questions by ID across cached R2 shards, bundled content, and (when needed)
  * unloaded R2 manifest track shards filtered by optional partId/subjectId hints.
+ *
+ * When `opts.preferR2` is true, matching cold R2 track shards are checked before falling back to
+ * bundled `kruQuestions` so live R2 overrides are never skipped on a cold isolate.
  */
 export async function findKruQuestions(
   env: Env,
   hints: (string | QuestionLookupHint)[],
+  opts?: { preferR2?: boolean },
 ): Promise<Map<string, KeyedQuestion>> {
   const out = new Map<string, KeyedQuestion>();
   const missing: QuestionLookupHint[] = [];
+  const preferR2 = opts?.preferR2 === true;
 
   for (const raw of hints) {
     const h: QuestionLookupHint = typeof raw === 'string' ? { id: raw } : raw;
@@ -584,10 +589,12 @@ export async function findKruQuestions(
       continue;
     }
 
-    const bundledHit = kruQuestions.get(h.id);
-    if (bundledHit) {
-      out.set(h.id, bundledHit);
-      continue;
+    if (!preferR2) {
+      const bundledHit = kruQuestions.get(h.id);
+      if (bundledHit) {
+        out.set(h.id, bundledHit);
+        continue;
+      }
     }
 
     missing.push(h);
@@ -596,51 +603,60 @@ export async function findKruQuestions(
   if (missing.length === 0) return out;
 
   const manifest = await loadKruR2Manifest(env);
-  if (!manifest) return out;
-
-  const trackById = new Map(manifest.tracks.map((t) => [t.id, t]));
-  const triedTracks = new Set<string>();
-  const tryTrack = async (track: KruR2TrackSummary) => {
-    if (triedTracks.has(track.id)) return;
-    triedTracks.add(track.id);
-    const shard = await loadKruR2Track(env, track.id, track);
-    if (!shard) return;
-    for (const q of shard.questions) {
-      if (missing.some((m) => m.id === q.id)) out.set(q.id, q);
-    }
-  };
-
-  // First try tracks already known from the question-to-track index.
-  for (const m of missing) {
-    if (out.has(m.id)) continue;
-    const tid = questionTrackIndex.get(m.id);
-    const track = tid ? trackById.get(tid) : undefined;
-    if (track) await tryTrack(track);
-  }
-
-  // Next try tracks matching partId/subjectId hints.
-  const unresolved = () => missing.filter((m) => !out.has(m.id));
-  if (unresolved().length > 0) {
-    const candidateIds = new Set<string>();
-    for (const m of unresolved()) {
-      for (const t of manifest.tracks) {
-        if (m.subjectId && t.subjectId !== m.subjectId) continue;
-        if (m.partId && t.partId !== m.partId) continue;
-        candidateIds.add(t.id);
+  if (manifest) {
+    const trackById = new Map(manifest.tracks.map((t) => [t.id, t]));
+    const triedTracks = new Set<string>();
+    const tryTrack = async (track: KruR2TrackSummary) => {
+      if (triedTracks.has(track.id)) return;
+      triedTracks.add(track.id);
+      const shard = await loadKruR2Track(env, track.id, track);
+      if (!shard) return;
+      for (const q of shard.questions) {
+        if (missing.some((m) => m.id === q.id)) out.set(q.id, q);
       }
-    }
-    for (const tid of candidateIds) {
-      if (unresolved().length === 0) break;
-      const track = trackById.get(tid);
+    };
+
+    // First try tracks already known from the question-to-track index.
+    for (const m of missing) {
+      if (out.has(m.id)) continue;
+      const tid = questionTrackIndex.get(m.id);
+      const track = tid ? trackById.get(tid) : undefined;
       if (track) await tryTrack(track);
     }
+
+    // Next try tracks matching partId/subjectId hints.
+    const unresolved = () => missing.filter((m) => !out.has(m.id));
+    if (unresolved().length > 0) {
+      const candidateIds = new Set<string>();
+      for (const m of unresolved()) {
+        for (const t of manifest.tracks) {
+          if (m.subjectId && t.subjectId !== m.subjectId) continue;
+          if (m.partId && t.partId !== m.partId) continue;
+          candidateIds.add(t.id);
+        }
+      }
+      for (const tid of candidateIds) {
+        if (unresolved().length === 0) break;
+        const track = trackById.get(tid);
+        if (track) await tryTrack(track);
+      }
+    }
+
+    // Last resort: scan remaining tracks without hints until all requested IDs are resolved.
+    if (unresolved().length > 0 && unresolved().some((m) => !m.partId && !m.subjectId)) {
+      for (const t of manifest.tracks) {
+        if (unresolved().length === 0) break;
+        if (!triedTracks.has(t.id)) await tryTrack(t);
+      }
+    }
   }
 
-  // Last resort: scan remaining tracks without hints until all requested IDs are resolved.
-  if (unresolved().length > 0 && unresolved().some((m) => !m.partId && !m.subjectId)) {
-    for (const t of manifest.tracks) {
-      if (unresolved().length === 0) break;
-      if (!triedTracks.has(t.id)) await tryTrack(t);
+  // Fallback to bundled questions for anything still unresolved when preferR2 deferred them.
+  if (preferR2) {
+    for (const m of missing) {
+      if (out.has(m.id)) continue;
+      const bundledHit = kruQuestions.get(m.id);
+      if (bundledHit) out.set(m.id, bundledHit);
     }
   }
 

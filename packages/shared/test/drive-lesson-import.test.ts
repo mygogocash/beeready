@@ -350,4 +350,99 @@ describe('drive-lesson-mapper', () => {
     expect(isKruR2LessonFile(built.lessonFiles[0])).toBe(true);
     expect(validateLesson(built.lessonFiles[0]!.doc)).toEqual([]);
   });
+
+  it('keeps major-specific quizzes isolated to the same major when rotating with 5 questions per major', () => {
+    const m1 = Array.from({ length: 5 }, (_, i) => makeQuestion(`M01-${i + 1}`, 'MAJOR_01', 'm01_thai', 'ภาค ข'));
+    const m2 = Array.from({ length: 5 }, (_, i) => makeQuestion(`M02-${i + 1}`, 'MAJOR_02', 'm02_math', 'ภาค ข'));
+    const bundle = buildDriveImportBundle([...m1, ...m2], [], {
+      version: 'test-iso',
+      updatedAt: '2026-12-19T12:00:00.000Z',
+      source: 'unit-test',
+      setSize: 5,
+      curriculumChunks: [
+        {
+          chunk_id: 'c1',
+          doc_id: 'prestudy_major_01_thai',
+          doc_title: 'PreStudy M01',
+          doc_tier: 'major_prestudy',
+          exam_part: 'ภาค ข',
+          category_id: 'CAT05',
+          major_code: 'MAJOR_01',
+          major_slug: 'thai_language',
+          major_name_th: 'ภาษาไทย',
+          section_index: 1,
+          section_title: 'S1',
+          content_markdown: '# M01\n\nเนื้อหา',
+        },
+        {
+          chunk_id: 'c2',
+          doc_id: 'tb_major_01_thai',
+          doc_title: 'TB M01',
+          doc_tier: 'major_textbook',
+          exam_part: 'ภาค ข',
+          category_id: 'CAT05',
+          major_code: 'MAJOR_01',
+          major_slug: 'thai_language',
+          major_name_th: 'ภาษาไทย',
+          section_index: 1,
+          section_title: 'S1',
+          content_markdown: '# M01 TB\n\nเนื้อหา',
+        },
+      ],
+    });
+    const pre = bundle.lessons!.find((l) => l.lessonId === 'b-major-01-prestudy')!;
+    const tb = bundle.lessons!.find((l) => l.lessonId === 'b-major-01-textbook')!;
+    expect(pre.doc.quiz.every((id) => id.startsWith('M01-'))).toBe(true);
+    expect(tb.doc.quiz.every((id) => id.startsWith('M01-'))).toBe(true);
+  });
+
+  it('rejects non-string list items, table headers/cells, and quiz entries', () => {
+    expect(
+      isKruR2LessonFile({
+        version: 'drive-v2',
+        lessonId: 'good-slug',
+        updatedAt: '2026-12-19T12:00:00Z',
+        doc: {
+          id: 'good-slug',
+          version: 1,
+          title: 't',
+          subtitle: 's',
+          sections: [{ id: 's1', title: 'S1', blocks: [{ type: 'list', items: [1 as unknown as string] }] }],
+          quiz: ['q1', 'q2', 'q3', 'q4', 'q5'],
+        },
+      }),
+    ).toBe(false);
+
+    expect(
+      isKruR2LessonFile({
+        version: 'drive-v2',
+        lessonId: 'good-slug',
+        updatedAt: '2026-12-19T12:00:00Z',
+        doc: {
+          id: 'good-slug',
+          version: 1,
+          title: 't',
+          subtitle: 's',
+          sections: [{ id: 's1', title: 'S1', blocks: [{ type: 'table', header: ['A'], rows: [[123 as unknown as string]] }] }],
+          quiz: ['q1', 'q2', 'q3', 'q4', 'q5'],
+        },
+      }),
+    ).toBe(false);
+
+    expect(
+      isKruR2LessonFile({
+        version: 'drive-v2',
+        lessonId: 'good-slug',
+        updatedAt: '2026-12-19T12:00:00Z',
+        doc: {
+          id: 'good-slug',
+          version: 1,
+          title: 't',
+          subtitle: 's',
+          sections: [{ id: 's1', title: 'S1', blocks: [{ type: 'paragraph', text: 'ok' }] }],
+          quiz: ['q1', 'q2', 'q3', 'q4', ''],
+        },
+      }),
+    ).toBe(false);
+  });
 });

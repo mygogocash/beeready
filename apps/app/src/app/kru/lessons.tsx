@@ -47,7 +47,7 @@ const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0,
 
 export default function AllLessons() {
   const { part: partParam } = useLocalSearchParams<{ part?: string }>();
-  const { catalog } = useKruCatalog();
+  const { catalog, failed: catalogFailed, reload: reloadCatalog } = useKruCatalog();
   const me = useKruMe({ redirect: false, requireProfile: false });
   const part = kruPart(catalog, partParam ?? 'a') ?? kruPart(catalog, 'a')!;
   const learnerMajorId = me?.profile?.majorId ?? null;
@@ -153,7 +153,17 @@ export default function AllLessons() {
         </View>
         {/* Understanding is unknown until the lessons load: a status filter waits for it, and a
             failed load offers a retry instead of showing every lesson as unrated. */}
-        {lessons.error ? <ErrorState message={loadErrorMessage(lessons.error, 'โหลดความเข้าใจของแต่ละบทไม่สำเร็จ')} onRetry={lessons.reload} /> : null}
+        {lessons.error ? (
+          <ErrorState message={loadErrorMessage(lessons.error, 'โหลดความเข้าใจของแต่ละบทไม่สำเร็จ')} onRetry={lessons.reload} />
+        ) : catalogFailed ? (
+          <ErrorState
+            message="โหลดรายการบทเรียนล่าสุดไม่สำเร็จ กำลังแสดงรายการพื้นฐาน"
+            onRetry={() => {
+              reloadCatalog();
+              lessons.reload();
+            }}
+          />
+        ) : null}
         {status !== 'any' && !lessons.data ? (
           lessons.loading ? <Loading /> : null
         ) : shown.length ? (

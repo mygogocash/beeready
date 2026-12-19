@@ -130,7 +130,7 @@ The ครูผู้ช่วย live question bank lives in a **private R2 bu
     --engine <engine_600m.py> --major-count 100 --seed 42 \
     --verify --upload --bucket beeready-kru-content-dev --confirm-remote-upload
   ```
-  Structured lessons (`kru/live/lessons/<lessonId>.json`) replace raw PDFs with fast, maintainable JSON (`LessonDoc`) across PreStudy, Textbook, and Visual Atlas tiers. Use `--export-admin-lessons <dir>` or `KRU_LESSONS_DIR=.cache/kru-r2/lessons bun run import:kru` in `apps/admin` to load them into Payload Admin Studio for ongoing editing.
+  Structured lessons (`kru/live/lessons/<lessonId>.json`) replace raw PDFs with fast, maintainable JSON (`LessonDoc`) across PreStudy, Textbook, and Visual Atlas tiers. Use `--export-admin-lessons <dir>` or `KRU_LESSONS_DIR=../../.cache/kru-r2/lessons bun run import:kru` in `apps/admin` to load them into Payload Admin Studio for ongoing editing.
 
 ## Deploy
 

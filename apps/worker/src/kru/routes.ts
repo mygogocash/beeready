@@ -364,6 +364,7 @@ async function resolveLessonQuiz(
   const found = await findKruQuestions(
     env,
     quizIds.map((id) => ({ id, partId: info.partId, subjectId: info.subjectId })),
+    { preferR2: true },
   );
   const questions: KeyedQuestion[] = [];
   for (const id of quizIds) {
