@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { CookieConsent } from '@/components/cookie-consent';
 import { useAppFonts } from '@/lib/fonts';
 import { captureRef } from '@/lib/ref';
 import { settleKruDeletions, startSync } from '@/lib/store';
@@ -34,6 +35,8 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FBF7EF' } }} />
+      {/* Every web page, the free daily exam included: shown once until the learner chooses. */}
+      <CookieConsent />
     </SafeAreaProvider>
   );
 }

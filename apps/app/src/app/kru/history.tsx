@@ -1,12 +1,12 @@
-import { type HistoryRow, type KruPartId, attemptPct, formatThaiDate, bangkokDay, kruPart } from '@beeready/shared';
+import { type HistoryRow, type KruPartId, formatThaiDate, bangkokDay, kruPart } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Sticker, Tabs, Button, Card, EmptyState, Pill, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
+import { Sticker, FilterBar, Button, Card, EmptyState, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
 
-import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
-import { PartBanner } from '@/components/kru/part-banner';
+import { ListHeader } from '@/components/kru/list-header';
+import { BackLink, KruPage } from '@/components/kru/page';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { useKruCatalog, useKruOwnedData } from '@/lib/kru-hooks';
 
@@ -32,10 +32,14 @@ export default function History() {
   const rows: HistoryRow[] = h.data ? h.data[tab] : [];
   return (
     <KruPage testID="kru-history">
-      <BackLink href={`/kru/part?id=${part.id}`} label="Back" />
-      <PartBanner partId={part.id} latestPct={h.data?.latestFull ? attemptPct(h.data.latestFull) : null} />
-      <SectionTitle title="Practice history" sub={`ชุดที่เคยทำทั้งหมดของ ${part.title}`} right={<Pill>{`เกณฑ์ผ่าน ${catalog.passPct}%`}</Pill>} />
-      <Tabs testID="history-tabs" items={tabs.map(([t, label]) => ({ id: t, label, count: h.data ? h.data[t].length : '' }))} value={tab} onChange={setTab} />
+      <BackLink href={`/kru/part?id=${part.id}`} label="กลับ" />
+      <ListHeader
+        tag={`ทำแล้ว · ${part.title}`}
+        count={h.data ? `${h.data.passed.length + h.data.below.length + h.data.inProgress.length} ชุด` : undefined}
+        title="ดูผลและเฉลยย้อนหลัง"
+        sub={`เกณฑ์ผ่าน ${catalog.passPct}%`}
+      />
+      <FilterBar testID="history-tabs" items={tabs.map(([t, label]) => ({ id: t, label: h.data ? `${label} ${h.data[t].length}` : label }))} value={tab} onChange={setTab} />
       {h.loading ? <Loading /> : h.error ? <ErrorState message={errorMessage(h.error, 'โหลดประวัติไม่สำเร็จ')} onRetry={h.reload} /> : null}
       {h.data && rows.length === 0 ? (
         <EmptyState
@@ -48,7 +52,7 @@ export default function History() {
       ) : null}
       <View testID="history-rows" className="gap-3">
         {rows.map((r) => (
-          <Card key={r.attemptId} tone="cream" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8">
+          <Card key={r.attemptId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8">
             <View className="min-w-[160px] flex-1">
               <Text variant="h4">{r.title}</Text>
               <Text variant="small" tone="muted">

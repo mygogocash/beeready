@@ -160,7 +160,7 @@ describe('analysis', () => {
     expect(a.overall).toMatchObject({ pct: 67, partIds: ['a'] });
     expect(a.focusPartId).toBe('a');
     expect(a.focus.map((f) => f.label)).toEqual(['ภาค ก. · ภาษาอังกฤษ', 'ภาค ก. · ความสามารถในการคิดวิเคราะห์', 'ภาค ข. · ยังไม่ได้เริ่ม']);
-    expect(partFocus(partA)[0]).toMatchObject({ label: 'English · Reading', pct: 40 });
+    expect(partFocus(partA)[0]).toMatchObject({ label: 'ภาษาอังกฤษ · Reading', pct: 40 });
     expect(a.windowDays).toBe(7);
   });
   it('weights unrounded shares, so a score just under the line never shows as passed', () => {

@@ -47,6 +47,7 @@ import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } fro
 import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
 import { freeRoundRoutes } from './free-round';
+import { promptpayRoutes } from './promptpay';
 import { readJsonLimited } from './http';
 import { promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
@@ -56,7 +57,7 @@ import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
-import { SETTING_KEYS, type SettingKey, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
+import { SETTING_KEYS, type SettingKey, loadSettings, maxDevices, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
 import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from './reports';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type StoredAnswer, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
@@ -185,6 +186,8 @@ billingRoutes(app, async (c, opts) => {
   return user as { id: string; email: string; name?: string | null; isAnonymous?: boolean | null } | null;
 });
 
+promptpayRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
+
 promoRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
 
 accessRoutes(
@@ -249,13 +252,16 @@ app.route(
   }),
 );
 
-app.get('/features', (c) => {
+app.get('/features', async (c) => {
+  // The device limit is an admin setting: the signed-out popup and sign-in toast name it.
+  await loadSettings(c.env.DB).catch(() => undefined);
   const body: FeaturesResponse = {
     google: googleEnabled(c.env),
     line: lineEnabled(c.env),
     tutor: tutorEnabled(c.env),
     emailVerification: emailVerificationOn(c.env),
     env: new URL(c.env.BETTER_AUTH_URL).hostname,
+    maxDevices: maxDevices(),
     posthog: posthogConfig(c.env),
   };
   return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
@@ -845,7 +851,7 @@ const EXPORT_ABOUT =
 
 /** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
 async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
-  const [users, accounts, sessions, passRows, promoRows] = await db.batch([
+  const [users, accounts, sessions, passRows, promoRows, ppRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
@@ -853,6 +859,7 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
       .bind(userId),
     db.prepare(`SELECT plan, amount_thb, created_at, expires_at FROM pass WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(userId),
+    db.prepare(`SELECT plan, amount_thb, status, created_at, paid_at FROM pp_order WHERE user_id = ? ORDER BY created_at`).bind(userId),
   ]);
   const pr = (promoRows!.results as { kind: string; ref: string | null; claimed_at: number; expires_at: number }[])[0];
   type PassRow = { plan: string; amount_thb: number; created_at: number; expires_at: number };
@@ -869,6 +876,13 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     createdAt: iso(u.created_at),
     updatedAt: iso(u.updated_at),
     passes: (passRows!.results as PassRow[]).map((p) => ({ plan: p.plan, amountThb: p.amount_thb, purchasedAt: iso(p.created_at), expiresAt: iso(p.expires_at) })),
+    promptpayOrders: (ppRows!.results as { plan: string; amount_thb: number; status: string; created_at: number; paid_at: number | null }[]).map((o) => ({
+      plan: o.plan,
+      amountThb: o.amount_thb,
+      status: o.status,
+      createdAt: iso(o.created_at),
+      paidAt: o.paid_at ? iso(o.paid_at) : null,
+    })),
     promo: pr ? { kind: pr.kind, ref: pr.ref, claimedAt: new Date(pr.claimed_at).toISOString(), expiresAt: new Date(pr.expires_at).toISOString() } : null,
     signInMethods: (accounts!.results as { provider_id: string; account_id: string; created_at: number }[]).map((a) => ({
       provider: a.provider_id,

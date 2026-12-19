@@ -7,7 +7,7 @@ import { NumberBox } from './input';
 import { spaceActivates } from './keys';
 import { Sticker } from './art';
 import { Text } from './text';
-import { webTransition } from './motion';
+import { Pop, webTransition } from './motion';
 import { color, hardShadow, onDarkSurface } from './tokens';
 
 /* ------------------------------------------------------------------ switch */
@@ -26,7 +26,7 @@ export function Switch({ value, onChange, accessibilityLabel, disabled, testID }
       testID={testID}
       hitSlop={6}
       style={webTransition('background-color', 250)}
-      className={`h-9 w-16 justify-center rounded-full border border-cocoa-900 ${value ? 'bg-sky-500' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
+      className={`h-9 w-16 justify-center rounded-full border border-cocoa-900 ${value ? 'bg-sky-100' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
     >
       {/* the knob slides with a small overshoot at the end (Framer-style spring) */}
       <View style={[{ transform: [{ translateX: value ? 30 : 4 }] }, webTransition('transform', 320), SPRING_EASE]} className="h-[26px] w-[26px] rounded-full bg-cocoa-900" />
@@ -80,7 +80,7 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
               aria-selected={on}
               onPress={() => onChange(it.id)}
               {...spaceActivates(() => onChange(it.id))}
-              className={`min-h-[48px] min-w-[45%] flex-1 items-center justify-center rounded-[18px] px-3 sm:min-w-0 sm:px-5 md:min-h-[60px] md:rounded-[28px] ${on ? 'bg-sky-500' : 'active:bg-white/10'}`}
+              className={`min-h-[48px] min-w-[45%] flex-1 items-center justify-center rounded-[18px] px-3 sm:min-w-0 sm:px-5 md:min-h-[60px] md:rounded-[28px] ${on ? 'bg-sky-100' : 'active:bg-white/10'}`}
             >
               <Text variant="h4" tone={on ? 'ink' : 'white'} className="whitespace-nowrap">
                 {it.label}
@@ -107,7 +107,7 @@ export function Tabs<V extends string>({ items, value, onChange, testID }: { ite
             aria-selected={on}
             onPress={() => onChange(it.id)}
             {...spaceActivates(() => onChange(it.id))}
-            className={`min-h-[44px] flex-row items-center gap-2 rounded-full border border-cocoa-900 px-4 ${on ? 'bg-sky-500' : 'bg-white active:bg-hive-200'}`}
+            className={`min-h-[44px] flex-row items-center gap-2 rounded-full border border-cocoa-900 px-4 ${on ? 'bg-sky-100' : 'bg-white active:bg-hive-200'}`}
           >
             <Text variant="small" weight="medium">
               {it.label}
@@ -133,6 +133,7 @@ export function Tabs<V extends string>({ items, value, onChange, testID }: { ite
  */
 export function NumberedRow({
   n,
+  art,
   title,
   meta,
   open,
@@ -142,6 +143,8 @@ export function NumberedRow({
   testID,
 }: {
   n?: string;
+  /** A picture in place of the number, for rows that are places to go, not steps (L, 2026-12-19). */
+  art?: ReactNode;
   title: string;
   meta?: string;
   open?: boolean;
@@ -155,14 +158,14 @@ export function NumberedRow({
   const head = (
     <>
       <View className="flex-1 flex-row flex-wrap items-center gap-x-4 gap-y-1 md:gap-x-6">
-        {n ? <Text variant="num">{n}</Text> : null}
+        {art ?? (n ? <Text variant="num">{n}</Text> : null)}
         <Text variant="h3">{title}</Text>
         {meta ? <Text variant="lead">{meta}</Text> : null}
       </View>
       <CircleButton icon={expandable ? 'down' : 'right'} open={open} size={52} tone={open ? 'cream' : 'white'} accessibilityLabel={title} />
     </>
   );
-  const box = `rounded-[30px] border border-cocoa-900 px-5 py-5 md:rounded-[45px] md:px-[60px] md:py-[34px] ${open ? 'bg-sky-500' : 'bg-hive-200'}`;
+  const box = `rounded-[30px] border border-cocoa-900 px-5 py-5 md:rounded-[45px] md:px-[60px] md:py-[34px] ${open ? 'bg-sky-100' : 'bg-hive-200'}`;
   if (href) {
     return (
       <Link href={href} asChild>
@@ -296,48 +299,71 @@ export function TimerRow({
 
 /* ------------------------------------------------------------------ slider (cheer quotes) */
 
-/** The dark cheer-up slider: one quote bubble at a time with arrows and dots. */
+/**
+ * The cheer-up block (L's pick D, "dopamine driven"): the bee says one cheer in a speech bubble on
+ * pale sky; "ใช่เลย!" likes it (+1 pops in), "อีกอัน" shows the next one.
+ */
 export function QuoteSlider({ quotes, testID }: { quotes: readonly (readonly [string, string])[]; testID?: string }) {
   const [i, setI] = useState(0);
-  const go = (d: number) => setI((x) => (x + d + quotes.length) % quotes.length);
-  const [text, who] = quotes[i]!;
+  const [likes, setLikes] = useState(0);
+  const [liked, setLiked] = useState<number | null>(null);
+  const [text] = quotes[i]!;
+  const pill = 'min-h-[48px] flex-row items-center justify-center rounded-full border-[1.5px] border-cocoa-900 px-6';
   return (
-    <View testID={testID} {...onDarkSurface} className="gap-8 rounded-[32px] bg-cocoa-900 px-5 py-10 md:rounded-[45px] md:px-16 md:py-[70px]">
-      <View className="gap-4">
-        <View className="rounded-[30px] border border-hive-500 px-6 py-8 md:rounded-[45px] md:px-12 md:py-10">
-          <Text variant="lead" tone="white" className="md:text-[26px] md:leading-[40px]">
+    <View testID={testID} style={{ backgroundColor: color.sky100 }} className="gap-6 rounded-[32px] border border-cocoa-900 px-5 py-8 md:flex-row md:items-center md:gap-10 md:rounded-[45px] md:px-16 md:py-14">
+      <View className="items-center md:w-[220px]" accessibilityElementsHidden importantForAccessibility="no">
+        <View pointerEvents="none" style={{ position: 'absolute', right: 6, top: -14 }}>
+          <Sticker name="prop-hearts" size={72} tilt={-8} />
+        </View>
+        <Sticker name="bee-thumbs-up" size={200} float />
+      </View>
+      <View className="flex-1 gap-5">
+        <View style={hardShadow(6, color.ink)} className="gap-2 rounded-[32px] border-[1.5px] border-cocoa-900 bg-white px-6 py-7 md:px-11 md:py-9">
+          <Text variant="small" weight="bold">
+            น้องผึ้งบอกว่า…
+          </Text>
+          <Text variant="h3" testID={testID ? `${testID}-text` : undefined} accessibilityLiveRegion="polite">
             “{text}”
           </Text>
+          <View pointerEvents="none" style={{ position: 'absolute', right: -18, top: -24 }}>
+            <Sticker name="reward-sparkles" size={64} />
+          </View>
         </View>
-        <View className="pl-6 md:pl-12">
-          <Text variant="h4" tone="honey">
-            {who}
-          </Text>
-          <Text variant="small" tone="white">
-            กำลังใจจาก BeeReady
-          </Text>
-        </View>
-      </View>
-      <View className="flex-row items-center justify-between self-center" style={{ width: '100%', maxWidth: 560 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="กำลังใจก่อนหน้า" onPress={() => go(-1)} hitSlop={10} className="h-11 w-11 items-center justify-center">
-          <Text variant="h3" tone="white">
-            ←
-          </Text>
-        </Pressable>
-        <View className="flex-row gap-3" accessibilityLabel={`${i + 1} จาก ${quotes.length}`}>
-          {quotes.map((_, j) => (
-            <Pressable key={j} accessibilityRole="button" accessibilityLabel={`กำลังใจที่ ${j + 1}`} onPress={() => setI(j)} hitSlop={6}>
-              <Text variant="h4" tone={j === i ? 'white' : 'white70'} style={j === i ? { color: color.sky } : undefined}>
-                ✦
+        <View className="flex-row flex-wrap items-center gap-3">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: liked === i }}
+            onPress={() => {
+              if (liked === i) return;
+              setLiked(i);
+              setLikes((n) => n + 1);
+            }}
+            testID={testID ? `${testID}-like` : undefined}
+            style={{ backgroundColor: color.honey }}
+            className={pill}
+          >
+            <Text variant="body" weight="bold">
+              💛 ใช่เลย!
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setI((x) => (x + 1) % quotes.length)}
+            testID={testID ? `${testID}-next` : undefined}
+            className={`${pill} bg-white`}
+          >
+            <Text variant="body" weight="bold">
+              ✨ อีกอัน
+            </Text>
+          </Pressable>
+          {likes > 0 ? (
+            <Pop trigger={likes}>
+              <Text variant="body" weight="bold" testID={testID ? `${testID}-likes` : undefined}>
+                +1 กำลังใจ · วันนี้คุณกดใจแล้ว {likes} ครั้ง
               </Text>
-            </Pressable>
-          ))}
+            </Pop>
+          ) : null}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="กำลังใจถัดไป" onPress={() => go(1)} hitSlop={10} className="h-11 w-11 items-center justify-center">
-          <Text variant="h3" tone="white">
-            →
-          </Text>
-        </Pressable>
       </View>
     </View>
   );

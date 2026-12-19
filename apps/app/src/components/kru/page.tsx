@@ -1,5 +1,5 @@
-import { type Avatar, trialPillText } from '@beeready/shared';
-import { type Href, router } from 'expo-router';
+import { type Avatar, bangkokDay, formatThaiDate, trialPillText } from '@beeready/shared';
+import { type Href, router, usePathname } from 'expo-router';
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
@@ -12,6 +12,8 @@ import {
   FooterBar,
   HeaderBar,
   MenuPanel,
+  NoticePopup,
+  NoticeToast,
   PAGE_COLUMN,
   Popup,
   Reveal,
@@ -25,6 +27,7 @@ import {
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
+import { useMaxDevices } from '@/lib/max-devices';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -36,11 +39,17 @@ export function AvatarBadge({ avatar, size = 36 }: { avatar: Avatar; size?: numb
   return <AvatarCircle id={avatar.id} bg={avatar.color} size={size} />;
 }
 
+/** Paid header pill (approved): "⭐ รายปี ถึง 19 ธ.ค. 70". */
+function paidPill(me: { trial: { state: string }; passUntil?: number | null; passPlan?: 'month' | 'year' | null }): string | null {
+  if (me.trial.state !== 'paid' || !me.passUntil || !me.passPlan) return null;
+  return `⭐ ${me.passPlan === 'year' ? 'รายปี' : 'รายเดือน'} ถึง ${formatThaiDate(bangkokDay(me.passUntil)).replace(/\d\d(\d\d)$/, '$1')}`;
+}
+
 function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
   const trialDays = useTrialDays();
   const me = useKruMe(auth ? { redirect: false, requireProfile: false } : undefined);
   const [open, setOpen] = useState(false);
-  const pill = me ? trialPillText(me.trial) : null;
+  const pill = me ? paidPill(me) ?? trialPillText(me.trial) : null;
   const name = me?.profile?.nickname ?? me?.user.name ?? '';
   return (
     <HeaderBar
@@ -161,12 +170,22 @@ function Footer() {
   );
 }
 
-/** The page's toast (lib/kru-toast): pinned to the bottom of the screen, above the content. */
+/** The page's toast (lib/kru-toast): pinned to the top of the screen, above the content. */
 function KruToast() {
   const t = useKruToast();
   if (!t) return null;
+  if (t.tone === 'done')
+    return (
+      // Top of the screen; on phones under the header, so its button stays tappable.
+      <View pointerEvents="box-none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
+        <SlideUp key={t.id}>
+          <NoticeToast title={t.text} line={t.line} />
+        </SlideUp>
+      </View>
+    );
   return (
-    <View pointerEvents="box-none" className="absolute inset-x-0 bottom-6 z-50 items-center px-4">
+    // Top of the screen like the done toast (L's toast rule), clear of the cookie banner at the bottom.
+    <View pointerEvents="box-none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-4 md:top-4">
       <SlideUp key={t.id}>
         <ToastView text={t.text} tone={t.tone === 'error' ? 'error' : 'info'} onClose={hideToast} />
       </SlideUp>
@@ -236,27 +255,56 @@ export function KruPage({
       </ScrollView>
       <KruToast />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
+      {mounted && auth === undefined ? <TrialEndedPopup /> : null}
     </View>
   );
 }
 
-/** Shown when any /api/kru/* call fails with 401 session_evicted (#50). */
+/** Shown when any /api/kru/* call fails with 401 session_evicted (#50): the approved signed-out popup. */
+const LOCK_SEEN = 'bee-trial-ended-seen';
+const NO_LOCK = ['/kru/plans', '/kru/checkout', '/kru/profile', '/kru/receipt'];
+
+/** Approved lock popup: once per visit after the free trial ends, never on the pay pages. */
+function TrialEndedPopup() {
+  const me = useKruMe({ redirect: false, requireProfile: false });
+  const path = usePathname();
+  const trialDays = useTrialDays();
+  const [seen, setSeen] = useState(() => typeof sessionStorage !== 'undefined' && sessionStorage.getItem(LOCK_SEEN) === '1');
+  const close = () => {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(LOCK_SEEN, '1');
+    setSeen(true);
+  };
+  const show = !!me && me.trial.state === 'expired' && !seen && !NO_LOCK.includes(path);
+  return (
+    <NoticePopup
+      visible={show}
+      onClose={close}
+      sticker="bee-point"
+      title={`ทดลองฟรีครบ ${trialDays} วันแล้ว`}
+      line="ความคืบหน้าและโน้ตยังอยู่ครบ"
+      action={{ label: 'ดูแพ็กเกจ', onPress: () => { close(); router.push('/kru/plans'); }, testID: 'trial-ended-plans' }}
+      secondary={{ label: 'ไว้ทีหลัง', onPress: close, testID: 'trial-ended-later' }}
+      testID="trial-ended-popup"
+    />
+  );
+}
+
 function SessionEvictedPopup() {
   const evicted = useKruSessionEvicted();
+  const devices = useMaxDevices();
   const goLogin = () => {
     clearKruSessionEvicted();
     router.replace('/kru/login');
   };
   return (
-    <Popup visible={evicted} onClose={goLogin} title="ออกจากระบบอัตโนมัติ" testID="session-evicted-popup">
-      <View className="items-center gap-4">
-        <Sticker name="state-lock" size={88} />
-        <Text className="text-center">
-          บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่นเกินจำนวนที่กำหนด ระบบจึงออกจากระบบในอุปกรณ์นี้เพื่อความปลอดภัย
-        </Text>
-        <Button label="เข้าสู่ระบบอีกครั้ง" variant="honey" onPress={goLogin} testID="session-evicted-login" />
-      </View>
-    </Popup>
+    <NoticePopup
+      visible={evicted}
+      sticker="bee-goodbye"
+      title="คุณถูกออกจากระบบ"
+      line={`ใช้ได้พร้อมกัน ${devices} เครื่อง`}
+      action={{ label: 'เข้าสู่ระบบอีกครั้ง', onPress: goLogin, testID: 'session-evicted-login' }}
+      testID="session-evicted-popup"
+    />
   );
 }
 

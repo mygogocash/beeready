@@ -171,18 +171,22 @@ export function AvatarCircle({ id, bg, size = 40 }: { id: string; bg: string; si
 }
 
 /** Practice-intro sticky note: honey paper, sky tape, hard shadow, the learner's affirmation, and a bee. */
-export function StickyNote({ children, testID, bee = true, sticker = 'bee-hold-pencil' }: { children: ReactNode; testID?: string; bee?: boolean; sticker?: StickerName }) {
+export function StickyNote({ children, testID, bee = true, sticker = 'bee-hold-pencil', size = 'md' }: { children: ReactNode; testID?: string; bee?: boolean; sticker?: StickerName; size?: 'md' | 'lg' }) {
   // On narrow phones the bee tucks in, so it does not stick out past the screen edge.
   const narrow = useWindowDimensions().width < 1024;
+  const lg = size === 'lg';
   return (
-    <View testID={testID} className="self-start" style={{ transform: [{ rotate: '-2deg' }] }}>
-      <View style={hardShadow(6, color.ink)} className="min-w-full sm:min-w-[240px] max-w-[360px] gap-1 border border-cocoa-ink bg-[#FFE38A] px-7 pb-7 pt-9">
+    <View testID={testID} className={lg ? 'w-full max-w-[520px] self-center' : 'self-start'} style={{ transform: [{ rotate: '-2deg' }] }}>
+      <View
+        style={hardShadow(lg ? 8 : 6, color.ink)}
+        className={lg ? 'w-full gap-3 border border-cocoa-ink bg-[#FFE38A] px-8 pb-10 pt-12 md:px-12 md:pb-14 md:pt-16' : 'min-w-full sm:min-w-[240px] max-w-[360px] gap-1 border border-cocoa-ink bg-[#FFE38A] px-7 pb-7 pt-9'}
+      >
         {children}
       </View>
-      <View style={{ position: 'absolute', top: -12, left: '35%', width: 96, height: 26, backgroundColor: color.sky, opacity: 0.85 }} />
+      <View style={{ position: 'absolute', top: lg ? -16 : -12, left: '35%', width: lg ? 132 : 96, height: lg ? 34 : 26, backgroundColor: color.sky, opacity: 0.85 }} />
       {bee ? (
-        <View pointerEvents="none" style={{ position: 'absolute', right: narrow ? -10 : -48, top: -70 }}>
-          <Sticker name={sticker} size={112} tilt={6} float />
+        <View pointerEvents="none" style={{ position: 'absolute', right: narrow ? -10 : lg ? -64 : -48, top: lg ? -104 : -70 }}>
+          <Sticker name={sticker} size={lg && !narrow ? 168 : 112} tilt={6} float />
         </View>
       ) : null}
     </View>
@@ -190,12 +194,12 @@ export function StickyNote({ children, testID, bee = true, sticker = 'bee-hold-p
 }
 
 /** สมุดกำลังใจ paper: ring holes, a sky margin line and pale ruled lines. Cream when filled. */
-export function NotebookPaper({ filled, children, testID }: { filled?: boolean; children: ReactNode; testID?: string }) {
+export function NotebookPaper({ filled, children, testID, grow }: { filled?: boolean; children: ReactNode; testID?: string; grow?: boolean }) {
   return (
     <View
       testID={testID}
       style={[hardShadow(6, color.ink), { backgroundColor: filled ? '#FFF6DC' : '#FFFFFF' }]}
-      className="overflow-hidden rounded-[24px] border border-cocoa-ink py-8 pl-16 pr-6 md:pl-[90px] md:pr-12"
+      className={`overflow-hidden rounded-[24px] border border-cocoa-ink py-8 pl-16 pr-6 md:pl-[90px] md:pr-12 ${grow ? 'flex-1' : ''}`}
     >
       <View pointerEvents="none" style={{ position: 'absolute', inset: 0 }}>
         {Array.from({ length: 30 }, (_, i) => (
@@ -203,7 +207,7 @@ export function NotebookPaper({ filled, children, testID }: { filled?: boolean; 
         ))}
         <View style={{ position: 'absolute', top: 0, bottom: 0, left: 50, width: 2, backgroundColor: color.sky }} className="md:left-[66px]" />
         <View style={{ position: 'absolute', left: 16, top: 30, gap: 46 }}>
-          {Array.from({ length: 8 }, (_, i) => (
+          {Array.from({ length: 20 }, (_, i) => (
             <View key={i} className="h-5 w-5 rounded-full border-2 border-cocoa-ink bg-hive-200" />
           ))}
         </View>

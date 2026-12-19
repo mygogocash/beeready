@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, View, type ViewStyle } from 'react-native';
 
-import { Button, ChoiceChips, EmptyState, ErrorState, Loading, PASS_PCT_DEFAULT, Popup, Tabs, Text, TextField, TextLink } from '@/components/bee';
+import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text, TextField, TextLink } from '@/components/bee';
 
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
@@ -18,14 +18,14 @@ import { showToast } from '@/lib/kru-toast';
  * chips with live counts that stay on screen while scrolling, and a filter popup whose button says how
  * many lessons it will show ("แสดง 4 บท") before it is applied.
  */
-type Status = 'any' | 'unrated' | 'below' | 'understood';
+// Two states only, like the lesson cards: learnt (its ลองทำ was done) or not yet.
+type Status = 'any' | 'unrated' | 'understood';
 type TierFilter = 'all' | KruLessonTier;
-const STATUSES: readonly Status[] = ['any', 'unrated', 'below', 'understood'];
+const STATUSES: readonly Status[] = ['any', 'unrated', 'understood'];
 const STATUS_TEXT: Record<Status, string> = {
   any: 'ทั้งหมด',
-  unrated: 'ยังไม่ประเมิน',
-  below: `เข้าใจต่ำกว่า ${PASS_PCT_DEFAULT}%`,
-  understood: `เข้าใจแล้ว ${PASS_PCT_DEFAULT}% ขึ้นไป`,
+  unrated: 'ยังไม่ได้เรียน',
+  understood: 'เรียนแล้ว',
 };
 const TIERS: readonly TierFilter[] = ['all', 'prestudy', 'textbook', 'atlas'];
 const TIER_TEXT: Record<TierFilter, string> = {
@@ -85,8 +85,7 @@ export default function AllLessons() {
     if (q && !`${l.title} ${l.description}`.toLowerCase().includes(q)) return false;
     const u = understanding(l.id);
     if (f.status === 'unrated') return u === null;
-    if (f.status === 'below') return u !== null && u < PASS_PCT_DEFAULT;
-    if (f.status === 'understood') return u !== null && u >= PASS_PCT_DEFAULT;
+    if (f.status === 'understood') return u !== null;
     return true;
   };
   const currentFilter: FilterState = { subject, status, tier, onlyMyMajor };
@@ -98,7 +97,7 @@ export default function AllLessons() {
   const count = (s: string) =>
     countable(status) ? all.filter((l) => matches(l, { ...currentFilter, subject: s })).length : undefined;
   const extra = (status !== 'any' ? 1 : 0) + (tier !== 'all' ? 1 : 0) + (onlyMyMajor ? 1 : 0);
-  const subjects = [{ id: 'all', label: 'All' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))];
+  const subjects = [{ id: 'all', label: 'ทั้งหมด' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))];
   const clearAll = () => {
     setSubject('all');
     setStatus('any');
@@ -109,9 +108,9 @@ export default function AllLessons() {
 
   return (
     <KruPage testID="kru-lessons">
-      <BackLink href={`/kru/part?id=${part.id}`} label="Back" />
+      <BackLink href={`/kru/part?id=${part.id}`} label="กลับ" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
-      <SectionTitle title="All Lessons" sub={`บทเรียนทั้งหมดของ ${part.title}`} />
+      <SectionTitle title="บทเรียนทั้งหมด" sub={`บทเรียนทั้งหมดของ ${part.title}`} />
       <PrintAllRow partId={part.id} />
       {/* One block, so the sticky bar has the whole list to stick across. */}
       <View className="gap-5">
@@ -224,8 +223,8 @@ export default function AllLessons() {
               </View>
             ) : null}
             <View className="gap-2">
-              <Text weight="bold">ความเข้าใจ</Text>
-              <ChoiceChips groupLabel="ความเข้าใจ" options={STATUSES} value={popup.status} label={(s) => STATUS_TEXT[s]} onChange={(s) => setPopup({ ...popup, status: s })} testIDPrefix="filter-status" />
+              <Text weight="bold">สถานะ</Text>
+              <ChoiceChips groupLabel="สถานะ" options={STATUSES} value={popup.status} label={(s) => STATUS_TEXT[s]} onChange={(s) => setPopup({ ...popup, status: s })} testIDPrefix="filter-status" />
             </View>
             <View className="flex-row flex-wrap items-center justify-between gap-3 border-t border-cocoa-200 pt-4">
               <TextLink label="ล้างทั้งหมด" onPress={() => setPopup({ subject: 'all', status: 'any', tier: 'all', onlyMyMajor: false })} />

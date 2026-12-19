@@ -21,7 +21,7 @@ export const KRU_CATALOG: KruCatalog = {
     {
       id: 'a',
       title: 'ภาค ก.',
-      subtitle: 'ความรู้ความสามารถทั่วไป: English, Analysis และ Good teacher',
+      subtitle: 'ความรู้ความสามารถทั่วไป: ภาษาอังกฤษ คิดวิเคราะห์ และข้าราชการที่ดี',
       fullMarks: 200,
       contentReady: true,
       format: 'study',
@@ -30,7 +30,7 @@ export const KRU_CATALOG: KruCatalog = {
           id: 'a-analysis',
           partId: 'a',
           title: 'ความสามารถในการคิดวิเคราะห์',
-          shortTitle: 'Analysis',
+          shortTitle: 'คิดวิเคราะห์',
           fullMarks: 100,
           topics: [
             { id: 'a-analysis-series', title: 'อนุกรมและตัวเลข' },
@@ -46,7 +46,7 @@ export const KRU_CATALOG: KruCatalog = {
           id: 'a-english',
           partId: 'a',
           title: 'ภาษาอังกฤษ',
-          shortTitle: 'English',
+          shortTitle: 'ภาษาอังกฤษ',
           fullMarks: 50,
           topics: [
             { id: 'a-english-grammar', title: 'Grammar' },
@@ -59,7 +59,7 @@ export const KRU_CATALOG: KruCatalog = {
           id: 'a-teacher',
           partId: 'a',
           title: 'ความรู้และลักษณะการเป็นข้าราชการที่ดี',
-          shortTitle: 'Good teacher',
+          shortTitle: 'ข้าราชการที่ดี',
           fullMarks: 50,
           topics: [
             { id: 'a-teacher-law', title: 'กฎหมายการศึกษา' },
@@ -167,8 +167,8 @@ export const KRU_CATALOG: KruCatalog = {
       minutes: 180,
       minutesConfirmed: false,
     },
-    { id: 'a-analysis-1', partId: 'a', kind: 'subject', subjectId: 'a-analysis', number: 1, title: 'ฝึก Analysis ชุดที่ 1', questionCount: 10, topicIds: ['a-analysis-series', 'a-analysis-math', 'a-analysis-conditions', 'a-analysis-summary'] },
-    { id: 'a-english-1', partId: 'a', kind: 'subject', subjectId: 'a-english', number: 1, title: 'ฝึก English ชุดที่ 1', questionCount: 10, topicIds: ['a-english-grammar', 'a-english-vocab', 'a-english-conversation', 'a-english-reading'] },
-    { id: 'a-teacher-1', partId: 'a', kind: 'subject', subjectId: 'a-teacher', number: 1, title: 'ฝึก Good teacher ชุดที่ 1', questionCount: 10, topicIds: ['a-teacher-law', 'a-teacher-ethics', 'a-teacher-rules'] },
+    { id: 'a-analysis-1', partId: 'a', kind: 'subject', subjectId: 'a-analysis', number: 1, title: 'ฝึกคิดวิเคราะห์ ชุดที่ 1', questionCount: 10, topicIds: ['a-analysis-series', 'a-analysis-math', 'a-analysis-conditions', 'a-analysis-summary'] },
+    { id: 'a-english-1', partId: 'a', kind: 'subject', subjectId: 'a-english', number: 1, title: 'ฝึกภาษาอังกฤษ ชุดที่ 1', questionCount: 10, topicIds: ['a-english-grammar', 'a-english-vocab', 'a-english-conversation', 'a-english-reading'] },
+    { id: 'a-teacher-1', partId: 'a', kind: 'subject', subjectId: 'a-teacher', number: 1, title: 'ฝึกข้าราชการที่ดี ชุดที่ 1', questionCount: 10, topicIds: ['a-teacher-law', 'a-teacher-ethics', 'a-teacher-rules'] },
   ],
 };

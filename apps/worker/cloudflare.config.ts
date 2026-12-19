@@ -252,6 +252,9 @@ export default defineConfig((ctx) => {
 					// Fixed fake Stripe values; the tests replace the Stripe client (test/billing.test.ts).
 					STRIPE_SECRET_KEY: bindings.text("sk_test_beeready_fake"),
 					STRIPE_WEBHOOK_SECRET: bindings.text("whsec_beeready_test"),
+					STRIPE_PUBLISHABLE_KEY: bindings.text("pk_test_beeready_fake"),
+					// Fake company PromptPay ID; the tests replace the slip reader (test/promptpay.test.ts).
+					PROMPTPAY_ID: bindings.text("0812345678"),
 					PAYWALL: bindings.text("off"),
 					// The tests mock every outbound fetch: this host is never reached.
 					ANTHROPIC_API_KEY: bindings.text("test-anthropic-key"),
@@ -298,7 +301,7 @@ export default defineConfig((ctx) => {
 	const maintenance = local && devVars.MAINTENANCE ? { MAINTENANCE: bindings.secret() } : {};
 	// Same for Stripe: local only, and only the names .dev.vars has (src/billing.ts).
 	const stripeLocal = Object.fromEntries(
-		["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+		["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PUBLISHABLE_KEY", "PROMPTPAY_ID", "SLIP_VERIFY_KEY"]
 			.filter((k) => local && devVars[k])
 			.map((k) => [k, bindings.secret()]),
 	);

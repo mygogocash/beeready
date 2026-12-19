@@ -1,46 +1,60 @@
 import {
-  EMPTY_INK,
   HIGHLIGHT_OPACITY,
-  INK_COLORS,
-  INK_SIZE,
+  INK_PALETTE,
+  INK_WIDTHS,
+  type InkFont,
   type InkHistory,
+  type InkItem,
+  type InkPage,
   type InkPoint,
   type InkStroke,
-  type InkTool,
+  PENCIL_OPACITY,
   addPoint,
   commit,
   eraseHits,
   eraseSweep,
   inkFits,
-  isInkColor,
+  itemFits,
   parseInk,
+  redo as redoInk,
   strokePath,
   undo as undoInk,
 } from '@beeready/shared';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
+import type { StickerName } from '@/components/bee/stickers';
+import { type PenStyle, PlacedItem, STICKER_PX, WriteButton, WriteToolbar, type WriteTool } from './ink-parts';
+
 import { showToast } from '@/lib/kru-toast';
 import { KRU_INK_PREFIX, kruWritesBlocked, onAccountDeleted, onKruWritesChange, wasDeleted } from '@/lib/store';
 
 /**
- * iPad ink for the lesson page: the whole page is paper. Tools: hand (scroll), pen, highlighter,
- * eraser, 3 colours plus a custom one, undo, and an icon-only export that prints the page with
- * the handwriting (the browser's "Save as PDF"). With an Apple Pencil, fingers keep scrolling
- * and only the pencil writes. Ink is kept on this device per learner and lesson (server sync comes
+ * iPad ink for the lesson page. The reading page shows a floating "write on the lesson" button;
+ * it opens writing mode: the plain lesson (no site header, outline or print row) with blank margins
+ * and the 3-part toolbar (timer · pen styles, eraser, typed notes, stickers, colours, undo/redo ·
+ * save as PDF, share, print, exit and save). Handwriting, notes and stickers show only in writing
+ * mode, where the page has the layout they were placed on. With an Apple Pencil, fingers keep
+ * scrolling and only the pencil writes. Ink is kept on this device per learner and lesson (server sync comes
  * later), under a bee.* key, so clearing BeeReady from the device clears it too.
  *
- * The export leaves out the header and footer. The toolbar shows on tablets (coarse pointer, 700px+ wide) or with ?ink=1; desktop and phones
- * get the plain page, as designed.
+ * The export leaves out the header and footer. Writing mode is offered on tablets (coarse pointer, 700px+ wide) or with ?ink=1;
+ * desktop and phones get the plain page, as designed.
  */
 const key = (userId: string, lessonId: string) => `${KRU_INK_PREFIX}${userId}.${lessonId}`;
 
-function load(storageKey: string): InkStroke[] {
+const EMPTY_PAGE: InkPage = { strokes: [], items: [] };
+
+function load(storageKey: string): InkPage {
   try {
-    return parseInk(JSON.parse(localStorage.getItem(storageKey) ?? 'null')).strokes;
+    const doc = parseInk(JSON.parse(localStorage.getItem(storageKey) ?? 'null'));
+    return { strokes: doc.strokes, items: doc.items ?? [] };
   } catch {
-    return EMPTY_INK.strokes;
+    return EMPTY_PAGE;
   }
 }
+
+const RECENT_KEY = 'bee.ink.recent';
+const uid = () => Math.random().toString(36).slice(2, 10);
 
 function wantsInk(): boolean {
   if (new URLSearchParams(window.location.search).get('ink') === '1') return true;
@@ -49,7 +63,7 @@ function wantsInk(): boolean {
 
 const PRINT_CSS = `
 @media print {
-  [data-ink-toolbar], [data-testid="kru-header"], [data-testid="kru-footer"], [data-testid="kru-toast"] { display: none !important; }
+  [data-ink-toolbar], [role="dialog"], [data-testid="kru-header"], [data-testid="kru-footer"], [data-testid="kru-toast"] { display: none !important; }
   [data-ink-mark] { display: block !important; }
   body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   /* Let the page's scroll view grow so every page prints, not just the first screen. */
@@ -72,13 +86,31 @@ const printFit = (w: number) =>
       } } }`
     : '';
 
-export function LessonInk({ userId, lessonId, children }: { userId: string; lessonId: string; children: ReactNode }) {
+export function LessonInk({
+  userId,
+  lessonId,
+  title,
+  writing,
+  onWritingChange,
+  children,
+}: {
+  userId: string;
+  lessonId: string;
+  title?: string;
+  writing: boolean;
+  onWritingChange: (on: boolean) => void;
+  children: ReactNode;
+}) {
   const storageKey = key(userId, lessonId);
   const [enabled, setEnabled] = useState(false);
-  const [tool, setTool] = useState<InkTool>('hand');
-  const [color, setColor] = useState<string>(INK_COLORS[0]);
-  const [custom, setCustom] = useState<string | null>(null);
-  const [hist, setHist] = useState<InkHistory>({ past: [], present: [] });
+  const [tool, setTool] = useState<WriteTool>('pen');
+  const [penStyle, setPenStyle] = useState<PenStyle>('pen');
+  const [sizeStep, setSizeStep] = useState(2);
+  const [color, setColor] = useState<string>(INK_PALETTE[0]);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [textStyle, setTextStyle] = useState<{ font: InkFont; bold: boolean; underline: boolean }>({ font: 'sarabun', bold: false, underline: false });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [hist, setHist] = useState<InkHistory<InkPage>>({ past: [], present: EMPTY_PAGE });
   const [live, setLive] = useState<InkStroke | null>(null);
   const [width, setWidth] = useState(0);
   // The content's height: strokes drawn at another height are not shown (see inkFits).
@@ -89,12 +121,22 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   const warned = useRef(false);
   const drawing = useRef<{ id: number; stroke: InkStroke } | null>(null);
   const erasing = useRef<{ id: number; last: InkPoint; start: InkStroke[]; left: InkStroke[] } | null>(null);
+  const page = hist.present;
 
   useEffect(() => {
     setEnabled(wantsInk());
     setHist({ past: [], present: load(storageKey) });
     setLoadedFor(storageKey);
   }, [storageKey]);
+
+  useEffect(() => {
+    try {
+      const r = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+      if (Array.isArray(r)) setRecent(r.filter((c): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c)).slice(0, 5));
+    } catch {
+      // No recent colours yet.
+    }
+  }, []);
 
   // The tools follow the viewport: a split view widened past 700 px (or narrowed) turns them on
   // (or off) without a reload; ?ink=1 keeps them on.
@@ -104,6 +146,18 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     mq.addEventListener?.('change', on);
     return () => mq.removeEventListener?.('change', on);
   }, []);
+
+  // Writing mode: only the lesson and the tools (no site header or footer), from the top.
+  const isWriting = enabled && writing;
+  useEffect(() => {
+    if (!isWriting) return;
+    document.body.classList.add('kru-writing');
+    scrollerOf(box.current ?? document.body).scrollTo?.({ top: 0 });
+    return () => document.body.classList.remove('kru-writing');
+  }, [isWriting]);
+  useEffect(() => {
+    if (!enabled && writing) onWritingChange(false);
+  }, [enabled, writing, onWritingChange]);
 
   // Printing: the paper's width could switch the lesson's own breakpoints (a column stacking under
   // another), moving the text from under the strokes. Each element keeps its on-screen width and
@@ -150,7 +204,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     () =>
       onAccountDeleted(() => {
         if (!wasDeleted(userId)) return;
-        setHist({ past: [], present: [] });
+        setHist({ past: [], present: EMPTY_PAGE });
         setLive(null);
         drawing.current = null;
         erasing.current = null;
@@ -178,7 +232,8 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     }
     withheld.current = false;
     try {
-      if (hist.present.length) localStorage.setItem(storageKey, JSON.stringify({ v: 1, strokes: hist.present }));
+      if (page.strokes.length || page.items.length)
+        localStorage.setItem(storageKey, JSON.stringify({ v: 1, strokes: page.strokes, ...(page.items.length ? { items: page.items } : {}) }));
       else localStorage.removeItem(storageKey);
     } catch {
       // Storage full or blocked: the ink still works for this visit, but say it won't be kept.
@@ -187,7 +242,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
         showToast('บันทึกลายมือไว้ในเครื่องนี้ไม่ได้ (พื้นที่เต็มหรือถูกปิดไว้) ลายมือจะหายเมื่อปิดหน้านี้ ส่งออกเป็น PDF เก็บไว้ก่อนได้', 'error');
       }
     }
-  }, [hist.present, storageKey, loadedFor, userId, writeCheck]);
+  }, [page, storageKey, loadedFor, userId, writeCheck]);
 
   useEffect(() => {
     const el = box.current;
@@ -204,6 +259,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     const r = box.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
+  const setStrokes = (strokes: InkStroke[]) => setHist((h) => ({ ...h, present: { ...h.present, strokes } }));
 
   // Fingers scroll once a pencil has been used (palm rejection); otherwise any pointer writes.
   const writes = (e: React.PointerEvent) => tool !== 'hand' && (e.pointerType === 'pen' || !penSeen.current);
@@ -230,16 +286,40 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
       // Ignore if pointer capture is rejected by the browser.
     }
     const p = pointAt(e);
-    if (tool === 'eraser') {
-      const hits = new Set(eraseHits(hist.present, p, width, undefined, height));
-      // No hit: the same array, so a drag that erases nothing adds no undo step.
-      erasing.current = { id: e.pointerId, last: p, start: hist.present, left: hits.size ? hist.present.filter((_, i) => !hits.has(i)) : hist.present };
-      setHist((h) => ({ ...h, present: erasing.current!.left }));
+    if (tool === 'text') {
+      // A tap on the paper starts a new note there, in the chosen font and colour. No default
+      // focus move: it would take the focus straight off the new note.
+      e.preventDefault();
+      if (editing) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        return;
+      }
+      const item: InkItem = { kind: 'text', id: uid(), x: Math.round(p[0]), y: Math.round(p[1] - 14), w: width || 1, ...(height ? { h: height } : {}), scale: 1, text: '', color, ...textStyle };
+      setHist((h) => ({ ...h, present: { ...h.present, items: [...h.present.items, item] } }));
+      setEditing(item.id);
       return;
     }
-    const t = tool as 'pen' | 'highlighter';
-    drawing.current = { id: e.pointerId, stroke: { tool: t, color, size: INK_SIZE[t], w: width || 1, ...(height ? { h: height } : {}), points: [p] } };
-    setLive(drawing.current.stroke);
+    if (tool === 'sticker') return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (tool === 'eraser') {
+      const hits = new Set(eraseHits(page.strokes, p, width, undefined, height));
+      // No hit: the same array, so a drag that erases nothing adds no undo step.
+      erasing.current = { id: e.pointerId, last: p, start: page.strokes, left: hits.size ? page.strokes.filter((_, i) => !hits.has(i)) : page.strokes };
+      setStrokes(erasing.current.left);
+      return;
+    }
+    const hl = penStyle === 'highlighter';
+    const stroke: InkStroke = {
+      tool: hl ? 'highlighter' : 'pen',
+      ...(hl || penStyle === 'pen' ? {} : { style: penStyle }),
+      color,
+      size: INK_WIDTHS[penStyle][sizeStep - 1],
+      w: width || 1,
+      ...(height ? { h: height } : {}),
+      points: [p],
+    };
+    drawing.current = { id: e.pointerId, stroke };
+    setLive(stroke);
   };
 
   // Erases what the eraser crossed since its last point (fast drags skip over strokes otherwise).
@@ -248,7 +328,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     er.last = p;
     if (hits.size) {
       er.left = er.left.filter((_, i) => !hits.has(i));
-      setHist((h) => ({ ...h, present: er.left }));
+      setStrokes(er.left);
     }
   };
 
@@ -289,7 +369,10 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
       sweep(er, pointAt(e));
       erasing.current = null;
       // One undo step for the whole eraser drag.
-      setHist((h) => commit({ past: h.past, present: er.start }, er.left === er.start ? er.start : er.left));
+      setHist((h) => {
+        const start = { ...h.present, strokes: er.start };
+        return commit({ ...h, present: start }, er.left === er.start ? start : { ...h.present, strokes: er.left });
+      });
       return;
     }
     const d = drawing.current;
@@ -298,7 +381,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     setLive(null);
     // pointerup can carry a last move of its own (no pointermove before it): the stroke ends there.
     const stroke = { ...d.stroke, points: addPoint(d.stroke.points, pointAt(e)) };
-    setHist((h) => commit(h, [...h.present, stroke]));
+    setHist((h) => commit(h, { ...h.present, strokes: [...h.present.strokes, stroke] }));
   };
 
   const onCancel = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -309,7 +392,7 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
     const er = erasing.current;
     if (er && er.id === e.pointerId) {
       erasing.current = null;
-      setHist((h) => ({ ...h, present: er.start }));
+      setHist((h) => ({ ...h, present: { ...h.present, strokes: er.start } }));
       return;
     }
     if (drawing.current?.id === e.pointerId) {
@@ -321,16 +404,70 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   // Not during a stroke or an eraser drag: its end would put back what the undo took away.
   const doUndo = useCallback(() => {
     if (drawing.current || erasing.current) return;
+    setEditing(null);
     setHist(undoInk);
   }, []);
-  const exportPdf = () => window.print();
+  const doRedo = useCallback(() => {
+    if (drawing.current || erasing.current) return;
+    setEditing(null);
+    setHist(redoInk);
+  }, []);
 
-  const pick = (c: string) => {
+  const pickColor = (c: string) => {
     setColor(c);
-    if (tool === 'hand' || tool === 'eraser') setTool('pen');
+    if (tool === 'hand' || tool === 'eraser' || tool === 'sticker') setTool('pen');
+    // A colour picked while typing colours that note too.
+    if (editing) updateItem(editing, (it) => (it.kind === 'text' ? { ...it, color: c } : it));
+    if (!(INK_PALETTE as readonly string[]).includes(c)) {
+      const next = [c, ...recent.filter((r) => r !== c)].slice(0, 5);
+      setRecent(next);
+      try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        // Recent colours are a nicety.
+      }
+    }
+  };
+  const updateItem = (id: string, f: (it: InkItem) => InkItem) =>
+    setHist((h) => {
+      const items = h.present.items.map((it) => (it.id === id ? f(it) : it));
+      return commit(h, { ...h.present, items });
+    });
+  const setText = (p: { font?: InkFont; bold?: boolean; underline?: boolean }) => {
+    setTextStyle((t) => ({ ...t, ...p }));
+    if (editing) updateItem(editing, (it) => (it.kind === 'text' ? { ...it, ...p } : it));
+  };
+  const placeSticker = (name: StickerName) => {
+    // In the right-hand margin, level with the middle of the screen; drag it from there.
+    const el = box.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const midY = Math.max(0, window.innerHeight / 2 - r.top);
+    const x = Math.max(0, Math.min(r.width - STICKER_PX, r.width - STICKER_PX - 24));
+    const item: InkItem = { kind: 'sticker', id: uid(), x: Math.round(x), y: Math.round(midY - STICKER_PX / 2), w: width || 1, ...(height ? { h: height } : {}), scale: 1, sticker: name };
+    setHist((h) => commit(h, { ...h.present, items: [...h.present.items, item] }));
+    setTool('sticker');
+  };
+  const share = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: title ?? 'BeeReady', url });
+      else {
+        await navigator.clipboard.writeText(url);
+        showToast('คัดลอกลิงก์บทเรียนแล้ว');
+      }
+    } catch {
+      // The learner closed the share sheet.
+    }
+  };
+  const exit = () => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setEditing(null);
+    onWritingChange(false);
+    showToast('บันทึกแล้ว');
   };
 
-  const active = enabled && tool !== 'hand';
+  const active = isWriting && tool !== 'hand';
   const draw = (s: InkStroke, i: number | string) => (
     <path
       key={i}
@@ -340,62 +477,100 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
       strokeWidth={s.size}
       strokeLinecap="round"
       strokeLinejoin="round"
-      opacity={s.tool === 'highlighter' ? HIGHLIGHT_OPACITY : 1}
+      opacity={s.tool === 'highlighter' ? HIGHLIGHT_OPACITY : s.style === 'pencil' ? PENCIL_OPACITY : 1}
       style={s.tool === 'highlighter' ? { mixBlendMode: 'multiply' } : undefined}
     />
   );
 
-  const hidden = hist.present.filter((s) => !inkFits(s, width, height)).length;
+  const hidden = isWriting ? page.strokes.filter((s) => !inkFits(s, width, height)).length + page.items.filter((it) => !itemFits(it, width, height)).length : 0;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-      <style>{PRINT_CSS + printFit(width)}</style>
-      {hidden ? (
-        <div data-testid="ink-hidden" role="status" style={{ fontSize: 14, color: '#6B7280' }}>
-          มีลายมือ {hidden} เส้นที่เขียนตอนหน้าจอหรือเนื้อหาต่างจากนี้ (เช่น ตอนหมุนเครื่องอีกแนว หรือก่อนเปิดเฉลยในแบบทดสอบ) ทำให้หน้าเหมือนตอนเขียนเพื่อดูหรือแก้ไข
-        </div>
-      ) : null}
-      {enabled ? (
-        <Toolbar
+      <style>{PRINT_CSS + WRITING_CSS + printFit(width)}</style>
+      {isWriting ? (
+        <WriteToolbar
           tool={tool}
-          setTool={setTool}
-          color={color}
-          pick={pick}
-          custom={custom}
-          setCustom={(c) => {
-            setCustom(c);
-            pick(c);
+          setTool={(t) => {
+            setTool(t);
+            if (t !== 'text') (document.activeElement as HTMLElement | null)?.blur?.();
           }}
+          penStyle={penStyle}
+          setPenStyle={setPenStyle}
+          sizeStep={sizeStep}
+          setSizeStep={setSizeStep}
+          color={color}
+          pickColor={pickColor}
+          recent={recent}
+          font={textStyle.font}
+          bold={textStyle.bold}
+          underline={textStyle.underline}
+          setText={setText}
+          placeSticker={placeSticker}
           canUndo={hist.past.length > 0}
+          canRedo={(hist.future?.length ?? 0) > 0}
           undo={doUndo}
-          exportPdf={exportPdf}
+          redo={doRedo}
+          save={() => window.print()}
+          share={() => void share()}
+          print={() => window.print()}
+          exit={exit}
+          timerDone={() => showToast('หมดเวลาแล้ว')}
         />
       ) : null}
+      {hidden ? (
+        <div data-testid="ink-hidden" role="status" style={{ fontSize: 14, color: '#6B7280' }}>
+          มีลายมือ {hidden} ชิ้นที่เขียนตอนหน้าจอหรือเนื้อหาต่างจากนี้ (เช่น ตอนหมุนเครื่องอีกแนว หรือก่อนเปิดเฉลยในแบบทดสอบ) ทำให้หน้าเหมือนตอนเขียนเพื่อดูหรือแก้ไข
+        </div>
+      ) : null}
+      {enabled && !writing ? <WriteButton onPress={() => onWritingChange(true)} /> : null}
       <div ref={box} data-testid="ink-page" style={{ position: 'relative' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>{children}</div>
-        <svg
-          data-testid="ink-layer"
-          width="100%"
-          height="100%"
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onPointerCancel={onCancel}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            overflow: 'visible',
-            pointerEvents: active ? 'auto' : 'none',
-            // No browser panning on the layer while writing: after a pencil is seen, fingers scroll
-            // the page through onMove (touch-action can't tell a pencil from a finger).
-            touchAction: active ? 'none' : 'pan-y',
-            cursor: active ? (tool === 'eraser' ? 'cell' : 'crosshair') : undefined,
-          }}
-        >
-          {/* Only strokes drawn at this page width sit on their text (see inkFits); the others come
-              back when the page is that wide again, e.g. the tablet turned back. */}
-          {hist.present.map((s, i) => (inkFits(s, width, height) ? draw(s, i) : null))}
-          {live ? draw(live, 'live') : null}
-        </svg>
+        {isWriting ? (
+          <>
+            <svg
+              data-testid="ink-layer"
+              width="100%"
+              height="100%"
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onCancel}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                overflow: 'visible',
+                pointerEvents: active ? 'auto' : 'none',
+                // No browser panning on the layer while writing: after a pencil is seen, fingers scroll
+                // the page through onMove (touch-action can't tell a pencil from a finger).
+                touchAction: active ? 'none' : 'pan-y',
+                cursor: active ? (tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : 'crosshair') : undefined,
+              }}
+            >
+              {/* Only strokes drawn at this page width sit on their text (see inkFits); the others come
+                  back when the page is that wide again, e.g. the tablet turned back. */}
+              {page.strokes.map((s, i) => (inkFits(s, width, height) ? draw(s, i) : null))}
+              {live ? draw(live, 'live') : null}
+            </svg>
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+              {page.items.map((it) =>
+                itemFits(it, width, height) ? (
+                  <PlacedItem
+                    key={it.id}
+                    item={it}
+                    tool={tool}
+                    editing={editing === it.id}
+                    onEdit={setEditing}
+                    onChange={(next) => updateItem(it.id, () => next)}
+                    onRemove={() => {
+                      // A note that was never typed in leaves no undo step.
+                      if (it.kind === 'text' && !it.text) setHist((h) => ({ ...h, present: { ...h.present, items: h.present.items.filter((x) => x.id !== it.id) } }));
+                      else setHist((h) => commit(h, { ...h.present, items: h.present.items.filter((x) => x.id !== it.id) }));
+                    }}
+                  />
+                ) : null,
+              )}
+            </div>
+          </>
+        ) : null}
         <div
           data-ink-mark
           aria-hidden
@@ -415,136 +590,10 @@ export function LessonInk({ userId, lessonId, children }: { userId: string; less
   );
 }
 
-const TOOLS: { id: InkTool; label: string; icon: string }[] = [
-  { id: 'hand', label: 'เลื่อนหน้า', icon: '✋' },
-  { id: 'pen', label: 'ปากกา', icon: '✎' },
-  { id: 'highlighter', label: 'ไฮไลต์', icon: '▮' },
-  { id: 'eraser', label: 'ยางลบ', icon: '⌫' },
-];
-
-function Toolbar(props: {
-  tool: InkTool;
-  setTool: (t: InkTool) => void;
-  color: string;
-  pick: (c: string) => void;
-  custom: string | null;
-  setCustom: (c: string) => void;
-  canUndo: boolean;
-  undo: () => void;
-  exportPdf: () => void;
-}) {
-  const btn = (on: boolean): React.CSSProperties => ({
-    minWidth: 44,
-    height: 44,
-    borderRadius: 12,
-    border: '1px solid ' + (on ? '#111827' : '#E5E7EB'),
-    background: on ? '#111827' : '#FFFFFF',
-    color: on ? '#FFFFFF' : '#111827',
-    fontSize: 18,
-    cursor: 'pointer',
-  });
-  const dot = (c: string, on: boolean): React.CSSProperties => ({
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    background: c,
-    border: on ? '3px solid #FFFFFF' : '1px solid #E5E7EB',
-    boxShadow: on ? '0 0 0 2px #111827' : undefined,
-    cursor: 'pointer',
-  });
-  return (
-    <div
-      data-ink-toolbar
-      data-testid="ink-toolbar"
-      role="toolbar"
-      aria-label="เครื่องมือเขียน"
-      style={{
-        position: 'sticky',
-        top: 8,
-        zIndex: 5,
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: 8,
-        padding: 8,
-        borderRadius: 16,
-        border: '1px solid #E5E7EB',
-        background: '#FFFFFF',
-        alignSelf: 'flex-start',
-      }}
-    >
-      {TOOLS.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          aria-label={t.label}
-          title={t.label}
-          aria-pressed={props.tool === t.id}
-          data-testid={`ink-${t.id}`}
-          onClick={() => props.setTool(t.id)}
-          style={btn(props.tool === t.id)}
-        >
-          {t.icon}
-        </button>
-      ))}
-      <span style={{ width: 1, height: 28, background: '#E5E7EB' }} />
-      {INK_COLORS.map((c) => (
-        <button
-          key={c}
-          type="button"
-          aria-label={`สี ${c}`}
-          data-testid={`ink-color-${c.slice(1)}`}
-          onClick={() => props.pick(c)}
-          style={dot(c, props.color === c)}
-        />
-      ))}
-      <label
-        title="เลือกสีอื่น"
-        style={{
-          ...dot(props.custom ?? '#FFFFFF', props.custom !== null && props.color === props.custom),
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: 18,
-          color: '#111827',
-          position: 'relative',
-        }}
-      >
-        {props.custom ? '' : '+'}
-        <input
-          type="color"
-          aria-label="เลือกสีอื่น"
-          data-testid="ink-color-custom"
-          value={props.custom ?? '#7C3AED'}
-          onChange={(e) => isInkColor(e.target.value) && props.setCustom(e.target.value)}
-          style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }}
-        />
-      </label>
-      <span style={{ width: 1, height: 28, background: '#E5E7EB' }} />
-      <button
-        type="button"
-        aria-label="ย้อนกลับ"
-        title="ย้อนกลับ"
-        data-testid="ink-undo"
-        disabled={!props.canUndo}
-        onClick={props.undo}
-        style={{ ...btn(false), opacity: props.canUndo ? 1 : 0.4 }}
-      >
-        ↶
-      </button>
-      <button
-        type="button"
-        aria-label="ส่งออกเป็น PDF"
-        title="ส่งออกเป็น PDF"
-        data-testid="ink-export"
-        onClick={props.exportPdf}
-        style={btn(false)}
-      >
-        ⤓
-      </button>
-    </div>
-  );
-}
+/** Writing mode hides the site header and footer: the screen is the lesson and the tools. */
+const WRITING_CSS = `
+body.kru-writing [data-testid="kru-header"], body.kru-writing [data-testid="kru-footer"] { display: none !important; }
+`;
 
 /** The element that scrolls the page around `el`: the nearest scrollable ancestor, else the document. */
 function scrollerOf(el: Element): Element {

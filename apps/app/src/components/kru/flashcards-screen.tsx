@@ -63,7 +63,8 @@ function shuffleCards(cards: KruFlashcard[]): KruFlashcard[] {
 
 /** Interactive active-recall flashcards screen (/kru/flashcards). */
 export function FlashcardsScreen() {
-  const params = useLocalSearchParams<{ part?: string; subject?: string }>();
+  const params = useLocalSearchParams<{ part?: string; subject?: string; topic?: string }>();
+  const topics = params.topic ? params.topic.split(',') : null;
   const initialPart: PartFilter =
     params.part === 'a' || params.part === 'b' || params.part === 'c' ? params.part : 'all';
 
@@ -120,13 +121,14 @@ export function FlashcardsScreen() {
     if (subjectFilter !== 'all') {
       list = list.filter((c) => c.subjectId === subjectFilter);
     }
+    if (topics) list = list.filter((c) => !!c.topicId && topics.includes(c.topicId));
     if (onlyMyMajor && learnerMajorId) {
       list = list.filter((c) => c.majorId === learnerMajorId);
     }
     if (!deckOrder) return list;
     const rank = new Map(deckOrder.map((id, i) => [id, i]));
     return [...list].sort((a, b) => (rank.get(a.id) ?? 99999) - (rank.get(b.id) ?? 99999));
-  }, [partCards, subjectFilter, onlyMyMajor, learnerMajorId, deckOrder]);
+  }, [partCards, subjectFilter, onlyMyMajor, learnerMajorId, deckOrder, params.topic]);
 
   // Reset cursor and flip state when filter changes.
   useEffect(() => {

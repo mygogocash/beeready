@@ -119,7 +119,7 @@ export function CircleButton({
   accessibilityLabel: string;
   testID?: string;
 }) {
-  const bg = { white: 'bg-white', cream: 'bg-hive-200', sky: 'bg-sky-500' }[tone];
+  const bg = { white: 'bg-white', cream: 'bg-hive-200', sky: 'bg-sky-100' }[tone];
   const rot = icon === 'right' ? -90 : open ? 180 : 0;
   const glyph =
     icon === 'close' ? (

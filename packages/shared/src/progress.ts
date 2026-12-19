@@ -118,6 +118,8 @@ export interface FeaturesResponse {
   tutor: boolean;
   emailVerification?: boolean;
   env: string;
+  /** How many devices one account may use at once (admin setting). */
+  maxDevices?: number;
   /** PostHog for this environment; null when no project key is configured (local, CI). */
   posthog: PosthogConfig | null;
 }

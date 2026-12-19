@@ -46,7 +46,7 @@ export default function Portfolio() {
         </Text>
       </Card>
 
-      <SectionTitle title="Portfolio Guide" sub="เปิดทีละหมวด อ่านวิธีทำ ดูตัวอย่าง แล้วติ๊กรายการที่ทำเสร็จ" />
+      <SectionTitle title="คู่มือแฟ้มสะสมผลงาน" sub="เปิดทีละหมวด อ่านวิธีทำ ดูตัวอย่าง แล้วติ๊กรายการที่ทำเสร็จ" />
       <View className="gap-6 md:gap-[30px]" testID="portfolio-sections">
         {PORTFOLIO_SECTIONS.map((s) => {
           const done = sectionDone(progress, s);

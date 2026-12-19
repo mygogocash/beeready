@@ -24,6 +24,12 @@ function installFakeStripe() {
 			},
 		},
 	};
+	loose.paymentIntents = {
+		create: async (p: unknown) => {
+			state.checkoutParams.push(p);
+			return { id: "pi_test_1", client_secret: "pi_test_1_secret_x" };
+		},
+	};
 	stripeFactory.make = () => fake;
 }
 
@@ -269,5 +275,22 @@ describe("webhook", () => {
 		expect((await client.post("/api/account/delete", { confirm: "ลบ", userId: id, requestId: crypto.randomUUID() })).status).toBe(200);
 		expect(await passes(id)).toHaveLength(0);
 		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pass_sale WHERE id = 'cs_f'").first<{ n: number }>())!.n).toBe(1);
+	});
+});
+
+describe("in-app card form", () => {
+	it("creates a card-only intent and the webhook grants the pass once", async () => {
+		const { client, id } = await signedInUser("card1");
+		const res = await client.post("/api/billing/intent", { plan: "year", userId: id });
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		expect(res.body).toMatchObject({ clientSecret: "pi_test_1_secret_x", publishableKey: "pk_test_beeready_fake" });
+		expect(state.checkoutParams[0]).toMatchObject({ currency: "thb", allowed_payment_method_types: ["card"], metadata: { user_id: id, plan: "year", source: "element" } });
+		const pi = { id: "pi_card_1", object: "payment_intent", status: "succeeded", currency: "thb", amount_received: res.body.price * 100, metadata: { user_id: id, plan: "year", source: "element" } };
+		expect((await sendEvent(client, "payment_intent.succeeded", pi)).status).toBe(200);
+		expect((await sendEvent(client, "payment_intent.succeeded", pi)).status).toBe(200);
+		expect(await passes(id)).toHaveLength(1);
+		// Checkout-session intents carry no source: they are granted by the session event, not here.
+		await sendEvent(client, "payment_intent.succeeded", { ...pi, id: "pi_card_2", metadata: { user_id: id, plan: "year" } });
+		expect(await passes(id)).toHaveLength(1);
 	});
 });

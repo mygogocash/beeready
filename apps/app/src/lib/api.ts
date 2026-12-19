@@ -1,4 +1,7 @@
 import type {
+  CardIntentResponse,
+  PaymentRow,
+  PromptPayOrder,
   AccessResponse,
   AnalyticsIdResponse,
   AttemptRequest,
@@ -9,6 +12,9 @@ import type {
   DisplayNameResponse,
   FeaturesResponse,
   FreeRoundGradeResponse,
+  FreePlayerProfile,
+  FreeRankAllResponse,
+  FreeRankResponse,
   FreeRoundResponse,
   PassPlan,
   PromoResponse,
@@ -181,9 +187,36 @@ export const api = {
   /** Stripe Checkout URL for a one-time pass: the app sends the browser there. */
   billingCheckout: (plan: PassPlan, userId: string, opts?: { returnTo?: '/kru/plans' | '/account'; checkoutKey?: string }) =>
     request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId, ...opts }),
+  billingHistory: () => request<{ rows: PaymentRow[] }>('GET', '/api/billing/history'),
+  /** In-app card form: a PaymentIntent the Stripe Payment Element confirms. */
+  billingIntent: (plan: PassPlan, userId: string, checkoutKey?: string) =>
+    request<CardIntentResponse>('POST', '/api/billing/intent', { plan, userId, checkoutKey }),
+  /** Direct PromptPay: a new order with its QR (SVG). */
+  promptpayOrder: (plan: PassPlan) => request<PromptPayOrder>('POST', '/api/billing/promptpay', { plan }),
+  promptpayGet: (id: string) => request<PromptPayOrder>('GET', `/api/billing/promptpay/${encodeURIComponent(id)}`),
+  promptpayReview: (id: string) => request<PromptPayOrder>('POST', `/api/billing/promptpay/${encodeURIComponent(id)}/review`, {}),
+  /** Sends the slip picture itself as the body. */
+  promptpaySlip: async (id: string, image: Blob): Promise<PromptPayOrder> => {
+    const res = await fetch(`${getApiOrigin()}/api/billing/promptpay/${encodeURIComponent(id)}/slip`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': image.type || 'image/jpeg' },
+      body: image,
+    });
+    const data = parse(await res.text());
+    if (!res.ok) throw errorOf(res, data);
+    return data as PromptPayOrder;
+  },
   /** The public free round: no sign-in. */
   freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
-  freeRoundGrade: (round: number, answers: (number | null)[]) =>
-    request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers }),
+  freeRoundGrade: (round: number, answers: (number | null)[], play?: { player: string; durationMs: number; profile: FreePlayerProfile }) =>
+    request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers, ...play }),
+  /** Today's ranking for this browser's player id (and whether it is open yet). */
+  freeRank: (player: string) => request<FreeRankResponse>('GET', `/api/free-round/rank?player=${encodeURIComponent(player)}`),
+  freeRankAll: (player: string, opts: { major?: string; offset?: number } = {}) =>
+    request<FreeRankAllResponse>(
+      'GET',
+      `/api/free-round/rank/all?player=${encodeURIComponent(player)}${opts.major ? `&major=${encodeURIComponent(opts.major)}` : ''}${opts.offset ? `&offset=${opts.offset}` : ''}`,
+    ),
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}),
 };

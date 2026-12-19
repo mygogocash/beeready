@@ -139,8 +139,12 @@ export interface Question {
 export interface KeyedQuestion extends Question {
   /** Index into `choices`. */
   answerIndex: number;
-  /** Short explanation shown after answering. */
+  /** Short explanation shown after answering; in the kru เฉลย it is the แนวคิด (concept). */
   explanation: string;
+  /** Optional numbered วิธีทำ steps of the kru เฉลย. */
+  steps?: string[];
+  /** Optional คำนวณ lines of the kru เฉลย (maths only). */
+  calc?: string[];
   /** Optional legal/syllabus citation shown after answering (server-only until review). */
   refRule?: string;
   /** Optional common-trap note shown after answering (server-only until review). */
@@ -178,7 +182,7 @@ export const PUBLIC_PACK_FIELDS = [
 ] as const satisfies readonly (keyof QuestionPack)[];
 
 /** Fields that hold the answer key. They must never appear in a pack served to the browser. */
-export const ANSWER_FIELDS = ['answerIndex', 'explanation', 'refRule', 'trapNote'] as const satisfies readonly (keyof KeyedQuestion)[];
+export const ANSWER_FIELDS = ['answerIndex', 'explanation', 'steps', 'calc', 'refRule', 'trapNote'] as const satisfies readonly (keyof KeyedQuestion)[];
 
 function pick<T extends object>(source: T, fields: readonly string[]): Partial<T> {
   const out: Record<string, unknown> = {};

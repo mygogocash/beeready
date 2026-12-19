@@ -93,7 +93,7 @@ export function Highlight({
   className?: string;
   testID?: string;
 }) {
-  const bg = { honey: 'bg-hive-500', white: 'bg-white', sky: 'bg-sky-500', cream: 'bg-hive-200' }[tone];
+  const bg = { honey: 'bg-hive-500', white: 'bg-white', sky: 'bg-sky-100', cream: 'bg-hive-200' }[tone];
   const variant: TextVariant = size;
   const heading = size === 'h4' || size === 'h3' || size === 'h2';
   return (

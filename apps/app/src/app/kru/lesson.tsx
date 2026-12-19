@@ -1,9 +1,9 @@
 import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 
-import { Button, Card, Highlight, LessonBanner, Loading, NumberDot, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
+import { Button, Card, Highlight, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
 import { KruRichText, QuizRow } from '@/components/kru/choices';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
@@ -45,7 +45,7 @@ function Block({ block }: { block: LessonBlock }) {
       return (
         <View style={{ borderStyle: 'dashed' }} className="flex-row gap-3 rounded-[18px] border border-cocoa-900 bg-hive-50 p-4">
           <Highlight size="caption">ทริก</Highlight>
-          <KruRichText text={block.text} variant="small" className="flex-1" />
+          <KruRichText text={block.text.replace(/^\s*ทริก\s*[:：]\s*/, '')} variant="small" className="flex-1" />
         </View>
       );
     case 'trap':
@@ -118,6 +118,8 @@ function LessonView({ id }: { id: string }) {
   const submission = useRef<{ key: string; id: string } | null>(null);
   const [result, setResult] = useState<KruQuizResponse | null>(null);
   const [showAll, setShowAll] = useState(false);
+  // iPad writing mode (LessonInk): the plain lesson, centred with blank margins to write in.
+  const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [seen, setSeen] = useState<string[]>([]);
   // The trial ended while the lesson was open: no more reading saves or checks from this page.
@@ -273,12 +275,18 @@ function LessonView({ id }: { id: string }) {
 
   return (
     <KruPage testID="kru-lesson" onScroll={onScroll}>
-      <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id}>
-        <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
-        <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} />
-        <PrintRow lessonId={info.id} owner={me.user.id} />
-        <View className="flex-row flex-wrap gap-10 md:mt-6">
-          <View className="w-full gap-1 md:w-60" testID="lesson-outline">
+      <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id} title={doc.title} writing={writing} onWritingChange={setWriting}>
+        {writing ? (
+          <WritingHeader tags={[part.title, doc.kicker ?? info.title]} title={doc.title} subtitle={doc.subtitle} />
+        ) : (
+          <>
+            <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
+            <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} />
+            <PrintRow lessonId={info.id} owner={me.user.id} />
+          </>
+        )}
+        <View className={writing ? 'flex-row justify-center' : 'flex-row flex-wrap gap-10 md:mt-6'}>
+          <View className="w-full gap-1 md:w-60" style={writing ? { display: 'none' } : undefined} testID="lesson-outline">
             <Text variant="h4" className="mb-2">
               ในบทนี้
             </Text>
@@ -294,7 +302,7 @@ function LessonView({ id }: { id: string }) {
               </Text>
             </View>
           </View>
-          <View className="min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12">
+          <View className={writing ? 'w-full max-w-[760px] gap-12' : 'min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12'}>
             {doc.sections.map((s, i) => (
               <View key={s.id} className="gap-4" ref={(n) => void (offsets.current[s.id] = n)}>
                 <View className="flex-row items-center gap-3">
@@ -362,6 +370,35 @@ function LessonView({ id }: { id: string }) {
         </View>
       </LessonInk>
     </KruPage>
+  );
+}
+
+/**
+ * The lesson's heading in writing mode (L's pick 3): light, so the page stays paper. Sky tags, the
+ * title over a honey highlighter stroke, the subtitle, the bee holding a pencil, a dashed line.
+ */
+function WritingHeader({ tags, title, subtitle }: { tags: string[]; title: string; subtitle?: string }) {
+  return (
+    <View className="w-full max-w-[760px] flex-row items-end gap-4 self-center pb-6" style={{ borderBottomWidth: 2, borderStyle: 'dashed', borderColor: '#4A2C1C' }} testID="writing-header">
+      <View className="flex-1 gap-3">
+        <View className="flex-row flex-wrap gap-2">
+          {tags.filter(Boolean).map((t) => (
+            <Text key={t} variant="small" weight="bold" className="rounded-full bg-sky-100 px-3 py-1">
+              {t}
+            </Text>
+          ))}
+        </View>
+        <View className="flex-row">
+          <Text variant="h2" style={{ backgroundImage: 'linear-gradient(transparent 58%, #FFC93C 58%, #FFC93C 92%, transparent 92%)', paddingHorizontal: 4 } as object}>
+            {title}
+          </Text>
+        </View>
+        {subtitle ? (
+          <Text tone="muted">{subtitle}</Text>
+        ) : null}
+      </View>
+      <Image source={STICKERS['bee-hold-pencil'].src} style={{ width: 120, height: 120 }} resizeMode="contain" accessibilityIgnoresInvertColors />
+    </View>
   );
 }
 

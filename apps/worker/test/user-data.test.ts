@@ -29,6 +29,7 @@ const D1_NOT_PER_USER: Record<string, string> = {
 	question_report: "copy of a learner report for the admin inbox: no user ID, 180-day retention (src/reports.ts)",
 	kru_setting: "site-wide official dates and full-set times pushed by the admin (src/kru/settings.ts): no user data",
 	email_verify_binding: "short-lived email verification token binding: cascades on user delete, pruned by daily cron after expiry",
+	free_play: "free daily exam ranking (no sign-in): a random browser ID and the nickname typed for it, no account link",
 	session_eviction: "evicted session token hashes (no user ID): pruned by daily cron after 24 hours",
 };
 

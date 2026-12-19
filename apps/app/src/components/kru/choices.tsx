@@ -152,7 +152,7 @@ export function ChoiceList({
         const picked = choice === i;
         const right = review && review.answerIndex === i;
         const wrongPick = review && picked && !review.correct;
-        const bg = !review && picked ? color.sky : right ? '#D7F0E0' : wrongPick ? '#FBE0E1' : 'transparent';
+        const bg = !review && picked ? color.sky100 : right ? '#D7F0E0' : wrongPick ? '#FBE0E1' : 'transparent';
         return (
           <Pressable
             key={i}
@@ -212,7 +212,7 @@ function Explanation({ question, review }: { question: Question; review: KruRevi
 export function NumberedQuestion(props: Parameters<typeof ChoiceList>[0] & { n: number }) {
   const r = props.review;
   return (
-    <Card tone={r ? 'cream' : 'white'} size="card" className="gap-4" testID={`q-${props.question.id}`}>
+    <Card tone="white" size="card" className="gap-4" style={r ? { backgroundColor: REVIEW_CARD } : undefined} testID={`q-${props.question.id}`}>
       <View className="flex-row gap-4">
         <Text variant="h3" className="w-12">
           {String(props.n).padStart(2, '0')}
@@ -220,15 +220,91 @@ export function NumberedQuestion(props: Parameters<typeof ChoiceList>[0] & { n: 
         <View className="flex-1">
           <KruQuestionBody question={props.question} testID={`qb-${props.question.id}`} />
         </View>
-        {r ? <StatusTag status={r.correct ? 'ok' : 'error'} label={r.correct ? 'ถูก' : 'ผิด'} /> : null}
       </View>
-      <View className="md:pl-16">
-        <ChoiceList {...props} />
-      </View>
+      <View className="md:pl-16">{r ? <ReviewAnswer question={props.question} review={r} /> : <ChoiceList {...props} />}</View>
     </Card>
   );
 }
 
+/** Warm grey of a scored question card (L's pick C): calmer than the cream practice cards. */
+const REVIEW_CARD = '#F3EFE9';
+
+/**
+ * A scored question in the results: only the right answer and the learner's wrong one (two boxes
+ * filling the row, L's pick 3), then the เฉลย as rows: แนวคิด, วิธีทำ, คำนวณ (pick A).
+ */
+function ReviewAnswer({ question, review }: { question: Question; review: KruReviewItem }) {
+  const wrong = !review.correct && review.choice !== null ? review.choice : null;
+  const box = (label: string, i: number, ok: boolean) => (
+    <View
+      testID={`${ok ? 'answer-right' : 'answer-wrong'}-${question.id}`}
+      style={{ backgroundColor: ok ? '#E8F6EC' : '#FDECEC', borderColor: ok ? '#2E9B57' : '#D9534F' }}
+      className="min-w-[120px] flex-1 gap-0.5 rounded-[16px] border-[1.5px] px-4 py-3 md:px-5 md:py-3.5"
+    >
+      <Text variant="small" weight="bold" tone="muted">
+        {label}
+      </Text>
+      <Text variant="lead" weight={ok ? 'bold' : 'regular'} tone={ok ? 'ink' : 'danger'} className={ok ? '' : 'line-through'}>
+        {CHOICE_LETTERS[i]}. {question.choices[i]}
+      </Text>
+    </View>
+  );
+  return (
+    <View className="gap-1">
+      <View className="flex-row gap-3 md:gap-4">
+        {box('คำตอบที่ถูก', review.answerIndex, true)}
+        {wrong !== null ? box('คุณตอบ', wrong, false) : null}
+        {review.choice === null ? (
+          <View className="min-w-[120px] flex-1 justify-center rounded-[16px] border-[1.5px] border-cocoa-200 px-4 py-3 md:px-5 md:py-3.5">
+            <Text variant="body" tone="muted">
+              ข้อนี้ยังไม่ได้ตอบ
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      <ExplanationRows review={review} />
+    </View>
+  );
+}
+
+function ExplanationRows({ review }: { review: KruReviewItem }) {
+  const rows: [string, ReactNode][] = [['แนวคิด', <KruRichText key="c" variant="body" text={review.explanation} />]];
+  if (review.steps?.length)
+    rows.push([
+      'วิธีทำ',
+      <View key="s" className="gap-1">
+        {review.steps.map((t, i) => (
+          <Text key={i} variant="body">
+            {i + 1}. {t}
+          </Text>
+        ))}
+      </View>,
+    ]);
+  if (review.calc?.length)
+    rows.push([
+      'คำนวณ',
+      <View key="k" className="gap-1">
+        {review.calc.map((t, i) => (
+          <Text key={i} variant="body">
+            {t}
+          </Text>
+        ))}
+      </View>,
+    ]);
+  return (
+    <View className="mt-3 gap-2 border-t border-cocoa-900 pt-4" testID="explanation">
+      <Highlight size="small">เฉลย</Highlight>
+      {rows.map(([label, body], i) => (
+        <View key={label} className={`gap-1 py-2.5 md:flex-row md:gap-4 ${i < rows.length - 1 ? 'border-b border-dashed border-cocoa-200' : ''}`}>
+          <Text variant="body" weight="bold" className="md:w-28">
+            {label}
+          </Text>
+          <View className="flex-1">{body}</View>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 /**
  * One question of the lesson's ลองทำ list (design: one card, numbered rows, choices side by side,

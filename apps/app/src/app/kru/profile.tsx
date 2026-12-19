@@ -1,4 +1,4 @@
-import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor } from '@beeready/shared';
+import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, type PaymentRow, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -8,7 +8,7 @@ import { Button, Card, Divider, Download, ErrorState, Highlight, Loading, Pencil
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPicker, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
-import { ApiError } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { showToast, toastError } from '@/lib/kru-toast';
 import { saveFile } from '@/lib/save-file';
@@ -72,7 +72,9 @@ export default function Profile() {
             {providerLabels ? `เข้าสู่ระบบด้วย ${providerLabels} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
           </Text>
         </View>
-        {me.trial.state === 'paid' ? null : (
+        {hasActivePass ? (
+          <PassLeft until={passUntil!} plan={me.passPlan ?? null} />
+        ) : me.trial.state === 'paid' ? null : (
           <View testID="trial-countdown" className="w-full gap-2 md:w-auto md:min-w-[280px] md:max-w-[600px] md:flex-1">
             <View>
               <Text variant="small" tone="muted">
@@ -92,6 +94,8 @@ export default function Profile() {
           </View>
         )}
       </Card>
+
+      <PaymentHistory key={`pay-${me.user.id}`} />
 
       <View className="flex-row flex-wrap items-start gap-8 md:gap-10">
         <View className="min-w-full gap-8 sm:min-w-[300px] flex-[1.15]">
@@ -585,5 +589,70 @@ function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean;
         <Button variant="danger" label="ลบถาวร" onPress={confirm} busy={busy} disabled={!ready} testID="delete-confirm" />
       </View>
     </Popup>
+  );
+}
+
+const DAY_MS = 86_400_000;
+
+/** Paid banner side (approved): days left of the pass, green bar, end date. */
+function PassLeft({ until, plan }: { until: number; plan: 'month' | 'year' | null }) {
+  const left = Math.max(0, Math.ceil((until - Date.now()) / DAY_MS));
+  const total = plan === 'month' ? 30 : 365;
+  return (
+    <View testID="pass-left" className="w-full gap-2 md:w-auto md:min-w-[280px] md:max-w-[482px] md:flex-1">
+      <View className="flex-row items-center justify-between">
+        <Text variant="small" tone="muted">ใช้งานได้อีก</Text>
+        {plan ? (
+          <View className="rounded-full bg-cocoa-900 px-3 py-0.5">
+            <Text variant="caption" weight="bold" tone="honey">{plan === 'year' ? 'แพ็กเกจรายปี' : 'แพ็กเกจรายเดือน'}</Text>
+          </View>
+        ) : null}
+      </View>
+      <View className="flex-row items-baseline gap-2">
+        <Text variant="num" weight="bold">{left}</Text>
+        <Text variant="h4">วัน</Text>
+      </View>
+      <View className="h-4 rounded-full border-[1.5px] border-cocoa-900 bg-white p-0.5">
+        <View className="h-full rounded-full bg-[#2E9E5B]" style={{ width: `${Math.min(100, Math.round((left / total) * 100))}%` }} />
+      </View>
+      <Text variant="small" tone="muted" className="text-right">{`หมดวันที่ ${formatThaiDate(bangkokDay(until))} · ไม่ตัดเงินอัตโนมัติ`}</Text>
+    </View>
+  );
+}
+
+/** Approved payment history: date, plan · method, amount ✓ ชำระแล้ว, receipt link. */
+function PaymentHistory() {
+  const [rows, setRows] = useState<PaymentRow[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.billingHistory().then((r) => alive && setRows(r.rows)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!rows || rows.length === 0) return null;
+  return (
+    <View testID="payment-history" className="rounded-[24px] border-2 border-cocoa-900 bg-white px-4 py-5 md:rounded-[28px] md:px-8 md:py-7">
+      <View className="flex-row items-center justify-between gap-3">
+        <Text variant="h4" weight="bold" className="md:text-[24px]">ประวัติการชำระเงิน</Text>
+        <TextLink href="/kru/plans" label="ซื้อเพิ่ม/ต่ออายุ" size="body" testID="history-buy" />
+      </View>
+      <View className="mt-3.5">
+        {rows.map((r) => (
+          <View key={r.id} className="flex-row flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#EADBBE] py-4">
+            <Text variant="small" tone="muted" className="w-full md:w-[200px] md:text-[17px] md:text-cocoa-ink">
+              {`${formatThaiDate(bangkokDay(r.paidAt))} · ${new Date(r.paidAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })}`}
+            </Text>
+            <Text className="flex-1">{`แพ็กเกจ${r.plan === 'year' ? 'รายปี' : 'รายเดือน'} · ${r.method === 'promptpay' ? 'พร้อมเพย์' : 'บัตร'}`}</Text>
+            <Text weight="bold" tone={r.refunded ? 'muted' : 'success'} className="md:w-[140px]">
+              {`฿${r.amount.toLocaleString('th-TH')} ${r.refunded ? 'คืนเงินแล้ว' : '✓ ชำระแล้ว'}`}
+            </Text>
+            <View className="w-full md:w-[160px] md:items-end">
+              <TextLink href={`/kru/receipt?id=${encodeURIComponent(r.id)}` as never} label="ดูใบเสร็จ" size="body" testID="history-receipt" />
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }

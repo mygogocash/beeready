@@ -279,11 +279,15 @@ describe("Issue #46: daily plan & strict Bangkok streak", () => {
 		expect(sub1.status).toBe(200);
 		const afterDay1 = await client.get<KruDailyPlanResponse>("/api/kru/daily");
 		expect(afterDay1.body).toMatchObject({ day: "2026-12-18", doneToday: 5, completed: true, streak: 1, longestStreak: 1 });
+		// Today's achievement per ภาค: all 5 answered and right.
+		const day1Today = Object.values(afterDay1.body.today ?? {});
+		expect(day1Today.reduce((n, t) => n + t.done, 0)).toBe(5);
+		expect(day1Today.reduce((n, t) => n + t.right, 0)).toBe(5);
 
 		// Day 2 just after Bangkok midnight (2026-12-18T17:01:00Z = 2026-12-19 00:01+07:00)
 		vi.setSystemTime(Date.parse("2026-12-18T17:01:00Z"));
 		const beforeDay2 = await client.get<KruDailyPlanResponse>("/api/kru/daily");
-		expect(beforeDay2.body).toMatchObject({ day: "2026-12-19", doneToday: 0, completed: false, streak: 1, longestStreak: 1 });
+		expect(beforeDay2.body).toMatchObject({ day: "2026-12-19", doneToday: 0, completed: false, streak: 1, longestStreak: 1, today: {} });
 
 		const start2 = await client.post<KruOpenAttemptResponse>("/api/kru/daily/start", {});
 		expect(start2.status).toBe(201);

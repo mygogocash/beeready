@@ -43,7 +43,7 @@ export function StatusTag({ status, label, testID }: { status: Status; label: st
 /** The round sky number of a focus chip, a section number, a calendar legend. */
 export function NumberDot({ n, size = 24 }: { n: number | string; size?: number }) {
   return (
-    <View style={{ width: size, height: size }} className="items-center justify-center rounded-full bg-sky-500">
+    <View style={{ width: size, height: size }} className="items-center justify-center rounded-full bg-sky-100">
       <Text variant="caption" weight="medium">
         {n}
       </Text>
@@ -66,7 +66,7 @@ export function NumberChip({ n, label, value }: { n: number; label: string; valu
 export function TrialPill({ text, testID }: { text: string; testID?: string }) {
   return (
     <View testID={testID} className="flex-row items-center gap-2 rounded-full border border-cocoa-900 bg-hive-500 px-3.5 py-1.5">
-      <View className="h-2 w-2 rounded-full bg-cocoa-ink" />
+      {text.startsWith('⭐') ? null : <View className="h-2 w-2 rounded-full bg-cocoa-ink" />}
       <Text variant="small" weight="medium">
         {text}
       </Text>

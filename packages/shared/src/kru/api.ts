@@ -24,6 +24,8 @@ export interface KruMeResponse {
   };
   trial: TrialStatus;
   passUntil?: number | null;
+  /** Plan of the pass that ends last (header pill "รายปี ถึง …"), when paid. */
+  passPlan?: 'month' | 'year' | null;
   planSource?: 'pass' | 'promo' | 'trial' | 'expired';
   /** null until register step 1 is saved (a LINE or Google sign-up still fills it in). */
   profile: KruProfile | null;
@@ -35,6 +37,10 @@ export interface KruReviewItem {
   choice: number | null;
   answerIndex: number;
   explanation: string;
+  /** วิธีทำ steps, when the question has them. */
+  steps?: string[];
+  /** คำนวณ lines, when the question has them. */
+  calc?: string[];
   refRule?: string;
   trapNote?: string;
   correct: boolean;
@@ -221,6 +227,8 @@ export interface KruDailyPlanResponse {
   day: string;
   target: number;
   doneToday: number;
+  /** Questions answered today and how many were right, per ภาค (from every practice). */
+  today?: Record<string, { done: number; right: number }>;
   completed: boolean;
   streak: number;
   longestStreak: number;

@@ -410,6 +410,8 @@ function reviewOf(answers: ScoredKruAnswer[], book: QuestionBook = kruQuestions)
       choice: a.choice,
       answerIndex: q.answerIndex,
       explanation: q.explanation,
+      ...(q.steps?.length ? { steps: q.steps } : {}),
+      ...(q.calc?.length ? { calc: q.calc } : {}),
       ...(q.refRule !== undefined ? { refRule: q.refRule } : {}),
       ...(q.trapNote !== undefined ? { trapNote: q.trapNote } : {}),
       correct: a.correct,
@@ -558,6 +560,9 @@ export function kruRoutes(deps: KruDeps) {
       },
       trial: w.trial,
       passUntil: w.trial.passUntil ?? null,
+      passPlan: w.trial.passUntil
+        ? ((await c.env.DB.prepare('SELECT plan FROM pass WHERE user_id = ? AND revoked_at IS NULL ORDER BY expires_at DESC LIMIT 1').bind(w.user.id).first<{ plan: 'month' | 'year' }>())?.plan ?? null)
+        : null,
       planSource: w.trial.planSource,
       profile,
     };
@@ -1033,16 +1038,18 @@ export function kruRoutes(deps: KruDeps) {
     const today = bangkokDay(Date.now());
     const target = activeLearning().dailyPlanSize;
     const [stats, open, resolved] = await Promise.all([
-      w.store.dailyStats({ today }),
+      w.store.dailyStats({ today, since: Date.parse(`${today}T00:00:00+07:00`) }),
       w.store.openAttempt({ kind: 'daily', refId: `daily:${today}` }),
       resolveKruCatalog(c.env),
     ]);
+    const byPart = stats.todayByPart ?? {};
     const streakInfo = computeStreak(stats.activeDays, today);
     const poolSize = resolved.totalQuestions ? Math.max(kruQuestions.size, resolved.totalQuestions) : kruQuestions.size;
     const body: KruDailyPlanResponse = {
       day: today,
       target,
       doneToday: stats.doneToday,
+      today: byPart,
       completed: stats.doneToday >= target,
       streak: streakInfo.current,
       longestStreak: streakInfo.longest,

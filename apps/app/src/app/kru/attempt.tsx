@@ -558,12 +558,14 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
               <Button variant="outline" size="sm" label="ลองบันทึกอีกครั้ง" onPress={() => void flush()} />
             </View>
           ) : null}
-          <View className="mt-2 flex-row flex-wrap items-center justify-between gap-3">
-            <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} disabled={takenOver || gone || busy} testID="test-submit" />
-            <View className="flex-row gap-2">
-              <Button variant="outline" label="ย้อนกลับ" onPress={() => go(state.current - 1)} disabled={state.current === 0} />
-              <Button variant="outline" label="ถัดไป" onPress={() => go(state.current + 1)} disabled={state.current === open.questions.length - 1} testID="test-next" />
-            </View>
+          {/* L's rule: ส่งคำตอบ shows only on the last question; earlier ones show ย้อนกลับ / ถัดไป. */}
+          <View className="mt-2 flex-row items-center justify-between gap-3">
+            <Button variant="outline" label="ย้อนกลับ" onPress={() => go(state.current - 1)} disabled={state.current === 0} />
+            {state.current === open.questions.length - 1 || timeUp ? (
+              <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} disabled={takenOver || gone || busy} testID="test-submit" />
+            ) : (
+              <Button label="ถัดไป" onPress={() => go(state.current + 1)} testID="test-next" />
+            )}
           </View>
         </View>
         <Card testID="test-panel" tone="cream" size="card" outline={false} className="min-w-full sm:min-w-[280px] flex-1 gap-4 lg:max-w-[360px]">
@@ -724,7 +726,7 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
   const kind = a.kind;
   const isSpecial = kind === 'mistakes' || kind === 'daily';
   const part = kruPart(catalog, result.set.partId);
-  const backHref = kind === 'mistakes' ? '/kru/mistakes' : kind === 'daily' ? '/kru' : part ? `/kru/part?id=${part.id}` : '/kru';
+  const backHref = kind === 'mistakes' ? `/kru/mistakes?part=${part?.id ?? 'a'}` : kind === 'daily' ? '/kru' : part ? `/kru/part?id=${part.id}` : '/kru';
   // The attempt's score: a full set weights subjects by their marks (not correct / total).
   const pct = attemptPct(a);
   const wrong = result.review.filter((r) => !r.correct);
@@ -797,12 +799,12 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
         {!isSpecial ? (
           <Button label="ฝึกชุดนี้อีกครั้ง" onPress={() => router.push(`/kru/set?id=${result.set.id}`)} />
         ) : kind === 'mistakes' ? (
-          <Button href="/kru/mistakes" label="กลับไปสมุดข้อผิด" />
+          <Button href={`/kru/mistakes?part=${part?.id ?? 'a'}`} label="กลับไปสมุดข้อผิด" />
         ) : (
           <Button href="/kru" label="กลับหน้าแรก" />
         )}
         {wrong.length > 0 && kind !== 'mistakes' ? (
-          <Button variant="honey" href="/kru/mistakes" label="ทบทวนข้อที่ผิดทั้งหมด" testID="result-mistakes-link" />
+          <Button variant="honey" href={`/kru/mistakes?part=${part?.id ?? 'a'}`} label="ทบทวนข้อที่ผิดทั้งหมด" testID="result-mistakes-link" />
         ) : null}
         {part && !isSpecial ? (
           <Button variant="outline" href={`/kru/part?id=${part.id}`} label={`กลับหน้า ${part.title}`} />

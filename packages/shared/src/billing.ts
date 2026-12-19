@@ -90,7 +90,47 @@ export interface BillingStatus {
   };
   /** Latest pass expiry (Unix ms), or null if the user never bought one. */
   passUntil: number | null;
+  /** In-app card form (Stripe Payment Element) is ready: publishable key + secrets exist. */
+  card?: boolean;
+  /** Direct PromptPay QR + slip check is ready (company PromptPay ID set). */
+  promptpay?: boolean;
 }
+
+/** In-app card payment: the Payment Element confirms this PaymentIntent. */
+export interface CardIntentResponse {
+  clientSecret: string;
+  publishableKey: string;
+  price: number;
+}
+
+/**
+ * Direct PromptPay order (QR to the company account + slip check).
+ * open: waiting for a slip; paid: slip checked, pass granted; review: the team checks it by hand;
+ * rejected: the slip did not match (see reason), a new slip can be sent.
+ */
+export type PromptPayStatus = 'open' | 'paid' | 'review' | 'rejected';
+export type SlipReason = 'amount' | 'receiver' | 'too_old' | 'duplicate' | 'unreadable';
+
+export interface PromptPayOrder {
+  id: string;
+  plan: PassPlan;
+  amount: number;
+  /** QR stops being shown after this (Unix ms); a slip can still be sent later. */
+  qrExpiresAt: number;
+  status: PromptPayStatus;
+  reason?: SlipReason | null;
+  /** Amount read from the last slip, when it did not match. */
+  slipAmount?: number | null;
+  /** When the slip was paid (Unix ms), from the slip. */
+  paidAt?: number | null;
+  /** Pass end after a paid order. */
+  passUntil?: number | null;
+  /** QR image (SVG markup), only on create. */
+  qrSvg?: string;
+}
+
+/** Most a slip image may weigh. */
+export const SLIP_MAX_BYTES = 2 * 1024 * 1024;
 
 export type PromoKind = 'promo' | 'trial';
 
@@ -149,7 +189,78 @@ export interface FreeRoundGradeRequest {
   round: number;
   /** One choice index per question, in order; null = skipped. */
   answers: (number | null)[];
+  /** The visitor's random id (kept in this browser): the daily ranking counts one play per id. */
+  player?: string;
+  /** Time taken on the set, ms (ties in the ranking go to the faster one). */
+  durationMs?: number;
+  /** The prescreen answers (each one may be skipped). */
+  profile?: FreePlayerProfile;
 }
 export interface FreeRoundGradeResponse {
   results: { questionId: string; correct: boolean; answerIndex: number }[];
+  /** The daily ranking after this play (when a player id was sent). */
+  rank?: FreeRankResponse;
+}
+
+/** Prescreen (approved B, L 2026-12-19): one tap per screen, every question skippable. */
+export const FREE_EDUCATION = ['กำลังเรียน ป.ตรี', 'จบ ป.ตรี', 'ป.โท ขึ้นไป'] as const;
+export const FREE_MAJORS = ['ปฐมวัย', 'ประถม', 'ภาษาไทย', 'คณิต', 'วิทย์', 'อังกฤษ', 'สังคม', 'อื่น ๆ'] as const;
+export const FREE_ATTEMPTS = ['ครั้งแรก', 'ครั้งที่ 2', '3 ครั้งขึ้นไป'] as const;
+export interface FreePlayerProfile {
+  nickname?: string;
+  education?: (typeof FREE_EDUCATION)[number];
+  major?: (typeof FREE_MAJORS)[number];
+  attempt?: (typeof FREE_ATTEMPTS)[number];
+}
+/** Longest nickname shown in the ranking. */
+export const FREE_NICKNAME_MAX = 20;
+/** The ranking opens once this many people played the day's set (default; the admin may change it). */
+export const FREE_RANK_MIN_PLAYERS = 100;
+
+export interface FreeRankRow {
+  rank: number;
+  nickname: string;
+  score: number;
+  /** Time taken, ms. */
+  ms: number;
+  me?: boolean;
+}
+
+/** GET /api/free-round/rank: today's ranking for one player (by id). Resets with each new set. */
+export interface FreeRankResponse {
+  round: number;
+  /** People who played the set. */
+  total: number;
+  minPlayers: number;
+  /** False until total reaches minPlayers: the page shows "ครบ 100 คน เปิดอันดับ". */
+  open: boolean;
+  /** This player's play, when they played this set. */
+  me: (FreeRankRow & { beatPct: number; questions: number; answers: (number | null)[] }) | null;
+  /** How many places one more right answer would have gained (0 when already first). */
+  gainForOneMore: number;
+  /** Top 7 (open ranking only). */
+  top: FreeRankRow[];
+}
+
+/** GET /api/free-round/rank/all: the whole ranking, a page at a time, optionally one major. */
+export interface FreeRankAllResponse {
+  round: number;
+  total: number;
+  rows: FreeRankRow[];
+  me: FreeRankRow | null;
+  nextOffset: number | null;
+}
+
+/** One paid pass on the profile's payment history and its receipt. */
+export interface PaymentRow {
+  id: string;
+  /** Receipt number, e.g. BR-2569-000123 (Buddhist year of payment + ledger sequence). */
+  receiptNo: string;
+  plan: PassPlan;
+  amount: number;
+  method: 'promptpay' | 'card';
+  paidAt: number;
+  startsAt: number;
+  expiresAt: number;
+  refunded: boolean;
 }

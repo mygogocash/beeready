@@ -22,7 +22,7 @@ const TONE: Record<CardTone, string> = {
   cream: 'bg-hive-200',
   honey: 'bg-hive-500',
   cocoa: 'bg-cocoa-900',
-  sky: 'bg-sky-500',
+  sky: 'bg-sky-100',
 };
 const RADIUS: Record<CardSize, string> = { panel: 'rounded-[32px] md:rounded-[45px]', card: 'rounded-[30px]', box: 'rounded-[24px]' };
 const PAD: Record<CardSize, string> = { panel: 'p-6 md:p-10 lg:p-[60px]', card: 'p-5 md:p-8', box: 'p-5' };

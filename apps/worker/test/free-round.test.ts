@@ -1,4 +1,5 @@
-import type { FreeRoundGradeResponse, FreeRoundResponse } from "@beeready/shared";
+import type { FreeRankAllResponse, FreeRankResponse, FreeRoundGradeResponse, FreeRoundResponse } from "@beeready/shared";
+import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 import { ROUND_EPOCH, ROUND_MS, roundAt, roundIds } from "../src/free-round";
@@ -57,5 +58,74 @@ describe("free round", () => {
 			raw: JSON.stringify({ round: current.round, pad: "x".repeat(16 * 1024 + 10) }),
 		});
 		expect(big.status).toBe(413);
+	});
+
+	it("keeps a daily ranking: first play counts, locked until 100 players, then top 7 and your place", async () => {
+		const client = new Client();
+		const { current } = (await client.get<FreeRoundResponse>("/api/free-round")).body;
+		const right = current.questions.map((q) => question(q.id).answerIndex);
+		const three = right.map((a, i) => (i < 3 ? a : null));
+		const me = "player-me-0001";
+		const first = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", {
+			round: current.round,
+			answers: three,
+			player: me,
+			durationMs: 326_000,
+			profile: { nickname: "  มายด์\u202e  ", education: "จบ ป.ตรี", major: "ไม่มีวิชานี้", attempt: "ครั้งแรก" },
+		});
+		expect(first.status).toBe(200);
+		expect(first.body.rank?.open).toBe(false);
+		expect(first.body.rank?.top).toEqual([]);
+		expect(first.body.rank?.me).toMatchObject({ rank: 1, nickname: "มายด์", score: 3, answers: three });
+		// A retake the same day doesn't replace the first play.
+		await client.post("/api/free-round/grade", { round: current.round, answers: right, player: me, durationMs: 1000 });
+		const db = (env as unknown as { DB: D1Database }).DB;
+		const row = await db.prepare("SELECT score, major FROM free_play WHERE round = ? AND player = ?").bind(current.round, me).first<{ score: number; major: string | null }>();
+		expect(row).toEqual({ score: 3, major: null });
+
+		// 120 more players: 10 got everything, the rest 1 to 9 right.
+		const stmts = [];
+		for (let i = 0; i < 120; i++) {
+			const score = i < 10 ? 10 : 1 + (i % 9);
+			stmts.push(
+				db
+					.prepare("INSERT INTO free_play (round, player, nickname, education, major, attempt, score, ms, answers, created_at) VALUES (?1, ?2, ?3, NULL, ?4, NULL, ?5, ?6, '[]', ?7)")
+					.bind(current.round, `p-${String(i).padStart(6, "0")}`, `คน${i}`, i % 2 ? "คณิต" : "ภาษาไทย", score, 100_000 + i * 1000, i),
+			);
+		}
+		await db.batch(stmts);
+		const r = await client.get<FreeRankResponse>(`/api/free-round/rank?player=${me}`);
+		expect(r.body.total).toBe(121);
+		expect(r.body.open).toBe(true);
+		expect(r.body.top).toHaveLength(7);
+		expect(r.body.top[0]).toMatchObject({ rank: 1, score: 10, nickname: "คน0" });
+		// Everyone with 3 or more right was faster than 5:26, so all of them are above.
+		let ahead = 0;
+		for (let i = 0; i < 120; i++) if ((i < 10 ? 10 : 1 + (i % 9)) >= 3) ahead++;
+		expect(r.body.me?.rank).toBe(ahead + 1);
+		expect(r.body.gainForOneMore).toBeGreaterThan(0);
+		expect(r.body.me!.beatPct).toBe(Math.floor(((121 - r.body.me!.rank) / 121) * 100));
+
+		const all = await client.get<FreeRankAllResponse>(`/api/free-round/rank/all?player=${me}`);
+		expect(all.body.rows).toHaveLength(50);
+		expect(all.body.nextOffset).toBe(50);
+		expect(all.body.me?.rank).toBe(r.body.me?.rank);
+		const page3 = await client.get<FreeRankAllResponse>(`/api/free-round/rank/all?offset=100`);
+		expect(page3.body.rows).toHaveLength(21);
+		expect(page3.body.nextOffset).toBeNull();
+		const maths = await client.get<FreeRankAllResponse>(`/api/free-round/rank/all?major=คณิต&player=${me}`);
+		expect(maths.body.total).toBe(60);
+		expect(maths.body.rows.every((x, i) => x.rank === i + 1)).toBe(true);
+		expect(maths.body.me).toBeNull();
+	});
+
+	it("shows no place for a visitor who hasn't played and never stores a bad id", async () => {
+		const client = new Client();
+		const { current } = (await client.get<FreeRoundResponse>("/api/free-round")).body;
+		const r = await client.get<FreeRankResponse>("/api/free-round/rank?player=nobody-000001");
+		expect(r.body.me).toBeNull();
+		const bad = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: current.questions.map(() => null), player: "x" });
+		expect(bad.status).toBe(200);
+		expect(bad.body.rank).toBeUndefined();
 	});
 });

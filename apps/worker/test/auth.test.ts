@@ -96,6 +96,7 @@ describe("GET /api/features", () => {
 			tutor: true,
 			emailVerification: false,
 			env: "localhost",
+			maxDevices: 2,
 			posthog: { key: "phc_testOnlyKey0123456789abcdef", host: "https://posthog.test.invalid" },
 		});
 	});

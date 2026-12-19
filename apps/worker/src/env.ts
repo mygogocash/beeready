@@ -24,6 +24,8 @@ export interface Env {
   GUEST_CLEANUP_DRY_RUN?: string;
   /** Launch promo size and length (src/promo.ts); defaults 1000 spots, 60 days. */
   PROMO_SPOTS?: string;
+  /** People who must play the free daily set before its ranking opens (default 100). */
+  FREE_RANK_MIN?: string;
   PROMO_DAYS?: string;
   /** "on": learners without a pass or free period get the free tier only (src/access.ts). Anything else: no limits. */
   PAYWALL?: string;
@@ -61,6 +63,17 @@ export interface Env {
    */
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  /** Stripe publishable key (pk_..., not secret): turns on the in-app card form (Payment Element). */
+  STRIPE_PUBLISHABLE_KEY?: string;
+  /**
+   * Company PromptPay ID (phone 0xxxxxxxxx, or 13-digit tax ID): turns on the direct PromptPay QR
+   * and slip check (src/promptpay.ts). Unset: the PromptPay tab is hidden.
+   */
+  PROMPTPAY_ID?: string;
+  /** Slip-check API key (EasySlip, undeclared secret). Unset: every slip goes to the team to check. */
+  SLIP_VERIFY_KEY?: string;
+  /** Optional private bucket that keeps slip images for the team's check. */
+  SLIP_R2?: R2Bucket;
   /**
    * Resend API key (send-only), an undeclared Worker secret like MAINTENANCE. Set: email sign-ups
    * must verify their address before they can sign in (see auth.ts). Unset (local, tests): no mail

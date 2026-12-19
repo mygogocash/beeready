@@ -1,270 +1,178 @@
 import { type BillingStatus, DEFAULT_PRICING, type PassPlan, bangkokDay, formatThaiDate } from '@beeready/shared';
-import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Pressable, Text as RNText, View, useWindowDimensions } from 'react-native';
 
-import { Button, Card, ErrorState, Highlight, Loading, Pill, Sticker, Text } from '@/components/bee';
-import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
-import { ApiError, api } from '@/lib/api';
-import { errorMessage, kruApi } from '@/lib/kru-api';
-import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { Loading, NoticePopup, Sticker } from '@/components/bee';
+import { BackLink, KruPage } from '@/components/kru/page';
+import { api } from '@/lib/api';
+import { useKruMe } from '@/lib/kru-hooks';
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH')}`;
 
-/** One-time pass plans page for ครูผู้ช่วย (#49). */
+const COLOR = /(^|\s)text-(white|cocoa-|hive-|\[#)/;
+
+/** Text at the approved mock's exact sizes (Sarabun body, Space Grotesk headings). */
+export function PT({ className = '', children, testID }: { className?: string; children: ReactNode; testID?: string }) {
+  return (
+    <RNText testID={testID} className={`${COLOR.test(className) ? '' : 'text-cocoa-ink'} ${/font-head/.test(className) ? '' : 'font-body'} ${className}`}>
+      {children}
+    </RNText>
+  );
+}
+
+function Tick({ children }: { children: string }) {
+  return <PT className="text-[16px] leading-[26px]">{`✓  ${children}`}</PT>;
+}
+
+function PlanCard({
+  plan,
+  best,
+  price,
+  list,
+  days,
+  hook,
+  points,
+  cta,
+  disabled,
+}: {
+  plan: PassPlan;
+  best?: boolean;
+  price: number;
+  list?: number;
+  days: number;
+  hook: string;
+  points: string[];
+  cta: string;
+  disabled: boolean;
+}) {
+  return (
+    <View
+      testID={`plan-card-${plan}`}
+      className={`relative flex-1 rounded-[28px] border-2 border-cocoa-900 px-[22px] pb-[22px] pt-[26px] md:px-[28px] md:pb-[28px] md:pt-[30px] ${best ? 'bg-[#FFD24D]' : 'bg-white'}`}
+      style={{ boxShadow: '0 7px 0 #4A2C1C' } as object}
+    >
+      {best ? (
+        <View className="absolute right-6 top-[-16px] rounded-full bg-cocoa-900 px-[14px] py-1">
+          <PT className="text-[16px] font-bold text-[#FFD24D]">คุ้มสุด</PT>
+        </View>
+      ) : null}
+      <PT className="text-[22px] font-bold">{plan === 'year' ? 'รายปี' : 'รายเดือน'}</PT>
+      <View className="mt-[18px] flex-row flex-wrap items-baseline gap-[10px]">
+        <PT testID={`plans-${plan}-price`} className="font-head text-[40px] font-bold leading-[48px] md:text-[44px] md:leading-[52px]">
+          {baht(price)}
+        </PT>
+        {list && list > price ? <PT className="text-[18px] text-[#8a6a3a] line-through">{baht(list)}</PT> : null}
+        <PT className="text-[16px]">{`/ ${days} วัน`}</PT>
+      </View>
+      <PT className="mt-[18px] text-[19px] font-bold">{hook}</PT>
+      <View className="mt-3 gap-[6px]">
+        {points.map((p) => (
+          <Tick key={p}>{p}</Tick>
+        ))}
+      </View>
+      <Pressable
+        testID={`plans-buy-${plan}`}
+        accessibilityRole="button"
+        disabled={disabled}
+        onPress={() => router.push(`/kru/checkout?plan=${plan}`)}
+        className={`mt-6 min-h-[56px] items-center justify-center rounded-[16px] border-2 border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
+      >
+        <PT className={`text-[19px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
+      </Pressable>
+    </View>
+  );
+}
+
+/** One-time pass plans (approved design P): two cards, then the in-app checkout. */
 export default function PlansPage() {
   const me = useKruMe();
   const { checkout } = useLocalSearchParams<{ checkout?: string }>();
   const [status, setStatus] = useState<BillingStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [busy, setBusy] = useState<PassPlan | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
+  const [cancelled, setCancelled] = useState(checkout === 'cancel');
+  const narrow = useWindowDimensions().width < 700;
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
-    setLoadError(null);
     api
       .billingStatus()
-      .then((s) => {
-        if (alive) {
-          setStatus(s);
-          setLoading(false);
-        }
-      })
-      .catch((e) => {
-        if (alive) {
-          setLoadError(e);
-          setLoading(false);
-        }
-      });
+      .then((s) => alive && setStatus(s))
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [reloadTick, me?.user.id]);
-
-  // Returning from Stripe Checkout: refresh learner status so active pass updates immediately.
-  useEffect(() => {
-    if (checkout === 'success') {
-      void refreshKruMe().catch(() => undefined);
-    }
-  }, [checkout]);
-
-  // Back from Stripe via bfcache: clear busy state and re-read billing status.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onShow = (e: PageTransitionEvent) => {
-      if (!e.persisted) return;
-      setBusy(null);
-      setReloadTick((n) => n + 1);
-      void refreshKruMe().catch(() => undefined);
-    };
-    window.addEventListener('pageshow', onShow);
-    return () => window.removeEventListener('pageshow', onShow);
-  }, []);
+  }, [me?.user.id]);
 
   if (!me) return <KruPage testID="kru-plans"><Loading /></KruPage>;
 
-  const passUntil = me.passUntil ?? me.trial.passUntil ?? status?.passUntil ?? null;
-  const planSource = me.planSource ?? me.trial.planSource ?? (me.trial.state === 'paid' ? 'pass' : me.trial.state);
-  const hasPass = (planSource === 'pass' || me.trial.state === 'paid') && typeof passUntil === 'number' && passUntil > Date.now();
   const prices = status?.prices ?? {
     month: { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month },
     year: { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year },
   };
-  const billingEnabled = status?.enabled === true;
-
-  const buy = async (plan: PassPlan) => {
-    if (busy || !billingEnabled) return;
-    setBusy(plan);
-    setError(null);
-    try {
-      const { url } = await kruApi.billingCheckoutKru(plan, me.user.id);
-      window.location.assign(url);
-    } catch (e) {
-      setBusy(null);
-      setError(
-        e instanceof ApiError && e.code === 'account_changed'
-          ? 'บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว โหลดหน้าใหม่แล้วลองอีกครั้ง'
-          : errorMessage(e, 'เปิดหน้าชำระเงินไม่สำเร็จ ลองอีกครั้ง'),
-      );
-    }
-  };
+  const canPay = !!status && (status.card === true || status.promptpay === true);
+  const passUntil = me.passUntil ?? me.trial.passUntil ?? status?.passUntil ?? null;
+  const hasPass = typeof passUntil === 'number' && passUntil > Date.now();
 
   return (
     <KruPage testID="kru-plans">
-      <BackLink href="/kru/profile" label="กลับหน้าโปรไฟล์" />
-
-      {checkout === 'success' ? (
-        <Card testID="checkout-success" tone="cream" size="box" className="flex-row flex-wrap items-center gap-4" accessibilityRole="alert">
-          <Sticker name="bee-thumbs-up" size={64} />
-          <View className="min-w-[200px] flex-1 gap-1">
-            <Text variant="h4">ชำระเงินเรียบร้อยแล้ว!</Text>
-            <Text variant="small">
-              ขอบคุณที่สนับสนุน BeeReady หากจ่ายด้วยพร้อมเพย์ ระบบจะเปิดสิทธิ์ให้ภายในไม่กี่วินาที ลองรีเฟรชหน้านี้ถ้ายังไม่เห็นวันหมดอายุใหม่
-            </Text>
-          </View>
-          <Button
-            variant="outline"
-            size="sm"
-            label="อัปเดตสถานะ"
-            onPress={() => {
-              setReloadTick((n) => n + 1);
-              void refreshKruMe().catch(() => undefined);
-            }}
-          />
-        </Card>
-      ) : null}
-
-      {checkout === 'cancel' ? (
-        <Card testID="checkout-cancel" tone="white" size="box" className="gap-1" accessibilityRole="alert">
-          <Text variant="h4">ยกเลิกการชำระเงินแล้ว</Text>
-          <Text variant="small" tone="muted">
-            ยังไม่มีการตัดเงิน คุณกลับมาเลือกแพ็กเกจใหม่ได้ทุกเมื่อ
-          </Text>
-        </Card>
-      ) : null}
-
-      <Card tone="cocoa" size="panel" className="gap-3" testID="plans-current-status">
-        <Highlight size="small">สถานะแพ็กเกจของคุณ</Highlight>
+      <View>
+      <BackLink href="/kru/profile" label="กลับ" />
+      <View className="mt-2 items-center">
+        <Sticker name="bee-thumbs-up" size={narrow ? 96 : 120} />
+        <PT className="mt-2 text-center font-head text-[30px] font-bold leading-[40px] md:text-[44px] md:leading-[55px]">
+          {`เตรียมสอบง่ายๆ ${narrow ? '\n' : ''}สบายกระเป๋า`}
+        </PT>
+        <PT className="mt-2 text-center text-[16px] md:text-[19px]">จ่ายครั้งเดียว ใช้ครบทุกภาค ไม่ตัดเงินอัตโนมัติ</PT>
         {hasPass ? (
-          <>
-            <Text variant="h2" tone="white">สมาชิกใช้งานเต็มรูปแบบ</Text>
-            <Text variant="lead" tone="honey">
-              {`ใช้งานได้ถึง ${formatThaiDate(bangkokDay(passUntil!))}`}
-            </Text>
-          </>
-        ) : planSource === 'promo' ? (
-          <>
-            <Text variant="h2" tone="white">กำลังใช้สิทธิ์โปรโมชัน</Text>
-            <Text variant="lead" tone="honey">
-              {`ใช้งานฟรีได้ถึง ${formatThaiDate(me.trial.lastDay)} (เหลือ ${me.trial.daysLeft} วัน)`}
-            </Text>
-          </>
-        ) : me.trial.state === 'trial' ? (
-          <>
-            <Text variant="h2" tone="white">กำลังทดลองใช้ฟรี</Text>
-            <Text variant="lead" tone="honey">
-              {`เหลืออีก ${me.trial.daysLeft} วัน (หมดวันที่ ${formatThaiDate(me.trial.lastDay)})`}
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text variant="h2" tone="white">ทดลองใช้ฟรีครบกำหนดแล้ว</Text>
-            <Text variant="lead" tone="white70">
-              เลือกแพ็กเกจด้านล่างเพื่อเรียนและฝึกทุกภาคต่อได้ทันที
-            </Text>
-          </>
-        )}
-      </Card>
-
-      <SectionTitle title="เลือกแพ็กเกจ" sub="ชำระผ่าน PromptPay หรือบัตรเครดิต/เดบิต บนหน้าชำระเงินของ Stripe" />
-
-      {loading && !status ? <Loading /> : null}
-      {loadError && !status ? (
-        <ErrorState message={errorMessage(loadError, 'โหลดราคาแพ็กเกจไม่สำเร็จ')} onRetry={() => setReloadTick((n) => n + 1)} />
-      ) : null}
-
-      <View className="flex-col gap-6 md:flex-row md:gap-8">
-        <Card testID="plan-card-year" tone="honey" size="card" shadow outline className="flex-1 justify-between gap-5">
-          <View className="gap-3">
-            <View className="flex-row flex-wrap items-center justify-between gap-2">
-              <Highlight size="small" tone="white">รายปี · 365 วัน</Highlight>
-              <Pill>
-                <Text variant="caption" weight="bold">คุ้มสุด</Text>
-              </Pill>
-            </View>
-            <View className="flex-row flex-wrap items-baseline gap-2">
-              <Text variant="display" testID="plans-year-price">{baht(prices.year.price)}</Text>
-              {prices.year.list > prices.year.price ? (
-                <Text variant="h4" tone="muted" className="line-through">
-                  {baht(prices.year.list)}
-                </Text>
-              ) : null}
-            </View>
-            <Text variant="small">
-              {prices.year.price < 365 ? 'เฉลี่ยไม่ถึงวันละบาท · จ่ายครั้งเดียว' : 'จ่ายครั้งเดียว ใช้ได้ 365 วัน'}
-            </Text>
-            <View className="gap-1.5 pt-1">
-              {[
-                'เข้าถึงทุกบทเรียนและชุดฝึก ภาค ก. และ ข.',
-                'แนวทางแฟ้มสะสมงานและสัมภาษณ์ ภาค ค.',
-                'พิมพ์บทเรียนทั้งชุดเป็นไฟล์ PDF',
-                'สมุดข้อผิดและแผนฝึกประจำวันไม่จำกัด',
-              ].map((t) => (
-                <Text key={t} variant="small">• {t}</Text>
-              ))}
-            </View>
+          <View className="mt-[14px] rounded-full bg-[#FFF1CC] px-4 py-[6px]" testID="plans-pass-until">
+            <PT className="text-[14px] font-bold md:text-[16px]">{`ใช้ได้ถึง ${formatThaiDate(bangkokDay(passUntil!))} · ซื้อเพิ่มต่อเวลาให้`}</PT>
           </View>
-          <Button
-            block
-            size="lg"
-            variant="dark"
-            label={billingEnabled ? `ซื้อรายปี ${baht(prices.year.price)}` : 'เร็ว ๆ นี้'}
-            disabled={!billingEnabled || (!!busy && busy !== 'year')}
-            busy={busy === 'year'}
-            onPress={() => void buy('year')}
-            testID="plans-buy-year"
-          />
-        </Card>
-
-        <Card testID="plan-card-month" tone="white" size="card" shadow outline className="flex-1 justify-between gap-5">
-          <View className="gap-3">
-            <Highlight size="small">รายเดือน · 30 วัน</Highlight>
-            <View className="flex-row flex-wrap items-baseline gap-2">
-              <Text variant="display" testID="plans-month-price">{baht(prices.month.price)}</Text>
-              {prices.month.list > prices.month.price ? (
-                <Text variant="h4" tone="muted" className="line-through">
-                  {baht(prices.month.list)}
-                </Text>
-              ) : null}
-            </View>
-            <Text variant="small" tone="muted">
-              เหมาะสำหรับช่วงโค้งสุดท้ายก่อนสอบ · จ่ายครั้งเดียว
-            </Text>
-            <View className="gap-1.5 pt-1">
-              {[
-                'เข้าถึงทุกบทเรียนและชุดฝึก ภาค ก. และ ข.',
-                'แนวทางแฟ้มสะสมงานและสัมภาษณ์ ภาค ค.',
-                'พิมพ์บทเรียนทั้งชุดเป็นไฟล์ PDF',
-                'สมุดข้อผิดและแผนฝึกประจำวันไม่จำกัด',
-              ].map((t) => (
-                <Text key={t} variant="small">• {t}</Text>
-              ))}
-            </View>
-          </View>
-          <Button
-            block
-            size="lg"
-            variant="honey"
-            label={billingEnabled ? `ซื้อรายเดือน ${baht(prices.month.price)}` : 'เร็ว ๆ นี้'}
-            disabled={!billingEnabled || (!!busy && busy !== 'month')}
-            busy={busy === 'month'}
-            onPress={() => void buy('month')}
-            testID="plans-buy-month"
-          />
-        </Card>
+        ) : null}
       </View>
 
-      {error ? (
-        <Text variant="small" tone="danger" testID="plans-error">
-          {error}
-        </Text>
-      ) : null}
+      <View className="mt-8 w-full max-w-[780px] gap-7 self-center md:mt-9 md:flex-row md:gap-6">
+        <PlanCard
+          plan="year"
+          best
+          price={prices.year.price}
+          list={prices.year.list}
+          days={365}
+          hook="ไม่ถึงวันละบาท"
+          points={['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์']}
+          cta="เลือกรายปี"
+          disabled={!!status && !canPay}
+        />
+        <PlanCard
+          plan="month"
+          price={prices.month.price}
+          days={30}
+          hook="จ่ายครั้งเดียว ไม่ต่ออายุเอง"
+          points={['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก']}
+          cta="เริ่มด้วยรายเดือน"
+          disabled={!!status && !canPay}
+        />
+      </View>
 
-      <Card tone="cream" size="box" outline={false} className="gap-2" testID="plans-onetime-note">
-        <Text weight="bold">จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ</Text>
-        <Text variant="small">
-          จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ ไม่ต้องกดยกเลิก ซื้อเพิ่มจะต่อเวลาจากวันหมดอายุเดิม
-        </Text>
-        {!loading && status && !billingEnabled ? (
-          <Text variant="small" tone="muted">
-            ระบบชำระเงินกำลังเปิดให้บริการเร็ว ๆ นี้
-          </Text>
-        ) : null}
-      </Card>
+      <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
+        <PT className="text-[14px] text-[#8A7767] md:text-[16px]">ชำระด้วย</PT>
+        {['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'].map((c) => (
+          <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
+            <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
+          </View>
+        ))}
+        <PT className="text-[14px] text-[#8A7767] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
+      </View>
+      </View>
+
+      <NoticePopup
+        visible={cancelled}
+        onClose={() => setCancelled(false)}
+        sticker="bee-thinking"
+        title="ยังไม่ได้ชำระเงิน"
+        line="ไม่มีการตัดเงิน เลือกใหม่ได้ทุกเมื่อ"
+        action={{ label: 'กลับไปเลือกแพ็กเกจ', onPress: () => setCancelled(false), testID: 'plans-cancel-ok' }}
+        testID="checkout-cancel"
+      />
     </KruPage>
   );
 }

@@ -6,6 +6,7 @@ import { ScrollView, View } from 'react-native';
 import { Button, Card, FilterBar, Highlight, Loading, NumberedRow, Pill, QuoteSlider, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { LessonCard } from '@/components/kru/lesson-card';
+import { FLASH_DECKS, FlashDecks } from '@/components/kru/flash-decks';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
@@ -43,8 +44,9 @@ export default function PartPage() {
   const history = useKruOwnedData((o) => kruApi.history((part?.id ?? 'a') as KruPartId, o), [part?.id], { toast: false });
   const lessons = useKruOwnedData((o) => kruApi.lessons(o));
   const daily = useKruOwnedData((o) => kruApi.daily(o), [], { toast: false });
+  const flash = useKruOwnedData(() => kruApi.flashcards(), [], { toast: false });
+  const mistakes = useKruOwnedData((o) => kruApi.mistakes(undefined, o), [], { toast: false });
   const [filter, setFilter] = useState<string>('overall');
-  const [openRow, setOpenRow] = useState<boolean>(true);
 
   if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" /></KruPage>;
   const learnerMajorId = me?.profile?.majorId ?? null;
@@ -178,7 +180,7 @@ export default function PartPage() {
 
   return (
     <KruPage testID="kru-part">
-      <BackLink href="/kru" label="Back" />
+      <BackLink href="/kru" label="กลับ" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
       {part.id === 'b' ? (
         learnerMajor ? (
@@ -226,6 +228,7 @@ export default function PartPage() {
             passPct={analysis.data!.analysis.passPct}
             note={pa.pct === null ? 'ยังไม่มีผล ทำชุดฝึกแล้วจะเห็นว่าควรเน้นวิชาไหน' : gapText(pa)}
             columns={pa.subjects.map((s) => ({ label: s.shortTitle, line: s }))}
+            today={daily.data ? (daily.data.today?.[part.id] ?? { done: 0, right: 0 }) : null}
           />
           <FocusChips items={analysis.data!.partFocus[part.id]} />
         </>
@@ -236,7 +239,7 @@ export default function PartPage() {
       {part.subjects.length ? (
         <FilterBar
           testID="subject-filter"
-          items={[{ id: 'overall', label: 'Overall' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))]}
+          items={[{ id: 'overall', label: 'ภาพรวม' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))]}
           value={filter}
           onChange={setFilter}
         />
@@ -245,8 +248,8 @@ export default function PartPage() {
       {list.length ? (
         <>
           <SectionTitle
-            title={`${filter === 'overall' ? 'Overall' : part.subjects.find((s) => s.id === filter)?.shortTitle} Lessons`}
-            sub="บทเรียนสั้น ๆ เรียงจากบทแรกถึงบทสุดท้าย แถบใต้การ์ดคือความเข้าใจจากแบบลองทำ"
+            title={`บทเรียน${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`}
+            sub="บทเรียนสั้น ๆ เรียงจากบทแรกถึงบทสุดท้าย"
             right={<TextLink href={`/kru/lessons?part=${part.id}`} label="ดูบทเรียนทั้งหมด" size="body" />}
           />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-5 pb-2 pr-4">
@@ -262,34 +265,34 @@ export default function PartPage() {
         </>
       ) : null}
 
+      {FLASH_DECKS.some((d) => d.subjectId.startsWith(`${part.id}-`)) ? (
+        <>
+          <SectionTitle title="แฟลชการ์ด" sub="ทบทวนก่อนสอบ แยกตามวิชาและบทเรียน" />
+          <FlashDecks
+            subjectIds={filter === 'overall' ? part.subjects.map((x) => x.id) : [filter]}
+            cards={flash.data?.cards ?? []}
+          />
+        </>
+      ) : null}
+
       {partReady ? (
         <>
-          <SectionTitle title={`${filter === 'overall' ? 'Overall' : part.subjects.find((s) => s.id === filter)?.shortTitle} Practices`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
+          <SectionTitle title={`ชุดฝึก${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
           {h ? (
             <View testID="practice-summary" className="gap-6 md:gap-[30px]">
-              <NumberedRow n="01" title="ชุดใหม่" open={openRow} onPress={() => setOpenRow((o) => !o)}>
-                {nextSet ? (
-                  <>
-                    <Text variant="h4">{nextSet.title}</Text>
-                    <Text>{nextSet.questionCount} ข้อ · ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย</Text>
-                    <Button href={`/kru/set?id=${nextSet.id}`} label="Start practice" testID="start-new-set" />
-                  </>
-                ) : (
-                  <Text>ไม่มีชุดที่ยังไม่ได้เริ่มแล้ว ทำชุดที่ค้างไว้ต่อได้ที่ “ทำค้างไว้” หรือเลือกชุดที่ทำแล้วเพื่อฝึกซ้ำจากประวัติ</Text>
-                )}
-                {allSets}
-              </NumberedRow>
-              {(
-                [
-                  ['02', 'ผ่านแล้ว', h.passed.length, 'passed'],
-                  ['03', `ต่ำกว่า ${catalog.passPct}%`, h.below.length, 'below'],
-                  ['04', 'ทำค้างไว้', h.inProgress.length, 'inProgress'],
-                ] as const
-              ).map(([n, label, count, tab]) => (
-                <NumberedRow key={tab} n={n} title={label} meta={`${count} ชุด`} href={`/kru/history?part=${part.id}&tab=${tab}`} />
-              ))}
-              <NumberedRow n="05" title="สมุดข้อผิด" meta="ทบทวนข้อที่เคยพลาด" href={`/kru/mistakes?part=${part.id}`} testID="part-mistakes-row" />
-              <NumberedRow n="06" title="แฟลชการ์ด" meta="ทบทวนหลักการและข้อควรจำ" href={`/kru/flashcards?part=${part.id}`} testID="part-flashcards-row" />
+              {nextSet ? (
+                <NumberedRow art={<Sticker name="prop-exam-paper" size={72} />} title="ชุดใหม่" meta={`${nextSet.title} · ${nextSet.questionCount} ข้อ`} href={`/kru/set?id=${nextSet.id}`} testID="start-new-set" />
+              ) : (
+                <NumberedRow art={<Sticker name="prop-exam-paper" size={72} />} title="ชุดใหม่" meta="ทำครบทุกชุดแล้ว" />
+              )}
+              <NumberedRow
+                art={<Sticker name="prop-checklist" size={72} />}
+                title="ทำแล้ว"
+                meta={`${h.passed.length + h.below.length + h.inProgress.length} ชุด`}
+                href={`/kru/history?part=${part.id}&tab=${h.passed.length ? 'passed' : h.below.length ? 'below' : h.inProgress.length ? 'inProgress' : 'passed'}`}
+                testID="part-done-row"
+              />
+              <NumberedRow art={<Sticker name="prop-notebook-ribbon" size={72} />} title="สมุดข้อผิด" meta={`${mistakes.data?.byPart?.[part.id as 'a'] ?? 0} ข้อ`} href={`/kru/mistakes?part=${part.id}`} testID="part-mistakes-row" />
             </View>
           ) : history.loading ? (
             <Loading />
