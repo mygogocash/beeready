@@ -8,12 +8,26 @@
     "scheme": "beeready",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "supportsTablet": true,
-      "bundleIdentifier": "co.beeready.app"
+      "bundleIdentifier": "co.beeready.app",
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSCameraUsageDescription": "BeeReady ใช้กล้องเพื่อถ่ายภาพสลิปการโอนเงินหรือแนบภาพประกอบการแจ้งปัญหา (BeeReady uses the camera to capture payment slips or attach photos when reporting an issue.)",
+        "NSPhotoLibraryUsageDescription": "BeeReady เข้าถึงคลังรูปภาพเพื่อเลือกรูปสลิปการโอนเงินหรือแนบภาพประกอบการแจ้งปัญหา (BeeReady accesses your photo library to select payment slips or attach images when reporting an issue.)",
+        "NSPhotoLibraryAddUsageDescription": "BeeReady ขอสิทธิ์บันทึกรูปภาพสรุปผลคะแนนหรือเอกสารลงในคลังรูปภาพของคุณ (BeeReady saves score summary images or study documents to your photo library.)"
+      }
     },
     "android": {
       "package": "co.beeready.app",
+      "versionCode": 1,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#FBF7EF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
