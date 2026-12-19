@@ -12,8 +12,8 @@ import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, View } from 'react-native';
 
-import { Reveal, useGrow, webTransition } from '@/components/bee/motion';
-import { Burst, useCountUp } from '@/components/free/motion';
+import { useGrow } from '@/components/bee/motion';
+import { Burst, Fx, FxStyle, Twinkles, useCountUp } from '@/components/free/motion';
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
 import { Prescreen } from '@/components/free/prescreen';
 import { RankBoard, RankHead, RankLock } from '@/components/free/ranking';
@@ -108,6 +108,7 @@ export default function FreeRoundScreen() {
 
   return (
     <Screen testID="free-round-screen">
+      <FxStyle />
       <View className="mx-auto w-full max-w-[1040px] flex-1">
         <FreeHeader />
         {failed ? (
@@ -170,25 +171,38 @@ function Intro({ left, onStart }: { left: number; onStart: () => void }) {
   return (
     <View className="flex-1 items-center" testID="free-round-intro">
       <View className="mt-auto items-center">
-        <Bee size={140} />
-        <Tag className="mt-1.5 self-center">BeeReady to be a teacher</Tag>
-        <T className="mt-3 text-center text-3xl font-bold md:text-3xl" style={{ color: C.cocoa }} accessibilityRole="header">
-          ข้อสอบครู ฟรี 10 ข้อ!{'\n'}ลองทำเลย
-        </T>
-        <T className="mt-3 max-w-[560px] text-center text-base" style={{ color: C.cocoa }}>
-          ไม่ต้องสมัคร ไม่ต้องล็อกอิน ทำให้ครบทั้งชุด แล้วดูเฉลยตอนจบ
-        </T>
-        <View style={{ backgroundColor: C.honeySoft, borderColor: C.cocoa }} className="mt-4 rounded-full border-2 px-5 py-2">
-          <T className="font-bold" style={{ color: C.cocoa }}>💛 เก่งขึ้นวันละ 1%</T>
-        </View>
+        <Fx kind="pop" delay={80} style={{ alignItems: 'center' }}>
+          <Fx kind="float"><Bee size={140} /></Fx>
+          <Twinkles spots={[[-8, 10, 22], [96, 0, 18], [104, 62, 24], [-14, 70, 16, '#7CCBF5']]} />
+        </Fx>
+        <Fx kind="rise" delay={260} style={{ alignItems: 'center' }}>
+          <Tag className="mt-1.5 self-center">BeeReady to be a teacher</Tag>
+          <T className="mt-3 text-center text-3xl font-bold md:text-3xl" style={{ color: C.cocoa }} accessibilityRole="header">
+            ข้อสอบครู ฟรี 10 ข้อ!{'\n'}ลองทำเลย
+          </T>
+        </Fx>
+        <Fx kind="rise" delay={380} style={{ alignItems: 'center' }}>
+          <T className="mt-3 max-w-[560px] text-center text-base" style={{ color: C.cocoa }}>
+            ไม่ต้องสมัคร ไม่ต้องล็อกอิน ทำให้ครบทั้งชุด แล้วดูเฉลยตอนจบ
+          </T>
+        </Fx>
+        <Fx kind="pop" delay={520}>
+          <View style={{ backgroundColor: C.honeySoft, borderColor: C.cocoa }} className="mt-4 rounded-full border-2 px-5 py-2">
+            <T className="font-bold" style={{ color: C.cocoa }}>💛 เก่งขึ้นวันละ 1%</T>
+          </View>
+        </Fx>
       </View>
       <View className="mt-6 w-full max-w-[520px] flex-row gap-2.5">
-        <Tile big="10" small="ข้อ / วัน" />
-        <Tile big="4" small="วิชา" />
-        <Tile big="60%" small="เกณฑ์ผ่าน" />
+        {([['10', 'ข้อ / วัน'], ['4', 'วิชา'], ['60%', 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
+          <Fx key={big} kind="pop" delay={640 + i * 110} style={{ flex: 1 }}>
+            <Tile big={big} small={small} />
+          </Fx>
+        ))}
       </View>
       <View className="mt-auto w-full max-w-[420px] items-center gap-3 pb-4 pt-6">
-        <FreeButton label="เริ่มทำ" onPress={onStart} testID="free-round-start" className="w-full" />
+        <Fx kind="rise" delay={980} style={{ width: '100%' }}>
+          <FreeButton label="เริ่มทำ" onPress={onStart} testID="free-round-start" className="w-full" shine />
+        </Fx>
         <T className="text-sm" style={{ color: C.muted }} testID="free-round-countdown">⏱ ชุดใหม่เปิดใน {countdown(left)}</T>
       </View>
     </View>
@@ -220,19 +234,19 @@ function Test({
     <View className="mx-auto min-h-[640px] w-full max-w-[760px] flex-1 pb-6 pt-2" testID="free-round-player">
       <View className="flex-row items-center justify-between">
         <Tag>ลองฟรี</Tag>
-        <T className="text-xl font-bold" style={{ color: C.cocoa }} testID="free-round-count">ข้อ {index + 1} / {total}</T>
+        <Fx key={index} kind="boom"><T className="text-xl font-bold" style={{ color: C.cocoa }} testID="free-round-count">ข้อ {index + 1} / {total}</T></Fx>
       </View>
       <View className="mt-2.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: '#E6D8B8' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: index + 1 }}>
-        <View className="h-full rounded-full" style={{ backgroundColor: C.cocoa, width: `${((index + 1) / total) * 100}%`, ...webTransition('width', 400) }} />
+        <View className="h-full rounded-full" style={{ backgroundColor: C.cocoa, width: `${((index + 1) / total) * 100}%`, ...BAR_MOTION }} />
       </View>
-      <Reveal key={index} style={{ marginTop: 28, gap: 16 }}>
+      <Fx key={index} kind="slide" style={{ marginTop: 28, gap: 16 }}>
         {q.table ? <QuestionBody question={q} /> : <Prompt passage={q.passage} prompt={q.prompt} />}
         <View accessibilityRole="radiogroup">
           {q.choices.map((c, i) => (
             <ChoiceRow key={i} letter={CHOICE_LETTERS[i] ?? String(i + 1)} text={c} picked={picked === i} onPress={() => onPick(i)} testID={`free-choice-${i}`} />
           ))}
         </View>
-      </Reveal>
+      </Fx>
       <View className="mt-auto flex-row gap-3 pt-8">
         <FreeButton label="ย้อนกลับ" variant="ghost" disabled={index === 0} onPress={onBack} testID="free-round-back" className="flex-1 md:flex-none" />
         <View className="flex-1 md:flex-none">
@@ -246,6 +260,9 @@ function Test({
     </View>
   );
 }
+
+/** The progress bar springs to its new length (web). */
+const BAR_MOTION = { transitionProperty: 'width', transitionDuration: '650ms', transitionTimingFunction: 'cubic-bezier(.34,1.56,.64,1)' } as object;
 
 const plain = (s: string) => s.replace(/\*\*/g, '');
 
@@ -303,7 +320,7 @@ function Result({
   const ranking = rank ? (
     <View className={returning ? 'pt-1' : 'mt-9'} testID="free-rank-section">
       <RankHead resetIn={countdown(left)} />
-      <Reveal index={1}>{rank.open ? <RankBoard rank={rank} /> : <RankLock rank={rank} />}</Reveal>
+      <Fx kind="card" delay={returning ? 150 : 700}>{rank.open ? <RankBoard rank={rank} /> : <RankLock rank={rank} />}</Fx>
     </View>
   ) : null;
 
@@ -315,6 +332,7 @@ function Result({
         <T className="text-sm" style={{ color: C.muted }}>ชุดวันนี้ · {results.length} ข้อ</T>
       </View>
 
+      <Fx kind="card" delay={returning ? 300 : 80}>
       <View style={{ backgroundColor: C.cocoa }} className="relative mt-4 gap-5 rounded-[28px] p-6 md:flex-row md:gap-10 md:p-9">
         {pct >= 60 ? <Burst /> : null}
         <View className="flex-row items-center gap-4 md:block">
@@ -323,7 +341,7 @@ function Result({
           </View>
           <View className="gap-1">
             <Tag>คะแนน</Tag>
-            <Score pct={pct} className="hidden text-6xl font-bold md:flex" testID="free-round-score" />
+            <Score pct={pct} className="hidden text-6xl font-bold md:flex" testID="free-round-score" origin="left center" />
             <T className="text-lg font-bold md:text-base md:font-normal" style={{ color: '#fff' }}>ถูก {right} จาก {results.length} ข้อ</T>
             <T className="text-sm" style={{ color: '#fff', opacity: 0.8 }}>{pct >= 60 ? 'ผ่านเกณฑ์ 60%' : 'เกณฑ์ผ่าน 60%'}</T>
           </View>
@@ -338,11 +356,11 @@ function Result({
             ))}
           </View>
           <View className="hidden gap-3 md:flex">
-            {subjects.map((s) => (
+            {subjects.map((s, si) => (
               <View key={s.name}>
                 <View className="flex-row justify-between"><T className="text-sm" style={{ color: '#fff' }}>{s.name}</T><T className="text-sm" style={{ color: '#fff' }}>{s.right}/{s.total}</T></View>
                 <View className="mt-1 h-2.5 overflow-hidden rounded-full bg-white">
-                  <SubjectFill k={s.right / s.total} />
+                  <SubjectFill k={s.right / s.total} delay={700 + si * 160} />
                   <View className="absolute bottom-0 top-0 w-0.5" style={{ left: '60%', backgroundColor: C.cocoa, opacity: 0.4 }} />
                 </View>
               </View>
@@ -351,6 +369,7 @@ function Result({
           </View>
         </View>
       </View>
+      </Fx>
 
       {returning ? null : ranking}
 
@@ -454,17 +473,20 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
 }
 
 /** A subject's bar on the result card, growing from 0 once. */
-function SubjectFill({ k }: { k: number }) {
-  const g = useGrow(250);
+function SubjectFill({ k, delay }: { k: number; delay: number }) {
+  const g = useGrow(delay);
   return <Animated.View style={{ height: '100%', borderRadius: 999, width: g.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${k * 100}%`] }), backgroundColor: k < 0.6 ? C.warn : C.honey }} />;
 }
 
 /** The score, counting up from 0 when the result shows. */
-function Score({ pct, className, testID }: { pct: number; className: string; testID?: string }) {
+function Score({ pct, className, testID, origin = 'center' }: { pct: number; className: string; testID?: string; origin?: string }) {
   const v = useCountUp(pct);
+  const done = v === pct && pct > 0;
   return (
-    <T className={className} style={{ color: C.honey }} testID={testID}>
-      {v}%
-    </T>
+    <Fx key={done ? 'done' : 'counting'} kind={done ? 'boom' : 'rise'} delay={0} style={{ transformOrigin: origin }}>
+      <T className={className} style={{ color: C.honey }} testID={testID}>
+        {v}%
+      </T>
+    </Fx>
   );
 }
