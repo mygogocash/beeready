@@ -57,6 +57,10 @@ export default function AttemptPage() {
   // A result shows only for the learner it was scored for (see below).
   const [result, setResult] = useState<{ r: KruResultResponse; owner: string } | null>(null);
   const [celebrate, setCelebrate] = useState(false);
+  useEffect(() => {
+    setResult(null);
+    setCelebrate(false);
+  }, [id]);
   const me = useKruMe();
   const meFailed = useKruMeFailed();
   // The learner the test page runs for. Once shown, the test stays mounted when the account fails
@@ -107,11 +111,12 @@ export default function AttemptPage() {
     if (!meFailed || learner) return <KruPage><Loading /></KruPage>;
     return <KruPage><ErrorState message="โหลดข้อมูลบัญชีไม่สำเร็จ ลองอีกครั้ง" onRetry={() => void refreshKruMe().catch(() => undefined)} /></KruPage>;
   }
+  const openAttempt = attempt.data as KruOpenAttemptResponse;
   return (
     <TestPage
-      key={learner}
+      key={`${learner}:${openAttempt.attemptId}:${openAttempt.pageEpoch}`}
       userId={learner}
-      open={attempt.data as KruOpenAttemptResponse}
+      open={openAttempt}
       sentAt={attempt.sentAt}
       receivedAt={attempt.receivedAt}
       onFinished={(r) => {
@@ -255,6 +260,9 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       // The page before saved after this one opened: merge, then save the merged answers.
       const snap = snapshotOf(e);
       if (snap) {
+        if (open.deadline !== null && remainingSeconds(open.deadline, nowMs() + skew.current) === 0) {
+          holdAuto.current = true;
+        }
         adopt(snap);
         if (alive.current || pending.current) void flush(!alive.current);
         return;
@@ -415,7 +423,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       if (save.current) clearTimeout(save.current);
       const r = await kruApi.submit(
         open.attemptId,
-        open.questions.map((x) => ({ questionId: x.id, choice: state.answers[x.id] ?? null })),
+        open.questions.map((x) => ({ questionId: x.id, choice: stateRef.current.answers[x.id] ?? null })),
         open.pageEpoch,
         base.current,
         userId ?? undefined,
@@ -461,7 +469,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     } finally {
       setBusy(false);
     }
-  }, [open, state.answers, onFinished, flush, takenOver, trialOver, userId]);
+  }, [open, onFinished, flush, takenOver, trialOver, userId]);
 
   useEffect(() => {
     if (open.deadline === null) return;
@@ -530,7 +538,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
           {takenOver ? (
             <View testID="test-taken-over" className="flex-row flex-wrap items-center gap-2">
               <Text variant="small" tone="danger">{errorMessage(new ApiError(409, 'stale_page'))}</Text>
-              <Button variant="outline" size="sm" label="โหลดหน้าใหม่" onPress={() => window.location.reload()} />
+              <Button variant="outline" size="sm" label="โหลดหน้าใหม่" onPress={() => { if (typeof window !== 'undefined') window.location.reload(); }} />
             </View>
           ) : null}
           {merged && !error ? (
@@ -552,7 +560,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
             </View>
           ) : null}
           <View className="mt-2 flex-row flex-wrap items-center justify-between gap-3">
-            <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} testID="test-submit" />
+            <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} disabled={takenOver || gone || busy} testID="test-submit" />
             <View className="flex-row gap-2">
               <Button variant="outline" label="ย้อนกลับ" onPress={() => go(state.current - 1)} disabled={state.current === 0} />
               <Button variant="outline" label="ถัดไป" onPress={() => go(state.current + 1)} disabled={state.current === open.questions.length - 1} testID="test-next" />
@@ -603,9 +611,11 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
           </Text>
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ disabled: takenOver || gone || busy }}
+            disabled={takenOver || gone || busy}
             onPress={() => update({ ...state, flagged: flagged ? state.flagged.filter((f) => f !== q.id) : [...state.flagged, q.id] })}
             testID="test-flag"
-            className="min-h-[40px] flex-row items-center gap-2 self-start"
+            className={`min-h-[40px] flex-row items-center gap-2 self-start ${takenOver || gone || busy ? 'opacity-40' : ''}`}
           >
             <Pop trigger={flagged}>
               <Flag size={18} color={flagged ? color.sky700 : color.ink} />
@@ -710,15 +720,18 @@ function Celebration({ result, onDone }: { result: KruResultResponse; onDone: ()
 
 function Results({ result, openAll }: { result: KruResultResponse; openAll: boolean }) {
   const [all, setAll] = useState(openAll);
-  const part = kruPart(KRU_CATALOG, result.set.partId)!;
   const a = result.attempt;
+  const kind = a.kind;
+  const isSpecial = kind === 'mistakes' || kind === 'daily';
+  const part = kruPart(KRU_CATALOG, result.set.partId);
+  const backHref = kind === 'mistakes' ? '/kru/mistakes' : kind === 'daily' ? '/kru' : part ? `/kru/part?id=${part.id}` : '/kru';
   // The attempt's score: a full set weights subjects by their marks (not correct / total).
   const pct = attemptPct(a);
   const wrong = result.review.filter((r) => !r.correct);
   const list = all ? result.review : wrong;
   return (
     <KruPage testID="kru-results">
-      <BackLink href={`/kru/part?id=${part.id}`} />
+      <BackLink href={backHref} />
       <View className="flex-row flex-wrap items-center gap-3">
         <Highlight size="small">ผลการฝึก</Highlight>
         <Text variant="small" tone="muted">
@@ -781,8 +794,19 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
         ) : null}
       </View>
       <View className="flex-row flex-wrap gap-3">
-        <Button label="ฝึกชุดนี้อีกครั้ง" onPress={() => router.push(`/kru/set?id=${result.set.id}`)} />
-        <Button variant="outline" href={`/kru/part?id=${part.id}`} label={`กลับหน้า ${part.title}`} />
+        {!isSpecial ? (
+          <Button label="ฝึกชุดนี้อีกครั้ง" onPress={() => router.push(`/kru/set?id=${result.set.id}`)} />
+        ) : kind === 'mistakes' ? (
+          <Button href="/kru/mistakes" label="กลับไปสมุดข้อผิด" />
+        ) : (
+          <Button href="/kru" label="กลับหน้าแรก" />
+        )}
+        {wrong.length > 0 && kind !== 'mistakes' ? (
+          <Button variant="honey" href="/kru/mistakes" label="ทบทวนข้อที่ผิดทั้งหมด" testID="result-mistakes-link" />
+        ) : null}
+        {part && !isSpecial ? (
+          <Button variant="outline" href={`/kru/part?id=${part.id}`} label={`กลับหน้า ${part.title}`} />
+        ) : null}
       </View>
     </KruPage>
   );

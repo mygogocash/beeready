@@ -4,10 +4,13 @@ import type {
   KruAttemptResponse,
   KruAttemptState,
   KruCalendarResponse,
+  KruDailyPlanResponse,
   KruHistoryResponse,
   KruLessonResponse,
   KruLessonsResponse,
   KruMeResponse,
+  KruMistakeItem,
+  KruMistakesResponse,
   KruOpenAttemptResponse,
   KruPrintResponse,
   KruPartId,
@@ -16,29 +19,57 @@ import type {
   KruQuizResponse,
   KruResultResponse,
   KruSaveStateRequest,
+  KruSessionsResponse,
   KruSnapshotRef,
+  KruStartMistakesRequest,
   KruStartRequest,
   KruSubmitRequest,
   MarkInput,
+  PassPlan,
 } from '@beeready/shared';
 import { AUTH_BASE_PATH, kruErrorMessage } from '@beeready/shared';
 
-import { ApiError } from './api';
+import { ApiError, api } from './api';
 import { getApiOrigin } from './config';
 
 /**
  * Client for /api/kru/* (the ครูผู้ช่วย app) and the email sign-up/sign-in of Better Auth.
  * Errors are ApiError with the server's code: 'unauthorized' and 'account_required' mean "go to
- * log-in", 'trial_ended' means "show the plan gate".
+ * log-in", 'session_evicted' opens the signed-out popup, 'trial_ended' means "show the plan gate".
  */
 let expectedUser: string | null = null;
+const sessionEvictedListeners = new Set<() => void>();
+let sessionsEvictedToast: ((msg: string) => void) | null = null;
 
 /** The learner this tab shows (kru-hooks keeps it): every ครูผู้ช่วย write says so (X-Kru-User). */
 export function setKruExpectedUser(id: string | null) {
   expectedUser = id;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, asUser?: string, timeoutMs?: number): Promise<T> {
+/** Subscribed by kru-hooks so any 401 session_evicted across /api/kru/* opens the popup. */
+export function onKruSessionEvicted(fn: () => void): () => void {
+  sessionEvictedListeners.add(fn);
+  return () => {
+    sessionEvictedListeners.delete(fn);
+  };
+}
+
+/** Toast hook registered by kru-page / kru-hooks to avoid a circular import with kru-toast. */
+export function setSessionsEvictedNotifier(fn: (msg: string) => void) {
+  sessionsEvictedToast = fn;
+}
+
+/** Mistake item extended with optional server-supplied prompt text (no answer key). */
+export type KruMistakeRow = KruMistakeItem & { prompt?: string };
+export type KruMistakesViewResponse = Omit<KruMistakesResponse, 'items'> & { items: KruMistakeRow[] };
+
+async function requestWithHeaders<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  asUser?: string,
+  timeoutMs?: number,
+): Promise<{ data: T; headers: Headers }> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // A write made from this tab's view of one learner is refused (409 account_changed) if another
@@ -75,9 +106,17 @@ async function request<T>(method: string, path: string, body?: unknown, asUser?:
     const err = new ApiError(res.status, String(o.error ?? o.code ?? res.statusText)) as ApiError & { fields?: Record<string, string>; body?: unknown };
     if (o.fields && typeof o.fields === 'object') err.fields = o.fields as Record<string, string>;
     err.body = data;
+    if (path.startsWith(K) && isSessionEvicted(err)) {
+      for (const fn of sessionEvictedListeners) fn();
+    }
     throw err;
   }
-  return data as T;
+  return { data: data as T, headers: res.headers };
+}
+
+async function request<T>(method: string, path: string, body?: unknown, asUser?: string, timeoutMs?: number): Promise<T> {
+  const { data } = await requestWithHeaders<T>(method, path, body, asUser, timeoutMs);
+  return data;
 }
 
 /** A random id for one request that may be retried (crypto.randomUUID where the browser has it). */
@@ -94,6 +133,10 @@ export function fieldErrors(e: unknown): Record<string, string> {
 
 export function needsSignIn(e: unknown): boolean {
   return e instanceof ApiError && (e.code === 'unauthorized' || e.code === 'account_required');
+}
+
+export function isSessionEvicted(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'session_evicted';
 }
 
 /**
@@ -179,6 +222,22 @@ export const kruApi = {
   /** Every lesson in one printable file: paid plans only (403 paid_only otherwise). */
   printAll: (owner?: string) => request<KruPrintResponse>('GET', `${K}/print/all`, undefined, owner, 40_000),
   history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner, READ_DEADLINE_MS),
+  mistakes: (filter?: { part?: KruPartId; subject?: string }, owner?: string) => {
+    const q = new URLSearchParams();
+    if (filter?.part) q.set('part', filter.part);
+    if (filter?.subject) q.set('subject', filter.subject);
+    const qs = q.toString();
+    return request<KruMistakesViewResponse>('GET', `${K}/mistakes${qs ? `?${qs}` : ''}`, undefined, owner, READ_DEADLINE_MS);
+  },
+  startMistakes: (req: KruStartMistakesRequest = {}, owner?: string) =>
+    request<KruOpenAttemptResponse>('POST', `${K}/mistakes/start`, req, owner, WRITE_DEADLINE_MS),
+  daily: (owner?: string) => request<KruDailyPlanResponse>('GET', `${K}/daily`, undefined, owner, READ_DEADLINE_MS),
+  startDaily: (owner?: string) => request<KruOpenAttemptResponse>('POST', `${K}/daily/start`, {}, owner, WRITE_DEADLINE_MS),
+  sessions: (owner?: string) => request<KruSessionsResponse>('GET', `${K}/sessions`, undefined, owner, READ_DEADLINE_MS),
+  revokeSession: (id: string, owner?: string) =>
+    request<null>('DELETE', `${K}/sessions/${encodeURIComponent(id)}`, undefined, owner, WRITE_DEADLINE_MS),
+  billingCheckoutKru: (plan: PassPlan, userId: string, checkoutKey?: string) =>
+    api.billingCheckout(plan, userId, { returnTo: '/kru/plans', checkoutKey }),
 
   /**
    * token null: the address must be verified first (a link was mailed; it opens callbackURL signed
@@ -186,7 +245,28 @@ export const kruApi = {
    */
   signUpEmail: (b: { name: string; email: string; password: string; callbackURL?: string }) =>
     request<{ token: string | null; user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-up/email`, b, undefined, WRITE_DEADLINE_MS),
-  signInEmail: (b: { email: string; password: string }) => request<{ user: { id: string } }>('POST', `${AUTH_BASE_PATH}/sign-in/email`, b, undefined, WRITE_DEADLINE_MS),
+  signInEmail: async (b: { email: string; password: string }) => {
+    const { data, headers } = await requestWithHeaders<{ user: { id: string } }>(
+      'POST',
+      `${AUTH_BASE_PATH}/sign-in/email`,
+      b,
+      undefined,
+      WRITE_DEADLINE_MS,
+    );
+    const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
+    if (Number.isFinite(evicted) && evicted > 0) {
+      const msg = 'เข้าสู่ระบบแล้ว ระบบออกจากระบบอุปกรณ์เก่าให้แล้ว';
+      if (sessionsEvictedToast) sessionsEvictedToast(msg);
+      else void import('./kru-toast').then((m) => m.showToast(msg));
+    }
+    return data;
+  },
+  resendVerification: (email: string, callbackURL = '/kru/login?verified=1') =>
+    request<{ status?: boolean }>('POST', `${AUTH_BASE_PATH}/send-verification-email`, { email, callbackURL }, undefined, WRITE_DEADLINE_MS),
+  requestPasswordReset: (email: string, redirectTo = '/kru/reset-password') =>
+    request<{ status?: boolean }>('POST', `${AUTH_BASE_PATH}/request-password-reset`, { email, redirectTo }, undefined, WRITE_DEADLINE_MS),
+  resetPassword: (newPassword: string, token: string) =>
+    request<{ status?: boolean }>('POST', `${AUTH_BASE_PATH}/reset-password`, { newPassword, token }, undefined, WRITE_DEADLINE_MS),
   signInSocialUrl: (provider: 'google' | 'line', callbackURL: string) =>
     request<{ url: string; redirect: boolean }>('POST', `${AUTH_BASE_PATH}/sign-in/social`, {
       provider,

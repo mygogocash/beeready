@@ -10,6 +10,7 @@
 body.kru [role='button']:focus-visible,
 body.kru [role='link']:focus-visible,
 body.kru [role='tab']:focus-visible,
+body.kru [role='menuitem']:focus-visible,
 body.kru [role='switch']:focus-visible,
 body.kru [role='checkbox']:focus-visible,
 body.kru [role='radio']:focus-visible,
@@ -24,6 +25,7 @@ body.kru textarea:focus-visible {
 body.kru [data-surface='dark'] [role='button']:focus-visible,
 body.kru [data-surface='dark'] [role='link']:focus-visible,
 body.kru [data-surface='dark'] [role='tab']:focus-visible,
+body.kru [data-surface='dark'] [role='menuitem']:focus-visible,
 body.kru [data-surface='dark'] [role='switch']:focus-visible,
 body.kru [data-surface='dark'] [role='checkbox']:focus-visible,
 body.kru [data-surface='dark'] [role='radio']:focus-visible,
@@ -34,6 +36,7 @@ body.kru [data-surface='dark'] textarea:focus-visible {
 }
 body.kru [role='button']:not([aria-disabled='true']),
 body.kru [role='tab'],
+body.kru [role='menuitem']:not([aria-disabled='true']),
 body.kru [role='switch'],
 body.kru [role='checkbox'],
 body.kru [role='radio'],
@@ -42,12 +45,14 @@ body.kru a[href] {
 }
 @media (hover: hover) {
   body.kru [role='button']:not([aria-disabled='true']):hover,
+  body.kru [role='menuitem']:not([aria-disabled='true']):hover,
   body.kru a[href]:hover {
     filter: brightness(0.97);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   body.kru [role='button']:not([aria-disabled='true']):active,
+  body.kru [role='menuitem']:not([aria-disabled='true']):active,
   body.kru a[href]:active {
     transform: translateY(1px);
   }

@@ -96,7 +96,7 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
 /** Light tabs with counts (All lessons "All 12", history "ผ่านแล้ว 8"). Picked = sky. */
 export function Tabs<V extends string>({ items, value, onChange, testID }: { items: { id: V; label: string; count?: number | string }[]; value: V; onChange: (v: V) => void; testID?: string }) {
   return (
-    <View testID={testID} className="flex-row flex-wrap gap-2">
+    <View testID={testID} accessibilityRole="tablist" className="flex-row flex-wrap gap-2">
       {items.map((it) => {
         const on = it.id === value;
         return (

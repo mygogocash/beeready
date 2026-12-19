@@ -127,7 +127,7 @@ export function BrandMark({ onDark, size = 64 }: { onDark?: boolean; size?: numb
   return (
     <Image
       source={{ uri: onDark ? '/brand/BeeReady-White.svg' : '/brand/BeeReady-Color.svg' }}
-      accessibilityRole="header"
+      accessibilityRole="image"
       accessibilityLabel="BeeReady"
       alt="BeeReady"
       resizeMode="contain"

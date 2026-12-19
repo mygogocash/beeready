@@ -92,6 +92,8 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
   const [createdUserId, setCreatedUserId] = useState<string | null>(null);
   // The address a verification link was sent to (email sign-up with verification on).
   const [mailedTo, setMailedTo] = useState<string | null>(null);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendMsg, setResendMsg] = useState<string | null>(null);
   useEffect(() => {
     if (defaultName && !nickname) setNickname(defaultName);
   }, [defaultName, nickname]);
@@ -161,6 +163,19 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
   };
 
   if (mailedTo) {
+    const resend = async () => {
+      if (resendBusy) return;
+      setResendBusy(true);
+      setResendMsg(null);
+      try {
+        await kruApi.resendVerification(mailedTo, '/kru/login?verified=1');
+        setResendMsg(`ส่งลิงก์ยืนยันไปที่ ${mailedTo} อีกครั้งแล้ว กรุณาตรวจกล่องข้อความและโฟลเดอร์สแปม`);
+      } catch (e) {
+        setResendMsg(errorMessage(e, 'ส่งอีเมลยืนยันไม่สำเร็จ ลองอีกครั้ง'));
+      } finally {
+        setResendBusy(false);
+      }
+    };
     return (
       <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
         <AuthIntro />
@@ -174,9 +189,15 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
           <Text variant="small" tone="muted">
             ไม่เห็นอีเมล ลองดูในโฟลเดอร์สแปม ถ้ามีบัญชีอยู่แล้ว เข้าสู่ระบบได้เลย
           </Text>
+          {resendMsg ? (
+            <Text variant="small" tone="muted" testID="reg-resend-msg">
+              {resendMsg}
+            </Text>
+          ) : null}
           <View className="flex-row flex-wrap gap-3">
             <Button href="/kru/login" label="ไปหน้าเข้าสู่ระบบ" />
-            <Button variant="outline" label="แก้อีเมล" onPress={() => setMailedTo(null)} />
+            <Button variant="outline" label="ส่งอีเมลยืนยันอีกครั้ง" busy={resendBusy} onPress={() => void resend()} testID="reg-resend-verify" />
+            <Button variant="outline" label="แก้อีเมล" onPress={() => { setMailedTo(null); setResendMsg(null); }} />
           </View>
         </Card>
       </View>
