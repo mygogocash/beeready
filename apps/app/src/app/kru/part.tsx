@@ -251,20 +251,18 @@ export default function PartPage() {
           {h ? (
             <View testID="practice-summary" className="gap-6 md:gap-[30px]">
               {nextSet ? (
-                <NumberedRow n="01" title="ชุดใหม่" meta={`${nextSet.title} · ${nextSet.questionCount} ข้อ`} href={`/kru/set?id=${nextSet.id}`} testID="start-new-set" />
+                <NumberedRow art={<Sticker name="prop-exam-paper" size={72} />} title="ชุดใหม่" meta={`${nextSet.title} · ${nextSet.questionCount} ข้อ`} href={`/kru/set?id=${nextSet.id}`} testID="start-new-set" />
               ) : (
-                <NumberedRow n="01" title="ชุดใหม่" meta="ทำครบทุกชุดแล้ว" />
+                <NumberedRow art={<Sticker name="prop-exam-paper" size={72} />} title="ชุดใหม่" meta="ทำครบทุกชุดแล้ว" />
               )}
-              {(
-                [
-                  ['02', 'ผ่านแล้ว', h.passed.length, 'passed'],
-                  ['03', `ต่ำกว่า ${catalog.passPct}%`, h.below.length, 'below'],
-                  ['04', 'ทำค้างไว้', h.inProgress.length, 'inProgress'],
-                ] as const
-              ).map(([n, label, count, tab]) => (
-                <NumberedRow key={tab} n={n} title={label} meta={`${count} ชุด`} href={`/kru/history?part=${part.id}&tab=${tab}`} />
-              ))}
-              <NumberedRow n="05" title="สมุดข้อผิด" meta={`${mistakes.data?.byPart?.[part.id as 'a'] ?? 0} ข้อ`} href={`/kru/mistakes?part=${part.id}`} testID="part-mistakes-row" />
+              <NumberedRow
+                art={<Sticker name="prop-checklist" size={72} />}
+                title="ทำแล้ว"
+                meta={`${h.passed.length + h.below.length + h.inProgress.length} ชุด`}
+                href={`/kru/history?part=${part.id}&tab=${h.passed.length ? 'passed' : h.below.length ? 'below' : h.inProgress.length ? 'inProgress' : 'passed'}`}
+                testID="part-done-row"
+              />
+              <NumberedRow art={<Sticker name="prop-notebook-ribbon" size={72} />} title="สมุดข้อผิด" meta={`${mistakes.data?.byPart?.[part.id as 'a'] ?? 0} ข้อ`} href={`/kru/mistakes?part=${part.id}`} testID="part-mistakes-row" />
             </View>
           ) : history.loading ? (
             <Loading />

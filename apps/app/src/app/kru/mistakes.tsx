@@ -4,8 +4,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Card, EmptyState, ErrorState, Loading, StatusTag, Sticker, Tabs, Text } from '@/components/bee';
-import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
-import { PartBanner } from '@/components/kru/part-banner';
+import { ListHeader } from '@/components/kru/list-header';
+import { BackLink, KruPage } from '@/components/kru/page';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
 import { useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
@@ -84,13 +84,14 @@ export default function MistakesPage() {
   return (
     <KruPage testID="kru-mistakes">
       <BackLink href={`/kru/part?id=${partId}`} label="กลับ" />
-      <PartBanner partId={partId} latestPct={null} />
-      <SectionTitle
-        title="สมุดข้อผิด"
+      <ListHeader
+        tag={`สมุดข้อผิด · ${kruPart(KRU_CATALOG, partId)?.title ?? ''}`}
+        count={list.data ? `${total} ข้อ` : undefined}
+        title="ทบทวนข้อที่เคยพลาด"
         sub="ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง"
-        right={
+        action={
           items.length > 0 ? (
-            <Button variant="honey" size="sm" label="ฝึกทั้งหมด" busy={starting} onPress={() => void startPractice()} testID="mistakes-start-btn" />
+            <Button variant="honey" size="lg" label="ฝึกทั้งหมด" busy={starting} onPress={() => void startPractice()} testID="mistakes-start-btn" />
           ) : undefined
         }
       />

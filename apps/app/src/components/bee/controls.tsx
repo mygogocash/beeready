@@ -133,6 +133,7 @@ export function Tabs<V extends string>({ items, value, onChange, testID }: { ite
  */
 export function NumberedRow({
   n,
+  art,
   title,
   meta,
   open,
@@ -142,6 +143,8 @@ export function NumberedRow({
   testID,
 }: {
   n?: string;
+  /** A picture in place of the number, for rows that are places to go, not steps (L, 2026-12-19). */
+  art?: ReactNode;
   title: string;
   meta?: string;
   open?: boolean;
@@ -155,7 +158,7 @@ export function NumberedRow({
   const head = (
     <>
       <View className="flex-1 flex-row flex-wrap items-center gap-x-4 gap-y-1 md:gap-x-6">
-        {n ? <Text variant="num">{n}</Text> : null}
+        {art ?? (n ? <Text variant="num">{n}</Text> : null)}
         <Text variant="h3">{title}</Text>
         {meta ? <Text variant="lead">{meta}</Text> : null}
       </View>
