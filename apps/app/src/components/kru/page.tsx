@@ -12,6 +12,8 @@ import {
   FooterBar,
   HeaderBar,
   MenuPanel,
+  NoticePopup,
+  NoticeToast,
   PAGE_COLUMN,
   Popup,
   Reveal,
@@ -25,6 +27,7 @@ import {
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
+import { useMaxDevices } from '@/lib/max-devices';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -165,6 +168,15 @@ function Footer() {
 function KruToast() {
   const t = useKruToast();
   if (!t) return null;
+  if (t.tone === 'done')
+    return (
+      // Top of the screen; on phones under the header, so its button stays tappable.
+      <View pointerEvents="box-none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
+        <SlideUp key={t.id}>
+          <NoticeToast title={t.text} line={t.line} />
+        </SlideUp>
+      </View>
+    );
   return (
     <View pointerEvents="box-none" className="absolute inset-x-0 bottom-6 z-50 items-center px-4">
       <SlideUp key={t.id}>
@@ -240,23 +252,23 @@ export function KruPage({
   );
 }
 
-/** Shown when any /api/kru/* call fails with 401 session_evicted (#50). */
+/** Shown when any /api/kru/* call fails with 401 session_evicted (#50): the approved signed-out popup. */
 function SessionEvictedPopup() {
   const evicted = useKruSessionEvicted();
+  const devices = useMaxDevices();
   const goLogin = () => {
     clearKruSessionEvicted();
     router.replace('/kru/login');
   };
   return (
-    <Popup visible={evicted} onClose={goLogin} title="ออกจากระบบอัตโนมัติ" testID="session-evicted-popup">
-      <View className="items-center gap-4">
-        <Sticker name="state-lock" size={88} />
-        <Text className="text-center">
-          บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่นเกินจำนวนที่กำหนด ระบบจึงออกจากระบบในอุปกรณ์นี้เพื่อความปลอดภัย
-        </Text>
-        <Button label="เข้าสู่ระบบอีกครั้ง" variant="honey" onPress={goLogin} testID="session-evicted-login" />
-      </View>
-    </Popup>
+    <NoticePopup
+      visible={evicted}
+      sticker="bee-goodbye"
+      title="คุณถูกออกจากระบบ"
+      line={`ใช้ได้พร้อมกัน ${devices} เครื่อง`}
+      action={{ label: 'เข้าสู่ระบบอีกครั้ง', onPress: goLogin, testID: 'session-evicted-login' }}
+      testID="session-evicted-popup"
+    />
   );
 }
 

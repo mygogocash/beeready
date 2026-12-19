@@ -107,6 +107,8 @@ export interface FeaturesResponse {
   line: boolean;
   emailVerification?: boolean;
   env: string;
+  /** How many devices one account may use at once (admin setting). */
+  maxDevices?: number;
 }
 
 export interface SessionUser {

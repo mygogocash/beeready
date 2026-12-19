@@ -79,10 +79,14 @@ export default function Login() {
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
           <Text variant="h4">เข้าสู่ระบบ</Text>
           <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
-          <Field label="รหัสผ่าน" value={password} onChange={setPassword} secure testID="login-password" />
-          <View className="items-end">
-            <TextLink href="/kru/forgot-password" label="ลืมรหัสผ่าน?" />
-          </View>
+          <Field
+            label="รหัสผ่าน"
+            value={password}
+            onChange={setPassword}
+            secure
+            testID="login-password"
+            labelRight={<TextLink href="/kru/forgot-password" label="ลืมรหัสผ่าน?" testID="login-forgot" />}
+          />
           {error ? (
             <View className="gap-2">
               <Text variant="small" tone="danger">

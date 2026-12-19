@@ -1,5 +1,5 @@
 import type { FeaturesResponse } from '@beeready/shared';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
@@ -76,7 +76,9 @@ export function Field({
   error,
   secure,
   testID,
+  labelRight,
 }: {
+  labelRight?: ReactNode;
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -85,7 +87,7 @@ export function Field({
   secure?: boolean;
   testID?: string;
 }) {
-  return <TextField label={label} value={value} onChange={onChange} placeholder={placeholder} error={error} secure={secure} testID={testID} />;
+  return <TextField label={label} labelRight={labelRight} value={value} onChange={onChange} placeholder={placeholder} error={error} secure={secure} testID={testID} />;
 }
 
 /**

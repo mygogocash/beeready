@@ -268,9 +268,10 @@ export const kruApi = {
     );
     const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
     if (Number.isFinite(evicted) && evicted > 0) {
-      const msg = 'เข้าสู่ระบบแล้ว ระบบออกจากระบบอุปกรณ์เก่าให้แล้ว';
+      // Approved toast: เข้าสู่ระบบแล้ว + one line saying the oldest device was signed out.
+      const msg = 'เข้าสู่ระบบแล้ว';
       if (sessionsEvictedToast) sessionsEvictedToast(msg);
-      else void import('./kru-toast').then((m) => m.showToast(msg));
+      else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
     }
     return data;
   },

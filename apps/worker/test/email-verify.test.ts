@@ -157,11 +157,12 @@ describe("password reset and mail helpers", () => {
 		await verificationMail(withMail, { email: "a@example.com", name: "<script>" }, "https://example.com/verify?a=1&b=2");
 		await resetPasswordMail(withMail, { email: "b@example.com", name: "<b>ครู</b>" }, "https://example.com/reset?t=1&x=2");
 		expect(sent).toHaveLength(2);
-		expect(sent[0]!.html).toContain("&lt;script&gt;");
+		// The approved mail has no greeting: a user-typed name never reaches the HTML.
+		expect(sent[0]!.html).not.toContain("<script>");
 		expect(sent[0]!.html).toContain("a=1&amp;b=2");
-		expect(sent[1]!.subject).toBe("ตั้งรหัสผ่านใหม่สำหรับ BeeReady");
+		expect(sent[1]!.subject).toBe("รีเซ็ตรหัสผ่าน BeeReady");
 		expect(sent[1]!.text).toContain("1 ชั่วโมง");
-		expect(sent[1]!.html).toContain("&lt;b&gt;ครู&lt;/b&gt;");
+		expect(sent[1]!.html).not.toContain("<b>ครู</b>");
 		expect(sent[1]!.html).toContain("t=1&amp;x=2");
 	});
 
@@ -192,7 +193,7 @@ describe("password reset and mail helpers", () => {
 		const reqReset = await auth.handler(post("/request-password-reset", { email, redirectTo: `${ORIGIN}/reset` }));
 		expect(reqReset.status).toBe(200);
 		expect(sent).toHaveLength(2);
-		expect(sent[1]!.subject).toBe("ตั้งรหัสผ่านใหม่สำหรับ BeeReady");
+		expect(sent[1]!.subject).toBe("รีเซ็ตรหัสผ่าน BeeReady");
 		const resetMatch = sent[1]!.text.match(/\/reset-password\/([^\s?]+)/);
 		expect(resetMatch?.[1]).toBeTruthy();
 

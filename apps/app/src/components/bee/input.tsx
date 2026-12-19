@@ -22,9 +22,12 @@ export function TextField({
   testID,
   className = '',
   inputClassName = '',
+  labelRight,
   ...input
 }: Omit<TextInputProps, 'onChange' | 'value'> & {
   label?: string;
+  /** Something on the label's line, at its right end (e.g. log-in's "ลืมรหัสผ่าน?"). */
+  labelRight?: ReactNode;
   value: string;
   onChange: (v: string) => void;
   hint?: string;
@@ -43,9 +46,12 @@ export function TextField({
   return (
     <View className={`gap-1.5 ${className}`}>
       {label ? (
-        <Text variant="small" weight="medium">
-          {label}
-        </Text>
+        <View className="flex-row items-center justify-between gap-3">
+          <Text variant="small" weight="medium">
+            {label}
+          </Text>
+          {labelRight}
+        </View>
       ) : null}
       <View className="relative">
         <TextInput

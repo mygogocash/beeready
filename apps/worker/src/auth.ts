@@ -12,6 +12,7 @@ import { resetPasswordMail, verificationMail } from './kru/mail';
 import { hashPassword, verifyPassword } from './kru/password';
 import { loadSettings, maxDevices } from './kru/settings';
 import { isUserDeleted, type UserProgress } from './progress-do';
+import { promoConfig } from './promo';
 import { replaceUnverifiedByEmail } from './unverified-cleanup';
 import { retireLinkedGuest } from './user-deletion';
 
@@ -238,7 +239,9 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
                   .bind(tokenHash, user.id, Date.now() + VERIFY_BINDING_TTL_MS)
                   .run();
               }
-              await verificationMail(env, user, url);
+              // The email names the trial length the admin set.
+              await loadSettings(env.DB).catch(() => undefined);
+              await verificationMail(env, user, url, promoConfig(env).trialDays);
             },
           },
         }

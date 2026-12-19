@@ -1,12 +1,13 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Card, Pill, Text, TextLink } from '@/components/bee';
+import { Button, Card, Sticker, Text, TextLink } from '@/components/bee';
 import { AuthIntro, Field } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
+import { showDone } from '@/lib/kru-toast';
 
 /** Reset password (#47): reads ?token= from URL and sets a new password (min 8 chars). */
 export default function ResetPassword() {
@@ -16,7 +17,6 @@ export default function ResetPassword() {
   const [error, setError] = useState('');
   const [tokenInvalid, setTokenInvalid] = useState(!token || urlError === 'INVALID_TOKEN');
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
 
   const submit = async () => {
     if (!token) {
@@ -35,7 +35,9 @@ export default function ResetPassword() {
     setBusy(true);
     try {
       await kruApi.resetPassword(password, token);
-      setDone(true);
+      // Approved: back on log-in with the cocoa toast.
+      showDone('เปลี่ยนรหัสผ่านแล้ว', 'เข้าสู่ระบบด้วยรหัสใหม่ได้เลย');
+      router.replace('/kru/login');
     } catch (e) {
       const code = e instanceof ApiError ? e.code.toLowerCase() : '';
       if (code === 'invalid_reset_token' || code === 'invalid_token' || code === 'token_expired') {
@@ -51,59 +53,35 @@ export default function ResetPassword() {
   return (
     <KruPage auth="login" testID="kru-reset-password">
       <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-14">
-        <AuthIntro sticker="bee-ready" />
-        <Card tone="white" size="card" className="min-w-full flex-1 gap-4 sm:min-w-[300px] md:max-w-[480px] md:p-8">
-          <Pill>ตั้งรหัสผ่านใหม่</Pill>
-          {done ? (
-            <View className="gap-4" testID="reset-success-card">
-              <Text variant="h4">เปลี่ยนรหัสผ่านแล้ว</Text>
-              <Text>คุณสามารถเข้าสู่ระบบด้วยรหัสผ่านใหม่ได้ทันที</Text>
-              <Button href="/kru/login" variant="honey" label="ไปหน้าเข้าสู่ระบบ" testID="reset-go-login" />
-            </View>
-          ) : tokenInvalid ? (
-            <View className="gap-4" testID="reset-invalid-card">
-              <Text variant="h4">ลิงก์ไม่ถูกต้องหรือหมดอายุ</Text>
-              <Text variant="small" tone="muted">
-                ลิงก์ตั้งรหัสผ่านใหม่ใช้ได้ครั้งเดียวและมีอายุ 1 ชั่วโมง กรุณาขอลิงก์ใหม่อีกครั้ง
-              </Text>
-              <Button href="/kru/forgot-password" variant="honey" label="ขอลิงก์ตั้งรหัสผ่านใหม่" />
+        <AuthIntro />
+        <Card tone="white" size="card" className="min-w-full flex-1 gap-3 sm:min-w-[300px] md:max-w-[480px] md:p-8">
+          {tokenInvalid ? (
+            <View className="gap-3" testID="reset-invalid-card">
               <View className="items-center">
-                <TextLink href="/kru/login" label="กลับหน้าเข้าสู่ระบบ" />
+                <Sticker name="prop-alarm-clock" size={110} />
+              </View>
+              <Text variant="h4" className="text-center">
+                ลิงก์หมดอายุแล้ว
+              </Text>
+              <Text tone="muted" className="text-center">
+                กดด้านล่าง เราส่งอันใหม่ให้ทันที
+              </Text>
+              <Button block size="md" variant="honey" href="/kru/forgot-password" label="ขอลิงก์ใหม่" testID="reset-new-link" />
+              <View className="items-center">
+                <TextLink href="/kru/login" label="กลับไปเข้าสู่ระบบ" size="body" />
               </View>
             </View>
           ) : (
             <>
-              <Text variant="h4">กรอกรหัสผ่านใหม่</Text>
-              <Field
-                label="รหัสผ่านใหม่"
-                value={password}
-                onChange={setPassword}
-                placeholder="อย่างน้อย 8 ตัว"
-                secure
-                testID="reset-password"
-              />
-              <Field
-                label="ยืนยันรหัสผ่านใหม่"
-                value={confirm}
-                onChange={setConfirm}
-                placeholder="พิมพ์รหัสผ่านเดิมอีกครั้ง"
-                secure
-                testID="reset-confirm"
-              />
+              <Text variant="h4">ตั้งรหัสผ่านใหม่</Text>
+              <Field label="รหัสผ่านใหม่" value={password} onChange={setPassword} placeholder="อย่างน้อย 8 ตัว" secure testID="reset-password" />
+              <Field label="ยืนยันรหัสผ่านใหม่" value={confirm} onChange={setConfirm} secure testID="reset-confirm" />
               {error ? (
                 <Text variant="small" tone="danger" testID="reset-error">
                   {error}
                 </Text>
               ) : null}
-              <Button
-                block
-                size="md"
-                variant="honey"
-                label="บันทึกรหัสผ่านใหม่"
-                busy={busy}
-                onPress={() => void submit()}
-                testID="reset-submit"
-              />
+              <Button block size="md" variant="honey" label="บันทึกรหัสผ่าน" busy={busy} onPress={() => void submit()} testID="reset-submit" />
             </>
           )}
         </Card>

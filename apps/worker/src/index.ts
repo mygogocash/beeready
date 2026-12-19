@@ -40,7 +40,7 @@ import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
-import { SETTING_KEYS, type SettingKey, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
+import { SETTING_KEYS, type SettingKey, loadSettings, maxDevices, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
 import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from './reports';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type StoredAnswer, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
@@ -212,12 +212,15 @@ app.route(
   }),
 );
 
-app.get('/features', (c) => {
+app.get('/features', async (c) => {
+  // The device limit is an admin setting: the signed-out popup and sign-in toast name it.
+  await loadSettings(c.env.DB).catch(() => undefined);
   const body: FeaturesResponse = {
     google: googleEnabled(c.env),
     line: lineEnabled(c.env),
     emailVerification: emailVerificationOn(c.env),
     env: new URL(c.env.BETTER_AUTH_URL).hostname,
+    maxDevices: maxDevices(),
   };
   return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
 });
