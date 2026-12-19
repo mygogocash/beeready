@@ -23,6 +23,10 @@ export function getServerLiffStatus(): LiffStatus {
 export function subscribeLiff(_listener: () => void): () => void {
   return () => {};
 }
+export function isInsideLineClient(): boolean {
+  return false;
+}
+export function openExternalUrl(_url: string): void {}
 export function getLiffTokens(): LiffTokens | null {
   return null;
 }

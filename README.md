@@ -136,6 +136,25 @@ The ครูผู้ช่วย live question bank lives in a **private R2 bu
 
 AI tutor ("อธิบายเพิ่ม" / "ยกตัวอย่าง"): off until the owner creates the AI Gateway `beeready` and sets the Worker secret `ANTHROPIC_API_KEY`. See [TUTOR.md](TUTOR.md).
 
+### LINE Mini App (LIFF) setup (#58)
+
+Owner-only steps in the [LINE Developers Console](https://developers.line.biz/console/) (one LINE Login channel + LIFF app per environment — never commit secrets to this repo):
+
+1. Create or choose the company **Provider** (Formula L).
+2. Create a **LINE Login** channel (`dev`, `staging`, `prod`).
+3. Under **LIFF**, add a LIFF app with:
+   - **Size:** `Full`
+   - **Endpoint URL:** `https://dev.beeready.formulal.cc/` (dev), `https://staging.beeready.formulal.cc/` (staging), `https://beeready.formulal.cc/` (prod) — use the matching `workers.dev` URL while a mode still runs there.
+   - **Scopes:** `openid`, `profile` (and `email` only if you separately apply for email permission in the console; `apps/worker/src/auth-options.ts` requests `['openid', 'profile']` and falls back to `<sub>@line.beeready.invalid` when email is absent).
+4. Under **LINE Login → Callback URL**, register `https://<host>/api/auth/callback/line` for each environment.
+5. Configure the LINE Login credentials per environment (never commit real IDs or secrets to this repo):
+   - **Deployed modes (`dev`, `staging`, `prod`):**
+     - `LINE_CHANNEL_ID` is a **text binding** set from `MODES.<mode>.lineChannelId` in `apps/worker/cloudflare.config.ts`. Replace the `REPLACE_WITH_LINE_CHANNEL_ID` placeholder with the environment's non-placeholder channel ID and deploy it.
+     - `LINE_CHANNEL_SECRET` is the **only** LINE value stored in remote Worker secrets (`cf workers secrets update`). Note: `cloudflare.config.ts` attaches the `LINE_CHANNEL_SECRET` binding on deployed modes once `MODES.<mode>.lineChannelId` is no longer the placeholder.
+   - **Local dev:** put both `LINE_CHANNEL_ID` and `LINE_CHANNEL_SECRET` in `apps/worker/.dev.vars` (never in git).
+   The Worker feature flag route is `GET /api/features` — it reports `"line": true` only when both `LINE_CHANNEL_ID` (not `REPLACE_WITH_LINE_CHANNEL_ID`) and `LINE_CHANNEL_SECRET` are set.
+6. After creating the LIFF apps, record the public LIFF IDs in `LIFF_ID_BY_HOST` in `apps/app/src/lib/config.ts` (or inject `window.__BEE_CONFIG__ = { liffId }` at runtime so a single Expo export works across environments). Inside LINE, `openExternalUrl()` and `<LiffBrowserFallback />` use `liff.openWindow({ url, external: true })` to jump to the system browser for checkout/downloads.
+
 Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
 
 ## Contributing and CI/CD

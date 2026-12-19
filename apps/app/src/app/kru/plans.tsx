@@ -62,7 +62,7 @@ function PlanCard({
         <PT testID={`plans-${plan}-price`} className="font-head text-[30px] font-bold leading-[38px] md:text-[34px] md:leading-[42px]">
           {baht(price)}
         </PT>
-        {list && list > price ? <PT className="text-[15px] text-[#8a6a3a] line-through">{baht(list)}</PT> : null}
+        {list && list > price ? <PT className="text-[15px] text-[#5D441B] line-through">{baht(list)}</PT> : null}
         <PT className="text-[16px]">{`/ ${days} วัน`}</PT>
       </View>
       <PT className="mt-4 text-[16px] font-bold">{hook}</PT>
@@ -154,13 +154,13 @@ export default function PlansPage() {
       </View>
 
       <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
-        <PT className="text-[14px] text-[#8A7767] md:text-[16px]">ชำระด้วย</PT>
+        <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ชำระด้วย</PT>
         {['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'].map((c) => (
           <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
             <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
           </View>
         ))}
-        <PT className="text-[14px] text-[#8A7767] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
+        <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
       </View>
       </View>
 
