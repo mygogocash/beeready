@@ -356,7 +356,11 @@ export function TrialGate() {
       <Text variant="h3" className="text-center">
         {`ทดลองใช้ฟรีครบ ${trialDays} วันแล้ว`}
       </Text>
-      <Text className="max-w-[520px] text-center">เลือกแพ็กเกจเพื่อเรียนและฝึกต่อ ผลการฝึกและเฉลยที่ทำไว้ยังดูได้ตามเดิม</Text>
+      <Text className="max-w-[520px] text-center">
+        {isNativeCompanionMode()
+          ? 'ตรวจสอบสิทธิ์การใช้งานของคุณเพื่อเรียนและฝึกต่อ ผลการฝึกและเฉลยที่ทำไว้ยังดูได้ตามเดิม'
+          : 'เลือกแพ็กเกจเพื่อเรียนและฝึกต่อ ผลการฝึกและเฉลยที่ทำไว้ยังดูได้ตามเดิม'}
+      </Text>
       <Button href="/kru/plans" label={isNativeCompanionMode() ? 'ตรวจสอบสิทธิ์การใช้งาน' : 'ดูแพ็กเกจ'} className="self-center" testID="trial-gate-plans" />
     </Card>
   );
