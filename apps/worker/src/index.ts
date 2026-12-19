@@ -669,7 +669,7 @@ const EXPORT_ABOUT =
 
 /** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
 async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
-  const [users, accounts, sessions, passRows, promoRows] = await db.batch([
+  const [users, accounts, sessions, passRows, promoRows, ppRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
@@ -677,6 +677,7 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
       .bind(userId),
     db.prepare(`SELECT plan, amount_thb, created_at, expires_at FROM pass WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(userId),
+    db.prepare(`SELECT plan, amount_thb, status, created_at, paid_at FROM pp_order WHERE user_id = ? ORDER BY created_at`).bind(userId),
   ]);
   const pr = (promoRows!.results as { kind: string; ref: string | null; claimed_at: number; expires_at: number }[])[0];
   type PassRow = { plan: string; amount_thb: number; created_at: number; expires_at: number };
@@ -693,6 +694,13 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     createdAt: iso(u.created_at),
     updatedAt: iso(u.updated_at),
     passes: (passRows!.results as PassRow[]).map((p) => ({ plan: p.plan, amountThb: p.amount_thb, purchasedAt: iso(p.created_at), expiresAt: iso(p.expires_at) })),
+    promptpayOrders: (ppRows!.results as { plan: string; amount_thb: number; status: string; created_at: number; paid_at: number | null }[]).map((o) => ({
+      plan: o.plan,
+      amountThb: o.amount_thb,
+      status: o.status,
+      createdAt: iso(o.created_at),
+      paidAt: o.paid_at ? iso(o.paid_at) : null,
+    })),
     promo: pr ? { kind: pr.kind, ref: pr.ref, claimedAt: new Date(pr.claimed_at).toISOString(), expiresAt: new Date(pr.expires_at).toISOString() } : null,
     signInMethods: (accounts!.results as { provider_id: string; account_id: string; created_at: number }[]).map((a) => ({
       provider: a.provider_id,

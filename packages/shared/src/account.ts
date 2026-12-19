@@ -91,6 +91,8 @@ export interface ExportedAccount {
   passes: { plan: string; amountThb: number; purchasedAt: string; expiresAt: string }[];
   /** Launch promo or trial claim, with the link source tag (`ref`) it came from. */
   promo: { kind: string; ref: string | null; claimedAt: string; expiresAt: string } | null;
+  /** PromptPay orders (QR + slip check): plan, amount, status, when. */
+  promptpayOrders?: { plan: string; amountThb: number; status: string; createdAt: string; paidAt: string | null }[];
   /** Signed-in devices, without the session token. */
   sessions: {
     createdAt: string;

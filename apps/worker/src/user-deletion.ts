@@ -40,6 +40,8 @@ const DAY_MS = 86_400_000;
 export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
   { table: 'pass', column: 'user_id' },
   { table: 'promo_claim', column: 'user_id' },
+  // PromptPay orders (promptpay.ts). Slip pictures in the optional SLIP_R2 bucket are not removed here.
+  { table: 'pp_order', column: 'user_id' },
 ];
 
 /** Better Auth tables with a user_id column; the user row itself is deleted last. */
