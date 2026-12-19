@@ -655,8 +655,15 @@ test.describe('consent', () => {
     // The session is lost while A's /api/attempts is still in flight; sign in a new guest, B,
     // on the context so B's cookie is already active when A's held response arrives.
     await page.context().clearCookies();
-    const anon = await page.request.post('/api/auth/sign-in/anonymous', { data: {} });
-    expect(anon.ok()).toBe(true);
+    const anonStatus = await page.evaluate(() =>
+      fetch('/api/auth/sign-in/anonymous', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).then((r) => r.status),
+    );
+    expect(anonStatus).toBe(200);
     const second = await replacementId(page, first);
 
     // Now release A's held /api/attempts response while B's session is live, then sync into B.
