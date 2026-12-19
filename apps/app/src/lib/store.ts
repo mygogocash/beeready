@@ -135,11 +135,12 @@ function emit() {
 
 function setState(patch: Partial<StoreState>) {
   const next = { ...state, ...patch };
+  const persists = 'user' in patch || 'server' in patch || 'pending' in patch || 'results' in patch || 'profile' in patch;
   if ('server' in patch || 'pending' in patch || 'results' in patch || 'profile' in patch) {
     next.summary = deriveSummary(next, Date.now());
   }
   state = next;
-  persist();
+  if (persists) persist();
   emit();
 }
 
@@ -203,9 +204,27 @@ export function hydrate() {
 }
 
 /** The state saved in localStorage (by this tab, or by another tab of this browser). */
+function readSavedState(): Partial<StoreState> | null {
+  const ls = storage();
+  return ls ? readJson<Partial<StoreState>>(ls, STATE_KEY) : null;
+}
+
+function mergePendingById(base: AttemptRequest[] | undefined, extra: AttemptRequest[]): AttemptRequest[] {
+  const seen = new Set<string>();
+  const out: AttemptRequest[] = [];
+  for (const list of [Array.isArray(base) ? base : [], extra]) {
+    for (const item of list) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 function loadFromStorage() {
   const ls = storage();
-  const saved = ls ? readJson<Partial<StoreState>>(ls, STATE_KEY) : null;
+  const saved = readSavedState();
   setState({
     hydrated: true,
     profile: ls ? readJson<Profile>(ls, PROFILE_KEY) : null,
@@ -432,6 +451,17 @@ function adoptAccount(prev: StoreUser | null, next: StoreUser) {
   }
   if (prev.isAnonymous && !next.isAnonymous && upgradeStartedFrom(prev.id)) {
     reownExamDrafts(prev.id, next.id);
+    if (persistedUserId() === next.id) {
+      const saved = readSavedState();
+      const savedResults = saved?.results && typeof saved.results === 'object' ? saved.results : {};
+      setState({
+        user: next,
+        server: saved?.server ?? null,
+        pending: mergePendingById(saved?.pending, state.pending),
+        results: { ...savedResults, ...state.results },
+      });
+      return;
+    }
     setState({ user: next, server: null });
     return;
   }
@@ -529,19 +559,21 @@ async function doSync() {
   }
 }
 
-let flushing: Promise<void> | null = null;
+let flushing: Promise<{ rejected: number }> | null = null;
 
-function flushPending(): Promise<void> {
+function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: number }> {
   if (!flushing) {
     const at = epoch;
+    const createSession = opts?.createSession !== false;
     flushing = (async () => {
+      let rejected = 0;
       for (const attempt of [...state.pending]) {
-        if (at !== epoch || deletionUnsettled()) return;
+        if (at !== epoch || deletionUnsettled()) return { rejected };
         // Dropped from the queue meanwhile (another account took over): do not send it.
         if (!state.pending.some((p) => p.id === attempt.id)) continue;
         try {
           const res = await api.recordAttempt(attempt);
-          if (at !== epoch) return;
+          if (at !== epoch) return { rejected };
           const local = state.results[attempt.id];
           setState({
             server: res.summary,
@@ -550,25 +582,28 @@ function flushPending(): Promise<void> {
             ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
           });
         } catch (e) {
-          if (at !== epoch) return;
+          if (at !== epoch) return { rejected };
           if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
             // The server rejected the set for good (a pack changed, a locked unit): drop it rather
             // than retry forever and block the sets queued after it.
             console.warn('[bee] attempt rejected', attempt.id, e.status, e.code);
+            rejected += 1;
             const local = state.results[attempt.id];
             setState({
               pending: state.pending.filter((p) => p.id !== attempt.id),
-              ...(local && !local.score ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
+              ...(local ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
             });
             continue;
           }
           if (e instanceof ApiError && e.status === 401) {
+            if (!createSession) throw e;
             await ensureSession();
             continue; // retried on the next sync
           }
           throw e;
         }
       }
+      return { rejected };
     })().finally(() => {
       flushing = null;
     });
@@ -1280,11 +1315,35 @@ export async function exportMyData(userId: string, opts?: { kru?: boolean }): Pr
   if (!opts?.kru) {
     if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
     if (state.pending.length > 0) {
-      await sync();
-      await syncing; // the run a set recorded meanwhile asked for
+      // Verify the existing session without creating a replacement guest.
+      const me = await api.me();
+      if (!me.user) throw new ApiError(401, 'unauthorized');
+      if (me.user.id !== userId) throw new ApiError(409, 'account_changed');
+      if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+      if (flushing) {
+        try {
+          await flushing;
+        } catch {
+          // handled by the export-scoped flush below
+        }
+      }
+      if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+      if (state.pending.length > 0) {
+        const beforeIds = new Set(state.pending.map((p) => p.id));
+        let rejected = 0;
+        try {
+          ({ rejected } = await flushPending({ createSession: false }));
+        } catch (e) {
+          if (e instanceof ApiError && (e.status === 401 || e.status === 409)) throw e;
+        }
+        if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+        const anyRejected =
+          rejected > 0 ||
+          [...beforeIds].some((id) => Boolean(state.results[id]?.rejected));
+        if (state.pending.length > 0 || anyRejected) throw new ApiError(0, UNSENT_SETS);
+      }
     }
     if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
-    if (state.pending.length > 0) throw new ApiError(0, UNSENT_SETS);
   }
   return api.exportData(userId);
 }

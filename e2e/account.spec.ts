@@ -487,6 +487,56 @@ test('download my data sends the sets finished on this device first, and makes n
   expect((await savedStore(page)).pending).toEqual([]);
 });
 
+test('a Google upgrade merges stored unsent sets from another tab instead of overwriting them', async ({ page }) => {
+  await page.route('**/api/features', (route) =>
+    route.fulfill({ json: { google: true, line: false, emailVerification: false, env: 'localhost' }, headers: { 'Cache-Control': 'no-store' } }),
+  );
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  await finishLessonUnsent(page);
+
+  // Write the upgrade marker for this guest without leaving the page, so the guest's unsent set stays in memory.
+  const google = { id: 'google-merge-e2e', name: 'Google Merge', image: null, isAnonymous: false };
+  await page.route('**/api/auth/sign-in/social', (route) => route.fulfill({ status: 500, json: { error: 'paused' } }));
+  await id(page, 'tab-me').click();
+  await expect(id(page, 'google-signin')).toBeEnabled();
+  await id(page, 'google-signin').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.upgrade.v1') ?? '')).not.toBe('');
+
+  // Simulate another tab having already saved an unsent set for the Google account.
+  await page.evaluate((g) => {
+    const cur = JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}') as { pending?: { id: string }[]; results?: Record<string, unknown> };
+    const otherAttempt = { ...(cur.pending?.[0] ?? {}), id: 'other-tab-attempt' };
+    localStorage.setItem(
+      'bee.store.v1',
+      JSON.stringify({ user: g, server: null, pending: [otherAttempt], results: { 'other-tab-attempt': { id: 'other-tab-attempt' } } }),
+    );
+  }, google);
+  await page.route('**/api/me', (r) => r.fulfill({ json: { user: google, sessionSource: 'database' } }));
+  await page.route('**/api/progress', (r) => r.fulfill({ json: { totals: { attempts: 0 }, profile: null, today: { day: '2026-12-19', questions: 0, correct: 0, xp: 0 }, streak: { current: 0, longest: 0, practisedToday: false, atRisk: false }, topics: [], recentMocks: [] } }));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+  await expect.poll(async () => (await savedStore(page)).user?.id).toBe(google.id);
+  const pendingIds = ((await savedStore(page)).pending ?? []).map((p) => (p as { id: string }).id);
+  expect(pendingIds).toContain('other-tab-attempt');
+  expect(pendingIds).toHaveLength(2);
+});
+
+test('download my data with a gone session does not create a replacement guest or drop unsent sets', async ({ page, context }) => {
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  await finishLessonUnsent(page);
+
+  await id(page, 'tab-me').click();
+  await id(page, 'account-link').click();
+  await context.clearCookies();
+
+  await id(page, 'download-data').click();
+  await expect(id(page, 'download-message')).toContainText('บัญชีในเบราว์เซอร์นี้เปลี่ยนไปแล้ว');
+  expect(await me(page.request)).toBeNull();
+  expect((await savedStore(page)).pending).toHaveLength(1);
+});
+
 test('the home-screen manifest is served, with valid icons', async ({ page, request }) => {
   const res = await request.get('/manifest.webmanifest');
   expect(res.status()).toBe(200);

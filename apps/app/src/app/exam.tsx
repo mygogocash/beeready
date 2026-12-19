@@ -222,6 +222,8 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
         abandon();
         return;
       }
+      // A timeout ends only a session whose deadline has passed (guards a same-render account switch).
+      if (reason === 'timeup' && remainingSeconds(s.deadline, Date.now()) > 0) return;
       finishedRef.current = true;
       const t = Date.now();
       const end = Math.min(t, s.deadline);
