@@ -1,5 +1,6 @@
 import type {
   CardIntentResponse,
+  PaymentRow,
   PromptPayOrder,
   AccessResponse,
   AttemptRequest,
@@ -140,6 +141,7 @@ export const api = {
   /** Stripe Checkout URL for a one-time pass: the app sends the browser there. */
   billingCheckout: (plan: PassPlan, userId: string, opts?: { returnTo?: '/kru/plans' | '/account'; checkoutKey?: string }) =>
     request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId, ...opts }),
+  billingHistory: () => request<{ rows: PaymentRow[] }>('GET', '/api/billing/history'),
   /** In-app card form: a PaymentIntent the Stripe Payment Element confirms. */
   billingIntent: (plan: PassPlan, userId: string, checkoutKey?: string) =>
     request<CardIntentResponse>('POST', '/api/billing/intent', { plan, userId, checkoutKey }),

@@ -537,6 +537,9 @@ export function kruRoutes(deps: KruDeps) {
       },
       trial: w.trial,
       passUntil: w.trial.passUntil ?? null,
+      passPlan: w.trial.passUntil
+        ? ((await c.env.DB.prepare('SELECT plan FROM pass WHERE user_id = ? AND revoked_at IS NULL ORDER BY expires_at DESC LIMIT 1').bind(w.user.id).first<{ plan: 'month' | 'year' }>())?.plan ?? null)
+        : null,
       planSource: w.trial.planSource,
       profile,
     };

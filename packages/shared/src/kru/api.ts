@@ -24,6 +24,8 @@ export interface KruMeResponse {
   };
   trial: TrialStatus;
   passUntil?: number | null;
+  /** Plan of the pass that ends last (header pill "รายปี ถึง …"), when paid. */
+  passPlan?: 'month' | 'year' | null;
   planSource?: 'pass' | 'promo' | 'trial' | 'expired';
   /** null until register step 1 is saved (a LINE or Google sign-up still fills it in). */
   profile: KruProfile | null;

@@ -250,3 +250,17 @@ export interface FreeRankAllResponse {
   me: FreeRankRow | null;
   nextOffset: number | null;
 }
+
+/** One paid pass on the profile's payment history and its receipt. */
+export interface PaymentRow {
+  id: string;
+  /** Receipt number, e.g. BR-2569-000123 (Buddhist year of payment + ledger sequence). */
+  receiptNo: string;
+  plan: PassPlan;
+  amount: number;
+  method: 'promptpay' | 'card';
+  paidAt: number;
+  startsAt: number;
+  expiresAt: number;
+  refunded: boolean;
+}

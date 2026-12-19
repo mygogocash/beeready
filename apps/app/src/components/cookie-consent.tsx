@@ -137,7 +137,7 @@ export function CookieConsent() {
   const wide = useWindowDimensions().width >= 700;
   // The free exam's buttons and the full ranking's own row sit at the bottom: no chip over them.
   const path = usePathname();
-  const noChip = path === '/free-rank' || path === '/free';
+  const noChip = path === '/free-rank' || path === '/free' || path === '/kru/receipt';
   const [ready, setReady] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [prefs, setPrefs] = useState(false);

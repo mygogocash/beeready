@@ -66,7 +66,7 @@ export function NumberChip({ n, label, value }: { n: number; label: string; valu
 export function TrialPill({ text, testID }: { text: string; testID?: string }) {
   return (
     <View testID={testID} className="flex-row items-center gap-2 rounded-full border border-cocoa-900 bg-hive-500 px-3.5 py-1.5">
-      <View className="h-2 w-2 rounded-full bg-cocoa-ink" />
+      {text.startsWith('⭐') ? null : <View className="h-2 w-2 rounded-full bg-cocoa-ink" />}
       <Text variant="small" weight="medium">
         {text}
       </Text>

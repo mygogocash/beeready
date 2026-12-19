@@ -54,6 +54,10 @@ describe("PromptPay orders", () => {
 		expect(res.body.passUntil).toBeGreaterThan(Date.now() + 364 * 86_400_000);
 		const rows = await env.DB.prepare("SELECT plan FROM pass WHERE user_id = ?").bind(id).all();
 		expect(rows.results).toHaveLength(1);
+		const history = await client.get("/api/billing/history");
+		expect(history.body.rows).toHaveLength(1);
+		expect(history.body.rows[0]).toMatchObject({ plan: "year", method: "promptpay", refunded: false });
+		expect(history.body.rows[0].receiptNo).toMatch(/^BR-25\d\d-\d{6}$/);
 		// Sending the same slip for a second order is refused.
 		const again = await client.post("/api/billing/promptpay", { plan: "year" });
 		const dup = await slip(client, again.body.id);

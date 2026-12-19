@@ -1,6 +1,7 @@
 import {
   type BillingStatus,
   PASS_DAYS,
+  type PaymentRow,
   type PassPlan,
 } from '@beeready/shared';
 import { Hono } from 'hono';
@@ -241,6 +242,26 @@ export async function createCardIntent(
   }
 }
 
+export async function paymentHistory(env: Env, userId: string): Promise<PaymentRow[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, s.rowid AS seq
+     FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT 100`,
+  )
+    .bind(userId)
+    .all<{ id: string; plan: PassPlan; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; seq: number | null }>();
+  return results.map((r) => ({
+    id: r.id,
+    receiptNo: `BR-${new Date(r.created_at + 7 * 3_600_000).getUTCFullYear() + 543}-${String(r.seq ?? 0).padStart(6, '0')}`,
+    plan: r.plan,
+    amount: r.amount_thb,
+    method: r.id.startsWith('pp_') ? 'promptpay' : 'card',
+    paidAt: r.created_at,
+    startsAt: r.starts_at,
+    expiresAt: r.expires_at,
+    refunded: r.revoked_at !== null,
+  }));
+}
+
 export async function revokePassByPaymentIntent(env: Env, paymentIntentId: string, now = Date.now()): Promise<number> {
   const res = await env.DB.prepare(`UPDATE pass SET revoked_at = ? WHERE payment_intent_id = ? AND revoked_at IS NULL`)
     .bind(now, paymentIntentId)
@@ -284,6 +305,13 @@ export function billingRoutes<E extends { Bindings: Env }>(
     const result = await createCheckout(c.env, user, body.plan, { returnTo, checkoutKey });
     if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
     return c.json(result, 200, noStore);
+  });
+
+  // The learner's own paid passes, newest first (profile history + receipts).
+  app.get('/billing/history', async (c) => {
+    const user = await requireUser(c);
+    if (!user || user.isAnonymous) return c.json({ error: 'unauthorized' }, 401, noStore);
+    return c.json({ rows: await paymentHistory(c.env, user.id) }, 200, noStore);
   });
 
   app.post('/billing/intent', async (c) => {
