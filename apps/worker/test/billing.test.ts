@@ -278,14 +278,27 @@ describe("webhook", () => {
 	});
 });
 
-describe("in-app card form", () => {
-	it("creates a card-only intent and the webhook grants the pass once", async () => {
+describe("in-app Payment Element", () => {
+	it("creates an automatic_payment_methods intent (card & Stripe PromptPay) and the webhook grants the pass once", async () => {
 		const { client, id } = await signedInUser("card1");
 		const res = await client.post("/api/billing/intent", { plan: "year", userId: id });
 		expect(res.status, JSON.stringify(res.body)).toBe(200);
 		expect(res.body).toMatchObject({ clientSecret: "pi_test_1_secret_x", publishableKey: "pk_test_beeready_fake" });
-		expect(state.checkoutParams[0]).toMatchObject({ currency: "thb", allowed_payment_method_types: ["card"], metadata: { user_id: id, plan: "year", source: "element" } });
-		const pi = { id: "pi_card_1", object: "payment_intent", status: "succeeded", currency: "thb", amount_received: res.body.price * 100, metadata: { user_id: id, plan: "year", source: "element" } };
+		expect(state.checkoutParams[0]).toMatchObject({
+			currency: "thb",
+			automatic_payment_methods: { enabled: true },
+			metadata: { user_id: id, plan: "year", source: "element" },
+		});
+		expect(state.checkoutParams[0].allowed_payment_method_types).toBeUndefined();
+		const pi = {
+			id: "pi_promptpay_1",
+			object: "payment_intent",
+			status: "succeeded",
+			currency: "thb",
+			amount_received: res.body.price * 100,
+			payment_method_types: ["promptpay"],
+			metadata: { user_id: id, plan: "year", source: "element" },
+		};
 		expect((await sendEvent(client, "payment_intent.succeeded", pi)).status).toBe(200);
 		expect((await sendEvent(client, "payment_intent.succeeded", pi)).status).toBe(200);
 		expect(await passes(id)).toHaveLength(1);
