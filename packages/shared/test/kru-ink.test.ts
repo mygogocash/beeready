@@ -125,4 +125,20 @@ describe('writing mode: redo, pen styles, placed items', () => {
     expect(itemFits(s, 1000, 2000)).toBe(false);
     expect(itemFits(s, 800, 2600)).toBe(false);
   });
+
+  it('round-trips native Skia / Apple Pencil strokes through JSON and parseInk', () => {
+    const nativeStrokes: InkStroke[] = [
+      { tool: 'pen', color: '#2B1A10', size: 3.1, w: 820, h: 1180, points: [[12.5, 24], [18.2, 30.4], [25, 36.8]] },
+      { tool: 'pen', style: 'pencil', color: '#6B7280', size: 2.8, w: 820, h: 1180, points: [[40, 40], [60, 45]] },
+      { tool: 'pen', style: 'marker', color: '#2563EB', size: 12.4, w: 820, h: 1180, points: [[80, 90]] },
+      { tool: 'highlighter', color: '#FFC93C', size: 28.5, w: 820, h: 1180, points: [[10, 100], [200, 100]] },
+    ];
+    const encoded = JSON.stringify({ v: 1, strokes: nativeStrokes });
+    const decoded = parseInk(JSON.parse(encoded));
+    expect(decoded.v).toBe(1);
+    expect(decoded.strokes).toEqual(nativeStrokes);
+    expect(decoded.items).toBeUndefined();
+    // Out-of-range sizes (above 64 or non-positive) are rejected by parseInk.
+    expect(parseInk({ v: 1, strokes: [{ ...nativeStrokes[0], size: 65 }, { ...nativeStrokes[0], size: 0 }] }).strokes).toEqual([]);
+  });
 });
