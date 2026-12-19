@@ -231,6 +231,93 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         </>
       ) : null}
 
+      <SectionTitle title="ภาคสอบ" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
+      <View className="flex-col gap-6 lg:flex-row lg:gap-10">
+        {catalog.parts.map((p) => {
+          const look = PART_LOOK[p.id];
+          const dark = look.tone === "cocoa";
+          const partSetCount = catalog.sets.filter(
+            (s) => s.partId === p.id,
+          ).length;
+          const isReady =
+            p.contentReady || partSetCount > 0 || p.format === "portfolio";
+          const card = (
+            <Card
+              tone={look.tone}
+              size="panel"
+              shadow
+              className="relative min-h-[440px] justify-between gap-4 lg:min-h-[515px]"
+              outline
+            >
+              <View className="gap-1">
+                <Highlight
+                  size="h3"
+                  tone={look.tone === "cream" ? "honey" : "white"}
+                >
+                  {p.title}
+                </Highlight>
+                <Highlight
+                  size="h3"
+                  tone={look.tone === "cream" ? "honey" : "white"}
+                >
+                  {look.tag}
+                </Highlight>
+                {partSetCount > 0 && catalogSource === "r2" ? (
+                  <Text
+                    variant="caption"
+                    tone={dark ? "white70" : "muted"}
+                    className="mt-1"
+                  >
+                    {`${partSetCount} ชุดฝึกพร้อมทำ`}
+                  </Text>
+                ) : null}
+              </View>
+              <View className="items-center">
+                <Art name={look.art} width={280} />
+              </View>
+              <View className="flex-row items-center gap-3">
+                <View
+                  className={`h-[41px] w-[41px] items-center justify-center rounded-full ${dark ? "bg-white" : "bg-cocoa-900"}`}
+                >
+                  <ArrowUpRight size={20} color={color.sky} />
+                </View>
+                <Text variant="lead" tone={dark ? "white" : "ink"}>
+                  เข้าไปดู
+                </Text>
+              </View>
+              {isReady ? null : (
+                <SoonBadge dark={dark} testID={`part-soon-${p.id}`} />
+              )}
+            </Card>
+          );
+          // Not ready yet (เร็ว ๆ นี้): the card shows but can't be tapped.
+          if (!isReady)
+            return (
+              <View
+                key={p.id}
+                testID={`part-card-${p.id}`}
+                className="lg:flex-1"
+              >
+                {card}
+              </View>
+            );
+          return (
+            <Link key={p.id} href={`/kru/part?id=${p.id}`} asChild>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={p.title}
+                testID={`part-card-${p.id}`}
+                className="lg:flex-1"
+              >
+                {card}
+              </Pressable>
+            </Link>
+          );
+        })}
+      </View>
+
+      {/* Daily plan, mistakes and flashcards come after the parts (L, 2026-12-19), as their own block. */}
+      <View className="h-6 md:h-12" />
       {d || m ? (
         <View className="flex-col gap-4 md:flex-row md:gap-6">
           {d ? (
@@ -359,91 +446,6 @@ function HomeBody({ me }: { me: KruMeResponse }) {
           testID="home-flashcards-link"
         />
       </Card>
-
-      <SectionTitle title="ภาคสอบ" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
-      <View className="flex-col gap-6 lg:flex-row lg:gap-10">
-        {catalog.parts.map((p) => {
-          const look = PART_LOOK[p.id];
-          const dark = look.tone === "cocoa";
-          const partSetCount = catalog.sets.filter(
-            (s) => s.partId === p.id,
-          ).length;
-          const isReady =
-            p.contentReady || partSetCount > 0 || p.format === "portfolio";
-          const card = (
-            <Card
-              tone={look.tone}
-              size="panel"
-              shadow
-              className="relative min-h-[440px] justify-between gap-4 lg:min-h-[515px]"
-              outline
-            >
-              <View className="gap-1">
-                <Highlight
-                  size="h3"
-                  tone={look.tone === "cream" ? "honey" : "white"}
-                >
-                  {p.title}
-                </Highlight>
-                <Highlight
-                  size="h3"
-                  tone={look.tone === "cream" ? "honey" : "white"}
-                >
-                  {look.tag}
-                </Highlight>
-                {partSetCount > 0 && catalogSource === "r2" ? (
-                  <Text
-                    variant="caption"
-                    tone={dark ? "white70" : "muted"}
-                    className="mt-1"
-                  >
-                    {`${partSetCount} ชุดฝึกพร้อมทำ`}
-                  </Text>
-                ) : null}
-              </View>
-              <View className="items-center">
-                <Art name={look.art} width={280} />
-              </View>
-              <View className="flex-row items-center gap-3">
-                <View
-                  className={`h-[41px] w-[41px] items-center justify-center rounded-full ${dark ? "bg-white" : "bg-cocoa-900"}`}
-                >
-                  <ArrowUpRight size={20} color={color.sky} />
-                </View>
-                <Text variant="lead" tone={dark ? "white" : "ink"}>
-                  เข้าไปดู
-                </Text>
-              </View>
-              {isReady ? null : (
-                <SoonBadge dark={dark} testID={`part-soon-${p.id}`} />
-              )}
-            </Card>
-          );
-          // Not ready yet (เร็ว ๆ นี้): the card shows but can't be tapped.
-          if (!isReady)
-            return (
-              <View
-                key={p.id}
-                testID={`part-card-${p.id}`}
-                className="lg:flex-1"
-              >
-                {card}
-              </View>
-            );
-          return (
-            <Link key={p.id} href={`/kru/part?id=${p.id}`} asChild>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel={p.title}
-                testID={`part-card-${p.id}`}
-                className="lg:flex-1"
-              >
-                {card}
-              </Pressable>
-            </Link>
-          );
-        })}
-      </View>
 
       {shownCalendar ? (
         // One block: the error appearing above it must not remount the calendar (an open editor stays).
