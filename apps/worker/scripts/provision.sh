@@ -16,6 +16,7 @@ MODE="${1:?usage: provision.sh dev|staging|prod}"
 case "$MODE" in dev | staging | prod) ;; *) echo "mode must be dev, staging or prod" >&2; exit 1 ;; esac
 ACCOUNT_ID="187ab61ed9dbc6e616cb23e6b95aa8f1" # GoGoCash; also accountId in cloudflare.config.ts
 DB_NAME="beeready-$MODE"
+R2_BUCKET="beeready-kru-content-$MODE"
 WORKER_NAME="beeready-$MODE"
 cd "$(dirname "$0")/.."
 CF=(bunx cf)
@@ -72,6 +73,35 @@ if n != 1:
 open(p, "w").write(s2)
 print(f"   {name} = {db_id}")
 PY
+
+echo "==> R2 content bucket $R2_BUCKET (non-destructive check)"
+R2_STATE="unknown"
+if R2_LIST="$("${CF[@]}" r2 buckets list --mode "$MODE" 2>/dev/null)"; then
+  R2_STATE="$(printf '%s' "$R2_LIST" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    print("unknown")
+    sys.exit(0)
+res = d.get("result", d) if isinstance(d, dict) else d
+items = res.get("buckets", []) if isinstance(res, dict) else (res if isinstance(res, list) else [])
+print("present" if any(isinstance(x, dict) and x.get("name") == sys.argv[1] for x in items) else "missing")' "$R2_BUCKET")"
+fi
+case "$R2_STATE" in
+  present)
+    echo "   $R2_BUCKET: present"
+    ;;
+  missing)
+    echo "   $R2_BUCKET: not found (Worker falls back to bundled 4 sets until created & seeded)"
+    echo "   Create: bunx cf r2 buckets create --name $R2_BUCKET --location-hint apac --mode $MODE"
+    echo "   Upload: bun run scripts/import-drive-qbank.ts --source <golden.jsonl> --engine <engine_600m.py> --verify --upload --bucket $R2_BUCKET"
+    ;;
+  *)
+    echo "   $R2_BUCKET: could not verify via cf r2 buckets list (check manually; Worker falls back to bundled 4 sets)"
+    echo "   Create: bunx cf r2 buckets create --name $R2_BUCKET --location-hint apac --mode $MODE"
+    ;;
+esac
 
 echo "==> Migrations"
 # Reads the ID back from cloudflare.config.ts, the config cf deploy uses below: one identity.
@@ -169,3 +199,6 @@ echo "  - RESEND_API_KEY + EMAIL_VERIFY_SINCE (epoch ms cutoff for unverified-ac
 echo "  - SETTINGS_WRITE_TOKEN (separate from REPORTS_READ_TOKEN, for PUT /api/admin/kru-settings)"
 echo "  - REPORTS_READ_TOKEN (for GET /api/admin/reports, if using admin reports inbox)"
 echo "  - STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET (optional; leave unset to keep billing off)"
+echo "Optional private R2 question bank ($R2_BUCKET, binding KRU_CONTENT_R2):"
+echo "  - Create bucket (if missing): bunx cf r2 buckets create --name $R2_BUCKET --location-hint apac --mode $MODE"
+echo "  - Seed from Drive files:      bun run scripts/import-drive-qbank.ts --source <golden.jsonl> --flashcards <flashcards.jsonl> --engine <engine_600m.py> --major-count 100 --verify --upload --bucket $R2_BUCKET"

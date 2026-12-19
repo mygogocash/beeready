@@ -8,7 +8,7 @@ BeeReady is made by Formula L (บริษัท ฟอร์มูลา แ�
 
 | Exam | What it has | Status |
 |---|---|---|
-| **ครูผู้ช่วย** (the assistant-teacher recruitment exam) | sign-up with a 30-day free trial (admin-configurable), a profile with an optional encouragement notebook (สมุดกำลังใจ), Home with a study calendar pre-filled with the official dates, ภาค ก, ข and ค, lesson cards with a short 5-question try-out (ลองทำ), practice sets with answers always viewable afterwards, the full mock exam (สอบชุดเต็ม, 60% pass line, per-subject pass lines in Sprint 1) with a celebration on a pass, progress analysis overall or per ภาค, practice history, mistake notebook (`#44`), daily plan & strict Bangkok streak (`#46`), handwriting on the whole lesson page on iPad, A4 lesson printing, About, FAQ and Contact pages, privacy and terms pages (PDPA), download my data and delete my account | PRs #16, #23, and #28–#43 merged (bee illustrations in #24/#43); Sprint 1 covers `#44`–`#50` + security hardening; sample content only |
+| **ครูผู้ช่วย** (the assistant-teacher recruitment exam) | sign-up with a 30-day free trial (admin-configurable), a profile with an optional encouragement notebook (สมุดกำลังใจ) and 14 teaching majors (`major-01`–`major-14`), Home with a study calendar pre-filled with the official dates, ภาค ก, ข and ค (including expanded CAT01/CAT03/CAT04/CAT05 + Part C `c-sjt` syllabus), lesson cards with a short 5-question try-out (ลองทำ), practice sets with answers always viewable afterwards, active-recall flashcards (`/kru/flashcards`), the full mock exam (สอบชุดเต็ม, 60% pass line, per-subject pass lines in Sprint 1) with a celebration on a pass, progress analysis overall or per ภาค, practice history, mistake notebook (`#44`), daily plan & strict Bangkok streak (`#46`), handwriting on the whole lesson page on iPad, A4 lesson printing, About, FAQ and Contact pages, privacy and terms pages (PDPA), download my data and delete my account | PRs #16, #23, and #28–#43 merged; Sprint 1 (`#44`–`#50` + hardening); Wave 2 adds private R2 question bank (`KRU_CONTENT_R2`), 14 majors, `CAT03`/`CAT04`/`CAT05`/`c-sjt` syllabus, `refRule`/`trapNote` review fields, flashcards, and Drive importer CLI (bundled 4 sets remain as fallback) |
 | **ก.พ. ภาค ก** (the civil-service general-knowledge exam) | guest onboarding, a learning path, practice lessons, a timed mock exam and results | first free version (v1), live on dev and staging (production redirects to `/kru`) |
 
 Work in progress:
@@ -16,7 +16,8 @@ Work in progress:
 - **Look:** the "Honey & Cocoa" UI kit (honey yellow, cocoa brown and cream, with a sky-blue accent for selection only; Space Grotesk headings and Sarabun body text) is in `apps/app/src/components/bee/`, with a dev-only preview at `/kru/ui-kit` (excluded from production web exports). Merged via PR #16 and updated with new bee illustrations (PR #24/#43).
 - **Admin:** the staff studio built with the [Loopo](https://github.com/mygogocash/Loopo) dashboard kit on top of Payload CMS is merged ([PR #23](https://github.com/mygogocash/beeready/pull/23)). See [ADMIN.md](ADMIN.md).
 - **Sprint 1 (`#44`–`#50` + hardening):** mistake notebook (`#44`), per-subject pass lines (`#45`), daily plan & strict Bangkok streak (`#46`), email verification & password reset with Resend (`#47`), LINE sign-in (`#48`), Stripe one-time pass checkout UI on `/kru/plans` (`#49`), 2-device session limit & active devices (`#50`), plus security, CI, and observability fixes.
-- **Still pending:** live Stripe keys & production launch (`PRODUCTION.md`), real LINE/Google OAuth credentials, and the full real question bank (ภาค ข and ค content follows ภาค ก).
+- **Wave 2 (question bank & syllabus expansion):** private R2 question bank (`KRU_CONTENT_R2` serving `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, and `kru/live/flashcards.json` with cached fallback to the 4 bundled sets), 14 teaching majors (`major-01`–`major-14` / `MAJOR_01`–`MAJOR_14`) via `profile.majorId`, expanded syllabus (`CAT01`, `CAT03` alongside legacy `a-teacher-*`, `CAT04`, `CAT05`, Part C `c-sjt`), public `difficulty` vs answer-only `refRule`/`trapNote` review fields, `/kru/flashcards`, `GET /api/kru/catalog`, `GET /api/kru/flashcards`, and the Drive Golden Seed importer CLI (`scripts/import-drive-qbank.ts`).
+- **Still pending:** live Stripe keys & production launch (`PRODUCTION.md`), real LINE/Google OAuth credentials, and creating/seeding the remote `beeready-kru-content-{dev,staging,prod}` R2 buckets from Drive files.
 
 What was built for v1, the tests, the measurements and the known gaps are in [REPORT.md](REPORT.md).
 
@@ -91,10 +92,42 @@ bun run db:migrate:local && bun run dev              # http://localhost:8787 (Wo
 
 - `bun run typecheck` checks every workspace.
 - `bun run packs:check` verifies `apps/app/public/packs` matches `content/packs` with no answer fields.
-- `cd packages/shared && bun run test` runs the shared unit tests (pass `CI=true` after `bun run build` to require and scan `apps/app/dist`).
+- `bun run qbank:fixture` generates and verifies a self-contained synthetic R2 question-bank fixture (`scripts/import-drive-qbank.ts --fixture --verify`, no Drive files needed).
+- `cd packages/shared && bun run test` runs the shared unit tests (pass `CI=true` after `bun run build` to require and scan `apps/app/dist`, including `refRule`/`trapNote` leak checks).
 - `cd apps/worker && bun run test` runs the API tests on workerd (local D1 and Durable Objects).
 - `cd apps/admin && bun run test` runs the admin tests (Payload on a temporary local D1).
 - `bunx playwright test` runs the E2E smoke tests against `localhost:8787`. Set `BASE_URL=` to run against a live URL.
+
+## Private R2 question bank (Wave 2)
+
+The ครูผู้ช่วย live question bank lives in a **private R2 bucket** bound as `KRU_CONTENT_R2` (`beeready-kru-content-dev`, `beeready-kru-content-staging`, `beeready-kru-content-prod`). Answer keys never go to static browser assets: the Worker reads shards server-side, caches them briefly in memory, strips answer-only fields (`answerIndex`, `explanation`, `refRule`, `trapNote`), and exposes only public `difficulty` (1–5) before submission.
+
+- **Object layout (`kru/live/`):**
+  - `kru/live/manifest.json` — track summaries, merged set definitions, version, totals, flashcard count
+  - `kru/live/tracks/<id>.json` — keyed question shards (including `refRule`/`trapNote` for post-submit review)
+  - `kru/live/flashcards.json` — active-recall flashcards served via `GET /api/kru/flashcards` and `/kru/flashcards`
+- **Fallback:** if the bucket is unbound, empty, or fails schema validation (`isKruR2Manifest` / `isKruR2TrackShard`), the Worker falls back gracefully to the 4 bundled sets.
+- **API & profile fields:** `GET /api/kru/catalog` returns the merged catalog (`source: 'r2' | 'bundled'`); `GET /api/kru/flashcards` serves filtered flashcards; `PUT /api/kru/profile` persists optional `profile.majorId` (`major-01`–`major-14`, matching `MAJOR_01`–`MAJOR_14`).
+- **Syllabus:** `KRU_CATALOG` retains all legacy `a-teacher-*` topic IDs and the 4 bundled sets while adding `CAT01` (`a-analysis-inequalities`, `a-analysis-tables`, `a-analysis-logic`), `CAT03` (`a-teacher-admin`, `a-teacher-governance`, `a-teacher-procedure`, `a-teacher-conduct`), `CAT04` (`b-teaching-curriculum`, `b-teaching-psychology`, `b-teaching-assessment`, `b-law-education`), `CAT05` + 14 majors (`b-major-stem`, `b-major-humanities`, `b-major-early`, `b-major-01`–`b-major-14`), and Part C SJT (`c-sjt`: `c-sjt-ethics`, `c-sjt-demo`).
+- **Drive Golden Seed importer CLI (`scripts/import-drive-qbank.ts`):**
+  ```sh
+  bun run qbank:fixture                                   # synthetic CI fixture + --verify
+  bun run scripts/import-drive-qbank.ts \
+    --source <golden_2400.jsonl> \
+    --flashcards <flashcards.jsonl> \
+    --engine <engine_600m.py> \
+    --major-count 100 --seed 42 \
+    --out .cache/kru-r2 --verify                          # verify locally (.cache/ is gitignored)
+  bun run scripts/import-drive-qbank.ts --seed-local      # local R2 seeding commands/flow
+  ```
+  Remote uploads are **manual and explicit** (never automatic in CI). First create the bucket if needed, then run the importer with `--upload --bucket`:
+  ```sh
+  bunx cf r2 buckets create --name beeready-kru-content-dev --location-hint apac --mode dev
+  bun run scripts/import-drive-qbank.ts \
+    --source <golden_2400.jsonl> --flashcards <flashcards.jsonl> \
+    --engine <engine_600m.py> --major-count 100 --seed 42 \
+    --verify --upload --bucket beeready-kru-content-dev
+  ```
 
 ## Deploy
 
