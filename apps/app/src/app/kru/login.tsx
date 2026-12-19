@@ -48,7 +48,7 @@ export default function Login() {
           <Text variant="small">ข้อมูลของคุณถูกลบออกจาก BeeReady และจากเครื่องนี้แล้ว ส่วนที่ค้างในระบบ ระบบจะลองลบซ้ำทุกชั่วโมงจนกว่าจะลบเสร็จ ขอบคุณที่เตรียมสอบกับเรา</Text>
         </Card>
       ) : null}
-      <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-6">
+      <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-14">
         <AuthIntro />
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
           <Text variant="h4">เข้าสู่ระบบ</Text>

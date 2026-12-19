@@ -67,10 +67,29 @@ export default function Profile() {
             {me.user.provider ? `เข้าสู่ระบบด้วย ${PROVIDER_TEXT[me.user.provider]} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
           </Text>
         </View>
+        {me.trial.state === 'paid' ? null : (
+          <View testID="trial-countdown" className="min-w-full gap-2 sm:min-w-[280px] md:max-w-[380px] md:flex-1">
+            <Text variant="small" tone="muted">
+              {me.trial.state === 'trial' ? 'ทดลองฟรี เหลืออีก' : 'ทดลองฟรีหมดแล้ว'}
+            </Text>
+            <View className="flex-row items-end gap-2">
+              <Text variant="h1">{me.trial.daysLeft}</Text>
+              <Text variant="h4" className="pb-1">
+                {`วัน จาก ${me.trial.totalDays} วัน`}
+              </Text>
+            </View>
+            <View className="rounded-full border border-cocoa-900 bg-white p-0.5">
+              <ProgressLine pct={Math.round(((me.trial.totalDays - me.trial.daysLeft) / Math.max(1, me.trial.totalDays)) * 100)} />
+            </View>
+            <Text variant="small" tone="muted">
+              หมดวันที่ {formatThaiDate(me.trial.lastDay)}
+            </Text>
+          </View>
+        )}
       </Card>
 
       <View className="flex-row flex-wrap items-start gap-8 md:gap-10">
-        <View className="min-w-full sm:min-w-[300px] flex-[1.15]">
+        <View className="min-w-full gap-8 sm:min-w-[300px] flex-[1.15]">
           <NotebookPaper filled={!(empty || editNotebook)} testID="notebook">
             <Text variant="h3" weight="bold" className="mb-2">
               สมุดกำลังใจ
@@ -93,7 +112,7 @@ export default function Profile() {
                 ).map(([label, text]) =>
                   text ? (
                     <View key={label}>
-                      <Text variant="caption" tone="muted">
+                      <Text variant="small" tone="muted">
                         {label}
                       </Text>
                       <Text variant="h4">{text}</Text>
@@ -104,6 +123,8 @@ export default function Profile() {
               </View>
             )}
           </NotebookPaper>
+          {/* Keyed by learner: another account signing in drops a confirmation typed for this one. */}
+          <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
         </View>
 
         <View className="min-w-full sm:min-w-[280px] flex-1 gap-8">
@@ -133,17 +154,17 @@ export default function Profile() {
                   ] as const
                 ).map(([k, v]) => (
                   <View key={k} className="flex-row gap-3">
-                    <Text variant="small" tone="muted" className="w-32">
+                    <Text variant="body" tone="muted" className="w-36">
                       {k}
                     </Text>
                     {/* A long email breaks anywhere instead of pushing past a narrow screen. */}
-                    <Text variant="small" weight="medium" className="flex-1" style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}>
+                    <Text variant="body" weight="medium" className="flex-1" style={k === 'อีเมล' ? ({ wordBreak: 'break-all' } as object) : undefined}>
                       {v}
                     </Text>
                   </View>
                 ))}
                 <View className="flex-row items-center gap-3">
-                  <Text variant="small" tone="muted" className="w-32">
+                  <Text variant="body" tone="muted" className="w-36">
                     รูปโปรไฟล์
                   </Text>
                   <AvatarBadge avatar={p.avatar} />
@@ -162,19 +183,11 @@ export default function Profile() {
             ) : (
               <>
                 <Text variant="h2">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</Text>
-                <Text variant="small">
-                  เหลือ {me.trial.daysLeft} จาก {me.trial.totalDays} วัน · หมดวันที่ {formatThaiDate(me.trial.lastDay)}
-                </Text>
-                <View className="rounded-full border border-cocoa-900 bg-white p-0.5">
-                  <ProgressLine pct={Math.round(((me.trial.totalDays - me.trial.daysLeft) / Math.max(1, me.trial.totalDays)) * 100)} />
-                </View>
               </>
             )}
             <Button label="ดูแพ็กเกจ (เร็ว ๆ นี้)" disabled />
           </Card>
 
-          {/* Keyed by learner: another account signing in drops a confirmation typed for this one. */}
-          <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
         </View>
       </View>
     </KruPage>

@@ -3,12 +3,15 @@ import { GeistSans } from 'geist/font/sans'
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 
+import { LOGO_SQUARE } from '@/studio/components/brand-logo'
+
 import './studio.css'
 
 export const metadata: Metadata = {
   title: { default: 'BeeReady Studio', template: '%s · BeeReady Studio' },
   description: 'Content admin for BeeReady.',
   robots: { index: false, follow: false },
+  icons: { icon: LOGO_SQUARE },
 }
 
 /** Applies the saved light or dark theme before the first paint, so the page does not flash. */

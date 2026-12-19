@@ -184,8 +184,8 @@ function StepOne({ signedInAs, defaultName, onCreated }: { signedInAs: string | 
   }
 
   return (
-    <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
-      <AuthIntro sticker="bee-free-trial" />
+    <View className="flex-row flex-wrap items-start gap-10 py-4 md:py-10">
+      <AuthIntro sticker="bee-free-trial" pinned />
       <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
         <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
         <Text variant="h3">{`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`}</Text>

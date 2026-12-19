@@ -113,25 +113,26 @@ export function Bee({ width = 120, flip, tilt = 0 }: { width?: number; flip?: bo
   );
 }
 
-/** The logo: the bee in a honey circle, then "BeeReady". */
-export function BrandMark({ onDark, size = 46 }: { onDark?: boolean; size?: number }) {
-  // Very narrow screens (foldable cover screens): the bee circle alone, so header actions fit.
+/**
+ * The logo: the real BeeReady logo file (public/brand/BeeReady-Color.svg, the white version on
+ * cocoa). `size` is its height; the file is 1100 x 300.
+ */
+export function BrandMark({ onDark, size = 64 }: { onDark?: boolean; size?: number }) {
+  // Very narrow screens (foldable cover screens): a smaller logo, so header actions fit.
   // Only after mount: the static HTML has no width, and a different first render breaks hydration.
   const width = useWindowDimensions().width;
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  const tiny = mounted && width < 340;
+  const h = mounted && width < 340 ? Math.round(size * 0.7) : size;
   return (
-    <View className="flex-row items-center gap-2.5" accessibilityRole="header" accessibilityLabel="BeeReady">
-      <View style={[{ width: size, height: size }, hardShadow(2, color.ink)]} className="items-center justify-center overflow-hidden rounded-full border border-cocoa-ink bg-hive-500">
-        <Bee width={size * 0.92} />
-      </View>
-      {tiny && !onDark ? null : (
-        <Text variant="h4" weight="bold" tone={onDark ? 'white' : 'ink'} className="text-[22px] md:text-[26px]">
-          BeeReady
-        </Text>
-      )}
-    </View>
+    <Image
+      source={{ uri: onDark ? '/brand/BeeReady-White.svg' : '/brand/BeeReady-Color.svg' }}
+      accessibilityRole="header"
+      accessibilityLabel="BeeReady"
+      alt="BeeReady"
+      resizeMode="contain"
+      style={{ width: (h * 1100) / 300, height: h }}
+    />
   );
 }
 
