@@ -4,6 +4,11 @@ name: Deploy staging
 
 on:
   workflow_dispatch:
+    inputs:
+      full_e2e:
+        description: Run the full Playwright suite on staging (default runs core smoke + kru)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,6 +60,7 @@ jobs:
     uses: ./.github/workflows/deploy-app.yml
     with:
       mode: staging
+      smoke-scope: ${{ inputs.full_e2e && 'full' || 'core' }}
     # The called job reads CLOUDFLARE_API_TOKEN from its environment's secrets; a reusable workflow
     # sees environment secrets only when the caller inherits secrets.
     secrets: inherit
