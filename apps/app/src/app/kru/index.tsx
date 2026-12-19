@@ -1,7 +1,6 @@
 import {
   type KruMeResponse,
   type KruPartId,
-  gapText,
   greeting,
 } from "@beeready/shared";
 import { Link, router, useFocusEffect } from "expo-router";
@@ -12,7 +11,6 @@ import {
   ArrowUpRight,
   Art,
   type ArtName,
-  Button,
   Card,
   type CardTone,
   color,
@@ -26,7 +24,7 @@ import {
   Text,
   TextLink,
 } from "@/components/bee";
-import { AnalysisBlock, FocusChips } from "@/components/kru/analysis";
+import { FocusChips } from "@/components/kru/analysis";
 import { CalendarBlock } from "@/components/kru/calendar";
 import { KruPage, SectionTitle } from "@/components/kru/page";
 import {
@@ -137,7 +135,6 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   }, [changed]);
   // A session mismatch seen by either read hides both private widgets until the learner is confirmed.
   const a = changed ? undefined : analysis.data?.analysis;
-  const d = changed ? null : daily.data;
   const m = changed ? null : mistakes.data;
   const focusPart = a?.parts.find((p) => p.partId === a.focusPartId);
   const g = me.profile ? greeting(me.profile) : null;
@@ -199,35 +196,6 @@ function HomeBody({ me }: { me: KruMeResponse }) {
                 ? `ควรเน้น ${focusPart.title} ก่อน`
                 : "ภาพรวมการเตรียมสอบ"}
           </Text>
-          <AnalysisBlock
-            kicker={`ภาพรวม ${
-              a.overall.partIds.length
-                ? a.parts
-                    .filter((p) => a.overall.partIds.includes(p.partId))
-                    .map((p) => p.title)
-                    .join(" + ")
-                : "ภาค ก. + ข."
-            }`}
-            total={a.overall}
-            passPct={a.passPct}
-            note={`${a.windowDays ? `เฉลี่ย ${a.windowDays} วันล่าสุด` : "จากทุกชุดที่ทำ"}${focusPart ? ` · ${focusPart.title} ${gapText(focusPart)}` : ""}`}
-            columns={a.parts.map((p) => ({ label: p.title, line: p }))}
-            today={
-              d
-                ? Object.values(d.today ?? {}).reduce((t, x) => ({ done: t.done + x.done, right: t.right + x.right }), { done: 0, right: 0 })
-                : null
-            }
-            empty={
-              analysis.data!.empty ? (
-                <View className="gap-4">
-                  <Text variant="small" tone="white">
-                    ยังไม่มีผลวิเคราะห์ ทำแบบฝึกชุดแรกแล้วจะเห็นว่าควรเน้นภาคไหน
-                  </Text>
-                  <Button href="/kru/part?id=a" variant="honey" label="เริ่มชุดแรก" />
-                </View>
-              ) : undefined
-            }
-          />
           <FocusChips items={a.focus} />
         </>
       ) : null}
