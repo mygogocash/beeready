@@ -23,6 +23,7 @@ const D1_NOT_PER_USER: Record<string, string> = {
 	verification: "Better Auth: short-lived OAuth state keyed by the state value, expires within minutes",
 	guest_purge: "the purge queue: a row lives only until the user's progress object is erased",
 	account_deletion: "deletion receipts: a random request ID and a flag, no user ID; kept 7 days",
+	tutor_answers: "the AI tutor's texts, one per question, pack version, kind and prompt version: shared by every learner, no user ID",
 	pass_sale: "anonymous sales ledger (session ID, plan, amount): no user ID or personal data",
 	kru_learner: "the ครูผู้ช่วย object list: a row lives only until that object is erased (also after the user is gone)",
 	question_report: "copy of a learner report for the admin inbox: no user ID, 180-day retention (src/reports.ts)",
@@ -35,17 +36,25 @@ const D1_NOT_PER_USER: Record<string, string> = {
 /** Durable Object classes the Worker exports, and how account deletion and the export cover them. */
 const DURABLE_OBJECTS: Record<string, string> = {
 	UserProgress: "one per user: erased by erasePending (src/user-deletion.ts), exported by exportForLearner",
+	TutorGenerator: "one per AI tutor cache key, shared by every learner: stores nothing (its texts go to D1 tutor_answers)",
+	WeeklyLeaderboard:
+		"one per week, rows of many users: eraseDeleted takes a deleted user off the current and previous week (a settled week keeps the XP under the nickname); each week is deleted 5 weeks after it ends; the user's own league data is exported as ranking",
 };
 
 /** Tables of the UserProgress Durable Object, and where the export carries them. */
 const PROGRESS_TABLES: Record<string, string> = {
-	meta: "profile → profile; schema_version and user_id are internal",
+	meta: "profile → profile; display_name → ranking.displayName; schema_version, user_id and the league's name versions and move claims are internal",
+	rank_days: "ranking.days",
+	rank_attempts: "ranking.attempts",
+	rank_mocks: "ranking.mocksTaken",
+	rank_outbox: "ranking.pending",
 	attempts: "attempts",
 	topic_stats: "stats.topics",
 	days: "stats.days",
 	units: "stats.units",
 	reports: "reports",
 	totals: "stats.xp, stats.totals, stats.streak.longest",
+	revealed: "revealed",
 	daily_quota: "internal free-tier daily question quota (excluded from reset, erased on account deletion)",
 	daily_checks: "internal free-tier daily check question IDs (excluded from reset, erased on account deletion)",
 };

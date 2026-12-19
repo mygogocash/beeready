@@ -13,6 +13,7 @@ import type {
 import { exports } from "cloudflare:workers";
 import { expect } from "vitest";
 
+import type { WeeklyLeaderboard } from "../src/leaderboard-do";
 import type { UserProgress } from "../src/progress-do";
 import catalogJson from "../../app/public/packs/catalog.v1.json";
 import analyticJson from "../../../content/packs/ocsc-a/analytic.v2.json";
@@ -31,6 +32,11 @@ export const EXAM_ID = "ocsc-a-bachelor";
  */
 export function userProgress(userId: string): DurableObjectStub<UserProgress> {
 	return (exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>).getByName(userId);
+}
+
+/** A week's WeeklyLeaderboard object ("2026-W50"), through ctx.exports like the Worker. */
+export function leaderboard(week: string): DurableObjectStub<WeeklyLeaderboard> {
+	return (exports.WeeklyLeaderboard as unknown as DurableObjectNamespace<WeeklyLeaderboard>).getByName(week);
 }
 
 // ---- content: answers come from the source pack JSON (content/packs), not from the Worker's key ----
@@ -99,7 +105,7 @@ interface RequestOptions {
 	origin?: string | null;
 	/** Raw body (sent as-is instead of JSON). */
 	raw?: string;
-	/** Extra request headers. */
+	/** Extra request headers, e.g. cf-connecting-ip (the client IP that Cloudflare adds). */
 	headers?: Record<string, string>;
 }
 

@@ -6,6 +6,7 @@ import {
   Pressable,
   type PressableProps,
   ScrollView,
+  type ScrollViewProps,
   Text,
   type TextProps,
   View,
@@ -176,19 +177,23 @@ export function Chip({ label, className = '', textClassName = '' }: { label: str
  * Page frame: safe area, warm background, a centred column.
  * width "lesson" = ~600 px column (lessons, onboarding); "wide" = up to 1100 px (home, mock exam on tablet).
  * `footer` is pinned to the bottom (the big bottom button), inside the same column.
+ * `bottom` goes under the footer, full width, inside the bottom safe area (the consent banner).
  */
 export function Screen({
   children,
   footer,
+  bottom,
   header,
   width = 'lesson',
   scroll = true,
   className = '',
   inTabs = false,
   testID,
+  scrollProps,
 }: {
   children: ReactNode;
   footer?: ReactNode;
+  bottom?: ReactNode;
   header?: ReactNode;
   width?: 'lesson' | 'wide';
   scroll?: boolean;
@@ -196,13 +201,19 @@ export function Screen({
   /** Inside the tab layout: the tab bar already handles the bottom safe area. */
   inTabs?: boolean;
   testID?: string;
+  /** For the page's ScrollView (when `scroll`), e.g. to follow scrolling. */
+  scrollProps?: Pick<ScrollViewProps, 'onScroll' | 'onLayout' | 'scrollEventThrottle'>;
 }) {
   const column = width === 'lesson' ? 'max-w-[600px]' : 'max-w-[1100px]';
   return (
     <SafeAreaView testID={testID} className="flex-1 bg-cream" edges={inTabs ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
       {header ? <View className={`mx-auto w-full ${column} px-4`}>{header}</View> : null}
       {scroll ? (
-        <ScrollView className="flex-1" contentContainerClassName={`mx-auto w-full ${column} grow px-4 pb-6 ${className}`}>
+        <ScrollView
+          {...scrollProps}
+          className="flex-1"
+          contentContainerClassName={`mx-auto w-full ${column} grow px-4 pb-6 ${className}`}
+        >
           {children}
         </ScrollView>
       ) : (
@@ -213,6 +224,7 @@ export function Screen({
           <View className={`mx-auto w-full ${column} px-4 py-3`}>{footer}</View>
         </View>
       ) : null}
+      {bottom}
     </SafeAreaView>
   );
 }

@@ -11,7 +11,8 @@ import { MascotSay } from '@/components/mascot-say';
 import { Button, IconButton, Loading, Screen, T } from '@/components/ui';
 import { findMock, getExam, loadPack, loadQuestions, subjectsOf, useAsync } from '@/lib/content';
 import { shareText } from '@/lib/share';
-import { retrySync, useStore } from '@/lib/store';
+import { track } from '@/lib/analytics';
+import { getState, retrySync, useStore } from '@/lib/store';
 
 /** Pops back to home (or replaces when home is not in the stack); replace('/') would stack a second tabs screen. */
 const goHome = () => router.dismissTo('/');
@@ -79,9 +80,7 @@ export default function ResultsScreen() {
             <Button testID="results-retry" variant="ghost" label="ลองอีกครั้ง" onPress={() => void retrySync()} />
           </View>
         ) : (
-          <View testID="results-scoring">
-            <Loading label="กำลังตรวจคำตอบ…" />
-          </View>
+          <Scoring />
         )}
       </Waiting>
     );
@@ -97,6 +96,7 @@ export default function ResultsScreen() {
 
   const onShare = async () => {
     if (sharing) return;
+    const owner = getState().user?.id;
     setSharing(true);
     const { correct, total, pct } = score;
     const what = result.kind === 'mock' ? 'ข้อสอบเสมือนจริง ก.พ. ภาค ก' : result.title;
@@ -105,6 +105,7 @@ export default function ResultsScreen() {
       text: `ฉันทำ${what} ได้ ${correct}/${total} (${pct}%) บน BeeReady 🐝`,
     });
     setSharing(false);
+    if (owner) track('results_share', { kind: result.kind, outcome }, { owner });
     if (outcome === 'copied') showToast('คัดลอกลิงก์แล้ว');
     else if (outcome === 'failed') showToast('แชร์ไม่สำเร็จ ลองอีกครั้งนะ');
   };
@@ -154,6 +155,21 @@ export default function ResultsScreen() {
         </View>
       </Screen>
       <Toast message={toast} />
+    </View>
+  );
+}
+
+/** Scoring takes a moment; if it takes much longer (say, the account is still being set up), a retry. */
+function Scoring() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 15_000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <View testID="results-scoring" className="gap-4">
+      <Loading label="กำลังตรวจคำตอบ…" />
+      {slow ? <Button testID="results-retry" variant="ghost" label="ลองอีกครั้ง" onPress={() => void retrySync()} /> : null}
     </View>
   );
 }

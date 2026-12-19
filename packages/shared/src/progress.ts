@@ -1,5 +1,7 @@
+import type { PosthogConfig } from './analytics';
 import type { Readiness, TopicStat } from './readiness';
 import type { AnswerReveal } from './content';
+import type { TutorKind } from './tutor';
 import type { AnswerInput, AttemptKind, ScoredAnswer, SubjectScore, TopicScore } from './scoring';
 import type { StreakInfo } from './streak';
 import type { UnitProgress } from './path';
@@ -60,6 +62,10 @@ export interface ProgressSummary {
   topics: TopicStat[];
   readiness: Readiness | null;
   recentMocks: AttemptSummary[];
+  /** The name chosen for the weekly board (tab อันดับ), or null to use `nickname`. */
+  displayName: string | null;
+  /** The generated board name, such as "ผึ้งขยัน 1234" (nicknameFor). */
+  nickname: string;
   updatedAt: number;
 }
 
@@ -92,23 +98,30 @@ export interface CheckResponse extends AnswerReveal {
   correct: boolean;
 }
 
-export const REPORT_REASONS = ['wrong-answer', 'unclear', 'typo', 'other'] as const;
+/** 'ai-tutor': a problem with the AI tutor's text for the question (the "รายงาน" link under it). */
+export const REPORT_REASONS = ['wrong-answer', 'unclear', 'typo', 'other', 'ai-tutor'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 
 export interface ReportRequest {
   questionId: string;
   reason: ReportReason;
   note?: string;
+  /** With reason 'ai-tutor': which tutor text was reported. */
+  tutorKind?: TutorKind;
 }
 
-/** GET /api/features: which sign-in methods this deployment has configured. */
+/** GET /api/features: which sign-in methods and optional features this deployment has configured. */
 export interface FeaturesResponse {
   google: boolean;
   line: boolean;
+  /** The AI tutor buttons: on when the Worker has its ANTHROPIC_API_KEY secret. */
+  tutor: boolean;
   emailVerification?: boolean;
   env: string;
   /** How many devices one account may use at once (admin setting). */
   maxDevices?: number;
+  /** PostHog for this environment; null when no project key is configured (local, CI). */
+  posthog: PosthogConfig | null;
 }
 
 export interface SessionUser {

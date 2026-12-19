@@ -14,6 +14,8 @@ import {
   type RecordAttemptResponse,
   type ReportReason,
   type TopicStat,
+  type TutorKind,
+  type TutorResponse,
   bangkokDay,
   computeReadiness,
   daysBetween,
@@ -22,6 +24,7 @@ import {
 } from '@beeready/shared';
 import { useSyncExternalStore } from 'react';
 
+import { beginGoogleLink, completeGoogleLink, forgetAnalyticsIdentity, refreshAnalytics, track } from './analytics';
 import { ApiError, api } from './api';
 import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
 import { REF_KEY } from './ref';
@@ -65,12 +68,21 @@ export interface LocalResult {
   score: AttemptScore | null;
   /** Mock exams: pass/fail per subject (judgeExam). */
   exam?: ExamResult;
+  /**
+   * The account the set was started in: its completion is tracked for that account only
+   * (analytics), and not at all when it is unknown (before a session, or results saved by an older
+   * version).
+   */
+  userId?: string;
   /** Answer and explanation per question ID, as revealed by the server (checks, or the review). */
   review?: Record<string, AnswerReveal>;
   /** The server rejected the set for good (its error code); it will not be scored. */
   rejected?: string;
   timeLimitSec?: number;
 }
+
+/** The fields of a profile edit (saveProfile). */
+export type ProfilePatch = Partial<Omit<Profile, 'updatedAt'>>;
 
 export interface StoreUser {
   id: string;
@@ -87,6 +99,11 @@ export interface StoreState {
   user: StoreUser | null;
   features: FeaturesResponse | null;
   profile: Profile | null;
+  /**
+   * The fields of local profile edits the server has yet to accept (null: none). They are replayed
+   * onto the server's profile, so an account a guest moved to keeps the fields not edited here.
+   */
+  profilePatch: ProfilePatch | null;
   /** Last summary from the server. */
   server: ProgressSummary | null;
   /** Finished sets not yet accepted by the server. */
@@ -111,6 +128,8 @@ function emptySummary(profile: Profile | null, nowMs: number): ProgressSummary {
     topics: [],
     readiness: null,
     recentMocks: [],
+    displayName: null,
+    nickname: '',
     updatedAt: 0,
   };
 }
@@ -121,6 +140,7 @@ const INITIAL: StoreState = {
   user: null,
   features: null,
   profile: null,
+  profilePatch: null,
   server: null,
   pending: [],
   results: {},
@@ -135,11 +155,12 @@ function emit() {
 
 function setState(patch: Partial<StoreState>) {
   const next = { ...state, ...patch };
+  const persists = 'user' in patch || 'server' in patch || 'pending' in patch || 'results' in patch || 'profile' in patch;
   if ('server' in patch || 'pending' in patch || 'results' in patch || 'profile' in patch) {
     next.summary = deriveSummary(next, Date.now());
   }
   state = next;
-  persist();
+  if (persists) persist();
   emit();
 }
 
@@ -180,7 +201,9 @@ function persist() {
     else ls.removeItem(PROFILE_KEY);
     ls.setItem(
       STATE_KEY,
-      JSON.stringify({ user: state.user, server: state.server, pending: state.pending, results: state.results }),
+      JSON.stringify({
+        user: state.user, server: state.server, pending: state.pending, results: state.results, profilePatch: state.profilePatch,
+      }),
     );
   } catch {
     // storage full or blocked: the app keeps working for this session
@@ -203,12 +226,31 @@ export function hydrate() {
 }
 
 /** The state saved in localStorage (by this tab, or by another tab of this browser). */
+function readSavedState(): Partial<StoreState> | null {
+  const ls = storage();
+  return ls ? readJson<Partial<StoreState>>(ls, STATE_KEY) : null;
+}
+
+function mergePendingById(base: AttemptRequest[] | undefined, extra: AttemptRequest[]): AttemptRequest[] {
+  const seen = new Set<string>();
+  const out: AttemptRequest[] = [];
+  for (const list of [Array.isArray(base) ? base : [], extra]) {
+    for (const item of list) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 function loadFromStorage() {
   const ls = storage();
-  const saved = ls ? readJson<Partial<StoreState>>(ls, STATE_KEY) : null;
+  const saved = readSavedState();
   setState({
     hydrated: true,
     profile: ls ? readJson<Profile>(ls, PROFILE_KEY) : null,
+    profilePatch: saved?.profilePatch && typeof saved.profilePatch === 'object' ? saved.profilePatch : null,
     user: saved?.user ?? null,
     server: saved?.server ?? null,
     pending: Array.isArray(saved?.pending) ? saved.pending : [],
@@ -354,8 +396,9 @@ function adopt(server: Profile): Profile {
 let syncing: Promise<void> | null = null;
 let syncAgain = false;
 /**
- * Bumped when this device's data is wiped (account deleted): a sync or flush started before then
- * drops its results and sends nothing more, so it cannot restore or re-upload deleted data.
+ * Bumped when this device's data is wiped (account deleted, progress reset, sign-out): a sync or
+ * flush started before then drops its results and sends nothing more, so it cannot restore or
+ * re-upload erased data (a pre-reset profile the next sync would take for a local edit).
  */
 let epoch = 0;
 /** True from the start of an account deletion until the learner starts again: no sync runs. */
@@ -364,6 +407,28 @@ let syncPaused = false;
 let deleting = false;
 /** resumeSync() was called while a deletion was in flight: resume once it ends. */
 let resumeAfterDelete = false;
+
+/** A guest this page saw sign in to Google (a sign-in this device started): one learner. */
+let linked: { guest: string; user: string } | null = null;
+
+/**
+ * Whether account `current` may carry on what `owner` started (a mock exam in progress): the same
+ * account, or the Google account that guest signed in to on this page.
+ */
+export function sameLearner(owner: string, current: string | null): boolean {
+  return !!current && (current === owner || (linked?.guest === owner && linked.user === current));
+}
+
+/**
+ * Display-name writes started or finished. A summary requested before one of them can carry the
+ * old name: keepNewerName keeps the name already in the store instead.
+ */
+let nameWrites = 0;
+
+function keepNewerName(summary: ProgressSummary, since: number): ProgressSummary {
+  if (since === nameWrites || !state.server) return summary;
+  return { ...summary, displayName: state.server.displayName, nickname: state.server.nickname };
+}
 
 /**
  * Ensures a session (guest if needed), sends pending sets, reconciles the profile, refreshes the
@@ -405,20 +470,113 @@ async function ensureSession(): Promise<StoreUser> {
     isAnonymous: !!me.user.isAnonymous,
   };
   if (at !== epoch) return user; // this device was wiped meanwhile: leave the state alone
-  if (state.user?.id !== user.id) {
-    // Another account: drop the previous account's cached summary.
-    // - After a guest (a guest who signs in with Google, or a new guest after a guest's cookie was
-    //   lost): pending sets stay and are saved to this account (the server moves a linked guest's
-    //   data too).
-    // - After a signed-in account (its session is gone: deleted on another device, expired, or
-    //   another account signed in): its history on this device is not handed to the new account.
-    //   Exam settings stay, as device preferences.
-    const lostAccount = !!state.user && !state.user.isAnonymous;
-    setState(lostAccount ? { user, server: null, pending: [], results: {} } : { user, server: null });
-  } else if (JSON.stringify(state.user) !== JSON.stringify(user)) {
+  if (state.user?.id !== user.id) adoptAccount(state.user, user);
+  else if (JSON.stringify(state.user) !== JSON.stringify(user)) {
     setState({ user });
   }
   return user;
+}
+
+/** /api/features requests: a response older than one already applied is dropped. */
+let featuresAsked = 0;
+let featuresAnswered = 0;
+
+/**
+ * This tab now holds `next`, the account of the browser's session, instead of `prev`. Unsent sets,
+ * cached results and mock exams in progress belong to the account that made them, and go to
+ * another account only through an authenticated upgrade: a Google sign-in that this browser
+ * started from that guest (markUpgrade). A session that is simply gone (deleted, expired, replaced
+ * in another tab) hands nothing to the account that follows, guest or not:
+ * - With an upgrade, everything stays and is sent to the new account (the server moves the linked
+ *   guest's saved progress), and the guest's mock exams in progress become the new account's.
+ * - Otherwise the previous account's sets and results are dropped, and so are its placement unlocks;
+ *   exam settings stay, as device preferences. If another tab of this browser has already saved
+ *   the new account's state, this tab adopts it.
+ * Work done before this device had any account (no `prev`) goes to the first one.
+ */
+function adoptAccount(prev: StoreUser | null, next: StoreUser) {
+  if (!prev) {
+    setState({ user: next, server: null });
+    return;
+  }
+  if (prev.isAnonymous && !next.isAnonymous && upgradeStartedFrom(prev.id)) {
+    linked = { guest: prev.id, user: next.id };
+    reownExamDrafts(prev.id, next.id);
+    if (completeGoogleLink(prev.id)) track('google_link_done', {}, { owner: next.id });
+    if (persistedUserId() === next.id) {
+      const saved = readSavedState();
+      const savedResults = saved?.results && typeof saved.results === 'object' ? saved.results : {};
+      setState({
+        user: next,
+        server: saved?.server ?? null,
+        pending: mergePendingById(saved?.pending, state.pending),
+        results: { ...savedResults, ...state.results },
+      });
+      return;
+    }
+    setState({ user: next, server: null });
+    return;
+  }
+  if (persistedUserId() === next.id) {
+    loadFromStorage();
+    setState({ user: next });
+    return;
+  }
+  setState({ user: next, server: null, pending: [], results: {}, profile: deviceSettings(state.profile) });
+}
+
+/** The exam settings of a profile, without the placement result and unlocks of its account. */
+function deviceSettings(profile: Profile | null): Profile | null {
+  return profile && { ...profile, unlocked: {}, placementPct: null };
+}
+
+/** Gives `to` the mock exams in progress (bee.exam.*) that `from` started. */
+function reownExamDrafts(from: string, to: string) {
+  const ls = storage();
+  if (!ls) return;
+  try {
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i);
+      if (!key?.startsWith('bee.exam.')) continue;
+      const draft = readJson<{ owner?: unknown; analyticsOwner?: unknown }>(ls, key);
+      if (draft?.owner === from) {
+        const analyticsOwner = typeof draft.analyticsOwner === 'string' || draft.analyticsOwner === null ? draft.analyticsOwner : draft.owner;
+        ls.setItem(key, JSON.stringify({ ...draft, owner: to, analyticsOwner }));
+      }
+    }
+  } catch {
+    // storage blocked: there are no drafts either
+  }
+}
+
+/**
+ * Guests from which this browser started a Google sign-in in the last hour (a short fingerprint
+ * each, not the ID): the account that sign-in returns with takes over their unsent work
+ * (adoptAccount). Every tab of the browser reads them, so a tab that still shows the guest hands
+ * its work over too.
+ */
+const UPGRADE_KEY = 'bee.upgrade.v1';
+const UPGRADE_KEEP_MS = 60 * 60_000;
+
+function upgradeMarks(): { id: string; at: number }[] {
+  const ls = storage();
+  const marks = ls ? readJson<{ id: string; at: number }[]>(ls, UPGRADE_KEY) : null;
+  const since = Date.now() - UPGRADE_KEEP_MS;
+  return Array.isArray(marks) ? marks.filter((m) => typeof m?.id === 'string' && typeof m.at === 'number' && m.at > since) : [];
+}
+
+function markUpgrade(guestId: string) {
+  const id = fingerprint(guestId);
+  try {
+    storage()?.setItem(UPGRADE_KEY, JSON.stringify([...upgradeMarks().filter((m) => m.id !== id), { id, at: Date.now() }].slice(-5)));
+  } catch {
+    // storage blocked: the guest's unsent work stays with the guest
+  }
+}
+
+function upgradeStartedFrom(guestId: string): boolean {
+  const id = fingerprint(guestId);
+  return upgradeMarks().some((m) => m.id === id);
 }
 
 async function doSync() {
@@ -436,71 +594,175 @@ async function doSync() {
     if (state.sync !== 'ok') setState({ sync: 'syncing' });
     await ensureSession();
     if (!current()) return;
-    if (!state.features) api.features().then((features) => setState({ features }), () => {});
-    await flushPending();
-    if (!current()) return;
-    let server = await api.progress();
-    if (!current()) return;
-    const local = state.profile;
-    if (!deletionUnsettled() && local && (!server.profile || server.profile.updatedAt < local.updatedAt)) {
-      server = await api.saveProfile(local);
-      if (!current()) return;
+    // Every sync (focus, online), so a page left open follows a change of settings, e.g. PostHog
+    // being turned off for this environment. Only the latest request counts.
+    const asked = ++featuresAsked;
+    api.features().then(
+      (features) => {
+        if (asked > featuresAnswered && JSON.stringify(features) !== JSON.stringify(state.features)) setState({ features });
+        featuresAnswered = Math.max(featuresAnswered, asked);
+      },
+      () => {},
+    );
+    // A set the server cannot take now (a 5xx) stays queued for the next sync, but does not hold
+    // back the profile: an edit is still saved, and the sync then counts as failed.
+    let unsent: { error: unknown } | null = null;
+    try {
+      await flushPending();
+    } catch (error) {
+      unsent = { error };
     }
-    const profile = server.profile && (!local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
-    setState({ server, profile, sync: 'ok' });
+    if (!current()) return;
+    await syncProfile(current, unsent ? 'offline' : 'ok');
+    if (unsent) throw unsent.error;
   } catch (e) {
     if (!current()) return;
     console.warn('[bee] sync failed', e);
+    // The profile save met a guest being moved to its account: try again soon.
+    if (e instanceof ApiError && e.code === 'session_moved') retryAfterMove();
     setState({ sync: 'offline' });
     if (deletionUnsettled()) retrySyncLater();
   }
 }
 
-let flushing: Promise<void> | null = null;
+/**
+ * Refreshes the summary and reconciles the profile, saving an edit the server has yet to accept.
+ * `current` turns false once this device was wiped (account deleted): nothing more is kept then.
+ */
+async function syncProfile(current: () => boolean, status: 'ok' | 'offline') {
+  const userId = state.user?.id;
+  const since = nameWrites;
+  let server = await api.progress();
+  if (!current() || state.user?.id !== userId) return;
+  const local = state.profile;
+  const patch = state.profilePatch;
+  // While this account's deletion is unsettled, an edit stays on this device (see saveProfile).
+  const needsSave = !deletionUnsettled() && local && (patch || !server.profile || server.profile.updatedAt < local.updatedAt);
+  if (needsSave) {
+    // Only the edited fields go onto the server's profile: after a guest moved to an account, a
+    // refused edit (say, the start mode when placement began) must not overwrite what the account
+    // has and the learner did not change here (its exam date).
+    server = await api.saveProfile(patch && server.profile ? { ...server.profile, ...patch, updatedAt: local.updatedAt } : local);
+    if (!current() || state.user?.id !== userId) return;
+  }
+  // A newer local edit may have arrived while the save was in flight, or an edit was not sent: the
+  // next sync sends it.
+  if (state.profile !== local || (patch && !needsSave)) {
+    setState({ server: keepNewerName(server, since), sync: status });
+    return;
+  }
+  const profile = server.profile && (needsSave || !local || server.profile.updatedAt >= local.updatedAt) ? adopt(server.profile) : local;
+  setState({ server: keepNewerName(server, since), profile, profilePatch: null, sync: status });
+  if (state.pending.length === 0) resetMoveRetries();
+}
 
-function flushPending(): Promise<void> {
+let flushing: Promise<{ rejected: number }> | null = null;
+
+/**
+ * Syncs again a few times while a guest's move to their account finishes (401 session_moved). The
+ * delays add up to more than the server's 2-minute fence, so the last try comes after it.
+ */
+let moveRetries = 0;
+let moveRetry: ReturnType<typeof setTimeout> | null = null;
+const MOVE_RETRY_MS = [2_000, 5_000, 10_000, 30_000, 60_000, 60_000];
+
+function retryAfterMove() {
+  if (moveRetry || moveRetries >= MOVE_RETRY_MS.length) return;
+  moveRetry = setTimeout(() => {
+    moveRetry = null;
+    void sync();
+  }, MOVE_RETRY_MS[moveRetries++]);
+}
+
+/** A new session or an empty queue: the next move gets its own retries. */
+function resetMoveRetries() {
+  if (moveRetry) clearTimeout(moveRetry);
+  moveRetry = null;
+  moveRetries = 0;
+}
+
+function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: number }> {
   if (!flushing) {
     const at = epoch;
+    const createSession = opts?.createSession !== false;
     flushing = (async () => {
+      let rejected = 0;
       for (const attempt of [...state.pending]) {
-        if (at !== epoch || deletionUnsettled()) return;
+        if (at !== epoch || deletionUnsettled()) return { rejected };
         // Dropped from the queue meanwhile (another account took over): do not send it.
         if (!state.pending.some((p) => p.id === attempt.id)) continue;
         try {
+          const since = nameWrites;
           const res = await api.recordAttempt(attempt);
-          if (at !== epoch) return;
+          if (at !== epoch) return { rejected };
           const local = state.results[attempt.id];
+          if (local && !local.score && res.review) trackServerScored(local, res);
           setState({
-            server: res.summary,
+            server: keepNewerName(res.summary, since),
             pending: state.pending.filter((p) => p.id !== attempt.id),
             ...(local && !local.score ? { results: { ...state.results, [attempt.id]: withServerScore(local, res) } } : {}),
-            ...(res.summary.profile ? { profile: adopt(res.summary.profile) } : {}),
+            ...(res.summary.profile && !state.profilePatch ? { profile: adopt(res.summary.profile) } : {}),
           });
+          // Only once nothing is queued (here or when a set is rejected below): a set refused during
+          // a move (session_moved) keeps its retry.
+          if (!state.profilePatch && state.pending.length === 0) resetMoveRetries();
         } catch (e) {
-          if (at !== epoch) return;
+          if (at !== epoch) return { rejected };
           if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
             // The server rejected the set for good (a pack changed, a locked unit): drop it rather
             // than retry forever and block the sets queued after it.
             console.warn('[bee] attempt rejected', attempt.id, e.status, e.code);
+            rejected += 1;
             const local = state.results[attempt.id];
             setState({
               pending: state.pending.filter((p) => p.id !== attempt.id),
-              ...(local && !local.score ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
+              ...(local ? { results: { ...state.results, [attempt.id]: { ...local, rejected: e.code } } } : {}),
             });
+            if (!state.profilePatch && state.pending.length === 0) resetMoveRetries();
             continue;
           }
           if (e instanceof ApiError && e.status === 401) {
+            if (!createSession) throw e;
             await ensureSession();
+            // A guest moving to their Google account refuses sets for a moment: try again soon.
+            if (e.code === 'session_moved') retryAfterMove();
             continue; // retried on the next sync
           }
           throw e;
         }
       }
+      return { rejected };
     })().finally(() => {
       flushing = null;
     });
   }
   return flushing;
+}
+
+/**
+ * Mock exams and placement: tracked once, when the server's score arrives, for the account the set
+ * was made in (a set saved after a session change still belongs to the learner who took it).
+ */
+function trackServerScored(local: LocalResult, res: RecordAttemptResponse) {
+  if (!local.userId) return; // whose set it was is unknown: not counted for anyone
+  const { attempt } = res;
+  const opts = { owner: local.userId };
+  if (local.kind === 'placement') {
+    track('placement_done', { score: attempt.pct, correct: attempt.correct, total: attempt.total }, opts);
+  } else if (local.kind === 'mock') {
+    const scored = withServerScore(local, res);
+    track(
+      'mock_submit',
+      {
+        mock: local.setId,
+        score: attempt.pct,
+        passed: !!scored.exam?.passed,
+        answered: scored.score?.answered ?? 0,
+        total: attempt.total,
+      },
+      opts,
+    );
+  }
 }
 
 // ---- actions ----------------------------------------------------------------------------------------
@@ -519,19 +781,18 @@ export const DEFAULT_PROFILE: Omit<Profile, 'updatedAt'> = {
   placementPct: null,
 };
 
-/** Saves (part of) the profile locally at once and on the server in the background. */
-export function saveProfile(patch: Partial<Omit<Profile, 'updatedAt'>>): Profile {
+/**
+ * Saves (part of) the profile locally at once and on the server in the background. Until the
+ * server accepts it, the edited fields are kept apart (profilePatch) and sent on top of the
+ * server's profile.
+ */
+export function saveProfile(patch: ProfilePatch): Profile {
   const profile: Profile = { ...DEFAULT_PROFILE, ...state.profile, ...patch, updatedAt: Date.now() };
-  setState({ profile });
+  setState({ profile, profilePatch: { ...state.profilePatch, ...patch } });
   // While this account's deletion is under way or unsettled, the edit stays on this device: the
   // session may by now be another account's. The next sync that may run uploads it.
   if (syncPaused || deletionUnsettled()) return profile;
-  const at = epoch;
-  api.saveProfile(profile).then(
-    // An answer that arrives after this device was wiped (account deleted) is dropped.
-    (server) => at === epoch && setState({ server, profile: server.profile ? adopt(server.profile) : profile }),
-    () => {}, // reconciled on the next sync (profile.updatedAt decides)
-  );
+  void sync();
   return profile;
 }
 
@@ -560,6 +821,22 @@ export function recordResult(result: LocalResult, answers: AnswerInput[]): void 
     for (const id of removable.slice(0, ids.length - MAX_RESULTS)) delete results[id];
   }
   setState({ results, pending: [...state.pending.filter((p) => p.id !== request.id), request] });
+  // Practice sets are already scored (each answer was checked by the server).
+  // For the account the set was started in (not one that took over the session meanwhile).
+  if (result.score && result.userId && (result.kind === 'lesson' || result.kind === 'drill')) {
+    track(
+      'lesson_done',
+      {
+        kind: result.kind,
+        unit: result.setId,
+        score: result.score.pct,
+        correct: result.score.correct,
+        total: result.score.total,
+        duration_sec: result.durationSec,
+      },
+      { owner: result.userId },
+    );
+  }
   void sync();
 }
 
@@ -582,19 +859,113 @@ export async function checkAnswer(questionId: string, choice: number): Promise<C
   }
 }
 
-export async function reportQuestion(questionId: string, reason: ReportReason, note?: string): Promise<void> {
-  await api.report({ questionId, reason, note: note?.trim() || undefined });
+/**
+ * Sets the name on the weekly board (null: back to the generated nickname). Needs the network:
+ * the server validates the name (length, characters, profanity) and renames the board rows.
+ */
+export async function setDisplayName(name: string | null): Promise<void> {
+  const at = epoch;
+  const userId = state.user?.id;
+  nameWrites++;
+  try {
+    const res = await api.setDisplayName(name);
+    // An answer that arrives after this device was wiped (account deleted) or moved on to another
+    // account is dropped.
+    if (at !== epoch || state.user?.id !== userId) return;
+    if (state.server) setState({ server: { ...state.server, displayName: res.displayName, nickname: res.nickname } });
+    else void sync();
+  } catch (e) {
+    // The server may have saved the name even though the reply was lost: ask for the summary again
+    // (it starts after this write, so keepNewerName lets its name through).
+    void sync();
+    throw e;
+  } finally {
+    nameWrites++;
+  }
 }
 
-/** Sends pending sets first (so they are in the guest's account), then goes to Google. */
+export async function reportQuestion(
+  questionId: string,
+  reason: ReportReason,
+  note?: string,
+  tutorKind?: TutorKind,
+): Promise<void> {
+  const res = await api.report({ questionId, reason, note: note?.trim() || undefined, tutorKind });
+  // The note is free text: it never goes to analytics. Validate attribution against the Worker's owner.
+  if (res.userId) track('report_question', { question: questionId, reason }, { owner: res.userId });
+}
+
+/**
+ * Tutor texts already fetched in this tab, by question and kind. A text is the same for every
+ * learner, so reopening it (or the same question in a later review) costs no request.
+ */
+const tutorTexts = new Map<string, Promise<string>>();
+
+/**
+ * The AI tutor's text ("อธิบายเพิ่ม" / "ยกตัวอย่าง") for a question whose answer this user has seen.
+ * `choice` is the practice answer that was checked: if the server has no record of that check
+ * (the browser may answer a check from its cache for an hour), it is checked again, once.
+ */
+export function askTutor(questionId: string, kind: TutorKind, choice?: number | null): Promise<string> {
+  const key = `${questionId}:${kind}`;
+  let text = tutorTexts.get(key);
+  if (!text) {
+    text = fetchTutor(questionId, kind, choice).then((r) => r.text);
+    tutorTexts.set(key, text);
+    text.catch(() => tutorTexts.delete(key));
+  }
+  return text;
+}
+
+async function fetchTutor(questionId: string, kind: TutorKind, choice?: number | null): Promise<TutorResponse> {
+  // Each recovery runs at most once, in any order: a lost session can come back as a new guest
+  // who has no record of the check yet, so a 403 after the session retry is recovered too, and a
+  // 401 from the re-check gets the session retry before the re-check runs again.
+  let sessionRetried = false;
+  let checkRetried = false;
+  let recheck = false;
+  for (;;) {
+    try {
+      if (recheck) {
+        await api.check(questionId, choice!, { reload: true });
+        recheck = false;
+      }
+      return await api.tutor(questionId, kind);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      if (e.status === 401 && !sessionRetried) {
+        sessionRetried = true;
+        await ensureSession();
+      } else if (e.status === 403 && e.code === 'answer_not_checked' && typeof choice === 'number' && !checkRetried) {
+        checkRetried = true;
+        recheck = true;
+      } else {
+        throw e;
+      }
+    }
+  }
+}
+
+/**
+ * Sends pending sets first (so they are in the guest's account), then goes to Google. A guest's
+ * sign-in is noted (markUpgrade): what is still unsent then follows the guest to the Google account.
+ */
 export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
+  track('google_link_start', {}, { now: true });
   await sync();
+  const guest = state.user;
+  if (guest?.isAnonymous) markUpgrade(guest.id);
   const { url } = await api.signInGoogleUrl(returnTo);
+  if (guest?.isAnonymous) beginGoogleLink(guest.id);
   window.location.assign(url);
 }
 
+/** Erases this device's account data; answers to requests already on their way are dropped. */
 function clearLocal() {
-  setState({ user: null, server: null, pending: [], results: {}, profile: null, sync: 'idle' });
+  epoch += 1;
+  linked = null;
+  resetMoveRetries();
+  setState({ user: null, server: null, pending: [], results: {}, profile: null, profilePatch: null, sync: 'idle' });
 }
 
 /**
@@ -603,13 +974,27 @@ function clearLocal() {
  */
 export async function signOut(): Promise<void> {
   await api.signOut();
+  forgetAnalyticsIdentity();
   clearLocal();
 }
 
 /** Erases this account's progress on the server and this device. */
 export async function resetProgress(): Promise<void> {
-  await api.resetProgress();
+  try {
+    await api.resetProgress();
+  } catch (e) {
+    // The response may be lost after the server erased everything, analytics seed included: ask for
+    // the ID again (it is the same one if nothing changed).
+    forgetAnalyticsIdentity();
+    refreshAnalytics();
+    throw e;
+  }
+  forgetAnalyticsIdentity();
   clearLocal();
+  // The session is still valid: pick the (now empty) account up again at once, so the analytics ID
+  // is back before the learner finishes onboarding. A sync already on its way started before the
+  // erase: its answers are dropped (clearLocal bumps the epoch), and this one follows it.
+  void sync();
 }
 
 /**
@@ -708,6 +1093,9 @@ function finishDeletion(userId: string, at: number) {
 /** Drops `userId`'s state from this tab and from this browser's storage (see finishDeletion). */
 function dropAccount(userId: string) {
   epoch += 1;
+  linked = null;
+  // An account boundary for analytics too: nothing more is sent under the deleted account's ID.
+  forgetAnalyticsIdentity();
   markDeleted(userId);
   // The whole device is wiped only when the account stored here is the one deleted. Otherwise
   // (another account's state is stored, or none, e.g. a ครูผู้ช่วย deletion on a browser whose
@@ -1194,13 +1582,50 @@ function wipeDeviceData(userId: string) {
 /**
  * "Download my data" for the account `userId` (the one the learner is looking at): the server
  * answers 409 if the browser's session is someone else's, and 401 without a session. It never
- * makes a new guest to export instead. Throws ApiError or a network error.
+ * makes a new guest to export instead. Sets finished on this device are sent first: the file is
+ * made only once none is left unsent (UNSENT_SETS otherwise), so it holds everything this account
+ * has. Throws ApiError or a network error.
  */
 export async function exportMyData(userId: string, opts?: { kru?: boolean }): Promise<{ blob: Blob; fileName: string }> {
   // /kru: the server checks the session is `userId` (this store isn't synced there).
-  if (!opts?.kru && state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+  if (!opts?.kru) {
+    if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+    if (state.pending.length > 0) {
+      // Verify the existing session without creating a replacement guest.
+      const me = await api.me();
+      if (!me.user) throw new ApiError(401, 'unauthorized');
+      if (me.user.id !== userId) throw new ApiError(409, 'account_changed');
+      if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+      if (flushing) {
+        try {
+          await flushing;
+        } catch {
+          // handled by the export-scoped flush below
+        }
+      }
+      if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+      if (state.pending.length > 0) {
+        const beforeIds = new Set(state.pending.map((p) => p.id));
+        let rejected = 0;
+        try {
+          ({ rejected } = await flushPending({ createSession: false }));
+        } catch (e) {
+          if (e instanceof ApiError && (e.status === 401 || e.status === 409)) throw e;
+        }
+        if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+        const anyRejected =
+          rejected > 0 ||
+          [...beforeIds].some((id) => Boolean(state.results[id]?.rejected));
+        if (state.pending.length > 0 || anyRejected) throw new ApiError(0, UNSENT_SETS);
+      }
+    }
+    if (state.user?.id !== userId) throw new ApiError(409, 'account_changed');
+  }
   return api.exportData(userId);
 }
+
+/** exportMyData's error code while sets finished on this device are not on the server yet. */
+export const UNSENT_SETS = 'unsent_sets';
 
 /** Starts syncing in the background and again when the tab comes back or the network returns. */
 let syncStarted = false;

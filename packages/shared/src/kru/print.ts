@@ -162,6 +162,8 @@ u{text-decoration:none;background:var(--chip);border-radius:5px;padding:0 5px}
 .ex .gl{font-size:13.5px;color:var(--ink2)}
 .tip{display:flex;gap:10px;align-items:baseline}
 .tip h3{white-space:nowrap;margin:0;color:var(--sky)}
+.trap{display:flex;gap:10px;align-items:baseline;border:1.5px dashed var(--red);border-radius:14px;background:var(--redHi);padding:10px 14px}
+.trap h3{white-space:nowrap;margin:0;color:var(--red)}
 .steps{list-style:none;display:flex;flex-direction:column;gap:8px}
 .steps li{padding-left:40px;position:relative}
 .steps li i{position:absolute;left:0;top:-1px;width:27px;height:27px;border-radius:50%;background:var(--ink);color:#fff;font:700 13px/27px 'Space Grotesk';text-align:center;font-style:normal}
@@ -240,6 +242,8 @@ function blockHtml(b: LessonBlock, bee: { formula: boolean }, assets: PrintAsset
       }</div>`;
     case 'tip':
       return `<div class="tip"><h3>${ICON.eye} ทริก</h3><p>${richText(b.text.replace(/^\s*ทริก\s*[:：]\s*/, ''))}</p></div>`;
+    case 'trap':
+      return `<div class="trap"><h3>${ICON.alert} จุดระวัง</h3><p>${richText(b.text.replace(/^\s*(จุดระวัง|ข้อควรระวัง|กับดัก|ระวัง)\s*[:：!！]?\s*/, ''))}</p></div>`;
     case 'list':
       return `<ol class="steps">${b.items.map((t, i) => `<li><i>${i + 1}</i>${richText(t)}</li>`).join('')}</ol>`;
     case 'table':

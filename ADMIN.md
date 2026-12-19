@@ -78,15 +78,16 @@ The reports inbox reads the app Worker's `GET /api/admin/reports` (bearer token,
 
 The app Worker can serve an expanded ครูผู้ช่วย question bank directly from a private R2 bucket (`KRU_CONTENT_R2`: `beeready-kru-content-{dev,staging,prod}`) while keeping the 4 bundled sets as a fallback:
 
-- **Object layout:** `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, and `kru/live/flashcards.json`. Never upload these shards to public/static hosting: they contain `answerIndex`, `explanation`, `refRule`, and `trapNote`.
+- **Object layout:** `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, `kru/live/lessons/<lessonId>.json`, and `kru/live/flashcards.json`. Zero PDFs are stored or served. Never upload track shards to public/static hosting: they contain `answerIndex`, `explanation`, `refRule`, and `trapNote`.
 - **Field separation:** `difficulty` (1–5) is in `PUBLIC_QUESTION_FIELDS` (sent to the browser); `refRule` and `trapNote` are in `ANSWER_FIELDS` (returned only in post-submit review items).
-- **Syllabus & majors:** 14 teaching majors (`major-01`–`major-14` / `MAJOR_01`–`MAJOR_14`) via `profile.majorId`; expanded `CAT01`, `CAT03` (keeping legacy `a-teacher-*` IDs), `CAT04`, `CAT05`, and Part C `c-sjt` topics; endpoints `GET /api/kru/catalog` and `GET /api/kru/flashcards` (`/kru/flashcards`).
-- **Importer CLI (`scripts/import-drive-qbank.ts`):** validate and build shards locally with `bun run qbank:fixture` or `--source <golden.jsonl> --engine <engine_600m.py> --major-count 100 --verify` (outputs to gitignored `.cache/kru-r2`; `--seed-local` handles local R2 seeding). Remote upload is always explicit and manual:
+- **Syllabus & majors:** 14 teaching majors (`major-01`–`major-14` / `MAJOR_01`–`MAJOR_14`) via `profile.majorId`; expanded `CAT01`, `CAT03` (keeping legacy `a-teacher-*` IDs), `CAT04`, `CAT05`, and Part C `c-sjt` topics; endpoints `GET /api/kru/catalog`, `GET /api/kru/lessons`, `GET /api/kru/lessons/:id`, and `GET /api/kru/flashcards` (`/kru/flashcards`).
+- **Importer CLI (`scripts/import-drive-qbank.ts`):** validate and build shards + structured lessons locally with `bun run qbank:fixture` or `--source <golden.jsonl> --lessons <rag_curriculum_chunks.jsonl> --engine <engine_600m.py> --major-count 100 --verify` (outputs to gitignored `.cache/kru-r2`; `--seed-local` handles local R2 seeding). Remote upload is always explicit and manual:
   ```sh
   bunx cf r2 buckets create --name beeready-kru-content-dev --location-hint apac --mode dev
-  bun run scripts/import-drive-qbank.ts --source <golden.jsonl> --flashcards <flashcards.jsonl> --engine <engine_600m.py> --major-count 100 --verify --upload --bucket beeready-kru-content-dev
+  bun run scripts/import-drive-qbank.ts --source <golden.jsonl> --flashcards <flashcards.jsonl> --lessons <rag_curriculum_chunks.jsonl> --engine <engine_600m.py> --major-count 100 --verify --upload --bucket beeready-kru-content-dev --confirm-remote-upload
   ```
-- **Admin CMS note:** `apps/admin` continues to manage D1/R2 editorial workflows and `content/packs` exports. Live R2 question bank shards are produced by the importer CLI rather than auto-pushed by the admin UI.
+- **Admin CMS lesson import:** Run `KRU_LESSONS_DIR=../../.cache/kru-r2/lessons bun run import:kru` from `apps/admin` (accepts both raw `LessonDoc` and `KruR2LessonFile` JSONs, validates each with `validateLesson()`, and inserts idempotently as `published`). Pass `--export-admin-lessons <dir>` to the importer CLI if you want standalone `LessonDoc` files.
+- **Admin CMS note:** `apps/admin` continues to manage D1/R2 editorial workflows and `content/packs` exports. Live R2 shards are produced by the importer CLI rather than auto-pushed by the admin UI.
 
 ## Cloudflare Access
 

@@ -7,32 +7,40 @@
  */
 import {
   KRU_CATALOG,
+  KRU_LESSON_SLUG_RE,
   KRU_R2_FLASHCARDS_KEY,
   KRU_R2_MANIFEST_KEY,
   KRU_R2_PREFIX,
   type KeyedQuestion,
   type KruCatalog,
   type KruFlashcard,
+  type KruLessonInfo,
   type KruPartId,
   type KruR2FlashcardsFile,
+  type KruR2LessonFile,
   type KruR2Manifest,
   type KruR2TrackShard,
   type KruR2TrackSummary,
   type KruSetInfo,
+  type LessonDoc,
   isKruMajorId,
+  isKruR2LessonFile,
   isKruR2Manifest,
   isKruR2TrackShard,
+  kruLessonKey,
   kruTrackKey,
 } from '@beeready/shared';
 
 import type { Env } from '../env';
-import { bundledSetQuestionIds, kruQuestions, partOfSubject, setContent } from './content';
+import { bundledSetQuestionIds, kruQuestions, lessonContent, partOfSubject, setContent } from './content';
 import { withSetting } from './settings';
 
 const MANIFEST_TTL_MS = 30_000;
 const MANIFEST_ERR_TTL_MS = 5_000;
 const TRACK_TTL_MS = 60_000;
 const MAX_TRACK_CACHE = 6;
+const LESSON_TTL_MS = 60_000;
+const MAX_LESSON_CACHE = 16;
 const FLASHCARDS_TTL_MS = 60_000;
 const MAX_QUESTION_INDEX = 5_000;
 
@@ -44,6 +52,7 @@ interface TimedEntry<T> {
 let manifestCache: TimedEntry<KruR2Manifest | null> | null = null;
 let flashcardsCache: TimedEntry<KruR2FlashcardsFile | null> | null = null;
 const trackCache = new Map<string, TimedEntry<KruR2TrackShard>>();
+const lessonCache = new Map<string, TimedEntry<KruR2LessonFile>>();
 const questionTrackIndex = new Map<string, string>();
 
 export interface ResolvedKruCatalog {
@@ -53,7 +62,14 @@ export interface ResolvedKruCatalog {
   updatedAt?: string;
   totalQuestions?: number;
   flashcardCount?: number;
+  lessonCount?: number;
   tracks?: KruR2TrackSummary[];
+}
+
+export interface ResolvedLessonContent {
+  info: KruLessonInfo;
+  doc: LessonDoc;
+  source: 'r2' | 'bundled';
 }
 
 export interface ResolvedSetContent {
@@ -91,6 +107,7 @@ export function resetKruR2Cache(): void {
   manifestCache = null;
   flashcardsCache = null;
   trackCache.clear();
+  lessonCache.clear();
   questionTrackIndex.clear();
 }
 
@@ -241,6 +258,62 @@ export async function loadKruR2Track(
   return res.data;
 }
 
+function touchLessonCache(lessonId: string, now: number): KruR2LessonFile | null {
+  const hit = lessonCache.get(lessonId);
+  if (!hit) return null;
+  if (hit.expiresAt <= now) {
+    lessonCache.delete(lessonId);
+    return null;
+  }
+  lessonCache.delete(lessonId);
+  lessonCache.set(lessonId, hit);
+  return hit.value;
+}
+
+function setLessonCache(lessonId: string, file: KruR2LessonFile, now: number): void {
+  lessonCache.delete(lessonId);
+  while (lessonCache.size >= MAX_LESSON_CACHE) {
+    const oldest = lessonCache.keys().next().value;
+    if (oldest === undefined) break;
+    lessonCache.delete(oldest);
+  }
+  lessonCache.set(lessonId, { value: file, expiresAt: now + LESSON_TTL_MS });
+}
+
+/** Loads and caches one R2 structured lesson JSON (LRU max 16 entries, 60 s TTL). */
+export async function loadKruR2Lesson(env: Env, lessonId: string, now = Date.now()): Promise<KruR2LessonFile | null> {
+  const bucket = env.KRU_CONTENT_R2;
+  if (!bucket) return null;
+  if (!KRU_LESSON_SLUG_RE.test(lessonId)) return null;
+
+  const cached = touchLessonCache(lessonId, now);
+  if (cached) return cached;
+
+  const key = kruLessonKey(lessonId);
+  const res = await readJsonKey(bucket, key);
+  if (res.found !== true) return null;
+  if (!isKruR2LessonFile(res.data) || res.data.lessonId !== lessonId) {
+    logWarn('kru_r2_invalid_lesson', { lessonId, key });
+    return null;
+  }
+  setLessonCache(lessonId, res.data, now);
+  return res.data;
+}
+
+/** Resolves a lesson's metadata and structured LessonDoc (R2 first, bundled fallback). */
+export async function resolveLessonContent(env: Env, lessonId: string): Promise<ResolvedLessonContent | undefined> {
+  const manifest = await loadKruR2Manifest(env);
+  const r2Info = manifest?.lessons?.find((l) => l.id === lessonId && l.ready);
+  if (r2Info) {
+    const file = await loadKruR2Lesson(env, lessonId);
+    if (file) {
+      return { info: r2Info, doc: file.doc, source: 'r2' };
+    }
+  }
+  const bundled = lessonContent(lessonId);
+  return bundled ? { ...bundled, source: 'bundled' } : undefined;
+}
+
 /** Loads and caches the R2 flashcards file (60 s TTL). Returns null when missing or invalid. */
 export async function loadKruR2Flashcards(env: Env, now = Date.now()): Promise<KruR2FlashcardsFile | null> {
   const bucket = env.KRU_CONTENT_R2;
@@ -265,7 +338,7 @@ export async function loadKruR2Flashcards(env: Env, now = Date.now()): Promise<K
   return res.data;
 }
 
-/** Resolves the active catalog: bundled sets merged with R2 manifest sets (deduplicated by id). */
+/** Resolves the active catalog: bundled sets & lessons merged with R2 manifest (deduplicated by id). */
 export async function resolveKruCatalog(env: Env): Promise<ResolvedKruCatalog> {
   const manifest = await loadKruR2Manifest(env);
   if (!manifest) {
@@ -282,16 +355,24 @@ export async function resolveKruCatalog(env: Env): Promise<ResolvedKruCatalog> {
   for (const s of KRU_CATALOG.sets) mergedSets.set(s.id, withSetting(s));
   for (const s of manifest.sets) mergedSets.set(s.id, withSetting(s));
 
+  const mergedLessons = new Map<string, KruLessonInfo>();
+  for (const l of KRU_CATALOG.lessons) mergedLessons.set(l.id, l);
+  for (const l of manifest.lessons ?? []) mergedLessons.set(l.id, l);
+
   const sets = [...mergedSets.values()];
+  const lessons = [...mergedLessons.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
   const parts = KRU_CATALOG.parts.map((p) => ({
     ...p,
-    contentReady: p.contentReady || sets.some((s) => s.partId === p.id),
+    contentReady: p.contentReady || sets.some((s) => s.partId === p.id) || lessons.some((l) => l.partId === p.id && l.ready),
   }));
+
+  const lessonCount = manifest.lessonCount ?? manifest.lessons?.length;
 
   return {
     catalog: {
       ...KRU_CATALOG,
       parts,
+      lessons,
       sets,
     },
     source: 'r2',
@@ -299,6 +380,7 @@ export async function resolveKruCatalog(env: Env): Promise<ResolvedKruCatalog> {
     updatedAt: manifest.updatedAt,
     totalQuestions: manifest.totalQuestions,
     flashcardCount: manifest.flashcardCount,
+    ...(lessonCount !== undefined ? { lessonCount } : {}),
     tracks: manifest.tracks,
   };
 }
@@ -484,13 +566,18 @@ function findInCachedShards(id: string): KeyedQuestion | undefined {
 /**
  * Looks up multiple questions by ID across cached R2 shards, bundled content, and (when needed)
  * unloaded R2 manifest track shards filtered by optional partId/subjectId hints.
+ *
+ * When `opts.preferR2` is true, matching cold R2 track shards are checked before falling back to
+ * bundled `kruQuestions` so live R2 overrides are never skipped on a cold isolate.
  */
 export async function findKruQuestions(
   env: Env,
   hints: (string | QuestionLookupHint)[],
+  opts?: { preferR2?: boolean },
 ): Promise<Map<string, KeyedQuestion>> {
   const out = new Map<string, KeyedQuestion>();
   const missing: QuestionLookupHint[] = [];
+  const preferR2 = opts?.preferR2 === true;
 
   for (const raw of hints) {
     const h: QuestionLookupHint = typeof raw === 'string' ? { id: raw } : raw;
@@ -502,10 +589,12 @@ export async function findKruQuestions(
       continue;
     }
 
-    const bundledHit = kruQuestions.get(h.id);
-    if (bundledHit) {
-      out.set(h.id, bundledHit);
-      continue;
+    if (!preferR2) {
+      const bundledHit = kruQuestions.get(h.id);
+      if (bundledHit) {
+        out.set(h.id, bundledHit);
+        continue;
+      }
     }
 
     missing.push(h);
@@ -514,51 +603,60 @@ export async function findKruQuestions(
   if (missing.length === 0) return out;
 
   const manifest = await loadKruR2Manifest(env);
-  if (!manifest) return out;
-
-  const trackById = new Map(manifest.tracks.map((t) => [t.id, t]));
-  const triedTracks = new Set<string>();
-  const tryTrack = async (track: KruR2TrackSummary) => {
-    if (triedTracks.has(track.id)) return;
-    triedTracks.add(track.id);
-    const shard = await loadKruR2Track(env, track.id, track);
-    if (!shard) return;
-    for (const q of shard.questions) {
-      if (missing.some((m) => m.id === q.id)) out.set(q.id, q);
-    }
-  };
-
-  // First try tracks already known from the question-to-track index.
-  for (const m of missing) {
-    if (out.has(m.id)) continue;
-    const tid = questionTrackIndex.get(m.id);
-    const track = tid ? trackById.get(tid) : undefined;
-    if (track) await tryTrack(track);
-  }
-
-  // Next try tracks matching partId/subjectId hints.
-  const unresolved = () => missing.filter((m) => !out.has(m.id));
-  if (unresolved().length > 0) {
-    const candidateIds = new Set<string>();
-    for (const m of unresolved()) {
-      for (const t of manifest.tracks) {
-        if (m.subjectId && t.subjectId !== m.subjectId) continue;
-        if (m.partId && t.partId !== m.partId) continue;
-        candidateIds.add(t.id);
+  if (manifest) {
+    const trackById = new Map(manifest.tracks.map((t) => [t.id, t]));
+    const triedTracks = new Set<string>();
+    const tryTrack = async (track: KruR2TrackSummary) => {
+      if (triedTracks.has(track.id)) return;
+      triedTracks.add(track.id);
+      const shard = await loadKruR2Track(env, track.id, track);
+      if (!shard) return;
+      for (const q of shard.questions) {
+        if (missing.some((m) => m.id === q.id)) out.set(q.id, q);
       }
-    }
-    for (const tid of candidateIds) {
-      if (unresolved().length === 0) break;
-      const track = trackById.get(tid);
+    };
+
+    // First try tracks already known from the question-to-track index.
+    for (const m of missing) {
+      if (out.has(m.id)) continue;
+      const tid = questionTrackIndex.get(m.id);
+      const track = tid ? trackById.get(tid) : undefined;
       if (track) await tryTrack(track);
     }
+
+    // Next try tracks matching partId/subjectId hints.
+    const unresolved = () => missing.filter((m) => !out.has(m.id));
+    if (unresolved().length > 0) {
+      const candidateIds = new Set<string>();
+      for (const m of unresolved()) {
+        for (const t of manifest.tracks) {
+          if (m.subjectId && t.subjectId !== m.subjectId) continue;
+          if (m.partId && t.partId !== m.partId) continue;
+          candidateIds.add(t.id);
+        }
+      }
+      for (const tid of candidateIds) {
+        if (unresolved().length === 0) break;
+        const track = trackById.get(tid);
+        if (track) await tryTrack(track);
+      }
+    }
+
+    // Last resort: scan remaining tracks without hints until all requested IDs are resolved.
+    if (unresolved().length > 0 && unresolved().some((m) => !m.partId && !m.subjectId)) {
+      for (const t of manifest.tracks) {
+        if (unresolved().length === 0) break;
+        if (!triedTracks.has(t.id)) await tryTrack(t);
+      }
+    }
   }
 
-  // Last resort: scan remaining tracks without hints until all requested IDs are resolved.
-  if (unresolved().length > 0 && unresolved().some((m) => !m.partId && !m.subjectId)) {
-    for (const t of manifest.tracks) {
-      if (unresolved().length === 0) break;
-      if (!triedTracks.has(t.id)) await tryTrack(t);
+  // Fallback to bundled questions for anything still unresolved when preferR2 deferred them.
+  if (preferR2) {
+    for (const m of missing) {
+      if (out.has(m.id)) continue;
+      const bundledHit = kruQuestions.get(m.id);
+      if (bundledHit) out.set(m.id, bundledHit);
     }
   }
 

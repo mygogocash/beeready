@@ -1,4 +1,5 @@
 import {
+  type AnalyticsIdResponse,
   type AttemptKind,
   type AttemptRequest,
   type CheckResponse,
@@ -9,25 +10,39 @@ import {
   type DataExport,
   type DeleteAccountRequest,
   type DeleteAccountResponse,
+  type DisplayNameRequest,
   type ExportedAccount,
   type FeaturesResponse,
   type MeResponse,
   type Profile,
+  RANKING_DAILY_XP_CAP,
+  RANKING_TOP,
+  RANKING_WEEKS,
   REPORT_REASONS,
+  type RankingResponse,
+  type RankingWeekParam,
   type RecordAttemptResponse,
   type ReportRequest,
   type ReviewItem,
   SERVER_SCORED_KINDS,
+  type TutorResponse,
   UnknownQuestionError,
   bangkokDay,
   checkAnswerSet,
   isDayKey,
+  isTutorKind,
+  previousWeekId,
   scoreAnswers,
+  validateDisplayName,
+  weekFinal,
+  weekIdOf,
+  weekRange,
   xpFor,
 } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import { analyticsId, posthogConfig } from './analytics';
 import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } from './auth';
 import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
@@ -35,10 +50,11 @@ import { freeRoundRoutes } from './free-round';
 import { promptpayRoutes } from './promptpay';
 import { readJsonLimited } from './http';
 import { promoRoutes } from './promo';
-import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, revealOf } from './content';
+import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
+import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
 import { SETTING_KEYS, type SettingKey, loadSettings, maxDevices, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
@@ -46,9 +62,13 @@ import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from 
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type StoredAnswer, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
 import { withSecurityHeaders } from './security-headers';
+import { readTutorAnswer, tutorEnabled, tutorKey, tutorKeyName } from './tutor';
+import type { TutorGenerator } from './tutor-do';
 import { deleteAccount, deletionReceipt, finishPurges } from './user-deletion';
 
+export { WeeklyLeaderboard } from './leaderboard-do';
 export { UserProgress } from './progress-do';
+export { TutorGenerator } from './tutor-do';
 
 const JSON_MAX_BYTES = 64 * 1024;
 const DAY_MS = 86_400_000;
@@ -93,8 +113,16 @@ function progressOf(ctx: ExecutionContext): DurableObjectNamespace<UserProgress>
   return ctx.exports.UserProgress as unknown as DurableObjectNamespace<UserProgress>;
 }
 
+function tutorNs(c: Context<AppEnv>): DurableObjectNamespace<TutorGenerator> {
+  return (c.executionCtx as ExecutionContext).exports.TutorGenerator as unknown as DurableObjectNamespace<TutorGenerator>;
+}
+
 function authFor(c: Context<AppEnv>, db?: D1Database) {
   return createAuth(c.env, { db, progress: progressNs(c) });
+}
+
+function isAnonymous(user: object): boolean {
+  return !!(user as { isAnonymous?: boolean | null }).isAnonymous;
 }
 
 /**
@@ -120,6 +148,15 @@ const noStore = { 'Cache-Control': 'private, no-store' };
  * choices costs no request. One hour matches the browser cache of the packs themselves.
  */
 const checkCache = { 'Cache-Control': 'private, max-age=3600' };
+/**
+ * The board: short, browser-only caching (never a shared cache, and per signed-in user). The app
+ * adds its own attempt count to the URL, so a set it has just finished is never hidden by it. A
+ * settled (final) week cannot change any more, so it is cached a little longer.
+ */
+const rankingCache = {
+  open: { 'Cache-Control': 'private, max-age=30', Vary: 'Cookie' },
+  final: { 'Cache-Control': 'private, max-age=300', Vary: 'Cookie' },
+};
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
@@ -221,9 +258,11 @@ app.get('/features', async (c) => {
   const body: FeaturesResponse = {
     google: googleEnabled(c.env),
     line: lineEnabled(c.env),
+    tutor: tutorEnabled(c.env),
     emailVerification: emailVerificationOn(c.env),
     env: new URL(c.env.BETTER_AUTH_URL).hostname,
     maxDevices: maxDevices(),
+    posthog: posthogConfig(c.env),
   };
   return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
 });
@@ -242,6 +281,21 @@ app.get('/me', async (c) => {
         sessionSource: count() === 0 ? 'cookie-cache' : 'database',
       }
     : { user: null };
+  return c.json(body, 200, noStore);
+});
+
+/**
+ * The learner's pseudonymous analytics ID. The app asks for it only after the learner accepted
+ * analytics (ยอมรับทั้งหมด), and sends PostHog this ID, never the user ID, email or name. It is
+ * derived from a seed kept in the user's Durable Object, which moves with the guest's progress when
+ * they sign in with Google, so the ID (and the funnels) stay the same.
+ */
+app.get('/analytics/id', async (c) => {
+  const user = await requireUser(c, { fresh: true });
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const res = await progressNs(c).getByName(user.id).analyticsSeed(user.id);
+  if ('error' in res) return c.json({ error: 'session_moved' }, 401, noStore);
+  const body: AnalyticsIdResponse = { id: await analyticsId(c.env.BETTER_AUTH_SECRET, res.seed), userId: user.id };
   return c.json(body, 200, noStore);
 });
 
@@ -272,6 +326,8 @@ app.put('/profile', async (c) => {
   const profile = parseProfile(parsed.data);
   if (!profile) return c.json({ error: 'invalid_profile' }, 400, noStore);
   const summary = await progressNs(c).getByName(user.id).saveProfile(user.id, profile, Date.now());
+  // A guest being moved to (or already moved to) an account: the app saves it to the account.
+  if ('error' in summary) return c.json({ error: 'session_moved' }, 401, noStore);
   return c.json(summary, 200, noStore);
 });
 
@@ -302,6 +358,15 @@ app.get('/check', async (c) => {
       const allowed = await progressNs(c).getByName(user.id).consumeCheck(bangkokDay(now), question.id, access.dailyLimit);
       if (!allowed) return c.json({ error: 'daily_limit', limit: access.dailyLimit }, 402, noStore);
     }
+  }
+  // The AI tutor explains only answers the user has been shown: remember this one. A failure here
+  // must not cost the learner their feedback; the app checks again if the tutor then says 403. A
+  // deleted user's object refuses the call (USER_DELETED): there is no learner, so 401 (app.onError).
+  try {
+    await progressNs(c).getByName(user.id).markRevealed([question.id], Date.now());
+  } catch (e) {
+    if (isUserDeleted(e)) throw e;
+    console.log(JSON.stringify({ event: 'reveal_record_failed', questionId: question.id }));
   }
   const body: CheckResponse = {
     questionId: question.id,
@@ -344,6 +409,8 @@ app.post('/attempts', async (c) => {
     }
   }
   const saved = await stub.recordAttempt(user.id, result.attempt, now, recordOpts);
+  // A guest being moved to their account: the app checks its session and sends the set again.
+  if ('error' in saved && saved.error === 'moved') return c.json({ error: 'session_moved' }, 401, noStore);
   if ('error' in saved) {
     if (saved.error === 'locked') return c.json({ error: 'locked', feature: 'mock' }, 402, noStore);
     if (saved.error === 'daily_limit') return c.json({ error: 'daily_limit', limit: saved.limit, used: saved.used }, 402, noStore);
@@ -372,11 +439,14 @@ app.post('/reports', async (c) => {
     !body ||
     typeof body.questionId !== 'string' ||
     !answerKey.has(body.questionId) ||
-    !(REPORT_REASONS as readonly string[]).includes(body.reason)
+    !(REPORT_REASONS as readonly string[]).includes(body.reason) ||
+    (body.reason === 'ai-tutor' && !isTutorKind(body.tutorKind))
   ) {
     return c.json({ error: 'invalid_report' }, 400, noStore);
   }
-  const note = typeof body.note === 'string' ? body.note.slice(0, 500) : null;
+  const userNote = typeof body.note === 'string' ? body.note.slice(0, 500) : null;
+  // An AI tutor report says which text (explain or example), so an editor knows which one to check.
+  const note = body.reason === 'ai-tutor' ? `tutor:${body.tutorKind}${userNote ? ` ${userNote}` : ''}` : userNote;
   const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
   const outcome = await progressNs(c).getByName(user.id).addReport(report);
   if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
@@ -387,7 +457,55 @@ app.post('/reports', async (c) => {
     // The admin's inbox copy has no user ID. A failure here never fails the learner's report.
     await saveReportCopy(c.env.DB, report).catch((e: unknown) => console.error(JSON.stringify({ event: 'question_report_copy_failed', error: String(e) })));
   }
-  return c.json({ ok: true }, outcome === 'created' ? 201 : 200, noStore);
+  return c.json({ ok: true, userId: user.id }, outcome === 'created' ? 201 : 200, noStore);
+});
+
+/**
+ * The AI tutor: "อธิบายเพิ่ม" (kind "explain") or "ยกตัวอย่าง" (kind "example") for one question.
+ * - Off (503) unless the ANTHROPIC_API_KEY secret is set; /api/features tells the app.
+ * - Only for a question whose answer this user has been shown (checked, or in a submitted mock or placement):
+ *   the text explains the answer, so it must never come before the answer (403 otherwise).
+ * - Free and unlimited for real use, with burst limits: per user, and per IP for guests (a script
+ *   can create 30 guests a minute from one IP).
+ * - One text per question, pack version, kind and prompt version, shared by every learner: read from
+ *   D1, or generated once by that key's TutorGenerator object (concurrent first requests wait for
+ *   the same generation).
+ */
+app.post('/tutor', async (c) => {
+  if (!tutorEnabled(c.env)) return c.json({ error: 'tutor_disabled' }, 503, noStore);
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  if (isAnonymous(user)) {
+    const ip = c.req.header('cf-connecting-ip') ?? 'local';
+    const { success } = await c.env.TUTOR_IP_LIMIT.limit({ key: ip });
+    if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+  }
+  const { success } = await c.env.TUTOR_USER_LIMIT.limit({ key: user.id });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+
+  const body = (await c.req.json().catch(() => null)) as { questionId?: unknown; kind?: unknown } | null;
+  if (!body || typeof body.questionId !== 'string' || !isTutorKind(body.kind)) {
+    return c.json({ error: 'invalid_request' }, 400, noStore);
+  }
+  const { kind } = body;
+  const ctx = questionContext(body.questionId);
+  if (!ctx) return c.json({ error: 'unknown_question' }, 404, noStore);
+  if (!(await progressNs(c).getByName(user.id).hasRevealed(ctx.question.id))) {
+    return c.json({ error: 'answer_not_checked' }, 403, noStore);
+  }
+
+  const key = tutorKey(ctx, kind);
+  let text = await readTutorAnswer(c.env.DB, key);
+  if (text === null) {
+    const result = await tutorNs(c).getByName(tutorKeyName(key)).answer(ctx.question.id, kind);
+    if ('error' in result) {
+      if (result.error === 'tutor_disabled') return c.json({ error: 'tutor_disabled' }, 503, noStore);
+      return c.json({ error: 'tutor_unavailable' }, 502, noStore);
+    }
+    text = result.text;
+  }
+  const response: TutorResponse = { questionId: ctx.question.id, kind, text };
+  return c.json(response, 200, noStore);
 });
 
 /**
@@ -424,8 +542,70 @@ app.put('/admin/kru-settings', async (c) => {
 app.post('/progress/reset', async (c) => {
   const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  await progressNs(c).getByName(user.id).erase();
+  // The weekly-league ledger stays (see UserProgress.erase): a reset cannot earn ranked XP again.
+  const result = await progressNs(c).getByName(user.id).erase({ keepRanking: true });
+  if ('error' in result) return c.json({ error: 'session_moved' }, 401, noStore);
   return c.json({ ok: true }, 200, noStore);
+});
+
+/**
+ * The weekly XP league: the top 50 of the current or previous Bangkok week, the caller's own place
+ * (even outside the top 50) and the time left. Names only: no user ID, email or Google name.
+ */
+app.get('/ranking', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const which = (c.req.query('week') ?? 'current') as RankingWeekParam;
+  if (!RANKING_WEEKS.includes(which)) return c.json({ error: 'invalid_week' }, 400, noStore);
+  const now = Date.now();
+  const current = weekIdOf(now);
+  const week = which === 'current' ? current : previousWeekId(current);
+  // Sends this user's queued XP and name first, so a set they just finished (also one just before
+  // Monday 00:00, for the previous week) is on the board they see.
+  const { name } = await progressNs(c).getByName(user.id).prepareRanking(user.id);
+  const standings = await leaderboards(c.executionCtx.exports).getByName(week).standings(week, user.id, RANKING_TOP);
+  const { body, headers } = rankingBody(week, now, standings, name);
+  return c.json(body, 200, headers);
+});
+
+/** GET /api/ranking's body and caching for a week's standings read at `now` (exported for tests). */
+export function rankingBody(
+  week: string,
+  now: number,
+  standings: Standings,
+  name: string,
+): { body: RankingResponse; headers: Record<string, string> } {
+  const range = weekRange(week);
+  const final = weekFinal(week, now);
+  const body: RankingResponse = {
+    week: { id: week, startsAt: range.start, endsAt: range.end, final },
+    msLeft: Math.max(0, range.end - now),
+    dailyCap: RANKING_DAILY_XP_CAP,
+    players: standings.players,
+    top: standings.top,
+    me: standings.me
+      ? { rank: standings.me.rank, xp: standings.me.xp, name, inTop: standings.top.some((r) => r.me) }
+      : { rank: null, xp: 0, name, inTop: false },
+  };
+  return { body, headers: final ? rankingCache.final : rankingCache.open };
+}
+
+/** The name on the weekly board: validated here (length, characters, profanity) and in the object. */
+app.put('/display-name', async (c) => {
+  const user = await requireUser(c, { fresh: true });
+  if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const body = (await c.req.json().catch(() => null)) as DisplayNameRequest | null;
+  if (!body || typeof body !== 'object' || !('name' in body)) return c.json({ error: 'invalid_name', reason: 'empty' }, 400, noStore);
+  let name: string | null = null;
+  if (body.name !== null) {
+    const check = validateDisplayName(body.name);
+    if (!check.ok) return c.json({ error: 'invalid_name', reason: check.error }, 400, noStore);
+    name = check.name;
+  }
+  const result = await progressNs(c).getByName(user.id).setDisplayName(user.id, name, Date.now());
+  if ('error' in result && result.error === 'moved') return c.json({ error: 'session_moved' }, 401, noStore);
+  if ('error' in result) return c.json({ error: result.error }, 429, { ...noStore, 'Retry-After': '3600' });
+  return c.json(result, 200, noStore);
 });
 
 /**
@@ -664,7 +844,9 @@ export default {
 const EXPORT_ABOUT =
   'ไฟล์นี้คือข้อมูลทั้งหมดที่ BeeReady เก็บเกี่ยวกับคุณ ณ เวลาที่ดาวน์โหลด ได้แก่ บัญชีและอุปกรณ์ที่เข้าสู่ระบบ การตั้งค่าการสอบ สถิติ ' +
   'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
-  'และคะแนนรวมของบทเรียนและแบบฝึก) และรายงานปัญหาข้อสอบที่คุณส่ง ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
+  'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง รหัสข้อที่คุณเคยเห็นเฉลยแล้ว ' +
+  '(ผู้ช่วย AI อธิบายได้เฉพาะข้อเหล่านี้) และชื่อกับ XP ของคุณในตารางอันดับรายสัปดาห์ ' +
+  'ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
   'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
 
 /** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */

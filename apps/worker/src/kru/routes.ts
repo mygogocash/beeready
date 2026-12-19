@@ -23,6 +23,7 @@ import {
   type KruCalendarResponse,
   type KruDailyPlanResponse,
   type KruHistoryResponse,
+  type KruLessonInfo,
   type KruLessonResponse,
   type KruPrintResponse,
   type PrintLesson,
@@ -49,6 +50,7 @@ import {
   daysBetween,
   examCountdown,
   fullSetPct,
+  isKruMajorId,
   isPass,
   kruAnalysis,
   kruPart,
@@ -80,6 +82,7 @@ import {
   loadDailyCandidateQuestions,
   resolveFlashcards,
   resolveKruCatalog,
+  resolveLessonContent,
   resolveQuestionBook,
   resolveSetContent,
   resolveSetInfo,
@@ -352,6 +355,26 @@ function pinOf(ids: string[]): KeyedQuestion[] {
   return ids.map((id) => kruQuestions.get(id)!);
 }
 
+/** Resolves every quiz question of a lesson in order, checking R2 shards and bundled content. */
+async function resolveLessonQuiz(
+  env: Env,
+  info: KruLessonInfo,
+  quizIds: string[],
+): Promise<{ questions: KeyedQuestion[]; book: QuestionBook } | null> {
+  const found = await findKruQuestions(
+    env,
+    quizIds.map((id) => ({ id, partId: info.partId, subjectId: info.subjectId })),
+    { preferR2: true },
+  );
+  const questions: KeyedQuestion[] = [];
+  for (const id of quizIds) {
+    const q = found.get(id);
+    if (!q) return null;
+    questions.push(q);
+  }
+  return { questions, book: found };
+}
+
 /** The revision of a lesson's quiz as served now (the lesson GET's quizRev); undefined if none. */
 export function quizRevisionOf(lessonId: string): string | undefined {
   const content = lessonContent(lessonId);
@@ -618,7 +641,8 @@ export function kruRoutes(deps: KruDeps) {
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
     const body = await readJson<{ clientId?: unknown }>(c.req.raw);
-    const parsed = parseMarkInput(body, catalog);
+    const resolved = await resolveKruCatalog(c.env);
+    const parsed = parseMarkInput(body, resolved.catalog);
     if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
     // The popup's own id for this new mark, the same on a retry: stored once (see addMark).
     const id = typeof body?.clientId === 'string' && UUID.test(body.clientId) ? body.clientId.toLowerCase() : crypto.randomUUID();
@@ -632,7 +656,8 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
-    const parsed = parseMarkInput(await readJson(c.req.raw), catalog);
+    const resolved = await resolveKruCatalog(c.env);
+    const parsed = parseMarkInput(await readJson(c.req.raw), resolved.catalog);
     if (!parsed.ok) return c.json({ error: 'invalid_mark', fields: parsed.errors }, 400, noStore);
     const mark = await w.store.updateMark({ id: c.req.param('id'), mark: parsed.mark });
     return mark ? c.json({ mark }, 200, noStore) : c.json({ error: 'not_found' }, 404, noStore);
@@ -659,6 +684,7 @@ export function kruRoutes(deps: KruDeps) {
       ...(resolved.updatedAt !== undefined ? { updatedAt: resolved.updatedAt } : {}),
       ...(resolved.totalQuestions !== undefined ? { totalQuestions: resolved.totalQuestions } : {}),
       ...(resolved.flashcardCount !== undefined ? { flashcardCount: resolved.flashcardCount } : {}),
+      ...(resolved.lessonCount !== undefined ? { lessonCount: resolved.lessonCount } : {}),
     };
     return c.json(body, 200, noStore);
   });
@@ -696,9 +722,9 @@ export function kruRoutes(deps: KruDeps) {
   app.get('/lessons', async (c) => {
     const w = await who(c);
     if ('error' in w) return w.error;
-    const attempts = await w.store.listAttempts();
+    const [attempts, resolved] = await Promise.all([w.store.listAttempts(), resolveKruCatalog(c.env)]);
     const understanding: KruLessonsResponse['understanding'] = {};
-    for (const l of catalog.lessons) {
+    for (const l of resolved.catalog.lessons) {
       understanding[l.id] = lessonUnderstanding(
         attempts.filter((a) => a.kind === 'quiz' && a.refId === l.id && a.finishedAt !== null).map((a) => ({ finishedAt: a.finishedAt!, correct: a.correct, total: a.total })),
       );
@@ -709,14 +735,19 @@ export function kruRoutes(deps: KruDeps) {
   app.get('/lessons/:id', async (c) => {
     const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
-    const content = lessonContent(c.req.param('id'));
+    const content = await resolveLessonContent(c.env, c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
-    const [seen, attempts] = await Promise.all([w.store.getReading(content.info.id), w.store.listAttempts()]);
+    const [resolvedQuiz, seen, attempts] = await Promise.all([
+      resolveLessonQuiz(c.env, content.info, content.doc.quiz),
+      w.store.getReading(content.info.id),
+      w.store.listAttempts(),
+    ]);
+    if (!resolvedQuiz) return c.json({ error: 'not_found' }, 404, noStore);
     const body: KruLessonResponse = {
       info: content.info,
       doc: content.doc,
-      quiz: content.doc.quiz.map((id) => publicQuestion(kruQuestions.get(id)!)),
-      quizRev: revisionOf(pinOf(content.doc.quiz)),
+      quiz: resolvedQuiz.questions.map(publicQuestion),
+      quizRev: revisionOf(resolvedQuiz.questions),
       seen,
       understanding: lessonUnderstanding(
         attempts.filter((a) => a.kind === 'quiz' && a.refId === content.info.id && a.finishedAt !== null).map((a) => ({ finishedAt: a.finishedAt!, correct: a.correct, total: a.total })),
@@ -729,15 +760,19 @@ export function kruRoutes(deps: KruDeps) {
 
   /** The lesson's doc with its quiz answers, for the printed เฉลย pages. */
   const printLesson = async (env: Env, id: string): Promise<PrintLesson | null> => {
-    const content = lessonContent(id);
+    const content = await resolveLessonContent(env, id);
     if (!content) return null;
-    const book = await resolveQuestionBook(env, content.doc.quiz);
+    const resolvedQuiz = await resolveLessonQuiz(env, content.info, content.doc.quiz);
+    if (!resolvedQuiz) return null;
     return {
       doc: content.doc,
-      questions: content.doc.quiz.map((qid) => {
-        const q = book.get(qid)!;
-        return { id: q.id, prompt: q.prompt, choices: q.choices, answerIndex: q.answerIndex, explanation: q.explanation };
-      }),
+      questions: resolvedQuiz.questions.map((q) => ({
+        id: q.id,
+        prompt: q.prompt,
+        choices: q.choices,
+        answerIndex: q.answerIndex,
+        explanation: q.explanation,
+      })),
     };
   };
   const printName = async (w: { user: { name?: string | null }; store: { getProfile(): Promise<{ fullName?: string; nickname?: string } | null> } }) => {
@@ -754,13 +789,29 @@ export function kruRoutes(deps: KruDeps) {
   });
 
   // The whole set in one file is for paid plans only (L, 2026-12-15); single lessons print for everyone.
+  // Filter by optional ?part=a|b|c and ?majorId=major-XX (defaulting to the learner's profile majorId)
+  // so printing stays fast and within Worker memory limits even with all 14 majors in R2.
   app.get('/print/all', async (c) => {
     const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
     if (w.trial.state !== 'paid') return c.json({ error: 'paid_only' }, 403, noStore);
-    const ordered = [...catalog.lessons].sort((a, b) => (a.partId === b.partId ? a.order - b.order : a.partId < b.partId ? -1 : 1));
-    const lessons = (await Promise.all(ordered.map((l) => printLesson(c.env, l.id)))).filter((l): l is PrintLesson => l !== null);
-    return c.json({ lessons, userName: await printName(w) } satisfies KruPrintResponse, 200, noStore);
+    const partParam = c.req.query('part')?.trim() || undefined;
+    if (partParam && !catalog.parts.some((p) => p.id === partParam)) return c.json({ error: 'not_found' }, 404, noStore);
+    const majorParam = c.req.query('majorId')?.trim() || undefined;
+    const [resolved, profile] = await Promise.all([resolveKruCatalog(c.env), w.store.getProfile()]);
+    const activeMajorId = majorParam && isKruMajorId(majorParam) ? majorParam : (profile?.majorId ?? undefined);
+    const ordered = resolved.catalog.lessons
+      .filter((l) => l.ready)
+      .filter((l) => !partParam || l.partId === partParam)
+      .filter((l) => !l.majorId || (activeMajorId ? l.majorId === activeMajorId : false))
+      .sort((a, b) => (a.partId === b.partId ? a.order - b.order : a.partId < b.partId ? -1 : 1));
+    const lessons: PrintLesson[] = [];
+    for (let i = 0; i < ordered.length; i += 4) {
+      const batch = await Promise.all(ordered.slice(i, i + 4).map((l) => printLesson(c.env, l.id)));
+      for (const item of batch) if (item) lessons.push(item);
+    }
+    const userName = (profile?.fullName?.trim() || profile?.nickname?.trim() || w.user.name?.trim() || '').slice(0, 80);
+    return c.json({ lessons, userName } satisfies KruPrintResponse, 200, noStore);
   });
 
   app.put('/lessons/:id/reading', async (c) => {
@@ -768,7 +819,7 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
-    const content = lessonContent(c.req.param('id'));
+    const content = await resolveLessonContent(c.env, c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
     const body = await readJson<{ seen?: unknown; expectUserId?: unknown }>(c.req.raw);
     // Reading queued in a tab for one learner must not land in another account signed in meanwhile.
@@ -799,15 +850,17 @@ export function kruRoutes(deps: KruDeps) {
     const ended = trialEnded(signedIn);
     if (ended) return ended;
     const w = signedIn;
-    const content = lessonContent(c.req.param('id'));
+    const content = await resolveLessonContent(c.env, c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const resolvedQuiz = await resolveLessonQuiz(c.env, content.info, content.doc.quiz);
+    if (!resolvedQuiz) return c.json({ error: 'not_found' }, 404, noStore);
     // Answers given to an earlier version of the quiz (the page was open across an update) would be
     // scored against questions the learner never saw: refused, the page reloads the lesson. A check
     // with no revision at all (a page from before revisions) can't show which version it answered,
     // so it is refused the same way.
-    const rev = revisionOf(pinOf(content.doc.quiz));
+    const rev = revisionOf(resolvedQuiz.questions);
     if (body?.quizRev !== rev) return c.json({ error: 'quiz_changed' }, 409, noStore);
-    const scored = scoreFor(content.doc.quiz, body?.answers);
+    const scored = scoreFor(content.doc.quiz, body?.answers, resolvedQuiz.book);
     if (!scored) return c.json({ error: 'invalid_answers' }, 400, noStore);
     const correct = scored.filter((a) => a.correct).length;
     const pct = scored.length > 0 ? Math.round((correct / scored.length) * 100) : 0;
@@ -816,7 +869,7 @@ export function kruRoutes(deps: KruDeps) {
       refId: content.info.id,
       partId: content.info.partId,
       questionIds: content.doc.quiz,
-      questions: pinOf(content.doc.quiz),
+      questions: resolvedQuiz.questions,
       answers: scored,
       now: Date.now(),
       pct,

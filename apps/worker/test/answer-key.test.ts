@@ -159,6 +159,7 @@ describe("no API response leaks the answer key", () => {
 
 		record("GET /api/me", (await guest.get("/api/me")).body);
 		record("GET /api/features", (await guest.get("/api/features")).body);
+		record("GET /api/analytics/id", (await guest.get("/api/analytics/id")).body);
 		record("PUT /api/profile", (await guest.put("/api/profile", validProfile)).body);
 		record("GET /api/check", (await check(guest, "ana-003", 1)).body, ["ana-003"]);
 		record("GET /api/check (mock)", (await check(guest, "m1-01", 1)).body);

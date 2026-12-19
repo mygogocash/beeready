@@ -1,16 +1,50 @@
-import { KRU_CATALOG, type KruLessonInfo, kruSubject } from '@beeready/shared';
+import { type KruLessonInfo, type KruLessonTier, kruSubject } from '@beeready/shared';
 import { View } from 'react-native';
 
-import { Card, LinkCard, StatusTag, Text } from '@/components/bee';
+import { Card, LinkCard, Pill, StatusTag, Text } from '@/components/bee';
+import { useKruCatalog } from '@/lib/kru-hooks';
+
+const TIER_LABEL: Record<KruLessonTier, string> = {
+  prestudy: 'ปูพื้นฐาน',
+  textbook: 'ตำราเต็ม',
+  atlas: 'แผนภาพสรุป',
+};
 
 /** Lesson card (design option 4, white, the same everywhere): subject, title, one line, and one of two states: เรียนแล้ว (green) or ยังไม่ได้เรียน (outline). Never faded. */
-export function LessonCard({ lesson, understanding, wide }: { lesson: KruLessonInfo; understanding: number | null; wide?: boolean }) {
-  const subject = kruSubject(KRU_CATALOG, lesson.subjectId);
+export function LessonCard({
+  lesson,
+  understanding,
+  wide,
+  highlightMajor,
+}: {
+  lesson: KruLessonInfo;
+  understanding: number | null;
+  wide?: boolean;
+  highlightMajor?: boolean;
+}) {
+  const { catalog } = useKruCatalog();
+  const subject = kruSubject(catalog, lesson.subjectId);
   const body = (
-    <View className="flex-1 gap-1">
-      <Text variant="caption" tone="muted">
-        {subject?.shortTitle}
-      </Text>
+    <View className="flex-1 gap-1.5">
+      <View className="flex-row flex-wrap items-center gap-1.5">
+        <Text variant="caption" tone="muted">
+          {subject?.shortTitle}
+        </Text>
+        {lesson.tier ? (
+          <Pill tone="cream" testID={`lesson-tier-${lesson.id}`}>
+            <Text variant="caption" weight="bold">
+              {TIER_LABEL[lesson.tier]}
+            </Text>
+          </Pill>
+        ) : null}
+        {highlightMajor ? (
+          <Pill tone="honey" testID={`lesson-major-${lesson.id}`}>
+            <Text variant="caption" weight="bold">
+              ★ วิชาเอกของคุณ
+            </Text>
+          </Pill>
+        ) : null}
+      </View>
       <Text variant="h4">{lesson.title}</Text>
       <Text variant="small" className="flex-1" numberOfLines={3}>
         {lesson.description}

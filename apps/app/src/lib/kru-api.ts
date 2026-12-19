@@ -222,8 +222,9 @@ export const kruApi = {
     request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner, WRITE_DEADLINE_MS),
   /** The lesson with its quiz answers, for the printable A4 pages (lib/kru-print.ts). */
   printLesson: (id: string, owner?: string) => request<KruPrintResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}/print`, undefined, owner, READ_DEADLINE_MS),
-  /** Every lesson in one printable file: paid plans only (403 paid_only otherwise). */
-  printAll: (owner?: string) => request<KruPrintResponse>('GET', `${K}/print/all`, undefined, owner, 40_000),
+  /** Every ready lesson (optionally filtered by part) in one printable file: paid plans only (403 paid_only otherwise). */
+  printAll: (owner?: string, part?: KruPartId) =>
+    request<KruPrintResponse>('GET', `${K}/print/all${part ? `?part=${encodeURIComponent(part)}` : ''}`, undefined, owner, 40_000),
   history: (part: KruPartId, owner?: string) => request<KruHistoryResponse>('GET', `${K}/history?part=${part}`, undefined, owner, READ_DEADLINE_MS),
   mistakes: (filter?: { part?: KruPartId; subject?: string }, owner?: string) => {
     const q = new URLSearchParams();

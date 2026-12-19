@@ -83,14 +83,21 @@
       "idx": 11,
       "version": "6",
       "when": 1797700000000,
-      "tag": "0011_free_play",
+      "tag": "0011_tutor_answers",
       "breakpoints": true
     },
     {
       "idx": 12,
       "version": "6",
       "when": 1797800000000,
-      "tag": "0012_promptpay",
+      "tag": "0012_free_play",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797900000000,
+      "tag": "0013_promptpay",
       "breakpoints": true
     }
   ]

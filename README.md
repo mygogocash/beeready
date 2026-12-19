@@ -111,10 +111,11 @@ The ครูผู้ช่วย live question bank lives in a **private R2 bu
 - **Syllabus:** `KRU_CATALOG` retains all legacy `a-teacher-*` topic IDs and the 4 bundled sets while adding `CAT01` (`a-analysis-inequalities`, `a-analysis-tables`, `a-analysis-logic`), `CAT03` (`a-teacher-admin`, `a-teacher-governance`, `a-teacher-procedure`, `a-teacher-conduct`), `CAT04` (`b-teaching-curriculum`, `b-teaching-psychology`, `b-teaching-assessment`, `b-law-education`), `CAT05` + 14 majors (`b-major-stem`, `b-major-humanities`, `b-major-early`, `b-major-01`–`b-major-14`), and Part C SJT (`c-sjt`: `c-sjt-ethics`, `c-sjt-demo`).
 - **Drive Golden Seed importer CLI (`scripts/import-drive-qbank.ts`):**
   ```sh
-  bun run qbank:fixture                                   # synthetic CI fixture + --verify
+  bun run qbank:fixture                                   # synthetic CI fixture + lessons + --verify
   bun run scripts/import-drive-qbank.ts \
     --source <golden_2400.jsonl> \
     --flashcards <flashcards.jsonl> \
+    --lessons <rag_curriculum_chunks.jsonl> \
     --engine <engine_600m.py> \
     --major-count 100 --seed 42 \
     --out .cache/kru-r2 --verify                          # verify locally (.cache/ is gitignored)
@@ -125,11 +126,15 @@ The ครูผู้ช่วย live question bank lives in a **private R2 bu
   bunx cf r2 buckets create --name beeready-kru-content-dev --location-hint apac --mode dev
   bun run scripts/import-drive-qbank.ts \
     --source <golden_2400.jsonl> --flashcards <flashcards.jsonl> \
+    --lessons <rag_curriculum_chunks.jsonl> \
     --engine <engine_600m.py> --major-count 100 --seed 42 \
-    --verify --upload --bucket beeready-kru-content-dev
+    --verify --upload --bucket beeready-kru-content-dev --confirm-remote-upload
   ```
+  Structured lessons (`kru/live/lessons/<lessonId>.json`) replace raw PDFs with fast, maintainable JSON (`LessonDoc`) across PreStudy, Textbook, and Visual Atlas tiers. Use `--export-admin-lessons <dir>` or `KRU_LESSONS_DIR=../../.cache/kru-r2/lessons bun run import:kru` in `apps/admin` to load them into Payload Admin Studio for ongoing editing.
 
 ## Deploy
+
+AI tutor ("อธิบายเพิ่ม" / "ยกตัวอย่าง"): off until the owner creates the AI Gateway `beeready` and sets the Worker secret `ANTHROPIC_API_KEY`. See [TUTOR.md](TUTOR.md).
 
 Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
 
@@ -159,6 +164,14 @@ Set them like the other undeclared secrets (`cf workers secrets update`); locall
 By default `PROMO_SPOTS` is `0` (no launch-promo spots), so new accounts start with a **30-day** no-card trial (admin-configurable via the `promo` setting). When `PROMO_SPOTS > 0`, the first `PROMO_SPOTS` accounts get full access free for `PROMO_DAYS` (default `60`) days from sign-up before falling back to the 30-day trial. It starts by itself on the first signed-in visit (`GET /api/promo` or `/api/access`), there is no button. Both defaults are text bindings in `apps/worker/cloudflare.config.ts`; `GET /api/promo` returns the live remaining count. Put `?ref=<tag>` on any link or QR code (for example `https://beeready.formulal.cc/?ref=poster1`): the app keeps the first tag it sees and stores it with the claim. Sign-ups per source: `SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind` (run with `cf d1 execute`).
 
 **Free round (`/free`).** One permanent link or QR code, no sign-in: **10 questions that renew daily** at Bangkok midnight (`ROUND_QUESTIONS = 10`, `ROUND_EPOCH` and `ROUND_MS = 86_400_000` in `apps/worker/src/free-round.ts`), a countdown, the previous round, then a sign-up button. The questions come from the practice pool by a seeded shuffle, so every visitor sees the same ten. The visitor answers the whole set and submits to the server (`POST /api/free-round/grade`, rate-limited per IP); the key never reaches the browser early, and grading returns right/wrong without explanations (signing up unlocks explanations). Use `?ref=<tag>` per channel (for example `/free?ref=fbgroup1`); the tag follows the visitor into sign-up.
+
+## Analytics and privacy (PDPA)
+
+- **Cloudflare Web Analytics** is a cookieless beacon. It loads only on hosts that have a site token in `WEB_ANALYTICS_TOKEN_BY_HOST` (`apps/app/src/lib/config.ts`). The token is a public site token, and a blank one means no beacon. The same build serves dev and staging, so the token is chosen by hostname.
+- **PostHog** loads only after "ยอมรับทั้งหมด" in the consent banner, or later in ฉัน → ความเป็นส่วนตัว. Its key and host come from the Worker (`POSTHOG_KEY` and `POSTHOG_HOST`, per mode in `apps/worker/cloudflare.config.ts`, or `.dev.vars` locally) through `/api/features`. The key is a public `phc_…` project key; with no key, PostHog is off. Session replay masks all text and inputs.
+  - The person ID is a salted hash from `/api/analytics/id`, never the account ID, email or name. It stays the same when a guest links Google.
+  - Events are typed in `packages/shared/src/analytics.ts`; use `track()` from `apps/app/src/lib/analytics.ts`.
+- `/privacy` and `/terms` are Thai **drafts that need legal review**. The text in `[brackets]` is for the owner to fill in.
 
 ## Maintenance mode
 

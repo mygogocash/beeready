@@ -31,6 +31,24 @@ export interface Env {
   PAYWALL?: string;
   /** Rate limiter for POST /api/billing/checkout (it reaches Stripe), keyed by user ID. */
   BILLING_LIMIT: RateLimit;
+  /**
+   * Secret, optional: the Anthropic API key for the AI tutor (POST /api/tutor). The tutor is on only
+   * when it is set. It is not declared in cloudflare.config.ts for deployed modes, so a deploy never
+   * fails without it; `cf deploy` keeps it once it is set on the Worker.
+   */
+  ANTHROPIC_API_KEY?: string;
+  /** Anthropic's base URL through Cloudflare AI Gateway (the gateway "beeready"). */
+  TUTOR_GATEWAY_URL: string;
+  /** Secret, optional: the gateway's token, needed only when "Authenticated Gateway" is on. */
+  AI_GATEWAY_TOKEN?: string;
+  /** Rate limiter for POST /api/tutor, keyed by user ID (bursts only; normal use is unlimited). */
+  TUTOR_USER_LIMIT: RateLimit;
+  /** Rate limiter for POST /api/tutor from guests, keyed by client IP (many guests from one script). */
+  TUTOR_IP_LIMIT: RateLimit;
+  /** PostHog project API key (public client token, phc_…). Empty = PostHog off (src/analytics.ts). */
+  POSTHOG_KEY?: string;
+  /** PostHog ingestion host, e.g. https://us.i.posthog.com or https://eu.i.posthog.com. */
+  POSTHOG_HOST?: string;
   /** Rate limiter for GET /api/account/export (download my data), keyed by user ID. */
   EXPORT_LIMIT: RateLimit;
   /**

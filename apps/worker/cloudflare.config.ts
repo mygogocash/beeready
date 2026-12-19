@@ -27,7 +27,8 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *
  * Progress lives in one SQLite-backed Durable Object per user (UserProgress,
  * declared under `exports`). The Worker reaches it through ctx.exports, so it
- * needs no binding.
+ * needs no binding. The weekly XP league is one WeeklyLeaderboard object per
+ * Bangkok week, reached the same way (also from inside UserProgress).
  *
  * Cron: once a day, guests inactive for 90 days are deleted (src/guest-cleanup.ts).
  * It deletes only when GUEST_CLEANUP_DRY_RUN is "false"; otherwise it counts and logs only. Every
@@ -45,6 +46,17 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
  * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it
  * (see README.md, "Maintenance mode"). Locally, put MAINTENANCE=true in .dev.vars.
+ *
+ * AI tutor (src/tutor.ts): Claude through the Cloudflare AI Gateway "beeready" (TUTOR_GATEWAY_URL).
+ * It is on only when the Worker has the ANTHROPIC_API_KEY secret. That secret is optional, so it is
+ * not declared for deployed modes (cf refuses to deploy while a declared secret is unset): set it
+ * with `cf workers secrets update` and `cf deploy` keeps it (README, "AI tutor").
+ *
+ * Analytics: PostHog's project key and host per mode (posthogKey, posthogHost; locally POSTHOG_KEY
+ * and POSTHOG_HOST in .dev.vars). The key is a public client token; empty = PostHog off, and the
+ * app only loads it after the learner accepts analytics. Served to the app by GET /api/features.
+ * The Cloudflare Web Analytics site token is per host in apps/app/src/lib/config.ts, because the
+ * beacon goes in the static HTML, which is the same build for every mode.
  *
  * Secrets are never set here. Remote: `cf workers secrets update` (or
  * `cf deploy --secrets-file`). Local: the gitignored .dev.vars file.
@@ -65,10 +77,15 @@ const MODES = {
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
 		// Empty = Google sign-in off; the app hides the button.
 		googleClientId: "" as string,
+		// PostHog project API key (phc_…, public) and ingestion host. Empty key = PostHog off.
+		posthogKey: "" as string,
+		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7101",
 		checkLimitNamespace: "7111",
 		exportLimitNamespace: "7121",
 		billingLimitNamespace: "7131",
+		tutorUserLimitNamespace: "7141",
+		tutorIpLimitNamespace: "7151",
 		// "false" = the guest clean-up deletes; anything else only logs counts.
 		guestCleanupDryRun: "false" as string,
 	},
@@ -79,10 +96,14 @@ const MODES = {
 		r2: { name: "beeready-kru-content-staging" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
+		posthogKey: "" as string,
+		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7102",
 		checkLimitNamespace: "7112",
 		exportLimitNamespace: "7122",
 		billingLimitNamespace: "7132",
+		tutorUserLimitNamespace: "7142",
+		tutorIpLimitNamespace: "7152",
 		guestCleanupDryRun: "false" as string,
 	},
 	// Production. The mode key is "prod", not "production": cf's default mode is "production", and
@@ -94,16 +115,24 @@ const MODES = {
 		r2: { name: "beeready-kru-content-prod" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
 		googleClientId: "" as string,
+		posthogKey: "" as string,
+		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7104",
 		checkLimitNamespace: "7114",
 		exportLimitNamespace: "7124",
 		billingLimitNamespace: "7134",
+		tutorUserLimitNamespace: "7144",
+		tutorIpLimitNamespace: "7154",
 		guestCleanupDryRun: "false" as string,
 	},
 } as const;
 
 const WORKER_EXPORTS = {
 	UserProgress: exports.durableObject({ storage: "sqlite" }),
+	// One object per league week ("2026-W50"): the weekly XP board (tab อันดับ).
+	WeeklyLeaderboard: exports.durableObject({ storage: "sqlite" }),
+	// One object per AI tutor cache key: concurrent first requests share one generation (src/tutor-do.ts).
+	TutorGenerator: exports.durableObject({ storage: "sqlite" }),
 };
 
 // Guest sign-up (POST /api/auth/sign-in/anonymous) per client IP: each call creates a D1 user, so
@@ -119,6 +148,17 @@ const LOCAL_GUEST_SIGNUP_LIMIT = { limit: 1000, period: 60 } as const;
 // check reveals one; 60 a minute is far above a person answering (one every few seconds) and
 // slows a script that walks the question IDs. The Vitest mode uses the same limit.
 const ANSWER_CHECK_LIMIT = { limit: 60, period: 60 } as const;
+
+// AI tutor (POST /api/tutor): free and unlimited for real use, so these only stop bursts. A learner
+// taps a button after reading the feedback, far below 20 a minute. Every text is cached and shared,
+// so requests past the first per question cost a D1 read, not a model call.
+const TUTOR_USER_LIMIT = { limit: 20, period: 60 } as const;
+// Guests only, per client IP: a script can create 30 guests a minute from one IP. 120 a minute leaves
+// room for a classroom of guests behind one school network or carrier-grade NAT.
+const TUTOR_IP_LIMIT = { limit: 120, period: 60 } as const;
+
+/** Anthropic through Cloudflare AI Gateway: the gateway "beeready" in the GoGoCash account (logs, spend). */
+const TUTOR_GATEWAY_URL = `https://gateway.ai.cloudflare.com/v1/${ACCOUNT_ID}/beeready/anthropic`;
 
 // "Download my data" (GET /api/account/export) per user: each export reads the user's whole history.
 // A person needs one; a few a minute covers a retry. The Vitest mode uses the same limit.
@@ -216,6 +256,14 @@ export default defineConfig((ctx) => {
 					// Fake company PromptPay ID; the tests replace the slip reader (test/promptpay.test.ts).
 					PROMPTPAY_ID: bindings.text("0812345678"),
 					PAYWALL: bindings.text("off"),
+					// The tests mock every outbound fetch: this host is never reached.
+					ANTHROPIC_API_KEY: bindings.text("test-anthropic-key"),
+					TUTOR_GATEWAY_URL: bindings.text("https://gateway.test/v1/test-account/beeready/anthropic"),
+					TUTOR_USER_LIMIT: bindings.rateLimit({ namespace: "7143", simple: TUTOR_USER_LIMIT }),
+					TUTOR_IP_LIMIT: bindings.rateLimit({ namespace: "7153", simple: TUTOR_IP_LIMIT }),
+					// A made-up project key, so /api/features reports PostHog in the tests.
+					POSTHOG_KEY: bindings.text("phc_testOnlyKey0123456789abcdef"),
+					POSTHOG_HOST: bindings.text("https://posthog.test.invalid"),
 				},
 				exports: WORKER_EXPORTS,
 			},
@@ -239,6 +287,15 @@ export default defineConfig((ctx) => {
 		googleClientId && (!local || devVars.GOOGLE_CLIENT_SECRET)
 			? { GOOGLE_CLIENT_SECRET: bindings.secret() }
 			: {};
+	// The AI tutor's key is optional: declared only for a local run whose .dev.vars has it (so
+	// `cf dev` loads it). Deployed modes never declare it, so a deploy cannot fail without it; once
+	// it is set on the Worker, `cf deploy` keeps it and the tutor turns on.
+	const tutorSecrets = local
+		? {
+				...(devVars.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: bindings.secret() } : {}),
+				...(devVars.AI_GATEWAY_TOKEN ? { AI_GATEWAY_TOKEN: bindings.secret() } : {}),
+			}
+		: {};
 	// Local only, and only when .dev.vars has it: deployed Workers get MAINTENANCE as an undeclared
 	// secret (a declared one would have to be set before every deploy).
 	const maintenance = local && devVars.MAINTENANCE ? { MAINTENANCE: bindings.secret() } : {};
@@ -297,6 +354,12 @@ export default defineConfig((ctx) => {
 				// Free-tier limits (10 questions a day, mocks and analysis locked): "on" switches them on.
 				PAYWALL: bindings.text("off"),
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
+				TUTOR_GATEWAY_URL: bindings.text(TUTOR_GATEWAY_URL),
+				TUTOR_USER_LIMIT: bindings.rateLimit({ namespace: mode.tutorUserLimitNamespace, simple: TUTOR_USER_LIMIT }),
+				TUTOR_IP_LIMIT: bindings.rateLimit({ namespace: mode.tutorIpLimitNamespace, simple: TUTOR_IP_LIMIT }),
+				...tutorSecrets,
+				POSTHOG_KEY: bindings.text(local ? (devVars.POSTHOG_KEY ?? "") : mode.posthogKey),
+				POSTHOG_HOST: bindings.text(local ? (devVars.POSTHOG_HOST ?? mode.posthogHost) : mode.posthogHost),
 			},
 			exports: WORKER_EXPORTS,
 			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON }), triggers.scheduled({ schedule: PURGE_QUEUE_CRON })],

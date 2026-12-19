@@ -3,11 +3,13 @@ import type {
   PaymentRow,
   PromptPayOrder,
   AccessResponse,
+  AnalyticsIdResponse,
   AttemptRequest,
   BillingStatus,
   CheckResponse,
   DeleteAccountRequest,
   DeleteAccountResponse,
+  DisplayNameResponse,
   FeaturesResponse,
   FreeRoundGradeResponse,
   FreePlayerProfile,
@@ -19,8 +21,12 @@ import type {
   MeResponse,
   Profile,
   ProgressSummary,
+  RankingResponse,
+  RankingWeekParam,
   RecordAttemptResponse,
   ReportRequest,
+  TutorKind,
+  TutorResponse,
 } from '@beeready/shared';
 import { AUTH_BASE_PATH } from '@beeready/shared';
 
@@ -34,6 +40,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** A more precise reason, when the API gives one (e.g. invalid_name: "profanity"). */
+    readonly reason?: string,
   ) {
     super(`${status} ${code}`);
     this.name = 'ApiError';
@@ -50,12 +58,26 @@ function parse(text: string): unknown {
 
 function errorOf(res: Response, data: unknown): ApiError {
   const code = (data && typeof data === 'object' && ('error' in data ? (data as { error: unknown }).error : (data as { code?: unknown }).code)) || res.statusText;
-  return new ApiError(res.status, String(code));
+  const reason = data && typeof data === 'object' && 'reason' in data ? String((data as { reason: unknown }).reason) : undefined;
+  return new ApiError(res.status, String(code), reason);
 }
 
-async function request<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
-  // A deadline only where asked: a stalled answer ends like a dropped connection (no answer at all).
-  const ctl = timeoutMs && typeof AbortController !== 'undefined' ? new AbortController() : null;
+/**
+ * How long a request may take, reply included. A request that hangs (a stalled connection) fails
+ * like a lost network instead of holding the sync forever: sets stay queued and are sent again
+ * under the same ID, which the server counts once.
+ */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts?: number | { cache?: RequestCache; timeoutMs?: number },
+): Promise<T> {
+  const timeoutMs = typeof opts === 'number' ? opts : (opts?.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const cache = typeof opts === 'object' ? opts?.cache : undefined;
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
   let res: Response;
   let text: string;
@@ -66,8 +88,12 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctl?.signal,
+      ...(cache ? { cache } : {}),
     });
     text = await res.text();
+  } catch (e) {
+    if (ctl?.signal.aborted) throw new Error(`${method} ${path} timed out`);
+    throw e;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -90,11 +116,31 @@ export const api = {
   progress: () => request<ProgressSummary>('GET', '/api/progress'),
   saveProfile: (profile: Profile) => request<ProgressSummary>('PUT', '/api/profile', profile),
   recordAttempt: (attempt: AttemptRequest) => request<RecordAttemptResponse>('POST', '/api/attempts', attempt),
-  /** Practice feedback for one answer (the packs carry no answers). A GET the browser may cache. */
-  check: (questionId: string, choice: number) =>
-    request<CheckResponse>('GET', `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`),
-  report: (report: ReportRequest) => request<{ ok: true }>('POST', '/api/reports', report),
+  /**
+   * Practice feedback for one answer (the packs carry no answers). A GET the browser may cache;
+   * `reload` skips that cache, so the server sees (and records) the check again.
+   */
+  check: (questionId: string, choice: number, opts: { reload?: boolean } = {}) =>
+    request<CheckResponse>(
+      'GET',
+      `/api/check?q=${encodeURIComponent(questionId)}&c=${choice}`,
+      undefined,
+      opts.reload ? { cache: 'reload' } : undefined,
+    ),
+  /** The AI tutor's text for a question whose answer this user has seen (403 before that). */
+  tutor: (questionId: string, kind: TutorKind) => request<TutorResponse>('POST', '/api/tutor', { questionId, kind }),
+  report: (report: ReportRequest) => request<{ ok: true; userId?: string }>('POST', '/api/reports', report),
+  /**
+   * The weekly board. `key` goes into the URL only to skip the browser's short private cache when
+   * something that changes the board for this user has happened (a new set, a new name, a new week).
+   * `reload` (a retry) asks the server past the cache, and stores the new answer.
+   */
+  ranking: (week: RankingWeekParam, key: string, reload = false) =>
+    request<RankingResponse>('GET', `/api/ranking?week=${week}&v=${encodeURIComponent(key)}`, undefined, reload ? { cache: 'reload' } : {}),
+  setDisplayName: (name: string | null) => request<DisplayNameResponse>('PUT', '/api/display-name', { name }),
   resetProgress: () => request<{ ok: true }>('POST', '/api/progress/reset', {}),
+  /** The pseudonymous analytics ID; asked for only after the learner accepts analytics. */
+  analyticsId: () => request<AnalyticsIdResponse>('GET', '/api/analytics/id'),
   /** Deletes the account and all its data; `confirm` is the word the learner typed ("ลบ"). */
   deleteAccount: (body: DeleteAccountRequest) => request<DeleteAccountResponse>('POST', '/api/account/delete', body, 30_000),
   /** Whether a deletion whose answer was lost went through: its outcome, or null if it did not. */

@@ -72,6 +72,14 @@ export interface DataExport {
   attempts: ExportedAttempt[];
   /** Question reports the learner sent (kept 180 days). */
   reports: ExportedReport[];
+  /**
+   * Questions whose answer the learner has been shown, oldest first: checked in practice, or in the
+   * review of a submitted mock exam or placement. The AI tutor explains only these. Question IDs and
+   * times only, never the answer.
+   */
+  revealed: ExportedRevealed[];
+  /** The weekly league: the name on the board and the ranked XP. */
+  ranking: ExportedRanking;
   /** The ครูผู้ช่วย app's data (profile, notebook, calendar, reading, practice), or null if never used. */
   kru: import('./kru/api').KruDataExport | null;
 }
@@ -137,6 +145,26 @@ export interface ExportedAttempt {
    * one by one through /api/check. The attempt's `correct` total is always there.
    */
   answers: { questionId: string; choice: number | null; correct: boolean | null; timeMs: number }[];
+}
+
+export interface ExportedRevealed {
+  questionId: string;
+  revealedAt: string;
+}
+
+export interface ExportedRanking {
+  /** The name chosen for the weekly board; null shows the generated nickname. */
+  displayName: string | null;
+  /** The generated nickname. */
+  nickname: string | null;
+  /** Ranked XP per Bangkok day (within the daily cap), recent days only. */
+  days: { day: string; xp: number }[];
+  /** Sets charged against the daily cap, with the ranked XP each earned. */
+  attempts: { id: string; day: string; kind: string; setId: string; xp: number }[];
+  /** Mock exams already taken: only a first attempt earns ranked XP. */
+  mocksTaken: string[];
+  /** Ranked XP not on a board yet (sent shortly), by league week. */
+  pending: { week: string; xp: number }[];
 }
 
 export interface ExportedReport {

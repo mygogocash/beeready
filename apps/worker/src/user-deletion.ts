@@ -10,8 +10,11 @@ import { kruObjectName, type UserProgress } from './progress-do';
  * - D1, Better Auth: `user`, `session` (devices, with IP address and user agent), `account`
  *   (sign-in methods such as Google, with their tokens). `verification` holds short-lived OAuth
  *   state keyed by the state value, not by user, and expires within minutes.
- * - D1, BeeReady: the tables in PER_USER_TABLES (none yet).
- * - The user's UserProgress Durable Object: profile, attempts, stats and question reports.
+ * - D1, BeeReady: the tables in PER_USER_TABLES (none yet). `tutor_answers` (the AI tutor's texts)
+ *   is shared by every learner and holds no user ID.
+ * - The user's UserProgress Durable Object: profile, attempts, stats, question reports and the
+ *   questions whose answer they were shown (`revealed`, the AI tutor's gate).
+ * - TutorGenerator Durable Objects (one per AI tutor cache key) store nothing about a user.
  * test/user-data.test.ts fails when a D1 table, a table of the progress object or a new Durable
  * Object class is not accounted for here (deleted, exported or explicitly not per-user).
  *
@@ -262,10 +265,9 @@ export async function deleteAccount(
     ...deleteUsersStatements(db, '?', [userId]),
   ]);
   const usersDeleted = steps[steps.length - 1]?.meta.changes ?? 0;
-  // Hook for shared Durable Objects with per-user rows (the weekly ranking): remove this user's
-  // rows here, before the progress object is erased, e.g. removeUser() on the current and previous
-  // week boards. Guests deleted by the clean-up are inactive for 90 days, longer than any board is
-  // kept, so only this path needs it.
+  // The weekly boards (shared Durable Objects with per-user rows): the progress object takes the
+  // user off the current and previous week's boards before it erases itself (eraseDeleted, which
+  // the purge queue retries until the boards could be reached).
   // Erase now rather than waiting for the purge queue; one quick retry for a transient failure.
   let progressErased = false;
   try {

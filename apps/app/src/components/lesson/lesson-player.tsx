@@ -8,16 +8,17 @@ import {
   xpFor,
 } from '@beeready/shared';
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { track } from '@/lib/analytics';
 import { ApiError } from '@/lib/api';
 
 import { Icon } from '@/components/icons';
 import { AnswerCard, type AnswerState, QuestionBody } from '@/components/question';
 import { ReportSheet } from '@/components/report-sheet';
 import { Button, IconButton, Screen, Sheet } from '@/components/ui';
-import { type LocalResult, checkAnswer, newId, recordResult } from '@/lib/store';
+import { type LocalResult, checkAnswer, getState, newId, recordResult } from '@/lib/store';
 
 import { FeedbackPanel } from './feedback-panel';
 import type { LessonSet } from './lesson-set';
@@ -65,14 +66,22 @@ export function LessonPlayer({
   const [hintOpen, setHintOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [tutorOpen, setTutorOpen] = useState(false);
   const [result, setResult] = useState<LocalResult | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [reveals, setReveals] = useState<ReadonlyMap<string, AnswerReveal>>(new Map());
 
   const startedAt = useRef(Date.now());
+  /** The account the set is played in (analytics ownership of lesson_done). */
+  const owner = useRef(getState().user?.id);
   const shownAt = useRef(Date.now());
   const recorded = useRef(false);
+
+  // The player is mounted once per set (a new key for "again"), so this is once per start.
+  useEffect(() => {
+    track('lesson_start', { kind: set.kind, unit: set.setId, total: questions.length });
+  }, [set.kind, set.setId, questions.length]);
 
   const total = questions.length;
   const q = questions[index]!;
@@ -128,6 +137,7 @@ export function LessonPlayer({
       xp: xpFor(set.kind, score),
       score,
       review: Object.fromEntries(reveals),
+      userId: owner.current,
     };
     recordResult(r, answers);
     setResult(r);
@@ -151,7 +161,7 @@ export function LessonPlayer({
   };
 
   useLessonKeys((key) => {
-    if (result || reportOpen || leaveOpen) return false;
+    if (result || reportOpen || leaveOpen || tutorOpen) return false;
     if (key >= '1' && key <= '9') {
       const i = Number(key) - 1;
       if (checked || checking || i >= q.choices.length) return false;
@@ -178,12 +188,14 @@ export function LessonPlayer({
             key={q.id}
             question={q}
             reveal={reveal}
+            choice={choice!}
             correct={correct}
             index={index}
             combo={combo}
             isLast={isLast}
             onContinue={next}
             onReport={() => setReportOpen(true)}
+            onTutorOpenChange={setTutorOpen}
           />
         ) : (
           <View className="gap-2">

@@ -1,6 +1,7 @@
 import type { KeyedQuestion } from '../content';
 import type { KruFlashcard } from './api';
-import type { KruPartId, KruSetInfo } from './catalog';
+import type { KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
+import { type LessonDoc, validateLesson } from './lesson';
 import { type KruMajorId, isKruMajorId } from './majors';
 
 /**
@@ -14,8 +15,22 @@ export const KRU_R2_PREFIX = 'kru/live';
 export const KRU_R2_MANIFEST_KEY = 'kru/live/manifest.json';
 export const KRU_R2_FLASHCARDS_KEY = 'kru/live/flashcards.json';
 
+/** Same slug rule enforced by Payload Admin `Lessons` collection. */
+export const KRU_LESSON_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+
 export function kruTrackKey(trackId: string): string {
   return `${KRU_R2_PREFIX}/tracks/${trackId}.json`;
+}
+
+export function kruLessonKey(lessonId: string): string {
+  return `${KRU_R2_PREFIX}/lessons/${lessonId}.json`;
+}
+
+export interface KruR2LessonFile {
+  version: string;
+  lessonId: string;
+  updatedAt: string;
+  doc: LessonDoc;
 }
 
 export interface KruR2TrackSummary {
@@ -35,8 +50,10 @@ export interface KruR2Manifest {
   source: string;
   totalQuestions: number;
   flashcardCount: number;
+  lessonCount?: number;
   tracks: KruR2TrackSummary[];
   sets: KruSetInfo[];
+  lessons?: KruLessonInfo[];
 }
 
 export interface KruR2TrackShard {
@@ -57,6 +74,7 @@ export interface KruR2FlashcardsFile {
 
 const PART_IDS = new Set<string>(['a', 'b', 'c']);
 const SET_KINDS = new Set<string>(['subject', 'full']);
+const LESSON_TIERS = new Set<string>(['prestudy', 'textbook', 'atlas']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -130,6 +148,21 @@ function isKeyedQuestion(value: unknown): value is KeyedQuestion {
   return true;
 }
 
+export function isKruLessonInfo(value: unknown): value is KruLessonInfo {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.id) || !KRU_LESSON_SLUG_RE.test(value.id)) return false;
+  if (typeof value.partId !== 'string' || !PART_IDS.has(value.partId)) return false;
+  if (!isNonEmptyString(value.subjectId)) return false;
+  if (!isOptionalMajorId(value.majorId)) return false;
+  if (value.tier !== undefined && (typeof value.tier !== 'string' || !LESSON_TIERS.has(value.tier))) return false;
+  if (!isNonNegativeInt(value.order)) return false;
+  if (!isNonEmptyString(value.title)) return false;
+  if (typeof value.description !== 'string') return false;
+  if (!isStringArray(value.topicIds)) return false;
+  if (typeof value.ready !== 'boolean') return false;
+  return true;
+}
+
 export function isKruR2Manifest(value: unknown): value is KruR2Manifest {
   if (!isRecord(value)) return false;
   if (!isNonEmptyString(value.version)) return false;
@@ -137,9 +170,21 @@ export function isKruR2Manifest(value: unknown): value is KruR2Manifest {
   if (!isNonEmptyString(value.source)) return false;
   if (!isNonNegativeInt(value.totalQuestions)) return false;
   if (!isNonNegativeInt(value.flashcardCount)) return false;
+  if (value.lessonCount !== undefined && !isNonNegativeInt(value.lessonCount)) return false;
   if (!Array.isArray(value.tracks) || !value.tracks.every(isTrackSummary)) return false;
   if (!Array.isArray(value.sets) || !value.sets.every(isSetInfo)) return false;
+  if (value.lessons !== undefined && (!Array.isArray(value.lessons) || !value.lessons.every(isKruLessonInfo))) return false;
   return true;
+}
+
+export function isKruR2LessonFile(value: unknown): value is KruR2LessonFile {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.version)) return false;
+  if (!isNonEmptyString(value.lessonId) || !KRU_LESSON_SLUG_RE.test(value.lessonId)) return false;
+  if (!isNonEmptyString(value.updatedAt)) return false;
+  if (!isRecord(value.doc)) return false;
+  if (value.doc.id !== value.lessonId) return false;
+  return validateLesson(value.doc as unknown as LessonDoc).length === 0;
 }
 
 export function isKruR2TrackShard(value: unknown): value is KruR2TrackShard {
