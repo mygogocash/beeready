@@ -3,8 +3,8 @@ import {
   type KruPartId,
   greeting,
 } from "@beeready/shared";
-import { Link, router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef } from "react";
 import { Pressable, View } from "react-native";
 
 import {
@@ -18,8 +18,6 @@ import {
   Highlight,
   Loading,
   ErrorState,
-  Pill,
-  ProgressLine,
   Sticker,
   Text,
   TextLink,
@@ -31,9 +29,7 @@ import {
   errorMessage,
   kruApi,
   loadErrorMessage,
-  trialEnded,
 } from "@/lib/kru-api";
-import { holdStarted } from "@/lib/kru-handoff";
 import { ApiError } from "@/lib/api";
 import {
   refreshKruMe,
@@ -41,7 +37,6 @@ import {
   useKruData,
   useKruMe,
 } from "@/lib/kru-hooks";
-import { toastError } from "@/lib/kru-toast";
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art and Thai subtitle. */
 const PART_LOOK: Record<
@@ -86,30 +81,21 @@ export default function KruHome() {
 
 function HomeBody({ me }: { me: KruMeResponse }) {
   const owner = me.user.id;
-  const { catalog, source: catalogSource, flashcardCount } = useKruCatalog();
+  const { catalog, source: catalogSource } = useKruCatalog();
   const analysis = useKruData(() => kruApi.analysis(owner), [], {
     toast: false,
   });
-  const daily = useKruData(() => kruApi.daily(owner), [], { toast: false });
-  const mistakes = useKruData(() => kruApi.mistakes(undefined, owner), [], {
-    toast: false,
-  });
-  const [startingDaily, setStartingDaily] = useState(false);
   // Home stays mounted under the screens opened from it: coming back (a set finished meanwhile)
   // loads the analysis again, so it never shows the first-set prompt over a finished one.
   const seen = useRef(false);
   const reloadAnalysis = analysis.reload;
-  const reloadDaily = daily.reload;
-  const reloadMistakes = mistakes.reload;
   useFocusEffect(
     useCallback(() => {
       if (seen.current) {
         reloadAnalysis();
-        reloadDaily();
-        reloadMistakes();
       }
       seen.current = true;
-    }, [reloadAnalysis, reloadDaily, reloadMistakes]),
+    }, [reloadAnalysis]),
   );
   const calendar = useKruData(() => kruApi.calendar(owner), [], {
     toast: false,
@@ -119,12 +105,9 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   const lastCalendar = useRef<typeof calendar.data>(null);
   if (calendar.data) lastCalendar.current = calendar.data;
   // The session is someone else's by now: load that learner, which remounts the page for them.
-  const changed = [
-    analysis.error,
-    calendar.error,
-    daily.error,
-    mistakes.error,
-  ].some((e) => e instanceof ApiError && e.code === "account_changed");
+  const changed = [analysis.error, calendar.error].some(
+    (e) => e instanceof ApiError && e.code === "account_changed",
+  );
   // The last one loaded stays while a reload is on its way too (Retry clears the error at once),
   // but never once the session is someone else's: the previous learner's marks are not shown.
   const shownCalendar = changed
@@ -135,25 +118,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   }, [changed]);
   // A session mismatch seen by either read hides both private widgets until the learner is confirmed.
   const a = changed ? undefined : analysis.data?.analysis;
-  const m = changed ? null : mistakes.data;
   const focusPart = a?.parts.find((p) => p.partId === a.focusPartId);
   const g = me.profile ? greeting(me.profile) : null;
-
-  const startDaily = async () => {
-    if (startingDaily) return;
-    setStartingDaily(true);
-    try {
-      const sentAt = Date.now();
-      const open = await kruApi.startDaily(owner);
-      holdStarted(open, owner, sentAt, Date.now());
-      router.push(`/kru/attempt?id=${encodeURIComponent(open.attemptId)}`);
-    } catch (e) {
-      if (trialEnded(e)) router.push("/kru/plans");
-      else toastError(e, "เริ่มแผนวันนี้ไม่สำเร็จ ลองอีกครั้ง");
-    } finally {
-      setStartingDaily(false);
-    }
-  };
 
   return (
     <KruPage testID="kru-home">

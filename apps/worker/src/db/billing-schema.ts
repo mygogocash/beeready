@@ -73,3 +73,12 @@ export const ppOrder = sqliteTable(
   },
   (t) => [uniqueIndex('pp_order_trans_ref_idx').on(t.transRef), index('pp_order_user_idx').on(t.userId), index('pp_order_status_idx').on(t.status)],
 );
+
+/**
+ * Immutable replay-prevention table for verified PromptPay slips (promptpay.ts). Stores only the
+ * SHA-256 hex digest of `trans_ref` (no user ID or personal data), so it survives account deletion.
+ */
+export const usedSlip = sqliteTable('used_slip', {
+  transRefHash: text('trans_ref_hash').primaryKey(),
+  createdAt: integer('created_at').notNull(),
+});

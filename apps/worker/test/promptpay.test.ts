@@ -1,13 +1,88 @@
-import { env } from "cloudflare:workers";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { promptpayPayload, slipVerifier } from "../src/promptpay";
-import { Client } from "./helpers";
+import worker from "../src/index";
+import { hashTransRef, promptpayPayload, slipVerifier } from "../src/promptpay";
+import { deleteAccount } from "../src/user-deletion";
+import { Client, ORIGIN } from "./helpers";
+
+type WorkerEnv = Parameters<typeof worker.fetch>[1];
+type IncomingRequest = Parameters<typeof worker.fetch>[0];
 
 const realRead = slipVerifier.read;
 let nextSlip: Awaited<ReturnType<typeof slipVerifier.read>>;
 
+function makeMemoryR2() {
+	const store = new Map<string, { body: Uint8Array; contentType?: string }>();
+	const bucket = {
+		async put(key: string, value: ArrayBuffer | Uint8Array | string, opts?: { httpMetadata?: { contentType?: string } }) {
+			const bytes =
+				typeof value === "string"
+					? new TextEncoder().encode(value)
+					: value instanceof Uint8Array
+						? value
+						: new Uint8Array(value);
+			store.set(key, { body: bytes.slice(), contentType: opts?.httpMetadata?.contentType });
+			return {} as R2Object;
+		},
+		async get(key: string) {
+			const item = store.get(key);
+			if (!item) return null;
+			return {
+				body: new ReadableStream({
+					start(controller) {
+						controller.enqueue(item.body);
+						controller.close();
+					},
+				}),
+				httpMetadata: item.contentType ? { contentType: item.contentType } : {},
+				async arrayBuffer() {
+					return item.body.slice().buffer;
+				},
+			} as unknown as R2ObjectBody;
+		},
+		async delete(key: string | string[]) {
+			for (const k of Array.isArray(key) ? key : [key]) store.delete(k);
+		},
+	} as unknown as R2Bucket;
+	return { bucket, store };
+}
+
+async function callWorker(
+	method: string,
+	path: string,
+	opts: {
+		body?: unknown;
+		raw?: string | ArrayBuffer;
+		headers?: Record<string, string>;
+		cookie?: string;
+		envOverrides?: Partial<WorkerEnv>;
+		origin?: string | null;
+	} = {},
+) {
+	const ctx = createExecutionContext();
+	Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+	const headers = new Headers(opts.headers);
+	if (opts.cookie) headers.set("cookie", opts.cookie);
+	if (opts.body !== undefined && !headers.has("content-type")) headers.set("content-type", "application/json");
+	if (opts.origin !== null && method !== "GET" && method !== "HEAD" && opts.origin !== undefined) {
+		headers.set("origin", opts.origin);
+	}
+	const reqBody = opts.raw !== undefined ? opts.raw : opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
+	const res = await worker.fetch(
+		new Request(`${ORIGIN}${path}`, { method, headers, body: reqBody }) as IncomingRequest,
+		{ ...(env as unknown as WorkerEnv), ...opts.envOverrides },
+		ctx,
+	);
+	await waitOnExecutionContext(ctx);
+	return res;
+}
+
+const cookieHeader = (client: Client) => [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+
 beforeEach(async () => {
+	await env.DB.prepare("DELETE FROM used_slip").run();
 	await env.DB.prepare("DELETE FROM pp_order").run();
 	await env.DB.prepare("DELETE FROM pass").run();
 	await env.DB.prepare("DELETE FROM pass_sale").run();
@@ -22,11 +97,20 @@ async function member(tag: string) {
 	const email = `pp-${tag}-${crypto.randomUUID().slice(0, 8)}@example.com`;
 	const res = await client.post("/api/auth/sign-up/email", { email, password: "honey-pass-123", name: `PP ${tag}` });
 	expect(res.status, JSON.stringify(res.body)).toBe(200);
-	return { client, id: (await client.me()).id };
+	return { client, id: (await client.me()).id, email };
 }
 
 const slip = (client: Client, id: string) =>
 	client.request("POST", `/api/billing/promptpay/${id}/slip`, undefined, { raw: "fake-image-bytes", headers: { "content-type": "image/jpeg" } });
+
+const slipWithEnv = (client: Client, id: string, envOverrides: Partial<WorkerEnv>, raw = "fake-image-bytes", contentType = "image/jpeg") =>
+	callWorker("POST", `/api/billing/promptpay/${id}/slip`, {
+		raw,
+		cookie: cookieHeader(client),
+		origin: ORIGIN,
+		headers: { "content-type": contentType },
+		envOverrides,
+	});
 
 describe("PromptPay payload", () => {
 	it("builds a Thai QR payload with amount and a valid CRC", () => {
@@ -39,7 +123,7 @@ describe("PromptPay payload", () => {
 });
 
 describe("PromptPay orders", () => {
-	it("creates an order with a QR, then a matching slip grants the pass", async () => {
+	it("creates an order with a QR, then a matching slip grants the pass and records hashed used_slip", async () => {
 		const { client, id } = await member("ok");
 		const status = await client.get("/api/billing/status");
 		expect(status.body).toMatchObject({ card: true, promptpay: true });
@@ -54,6 +138,12 @@ describe("PromptPay orders", () => {
 		expect(res.body.passUntil).toBeGreaterThan(Date.now() + 364 * 86_400_000);
 		const rows = await env.DB.prepare("SELECT plan FROM pass WHERE user_id = ?").bind(id).all();
 		expect(rows.results).toHaveLength(1);
+		// Hash (not plaintext) stored in used_slip.
+		const expectedHash = await hashTransRef("T1");
+		const usedRow = await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind(expectedHash).first();
+		expect(usedRow).not.toBeNull();
+		expect(await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind("T1").first()).toBeNull();
+
 		const history = await client.get("/api/billing/history");
 		expect(history.body.rows).toHaveLength(1);
 		expect(history.body.rows[0]).toMatchObject({ plan: "year", method: "promptpay", refunded: false });
@@ -62,6 +152,149 @@ describe("PromptPay orders", () => {
 		const again = await client.post("/api/billing/promptpay", { plan: "year" });
 		const dup = await slip(client, again.body.id);
 		expect(dup.body).toMatchObject({ status: "rejected", reason: "duplicate" });
+	});
+
+	it("blocks slip replay after the first account is deleted", async () => {
+		const first = await member("del1");
+		const order1 = await first.client.post("/api/billing/promptpay", { plan: "year" });
+		nextSlip = { ok: true, slip: { transRef: "T-REPLAY-1", amount: order1.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		const paid = await slip(first.client, order1.body.id);
+		expect(paid.body.status).toBe("paid");
+
+		const del = await first.client.post("/api/account/delete", {
+			confirm: "ลบ",
+			userId: first.id,
+			requestId: crypto.randomUUID(),
+		});
+		expect(del.status).toBe(200);
+		expect(await env.DB.prepare("SELECT id FROM pp_order WHERE user_id = ?").bind(first.id).first()).toBeNull();
+		expect(await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind(await hashTransRef("T-REPLAY-1")).first()).not.toBeNull();
+
+		const second = await member("del2");
+		const order2 = await second.client.post("/api/billing/promptpay", { plan: "year" });
+		nextSlip = { ok: true, slip: { transRef: "T-REPLAY-1", amount: order2.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		const replay = await slip(second.client, order2.body.id);
+		expect(replay.body).toMatchObject({ status: "rejected", reason: "duplicate" });
+		expect((await env.DB.prepare("SELECT id FROM pass WHERE user_id = ?").bind(second.id).all()).results).toHaveLength(0);
+	});
+
+	it("never lets a duplicate-catch error overwrite a concurrently paid order", async () => {
+		const { client } = await member("race");
+		const order = await client.post("/api/billing/promptpay", { plan: "month" });
+		nextSlip = { ok: true, slip: { transRef: "T-RACE", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+
+		// Wrap DB so the pp_order UPDATE simulates another worker marking the order paid and throwing UNIQUE.
+		const realDb = env.DB;
+		let injected = false;
+		const wrappedDb = {
+			batch: (stmts: D1PreparedStatement[]) => realDb.batch(stmts),
+			exec: (query: string) => realDb.exec(query),
+			dump: () => realDb.dump(),
+			withSession: (constraintOrBookmark?: string) => realDb.withSession(constraintOrBookmark),
+			prepare: (sql: string) => {
+				const stmt = realDb.prepare(sql);
+				if (!injected && sql.includes("UPDATE pp_order SET status = ?, reason = ?")) {
+					return {
+						bind: (...args: unknown[]) => {
+							const bound = stmt.bind(...args);
+							return {
+								first: <T = unknown>(col?: string) => (col === undefined ? bound.first<T>() : bound.first<T>(col)),
+								all: <T = unknown>() => bound.all<T>(),
+								raw: (opts?: { columnNames?: boolean }) => (opts?.columnNames ? bound.raw({ columnNames: true }) : bound.raw({ columnNames: false })),
+								run: async () => {
+									injected = true;
+									await realDb
+										.prepare("UPDATE pp_order SET status = 'paid', reason = NULL, trans_ref = 'T-RACE', slip_key = NULL WHERE id = ?")
+										.bind(order.body.id)
+										.run();
+									throw new Error("UNIQUE constraint failed: pp_order.trans_ref");
+								},
+							} as unknown as D1PreparedStatement;
+						},
+					} as unknown as D1PreparedStatement;
+				}
+				return stmt;
+			},
+		} as unknown as D1Database;
+
+		const res = await slipWithEnv(client, order.body.id, { DB: wrappedDb });
+		expect(injected).toBe(true);
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ status: "paid" });
+		const row = await env.DB.prepare("SELECT status, reason FROM pp_order WHERE id = ?").bind(order.body.id).first<{ status: string; reason: string | null }>();
+		expect(row).toEqual({ status: "paid", reason: null });
+	});
+
+	it("manages SLIP_R2 retention: deletes on auto-paid, re-upload, and account deletion", async () => {
+		const r2 = makeMemoryR2();
+		const { client, id } = await member("r2");
+
+		// 1. Auto-paid deletes slip immediately and clears slip_key.
+		const paidOrder = await client.post("/api/billing/promptpay", { plan: "month" });
+		nextSlip = { ok: true, slip: { transRef: "T-R2-PAID", amount: paidOrder.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		const paidRes = await slipWithEnv(client, paidOrder.body.id, { SLIP_R2: r2.bucket }, "paid-slip");
+		expect(((await paidRes.json()) as { status: string }).status).toBe("paid");
+		expect(r2.store.size).toBe(0);
+		const paidRow = await env.DB.prepare("SELECT slip_key FROM pp_order WHERE id = ?").bind(paidOrder.body.id).first<{ slip_key: string | null }>();
+		expect(paidRow?.slip_key).toBeNull();
+
+		// 2. Rejected slip stays in R2; re-upload deletes previous key and keeps only the latest.
+		const rejOrder = await client.post("/api/billing/promptpay", { plan: "month" });
+		nextSlip = { ok: true, slip: { transRef: "T-R2-1", amount: 1, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		await slipWithEnv(client, rejOrder.body.id, { SLIP_R2: r2.bucket }, "first-slip");
+		expect(r2.store.size).toBe(1);
+		const firstKey = [...r2.store.keys()][0]!;
+
+		nextSlip = { ok: true, slip: { transRef: "T-R2-2", amount: 2, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		await slipWithEnv(client, rejOrder.body.id, { SLIP_R2: r2.bucket }, "second-slip");
+		expect(r2.store.size).toBe(1);
+		expect(r2.store.has(firstKey)).toBe(false);
+		const secondKey = [...r2.store.keys()][0]!;
+		expect(new TextDecoder().decode(r2.store.get(secondKey)!.body)).toBe("second-slip");
+
+		// 3. Account deletion removes remaining SLIP_R2 object while keeping used_slip hash.
+		const ns = exports.UserProgress as unknown as DurableObjectNamespace<import("../src/progress-do").UserProgress>;
+		await deleteAccount(env.DB, ns, id, crypto.randomUUID(), Date.now(), r2.bucket);
+		expect(r2.store.size).toBe(0);
+		expect(await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind(await hashTransRef("T-R2-PAID")).first()).not.toBeNull();
+	});
+
+	it("reports promptpay: false in /api/billing/status when PROMPTPAY_ID is invalid", async () => {
+		const res = await callWorker("GET", "/api/billing/status", { envOverrides: { PROMPTPAY_ID: "not-a-valid-id" } });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ promptpay: false });
+	});
+
+	it("deletes newly uploaded SLIP_R2 object when the DB UPDATE throws a non-UNIQUE error", async () => {
+		const r2 = makeMemoryR2();
+		const { client } = await member("db-err");
+		const order = await client.post("/api/billing/promptpay", { plan: "month" });
+		nextSlip = { ok: false, reason: "unavailable" };
+
+		const realDb = env.DB;
+		const wrappedDb = {
+			batch: (stmts: D1PreparedStatement[]) => realDb.batch(stmts),
+			exec: (query: string) => realDb.exec(query),
+			dump: () => realDb.dump(),
+			withSession: (constraintOrBookmark?: string) => realDb.withSession(constraintOrBookmark),
+			prepare: (sql: string) => {
+				const stmt = realDb.prepare(sql);
+				if (sql.includes("UPDATE pp_order SET status = ?, reason = ?")) {
+					return {
+						bind: () => ({
+							run: async () => {
+								throw new Error("D1_ERROR: disk full");
+							},
+						}),
+					} as unknown as D1PreparedStatement;
+				}
+				return stmt;
+			},
+		} as unknown as D1Database;
+
+		const res = await slipWithEnv(client, order.body.id, { DB: wrappedDb, SLIP_R2: r2.bucket }, "orphan-slip");
+		expect(res.status).toBe(500);
+		expect(r2.store.size).toBe(0);
 	});
 
 	it("rejects a wrong amount or receiver, then the learner can ask the team", async () => {
@@ -92,5 +325,140 @@ describe("PromptPay orders", () => {
 		const bad = await client.request("POST", `/api/billing/promptpay/${order.body.id}/slip`, undefined, { raw: "x", headers: { "content-type": "text/plain" } });
 		expect(bad.status).toBe(415);
 		expect((await new Client().post("/api/billing/promptpay", { plan: "month" })).status).toBe(401);
+	});
+});
+
+describe("Admin PromptPay review API", () => {
+	it("enforces SETTINGS_WRITE_TOKEN (404 unset, 401 bad token)", async () => {
+		expect((await callWorker("GET", "/api/admin/promptpay", { envOverrides: { SETTINGS_WRITE_TOKEN: undefined } })).status).toBe(404);
+		expect((await callWorker("GET", "/api/admin/promptpay", { envOverrides: { SETTINGS_WRITE_TOKEN: "secret" } })).status).toBe(401);
+		expect(
+			(
+				await callWorker("GET", "/api/admin/promptpay", {
+					headers: { authorization: "Bearer reports-only" },
+					envOverrides: { SETTINGS_WRITE_TOKEN: "secret", REPORTS_READ_TOKEN: "reports-only" },
+				})
+			).status,
+		).toBe(401);
+		expect((await callWorker("GET", "/api/admin/promptpay/pp_00000000000000000000000000000000/slip", { envOverrides: { SETTINGS_WRITE_TOKEN: undefined } })).status).toBe(404);
+		expect(
+			(
+				await callWorker("POST", "/api/admin/promptpay/pp_00000000000000000000000000000000/decide", {
+					body: { action: "approve" },
+					envOverrides: { SETTINGS_WRITE_TOKEN: "secret" },
+				})
+			).status,
+		).toBe(401);
+	});
+
+	it("lists review orders oldest first, streams slips, approves with used_slip + pass grant, and rejects with reason", async () => {
+		const r2 = makeMemoryR2();
+		const adminEnv = { SETTINGS_WRITE_TOKEN: "admin-tok", SLIP_R2: r2.bucket };
+		const auth = { authorization: "Bearer admin-tok" };
+
+		const u1 = await member("adm1");
+		const u2 = await member("adm2");
+		const u3 = await member("adm3");
+
+		// Order 1: review with masked/empty receiver (has trans_ref + slip image in R2)
+		const o1 = (await u1.client.post("/api/billing/promptpay", { plan: "year" })).body;
+		nextSlip = { ok: true, slip: { transRef: "T-ADM-1", amount: o1.amount, paidAt: Date.now(), receiver: [] } };
+		expect(((await (await slipWithEnv(u1.client, o1.id, { SLIP_R2: r2.bucket }, "img-one", "image/png")).json()) as { status: string }).status).toBe("review");
+
+		// Make o1 strictly older than o2 so ordering assertion is deterministic.
+		await env.DB.prepare("UPDATE pp_order SET created_at = created_at - 10000 WHERE id = ?").bind(o1.id).run();
+
+		// Order 2: review without slip API
+		const o2 = (await u2.client.post("/api/billing/promptpay", { plan: "month" })).body;
+		nextSlip = { ok: false, reason: "unavailable" };
+		expect(((await (await slipWithEnv(u2.client, o2.id, { SLIP_R2: r2.bucket }, "img-two", "image/jpeg")).json()) as { status: string }).status).toBe("review");
+
+		// Order 3: slip whose hash is already in used_slip (e.g. from a deleted account).
+		const o3 = (await u3.client.post("/api/billing/promptpay", { plan: "year" })).body;
+		nextSlip = { ok: true, slip: { transRef: "T-ADM-DUP", amount: o3.amount, paidAt: Date.now(), receiver: [] } };
+		expect(((await (await slipWithEnv(u3.client, o3.id, { SLIP_R2: r2.bucket }, "img-dup", "image/webp")).json()) as { status: string }).status).toBe("review");
+		await env.DB.prepare("INSERT INTO used_slip (trans_ref_hash, created_at) VALUES (?, ?)").bind(await hashTransRef("T-ADM-DUP"), Date.now()).run();
+
+		// List orders: oldest first, exact shape
+		const listRes = await callWorker("GET", "/api/admin/promptpay", { headers: auth, envOverrides: adminEnv });
+		expect(listRes.status).toBe(200);
+		const list = (await listRes.json()) as { orders: Array<Record<string, unknown>> };
+		expect(list.orders.map((o) => o.id)).toEqual([o1.id, o2.id, o3.id]);
+		expect(list.orders[0]).toMatchObject({
+			id: o1.id,
+			userId: u1.id,
+			email: u1.email,
+			plan: "year",
+			amountThb: o1.amount,
+			slipAmount: o1.amount,
+			reason: null,
+			hasSlip: true,
+		});
+		expect(typeof list.orders[0]!.createdAt).toBe("number");
+		expect(typeof list.orders[0]!.checkedAt).toBe("number");
+
+		// Stream slip with security headers
+		expect((await callWorker("GET", "/api/admin/promptpay/bad-id/slip", { headers: auth, envOverrides: adminEnv })).status).toBe(404);
+		expect((await callWorker("GET", `/api/admin/promptpay/${o1.id}/slip`, { headers: auth, envOverrides: { SETTINGS_WRITE_TOKEN: "admin-tok" } })).status).toBe(404);
+		const imgRes = await callWorker("GET", `/api/admin/promptpay/${o1.id}/slip`, { headers: auth, envOverrides: adminEnv });
+		expect(imgRes.status).toBe(200);
+		expect(imgRes.headers.get("content-type")).toBe("image/png");
+		expect(imgRes.headers.get("cache-control")).toBe("private, no-store");
+		expect(imgRes.headers.get("x-content-type-options")).toBe("nosniff");
+		expect(await imgRes.text()).toBe("img-one");
+
+		// Approve o1: grants pass, claims used_slip, deletes R2 slip
+		const approveRes = await callWorker("POST", `/api/admin/promptpay/${o1.id}/decide`, {
+			headers: auth,
+			body: { action: "approve" },
+			envOverrides: adminEnv,
+		});
+		expect(approveRes.status).toBe(200);
+		expect(await approveRes.json()).toEqual({ ok: true, status: "paid" });
+		expect((await env.DB.prepare("SELECT plan FROM pass WHERE user_id = ?").bind(u1.id).all()).results).toHaveLength(1);
+		expect(await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind(await hashTransRef("T-ADM-1")).first()).not.toBeNull();
+		expect((await callWorker("GET", `/api/admin/promptpay/${o1.id}/slip`, { headers: auth, envOverrides: adminEnv })).status).toBe(404);
+		// Second decide returns 409
+		expect(
+			(
+				await callWorker("POST", `/api/admin/promptpay/${o1.id}/decide`, {
+					headers: auth,
+					body: { action: "approve" },
+					envOverrides: adminEnv,
+				})
+			).status,
+		).toBe(409);
+
+		// Reject o2: invalid reason 400, default reason 'unreadable', explicit reason works, deletes R2 slip
+		expect(
+			(
+				await callWorker("POST", `/api/admin/promptpay/${o2.id}/decide`, {
+					headers: auth,
+					body: { action: "reject", reason: "bogus" },
+					envOverrides: adminEnv,
+				})
+			).status,
+		).toBe(400);
+		const rejectRes = await callWorker("POST", `/api/admin/promptpay/${o2.id}/decide`, {
+			headers: auth,
+			body: { action: "reject", reason: "amount" },
+			envOverrides: adminEnv,
+		});
+		expect(rejectRes.status).toBe(200);
+		expect(await rejectRes.json()).toEqual({ ok: true, status: "rejected", reason: "amount" });
+		const o2Row = await env.DB.prepare("SELECT status, reason, slip_key FROM pp_order WHERE id = ?").bind(o2.id).first<{ status: string; reason: string; slip_key: string | null }>();
+		expect(o2Row).toEqual({ status: "rejected", reason: "amount", slip_key: null });
+
+		// Approve o3 with already-claimed used_slip hash -> 409 duplicate_slip, rejects order & deletes slip
+		const dupApprove = await callWorker("POST", `/api/admin/promptpay/${o3.id}/decide`, {
+			headers: auth,
+			body: { action: "approve" },
+			envOverrides: adminEnv,
+		});
+		expect(dupApprove.status).toBe(409);
+		expect(await dupApprove.json()).toEqual({ error: "duplicate_slip" });
+		const o3Row = await env.DB.prepare("SELECT status, reason, slip_key FROM pp_order WHERE id = ?").bind(o3.id).first<{ status: string; reason: string; slip_key: string | null }>();
+		expect(o3Row).toEqual({ status: "rejected", reason: "duplicate", slip_key: null });
+		expect(r2.store.size).toBe(0);
 	});
 });

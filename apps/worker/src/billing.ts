@@ -10,6 +10,7 @@ import Stripe from 'stripe';
 import type { Env } from './env';
 import { readJsonLimited, readTextLimited } from './http';
 import { activePricing, loadSettings } from './kru/settings';
+import { promptpayEnabled } from './promptpay';
 
 /**
  * Paid access is a one-time pass (no auto-renew), bought through Stripe Checkout in payment mode:
@@ -67,7 +68,7 @@ export async function pricing(env: Env, userId: string | null): Promise<BillingS
   return {
     enabled: billingEnabled(env),
     card: billingEnabled(env) && !!env.STRIPE_PUBLISHABLE_KEY,
-    promptpay: !!env.PROMPTPAY_ID,
+    promptpay: promptpayEnabled(env),
     prices: {
       month: { list: pr.month, price: pr.month },
       year: { list: pr.yearList, price: pr.year },
@@ -168,7 +169,7 @@ export async function grantPass(env: Env, session: Stripe.Checkout.Session, now 
 
 export type GrantOutcome = 'granted' | 'ignored' | 'duplicate' | 'no_user';
 
-/** A paid in-app card payment (Payment Element) becomes a pass; only intents made by createCardIntent count. */
+/** A paid in-app payment (Payment Element: card, Stripe PromptPay, etc.) becomes a pass; only intents made by createCardIntent count. */
 export async function grantPassFromIntent(env: Env, pi: Stripe.PaymentIntent, now = Date.now()): Promise<GrantOutcome> {
   if (pi.status !== 'succeeded' || pi.metadata?.source !== 'element') return 'ignored';
   const userId = pi.metadata?.user_id;
@@ -208,7 +209,7 @@ export async function grantPassRecord(env: Env, g: PassGrant, now = Date.now()):
   return (res!.meta.changes ?? 0) === 1 ? 'granted' : 'no_user';
 }
 
-/** In-app card form: the Payment Element confirms this intent; the webhook grants on payment_intent.succeeded. */
+/** In-app Payment Element: enables Dashboard-configured payment methods (card, Stripe PromptPay, etc.); the webhook grants on payment_intent.succeeded. */
 export async function createCardIntent(
   env: Env,
   user: BillingUser,
@@ -226,7 +227,7 @@ export async function createCardIntent(
       {
         amount: price * 100,
         currency: 'thb',
-        allowed_payment_method_types: ['card'],
+        automatic_payment_methods: { enabled: true },
         description: NAMES[plan],
         ...(user.email && !PLACEHOLDER_EMAIL.test(user.email) ? { receipt_email: user.email } : {}),
         metadata: { user_id: user.id, plan, source: 'element' },
