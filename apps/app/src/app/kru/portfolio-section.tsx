@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
-import { Button, Card, Checkbox, ChoiceChips, ErrorState, NumberDot, ProgressLine, Sticker, Text, TextField } from '@/components/bee';
+import { Button, Card, Checkbox, ChoiceChips, ErrorState, Loading, NumberDot, ProgressLine, Sticker, Text, TextField } from '@/components/bee';
 import { BackLink, KruPage, SectionTitle, TrialGate } from '@/components/kru/page';
 import { useKruMe } from '@/lib/kru-hooks';
 import { useKruPortfolio } from '@/lib/kru-portfolio';
@@ -12,7 +12,7 @@ import { useKruPortfolio } from '@/lib/kru-portfolio';
 const PRINT_CSS = `
 [data-testid="portfolio-watermark"] { display: none; }
 @media print {
-  [data-testid="kru-header"], [data-testid="kru-footer"], [data-testid="kru-toast"], [data-testid="portfolio-noprint"] { display: none !important; }
+  [data-testid="kru-header"], [data-testid="kru-footer"], [data-testid="kru-toast"], [data-testid^="portfolio-noprint"] { display: none !important; }
   body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body, #root, #root div { height: auto !important; max-height: none !important; overflow: visible !important; }
   #root div { flex-shrink: 0 !important; }
@@ -48,11 +48,12 @@ function Bullets({ items, mark }: { items: string[]; mark?: 'num' }) {
 export default function PortfolioSectionPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const me = useKruMe();
-  const { progress, update } = useKruPortfolio();
+  const { progress, update } = useKruPortfolio(me?.user.id ?? null);
   const [major, setMajor] = useState<PortfolioMajorId | 'general'>('general');
   usePrintCss();
   const s = portfolioSection(id ?? '');
-  if (me && !me.trial.hasAccess) return <KruPage><TrialGate /></KruPage>;
+  if (!me) return <KruPage testID="portfolio-section"><Loading /></KruPage>;
+  if (!me.trial.hasAccess) return <KruPage><TrialGate /></KruPage>;
   if (!s) return <KruPage><BackLink href="/kru/portfolio" /><ErrorState message="ไม่พบหมวดนี้" /></KruPage>;
 
   const idx = PORTFOLIO_SECTIONS.findIndex((x) => x.id === s.id);
@@ -67,7 +68,7 @@ export default function PortfolioSectionPage() {
       <View testID="portfolio-watermark">
         <Text variant="h1">BeeReady</Text>
       </View>
-      <View testID="portfolio-noprint">
+      <View testID="portfolio-noprint-back">
         <BackLink href="/kru/portfolio" label="แฟ้มสะสมงาน" />
       </View>
       <Card tone="cocoa" size="panel" className="gap-3">
@@ -94,7 +95,7 @@ export default function PortfolioSectionPage() {
 
       <SectionTitle title="ตัวอย่าง" sub="ตัวอย่างเขียนขึ้นใหม่เพื่อให้เห็นแนวทาง ห้ามคัดลอก ให้ใช้เรื่องจริงของคุณ" />
       {majors.length ? (
-        <View testID="portfolio-noprint">
+        <View testID="portfolio-noprint-major">
           <ChoiceChips
             groupLabel="เลือกวิชาเอก"
             options={['general', ...majors.map((m) => m.id)] as (PortfolioMajorId | 'general')[]}
@@ -138,7 +139,7 @@ export default function PortfolioSectionPage() {
         {PORTFOLIO_NOTE}
       </Text>
 
-      <View testID="portfolio-noprint" className="flex-row flex-wrap items-center gap-3">
+      <View testID="portfolio-noprint-actions" className="flex-row flex-wrap items-center gap-3">
         {Platform.OS === 'web' ? <Button variant="outline" label="ส่งออกเป็น PDF" onPress={() => window.print()} testID="portfolio-export" /> : null}
         {next ? <Button href={`/kru/portfolio-section?id=${next.id}`} variant="honey" label={`หมวดต่อไป: ${next.title}`} /> : <Button href="/kru/portfolio" variant="honey" label="กลับไปดูทั้งหมด" />}
         <Sticker name="bee-hold-pencil" size={64} />

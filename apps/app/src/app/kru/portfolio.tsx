@@ -1,7 +1,7 @@
 import { PORTFOLIO_NOTE, PORTFOLIO_SECTIONS, portfolioPct, sectionDone } from '@beeready/shared';
 import { View } from 'react-native';
 
-import { Card, DarkStrip, NumberedRow, PartBannerCard, Pill, ProgressLine, Sticker, Text } from '@/components/bee';
+import { Card, DarkStrip, Loading, NumberedRow, PartBannerCard, Pill, ProgressLine, Sticker, Text } from '@/components/bee';
 import { BackLink, KruPage, SectionTitle, TrialGate } from '@/components/kru/page';
 import { useKruMe } from '@/lib/kru-hooks';
 import { useKruPortfolio } from '@/lib/kru-portfolio';
@@ -9,8 +9,9 @@ import { useKruPortfolio } from '@/lib/kru-portfolio';
 /** ภาค ค guideline: the portfolio sections with the learner's own checklist progress. */
 export default function Portfolio() {
   const me = useKruMe();
-  const { progress } = useKruPortfolio();
-  if (me && !me.trial.hasAccess) return <KruPage><TrialGate /></KruPage>;
+  const { progress } = useKruPortfolio(me?.user.id ?? null);
+  if (!me) return <KruPage testID="kru-portfolio"><Loading /></KruPage>;
+  if (!me.trial.hasAccess) return <KruPage><TrialGate /></KruPage>;
   const pct = portfolioPct(progress);
   return (
     <KruPage testID="kru-portfolio">

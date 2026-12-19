@@ -3,7 +3,7 @@ import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
-import { Button, Card, FilterBar, Loading, NumberedRow, QuoteSlider, ErrorState, Text, TextLink } from '@/components/bee';
+import { Button, Card, FilterBar, Highlight, Loading, NumberedRow, Pill, QuoteSlider, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
@@ -20,12 +20,27 @@ const CHEERS = [
   ['อีกไม่นานจะได้เป็นครูแล้ว เด็ก ๆ กำลังรอครูอยู่', 'เป้าหมายของเรา'],
 ] as const;
 
+/** Dynamic cheering copy for the bee block based on the live streak (#46). */
+function streakCheer(streak: number): { title: string; line: string; sticker: 'bee-try-again' | 'bee-ready' | 'bee-hold-pencil' | 'bee-thumbs-up' } {
+  if (streak >= 7) {
+    return { title: `ต่อเนื่อง ${streak} วันแล้ว!`, line: 'วินัยสุดยอดเลย ทำต่อไปแบบนี้ทุกวัน สนามสอบจริงไม่น่ากลัวแล้ว', sticker: 'bee-thumbs-up' };
+  }
+  if (streak >= 3) {
+    return { title: `มาได้ ${streak} วันติดแล้ว!`, line: 'กำลังเข้าจังหวะเลย รักษาสถิตินี้ไว้ อีกนิดจะครบสัปดาห์แล้ว', sticker: 'bee-hold-pencil' };
+  }
+  if (streak >= 1) {
+    return { title: `เริ่มต้นดีมาก (${streak} วัน)`, line: 'ทำต่อเนื่องทุกวันจะจำแม่นขึ้นกว่าเดิมหลายเท่า พรุ่งนี้แวะมาฝึกอีกนะ', sticker: 'bee-ready' };
+  }
+  return { title: 'เริ่มนับวันแรกกันเลย', line: 'แค่วันละชุดเล็ก ๆ ก็เริ่มสร้างนิสัยการอ่านได้แล้ว ผึ้งน้อยเป็นกำลังใจให้', sticker: 'bee-try-again' };
+}
+
 export default function PartPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const part = kruPart(KRU_CATALOG, id ?? '');
   const analysis = useKruOwnedData((o) => kruApi.analysis(o));
   const history = useKruOwnedData((o) => kruApi.history((part?.id ?? 'a') as KruPartId, o), [part?.id], { toast: false });
   const lessons = useKruOwnedData((o) => kruApi.lessons(o));
+  const daily = useKruOwnedData((o) => kruApi.daily(o), [], { toast: false });
   const [filter, setFilter] = useState<string>('overall');
   const [openRow, setOpenRow] = useState<boolean>(true);
 
@@ -136,6 +151,7 @@ export default function PartPage() {
               ).map(([n, label, count, tab]) => (
                 <NumberedRow key={tab} n={n} title={label} meta={`${count} ชุด`} href={`/kru/history?part=${part.id}&tab=${tab}`} />
               ))}
+              <NumberedRow n="05" title="สมุดข้อผิด" meta="ทบทวนข้อที่เคยพลาด" href={`/kru/mistakes?part=${part.id}`} testID="part-mistakes-row" />
             </View>
           ) : history.loading ? (
             <Loading />
@@ -149,7 +165,26 @@ export default function PartPage() {
         </>
       ) : null}
 
-      <View className="mt-10 md:mt-[70px]">
+      <View className="mt-10 gap-6 md:mt-[70px]">
+        {(() => {
+          const streak = daily.data?.streak ?? 0;
+          const cheer = streakCheer(streak);
+          return (
+            <Card testID="part-streak-bee" tone="honey" size="card" className="flex-row flex-wrap items-center gap-5">
+              <Sticker name={cheer.sticker} size={88} />
+              <View className="min-w-[200px] flex-1 gap-1">
+                <View className="flex-row flex-wrap items-center gap-2">
+                  <Highlight size="small" tone="white">กำลังใจวันนี้</Highlight>
+                  <Pill testID="part-streak-pill">
+                    <Text variant="caption" weight="bold">{`สตรีค ${streak} วัน`}</Text>
+                  </Pill>
+                </View>
+                <Text variant="h4">{cheer.title}</Text>
+                <Text variant="small">{cheer.line}</Text>
+              </View>
+            </Card>
+          );
+        })()}
         <QuoteSlider quotes={CHEERS.map(([q, w]) => [q, w] as const)} testID="cheer" />
       </View>
     </KruPage>

@@ -3,8 +3,10 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from './api';
-import { kruApi, needsSignIn, setKruExpectedUser, trialEnded } from './kru-api';
-import { toastError } from './kru-toast';
+import { isSessionEvicted, kruApi, needsSignIn, onKruSessionEvicted, setKruExpectedUser, setSessionsEvictedNotifier, trialEnded } from './kru-api';
+import { showToast, toastError } from './kru-toast';
+
+setSessionsEvictedNotifier((msg) => showToast(msg));
 
 /** Loads `load()` once (and on reload()), sending signed-out visitors to the log-in page. */
 /**
@@ -22,11 +24,20 @@ export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts
       (data) => alive && setState({ data, error: null, loading: false }),
       (error) => {
         if (!alive) return;
+        const dropData =
+          needsSignIn(error) ||
+          isSessionEvicted(error) ||
+          (error instanceof ApiError && error.code === 'account_changed');
         if (needsSignIn(error)) router.replace('/kru/login');
-        else if (opts.toast !== false && !trialEnded(error) && !(error instanceof ApiError && error.code === 'not_found')) {
+        else if (
+          opts.toast !== false &&
+          !isSessionEvicted(error) &&
+          !trialEnded(error) &&
+          !(error instanceof ApiError && error.code === 'not_found')
+        ) {
           toastError(error, 'โหลดข้อมูลบางส่วนไม่สำเร็จ ลองโหลดหน้าใหม่');
         }
-        setState({ data: null, error, loading: false });
+        setState((s) => ({ data: dropData ? null : s.data, error, loading: false }));
       },
     );
     return () => {
@@ -48,8 +59,36 @@ let meFailed = false;
  * retry from MeRetry, a refresh after a save. Pages that need a learner go to log-in on it.
  */
 let meSignedOut = false;
+/** True when any /api/kru/* request returned 401 session_evicted (#50). */
+let meSessionEvicted = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+
+onKruSessionEvicted(() => {
+  meSessionEvicted = true;
+  meFailed = false;
+  meSignedOut = true;
+  me = null;
+  setKruExpectedUser(null);
+  emit();
+});
+
+export function clearKruSessionEvicted() {
+  if (!meSessionEvicted) return;
+  meSessionEvicted = false;
+  emit();
+}
+
+export function useKruSessionEvicted(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meSessionEvicted,
+    () => false,
+  );
+}
 
 /** The learner as last loaded (for building a save from the newest data). */
 export function getKruMe(): KruMeResponse | null {
@@ -67,7 +106,10 @@ function applyKruMe(value: KruMeResponse | null) {
 
 export function setKruMe(value: KruMeResponse | null) {
   meGen += 1;
-  if (value) meSignedOut = false;
+  if (value) {
+    meSignedOut = false;
+    meSessionEvicted = false;
+  }
   // No learner set on purpose (signed out, or about to load the new one): an earlier failed load
   // says nothing about it, and must not keep pages that wait for a learner showing the old one.
   else meFailed = false;
@@ -80,6 +122,7 @@ export function setKruMe(value: KruMeResponse | null) {
  */
 export function kruSignedIn() {
   meSignedOut = false;
+  meSessionEvicted = false;
   setKruMe(null);
 }
 
@@ -87,7 +130,9 @@ export function kruSignedIn() {
 // learner, so the cached profile is not shown for an account that is no longer the session's.
 if (typeof document !== 'undefined' && typeof window !== 'undefined') {
   const revalidate = () => {
-    if (document.visibilityState === 'visible' && me) refreshKruMe().catch(() => undefined);
+    if (document.visibilityState !== 'visible') return;
+    const onKru = window.location?.pathname?.startsWith('/kru');
+    if (me || (meSignedOut && onKru && !meSessionEvicted)) refreshKruMe().catch(() => undefined);
   };
   document.addEventListener('visibilitychange', revalidate);
   window.addEventListener('focus', revalidate);
@@ -103,6 +148,7 @@ export function refreshKruMe(): Promise<void> {
         if (gen !== meGen) return;
         meFailed = false;
         meSignedOut = false;
+        meSessionEvicted = false;
         applyKruMe(value);
       },
       (e) => {
@@ -110,7 +156,12 @@ export function refreshKruMe(): Promise<void> {
         // Only a sign-in rejection ends the learner shown. A failed refresh (offline, a server
         // error) keeps the learner already known; the page offers a retry (useKruMeFailed), and the
         // load runs again when the connection comes back.
-        if (needsSignIn(e)) {
+        if (isSessionEvicted(e)) {
+          meFailed = false;
+          meSignedOut = true;
+          meSessionEvicted = true;
+          applyKruMe(null);
+        } else if (needsSignIn(e)) {
           meFailed = false;
           meSignedOut = true;
           applyKruMe(null);
@@ -174,15 +225,38 @@ export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean } 
     () => meSignedOut,
     () => false,
   );
+  const evicted = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meSessionEvicted,
+    () => false,
+  );
   useEffect(() => {
     if (me || meLoading) return;
     refreshKruMe().catch(() => undefined);
   }, [opts.redirect]);
   // Any load refused for sign-in (also a later refresh or a retry) ends at log-in; public pages
   // (redirect: false) stay open, and other failures keep the retry banner (useKruMeFailed).
+  // Wait for any in-flight refresh to settle before redirecting on stale meSignedOut.
+  // When session_evicted, stay put so KruPage can show the #50 signed-out Popup.
   useEffect(() => {
-    if (signedOut && !value && opts.redirect !== false) router.replace('/kru/login');
-  }, [signedOut, value, opts.redirect]);
+    if (!signedOut || evicted || value || opts.redirect === false) return;
+    if (meLoading) {
+      let alive = true;
+      void meLoading.then(
+        () => undefined,
+        () => {
+          if (alive && meSignedOut && !meSessionEvicted && !me) router.replace('/kru/login');
+        },
+      );
+      return () => {
+        alive = false;
+      };
+    }
+    router.replace('/kru/login');
+  }, [signedOut, evicted, value, opts.redirect]);
   useEffect(() => {
     if (value && !value.profile && opts.requireProfile !== false) router.replace('/kru/register?step=1');
   }, [value, opts.requireProfile]);

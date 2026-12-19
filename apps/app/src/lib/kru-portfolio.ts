@@ -2,12 +2,14 @@ import { type PortfolioProgress, emptyPortfolioProgress, sanitizePortfolioProgre
 import { useCallback, useEffect, useState } from 'react';
 
 import { useKruMe } from './kru-hooks';
+import { KRU_PORTFOLIO_PREFIX, kruWritesBlocked, onAccountDeleted, wasDeleted } from './store';
 
 /**
  * The learner's portfolio checklist (ticks and notes). Kept in this browser only, per account (a
  * shared device keeps each account apart); the page says so. It never leaves the device.
  */
-const key = (userId: string) => `kru-portfolio:${userId}`;
+const key = (userId: string) => `${KRU_PORTFOLIO_PREFIX}${userId}`;
+const legacyKey = (userId: string) => `kru-portfolio:${userId}`;
 
 function ls(): Storage | null {
   try {
@@ -17,18 +19,31 @@ function ls(): Storage | null {
   }
 }
 
-export function useKruPortfolio() {
-  const me = useKruMe();
-  const userId = me?.user.id ?? null;
+export function useKruPortfolio(explicitUserId?: string | null) {
+  const me = useKruMe(explicitUserId !== undefined ? { redirect: false, requireProfile: false } : undefined);
+  const userId = explicitUserId !== undefined ? explicitUserId : (me?.user.id ?? null);
   const [progress, setProgress] = useState<PortfolioProgress>(emptyPortfolioProgress);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId) {
+      setProgress(emptyPortfolioProgress());
+      setReady(false);
+      return;
+    }
     let next = emptyPortfolioProgress();
+    const storage = ls();
     try {
-      const raw = ls()?.getItem(key(userId));
-      if (raw) next = sanitizePortfolioProgress(JSON.parse(raw));
+      const raw = storage?.getItem(key(userId));
+      const oldRaw = storage?.getItem(legacyKey(userId));
+      if (raw) {
+        next = sanitizePortfolioProgress(JSON.parse(raw));
+        if (oldRaw !== null && oldRaw !== undefined) storage?.removeItem(legacyKey(userId));
+      } else if (oldRaw) {
+        next = sanitizePortfolioProgress(JSON.parse(oldRaw));
+        if (!kruWritesBlocked(userId)) storage?.setItem(key(userId), JSON.stringify(next));
+        storage?.removeItem(legacyKey(userId));
+      }
     } catch {
       // unreadable copy: start clean
     }
@@ -36,11 +51,23 @@ export function useKruPortfolio() {
     setReady(true);
   }, [userId]);
 
+  useEffect(
+    () =>
+      onAccountDeleted(() => {
+        if (userId && wasDeleted(userId)) {
+          setProgress(emptyPortfolioProgress());
+          setReady(false);
+        }
+      }),
+    [userId],
+  );
+
   const update = useCallback(
     (fn: (p: PortfolioProgress) => PortfolioProgress) => {
       if (!userId) return;
       setProgress((cur) => {
         const next = fn(cur);
+        if (kruWritesBlocked(userId)) return next;
         try {
           ls()?.setItem(key(userId), JSON.stringify(next));
         } catch {

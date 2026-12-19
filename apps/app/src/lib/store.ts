@@ -24,6 +24,7 @@ import { useSyncExternalStore } from 'react';
 
 import { ApiError, api } from './api';
 import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
+import { REF_KEY } from './ref';
 
 /**
  * Client state: one small external store (useSyncExternalStore), persisted to localStorage.
@@ -783,19 +784,26 @@ function removeExamDrafts(userId: string) {
 export const KRU_INK_PREFIX = 'bee.kru-ink.';
 /** Test answers not yet confirmed by the server, per learner and attempt (see kru/attempt.tsx). */
 export const KRU_UNSAVED_PREFIX = 'bee.kru-unsaved.';
-/** Device-only ครูผู้ช่วย data kept per learner: `${prefix}${userId}.…`. */
-const KRU_USER_PREFIXES = [KRU_INK_PREFIX, KRU_UNSAVED_PREFIX];
+/** Portfolio checklist ticks and notes, kept per learner on this device (see lib/kru-portfolio.ts). */
+export const KRU_PORTFOLIO_PREFIX = 'bee.kru-portfolio.';
+/** Legacy portfolio key format (migrated and removed by lib/kru-portfolio.ts). */
+const LEGACY_KRU_PORTFOLIO_PREFIX = 'kru-portfolio:';
+/** Device-only ครูผู้ช่วย data kept per learner: `${prefix}${userId}` or `${prefix}${userId}.…`. */
+const KRU_USER_PREFIXES = [KRU_INK_PREFIX, KRU_UNSAVED_PREFIX, KRU_PORTFOLIO_PREFIX];
 
-/** Removes `userId`'s ครูผู้ช่วย handwriting and unsaved answers from this browser and keeps other learners'. */
+const isKruUserKey = (key: string, prefix: string, userId: string) => key === `${prefix}${userId}` || key.startsWith(`${prefix}${userId}.`);
+
+/** Removes `userId`'s ครูผู้ช่วย handwriting, portfolio notes, and unsaved answers from this browser and keeps other learners'. */
 function removeKruInk(userId: string) {
   const ls = storage();
   if (!ls) return;
   try {
-    const own = KRU_USER_PREFIXES.map((p) => `${p}${userId}.`);
     const keys: string[] = [];
     for (let i = 0; i < ls.length; i++) {
       const key = ls.key(i);
-      if (key && own.some((o) => key.startsWith(o))) keys.push(key);
+      if (key && (KRU_USER_PREFIXES.some((p) => isKruUserKey(key, p, userId)) || key === `${LEGACY_KRU_PORTFOLIO_PREFIX}${userId}`)) {
+        keys.push(key);
+      }
     }
     for (const key of keys) ls.removeItem(key);
   } catch {
@@ -1166,9 +1174,13 @@ function wipeDeviceData(userId: string) {
     const keys: string[] = [];
     for (let i = 0; i < ls.length; i++) {
       const key = ls.key(i);
-      // ครูผู้ช่วย handwriting is kept per learner (bee.kru-ink.<userId>.<lesson>): other learners'
-      // stays, since it may be their only copy.
-      if (key && KRU_USER_PREFIXES.some((p) => key.startsWith(p) && !key.startsWith(`${p}${userId}.`))) continue;
+      // ครูผู้ช่วย handwriting, unsaved answers, and portfolio notes are kept per learner: other
+      // learners' stay, since they may be their only copy.
+      if (key && KRU_USER_PREFIXES.some((p) => key.startsWith(p) && !isKruUserKey(key, p, userId))) continue;
+      if (key === `${LEGACY_KRU_PORTFOLIO_PREFIX}${userId}` || key === REF_KEY) {
+        keys.push(key);
+        continue;
+      }
       if (key?.startsWith('bee.') && key !== DELETED_KEY && key !== LEGACY_PENDING_DELETION_KEY && !key.startsWith(PENDING_DELETION_PREFIX)) {
         keys.push(key);
       }

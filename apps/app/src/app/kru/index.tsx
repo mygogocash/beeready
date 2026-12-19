@@ -1,21 +1,23 @@
 import { KRU_CATALOG, type KruMeResponse, type KruPartId, gapText, greeting } from '@beeready/shared';
-import { Link, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { Link, router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
+import { ArrowUpRight, Art, type ArtName, Button, Card, type CardTone, color, Highlight, Loading, ErrorState, Pill, ProgressLine, Sticker, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { CalendarBlock } from '@/components/kru/calendar';
 import { KruPage, SectionTitle } from '@/components/kru/page';
-import { errorMessage, kruApi, loadErrorMessage } from '@/lib/kru-api';
+import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
+import { holdStarted } from '@/lib/kru-handoff';
 import { ApiError } from '@/lib/api';
 import { refreshKruMe, useKruData, useKruMe } from '@/lib/kru-hooks';
+import { toastError } from '@/lib/kru-toast';
 
-/** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art. The English second label is the design's placeholder copy. */
+/** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art and Thai subtitle. */
 const PART_LOOK: Record<KruPartId, { tone: CardTone; art: ArtName; tag: string }> = {
-  a: { tone: 'cream', art: 'part-a', tag: 'optimization' },
-  b: { tone: 'honey', art: 'part-b', tag: 'advertising' },
-  c: { tone: 'cocoa', art: 'part-c', tag: 'Marketing' },
+  a: { tone: 'cream', art: 'part-a', tag: 'ความรู้ทั่วไป' },
+  b: { tone: 'honey', art: 'part-b', tag: 'วิชาชีพครูและวิชาเอก' },
+  c: { tone: 'cocoa', art: 'part-c', tag: 'แฟ้มและสัมภาษณ์' },
 };
 
 /** Home: greeting, focus analysis (all parts vs 60%), the Parts cards and the calendar. Same page on every device. */
@@ -31,15 +33,24 @@ export default function KruHome() {
 function HomeBody({ me }: { me: KruMeResponse }) {
   const owner = me.user.id;
   const analysis = useKruData(() => kruApi.analysis(owner), [], { toast: false });
+  const daily = useKruData(() => kruApi.daily(owner), [], { toast: false });
+  const mistakes = useKruData(() => kruApi.mistakes(undefined, owner), [], { toast: false });
+  const [startingDaily, setStartingDaily] = useState(false);
   // Home stays mounted under the screens opened from it: coming back (a set finished meanwhile)
   // loads the analysis again, so it never shows the first-set prompt over a finished one.
   const seen = useRef(false);
   const reloadAnalysis = analysis.reload;
+  const reloadDaily = daily.reload;
+  const reloadMistakes = mistakes.reload;
   useFocusEffect(
     useCallback(() => {
-      if (seen.current) reloadAnalysis();
+      if (seen.current) {
+        reloadAnalysis();
+        reloadDaily();
+        reloadMistakes();
+      }
       seen.current = true;
-    }, [reloadAnalysis]),
+    }, [reloadAnalysis, reloadDaily, reloadMistakes]),
   );
   const calendar = useKruData(() => kruApi.calendar(owner), [], { toast: false });
   // A failed reload (after a save) keeps the calendar shown, with an open popup and its draft; the
@@ -47,7 +58,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   const lastCalendar = useRef<typeof calendar.data>(null);
   if (calendar.data) lastCalendar.current = calendar.data;
   // The session is someone else's by now: load that learner, which remounts the page for them.
-  const changed = [analysis.error, calendar.error].some((e) => e instanceof ApiError && e.code === 'account_changed');
+  const changed = [analysis.error, calendar.error, daily.error, mistakes.error].some((e) => e instanceof ApiError && e.code === 'account_changed');
   // The last one loaded stays while a reload is on its way too (Retry clears the error at once),
   // but never once the session is someone else's: the previous learner's marks are not shown.
   const shownCalendar = changed ? null : (calendar.data ?? lastCalendar.current);
@@ -56,8 +67,26 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   }, [changed]);
   // A session mismatch seen by either read hides both private widgets until the learner is confirmed.
   const a = changed ? undefined : analysis.data?.analysis;
+  const d = changed ? null : daily.data;
+  const m = changed ? null : mistakes.data;
   const focusPart = a?.parts.find((p) => p.partId === a.focusPartId);
   const g = me.profile ? greeting(me.profile) : null;
+
+  const startDaily = async () => {
+    if (startingDaily) return;
+    setStartingDaily(true);
+    try {
+      const sentAt = Date.now();
+      const open = await kruApi.startDaily(owner);
+      holdStarted(open, owner, sentAt, Date.now());
+      router.push(`/kru/attempt?id=${encodeURIComponent(open.attemptId)}`);
+    } catch (e) {
+      if (trialEnded(e)) router.push('/kru/plans');
+      else toastError(e, 'เริ่มแผนวันนี้ไม่สำเร็จ ลองอีกครั้ง');
+    } finally {
+      setStartingDaily(false);
+    }
+  };
 
   return (
     <KruPage testID="kru-home">
@@ -106,6 +135,66 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         </>
       ) : null}
 
+      {d || m ? (
+        <View className="flex-col gap-4 md:flex-row md:gap-6">
+          {d ? (
+            <Card testID="daily-plan-card" tone="cream" size="card" className="flex-1 justify-between gap-4">
+              <View className="flex-row flex-wrap items-center justify-between gap-2">
+                <Highlight size="small">แผนวันนี้</Highlight>
+                <Pill testID="daily-streak-pill">
+                  <Text variant="caption" weight="bold">
+                    {`ต่อเนื่อง ${d.streak} วัน`}
+                  </Text>
+                </Pill>
+              </View>
+              <View className="gap-2">
+                <View className="flex-row items-baseline justify-between gap-2">
+                  <Text variant="h3" testID="daily-progress-text">
+                    {`${d.doneToday} / ${d.target} ข้อ`}
+                  </Text>
+                  <Text variant="small" tone="muted">
+                    {d.completed ? 'ครบเป้าวันนี้แล้ว' : d.openAttemptId ? 'กำลังทำค้างไว้' : 'ทำวันละนิดให้ต่อเนื่อง'}
+                  </Text>
+                </View>
+                <ProgressLine pct={d.target > 0 ? Math.round((d.doneToday / d.target) * 100) : 0} tone={d.completed ? 'sky' : 'cocoa'} label="ความคืบหน้าแผนวันนี้" />
+              </View>
+              <View className="flex-row flex-wrap items-center gap-3">
+                <Button
+                  testID="daily-start-btn"
+                  variant={d.completed ? 'outline' : 'honey'}
+                  label={d.openAttemptId ? 'ทำต่อจากเดิม' : d.completed ? 'ฝึกเพิ่มอีกชุด' : 'เริ่มแผนวันนี้'}
+                  busy={startingDaily}
+                  onPress={() => void startDaily()}
+                />
+                {d.longestStreak > 0 ? (
+                  <Text variant="caption" tone="muted">
+                    {`สถิติสูงสุด ${d.longestStreak} วัน`}
+                  </Text>
+                ) : null}
+              </View>
+            </Card>
+          ) : null}
+          {m ? (
+            <Card testID="mistakes-summary-card" tone="white" size="card" className="justify-between gap-4 md:max-w-[380px] md:flex-[0.8]">
+              <View className="flex-row flex-wrap items-center justify-between gap-2">
+                <Highlight size="small" tone="sky">สมุดข้อผิด</Highlight>
+                <Pill>
+                  <Text variant="caption" weight="bold" testID="mistakes-total-badge">
+                    {`${m.total} ข้อ`}
+                  </Text>
+                </Pill>
+              </View>
+              <Text variant="small" tone="muted">
+                {m.total > 0
+                  ? 'รวบรวมข้อที่เคยตอบผิดและเว้นว่างไว้ให้กลับมาฝึกซ้ำ ตอบถูก 1 ครั้งระบบจะนำออกจากสมุด'
+                  : 'ยังไม่มีข้อที่ตอบผิด ทำชุดฝึกแล้วข้อที่พลาดจะถูกเก็บไว้ที่นี่อัตโนมัติ'}
+              </Text>
+              <Button href="/kru/mistakes" variant={m.total > 0 ? 'dark' : 'outline'} label={m.total > 0 ? 'ทบทวนข้อที่ผิด' : 'เปิดสมุดข้อผิด'} testID="home-mistakes-link" />
+            </Card>
+          ) : null}
+        </View>
+      ) : null}
+
       <SectionTitle title="Parts" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
       <View className="flex-col gap-6 lg:flex-row lg:gap-10">
         {KRU_CATALOG.parts.map((p) => {
@@ -131,7 +220,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
                       <ArrowUpRight size={20} color={color.sky} />
                     </View>
                     <Text variant="lead" tone={dark ? 'white' : 'ink'}>
-                      {p.contentReady ? 'Learn more' : 'เร็ว ๆ นี้'}
+                      {p.contentReady ? 'เข้าเรียนและฝึก' : 'เร็ว ๆ นี้'}
                     </Text>
                   </View>
                 </Card>

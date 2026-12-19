@@ -87,7 +87,7 @@ function AccountContent({ onDeleted }: { onDeleted: (r: { progressErased: boolea
         ) : null}
         <T className="text-sm text-ink-500">
           ลบแล้วกู้คืนไม่ได้ ถ้าอยากเก็บไว้ดู ดาวน์โหลดข้อมูลของฉันก่อนได้{' '}
-          <Link href="/privacy" asChild>
+          <Link href="/kru/privacy" asChild>
             <T className="text-sm font-bold text-navy-700 underline" testID="privacy-link" accessibilityRole="link">
               อ่านนโยบายความเป็นส่วนตัว
             </T>

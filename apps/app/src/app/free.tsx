@@ -180,7 +180,7 @@ function Test({
       </View>
       <View className="mt-7 gap-4">
         {q.table ? <QuestionBody question={q} /> : <Prompt passage={q.passage} prompt={q.prompt} />}
-        <View>
+        <View accessibilityRole="radiogroup">
           {q.choices.map((c, i) => (
             <ChoiceRow key={i} letter={CHOICE_LETTERS[i] ?? String(i + 1)} text={c} picked={picked === i} onPress={() => onPick(i)} testID={`free-choice-${i}`} />
           ))}
