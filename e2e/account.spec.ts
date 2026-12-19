@@ -343,6 +343,150 @@ test('a mock exam open in another tab is dropped when its account is deleted, an
   expect(await draft()).toBeNull();
 });
 
+/** The store this browser saved (any tab may have written it last). */
+const savedStore = (page: Page) =>
+  page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}') as {
+        user?: { id: string } | null;
+        pending?: unknown[];
+        server?: unknown;
+      },
+  );
+
+/** Finishes the first lesson on home while its set cannot be sent: it stays queued on this device. */
+async function finishLessonUnsent(page: Page) {
+  await page.route('**/api/attempts', (route) => route.abort('failed'));
+  await id(page, 'tab-learn').click();
+  await id(page, 'unit-start').first().click();
+  await expect(id(page, 'lesson-progress')).toBeVisible();
+  for (let i = 0; i < 20; i++) {
+    if (await id(page, 'lesson-summary').isVisible()) break;
+    await id(page, 'choice-0').click();
+    await id(page, 'check-button').click();
+    await expect(id(page, 'feedback-sheet')).toBeVisible();
+    await id(page, 'continue-button').click();
+  }
+  await id(page, 'summary-done').click();
+  await expect.poll(async () => (await savedStore(page)).pending?.length ?? 0).toBe(1);
+}
+
+test("a tab whose account changes during a mock exam resumes that account's own exam, not the intro", async ({ page, context }) => {
+  await onboard(page);
+  await expect.poll(async () => (await me(page.request))?.id ?? null).not.toBeNull();
+  const first = (await me(page.request))!;
+  await id(page, 'tab-practice').click();
+  await id(page, 'mock-start-mock-1').click();
+  await id(page, 'exam-start').click();
+  await id(page, 'choice-0').click();
+  const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem('bee.exam.mock-1') ?? 'null') as { owner?: string | null } | null);
+  await expect.poll(async () => (await draft())?.owner).toBe(first.id);
+
+  // The guest's session ends, and another tab becomes a new guest who starts the same exam and
+  // gets to question 5.
+  await context.clearCookies();
+  const other = await context.newPage();
+  await other.goto('/practice');
+  await expect.poll(async () => (await me(other.request))?.id ?? null).not.toBeNull();
+  const second = (await me(other.request))!;
+  expect(second.id).not.toBe(first.id);
+  await expect.poll(async () => (await savedStore(other)).user?.id).toBe(second.id);
+  await id(other, 'mock-start-mock-1').click();
+  await id(other, 'exam-start').click();
+  for (let i = 0; i < 4; i++) await id(other, 'exam-next').click();
+  await expect(id(other, 'exam-position')).toContainText('ข้อ 5/');
+  await expect.poll(async () => (await draft())?.owner).toBe(second.id);
+
+  // The first tab syncs and finds the new account: its exam on screen goes, and the new account's
+  // own exam is resumed where it was (the intro's start would overwrite it).
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(id(page, 'exam-position')).toContainText('ข้อ 5/');
+  await expect(id(page, 'exam-intro')).toHaveCount(0);
+  expect((await draft())?.owner).toBe(second.id);
+});
+
+test("a guest's unsent sets are not handed to the account that replaces its session", async ({ page, context }) => {
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  const first = (await me(page.request))!;
+  await finishLessonUnsent(page);
+
+  // The guest's session ends (expired, or deleted where this browser cannot tell), and another
+  // tab of this browser becomes a new guest.
+  await context.clearCookies();
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect.poll(async () => (await me(other.request))?.id ?? null).not.toBeNull();
+  const second = (await me(other.request))!;
+  expect(second.id).not.toBe(first.id);
+
+  // Both tabs end up on the new guest, with the old guest's set dropped, never sent to the new one.
+  await page.unroute('**/api/attempts');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(async () => {
+    const s = await savedStore(page);
+    return s.user?.id === second.id && !!s.server && (s.pending?.length ?? 0) === 0;
+  }).toBe(true);
+  await page.waitForTimeout(500);
+  const progress = (await (await page.request.get('/api/progress')).json()) as { totals: { attempts: number }; profile: { dailyGoal: number } | null };
+  expect(progress.totals.attempts).toBe(0);
+  // Exam settings stay, as device preferences.
+  expect(progress.profile?.dailyGoal).toBe(20);
+});
+
+test('a Google sign-in started from a guest takes over its unsent sets and its mock exam in progress', async ({ page }) => {
+  // Google sign-in switched on, as on beeready-dev (local and CI runs have no Google client).
+  await page.route('**/api/features', (route) =>
+    route.fulfill({ json: { google: true, line: false, emailVerification: false, env: 'localhost' }, headers: { 'Cache-Control': 'no-store' } }),
+  );
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  const guest = (await me(page.request))!;
+  await finishLessonUnsent(page);
+  await page.evaluate((owner) => localStorage.setItem('bee.exam.mock-1', JSON.stringify({ v: 1, owner })), guest.id);
+
+  // ฉัน → Google. The trip to Google is skipped: it comes straight back, signed in as a Google
+  // account (the guest's saved progress is moved on the server, as Better Auth links them).
+  const google = { id: 'google-user-e2e', name: 'Google User', image: null, isAnonymous: false };
+  await page.route('**/api/auth/sign-in/social', async (route) => {
+    await page.route('**/api/me', (r) => r.fulfill({ json: { user: google, sessionSource: 'database' } }));
+    await route.fulfill({ json: { url: '/me?from=google', redirect: true } });
+  });
+  await id(page, 'tab-me').click();
+  await expect(id(page, 'google-signin')).toBeEnabled();
+  await id(page, 'google-signin').click();
+  await expect(page).toHaveURL(/from=google/);
+
+  // The unsent set stays queued for the Google account, and the exam in progress is now its own.
+  await expect.poll(async () => (await savedStore(page)).user?.id).toBe(google.id);
+  expect((await savedStore(page)).pending).toHaveLength(1);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bee.exam.mock-1') ?? 'null')?.owner)).toBe(google.id);
+});
+
+test('download my data sends the sets finished on this device first, and makes no file without them', async ({ page }) => {
+  await onboard(page);
+  await expect.poll(async () => (await (await page.request.get('/api/progress')).json()).profile?.dailyGoal ?? null).toBe(20);
+  await finishLessonUnsent(page);
+
+  // While the set cannot be sent, there is no file, and the delete dialog says what would be lost.
+  await id(page, 'tab-me').click();
+  await id(page, 'account-link').click();
+  await id(page, 'download-data').click();
+  await expect(id(page, 'download-message')).toContainText('ยังไม่ได้ส่งขึ้นระบบ');
+  await expect(id(page, 'copy-data')).toHaveCount(0);
+  await id(page, 'delete-account').click();
+  await expect(id(page, 'delete-unsent')).toContainText('1 ชุด');
+  await id(page, 'delete-cancel').click();
+
+  // Once it can be sent, the download sends it first, and the file has it.
+  await page.unroute('**/api/attempts');
+  const download = page.waitForEvent('download');
+  await id(page, 'download-data').click();
+  const data = JSON.parse(readFileSync((await (await download).path())!, 'utf8')) as DataExport;
+  expect(data.attempts.map((a) => a.kind)).toEqual(['lesson']);
+  expect((await savedStore(page)).pending).toEqual([]);
+});
+
 test('the home-screen manifest is served, with valid icons', async ({ page, request }) => {
   const res = await request.get('/manifest.webmanifest');
   expect(res.status()).toBe(200);
@@ -434,6 +578,9 @@ test.describe('inside Facebook on iPhone', () => {
     );
     await onboard(page);
     await id(page, 'tab-me').click();
+    // Enabled once the app has its guest session and the features (a refused guest sign-up leaves it
+    // disabled, "เร็ว ๆ นี้"): fail here rather than wait out the test timeout on the click.
+    await expect(id(page, 'google-signin')).toBeEnabled();
     await id(page, 'google-signin').click();
     await expect(id(page, 'in-app-sheet')).toBeVisible();
     await expect(id(page, 'in-app-sheet')).toContainText('disallowed_useragent');
