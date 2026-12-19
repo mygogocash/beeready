@@ -90,7 +90,7 @@ describe("GET /api/features", () => {
 	it("reports Google on and LINE off in test mode", async () => {
 		const res = await new Client().get<FeaturesResponse>("/api/features");
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ google: true, line: false, env: "localhost" });
+		expect(res.body).toEqual({ google: true, line: false, emailVerification: false, env: "localhost" });
 	});
 });
 
