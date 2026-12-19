@@ -28,6 +28,7 @@ import { errorMessage, kruApi } from '@/lib/kru-api';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
 import { useMaxDevices } from '@/lib/max-devices';
+import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -282,7 +283,7 @@ function TrialEndedPopup() {
       sticker="bee-point"
       title={`ทดลองฟรีครบ ${trialDays} วันแล้ว`}
       line="ความคืบหน้าและโน้ตยังอยู่ครบ"
-      action={{ label: 'ดูแพ็กเกจ', onPress: () => { close(); router.push('/kru/plans'); }, testID: 'trial-ended-plans' }}
+      action={{ label: isNativeCompanionMode() ? 'ตรวจสอบสิทธิ์การใช้งาน' : 'ดูแพ็กเกจ', onPress: () => { close(); router.push('/kru/plans'); }, testID: 'trial-ended-plans' }}
       secondary={{ label: 'ไว้ทีหลัง', onPress: close, testID: 'trial-ended-later' }}
       testID="trial-ended-popup"
     />
@@ -356,7 +357,7 @@ export function TrialGate() {
         {`ทดลองใช้ฟรีครบ ${trialDays} วันแล้ว`}
       </Text>
       <Text className="max-w-[520px] text-center">เลือกแพ็กเกจเพื่อเรียนและฝึกต่อ ผลการฝึกและเฉลยที่ทำไว้ยังดูได้ตามเดิม</Text>
-      <Button href="/kru/plans" label="ดูแพ็กเกจ" className="self-center" testID="trial-gate-plans" />
+      <Button href="/kru/plans" label={isNativeCompanionMode() ? 'ตรวจสอบสิทธิ์การใช้งาน' : 'ดูแพ็กเกจ'} className="self-center" testID="trial-gate-plans" />
     </Card>
   );
 }

@@ -1,11 +1,12 @@
 import { type PaymentRow, bangkokDay, formatThaiDate } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, Share, View } from 'react-native';
 
 import { ArrowLeft, Loading } from '@/components/bee';
 import { api } from '@/lib/api';
 import { useKruMe } from '@/lib/kru-hooks';
+import { formatReceiptShareText } from '@/lib/native-checkout';
 
 import { PT } from './plans';
 
@@ -45,22 +46,36 @@ export default function ReceiptPage() {
 
   if (!me || row === undefined) return <Loading />;
   const print = () => typeof window !== 'undefined' && window.print();
+  const web = Platform.OS === 'web';
+  const customerName = me.profile?.fullName || me.profile?.nickname || me.user.name;
+  const share = () => {
+    if (!row) return;
+    Share.share({ message: formatReceiptShareText(row, customerName) }).catch(() => undefined);
+  };
 
   return (
     <ScrollView className="flex-1 bg-[#F3EFE9]" contentContainerClassName="py-4 pb-10 md:py-10 md:pb-[60px]">
-      <style>{PRINT_CSS}</style>
+      {web ? <style>{PRINT_CSS}</style> : null}
       <View {...({ dataSet: { noprint: '' } } as object)} className="mx-3 mb-4 flex-row items-center justify-between md:mx-auto md:w-[794px]">
-        <Pressable onPress={() => router.back()} accessibilityRole="button" className="hidden flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 py-3 md:flex">
+        <Pressable onPress={() => router.back()} accessibilityRole="button" className={`${web ? 'hidden md:flex' : 'flex'} flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 py-3`}>
           <ArrowLeft size={18} color="#4A2C1C" />
           <PT className="text-[15px]">กลับ</PT>
         </Pressable>
         <View className="ml-auto flex-row gap-2.5">
-          <Pressable onPress={print} testID="receipt-print" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-white px-[14px] md:min-h-[48px] md:px-[22px]">
-            <PT className="text-[15px] font-bold md:text-[17px]">พิมพ์</PT>
-          </Pressable>
-          <Pressable onPress={print} testID="receipt-pdf" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-cocoa-900 px-[14px] md:min-h-[48px] md:px-[22px]">
-            <PT className="text-[15px] font-bold text-white md:text-[17px]">ดาวน์โหลด PDF</PT>
-          </Pressable>
+          {web ? (
+            <>
+              <Pressable onPress={print} testID="receipt-print" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-white px-[14px] md:min-h-[48px] md:px-[22px]">
+                <PT className="text-[15px] font-bold md:text-[17px]">พิมพ์</PT>
+              </Pressable>
+              <Pressable onPress={print} testID="receipt-pdf" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-cocoa-900 px-[14px] md:min-h-[48px] md:px-[22px]">
+                <PT className="text-[15px] font-bold text-white md:text-[17px]">ดาวน์โหลด PDF</PT>
+              </Pressable>
+            </>
+          ) : row ? (
+            <Pressable onPress={share} testID="receipt-share" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-cocoa-900 px-[14px]">
+              <PT className="text-[15px] font-bold text-white">แชร์ใบเสร็จ</PT>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -71,7 +86,11 @@ export default function ReceiptPage() {
       ) : (
         <View testID="receipt" className="mx-3 bg-white px-5 py-7 md:mx-auto md:w-[794px] md:px-16 md:py-14" style={{ boxShadow: '0 2px 12px rgba(0,0,0,.08)' } as object}>
           <View className="flex-row flex-wrap items-start justify-between gap-3">
-            <Image source={{ uri: '/brand/BeeReady-Color.svg' }} accessibilityLabel="BeeReady" style={{ height: 40, width: 147 }} resizeMode="contain" />
+            {web ? (
+              <Image source={{ uri: '/brand/BeeReady-Color.svg' }} accessibilityLabel="BeeReady" style={{ height: 40, width: 147 }} resizeMode="contain" />
+            ) : (
+              <PT className="font-head text-[20px] font-bold">BeeReady</PT>
+            )}
             <View className="items-end">
               <PT className="font-head text-[18px] font-bold md:text-[22px]">ใบเสร็จรับเงิน</PT>
               <PT className="text-[15px] font-medium text-[#6A5646]">Receipt</PT>
@@ -86,7 +105,7 @@ export default function ReceiptPage() {
               <Meta label="วันที่ชำระ" value={longDate(row.paidAt)} />
             </View>
             <View className="md:flex-1">
-              <Meta label="ลูกค้า" value={me.profile?.fullName || me.profile?.nickname || me.user.name} />
+              <Meta label="ลูกค้า" value={customerName} />
               {me.user.email ? <Meta label="อีเมล" value={me.user.email} /> : null}
             </View>
           </View>

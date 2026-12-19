@@ -11,6 +11,7 @@ import { AvatarPicker, MajorPicker, NotebookFields } from '@/components/kru/prof
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { showToast, toastError } from '@/lib/kru-toast';
+import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { saveFile } from '@/lib/save-file';
 import { deleteAccount, exportMyData } from '@/lib/store';
 import { getKruMe, refreshKruMe, setKruMe, useKruData, useKruMe } from '@/lib/kru-hooks';
@@ -215,7 +216,7 @@ export default function Profile() {
             ) : (
               <Text variant="h2">{me.trial.state === 'trial' ? 'ทดลองฟรี' : 'ทดลองฟรีหมดแล้ว'}</Text>
             )}
-            <Button href="/kru/plans" label="ดูแพ็กเกจ" testID="profile-plans-link" />
+            <Button href="/kru/plans" label={isNativeCompanionMode() ? 'ตรวจสอบสิทธิ์การใช้งาน' : 'ดูแพ็กเกจ'} testID="profile-plans-link" />
           </Card>
 
         </View>
@@ -635,7 +636,7 @@ function PaymentHistory() {
     <View testID="payment-history" className="rounded-[24px] border-2 border-cocoa-900 bg-white px-4 py-5 md:rounded-[28px] md:px-8 md:py-7">
       <View className="flex-row flex-wrap items-center justify-between gap-3">
         <Text variant="h4" weight="bold" className="md:text-[19px]">ประวัติการชำระเงิน</Text>
-        <TextLink href="/kru/plans" label="ซื้อเพิ่ม/ต่ออายุ" size="body" testID="history-buy" />
+        {isNativeCompanionMode() ? null : <TextLink href="/kru/plans" label="ซื้อเพิ่ม/ต่ออายุ" size="body" testID="history-buy" />}
       </View>
       <View className="mt-3.5">
         {rows.map((r) => (
