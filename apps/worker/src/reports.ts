@@ -22,11 +22,11 @@ export async function listReports(db: D1Database, since: number): Promise<Stored
 }
 
 /** Constant-time check of `Authorization: Bearer <token>` (compares SHA-256 digests). */
-export async function tokenMatches(header: string | undefined, token: string) {
+export async function tokenMatches(header: string | undefined, token: string): Promise<boolean> {
   const given = header?.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!given || !token) return false;
   const digest = async (s: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   const [a, b] = await Promise.all([digest(given), digest(token)]);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0 && given.length > 0;
+  const subtle = crypto.subtle as SubtleCrypto & { timingSafeEqual(x: BufferSource, y: BufferSource): boolean };
+  return subtle.timingSafeEqual(a, b);
 }

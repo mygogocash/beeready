@@ -250,12 +250,16 @@ describe("delete my account", () => {
 		// A request this server never saw (another request ID) and no session: 401.
 		expect((await stale.post("/api/account/delete", deleteBody(id))).status).toBe(401);
 
-		// A receipt never answers for a browser now signed in as someone else: 409, so the app does
-		// not wipe that account's data on the device, and its session stays.
+		// A receipt never answers for a browser now signed in as someone else (or even if a live
+		// session somehow matches userId): always 409 when user is non-null.
 		const next = await signInGuest();
 		const replay = await next.post("/api/account/delete", deleteBody(id, requestId));
 		expect(replay.status).toBe(409);
 		expect(replay.body).toEqual({ error: "account_changed" });
+		const nextId = (await next.me()).id;
+		const sameUserReplay = await next.post("/api/account/delete", deleteBody(nextId, requestId));
+		expect(sameUserReplay.status).toBe(409);
+		expect(sameUserReplay.body).toEqual({ error: "account_changed" });
 		expect((await next.get("/api/me")).body.user).not.toBeNull();
 
 		// The deletion itself can run again: nothing left in D1, the object already erased.

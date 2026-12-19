@@ -201,9 +201,14 @@ export async function eraseOrphanKru(
     .bind(opts.now, JSON.stringify([...opts.failed]), opts.limit)
     .all<{ user_id: string }>();
   const ids = results.map((r) => r.user_id);
-  const outcomes = await Promise.allSettled(ids.map((id) => progress.getByName(kruObjectName(id)).eraseDeleted()));
-  const done = ids.filter((_, i) => outcomes[i]!.status === 'fulfilled');
-  const failedIds = ids.filter((_, i) => outcomes[i]!.status === 'rejected');
+  const done: string[] = [];
+  const failedIds: string[] = [];
+  const concurrency = 6;
+  for (let i = 0; i < ids.length; i += concurrency) {
+    const chunk = ids.slice(i, i + concurrency);
+    const outcomes = await Promise.allSettled(chunk.map((id) => progress.getByName(kruObjectName(id)).eraseDeleted()));
+    outcomes.forEach((o, j) => (o.status === 'fulfilled' ? done : failedIds).push(chunk[j]!));
+  }
   failedIds.forEach((id) => opts.failed.add(id));
   const writes = [];
   if (done.length > 0) writes.push(db.prepare(`DELETE FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)));

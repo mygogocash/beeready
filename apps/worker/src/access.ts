@@ -3,7 +3,7 @@ import type { Context, Hono } from 'hono';
 
 import { type BillingUser, passUntil } from './billing';
 import type { Env } from './env';
-import { cleanRef, ensureClaim } from './promo';
+import { cleanRef, ensureClaim, hasClaim } from './promo';
 
 /**
  * What a learner may do. Full access comes from a pass, or from the free period (launch promo or
@@ -59,7 +59,12 @@ export function accessRoutes<E extends { Bindings: Env }>(
     const shown = c.req.query('userId');
     if (shown && shown !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     // Opening the app signed in starts the free period (once), tagged with the link it came from.
-    if (!user.isAnonymous) await ensureClaim(c.env, user.id, cleanRef(c.req.query('ref')), now);
+    if (!user.isAnonymous && c.req.header('sec-fetch-site') !== 'cross-site' && !(await hasClaim(c.env, user.id))) {
+      const fresh = await requireUser(c, { fresh: true });
+      if (fresh && !fresh.isAnonymous && fresh.id === user.id) {
+        await ensureClaim(c.env, fresh.id, cleanRef(c.req.query('ref')), now);
+      }
+    }
     return c.json(await accessOf({ env: c.env, user, now, usedToday: () => usedTodayOf(c, user.id, bangkokDay(now)) }), 200, noStore);
   });
 }
