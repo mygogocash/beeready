@@ -47,7 +47,6 @@ export default function PartPage() {
   const flash = useKruOwnedData(() => kruApi.flashcards(), [], { toast: false });
   const mistakes = useKruOwnedData((o) => kruApi.mistakes(undefined, o), [], { toast: false });
   const [filter, setFilter] = useState<string>('overall');
-  const [openRow, setOpenRow] = useState<boolean>(true);
 
   if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" /></KruPage>;
   const learnerMajorId = me?.profile?.majorId ?? null;
@@ -251,18 +250,11 @@ export default function PartPage() {
           <SectionTitle title={`ชุดฝึก${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
           {h ? (
             <View testID="practice-summary" className="gap-6 md:gap-[30px]">
-              <NumberedRow n="01" title="ชุดใหม่" open={openRow} onPress={() => setOpenRow((o) => !o)}>
-                {nextSet ? (
-                  <>
-                    <Text variant="h4">{nextSet.title}</Text>
-                    <Text>{nextSet.questionCount} ข้อ · ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย</Text>
-                    <Button href={`/kru/set?id=${nextSet.id}`} label="เริ่มฝึก" testID="start-new-set" />
-                  </>
-                ) : (
-                  <Text>ไม่มีชุดที่ยังไม่ได้เริ่มแล้ว ทำชุดที่ค้างไว้ต่อได้ที่ “ทำค้างไว้” หรือเลือกชุดที่ทำแล้วเพื่อฝึกซ้ำจากประวัติ</Text>
-                )}
-                {allSets}
-              </NumberedRow>
+              {nextSet ? (
+                <NumberedRow n="01" title="ชุดใหม่" meta={`${nextSet.title} · ${nextSet.questionCount} ข้อ`} href={`/kru/set?id=${nextSet.id}`} testID="start-new-set" />
+              ) : (
+                <NumberedRow n="01" title="ชุดใหม่" meta="ทำครบทุกชุดแล้ว" />
+              )}
               {(
                 [
                   ['02', 'ผ่านแล้ว', h.passed.length, 'passed'],

@@ -219,14 +219,12 @@ function HomeBody({ me }: { me: KruMeResponse }) {
             }
             empty={
               analysis.data!.empty ? (
-                <Text variant="small" tone="white" className="max-w-[320px]">
-                  ยังไม่มีผลวิเคราะห์ ทำแบบฝึกชุดแรกแล้วจะเห็นว่าควรเน้นภาคไหน
-                </Text>
-              ) : undefined
-            }
-            action={
-              analysis.data!.empty ? (
-                <Button href="/kru/part?id=a" variant="honey" label="เริ่มชุดแรก" />
+                <View className="gap-4">
+                  <Text variant="small" tone="white">
+                    ยังไม่มีผลวิเคราะห์ ทำแบบฝึกชุดแรกแล้วจะเห็นว่าควรเน้นภาคไหน
+                  </Text>
+                  <Button href="/kru/part?id=a" variant="honey" label="เริ่มชุดแรก" />
+                </View>
               ) : undefined
             }
           />
