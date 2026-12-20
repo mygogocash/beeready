@@ -22,6 +22,16 @@ export interface Env {
   FIREBASE_PROJECT_ID?: string;
   /** Apple iOS bundle identifier for native Sign in with Apple ID token verification. */
   APPLE_BUNDLE_ID?: string;
+  /** Apple Services ID for Web/Android OAuth Sign in with Apple (e.g. ing.beeready.app.web). */
+  APPLE_CLIENT_ID?: string;
+  /** Apple Developer Team ID (e.g. N66J8AA6TA). */
+  APPLE_TEAM_ID?: string;
+  /** 10-character Sign in with Apple Key ID. */
+  APPLE_KEY_ID?: string;
+  /** PKCS#8 .p8 private key secret (real newlines or literal \n). */
+  APPLE_PRIVATE_KEY?: string;
+  /** Optional static client-secret JWT override (tests/local dev). */
+  APPLE_CLIENT_SECRET?: string;
   /** Rate limiter for guest sign-up, keyed by client IP. */
   GUEST_SIGNUP_LIMIT: RateLimit;
   /** Rate limiter for GET /api/check (practice answers), keyed by user ID. */
@@ -134,6 +144,17 @@ export function phoneEnabled(env: Env): boolean {
   return firebaseWebConfig(env) !== null;
 }
 
-export function appleEnabled(env: Env): boolean {
+export function appleNativeEnabled(env: Env): boolean {
   return !!env.APPLE_BUNDLE_ID;
+}
+
+export function appleWebEnabled(env: Env): boolean {
+  return (
+    !!env.APPLE_CLIENT_ID &&
+    (!!env.APPLE_CLIENT_SECRET || (!!env.APPLE_TEAM_ID && !!env.APPLE_KEY_ID && !!env.APPLE_PRIVATE_KEY))
+  );
+}
+
+export function appleEnabled(env: Env): boolean {
+  return appleNativeEnabled(env) || appleWebEnabled(env);
 }

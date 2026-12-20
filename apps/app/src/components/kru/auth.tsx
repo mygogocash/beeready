@@ -216,7 +216,7 @@ export function PhoneLoginForm({
   );
 }
 
-/** Shared by log-in and register step 1: LINE, Google, optional Phone, and Sign in with Apple on iOS. */
+/** Shared by log-in and register step 1: LINE, Google, optional Phone, and Sign in with Apple on all platforms. */
 export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้าสู่ระบบ' | 'สมัคร'; showPhone?: boolean }) {
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -229,7 +229,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
   const lineOn = features?.line === true;
   const googleOn = features !== null && features.google !== false;
   const phoneOn = features?.phone === true;
-  const appleOn = Platform.OS === 'ios' && features?.apple !== false;
+  const appleOn = Platform.OS === 'ios' ? features?.apple === true : features?.appleWeb === true;
 
   const go = async (provider: 'line' | 'google') => {
     if (Platform.OS !== 'web') {
@@ -271,6 +271,26 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
 
   const goApple = async () => {
     setBusy('apple');
+    if (Platform.OS === 'web') {
+      try {
+        const { url } = await kruApi.signInSocialUrl('apple', '/kru');
+        window.location.assign(url);
+      } catch (e) {
+        setBusy(null);
+        toastError(e, `${verb}ด้วย Apple ไม่สำเร็จ ลองอีกครั้ง`);
+      }
+      return;
+    }
+    if (Platform.OS === 'android') {
+      try {
+        await startNativeBrowserAuth('/api/auth/native/start?provider=apple');
+      } catch (e) {
+        toastError(e, `${verb}ด้วย Apple ไม่สำเร็จ ลองอีกครั้ง`);
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     try {
       const AppleAuthentication = await import('expo-apple-authentication');
       const available = await AppleAuthentication.isAvailableAsync();
@@ -334,17 +354,16 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
           testID="signin-phone"
         />
       ) : null}
-      {appleOn ? (
-        <Button
-          block
-          size="md"
-          variant="outline"
-          label={`${verb}ด้วย Apple`}
-          busy={busy === 'apple'}
-          onPress={() => void goApple()}
-          testID="signin-apple"
-        />
-      ) : null}
+      <Button
+        block
+        size="md"
+        variant="outline"
+        label={`${verb}ด้วย Apple${appleOn ? '' : ' (เร็ว ๆ นี้)'}`}
+        disabled={!appleOn}
+        busy={busy === 'apple'}
+        onPress={() => void goApple()}
+        testID="signin-apple"
+      />
       {inApp.sheet}
     </View>
   );

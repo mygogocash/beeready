@@ -95,6 +95,7 @@ describe("GET /api/features", () => {
 			line: false,
 			phone: false,
 			apple: false,
+			appleWeb: false,
 			firebase: null,
 			tutor: true,
 			emailVerification: false,

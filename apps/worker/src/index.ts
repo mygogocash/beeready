@@ -43,6 +43,7 @@ import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
 import { analyticsId, posthogConfig } from './analytics';
+import { resolveAppleClientSecret } from './apple-secret';
 import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } from './auth';
 import { mintNativeAuthCode } from './auth-extensions';
 import { accessOf, accessRoutes, paywallOn } from './access';
@@ -53,7 +54,7 @@ import { readJsonLimited } from './http';
 import { promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
 import { countingD1 } from './counting-d1';
-import { type Env, appleEnabled, emailVerificationOn, firebaseWebConfig, googleEnabled, lineEnabled, phoneEnabled } from './env';
+import { type Env, appleEnabled, appleWebEnabled, emailVerificationOn, firebaseWebConfig, googleEnabled, lineEnabled, phoneEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
@@ -118,8 +119,19 @@ function tutorNs(c: Context<AppEnv>): DurableObjectNamespace<TutorGenerator> {
   return (c.executionCtx as ExecutionContext).exports.TutorGenerator as unknown as DurableObjectNamespace<TutorGenerator>;
 }
 
-function authFor(c: Context<AppEnv>, db?: D1Database) {
-  return createAuth(c.env, { db, progress: progressNs(c) });
+function authFor(c: Context<AppEnv>, db?: D1Database, appleClientSecret?: string) {
+  return createAuth(c.env, { db, progress: progressNs(c), appleClientSecret });
+}
+
+async function authForRequest(c: Context<AppEnv>, db?: D1Database) {
+  const path = c.req.path;
+  const needsAppleSecret =
+    appleWebEnabled(c.env) &&
+    (path === '/api/auth/sign-in/social' ||
+      path === '/api/auth/callback/apple' ||
+      (path === '/api/auth/native/start' && c.req.query('provider') === 'apple'));
+  const appleClientSecret = needsAppleSecret ? await resolveAppleClientSecret(c.env) : undefined;
+  return authFor(c, db, appleClientSecret);
 }
 
 function isAnonymous(user: object): boolean {
@@ -164,11 +176,18 @@ const rankingCache = {
 app.use('*', async (c, next) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.path !== '/api/billing/webhook') {
     const origin = c.req.header('origin');
-    if (origin && origin !== new URL(c.env.BETTER_AUTH_URL).origin) {
-      return c.json({ error: 'invalid_origin' }, 403);
-    }
-    if (c.req.header('sec-fetch-site') === 'cross-site') {
-      return c.json({ error: 'cross_site_forbidden' }, 403);
+    const isAppleFormPostCallback =
+      c.req.method === 'POST' &&
+      c.req.path === '/api/auth/callback/apple' &&
+      appleWebEnabled(c.env) &&
+      (!origin || origin === 'https://appleid.apple.com');
+    if (!isAppleFormPostCallback) {
+      if (origin && origin !== new URL(c.env.BETTER_AUTH_URL).origin) {
+        return c.json({ error: 'invalid_origin' }, 403);
+      }
+      if (c.req.header('sec-fetch-site') === 'cross-site') {
+        return c.json({ error: 'cross_site_forbidden' }, 403);
+      }
     }
   }
   await next();
@@ -249,15 +268,21 @@ app.post('/auth/native/exchange', async (c, next) => {
 // starts Better Auth's social OAuth flow and forwards all Set-Cookie state headers onto the 302.
 app.get('/auth/native/start', async (c) => {
   const provider = c.req.query('provider');
-  if (provider !== 'google' && provider !== 'line') {
+  if (provider !== 'google' && provider !== 'line' && provider !== 'apple') {
     return c.redirect('beeready://auth-callback?error=invalid_provider', 302);
   }
-  const enabled = provider === 'google' ? googleEnabled(c.env) : lineEnabled(c.env);
+  const enabled =
+    provider === 'google'
+      ? googleEnabled(c.env)
+      : provider === 'line'
+        ? lineEnabled(c.env)
+        : appleWebEnabled(c.env);
   if (!enabled) {
     return c.redirect('beeready://auth-callback?error=provider_disabled', 302);
   }
   try {
-    const authRes = await authFor(c).api.signInSocial({
+    const auth = await authForRequest(c);
+    const authRes = await auth.api.signInSocial({
       body: {
         provider,
         callbackURL: '/api/auth/native/complete',
@@ -315,7 +340,7 @@ app.get('/auth/native/complete', async (c) => {
   return new Response(null, { status: 302, headers: noCacheHeaders });
 });
 
-app.on(['GET', 'POST'], '/auth/*', (c) => authFor(c).handler(c.req.raw));
+app.on(['GET', 'POST'], '/auth/*', async (c) => (await authForRequest(c)).handler(c.req.raw));
 
 // The ครูผู้ช่วย app (src/kru/routes.ts).
 app.route(
@@ -341,6 +366,7 @@ app.get('/features', async (c) => {
     line: lineEnabled(c.env),
     phone: phoneEnabled(c.env),
     apple: appleEnabled(c.env),
+    appleWeb: appleWebEnabled(c.env),
     firebase: firebaseWebConfig(c.env),
     tutor: tutorEnabled(c.env),
     emailVerification: emailVerificationOn(c.env),

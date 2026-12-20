@@ -8,7 +8,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { anonymousBase, appleProvider, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import { beereadyAuthExtensions } from './auth-extensions';
 import * as schema from './db/schema';
-import { type Env, appleEnabled, emailVerificationOn, googleEnabled, lineEnabled } from './env';
+import { type Env, appleNativeEnabled, appleWebEnabled, emailVerificationOn, googleEnabled, lineEnabled } from './env';
 import type { verifyFirebasePhoneToken } from './phone-auth';
 import { resetPasswordMail, verificationMail } from './kru/mail';
 import { hashPassword, verifyPassword } from './kru/password';
@@ -25,6 +25,8 @@ export interface AuthDeps {
   progress?: DurableObjectNamespace<UserProgress>;
   /** Optional test override for Firebase phone ID token verification. */
   verifyPhoneToken?: typeof verifyFirebasePhoneToken;
+  /** Optional dynamically minted Sign in with Apple ES256 client secret JWT. */
+  appleClientSecret?: string;
 }
 
 const VERIFY_BINDING_TTL_MS = 24 * 60 * 60 * 1000;
@@ -148,11 +150,26 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
   const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {};
   if (googleEnabled(env)) socialProviders.google = googleProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET!);
   if (lineEnabled(env)) socialProviders.line = lineProvider(env.LINE_CHANNEL_ID, env.LINE_CHANNEL_SECRET!);
-  if (appleEnabled(env)) socialProviders.apple = appleProvider(env.APPLE_BUNDLE_ID!);
+  if (appleWebEnabled(env)) {
+    socialProviders.apple = appleProvider({
+      clientId: env.APPLE_CLIENT_ID!,
+      clientSecret: deps.appleClientSecret ?? env.APPLE_CLIENT_SECRET,
+      appBundleIdentifier: env.APPLE_BUNDLE_ID || undefined,
+    });
+  } else if (appleNativeEnabled(env)) {
+    socialProviders.apple = appleProvider({
+      clientId: env.APPLE_BUNDLE_ID!,
+      appBundleIdentifier: env.APPLE_BUNDLE_ID!,
+    });
+  }
 
   return betterAuth({
     ...sharedOptions,
     baseURL: env.BETTER_AUTH_URL,
+    trustedOrigins: [
+      new URL(env.BETTER_AUTH_URL).origin,
+      ...(appleWebEnabled(env) ? ['https://appleid.apple.com'] : []),
+    ],
     secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(drizzle(db, { schema }), {
       provider: 'sqlite',

@@ -33,15 +33,26 @@ export function googleProvider(clientId: string, clientSecret: string): GoogleOp
 }
 
 /**
- * Native Sign in with Apple (iOS Guideline 4.8 compliance). Uses the app bundle identifier so
- * Better Auth verifies identity tokens directly against Apple's JWKS with no rotating client secret.
+ * Sign in with Apple supporting both Web/Android OAuth (Services ID + client secret) and
+ * Native iOS (App Bundle ID). Passing both audiences lets Better Auth verify ID tokens from
+ * either flow against Apple's JWKS.
  */
-export function appleProvider(bundleId: string): AppleOptions {
+export function appleProvider(opts: {
+  clientId: string;
+  clientSecret?: string;
+  appBundleIdentifier?: string;
+}): AppleOptions {
+  const audiences = Array.from(
+    new Set([opts.clientId, opts.appBundleIdentifier].filter((v): v is string => !!v)),
+  );
   return {
-    clientId: bundleId,
-    appBundleIdentifier: bundleId,
+    clientId: opts.clientId,
+    ...(opts.clientSecret ? { clientSecret: opts.clientSecret } : {}),
+    ...(opts.appBundleIdentifier ? { appBundleIdentifier: opts.appBundleIdentifier } : {}),
+    ...(audiences.length > 1 ? { audience: audiences } : {}),
     mapProfileToUser: (profile) => ({
       email: profile.email?.trim() || `${profile.sub}@apple.beeready.invalid`,
+      ...(profile.name?.trim() ? { name: profile.name.trim() } : {}),
     }),
   };
 }
