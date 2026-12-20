@@ -35,19 +35,24 @@ function mailHtml(env: Env, o: { bee: string; title: string; line: string; butto
     base = '';
   }
   const c = '#4A2C1C';
+  // Same fonts as the app (L, 2026-12-20): Sarabun body, Space Grotesk headings (Thai falls back to Sarabun).
+  // Mail apps that block web fonts show the system Thai font instead.
   const font = "Sarabun,'Noto Sans Thai',Tahoma,Arial,sans-serif";
+  const head = "'Space Grotesk',Sarabun,'Noto Sans Thai',Tahoma,Arial,sans-serif";
   return (
-    `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>` +
+    `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">` +
+    `<style>body,td,p,a{font-family:${font}}h1{font-family:${head}}</style></head>` +
     `<body style="margin:0;padding:24px 12px;background:#F4EFE6;font-family:${font};color:${c}">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#ffffff;border:2px solid ${c};border-radius:32px;box-shadow:0 7px 0 ${c};border-collapse:separate;overflow:hidden">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#ffffff;border:1.5px solid ${c};border-radius:28px;box-shadow:0 5px 0 ${c};border-collapse:separate;overflow:hidden">` +
     `<tr><td align="center" style="padding:24px;border-bottom:1.5px dashed #EADBBE"><img src="${base}/mail/logo.png" alt="BeeReady" height="38" style="display:block;height:38px;width:auto;border:0"></td></tr>` +
     `<tr><td align="center" style="padding:36px 28px">` +
     `<img src="${base}/mail/${o.bee}.png" alt="" width="130" height="130" style="display:block;width:130px;height:130px;border:0">` +
-    `<h1 style="margin:10px 0 0;font-size:24px;line-height:1.3;font-weight:700;color:${c}">${esc(o.title)}</h1>` +
-    `<p style="margin:10px 0 0;font-size:16px;line-height:1.6">${esc(o.line)}</p>` +
-    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px auto 0"><tr><td align="center" style="background:${c};border-radius:16px">` +
-    `<a href="${esc(o.url)}" style="display:inline-block;min-width:240px;padding:16px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border:2px solid ${c};border-radius:16px">${esc(o.button)}</a>` +
+    `<h1 style="margin:12px 0 0;font-family:${head};font-size:24px;line-height:1.35;font-weight:700;color:${c}">${esc(o.title)}</h1>` +
+    `<p style="margin:8px 0 0;font-family:${font};font-size:16px;line-height:1.6">${esc(o.line)}</p>` +
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px auto 0"><tr><td align="center" style="background:${c};border-radius:999px">` +
+    `<a href="${esc(o.url)}" style="display:inline-block;min-width:220px;padding:13px 28px;font-family:${font};font-size:16px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;border:1.5px solid ${c};border-radius:999px">${esc(o.button)}</a>` +
     `</td></tr></table>` +
     `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#8A7767">${esc(o.note)}</p>` +
     `</td></tr>` +

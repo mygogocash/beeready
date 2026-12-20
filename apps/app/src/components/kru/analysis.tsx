@@ -80,7 +80,9 @@ export function AnalysisBlock({
   );
 }
 
-export function FocusChips({ items }: { items: FocusItem[] }) {
+export function FocusChips({ items: all }: { items: FocusItem[] }) {
+  // A ภาค not started yet has no weakness to show (L, 2026-12-20): only started ones are listed.
+  const items = all.filter((f) => f.pct !== null);
   if (!items.length) return null;
   return (
     <View testID="focus-chips" className="flex-row flex-wrap items-center gap-3">

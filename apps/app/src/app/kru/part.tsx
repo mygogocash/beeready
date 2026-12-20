@@ -1,9 +1,9 @@
 import { type KruPartId, attemptPct, gapText, kruMajor, kruPart, lessonsOf } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Button, Card, FilterBar, Highlight, Loading, NumberedRow, Pill, QuoteSlider, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
+import { Button, Card, EdgeRow, FilterBar, Highlight, Loading, NumberedRow, Pill, QuoteSlider, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { LessonCard } from '@/components/kru/lesson-card';
 import { FLASH_DECKS, FlashDecks } from '@/components/kru/flash-decks';
@@ -82,11 +82,11 @@ export default function PartPage() {
               sub="บทเรียนเตรียมสัมภาษณ์ แฟ้มสะสมงาน และการสาธิตการสอน"
               right={<TextLink href="/kru/lessons?part=c" label="ดูบทเรียนทั้งหมด" size="body" />}
             />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-5 pb-2 pr-4" testID="part-c-lessons">
+            <EdgeRow testID="part-c-lessons">
               {partCLessons.slice(0, 8).map((l) => (
                 <LessonCard key={l.id} lesson={l} understanding={lessons.data?.understanding[l.id] ?? null} />
               ))}
-            </ScrollView>
+            </EdgeRow>
           </>
         ) : null}
 
@@ -252,7 +252,7 @@ export default function PartPage() {
             sub="บทเรียนสั้น ๆ เรียงจากบทแรกถึงบทสุดท้าย"
             right={<TextLink href={`/kru/lessons?part=${part.id}`} label="ดูบทเรียนทั้งหมด" size="body" />}
           />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-5 pb-2 pr-4">
+          <EdgeRow>
             {list.slice(0, 8).map((l) => (
               <LessonCard
                 key={l.id}
@@ -261,7 +261,7 @@ export default function PartPage() {
                 highlightMajor={part.id === 'b' && isMyMajorLesson(l)}
               />
             ))}
-          </ScrollView>
+          </EdgeRow>
         </>
       ) : null}
 

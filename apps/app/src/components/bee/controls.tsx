@@ -1,6 +1,6 @@
 import { type Href, Link } from 'expo-router';
 import { type ReactNode, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { CircleButton } from './button';
 import { NumberBox } from './input';
@@ -155,7 +155,20 @@ export function NumberedRow({
   testID?: string;
 }) {
   const expandable = children !== undefined;
-  const head = (
+  // Phones (L, 2026-12-20 "way too big"): smaller picture, title over meta, 40px arrow, 3px shadow.
+  const narrow = useWindowDimensions().width < 768;
+  const head = narrow ? (
+    <>
+      <View className="flex-1 flex-row items-center gap-3">
+        {art ? <View className="h-12 w-12 items-center justify-center overflow-visible" style={{ transform: [{ scale: 0.68 }] }}>{art}</View> : n ? <Text variant="h3">{n}</Text> : null}
+        <View className="flex-1 gap-0.5">
+          <Text variant="h4">{title}</Text>
+          {meta ? <Text variant="small" tone="muted" numberOfLines={2}>{meta}</Text> : null}
+        </View>
+      </View>
+      <CircleButton icon={expandable ? 'down' : 'right'} open={open} size={40} tone={open ? 'cream' : 'white'} accessibilityLabel={title} />
+    </>
+  ) : (
     <>
       <View className="flex-1 flex-row flex-wrap items-center gap-x-4 gap-y-1 md:gap-x-6">
         {art ?? (n ? <Text variant="num">{n}</Text> : null)}
@@ -165,19 +178,20 @@ export function NumberedRow({
       <CircleButton icon={expandable ? 'down' : 'right'} open={open} size={52} tone={open ? 'cream' : 'white'} accessibilityLabel={title} />
     </>
   );
-  const box = `rounded-[30px] border border-cocoa-900 px-5 py-5 md:rounded-[45px] md:px-[60px] md:py-[34px] ${open ? 'bg-sky-100' : 'bg-hive-200'}`;
+  const box = `rounded-[22px] border border-cocoa-900 px-4 py-3 md:rounded-[45px] md:px-[60px] md:py-[34px] ${open ? 'bg-sky-100' : 'bg-hive-200'}`;
+  const shadow = hardShadow(narrow ? 3 : 5);
   if (href) {
     return (
       <Link href={href} asChild>
-        <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={meta ? `${title} ${meta}` : title} style={hardShadow(5)} className={`${box} flex-row items-center justify-between gap-4 active:opacity-90`}>
+        <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={meta ? `${title} ${meta}` : title} style={shadow} className={`${box} flex-row items-center justify-between gap-4 active:opacity-90`}>
           {head}
         </Pressable>
       </Link>
     );
   }
   return (
-    <View testID={testID} style={hardShadow(5)} className={box}>
-      <Pressable accessibilityRole="button" accessibilityState={expandable ? { expanded: !!open } : undefined} aria-expanded={expandable ? !!open : undefined} onPress={onPress} className="flex-row items-center justify-between gap-4">
+    <View testID={testID} style={shadow} className={box}>
+      <Pressable accessibilityRole="button" accessibilityState={expandable ? { expanded: !!open } : undefined} aria-expanded={expandable ? !!open : undefined} onPress={onPress} className="flex-row items-center justify-between gap-3 md:gap-4">
         {head}
       </Pressable>
       {expandable && open ? <View className="mt-5 gap-4 border-t border-cocoa-ink pt-5 md:mt-7 md:pt-7">{children}</View> : null}

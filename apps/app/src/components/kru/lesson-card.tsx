@@ -46,21 +46,22 @@ export function LessonCard({
         ) : null}
       </View>
       <Text variant="h4">{lesson.title}</Text>
-      <Text variant="small" className="flex-1" numberOfLines={3}>
+      <Text variant="small" className="md:flex-1" numberOfLines={3}>
         {lesson.description}
       </Text>
-      <View className="mt-3">
+      <View className="mt-2 md:mt-3">
         {understanding !== null ? <StatusTag status="ok" label="เรียนแล้ว" /> : <StatusTag status="neutral" label="ยังไม่ได้เรียน" />}
       </View>
     </View>
   );
-  const width = wide ? 'w-full sm:w-[48%] lg:w-[23%]' : 'w-[260px]';
+  // Fit-content height on phones (L, 2026-12-20: no unused space); desktop keeps the even 220px cards.
+  const width = wide ? 'w-full sm:w-[48%] lg:w-[23%]' : 'w-[236px] md:w-[260px]';
   return lesson.ready ? (
-    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" className={`${width} min-h-[220px]`} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
+    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" className={`${width} md:min-h-[220px]`} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
       {body}
     </LinkCard>
   ) : (
-    <Card tone="white" size="box" className={`${width} min-h-[220px]`} testID={`lesson-card-${lesson.id}`}>
+    <Card tone="white" size="box" className={`${width} md:min-h-[220px]`} testID={`lesson-card-${lesson.id}`}>
       {body}
     </Card>
   );
