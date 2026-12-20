@@ -33,8 +33,10 @@
       },
       "android": {
         "buildType": "app-bundle",
-        "resourceClass": "large",
-        "gradleCommand": ":app:bundleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a"
+        "env": {
+          "GRADLE_OPTS": "-Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.daemon=false"
+        },
+        "gradleCommand": ":app:bundleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2"
       }
     }
   },
