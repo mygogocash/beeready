@@ -1,4 +1,4 @@
-import { pathStates } from '@beeready/shared';
+import { SITE_CONFIG, pathStates } from '@beeready/shared';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -29,7 +29,7 @@ export default function Home() {
       setShowLegacyGp(true);
       return;
     }
-    if (window.location.hostname === 'beeready.ing') {
+    if (window.location.hostname === SITE_CONFIG.prodHost) {
       setShowLegacyGp(false);
       return;
     }

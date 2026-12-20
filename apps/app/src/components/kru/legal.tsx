@@ -1,3 +1,4 @@
+import { SITE_CONFIG } from '@beeready/shared';
 import { View } from 'react-native';
 
 import { Card, Highlight, Pill, Text } from '@/components/bee';
@@ -13,13 +14,13 @@ import { useTrialDays, withDays } from '@/lib/trial-days';
  */
 
 export const LEGAL_UPDATED = '13 ธันวาคม 2569';
-export const LEGAL_CONTACT = { email: 'info@formulal.cc', line: '@614mmwyf' } as const;
+export const LEGAL_CONTACT = { email: SITE_CONFIG.supportEmail, line: SITE_CONFIG.lineOaHandle } as const;
 
 /** The company that runs BeeReady (registered 11 Sep 2569, Surin; the registration number is also its tax ID). */
 export const LEGAL_ENTITY = {
-  name: 'บริษัท ฟอร์มูลา แอล จำกัด (FORMULA L CO., LTD.)',
-  registration: '0325569001601',
-  address: '88 หมู่ 7 ถนนสุรินทร์-ช่องจอม ตำบลกังแอน อำเภอปราสาท จังหวัดสุรินทร์ 32140',
+  name: SITE_CONFIG.companyLegalName,
+  registration: SITE_CONFIG.companyRegistration,
+  address: SITE_CONFIG.companyAddress,
 } as const;
 
 const OPERATOR = `${LEGAL_ENTITY.name} ทะเบียนนิติบุคคลและเลขประจำตัวผู้เสียภาษี ${LEGAL_ENTITY.registration} ที่อยู่ ${LEGAL_ENTITY.address}`;

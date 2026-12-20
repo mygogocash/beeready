@@ -1,3 +1,4 @@
+import { SITE_CONFIG } from '@beeready/shared';
 import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -9,7 +10,7 @@ function isKruHome(): boolean {
   if (typeof window === 'undefined' || !window.location) return false;
   return (
     window.location.pathname?.startsWith('/kru') ||
-    window.location.hostname === 'beeready.ing'
+    window.location.hostname === SITE_CONFIG.prodHost
   );
 }
 

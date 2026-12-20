@@ -1,3 +1,4 @@
+import { DEFAULT_PROMO, KRU_CATALOG, copyrightLine } from '@beeready/shared';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
@@ -178,7 +179,7 @@ export default function UiKit() {
           <Button label="เริ่มทำ" busy />
           <Button label="ปิดอยู่" disabled />
           <Button size="sm" variant="outline" label="ดูเฉลย" />
-          <Button size="lg" variant="honey" label="สมัครเพื่อทดลองใช้ฟรี 30 วัน" />
+          <Button size="lg" variant="honey" label={`สมัครเพื่อทดลองใช้ฟรี ${DEFAULT_PROMO.trialDays} วัน`} />
         </View>
         <View className="flex-row flex-wrap items-center gap-6">
           <BackButton href="/kru/ui-kit" label="Back" />
@@ -304,7 +305,7 @@ export default function UiKit() {
           <Button label="Start practice" />
         </NumberedRow>
         <NumberedRow n="02" title="ผ่านแล้ว" meta="8 ชุด" href="/kru/ui-kit" />
-        <FaqItem q="ทดลองใช้ฟรี 30 วัน ได้อะไรบ้าง" a="ใช้ได้ทุกบทเรียนและชุดฝึกตลอด 30 วัน" open={faq === 0} onPress={() => setFaq(faq === 0 ? -1 : 0)} />
+        <FaqItem q={`ทดลองใช้ฟรี ${DEFAULT_PROMO.trialDays} วัน ได้อะไรบ้าง`} a={`ใช้ได้ทุกบทเรียนและชุดฝึกตลอด ${DEFAULT_PROMO.trialDays} วัน`} open={faq === 0} onPress={() => setFaq(faq === 0 ? -1 : 0)} />
       </Section>
 
       <Section title="Bars and score chart">
@@ -370,7 +371,7 @@ export default function UiKit() {
         </View>
         <ToastView text="เชื่อมต่ออินเทอร์เน็ตไม่ได้" tone="error" onClose={() => undefined} testID="toast-sample-error" />
         <Loading />
-        <EmptyState art={<Bee width={72} />} title="ยังไม่มีชุดที่ผ่าน" description="ชุดที่ได้ 60% ขึ้นไปจะมาอยู่ที่นี่ พร้อมเฉลยให้ดูซ้ำได้ตลอด" action={<Button variant="honey" label="ไปเลือกชุดฝึก" />} />
+        <EmptyState art={<Bee width={72} />} title="ยังไม่มีชุดที่ผ่าน" description={`ชุดที่ได้ ${KRU_CATALOG.passPct}% ขึ้นไปจะมาอยู่ที่นี่ พร้อมเฉลยให้ดูซ้ำได้ตลอด`} action={<Button variant="honey" label="ไปเลือกชุดฝึก" />} />
         <EmptyState kind="no-results" title="ไม่พบบทเรียนในตัวกรองนี้" description="ลองเลือก All เพื่อดูบทเรียนทั้งหมด" action={<Button variant="outline" size="sm" label="ล้างตัวกรอง" />} />
         <TextField label="รหัสผ่าน" value="honey123" onChange={() => undefined} secure />
       </Section>
@@ -382,7 +383,7 @@ export default function UiKit() {
         </PartBannerCard>
         <LessonBanner kicker="ภาค ก. · English · Grammar บทที่ 4" title="Active และ Passive Voice" subtitle="ดูให้ออกว่าใครเป็นผู้ทำ ใครถูกทำ แล้วเลือก be + V.3 ให้ถูก tense" />
         <InfoHero title="เกี่ยวกับ BeeReady" subtitle="เรียนทีละนิด ฝึกให้สม่ำเสมอ และรู้ว่าต้องเน้นตรงไหน" art="about" />
-        <DarkStrip title="พร้อมเริ่มเตรียมสอบแล้วหรือยัง" action={<Button variant="honey" label="สมัครฟรี 30 วัน" />} />
+        <DarkStrip title="พร้อมเริ่มเตรียมสอบแล้วหรือยัง" action={<Button variant="honey" label={`สมัครฟรี ${DEFAULT_PROMO.trialDays} วัน`} />} />
         <QuoteSlider
           quotes={[
             ['วันนี้ทำได้แค่ชุดเดียวก็ไม่เป็นไร ทุกข้อที่ฝึกคือคะแนนที่เก็บไว้ในวันสอบ', 'สู้ต่ออีกนิด'],
@@ -457,7 +458,7 @@ export default function UiKit() {
           { label: 'ติดต่อเรา', href: '/kru/contact' },
         ]}
         tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
-        copyright="© 2026 BeeReady"
+        copyright={copyrightLine()}
       />
     </ScrollView>
   );

@@ -1,4 +1,4 @@
-import type { BillingStatus, PassPlan } from '@beeready/shared';
+import { type BillingStatus, PASS_DAYS, type PassPlan } from '@beeready/shared';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
@@ -81,13 +81,13 @@ export function PlanCard({ userId }: { userId: string }) {
       )}
       <View className="gap-2">
         <T className="text-sm text-ink-700" testID="plan-month-price">
-          รายเดือน (30 วัน) {month.list > month.price ? <T className="text-sm text-ink-500 line-through">{baht(month.list)} </T> : null}<T className="font-bold text-navy-900">{baht(month.price)}</T>
+          รายเดือน ({PASS_DAYS.month} วัน) {month.list > month.price ? <T className="text-sm text-ink-500 line-through">{baht(month.list)} </T> : null}<T className="font-bold text-navy-900">{baht(month.price)}</T>
         </T>
         <Button testID="plan-month" label={`ซื้อรายเดือน ${baht(month.price)}`} busy={busy === 'month'} disabled={!!busy} onPress={() => go('month')} />
       </View>
       <View className="gap-2">
         <T className="text-sm text-ink-700" testID="plan-year-price">
-          รายปี (365 วัน) {year.list > year.price ? <T className="text-sm text-ink-500 line-through">{baht(year.list)} </T> : null}<T className="font-bold text-navy-900">{baht(year.price)}</T> <T className="text-sm text-ink-500">ไม่ถึงวันละบาท</T>
+          รายปี ({PASS_DAYS.year} วัน) {year.list > year.price ? <T className="text-sm text-ink-500 line-through">{baht(year.list)} </T> : null}<T className="font-bold text-navy-900">{baht(year.price)}</T> <T className="text-sm text-ink-500">ไม่ถึงวันละบาท</T>
         </T>
         <Button testID="plan-year" variant="ghost" label={`ซื้อรายปี ${baht(year.price)}`} busy={busy === 'year'} disabled={!!busy} onPress={() => go('year')} />
       </View>

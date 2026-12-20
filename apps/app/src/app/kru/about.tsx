@@ -1,3 +1,4 @@
+import { KRU_CATALOG } from '@beeready/shared';
 import { View } from 'react-native';
 
 import { Button, Card, DarkStrip, Highlight, InfoHero, Text } from '@/components/bee';
@@ -7,7 +8,7 @@ import { useTrialDays } from '@/lib/trial-days';
 const POINTS = [
   ['เรียนสั้น ๆ', 'บทเรียนสั้น อ่านจบได้ในไม่กี่นาที เขียนจดบน iPad ได้เหมือนกระดาษ'],
   ['ฝึกจนมั่นใจ', 'ชุดฝึกใหม่ได้ไม่จำกัด ดูเฉลยทุกข้อหลังทำครบทั้งชุด'],
-  ['รู้ว่าต้องเน้นอะไร', 'ดูคะแนนเทียบเกณฑ์ 60% ทุกภาค แล้วเลือกฝึกตรงจุดที่ยังอ่อน'],
+  ['รู้ว่าต้องเน้นอะไร', `ดูคะแนนเทียบเกณฑ์ ${KRU_CATALOG.passPct}% ทุกภาค แล้วเลือกฝึกตรงจุดที่ยังอ่อน`],
 ] as const;
 
 /** About us (placeholder copy from the design). */

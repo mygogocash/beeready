@@ -62,21 +62,23 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * `cf deploy --secrets-file`). Local: the gitignored .dev.vars file.
  */
 
-const ACCOUNT_ID = "187ab61ed9dbc6e616cb23e6b95aa8f1"; // GoGoCash
+const ACCOUNT_ID = process.env.CF_ACCOUNT_ID || "187ab61ed9dbc6e616cb23e6b95aa8f1"; // GoGoCash
 
 const LINE_CHANNEL_ID_PLACEHOLDER = "REPLACE_WITH_LINE_CHANNEL_ID";
 
-const GOOGLE_CLIENT_ID = "756656922343-62nd4hi07jehhbdalnuedcs01cjp2qp4.apps.googleusercontent.com";
-const LINE_LOGIN_CHANNEL_ID = "2013297080";
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "756656922343-62nd4hi07jehhbdalnuedcs01cjp2qp4.apps.googleusercontent.com";
+const LINE_LOGIN_CHANNEL_ID = process.env.LINE_LOGIN_CHANNEL_ID || "2013297080";
 const FIREBASE_CONFIG = {
-	apiKey: "AIzaSyBd9S89d1UZVNaUnrwZGr9hfuC6qZ1UaME",
-	authDomain: "beeready-676aa.firebaseapp.com",
-	projectId: "beeready-676aa",
+	apiKey: process.env.FIREBASE_API_KEY || "AIzaSyBd9S89d1UZVNaUnrwZGr9hfuC6qZ1UaME",
+	authDomain: process.env.FIREBASE_AUTH_DOMAIN || "beeready-676aa.firebaseapp.com",
+	projectId: process.env.FIREBASE_PROJECT_ID || "beeready-676aa",
 } as const;
-const APPLE_BUNDLE_ID = "ing.beeready.app";
-const APPLE_CLIENT_ID = "ing.beeready.app.web";
-const APPLE_TEAM_ID = "N66J8AA6TA";
-const APPLE_KEY_ID = "A35326353Z";
+const APPLE_BUNDLE_ID = process.env.APPLE_BUNDLE_ID || "ing.beeready.app";
+const APPLE_CLIENT_ID = process.env.APPLE_CLIENT_ID || "ing.beeready.app.web";
+const APPLE_TEAM_ID = process.env.APPLE_TEAM_ID || "N66J8AA6TA";
+const APPLE_KEY_ID = process.env.APPLE_KEY_ID || "A35326353Z";
+const PROD_HOST = process.env.PROD_HOST || "beeready.ing";
+const PROD_WWW_HOST = process.env.PROD_WWW_HOST || "www.beeready.ing";
 
 const MODES = {
 	dev: {
@@ -86,7 +88,7 @@ const MODES = {
 		r2: { name: "beeready-kru-content-dev" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
-		lineMiniAppChannelId: "2013293537" as string,
+		lineMiniAppChannelId: (process.env.LINE_MINI_APP_CHANNEL_ID_DEV || "2013293537") as string,
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
 		// Empty = Google sign-in off; the app hides the button.
 		googleClientId: GOOGLE_CLIENT_ID as string,
@@ -113,7 +115,7 @@ const MODES = {
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
 		r2: { name: "beeready-kru-content-staging" },
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
-		lineMiniAppChannelId: "2013293538" as string,
+		lineMiniAppChannelId: (process.env.LINE_MINI_APP_CHANNEL_ID_STAGING || "2013293538") as string,
 		googleClientId: GOOGLE_CLIENT_ID as string,
 		firebase: FIREBASE_CONFIG,
 		appleBundleId: APPLE_BUNDLE_ID,
@@ -134,11 +136,11 @@ const MODES = {
 	// a bare `cf deploy` must never reach the live site. Served only on its custom domain.
 	prod: {
 		name: "beeready-prod",
-		url: "https://beeready.ing",
+		url: `https://${PROD_HOST}`,
 		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
 		r2: { name: "beeready-kru-content-prod" },
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
-		lineMiniAppChannelId: "2013293539" as string,
+		lineMiniAppChannelId: (process.env.LINE_MINI_APP_CHANNEL_ID_PROD || "2013293539") as string,
 		googleClientId: GOOGLE_CLIENT_ID as string,
 		firebase: FIREBASE_CONFIG,
 		appleBundleId: APPLE_BUNDLE_ID,
@@ -356,7 +358,7 @@ export default defineConfig((ctx) => {
 			// to issue 301 redirects (src/index.ts). The beeready.ing zone is active in the
 			// GoGoCash Cloudflare account.
 			workersDev: ctx.mode !== "prod",
-			...(ctx.mode === "prod" ? { domains: ["beeready.ing", "www.beeready.ing"] } : {}),
+			...(ctx.mode === "prod" ? { domains: [PROD_HOST, PROD_WWW_HOST] } : {}),
 			previewUrls: false,
 			observability: {
 				enabled: true,

@@ -1,6 +1,7 @@
+import { DEFAULT_PROMO, SITE_CONFIG } from '@beeready/shared';
 import type { Env } from '../env';
 
-const DEFAULT_FROM = 'BeeReady <noreply@formulal.cc>';
+const DEFAULT_FROM = SITE_CONFIG.defaultMailFrom;
 
 const RESEND_TIMEOUT_MS = 10_000;
 
@@ -46,7 +47,7 @@ function mailHtml(env: Env, o: { bee: string; title: string; line: string; butto
     `<body style="margin:0;padding:24px 12px;background:#F4EFE6;font-family:${font};color:${c}">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#ffffff;border:1.5px solid ${c};border-radius:28px;box-shadow:0 5px 0 ${c};border-collapse:separate;overflow:hidden">` +
-    `<tr><td align="center" style="padding:24px;border-bottom:1.5px dashed #EADBBE"><img src="${base}/mail/logo.png" alt="BeeReady" height="38" style="display:block;height:38px;width:auto;border:0"></td></tr>` +
+    `<tr><td align="center" style="padding:24px;border-bottom:1.5px dashed #EADBBE"><img src="${base}/mail/logo.png" alt="${esc(SITE_CONFIG.name)}" height="38" style="display:block;height:38px;width:auto;border:0"></td></tr>` +
     `<tr><td align="center" style="padding:36px 28px">` +
     `<img src="${base}/mail/${o.bee}.png" alt="" width="130" height="130" style="display:block;width:130px;height:130px;border:0">` +
     `<h1 style="margin:12px 0 0;font-family:${head};font-size:24px;line-height:1.35;font-weight:700;color:${c}">${esc(o.title)}</h1>` +
@@ -56,18 +57,18 @@ function mailHtml(env: Env, o: { bee: string; title: string; line: string; butto
     `</td></tr></table>` +
     `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#8A7767">${esc(o.note)}</p>` +
     `</td></tr>` +
-    `<tr><td align="center" style="padding:18px 24px;border-top:1px solid #EADBBE;font-size:12px;line-height:1.6;color:#8A7767">บริษัท ฟอร์มูลา แอล จำกัด · info@formulal.cc<br>คุณได้รับอีเมลนี้เพราะมีการใช้อีเมลนี้ที่ BeeReady</td></tr>` +
+    `<tr><td align="center" style="padding:18px 24px;border-top:1px solid #EADBBE;font-size:12px;line-height:1.6;color:#8A7767">${esc(SITE_CONFIG.companyNameTh)} · ${esc(SITE_CONFIG.supportEmail)}<br>คุณได้รับอีเมลนี้เพราะมีการใช้อีเมลนี้ที่ ${esc(SITE_CONFIG.name)}</td></tr>` +
     `</table></td></tr></table></body></html>`
   );
 }
 
 /** The "confirm your email" mail (Thai), sent through Resend. Throws if Resend refuses it. */
-export async function verificationMail(env: Env, user: { email: string; name: string }, url: string, trialDays = 30): Promise<void> {
-  const line = `กดปุ่มด้านล่างเพื่อเริ่มใช้ BeeReady ฟรี ${trialDays} วัน`;
+export async function verificationMail(env: Env, user: { email: string; name: string }, url: string, trialDays = DEFAULT_PROMO.trialDays): Promise<void> {
+  const line = `กดปุ่มด้านล่างเพื่อเริ่มใช้ ${SITE_CONFIG.name} ฟรี ${trialDays} วัน`;
   const note = 'ลิงก์ใช้ได้ 24 ชั่วโมง ถ้าคุณไม่ได้สมัคร ไม่ต้องทำอะไร';
   const text = ['อีกขั้นเดียว ก็เริ่มได้เลย!', '', line, url, '', note].join('\n');
   const html = mailHtml(env, { bee: 'bee-contact-envelope', title: 'อีกขั้นเดียว ก็เริ่มได้เลย!', line, button: 'ยืนยันอีเมล', url, note });
-  await sendResend(env, user.email, 'ยืนยันอีเมล BeeReady', text, html);
+  await sendResend(env, user.email, `ยืนยันอีเมล ${SITE_CONFIG.name}`, text, html);
 }
 
 /** The "reset your password" mail (Thai), sent through Resend. Throws if Resend refuses it. */
@@ -76,5 +77,5 @@ export async function resetPasswordMail(env: Env, user: { email: string; name: s
   const note = 'ลิงก์ใช้ได้ 1 ชั่วโมง ถ้าคุณไม่ได้ขอ ไม่ต้องทำอะไร รหัสเดิมยังใช้ได้';
   const text = ['ลืมรหัสผ่านใช่ไหม?', '', line, url, '', note].join('\n');
   const html = mailHtml(env, { bee: 'bee-thinking', title: 'ลืมรหัสผ่านใช่ไหม?', line, button: 'ตั้งรหัสผ่านใหม่', url, note });
-  await sendResend(env, user.email, 'รีเซ็ตรหัสผ่าน BeeReady', text, html);
+  await sendResend(env, user.email, `รีเซ็ตรหัสผ่าน ${SITE_CONFIG.name}`, text, html);
 }

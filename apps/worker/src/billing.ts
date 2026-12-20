@@ -3,6 +3,7 @@ import {
   PASS_DAYS,
   type PaymentRow,
   type PassPlan,
+  SITE_CONFIG,
 } from '@beeready/shared';
 import { Hono } from 'hono';
 import Stripe from 'stripe';
@@ -84,8 +85,8 @@ async function lettersFor(key: string): Promise<string> {
 }
 
 const NAMES: Record<PassPlan, string> = {
-  month: 'BeeReady พาสรายเดือน (30 วัน)',
-  year: 'BeeReady พาสรายปี (365 วัน)',
+  month: `${SITE_CONFIG.name} พาสรายเดือน (${PASS_DAYS.month} วัน)`,
+  year: `${SITE_CONFIG.name} พาสรายปี (${PASS_DAYS.year} วัน)`,
 };
 
 export interface CheckoutOptions {

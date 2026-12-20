@@ -1,20 +1,25 @@
+import { PASS_DAYS, SITE_CONFIG, copyrightLine, type PublicConfigResponse } from '@beeready/shared';
 import { useEffect, useState } from 'react';
 
 import { useKruFonts } from '@/lib/fonts';
 
 import {
   CURRICULUM_SUBJECTS,
-  DEFAULT_PRICE_VALUES,
-  EXAM_OPEN_ISO,
-  FAQ_ITEMS,
+  DEFAULT_PUBLIC_CONFIG,
   FEATURE_ITEMS,
   IPAD_BENEFITS,
-  LANDING_JSON_LD,
   LINE_OA_URL,
+  MAJOR_COUNT,
+  PART_A_LESSON_COUNT,
+  PART_A_SUBJECT_COUNT,
   PART_SUMMARY_CARDS,
+  SAMPLE_CORRECT_CHOICE,
   SAMPLE_QUESTION,
-  SCHEDULE_ITEMS,
   SITE_URL,
+  buildFaqItems,
+  buildLandingJsonLd,
+  buildScheduleItems,
+  countdownTargetIso,
 } from './data';
 import { LANDING_CSS } from './landing-styles';
 import {
@@ -38,8 +43,8 @@ function pad2(n: number) {
   return String(Math.max(0, Math.floor(n))).padStart(2, '0');
 }
 
-function getCountdownParts(nowMs: number) {
-  const target = Date.parse(EXAM_OPEN_ISO);
+function getCountdownParts(targetIso: string, nowMs: number) {
+  const target = Date.parse(targetIso);
   const diffSec = Math.max(0, Math.floor((target - nowMs) / 1000));
   return {
     d: pad2(diffSec / 86_400),
@@ -79,23 +84,31 @@ export function LandingScreen() {
   const [openFeature, setOpenFeature] = useState<number>(0);
   const [openFaq, setOpenFaq] = useState<number>(0);
   const [countdown, setCountdown] = useState<{ d: string; h: string; m: string; s: string } | null>(null);
-  const [prices, setPrices] = useState(DEFAULT_PRICE_VALUES);
+  const [pubCfg, setPubCfg] = useState<PublicConfigResponse>(DEFAULT_PUBLIC_CONFIG);
 
   useEffect(() => {
-    setCountdown(getCountdownParts(Date.now()));
-    const timer = setInterval(() => setCountdown(getCountdownParts(Date.now())), 1000);
+    const tick = () => {
+      const now = Date.now();
+      setCountdown(getCountdownParts(countdownTargetIso(pubCfg.officialDates, now), now));
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [pubCfg.officialDates]);
 
   useEffect(() => {
     let alive = true;
-    fetch('/api/billing/status', { credentials: 'same-origin' })
+    fetch('/api/public-config', { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((json: { prices?: { month?: { price: number; list: number }; year?: { price: number; list: number } } } | null) => {
-        if (!alive || !json?.prices) return;
-        setPrices({
-          month: json.prices.month ?? DEFAULT_PRICE_VALUES.month,
-          year: json.prices.year ?? DEFAULT_PRICE_VALUES.year,
+      .then((json: Partial<PublicConfigResponse> | null) => {
+        if (!alive || !json) return;
+        setPubCfg({
+          officialDates: Array.isArray(json.officialDates) && json.officialDates.length > 0 ? json.officialDates : DEFAULT_PUBLIC_CONFIG.officialDates,
+          pricing: json.pricing ?? DEFAULT_PUBLIC_CONFIG.pricing,
+          trialDays: typeof json.trialDays === 'number' ? json.trialDays : DEFAULT_PUBLIC_CONFIG.trialDays,
+          maxDevices: typeof json.maxDevices === 'number' ? json.maxDevices : DEFAULT_PUBLIC_CONFIG.maxDevices,
+          passPct: typeof json.passPct === 'number' ? json.passPct : DEFAULT_PUBLIC_CONFIG.passPct,
+          freeRoundSize: typeof json.freeRoundSize === 'number' ? json.freeRoundSize : DEFAULT_PUBLIC_CONFIG.freeRoundSize,
         });
       })
       .catch(() => undefined);
@@ -104,6 +117,10 @@ export function LandingScreen() {
     };
   }, []);
 
+  const scheduleItems = buildScheduleItems(pubCfg.officialDates);
+  const allDatesConfirmed = pubCfg.officialDates.length > 0 && pubCfg.officialDates.every((d) => d.confirmed);
+  const faqItems = buildFaqItems(pubCfg);
+  const jsonLd = buildLandingJsonLd(pubCfg);
   const pickedCorrect = pickedChoice !== null ? SAMPLE_QUESTION.choices[pickedChoice]?.correct === true : false;
   const cd = countdown ?? { d: '--', h: '--', m: '--', s: '--' };
 
@@ -111,7 +128,7 @@ export function LandingScreen() {
     <div className="br-land" data-testid="landing-screen">
       <LandingHead />
       <LandingStyleSheet css={LANDING_CSS} />
-      <JsonLdScript data={LANDING_JSON_LD} />
+      <JsonLdScript data={jsonLd} />
 
       <div className="br-hband">
         <SemanticHeader>
@@ -125,14 +142,14 @@ export function LandingScreen() {
                   เข้าสู่ระบบ
                 </SemanticLink>
                 <SemanticLink href="/kru/login" className="br-btn br-btn-honey br-btn-sm">
-                  สมัครฟรี 30 วัน
+                  สมัครฟรี {pubCfg.trialDays} วัน
                 </SemanticLink>
               </div>
             </SemanticNav>
           </div>
         </SemanticHeader>
 
-        <SemanticSection className="s-hero" ariaLabel="แนะนำ BeeReady">
+        <SemanticSection className="s-hero" ariaLabel={`แนะนำ ${SITE_CONFIG.name}`}>
           <div className="br-inner">
             <div className="br-hero-grid">
               <div className="br-hero-copy">
@@ -142,7 +159,7 @@ export function LandingScreen() {
                   แบบง่าย ๆ ทีละก้าว
                 </H1>
                 <P className="br-lead">
-                  เรียนสั้น ๆ ทำข้อสอบ แล้วอ่านเฉลยพร้อมเหตุผล ครบทั้งภาค ก ข และ ค ในที่เดียว เริ่มวันนี้ ฟรี 30 วัน ไม่ต้องใช้บัตรเครดิต
+                  เรียนสั้น ๆ ทำข้อสอบ แล้วอ่านเฉลยพร้อมเหตุผล ครบทั้งภาค ก ข และ ค ในที่เดียว เริ่มวันนี้ ฟรี {pubCfg.trialDays} วัน ไม่ต้องใช้บัตรเครดิต
                 </P>
                 <div className="br-ctas">
                   <SemanticLink href="/free" className="br-btn br-btn-dark">
@@ -204,7 +221,7 @@ export function LandingScreen() {
                 {pickedChoice !== null ? (
                   <div className="br-tq-res" role="status">
                     <div>
-                      <strong>{pickedCorrect ? 'ถูกต้อง! เก่งมาก' : 'ใกล้แล้ว คำตอบที่ถูกคือ ข. 850 บาท'}</strong>
+                      <strong>{pickedCorrect ? 'ถูกต้อง! เก่งมาก' : `ใกล้แล้ว คำตอบที่ถูกคือ ${SAMPLE_CORRECT_CHOICE.key}. ${SAMPLE_CORRECT_CHOICE.label}`}</strong>
                       <span>{SAMPLE_QUESTION.correctExplanation}</span>
                     </div>
                     <SemanticLink href="/kru/login" className="br-btn br-btn-dark br-btn-sm">
@@ -251,10 +268,10 @@ export function LandingScreen() {
           <div className="br-inner">
             <div className="br-sec-head">
               <H2 className="br-label">กำหนดการสมัครและสอบ</H2>
-              <P className="br-muted">วันที่ตัวอย่างจากปฏิทินในแอป (ร่าง รอเช็กกับประกาศทางการ)</P>
+              <P className="br-muted">{allDatesConfirmed ? 'กำหนดการตามประกาศทางการล่าสุด' : 'วันที่ตัวอย่างจากปฏิทินในแอป (ร่าง รอเช็กกับประกาศทางการ)'}</P>
             </div>
             <div className="br-ag-list">
-              {SCHEDULE_ITEMS.map((item) => (
+              {scheduleItems.map((item) => (
                 <div key={item.title} className="br-ag-row">
                   <div className="br-ag-date">
                     <strong>{item.date}</strong>
@@ -365,7 +382,7 @@ export function LandingScreen() {
           <div className="br-inner">
             <div className="br-sec-head">
               <H2 className="br-label">บทเรียนที่มี</H2>
-              <P className="br-muted">ภาค ก ครบ 3 วิชา 12 บทเรียน พร้อมภาค ข 14 วิชาเอก และภาค ค</P>
+              <P className="br-muted">ภาค ก ครบ {PART_A_SUBJECT_COUNT} วิชา {PART_A_LESSON_COUNT} บทเรียน พร้อมภาค ข {MAJOR_COUNT} วิชาเอก และภาค ค</P>
             </div>
             <div className="br-les-grid">
               {CURRICULUM_SUBJECTS.map((sub) => (
@@ -374,7 +391,7 @@ export function LandingScreen() {
                     <SemanticImg src={sub.icon} alt="" width={54} height={54} />
                     <div>
                       <strong>{sub.name}</strong>
-                      <span>{sub.count}</span>
+                      <span>{sub.lessons.length} บทเรียน</span>
                     </div>
                   </div>
                   {sub.lessons.map((l) => (
@@ -434,8 +451,8 @@ export function LandingScreen() {
               <SemanticArticle className="br-prc">
                 <H3>รายเดือน</H3>
                 <div className="br-prp">
-                  <b>฿{prices.month.price.toLocaleString('th-TH')}</b>
-                  <span>/ 30 วัน</span>
+                  <b>฿{pubCfg.pricing.month.toLocaleString('th-TH')}</b>
+                  <span>/ {PASS_DAYS.month} วัน</span>
                 </div>
                 <P className="br-muted">ลองเริ่มเดือนเดียวก็ได้</P>
                 <ul>
@@ -452,11 +469,11 @@ export function LandingScreen() {
                 <span className="br-prb">คุ้มสุด</span>
                 <H3>รายปี</H3>
                 <div className="br-prp">
-                  <b>฿{prices.year.price.toLocaleString('th-TH')}</b>
-                  {prices.year.list > prices.year.price ? <s>฿{prices.year.list.toLocaleString('th-TH')}</s> : null}
-                  <span>/ 365 วัน</span>
+                  <b>฿{pubCfg.pricing.year.toLocaleString('th-TH')}</b>
+                  {pubCfg.pricing.yearList > pubCfg.pricing.year ? <s>฿{pubCfg.pricing.yearList.toLocaleString('th-TH')}</s> : null}
+                  <span>/ {PASS_DAYS.year} วัน</span>
                 </div>
-                <P>ไม่ถึงวันละบาท</P>
+                <P>{pubCfg.pricing.year < PASS_DAYS.year ? 'ไม่ถึงวันละบาท' : 'จ่ายครั้งเดียว'}</P>
                 <ul>
                   <li>✓ ทุกอย่างเหมือนรายเดือน</li>
                   <li>✓ ประหยัดกว่าจ่ายรายเดือนเกือบครึ่ง</li>
@@ -475,7 +492,7 @@ export function LandingScreen() {
                 </div>
                 <P className="br-muted">จ่ายเฉพาะบทที่อยากเรียน</P>
                 <ul>
-                  <li>✓ เลือกจากบทเรียนทั้ง 12 บทของภาค ก</li>
+                  <li>✓ เลือกจากบทเรียนทั้ง {PART_A_LESSON_COUNT} บทของภาค ก</li>
                   <li>✓ เฉลยพร้อมเหตุผลทุกข้อในบทที่ซื้อ</li>
                   <li>✓ ดูราคาแต่ละบทก่อนซื้อ</li>
                 </ul>
@@ -484,7 +501,7 @@ export function LandingScreen() {
                 </SemanticLink>
               </SemanticArticle>
             </div>
-            <P className="br-pr-note">เข้าสู่ระบบแล้วใช้ฟรี 30 วันก่อน ไม่ต้องใส่บัตร</P>
+            <P className="br-pr-note">เข้าสู่ระบบแล้วใช้ฟรี {pubCfg.trialDays} วันก่อน ไม่ต้องใส่บัตร</P>
           </div>
         </SemanticSection>
 
@@ -498,7 +515,7 @@ export function LandingScreen() {
                 <SemanticImg src="/landing-img/s/bee-thinking.svg" alt="" width={160} height={160} />
               </div>
               <div className="br-acc-list">
-                {FAQ_ITEMS.map((item, i) => {
+                {faqItems.map((item, i) => {
                   const open = openFaq === i;
                   const panelId = `faq-panel-${i}`;
                   return (
@@ -541,14 +558,14 @@ export function LandingScreen() {
               </SemanticNav>
             </div>
             <SemanticLink href={LINE_OA_URL} external className="br-ft-line">
-              แอดไลน์ @614mmwyf
+              แอดไลน์ {SITE_CONFIG.lineOaHandle}
             </SemanticLink>
           </div>
           <P className="br-ft-tag">
             เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน
           </P>
           <div className="br-ft-bot">
-            <span>© 2026 BeeReady</span>
+            <span>{copyrightLine()}</span>
             <SemanticLink href="/kru/privacy">นโยบายความเป็นส่วนตัว</SemanticLink>
             <SemanticLink href="/kru/terms">เงื่อนไขการใช้งาน</SemanticLink>
           </div>

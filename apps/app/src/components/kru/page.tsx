@@ -1,4 +1,4 @@
-import { type Avatar, bangkokDay, formatThaiDate, trialPillText } from '@beeready/shared';
+import { type Avatar, bangkokDay, copyrightLine, formatThaiDate, trialPillText } from '@beeready/shared';
 import { type Href, router, usePathname } from 'expo-router';
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, View } from 'react-native';
@@ -190,7 +190,7 @@ function Footer() {
         { label: 'เงื่อนไขการใช้งาน', href: '/kru/terms' },
       ]}
       tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
-      copyright="© 2026 BeeReady"
+      copyright={copyrightLine()}
     />
   );
 }
