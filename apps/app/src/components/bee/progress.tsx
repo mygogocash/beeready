@@ -76,7 +76,7 @@ export function PassBar({
   return (
     <View style={width ? { width: '100%', maxWidth: width } : undefined} className="gap-1" {...barProps(pct, label)}>
       <View className={`h-3 rounded-full border ${tone === 'dark' ? 'border-white/60 bg-transparent' : 'border-cocoa-900 bg-white'}`}>
-        <View style={[{ width: `${grown ? clamp(pct ?? 0) : 0}%`, backgroundColor: barFill }, webTransition('width', 900)]} className="h-full rounded-full" />
+        <View style={{ width: `${grown ? clamp(pct ?? 0) : 0}%`, backgroundColor: barFill, ...webTransition('width', 900) }} className="h-full rounded-full" />
         <View style={{ left: `${passPct}%`, backgroundColor: color.sky }} className="absolute -bottom-1.5 -top-1.5 w-[3px] rounded" />
       </View>
       {showLabel ? (

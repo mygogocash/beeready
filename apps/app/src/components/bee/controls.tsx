@@ -220,7 +220,7 @@ export function NumberedRow({
     return (
       <InView>
         <Link href={href} asChild>
-          <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={meta ? `${title} ${meta}` : title} style={[shadow, PRESS]} className={`${box} flex-row items-center justify-between gap-4 active:scale-[0.97] active:opacity-90`}>
+          <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={meta ? `${title} ${meta}` : title} style={{ ...shadow, ...PRESS }} className={`${box} flex-row items-center justify-between gap-4 active:scale-[0.97] active:opacity-90`}>
             {head}
           </Pressable>
         </Link>

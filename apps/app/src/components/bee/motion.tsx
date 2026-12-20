@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, type StyleProp, View, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, type StyleProp, View, type ViewStyle } from 'react-native';
 
 /**
  * Motion (picked design options "Apple: purposeful motion" + "Framer: micro-interactions").
@@ -175,7 +175,7 @@ export function InView({ kind = 'rise', children, className, style, onShow }: { 
         ? ({ opacity: 1, transition: `opacity .45s ${OUT_CSS} ${delay}ms, transform ${kind === 'slide' ? '.6s' : '.75s'} ${kind === 'slide' ? OUT_CSS : SPRING_CSS} ${delay}ms` } as unknown as ViewStyle)
         : null;
   return (
-    <View ref={ref as never} className={className} style={[style, motion]}>
+    <View ref={ref as never} className={className} style={StyleSheet.flatten([style, motion])}>
       {children}
     </View>
   );
