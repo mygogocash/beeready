@@ -5,7 +5,7 @@ import { Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewSt
 
 import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text, TextField, TextLink, webTransition } from '@/components/bee';
 
-import { LockSheet } from '@/components/kru/guest';
+import { LockSheet } from '@/components/kru/lock-sheet';
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
@@ -112,7 +112,7 @@ export default function AllLessons() {
   };
 
   return (
-    <KruPage testID="kru-lessons" auth={guest ? 'public' : undefined}>
+    <KruPage testID="kru-lessons" auth={guest ? 'public' : undefined} guestTabs={guest}>
       <BackLink href={guest ? '/kru' : `/kru/part?id=${part.id}`} label="กลับ" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
       <SectionTitle title="บทเรียนทั้งหมด" sub={`บทเรียนทั้งหมดของ ${part.title}`} />

@@ -239,6 +239,7 @@ export function KruPage({
   ssr = false,
   testID,
   onScroll,
+  guestTabs = false,
 }: {
   children: ReactNode;
   /**
@@ -250,13 +251,15 @@ export function KruPage({
   ssr?: boolean;
   testID?: string;
   onScroll?: (y: number, height: number) => void;
+  /** Guest mode pages (auth 'public', signed out): the phone app keeps the same tab bar, locked tabs ask to sign up. */
+  guestTabs?: boolean;
 }) {
   // Pages read the query string (?id=) and the session, which the static HTML cannot know: render
   // the content after mount only unless `ssr` is explicitly enabled for static-safe public pages.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   // Phone app: the bottom tab bar on signed-in pages (header menu stays for web and LINE).
-  const tabs = mounted && auth === undefined && showTabBar();
+  const tabs = mounted && (auth === undefined || guestTabs) && showTabBar();
   const page = (
     <View className="flex-1 bg-white">
       <ScrollView
@@ -288,7 +291,7 @@ export function KruPage({
         </View>
         <Footer auth={auth} />
       </ScrollView>
-      {tabs ? <KruTabBar /> : null}
+      {tabs ? <KruTabBar guest={guestTabs} /> : null}
       <KruToast />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
       {mounted && auth === undefined ? <TrialEndedPopup /> : null}
