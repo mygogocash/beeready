@@ -6,9 +6,9 @@ import { Icon } from './icons';
 import { IconButton, Screen, T } from './ui';
 
 /**
- * Building blocks for the legal pages (/privacy, /terms): a draft notice, numbered sections,
- * paragraphs and bullet lists. Text in [square brackets] is a placeholder the owner must fill in;
- * it is shown on a honey highlight so it cannot be missed.
+ * Building blocks for the legal pages (/privacy, /terms): numbered sections, paragraphs and bullet
+ * lists. Text in [square brackets], if any remains, is shown on a honey highlight so it cannot be
+ * missed.
  */
 
 const PLACEHOLDER = /(\[[^\]]+\])/;
@@ -67,17 +67,6 @@ export function LegalPage({
       }
       className="gap-5 pt-2 md:pt-6"
     >
-      <View testID="legal-draft" className="gap-1 rounded-2xl border border-honey-200 bg-honey-50 px-4 py-3">
-        <View className="flex-row items-center gap-2">
-          <Icon name="info" size={18} color="#7A5600" />
-          <T className="font-bold text-honey-700">ฉบับร่าง · รอการตรวจทานทางกฎหมาย</T>
-        </View>
-        <T className="text-sm text-ink-700">
-          เอกสารนี้ยังไม่ผ่านการตรวจทานโดยนักกฎหมาย ข้อความที่อยู่ใน
-          <Text className="font-bold text-honey-700"> [วงเล็บเหลี่ยม] </Text>
-          คือข้อมูลที่ผู้ให้บริการต้องกรอกก่อนใช้จริง
-        </T>
-      </View>
       <T className="text-sm text-ink-500">
         <Filled text={`มีผลตั้งแต่: ${effective}`} />
       </T>

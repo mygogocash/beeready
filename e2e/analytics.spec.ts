@@ -1037,10 +1037,10 @@ test.describe('Cloudflare Web Analytics', () => {
 
 test.describe('privacy and terms pages', () => {
   for (const p of [
-    { path: '/privacy', testId: 'privacy-page', title: 'นโยบายความเป็นส่วนตัว', must: ['90 วัน', 'Cloudflare', 'PostHog', 'Google', '[อีเมลติดต่อ]', '[ชื่อและช่องทางติดต่อ DPO]', '[ชื่อนิติบุคคลตามกฎหมาย]', '[ที่อยู่ตามที่จดทะเบียน]'] },
-    { path: '/terms', testId: 'terms-page', title: 'ข้อกำหนดการใช้งาน', must: ['ข้อสอบตัวอย่าง', '90 วัน', '[อีเมลติดต่อ]', '[ชื่อนิติบุคคลตามกฎหมาย]'] },
+    { path: '/privacy', testId: 'privacy-page', title: 'นโยบายความเป็นส่วนตัว', must: ['90 วัน', 'Cloudflare', 'PostHog', 'Google', 'info@formulal.cc', 'FORMULA L CO., LTD.', '0325569001601', '32140', 'GoGo'] },
+    { path: '/terms', testId: 'terms-page', title: 'ข้อกำหนดการใช้งาน', must: ['ข้อสอบตัวอย่าง', '90 วัน', 'info@formulal.cc', 'FORMULA L CO., LTD.', '0325569001601', 'GoGo'] },
   ]) {
-    test(`${p.path} renders as a draft, without sideways scrolling`, async ({ page }) => {
+    test(`${p.path} renders without placeholders or sideways scrolling`, async ({ page }) => {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       const res = await page.goto(p.path);
@@ -1049,7 +1049,9 @@ test.describe('privacy and terms pages', () => {
       await expect(page).toHaveURL(new RegExp(`${p.path}$`));
       await expect(id(page, p.testId)).toBeVisible();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(p.title);
-      await expect(id(page, 'legal-draft')).toContainText('ฉบับร่าง');
+      await expect(id(page, 'legal-draft')).toHaveCount(0);
+      await expect(id(page, p.testId)).not.toContainText('[อีเมลติดต่อ]');
+      await expect(id(page, p.testId)).not.toContainText('[ชื่อนิติบุคคลตามกฎหมาย]');
       for (const text of p.must) await expect(id(page, p.testId)).toContainText(text);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
       await shot(page, `legal-${p.path.slice(1)}`);
