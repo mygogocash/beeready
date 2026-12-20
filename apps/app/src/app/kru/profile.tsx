@@ -387,7 +387,7 @@ function DevicesCard({ userId }: { userId: string }) {
       await kruApi.revokeSession(s.id, userId);
       if (s.current) {
         setKruMe(null);
-        router.replace('/kru/login');
+        router.replace('/login');
         return;
       }
       showToast('ออกจากระบบอุปกรณ์นั้นแล้ว');
@@ -539,7 +539,7 @@ function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean;
       await deleteAccount(typed.trim(), userId, { kru: true });
       if (!stillHere()) return;
       setKruMe(null);
-      router.replace('/kru/login?deleted=1');
+      router.replace('/login?deleted=1');
     } catch (e) {
       if (!stillHere()) return;
       setError(

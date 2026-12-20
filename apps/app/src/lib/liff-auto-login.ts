@@ -75,10 +75,19 @@ function redirectAfterAutoLogin() {
   const current = getKruMe();
   // Route to registration ONLY when the learner loaded and definitively lacks a profile.
   // If `current` is null (e.g. transient network failure), land on /kru so MeRetry can recover.
-  const target = current && !current.profile ? '/kru/register?step=1' : '/kru';
-  if (pathname === '/kru/login' || pathname === '/kru/login/' || pathname === '/kru/phone-auth' || pathname === '/kru/phone-auth/') {
+  const target = current && !current.profile ? '/register?step=1' : '/kru';
+  if (
+    pathname === '/login' ||
+    pathname === '/login/' ||
+    pathname === '/phone-auth' ||
+    pathname === '/phone-auth/' ||
+    pathname === '/kru/login' ||
+    pathname === '/kru/login/' ||
+    pathname === '/kru/phone-auth' ||
+    pathname === '/kru/phone-auth/'
+  ) {
     router.replace(target);
-  } else if ((pathname === '/kru/register' || pathname === '/kru/register/') && current?.profile) {
+  } else if ((pathname === '/register' || pathname === '/register/' || pathname === '/kru/register' || pathname === '/kru/register/') && current?.profile) {
     router.replace('/kru');
   }
 }

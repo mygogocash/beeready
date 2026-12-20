@@ -57,7 +57,7 @@ function getCountdownParts(targetIso: string, nowMs: number) {
 /**
  * React 19 natively hoists `<link>` and `<meta>` tags rendered in the tree straight into `<head>`
  * during static SSR, ensuring canonical/hreflang/keywords appear in the exported HTML without
- * leaking them onto inner routes like `/kru/login`.
+ * leaking them onto inner routes like `/login`.
  */
 function LandingHead() {
   return (
@@ -138,10 +138,10 @@ export function LandingScreen() {
                 <SemanticImg src="/landing-img/BeeReady-Color.svg" alt="BeeReady" width={191} height={52} priority />
               </SemanticLink>
               <div className="br-nr">
-                <SemanticLink href="/kru/login" className="br-login-link">
+                <SemanticLink href="/login" className="br-login-link">
                   เข้าสู่ระบบ
                 </SemanticLink>
-                <SemanticLink href="/kru/login" className="br-btn br-btn-honey br-btn-sm">
+                <SemanticLink href="/login" className="br-btn br-btn-honey br-btn-sm">
                   สมัครฟรี {pubCfg.trialDays} วัน
                 </SemanticLink>
               </div>
@@ -165,7 +165,7 @@ export function LandingScreen() {
                   <SemanticLink href="/free" className="br-btn br-btn-dark">
                     ลองทำข้อสอบฟรี 1 ชุดเต็ม
                   </SemanticLink>
-                  <SemanticLink href="/kru/login" className="br-btn br-btn-outline">
+                  <SemanticLink href="/login" className="br-btn br-btn-outline">
                     ลงทะเบียน
                   </SemanticLink>
                 </div>
@@ -224,7 +224,7 @@ export function LandingScreen() {
                       <strong>{pickedCorrect ? 'ถูกต้อง! เก่งมาก' : `ใกล้แล้ว คำตอบที่ถูกคือ ${SAMPLE_CORRECT_CHOICE.key}. ${SAMPLE_CORRECT_CHOICE.label}`}</strong>
                       <span>{SAMPLE_QUESTION.correctExplanation}</span>
                     </div>
-                    <SemanticLink href="/kru/login" className="br-btn br-btn-dark br-btn-sm">
+                    <SemanticLink href="/login" className="br-btn br-btn-dark br-btn-sm">
                       ดูเฉลยทีละขั้น
                     </SemanticLink>
                   </div>
@@ -316,7 +316,7 @@ export function LandingScreen() {
                     </li>
                   ))}
                 </ul>
-                <SemanticLink href="/kru/login" className="br-btn br-btn-dark">
+                <SemanticLink href="/login" className="br-btn br-btn-dark">
                   ลงทะเบียนเลย
                 </SemanticLink>
               </div>
@@ -395,7 +395,7 @@ export function LandingScreen() {
                     </div>
                   </div>
                   {sub.lessons.map((l) => (
-                    <SemanticLink key={l.no} href="/kru/login" className="br-les-row">
+                    <SemanticLink key={l.no} href="/login" className="br-les-row">
                       <span className="br-les-no">{l.no}</span>
                       <div>
                         <strong>{l.title}</strong>
@@ -406,7 +406,7 @@ export function LandingScreen() {
                       </span>
                     </SemanticLink>
                   ))}
-                  <SemanticLink href="/kru/login" className="br-les-more">
+                  <SemanticLink href="/login" className="br-les-more">
                     ดูบทเรียนทั้งหมด
                   </SemanticLink>
                 </SemanticArticle>
@@ -460,7 +460,7 @@ export function LandingScreen() {
                   <li>✓ เฉลยพร้อมเหตุผลทุกข้อ</li>
                   <li>✓ เขียนบน iPad ได้</li>
                 </ul>
-                <SemanticLink href="/kru/login" className="br-btn br-btn-outline">
+                <SemanticLink href="/login" className="br-btn br-btn-outline">
                   เริ่มด้วยรายเดือน
                 </SemanticLink>
               </SemanticArticle>
@@ -479,7 +479,7 @@ export function LandingScreen() {
                   <li>✓ ประหยัดกว่าจ่ายรายเดือนเกือบครึ่ง</li>
                   <li>✓ ใช้ได้ยาวถึงวันสอบ</li>
                 </ul>
-                <SemanticLink href="/kru/login" className="br-btn br-btn-dark">
+                <SemanticLink href="/login" className="br-btn br-btn-dark">
                   เลือกรายปี
                 </SemanticLink>
               </SemanticArticle>
@@ -552,9 +552,9 @@ export function LandingScreen() {
                 <SemanticImg src="/landing-img/BeeReady-White.svg" alt="BeeReady" width={154} height={42} />
               </SemanticLink>
               <SemanticNav className="br-ft-nav" ariaLabel="ลิงก์ท้ายเว็บ">
-                <SemanticLink href="/kru/about">เกี่ยวกับเรา</SemanticLink>
-                <SemanticLink href="/kru/faq">คำถามที่พบบ่อย</SemanticLink>
-                <SemanticLink href="/kru/contact">ติดต่อเรา</SemanticLink>
+                <SemanticLink href="/about">เกี่ยวกับเรา</SemanticLink>
+                <SemanticLink href="/faq">คำถามที่พบบ่อย</SemanticLink>
+                <SemanticLink href="/contact">ติดต่อเรา</SemanticLink>
               </SemanticNav>
             </div>
             <SemanticLink href={LINE_OA_URL} external className="br-ft-line">

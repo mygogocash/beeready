@@ -420,7 +420,7 @@ function SignupBox({ title, sub, button }: { title: string; sub: string; button:
         <T className="text-xl font-bold" style={{ color: C.cocoa }}>{title}</T>
         <T className="text-sm" style={{ color: '#6a5646' }}>{sub}</T>
       </View>
-      <Link href="/kru/register" asChild>
+      <Link href="/register" asChild>
         <FreeButton label={button} variant="honey" testID="free-round-signup" className="md:min-w-[160px]" />
       </Link>
     </View>
@@ -477,7 +477,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
             <View className="flex-1 gap-1">
               {p.perks.map((x) => <T key={x} className="text-sm" style={{ color: C.cocoa }}>✓  {x}</T>)}
             </View>
-            <Link href="/kru/register" asChild>
+            <Link href="/register" asChild>
               <FreeButton label={p.button} variant={p.best ? 'solid' : 'ghost'} testID={`free-plan-${p.key}-button`} className="mt-1" />
             </Link>
           </View>
