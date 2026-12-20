@@ -10,14 +10,14 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: "Target platform"
+        description: "Target platform (ios works on free Expo tier; android needs paid Expo large builder or local eas build --local)"
         required: true
         type: choice
         options:
-          - all
           - ios
           - android
-        default: all
+          - all
+        default: ios
       profile:
         description: "EAS build profile"
         required: true
@@ -105,3 +105,15 @@ jobs:
 
           echo "Starting EAS build for ref=$GIT_REF platform=$platform profile=$profile auto_submit=$auto_submit"
           bunx --yes eas-cli "${args[@]}"
+
+          {
+            echo "### EAS Release Started"
+            echo "- **Ref:** \`$GIT_REF\`"
+            echo "- **Platform:** \`$platform\`"
+            echo "- **Profile:** \`$profile\`"
+            echo "- **Auto-submit:** \`$auto_submit\`"
+            echo ""
+            echo '- [Expo Builds (@gogocash/beeready)](https://expo.dev/accounts/gogocash/projects/beeready/builds)'
+            echo '- [App Store Connect / TestFlight (6849731909)](https://appstoreconnect.apple.com/apps/6849731909/testflight/ios)'
+            echo '- [Google Play Console (4973032729772721663)](https://play.google.com/console/u/1/developers/7809578781158392361/app/4973032729772721663/tracks/internal-testing)'
+          } >> "$GITHUB_STEP_SUMMARY"
