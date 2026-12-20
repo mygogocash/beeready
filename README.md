@@ -136,24 +136,30 @@ The ครูผู้ช่วย live question bank lives in a **private R2 bu
 
 AI tutor ("อธิบายเพิ่ม" / "ยกตัวอย่าง"): off until the owner creates the AI Gateway `beeready` and sets the Worker secret `ANTHROPIC_API_KEY`. See [TUTOR.md](TUTOR.md).
 
-### LINE Mini App (LIFF) setup (#58)
+### Official LINE MINI App setup (#58, GoGo Provider)
 
-Owner-only steps in the [LINE Developers Console](https://developers.line.biz/console/) (one LINE Login channel + LIFF app per environment — never commit secrets to this repo):
+Owner-only steps in the [LINE Developers Console](https://developers.line.biz/console/) under the **GoGo Provider** (never commit secrets to this repo):
 
-1. Create or choose the company **Provider** (Formula L).
-2. Create a **LINE Login** channel (`dev`, `staging`, `prod`).
-3. Under **LIFF**, add a LIFF app with:
-   - **Size:** `Full`
-   - **Endpoint URL:** `https://dev.beeready.formulal.cc/` (dev), `https://staging.beeready.formulal.cc/` (staging), `https://beeready.formulal.cc/` (prod) — use the matching `workers.dev` URL while a mode still runs there.
-   - **Scopes:** `openid`, `profile` (and `email` only if you separately apply for email permission in the console; `apps/worker/src/auth-options.ts` requests `['openid', 'profile']` and falls back to `<sub>@line.beeready.invalid` when email is absent).
-4. Under **LINE Login → Callback URL**, register `https://<host>/api/auth/callback/line` for each environment.
-5. Configure the LINE Login credentials per environment (never commit real IDs or secrets to this repo):
+1. Open the existing verified **GoGo Provider** (do not create a duplicate provider).
+2. Create an **Official LINE MINI App** channel (includes built-in **Developing / Reviewing / Published** endpoint tabs, LIFF URL `https://miniapp.line.me/<liffId>`, and verified badge after LINE MINI App review).
+3. Configure the three **Endpoint URL** tabs:
+   - **Developing:** `https://beeready-dev.myinternal.workers.dev/` (or `https://dev.beeready.formulal.cc/` once attached)
+   - **Reviewing:** `https://beeready-staging.myinternal.workers.dev/` (or `https://staging.beeready.formulal.cc/` once attached)
+   - **Published:** `https://beeready.formulal.cc/`
+   - **Scopes:** `openid`, `profile` (`apps/worker/src/auth-options.ts` requests `['openid', 'profile']` and falls back to `<sub>@line.beeready.invalid` when email is absent).
+4. Under **LINE Login → Callback URL**, register `https://<host>/api/auth/callback/line` for each environment (`dev`, `staging`, `prod`).
+5. Configure the LINE channel credentials per environment (never commit real secrets to this repo):
    - **Deployed modes (`dev`, `staging`, `prod`):**
-     - `LINE_CHANNEL_ID` is a **text binding** set from `MODES.<mode>.lineChannelId` in `apps/worker/cloudflare.config.ts`. Replace the `REPLACE_WITH_LINE_CHANNEL_ID` placeholder with the environment's non-placeholder channel ID and deploy it.
+     - `LINE_CHANNEL_ID` is a **text binding** set from `MODES.<mode>.lineChannelId` in `apps/worker/cloudflare.config.ts`. Replace the `REPLACE_WITH_LINE_CHANNEL_ID` placeholder with the channel ID and deploy it.
      - `LINE_CHANNEL_SECRET` is the **only** LINE value stored in remote Worker secrets (`cf workers secrets update`). Note: `cloudflare.config.ts` attaches the `LINE_CHANNEL_SECRET` binding on deployed modes once `MODES.<mode>.lineChannelId` is no longer the placeholder.
    - **Local dev:** put both `LINE_CHANNEL_ID` and `LINE_CHANNEL_SECRET` in `apps/worker/.dev.vars` (never in git).
    The Worker feature flag route is `GET /api/features` — it reports `"line": true` only when both `LINE_CHANNEL_ID` (not `REPLACE_WITH_LINE_CHANNEL_ID`) and `LINE_CHANNEL_SECRET` are set.
-6. After creating the LIFF apps, record the public LIFF IDs in `LIFF_ID_BY_HOST` in `apps/app/src/lib/config.ts` (or inject `window.__BEE_CONFIG__ = { liffId }` at runtime so a single Expo export works across environments). Inside LINE, `openExternalUrl()` and `<LiffBrowserFallback />` use `liff.openWindow({ url, external: true })` to jump to the system browser for checkout/downloads.
+6. Record the public LIFF IDs in `LIFF_ID_BY_HOST` in `apps/app/src/lib/config.ts` (or inject `window.__BEE_CONFIG__ = { liffId }` at runtime so a single Expo export works across environments). Inside LINE, `openExternalUrl()` and `<LiffBrowserFallback />` use `liff.openWindow({ url, external: true })` to jump to the system browser for checkout/downloads.
+7. **LINE MINI App Review prerequisites:**
+   - Privacy Policy URL: `https://beeready.formulal.cc/kru/privacy` (Formula L Co., Ltd., operated under GoGo Provider)
+   - Terms of Use URL: `https://beeready.formulal.cc/kru/terms`
+   - Verified GoGo Provider identity in LINE Developers Console
+   - Payment flow note: web/LINE checkout uses Stripe or Direct PromptPay; `<LiffBrowserFallback />` opens the external browser when needed inside LINE's webview.
 
 Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
 
