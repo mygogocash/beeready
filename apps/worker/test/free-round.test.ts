@@ -60,7 +60,7 @@ describe("free round", () => {
 		expect(big.status).toBe(413);
 	});
 
-	it("keeps a daily ranking: first play counts, locked until 100 players, then top 7 and your place", async () => {
+	it("keeps a daily ranking: first play counts, open from the first player, then top 7 and your place", async () => {
 		const client = new Client();
 		const { current } = (await client.get<FreeRoundResponse>("/api/free-round")).body;
 		const right = current.questions.map((q) => question(q.id).answerIndex);
@@ -74,8 +74,8 @@ describe("free round", () => {
 			profile: { nickname: "  มายด์\u202e  ", education: "จบ ป.ตรี", major: "ไม่มีวิชานี้", attempt: "ครั้งแรก" },
 		});
 		expect(first.status).toBe(200);
-		expect(first.body.rank?.open).toBe(false);
-		expect(first.body.rank?.top).toEqual([]);
+		expect(first.body.rank?.open).toBe(true);
+		expect(first.body.rank?.top).toEqual([expect.objectContaining({ rank: 1, nickname: "มายด์", score: 3, me: true })]);
 		expect(first.body.rank?.me).toMatchObject({ rank: 1, nickname: "มายด์", score: 3, answers: three });
 		// A retake the same day doesn't replace the first play.
 		await client.post("/api/free-round/grade", { round: current.round, answers: right, player: me, durationMs: 1000 });

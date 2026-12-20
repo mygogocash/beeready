@@ -4,7 +4,7 @@ import { Image, Pressable, Text, View } from 'react-native';
 
 import { webTransition } from '@/components/bee/motion';
 import { pick } from '@/components/bee/pick';
-import { Fx, Shine, Sparks } from '@/components/free/motion';
+import { Fx, Shine } from '@/components/free/motion';
 import { T } from '@/components/free/text';
 
 import { C } from './tokens';
@@ -113,7 +113,6 @@ export function ChoiceRow({ letter, text, picked, onPress, testID }: { letter: s
         <Fx key="picked" kind="pick" style={{ flex: 1, flexDirection: 'row' }}>
           <View style={{ position: 'relative' }}>
             <T className="rounded-lg px-3 py-1.5 text-base font-bold" style={{ color: C.cocoa, backgroundColor: C.skyPale, ...webTransition('background-color', 200) }}>{text}</T>
-            <Sparks />
           </View>
         </Fx>
       ) : (

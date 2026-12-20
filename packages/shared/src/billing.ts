@@ -215,7 +215,7 @@ export interface FreePlayerProfile {
 /** Longest nickname shown in the ranking. */
 export const FREE_NICKNAME_MAX = 20;
 /** The ranking opens once this many people played the day's set (default; the admin may change it). */
-export const FREE_RANK_MIN_PLAYERS = 100;
+export const FREE_RANK_MIN_PLAYERS = 1;
 
 export interface FreeRankRow {
   rank: number;
@@ -232,7 +232,7 @@ export interface FreeRankResponse {
   /** People who played the set. */
   total: number;
   minPlayers: number;
-  /** False until total reaches minPlayers: the page shows "ครบ 100 คน เปิดอันดับ". */
+  /** False until total reaches minPlayers (1 by default, so the board opens with the first player). */
   open: boolean;
   /** This player's play, when they played this set. */
   me: (FreeRankRow & { beatPct: number; questions: number; answers: (number | null)[] }) | null;
