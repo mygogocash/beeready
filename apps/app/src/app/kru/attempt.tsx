@@ -803,7 +803,7 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
       <View className="gap-5" testID="review-list">
         {list.map((r) => {
           const i = result.questions.findIndex((q) => q.id === r.questionId);
-          return <NumberedQuestion key={r.questionId} n={i + 1} question={result.questions[i]!} choice={r.choice} review={r} />;
+          return <NumberedQuestion key={r.questionId} n={i + 1} question={result.questions[i]!} choice={r.choice} review={r} savable />;
         })}
         {list.length === 0 ? (
           <Card tone="white" size="card">

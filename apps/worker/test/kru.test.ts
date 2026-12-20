@@ -96,6 +96,25 @@ describe("kru accounts", () => {
 		expect((await guest.get("/api/kru/me")).body).toEqual({ error: "account_required" });
 	});
 
+	it("saves lessons and answered questions (บันทึกไว้)", async () => {
+		const { client } = await signUp();
+		expect((await client.put("/api/kru/saved", { kind: "lesson", id: "a-en-grammar", saved: true })).status).toBe(200);
+		expect((await client.put("/api/kru/saved", { kind: "lesson", id: "no-such-lesson", saved: true })).status).toBe(404);
+		const lesson = await client.get<KruLessonResponse>("/api/kru/lessons/a-en-grammar");
+		const q = lesson.body.quiz[0]!;
+		const where = { partId: lesson.body.info.partId, subjectId: lesson.body.info.subjectId };
+		// Not answered yet: its answer key must not be reachable through the saved list.
+		expect((await client.put("/api/kru/saved", { kind: "question", id: q.id, saved: true, ...where })).status).toBe(403);
+		await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: lesson.body.quiz.map((x) => ({ questionId: x.id, choice: 0 })), quizRev: lesson.body.quizRev });
+		expect((await client.put("/api/kru/saved", { kind: "question", id: q.id, saved: true, ...where })).status).toBe(200);
+		const saved = await client.get<{ lessons: { lessonId: string }[]; questions: { questionId: string; review: { answerIndex: number } }[] }>("/api/kru/saved");
+		expect(saved.body.lessons.map((l) => l.lessonId)).toEqual(["a-en-grammar"]);
+		expect(saved.body.questions.map((x) => x.questionId)).toEqual([q.id]);
+		expect(typeof saved.body.questions[0]!.review.answerIndex).toBe("number");
+		expect((await client.put("/api/kru/saved", { kind: "lesson", id: "a-en-grammar", saved: false })).status).toBe(200);
+		expect((await client.get<{ lessons: unknown[] }>("/api/kru/saved")).body.lessons).toEqual([]);
+	});
+
 	it("keeps usernames unique across learners (lower case, freed on change)", async () => {
 		const a = await signUp({ profile: false });
 		const b = await signUp({ profile: false });

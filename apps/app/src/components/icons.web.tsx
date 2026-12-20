@@ -37,6 +37,8 @@ const PATHS: Record<Exclude<IconName, 'google' | 'line' | 'apple'>, string> = {
   'chevron-down': 'M5 9l7 7 7-7',
   pencil: 'M4 20l4-1 11-11-3-3L5 16zM14 6l3 3',
   plus: 'M12 5v14M5 12h14',
+  home: 'M3.5 11L12 4l8.5 7M6 9.5V20h4.5v-5h3v5H18V9.5',
+  bookmark: 'M6.5 3.5h11v17L12 16.5l-5.5 4z',
   mail: 'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM22 8l-10 6L2 8',
 };
 

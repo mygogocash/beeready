@@ -8,7 +8,16 @@
  * tombstone then blocks it. Its tables have their own names (kru_*) and are created on first use.
  */
 import { type AnsweredQuestion, type CalendarMark, type KruAttempt, type KruAttemptKind, type KruAttemptState, type KruDataExport, type KruPartId, type KruProfile, type MarkInput, addDays, bangkokDay } from '@beeready/shared';
-import { MAX_USER_MARKS, type ProfileField, parseKruProfile } from '@beeready/shared';
+import { MAX_SAVED, MAX_USER_MARKS, type KruSavedKind, type ProfileField, parseKruProfile } from '@beeready/shared';
+
+/** One saved item (บันทึกไว้). */
+export interface SavedRecord {
+  kind: KruSavedKind;
+  id: string;
+  partId: string;
+  subjectId: string;
+  savedAt: number;
+}
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS kru_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -32,6 +41,9 @@ const SCHEMA = [
      question_id TEXT PRIMARY KEY, part_id TEXT NOT NULL, subject_id TEXT NOT NULL, topic_id TEXT NOT NULL,
      wrong_count INTEGER NOT NULL, last_attempt_id TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS kru_mistakes_part_subject ON kru_mistakes (part_id, subject_id)`,
+  `CREATE TABLE IF NOT EXISTS kru_saved (
+     kind TEXT NOT NULL, item_id TEXT NOT NULL, part_id TEXT NOT NULL, subject_id TEXT NOT NULL,
+     saved_at INTEGER NOT NULL, PRIMARY KEY (kind, item_id))`,
   `CREATE TABLE IF NOT EXISTS kru_days (
      day TEXT PRIMARY KEY, questions INTEGER NOT NULL, sets INTEGER NOT NULL)`,
 ];
@@ -722,6 +734,41 @@ export class KruStore {
    * calendar marks, lesson reading, and every attempt with the learner's choices and whether each
    * was right (which the review already showed). No answer key.
    */
+  /** บันทึกไว้: saved lessons and questions, newest first. */
+  listSaved(): SavedRecord[] {
+    return this.sql
+      .exec<{ kind: KruSavedKind; item_id: string; part_id: string; subject_id: string; saved_at: number }>(`SELECT * FROM kru_saved ORDER BY saved_at DESC, item_id`)
+      .toArray()
+      .map((r) => ({ kind: r.kind, id: r.item_id, partId: r.part_id, subjectId: r.subject_id, savedAt: r.saved_at }));
+  }
+
+  /**
+   * Saves or unsaves one item. A question can be saved only once the learner has answered it
+   * (the saved list shows its answer key). Returns 'full' at MAX_SAVED, 'not_answered' for a
+   * question never answered, else 'ok'.
+   */
+  setSaved(input: { kind: KruSavedKind; id: string; partId: string; subjectId: string; saved: boolean; now: number }): 'ok' | 'full' | 'not_answered' {
+    return this.transaction(() => {
+      if (!input.saved) {
+        this.sql.exec(`DELETE FROM kru_saved WHERE kind = ? AND item_id = ?`, input.kind, input.id);
+        return 'ok' as const;
+      }
+      if (input.kind === 'question' && this.sql.exec(`SELECT 1 FROM kru_answers WHERE question_id = ? LIMIT 1`, input.id).toArray().length === 0) return 'not_answered' as const;
+      const exists = this.sql.exec(`SELECT 1 FROM kru_saved WHERE kind = ? AND item_id = ?`, input.kind, input.id).toArray().length > 0;
+      if (!exists && this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM kru_saved`).one().n >= MAX_SAVED) return 'full' as const;
+      this.sql.exec(
+        `INSERT INTO kru_saved (kind, item_id, part_id, subject_id, saved_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(kind, item_id) DO NOTHING`,
+        input.kind,
+        input.id,
+        input.partId,
+        input.subjectId,
+        input.now,
+      );
+      return 'ok' as const;
+    });
+  }
+
   exportAll(): KruDataExport {
     const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
     const enrolled = this.enrolledAt();
@@ -733,6 +780,7 @@ export class KruStore {
         .exec<{ lesson_id: string; seen: string; updated_at: number }>(`SELECT * FROM kru_reading ORDER BY lesson_id`)
         .toArray()
         .map((r) => ({ lessonId: r.lesson_id, seen: JSON.parse(r.seen) as string[], updatedAt: iso(r.updated_at) })),
+      saved: this.listSaved().map((r) => ({ kind: r.kind, id: r.id, partId: r.partId, subjectId: r.subjectId, savedAt: new Date(r.savedAt).toISOString() })),
       mistakes: this.listMistakes().map((m) => ({
         questionId: m.questionId,
         partId: m.partId,
@@ -788,6 +836,8 @@ export const KRU_OPS = [
   'listAttempts',
   'answers',
   'listMistakes',
+  'listSaved',
+  'setSaved',
   'dailyStats',
   'exportAll',
 ] as const satisfies readonly (keyof KruStore)[];

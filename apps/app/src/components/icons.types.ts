@@ -35,6 +35,8 @@ export type IconName =
   | 'pencil'
   | 'plus'
   | 'mail'
+  | 'home'
+  | 'bookmark'
   | 'google'
   | 'line'
   | 'apple';

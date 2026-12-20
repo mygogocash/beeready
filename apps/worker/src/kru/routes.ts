@@ -41,6 +41,8 @@ import {
   type KruStartMistakesRequest,
   type KeyedQuestion,
   type KruReviewItem,
+  type KruSaveRequest,
+  type KruSavedResponse,
   type KruSetInfo,
   type SignInProvider,
   type TrialStatus,
@@ -991,6 +993,58 @@ export function kruRoutes(deps: KruDeps) {
     });
     const book = await bookOf(c.env, attempt);
     return c.json(openResponse(attempt, content.info, resumed, book), resumed ? 200 : 201, noStore);
+  });
+
+  // ---- บันทึกไว้ (saved lessons and questions, L 2026-12-20) ------------------------------------------
+
+  app.get('/saved', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const [items, resolved] = await Promise.all([w.store.listSaved(), resolveKruCatalog(c.env)]);
+    const lessonsById = new Map(resolved.catalog.lessons.map((l) => [l.id, l]));
+    const lessons: KruSavedResponse['lessons'] = [];
+    for (const r of items) {
+      const l = r.kind === 'lesson' ? lessonsById.get(r.id) : undefined;
+      if (l) lessons.push({ lessonId: l.id, title: l.title, partId: l.partId, subjectId: l.subjectId, savedAt: r.savedAt });
+    }
+    const qs = items.filter((r) => r.kind === 'question');
+    const book = await findKruQuestions(c.env, qs.map((r) => ({ id: r.id, partId: r.partId as KruPartId, subjectId: r.subjectId })));
+    const questions: KruSavedResponse['questions'] = [];
+    for (const r of qs) {
+      const q = book.get(r.id);
+      if (!q) continue;
+      const [review] = reviewOf([{ questionId: r.id, subjectId: r.subjectId, topicId: q.topicId, choice: null, correct: true }], new Map([[r.id, q]]));
+      questions.push({ questionId: r.id, partId: r.partId as KruPartId, subjectId: r.subjectId, savedAt: r.savedAt, question: publicQuestion(q), review: review! });
+    }
+    return c.json({ lessons, questions } satisfies KruSavedResponse, 200, noStore);
+  });
+
+  app.put('/saved', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const body = await readJson<Partial<KruSaveRequest>>(c.req.raw);
+    if (!body || (body.kind !== 'lesson' && body.kind !== 'question') || typeof body.id !== 'string' || typeof body.saved !== 'boolean') return c.json({ error: 'invalid_request' }, 400, noStore);
+    let partId: string;
+    let subjectId: string;
+    if (body.kind === 'lesson') {
+      const l = (await resolveKruCatalog(c.env)).catalog.lessons.find((x) => x.id === body.id);
+      if (!l) return c.json({ error: 'not_found' }, 404, noStore);
+      partId = l.partId;
+      subjectId = l.subjectId;
+    } else {
+      // The part comes from the subject (a question names its subject); a given partId must agree.
+      const part = typeof body.subjectId === 'string' ? partOfSubject(body.subjectId) : undefined;
+      if (!part || (body.partId !== undefined && body.partId !== part)) return c.json({ error: 'invalid_request' }, 400, noStore);
+      if (body.saved && !(await findKruQuestions(c.env, [{ id: body.id, partId: part, subjectId: body.subjectId! }])).get(body.id)) return c.json({ error: 'not_found' }, 404, noStore);
+      partId = part;
+      subjectId = body.subjectId!;
+    }
+    const r = await w.store.setSaved({ kind: body.kind, id: body.id, partId, subjectId, saved: body.saved, now: Date.now() });
+    if (r === 'full') return c.json({ error: 'saved_full' }, 409, noStore);
+    if (r === 'not_answered') return c.json({ error: 'not_answered' }, 403, noStore);
+    return c.json({ saved: body.saved }, 200, noStore);
   });
 
   // ---- mistake notebook -------------------------------------------------------------------------
