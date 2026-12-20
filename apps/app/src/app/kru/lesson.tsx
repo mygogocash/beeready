@@ -3,7 +3,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
-import { Button, Card, Highlight, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text } from '@/components/bee';
+import { Button, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text } from '@/components/bee';
+import { Fx, FxStyle, Sparks } from '@/components/free/motion';
 
 const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
 import { KruRichText, QuizRow } from '@/components/kru/choices';
@@ -117,6 +118,8 @@ function viewportRect(node: unknown): { top: number; bottom: number } | null {
 function LessonView({ id }: { id: string }) {
   useCaptureGuard();
   const narrow = useWindowDimensions().width < 768;
+  // The lesson-done card: the bee bounces and sparkles once the card comes into view.
+  const [cheer, setCheer] = useState(false);
   const lesson = useKruOwnedData((o) => kruApi.lesson(id, o), [id], { toast: false });
   const { catalog } = useKruCatalog();
   const me = useKruMe();
@@ -382,9 +385,20 @@ function LessonView({ id }: { id: string }) {
               )}
             </View>
             {/* Lesson done (L pick 7C): the bee cheers in a speech bubble, then practise this lesson or go on. */}
+            <InView kind="pop" onShow={() => setCheer(true)}>
+            <FxStyle />
             <Card tone="white" size="card" testID="lesson-done">
               <View className="flex-row items-end gap-2.5">
-                <Sticker name="bee-thumbs-up" size={narrow ? 92 : 120} />
+                <View className="relative">
+                  {cheer ? (
+                    <Fx kind="boom" key="cheer">
+                      <Sticker name="bee-thumbs-up" size={narrow ? 92 : 120} />
+                      <Sparks count={10} spread={56} />
+                    </Fx>
+                  ) : (
+                    <Sticker name="bee-thumbs-up" size={narrow ? 92 : 120} />
+                  )}
+                </View>
                 <View className="flex-1 rounded-[18px] rounded-bl-[4px] border border-cocoa-900 bg-hive-200 px-4 py-2.5">
                   <Text variant="h4">จบบทแล้ว เยี่ยมมาก!</Text>
                   <Text variant="small">ลองทำข้อสอบเพิ่ม จะได้รู้ว่าจำได้แน่น</Text>
@@ -395,6 +409,7 @@ function LessonView({ id }: { id: string }) {
                 {next ? <Button href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} variant="outline" label="เรียนบทถัดไป" className="flex-1 !px-3" /> : null}
               </View>
             </Card>
+            </InView>
           </View>
         </View>
       </LessonInk>

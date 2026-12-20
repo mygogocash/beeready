@@ -40,11 +40,11 @@ function DeckCard({ deck, count }: { deck: FlashDeck; count: number }) {
     </View>
   );
   return count > 0 ? (
-    <LinkCard href={`/kru/flashcards?subject=${deck.subjectId}&topic=${deck.topics.join(',')}` as never} tone="white" size="box" className="w-[236px] md:min-h-[220px] md:w-[260px]" testID={`deck-${deck.id}`} accessibilityLabel={deck.title}>
+    <LinkCard href={`/kru/flashcards?subject=${deck.subjectId}&topic=${deck.topics.join(',')}` as never} tone="white" size="box" className="w-[236px] flex-1 md:min-h-[220px] md:w-[260px]" testID={`deck-${deck.id}`} accessibilityLabel={deck.title}>
       {body}
     </LinkCard>
   ) : (
-    <Card tone="white" size="box" className="relative w-[236px] md:min-h-[220px] md:w-[260px]" testID={`deck-${deck.id}`}>
+    <Card tone="white" size="box" className="relative w-[236px] flex-1 md:min-h-[220px] md:w-[260px]" testID={`deck-${deck.id}`}>
       <SoonSticker />
       {body}
     </Card>

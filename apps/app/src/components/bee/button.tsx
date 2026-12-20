@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, type PressableProps, View } from 'react-n
 
 import { ArrowLeft, ArrowUpRight, ChevronDown, Close } from './icons';
 import { Text } from './text';
+import { webTransition } from './motion';
 import { color } from './tokens';
 
 /**
@@ -22,6 +23,8 @@ const BOX: Record<ButtonVariant, string> = {
   danger: 'bg-white border border-danger active:bg-[#FDECEC]',
 };
 const LABEL: Record<ButtonVariant, 'white' | 'ink' | 'danger'> = { dark: 'white', honey: 'ink', outline: 'ink', light: 'ink', danger: 'danger' };
+// A quick press-in answers the tap on touch screens (no hover there).
+const PRESS_T = webTransition('transform, background-color', 150);
 const SIZE: Record<ButtonSize, string> = {
   sm: 'min-h-[36px] px-3.5 py-1.5 rounded-[10px]',
   md: 'min-h-[44px] px-5 py-2 rounded-[12px]',
@@ -54,7 +57,8 @@ export function Button({ href, onPress, ...p }: Common & { href?: Href; onPress?
       disabled={off}
       onPress={href ? undefined : onPress}
       testID={p.testID}
-      className={`max-w-full flex-row items-center justify-center gap-2 ${SIZE[p.size ?? 'md']} ${BOX[variant]} ${off && !p.busy ? 'opacity-40' : ''} ${
+      style={PRESS_T}
+      className={`max-w-full flex-row items-center justify-center gap-2 active:scale-[0.97] ${SIZE[p.size ?? 'md']} ${BOX[variant]} ${off && !p.busy ? 'opacity-40' : ''} ${
         p.block ? 'self-stretch' : 'self-start'
       } ${p.className ?? ''}`}
     >

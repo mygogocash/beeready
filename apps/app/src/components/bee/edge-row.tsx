@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 import { ScrollView } from 'react-native';
+
+import { InView } from './motion';
 
 /**
  * A row of cards that slides sideways. On phones it runs to both screen edges (L, 2026-12-20: "fill up all the way to
@@ -15,7 +17,8 @@ export function EdgeRow({ children, testID, gap = 'gap-4 md:gap-5' }: { children
       contentContainerClassName={`${gap} px-4 pb-3 pt-1 md:pl-0 md:pr-4`}
       testID={testID}
     >
-      {children}
+      {/* Touch screens: each card slides in as the row comes into view, and again as it is swiped into sight. */}
+      {Children.map(children, (c) => (c ? <InView kind="slide">{c}</InView> : null))}
     </ScrollView>
   );
 }

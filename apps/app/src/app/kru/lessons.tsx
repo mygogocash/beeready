@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
-import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text, TextField, TextLink } from '@/components/bee';
+import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text, TextField, TextLink, webTransition } from '@/components/bee';
 
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
@@ -142,7 +142,8 @@ export default function AllLessons() {
                     accessibilityState={{ selected: on }}
                     aria-selected={on}
                     onPress={() => setSubject(s.id)}
-                    className={`min-h-[40px] flex-row items-center gap-1.5 rounded-full border-[1.5px] border-cocoa-900 px-3.5 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
+                    style={webTransition('transform, background-color', 160)}
+                    className={`min-h-[40px] flex-row items-center gap-1.5 rounded-full border-[1.5px] border-cocoa-900 px-3.5 active:scale-95 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
                   >
                     <Text variant="small" weight="bold" tone={on ? 'white' : 'ink'} className="whitespace-nowrap">
                       {s.label}

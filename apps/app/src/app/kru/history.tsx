@@ -3,7 +3,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
-import { Sticker, FilterBar, Button, Card, CircleButton, EmptyState, LinkCard, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
+import { Sticker, FilterBar, Button, Card, CircleButton, EmptyState, InView, LinkCard, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
+import { useCountUp } from '@/components/free/motion';
 import { color } from '@/components/bee/tokens';
 
 import { ListHeader } from '@/components/kru/list-header';
@@ -93,7 +94,10 @@ export default function History() {
 function ResultRow({ r, tab }: { r: HistoryRow; tab: Tab }) {
   const resume = tab === 'inProgress';
   const ring = tab === 'passed' ? color.success : color.warning;
+  // The score counts up and the ring fills with it (L, 2026-12-20: motion on phones too).
+  const shown = useCountUp(r.pct ?? 0, 900, 250);
   return (
+    <InView>
     <LinkCard
       href={resume ? `/kru/attempt?id=${r.attemptId}` : `/kru/attempt?id=${r.attemptId}&view=review`}
       tone="white"
@@ -103,10 +107,10 @@ function ResultRow({ r, tab }: { r: HistoryRow; tab: Tab }) {
     >
       <View className="flex-row items-center gap-3.5">
         {resume ? null : (
-          <View style={{ backgroundImage: `conic-gradient(${ring} ${r.pct ?? 0}%, #F4E6D4 0)` } as object} className="h-16 w-16 items-center justify-center rounded-full">
+          <View style={{ backgroundImage: `conic-gradient(${ring} ${shown}%, #F4E6D4 0)` } as object} className="h-16 w-16 items-center justify-center rounded-full">
             <View className="h-12 w-12 items-center justify-center rounded-full bg-white">
               <Text variant="small" weight="bold" className="font-head">
-                {r.pct}%
+                {shown}%
               </Text>
             </View>
           </View>
@@ -123,5 +127,6 @@ function ResultRow({ r, tab }: { r: HistoryRow; tab: Tab }) {
         <CircleButton icon="right" size={40} tone="dark" accessibilityLabel={resume ? 'ทำต่อ' : 'ดูเฉลย'} />
       </View>
     </LinkCard>
+    </InView>
   );
 }

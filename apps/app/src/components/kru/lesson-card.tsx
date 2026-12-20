@@ -1,7 +1,7 @@
 import { type KruLessonInfo, type KruLessonTier, kruSubject } from '@beeready/shared';
 import { View } from 'react-native';
 
-import { Card, LinkCard, Pill, StatusTag, Text } from '@/components/bee';
+import { Card, InView, LinkCard, Pill, StatusTag, Text } from '@/components/bee';
 import { useKruCatalog } from '@/lib/kru-hooks';
 
 const TIER_LABEL: Record<KruLessonTier, string> = {
@@ -58,13 +58,17 @@ export function LessonCard({
   // Fit-content height on phones (L, 2026-12-20: no unused space); desktop keeps the even 220px cards.
   // wide = the All lessons grid: 2 small cards per row on phones (L pick 5B), 2 on tablets, 4 on desktop.
   const width = wide ? 'w-[calc(50%-6px)] md:w-[48%] lg:w-[23%]' : 'w-[236px] md:w-[260px]';
-  return lesson.ready ? (
-    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" padded={false} className={`${width} md:min-h-[220px]`} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
+  // flex-1: every card in a row stretches to the tallest one (the status pill sits on one line).
+  const cls = wide ? 'w-full flex-1 md:min-h-[220px]' : `${width} flex-1 md:min-h-[220px]`;
+  const card = lesson.ready ? (
+    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" padded={false} className={cls} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
       {body}
     </LinkCard>
   ) : (
-    <Card tone="white" size="box" padded={false} className={`${width} md:min-h-[220px]`} testID={`lesson-card-${lesson.id}`}>
+    <Card tone="white" size="box" padded={false} className={cls} testID={`lesson-card-${lesson.id}`}>
       {body}
     </Card>
   );
+  // The grid card rises in as it scrolls into view on touch screens (swipe rows do this in EdgeRow).
+  return wide ? <InView className={width}>{card}</InView> : card;
 }

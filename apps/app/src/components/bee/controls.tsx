@@ -7,8 +7,11 @@ import { NumberBox } from './input';
 import { spaceActivates } from './keys';
 import { Sticker } from './art';
 import { Text } from './text';
-import { Pop, webTransition } from './motion';
+import { InView, Pop, webTransition } from './motion';
 import { color, hardShadow, onDarkSurface } from './tokens';
+
+/** Taps answer with a quick press-in (touch screens have no hover), colour changes fade. */
+const PRESS = webTransition('transform, background-color, opacity', 160);
 
 /* ------------------------------------------------------------------ switch */
 
@@ -89,7 +92,8 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
               aria-selected={on}
               onPress={() => onChange(it.id)}
               {...spaceActivates(() => onChange(it.id))}
-              className={`min-h-[40px] items-center justify-center rounded-full border-[1.5px] border-cocoa-900 px-4 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
+              style={PRESS}
+              className={`min-h-[40px] items-center justify-center rounded-full border-[1.5px] border-cocoa-900 px-4 active:scale-95 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
             >
               <Text variant="small" weight="bold" tone={on ? 'white' : 'ink'} className="whitespace-nowrap">
                 {it.label}
@@ -214,20 +218,24 @@ export function NumberedRow({
   const shadow = hardShadow(narrow ? 3 : 5);
   if (href) {
     return (
-      <Link href={href} asChild>
-        <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={meta ? `${title} ${meta}` : title} style={shadow} className={`${box} flex-row items-center justify-between gap-4 active:opacity-90`}>
-          {head}
-        </Pressable>
-      </Link>
+      <InView>
+        <Link href={href} asChild>
+          <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={meta ? `${title} ${meta}` : title} style={[shadow, PRESS]} className={`${box} flex-row items-center justify-between gap-4 active:scale-[0.97] active:opacity-90`}>
+            {head}
+          </Pressable>
+        </Link>
+      </InView>
     );
   }
   return (
+    <InView>
     <View testID={testID} style={shadow} className={box}>
       <Pressable accessibilityRole="button" accessibilityState={expandable ? { expanded: !!open } : undefined} aria-expanded={expandable ? !!open : undefined} onPress={onPress} className="flex-row items-center justify-between gap-3 md:gap-4">
         {head}
       </Pressable>
       {expandable && open ? <View className="mt-5 gap-4 border-t border-cocoa-ink pt-5 md:mt-7 md:pt-7">{children}</View> : null}
     </View>
+    </InView>
   );
 }
 
@@ -236,6 +244,7 @@ export function FaqItem({ q, a, open, onPress }: { q: string; a: string; open: b
   // Phones (L, 2026-12-20): a 32px arrow button and the thinner 3px shadow.
   const narrow = useWindowDimensions().width < 768;
   return (
+    <InView>
     <View style={hardShadow(narrow ? 3 : 5)} className={`rounded-[30px] border border-cocoa-900 px-5 md:px-10 ${open ? 'bg-hive-200' : 'bg-white'}`}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} className="flex-row items-center justify-between gap-4 py-5 md:py-7">
         <Text variant="h4" className="flex-1">
@@ -249,6 +258,7 @@ export function FaqItem({ q, a, open, onPress }: { q: string; a: string; open: b
         </View>
       ) : null}
     </View>
+    </InView>
   );
 }
 
