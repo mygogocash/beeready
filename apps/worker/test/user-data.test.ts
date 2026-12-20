@@ -70,6 +70,7 @@ const KRU_TABLES: Record<string, string> = {
 	// Note: kru_mistakes and kru_days may be added by kru-learning.
 	kru_mistakes: "kru.mistakes (added by kru-learning)",
 	kru_days: "kru.days (added by kru-learning)",
+	kru_saved: "kru.saved",
 };
 
 describe("where user data lives", () => {

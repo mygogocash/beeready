@@ -140,11 +140,11 @@ export function NumberBox({
 
 export function Checkbox({ checked, onChange, label, testID }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; testID?: string }) {
   return (
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} aria-checked={checked} onPress={() => onChange(!checked)} {...spaceActivates(() => onChange(!checked))} className="flex-row items-center gap-2.5" testID={testID} hitSlop={6}>
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} aria-checked={checked} onPress={() => onChange(!checked)} {...spaceActivates(() => onChange(!checked))} className="flex-row items-start gap-2.5" testID={testID} hitSlop={6}>
       <View className={`h-[22px] w-[22px] items-center justify-center rounded-[6px] border border-cocoa-900 ${checked ? 'bg-cocoa-900' : 'bg-white'}`}>
         {checked ? <Check size={15} color="#fff" /> : null}
       </View>
-      {typeof label === 'string' ? <Text variant="small">{label}</Text> : label}
+      {typeof label === 'string' ? <Text variant="small" className="flex-1 pt-px">{label}</Text> : <View className="flex-1">{label}</View>}
     </Pressable>
   );
 }

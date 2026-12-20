@@ -6,6 +6,8 @@ import {
   type KruProfile,
   type Notebook,
   birthdayFromThai,
+  normalizeUsername,
+  usernameError,
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -82,7 +84,9 @@ function StepOneFor({ signedInAs, defaultName, defaultEmail }: { signedInAs: str
 function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedInAs: string | null; defaultName: string; defaultEmail: string; onCreated: (userId: string) => void }) {
   const trialDays = useTrialDays();
   const signedIn = signedInAs !== null;
-  const [nickname, setNickname] = useState(defaultName);
+  // Username (unique): starts from the sign-up name only when that is already a valid one.
+  const [nickname, setNickname] = useState(usernameError(normalizeUsername(defaultName)) ? '' : normalizeUsername(defaultName));
+  const uname = useUsernameCheck(nickname);
   const [day, setDay] = useState('');
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
@@ -99,12 +103,16 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
   const [resendBusy, setResendBusy] = useState(false);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   useEffect(() => {
-    if (defaultName && !nickname) setNickname(defaultName);
+    const d = normalizeUsername(defaultName);
+    if (d && !nickname && !usernameError(d)) setNickname(d);
   }, [defaultName, nickname]);
 
   const submit = async () => {
     const e: Record<string, string> = {};
-    if (!nickname.trim()) e.nickname = 'กรอกชื่อเล่น';
+    const handle = normalizeUsername(nickname);
+    const bad = usernameError(handle);
+    if (bad) e.username = bad;
+    else if (uname.state === 'taken') e.username = 'มีคนใช้ชื่อนี้แล้ว ลองชื่ออื่น';
     const birthday = day || month || year ? birthdayFromThai(Number(day), Number(month), Number(year)) : null;
     if ((day || month || year) && !birthday) e.birthday = 'วันเกิดไม่ถูกต้อง';
     if (!signedIn) {
@@ -125,7 +133,13 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
       let userId = signedInAs ?? createdUserId;
       if (userId === null) {
         try {
-          const made = await kruApi.signUpEmail({ name: nickname.trim(), email: email.trim(), password, callbackURL: '/login?verified=1' });
+          // Taken names stop here, before an account is made for them.
+          const check = await kruApi.usernameAvailable(handle).catch(() => null);
+          if (check && !check.available) {
+            setErrors({ username: check.error ?? 'มีคนใช้ชื่อนี้แล้ว ลองชื่ออื่น' });
+            return;
+          }
+          const made = await kruApi.signUpEmail({ name: handle, email: email.trim(), password, callbackURL: '/login?verified=1' });
           // The address must be verified first: the mailed link only verifies it (it signs nobody in);
           // the learner then signs in, and the missing-profile step resumes registration.
           if (made.token === null) {
@@ -143,7 +157,8 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
           return;
         }
       }
-      const profile: KruProfile = { nickname: nickname.trim(), fullName: '', birthday, avatar: DEFAULT_AVATAR, notebook: EMPTY_NOTEBOOK };
+      // The username is also the name shown in the app (greeting, header), so nickname = username.
+      const profile: KruProfile = { nickname: handle, username: handle, fullName: '', birthday, avatar: DEFAULT_AVATAR, notebook: EMPTY_NOTEBOOK };
       // Create only: if another tab already joined, its profile (and notebook) stays as it is.
       const saved = (await kruApi.createProfile(userId, profile)).profile;
       const loaded = await refreshKruMe().then(
@@ -182,7 +197,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
       }
     };
     return (
-      <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-10">
+      <View className="flex-row flex-wrap items-center gap-6 md:gap-10 md:py-10">
         <AuthIntro />
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12" testID="reg-check-mail">
           <Pill>ขั้นที่ 1 จาก 2 · ยืนยันอีเมล</Pill>
@@ -210,7 +225,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
   }
 
   return (
-    <View className="flex-row flex-wrap items-start gap-10 py-4 md:py-10">
+    <View className="flex-row flex-wrap items-start gap-6 md:gap-10 md:py-10">
       <AuthIntro sticker="bee-free-trial" pinned />
       <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
         <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
@@ -218,7 +233,21 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
         <Text variant="small" tone="muted">
           {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${trialDays} วัน`}
         </Text>
-        <Field label="ชื่อเล่น" value={nickname} onChange={setNickname} placeholder="เช่น มายด์" error={errors.nickname} testID="reg-nickname" />
+        <View className="gap-1.5">
+          <Field
+            label="ชื่อผู้ใช้ (username)"
+            value={nickname}
+            onChange={(v) => setNickname(v.replace(/\s+/g, '').toLowerCase())}
+            placeholder="เช่น mind_kru"
+            error={errors.username ?? errors.nickname}
+            testID="reg-username"
+          />
+          {errors.username || errors.nickname ? null : (
+            <Text variant="caption" tone={uname.state === 'taken' || uname.state === 'bad' ? 'danger' : uname.state === 'ok' ? 'success' : 'muted'} testID="reg-username-hint">
+              {uname.state === 'ok' ? `✓ @${normalizeUsername(nickname)} ใช้ได้` : uname.state === 'taken' ? 'มีคนใช้ชื่อนี้แล้ว ลองชื่ออื่น' : uname.state === 'bad' ? uname.msg : uname.state === 'checking' ? 'กำลังตรวจชื่อ…' : 'a-z, 0-9, _ หรือ . ยาว 3-20 ตัว ห้ามซ้ำกับคนอื่น'}
+            </Text>
+          )}
+        </View>
         <View className="gap-1.5">
           <Text variant="small" weight="medium">
             วันเกิด
@@ -359,6 +388,32 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
       </View>
     </View>
   );
+}
+
+/** Checks the typed username against the server (debounced) while the learner types. */
+function useUsernameCheck(raw: string): { state: 'idle' | 'checking' | 'ok' | 'taken' | 'bad'; msg?: string } {
+  const [res, setRes] = useState<{ state: 'idle' | 'checking' | 'ok' | 'taken' | 'bad'; msg?: string }>({ state: 'idle' });
+  useEffect(() => {
+    const u = normalizeUsername(raw);
+    if (!u) return setRes({ state: 'idle' });
+    // Too short is still being typed: no red until it could be valid.
+    const bad = u.length < 3 ? null : usernameError(u);
+    if (bad) return setRes({ state: 'bad', msg: bad });
+    if (u.length < 3) return setRes({ state: 'idle' });
+    setRes({ state: 'checking' });
+    let live = true;
+    const t = setTimeout(() => {
+      kruApi.usernameAvailable(u).then(
+        (r) => live && setRes(r.available ? { state: 'ok' } : r.error ? { state: 'bad', msg: r.error } : { state: 'taken' }),
+        () => live && setRes({ state: 'idle' }),
+      );
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [raw]);
+  return res;
 }
 
 /** Whether someone born on `birthday` (YYYY-MM-DD) is under 20 today (Thai age of majority). */

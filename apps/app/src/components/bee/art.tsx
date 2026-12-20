@@ -199,26 +199,32 @@ export function StickyNote({ children, testID, bee = true, sticker = 'bee-hold-p
   );
 }
 
-/** สมุดกำลังใจ paper: ring holes, a sky margin line and pale ruled lines. Cream when filled. */
-export function NotebookPaper({ filled, children, testID, grow }: { filled?: boolean; children: ReactNode; testID?: string; grow?: boolean }) {
+/**
+ * สมุดกำลังใจ paper (L, 2026-12-20): white paper on a cream desk, so the paper never matches the
+ * page behind it, and the ring holes show the desk through them (same colour as the desk). One look
+ * everywhere: `filled` no longer changes the colour.
+ */
+const NOTEBOOK_DESK = '#FFF1D0';
+export function NotebookPaper({ children, testID, grow }: { filled?: boolean; children: ReactNode; testID?: string; grow?: boolean }) {
   return (
-    <View
-      testID={testID}
-      style={[hardShadow(6, color.ink), { backgroundColor: filled ? '#FFF6DC' : '#FFFFFF' }]}
-      className={`overflow-hidden rounded-[24px] border border-cocoa-ink py-8 pl-16 pr-6 md:pl-[90px] md:pr-12 ${grow ? 'flex-1' : ''}`}
-    >
-      <View pointerEvents="none" style={{ position: 'absolute', inset: 0 }}>
-        {Array.from({ length: 30 }, (_, i) => (
-          <View key={i} style={{ position: 'absolute', left: 0, right: 0, top: 43 + i * 44, height: 1, backgroundColor: '#D9E3EF' }} />
-        ))}
-        <View style={{ position: 'absolute', top: 0, bottom: 0, left: 50, width: 2, backgroundColor: color.sky }} className="md:left-[66px]" />
-        <View style={{ position: 'absolute', left: 16, top: 30, gap: 46 }}>
-          {Array.from({ length: 20 }, (_, i) => (
-            <View key={i} className="h-5 w-5 rounded-full border-[1.5px] border-cocoa-ink bg-hive-200" />
+    <View testID={testID} style={{ backgroundColor: NOTEBOOK_DESK }} className={`rounded-[30px] p-3 pb-4 md:p-5 md:pb-6 ${grow ? 'flex-1' : ''}`}>
+      <View
+        style={[hardShadow(3, color.ink), { backgroundColor: '#FFFFFF' }]}
+        className={`overflow-hidden rounded-[22px] border-[1.5px] border-cocoa-ink py-6 pl-14 pr-5 md:py-8 md:pl-[90px] md:pr-12 ${grow ? 'flex-1' : ''}`}
+      >
+        <View pointerEvents="none" style={{ position: 'absolute', inset: 0 }}>
+          {Array.from({ length: 30 }, (_, i) => (
+            <View key={i} style={{ position: 'absolute', left: 0, right: 0, top: 43 + i * 44, height: 1, backgroundColor: '#D9E3EF' }} />
           ))}
+          <View style={{ position: 'absolute', top: 0, bottom: 0, left: 44, width: 2, backgroundColor: color.sky }} className="md:left-[66px]" />
+          <View style={{ position: 'absolute', left: 13, top: 30, gap: 46 }}>
+            {Array.from({ length: 20 }, (_, i) => (
+              <View key={i} style={{ backgroundColor: NOTEBOOK_DESK }} className="h-[18px] w-[18px] rounded-full border-[1.5px] border-cocoa-ink" />
+            ))}
+          </View>
         </View>
+        {children}
       </View>
-      {children}
     </View>
   );
 }

@@ -96,6 +96,45 @@ describe("kru accounts", () => {
 		expect((await guest.get("/api/kru/me")).body).toEqual({ error: "account_required" });
 	});
 
+	it("saves lessons and answered questions (บันทึกไว้)", async () => {
+		const { client } = await signUp();
+		expect((await client.put("/api/kru/saved", { kind: "lesson", id: "a-en-grammar", saved: true })).status).toBe(200);
+		expect((await client.put("/api/kru/saved", { kind: "lesson", id: "no-such-lesson", saved: true })).status).toBe(404);
+		const lesson = await client.get<KruLessonResponse>("/api/kru/lessons/a-en-grammar");
+		const q = lesson.body.quiz[0]!;
+		const where = { partId: lesson.body.info.partId, subjectId: lesson.body.info.subjectId };
+		// Not answered yet: its answer key must not be reachable through the saved list.
+		expect((await client.put("/api/kru/saved", { kind: "question", id: q.id, saved: true, ...where })).status).toBe(403);
+		await client.post("/api/kru/lessons/a-en-grammar/quiz", { answers: lesson.body.quiz.map((x) => ({ questionId: x.id, choice: 0 })), quizRev: lesson.body.quizRev });
+		expect((await client.put("/api/kru/saved", { kind: "question", id: q.id, saved: true, ...where })).status).toBe(200);
+		const saved = await client.get<{ lessons: { lessonId: string }[]; questions: { questionId: string; review: { answerIndex: number } }[] }>("/api/kru/saved");
+		expect(saved.body.lessons.map((l) => l.lessonId)).toEqual(["a-en-grammar"]);
+		expect(saved.body.questions.map((x) => x.questionId)).toEqual([q.id]);
+		expect(typeof saved.body.questions[0]!.review.answerIndex).toBe("number");
+		expect((await client.put("/api/kru/saved", { kind: "lesson", id: "a-en-grammar", saved: false })).status).toBe(200);
+		expect((await client.get<{ lessons: unknown[] }>("/api/kru/saved")).body.lessons).toEqual([]);
+	});
+
+	it("keeps usernames unique across learners (lower case, freed on change)", async () => {
+		const a = await signUp({ profile: false });
+		const b = await signUp({ profile: false });
+		const name = `mind_${Math.random().toString(36).slice(2, 8)}`;
+		expect((await a.client.get(`/api/kru/username?u=${name}`)).body).toEqual({ username: name, available: true });
+		expect((await a.client.get("/api/kru/username?u=1abc")).body).toMatchObject({ available: false, error: expect.any(String) });
+		expect((await a.client.get("/api/kru/username?u=admin")).body).toMatchObject({ available: false });
+		const saved = await a.client.put("/api/kru/profile", { ...BASIC_PROFILE, username: name.toUpperCase(), expectUserId: a.userId });
+		expect(saved.status).toBe(200);
+		expect((saved.body as { profile: { username: string } }).profile.username).toBe(name);
+		expect((await b.client.get(`/api/kru/username?u=${name}`)).body).toEqual({ username: name, available: false });
+		const taken = await b.client.put("/api/kru/profile", { ...BASIC_PROFILE, username: name, expectUserId: b.userId });
+		expect(taken.status).toBe(409);
+		expect(taken.body).toMatchObject({ error: "invalid_profile", fields: { username: expect.any(String) } });
+		// Saving the same name again is fine for its owner; a new name frees the old one.
+		expect((await a.client.put("/api/kru/profile", { username: name, partial: true, expectUserId: a.userId })).status).toBe(200);
+		expect((await a.client.put("/api/kru/profile", { username: `${name}x`, partial: true, expectUserId: a.userId })).status).toBe(200);
+		expect((await b.client.put("/api/kru/profile", { ...BASIC_PROFILE, username: name, expectUserId: b.userId })).status).toBe(200);
+	});
+
 	it("signs up with email, starts the 30-day trial and saves the 2-step profile", async () => {
 		const { client, userId } = await signUp({ profile: false });
 		const me = await client.get<KruMeResponse>("/api/kru/me");

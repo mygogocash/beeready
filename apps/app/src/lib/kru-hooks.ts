@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from './api';
 import { isSessionEvicted, kruApi, needsSignIn, onKruSessionEvicted, setKruExpectedUser, setSessionsEvictedNotifier, trialEnded } from './kru-api';
+import { resetSaved } from './kru-saved';
 import { showToast, toastError } from './kru-toast';
 import { isLiffAutoLoginPending, markLiffSignedOut, useLiffAutoLoginPending } from './liff-auto-login';
 
@@ -101,6 +102,8 @@ export function getKruMe(): KruMeResponse | null {
 let meGen = 0;
 
 function applyKruMe(value: KruMeResponse | null) {
+  // Another learner (or none): their saved list is not this one's.
+  if ((me?.user.id ?? null) !== (value?.user.id ?? null)) resetSaved();
   me = value;
   setKruExpectedUser(value?.user.id ?? null);
   emit();

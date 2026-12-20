@@ -251,6 +251,26 @@ export interface KruSessionsResponse {
 }
 
 /** The ครูผู้ช่วย part of the learner's data download (GET /api/account/export). No answer key. */
+/** What can be saved (บันทึกไว้, L 2026-12-20): a lesson, or a question the learner has answered. */
+export type KruSavedKind = 'lesson' | 'question';
+/** The most saved items per learner. */
+export const MAX_SAVED = 500;
+
+/** GET /api/kru/saved: newest first. Questions carry the answer key: only answered ones can be saved. */
+export interface KruSavedResponse {
+  lessons: { lessonId: string; title: string; partId: KruPartId; subjectId: string; savedAt: number }[];
+  questions: { questionId: string; partId: KruPartId; subjectId: string; savedAt: number; question: Question; review: KruReviewItem }[];
+}
+
+/** PUT /api/kru/saved body. A question needs its subjectId (its part follows); lessons need only the id. */
+export interface KruSaveRequest {
+  kind: KruSavedKind;
+  id: string;
+  saved: boolean;
+  partId?: string;
+  subjectId?: string;
+}
+
 export interface KruDataExport {
   profile: import('./profile').KruProfile | null;
   /** When the learner joined (first profile save), ISO 8601. */
@@ -258,6 +278,8 @@ export interface KruDataExport {
   calendar: import('./calendar').CalendarMark[];
   reading: { lessonId: string; seen: string[]; updatedAt: string | null }[];
   mistakes?: { questionId: string; partId: string; subjectId: string; wrongCount: number; updatedAt: string }[];
+  /** บันทึกไว้: lessons and questions the learner saved. */
+  saved?: { kind: KruSavedKind; id: string; partId: string; subjectId: string; savedAt: string }[];
   attempts: {
     id: string;
     kind: KruAttemptKind;
