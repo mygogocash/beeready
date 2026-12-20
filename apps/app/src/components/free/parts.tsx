@@ -1,6 +1,7 @@
 import { splitHighlights } from '@beeready/shared';
+import { Link } from 'expo-router';
 import { type ReactNode, useState } from 'react';
-import { Image, Pressable, Text, View } from 'react-native';
+import { Image, Platform, Pressable, Text, View } from 'react-native';
 
 import { webTransition } from '@/components/bee/motion';
 import { pick } from '@/components/bee/pick';
@@ -11,9 +12,22 @@ import { C } from './tokens';
 
 /** Header: the BeeReady logo and the "free, no sign-up" pill. */
 export function FreeHeader() {
+  const logo = (
+    <Image source={require('../../../assets/free/logo.png')} accessibilityLabel="BeeReady" style={{ width: 138, height: 38 }} resizeMode="contain" />
+  );
   return (
     <View className="flex-row items-center justify-between py-5">
-      <Image source={require('../../../assets/free/logo.png')} accessibilityLabel="BeeReady" style={{ width: 138, height: 38 }} resizeMode="contain" />
+      {Platform.OS === 'web' ? (
+        <a href="/" aria-label="BeeReady หน้าแรก" style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none', cursor: 'pointer' }}>
+          {logo}
+        </a>
+      ) : (
+        <Link href="/kru" asChild>
+          <Pressable accessibilityRole="link" accessibilityLabel="BeeReady หน้าแรก">
+            {logo}
+          </Pressable>
+        </Link>
+      )}
       <View style={{ backgroundColor: C.honey, borderColor: C.cocoa }} className="rounded-full border-[1.5px] px-3.5 py-1.5">
         <T className="text-sm font-bold" style={{ color: C.cocoa }}>ลองฟรี ไม่ต้องสมัคร</T>
       </View>

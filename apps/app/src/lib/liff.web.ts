@@ -14,8 +14,10 @@ import IsLoggedIn from '@line/liff/is-logged-in';
 import OpenWindow from '@line/liff/open-window';
 
 import { getLiffId } from './config';
+import { isLikelyLiffClient } from './liff-client-detect';
 import type { LiffStatus, LiffTokens } from './liff.types';
 
+export { isLikelyLiffClient };
 export type { LiffStatus, LiffTokens } from './liff.types';
 
 liff.use(new IsInClient());
@@ -62,7 +64,7 @@ export function startLiff(): void {
   if (!isBrowser || started) return;
   started = true;
   const liffId = getLiffId();
-  if (!liffId) {
+  if (!liffId || !isLikelyLiffClient()) {
     setStatus({ state: 'disabled' });
     return;
   }
@@ -139,12 +141,12 @@ export function openExternalUrl(url: string): void {
   window.open(safeUrl, '_blank', 'noopener,noreferrer');
 }
 
-/** Tokens for Better Auth's idToken sign-in. Only valid inside the LINE app after init. */
+/** Tokens for backend LIFF ID-token sign-in. Only valid inside the LINE app after init. */
 export function getLiffTokens(): LiffTokens | null {
   if (status.state !== 'ready' || !status.loggedIn) return null;
   const idToken = liff.getIDToken();
-  const accessToken = liff.getAccessToken();
-  if (!idToken || !accessToken) return null;
+  if (!idToken) return null;
+  const accessToken = liff.getAccessToken() ?? '';
   const decoded = liff.getDecodedIDToken() as { nonce?: string } | null;
   return { idToken, accessToken, nonce: decoded?.nonce };
 }

@@ -253,8 +253,18 @@ app.post('/auth/reset-password', async (c, next) => {
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
 });
+app.post('/auth/sign-in/social', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `social:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
 app.post('/auth/phone/firebase', async (c, next) => {
   const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `phone:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+app.post('/auth/line/liff', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `liff:${c.req.header('cf-connecting-ip') ?? 'local'}` });
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
 });
@@ -855,6 +865,10 @@ site.get('/', async (c) => {
   const res = new Response(page.body, page);
   res.headers.set('Cache-Control', 'private, no-cache');
   res.headers.set('Vary', 'Cookie');
+  res.headers.set(
+    'Link',
+    '<https://beeready.ing/llms.txt>; rel="alternate"; type="text/markdown", <https://beeready.ing/sitemap.xml>; rel="sitemap"; type="application/xml"',
+  );
   return res;
 });
 

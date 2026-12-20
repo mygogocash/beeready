@@ -26,3 +26,36 @@
 /print/*
   Cache-Control: public, max-age=86400
   X-Content-Type-Options: nosniff
+
+# SEO, AEO & AI Discovery files
+/robots.txt
+  Cache-Control: public, max-age=3600
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+
+/sitemap.xml
+  Cache-Control: public, max-age=3600
+  Content-Type: application/xml; charset=utf-8
+  X-Content-Type-Options: nosniff
+
+/llms.txt
+  Cache-Control: public, max-age=3600
+  Content-Type: text/markdown; charset=utf-8
+  X-Content-Type-Options: nosniff
+
+/llms-full.txt
+  Cache-Control: public, max-age=3600
+  Content-Type: text/markdown; charset=utf-8
+  X-Content-Type-Options: nosniff
+
+/og-image.png
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+
+/landing-img/*
+  Cache-Control: public, max-age=86400, s-maxage=604800
+  X-Content-Type-Options: nosniff
+
+/brand/*
+  Cache-Control: public, max-age=86400, s-maxage=604800
+  X-Content-Type-Options: nosniff

@@ -18,6 +18,7 @@ import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Stic
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
+import { cancelLiffAutoLogin } from '@/lib/liff-auto-login';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -118,6 +119,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
     setErrors(e);
     if (Object.keys(e).length) return;
     setBusy(true);
+    cancelLiffAutoLogin();
     try {
       // The profile goes to the account this form made or was opened for, never another one.
       let userId = signedInAs ?? createdUserId;
@@ -291,6 +293,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
   const [busy, setBusy] = useState(false);
   const save = async (withNotebook: boolean) => {
     setBusy(true);
+    cancelLiffAutoLogin();
     try {
       // Only the fields of this step: a name or birthday changed in another tab meanwhile stays.
       // Only what changed from the values it opened with (another tab's newer ones stay); none: no request.

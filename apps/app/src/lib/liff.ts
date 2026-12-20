@@ -23,6 +23,9 @@ export function getServerLiffStatus(): LiffStatus {
 export function subscribeLiff(_listener: () => void): () => void {
   return () => {};
 }
+export function isLikelyLiffClient(): boolean {
+  return false;
+}
 export function isInsideLineClient(): boolean {
   return false;
 }

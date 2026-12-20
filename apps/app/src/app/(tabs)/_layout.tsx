@@ -1,22 +1,42 @@
-import { Slot, useIsFocused } from 'expo-router';
-import { View } from 'react-native';
+import { Slot, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ConsentBanner } from '@/components/consent-banner';
 import { TabBar } from '@/components/tab-bar';
 
 /**
- * The four main tabs share one bottom bar. Each tab page renders its own <Screen>.
- *
- * While another screen covers this one (lesson, exam, settings), the tabs render nothing, so the
- * hidden home never re-renders behind a lesson and its testIDs are never in the DOM twice. Flows
- * return with router.dismissTo('/'), which pops back to this instance. Store-backed pages come back
- * instantly when focused again.
- *
- * The PDPA consent banner, until the learner chooses, sits between the page and the tab bar.
+ * The four main tabs share one bottom bar. When `/` renders the public BeeReady landing page
+ * (not `/?app=gp` and not an onboarded legacy ก.พ. session), the tab bar and legacy banner stay off.
  */
 export default function TabsLayout() {
   const focused = useIsFocused();
+  const pathname = usePathname();
+  const { app } = useLocalSearchParams<{ app?: string }>();
+  const [showLegacyGp, setShowLegacyGp] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const isGpParam = app === 'gp' || new URLSearchParams(window.location.search).get('app') === 'gp';
+    if (isGpParam) {
+      setShowLegacyGp(true);
+      return;
+    }
+    if (window.location.hostname === 'beeready.ing') {
+      setShowLegacyGp(false);
+      return;
+    }
+    try {
+      setShowLegacyGp(Boolean(window.localStorage.getItem('bee.profile.v1')));
+    } catch {
+      setShowLegacyGp(false);
+    }
+  }, [app, pathname]);
+
+  const isLandingRoot = Platform.OS === 'web' && pathname === '/' && !showLegacyGp;
+  if (isLandingRoot) return <Slot />;
+
   if (!focused) return <View className="flex-1 bg-cream" />;
   return (
     <View className="flex-1 bg-cream">

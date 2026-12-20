@@ -12,6 +12,8 @@ export interface Env {
   LINE_CHANNEL_ID: string;
   /** Secret; only declared once LINE_CHANNEL_ID is real. */
   LINE_CHANNEL_SECRET?: string;
+  /** LINE MINI App channel ID (separate from LINE Login OAuth channel, same LINE Provider). */
+  LINE_MINI_APP_CHANNEL_ID?: string;
   /** Google OAuth client ID (public). Empty = Google sign-in off. */
   GOOGLE_CLIENT_ID: string;
   /** Secret; only declared once GOOGLE_CLIENT_ID is set. */
@@ -129,6 +131,17 @@ export function googleEnabled(env: Env): boolean {
 
 export function lineEnabled(env: Env): boolean {
   return !!env.LINE_CHANNEL_ID && env.LINE_CHANNEL_ID !== LINE_CHANNEL_ID_PLACEHOLDER && !!env.LINE_CHANNEL_SECRET;
+}
+
+/** Allowed LINE channel IDs for LIFF ID-token verification (MINI App channel + Web/Native LINE Login channel). */
+export function lineMiniAppChannelIds(env: Env): string[] {
+  const candidates = [
+    env.LINE_MINI_APP_CHANNEL_ID?.trim(),
+    lineEnabled(env) ? env.LINE_CHANNEL_ID.trim() : undefined,
+  ];
+  return Array.from(
+    new Set(candidates.filter((id): id is string => !!id && id !== LINE_CHANNEL_ID_PLACEHOLDER)),
+  );
 }
 
 export function firebaseWebConfig(env: Env): { apiKey: string; authDomain: string; projectId: string } | null {

@@ -1,0 +1,39 @@
+# BeeReady — https://beeready.ing
+# Allow search engines and AI/answer-engine crawlers on public content.
+# LLM Discovery: https://beeready.ing/llms.txt
+
+# Default and named crawlers share the same allow/disallow rules (RFC 9309 §2.2.1).
+User-agent: *
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Applebot
+User-agent: DuckDuckBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: PerplexityBot
+User-agent: Google-Extended
+User-agent: Meta-ExternalAgent
+Allow: /
+Allow: /free
+Allow: /landing
+Allow: /kru/about
+Allow: /kru/faq
+Allow: /kru/contact
+Allow: /kru/login
+Allow: /kru/register
+Allow: /kru/privacy
+Allow: /kru/terms
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /kru/attempt
+Disallow: /kru/profile
+Disallow: /kru/checkout
+Disallow: /kru/receipt
+Disallow: /kru/reset-password
+Disallow: /kru/phone-auth
+
+Sitemap: https://beeready.ing/sitemap.xml

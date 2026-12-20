@@ -4,6 +4,7 @@ import { AppState, Linking, Platform } from 'react-native';
 
 import { useKruFonts } from '@/lib/fonts';
 import { getKruMe, refreshKruMe } from '@/lib/kru-hooks';
+import { useLiffAutoLogin } from '@/lib/liff-auto-login';
 import { parseBeeReadyReturnUrl } from '@/lib/native-checkout';
 
 /**
@@ -12,6 +13,7 @@ import { parseBeeReadyReturnUrl } from '@/lib/native-checkout';
  */
 export default function KruLayout() {
   useKruFonts();
+  useLiffAutoLogin();
   // global.css scopes the kit's focus ring, hover and press styles to body.kru (web only).
   useEffect(() => {
     if (typeof document === 'undefined') return;

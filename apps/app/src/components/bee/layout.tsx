@@ -1,6 +1,6 @@
 import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 
 import { Art, type ArtName, BrandMark } from './art';
 import { ChevronDown } from './icons';
@@ -17,14 +17,33 @@ import { hardShadow, onDarkSurface } from './tokens';
 /** Width of every page's content column (1120 at desktop, L 2026-12-19: narrower, standard size) with side padding. */
 export const PAGE_COLUMN = 'mx-auto w-full max-w-[1184px] px-4 md:px-8';
 
-export function HeaderBar({ homeHref, right }: { homeHref: Href; right?: ReactNode }) {
+function LogoLink({ homeHref, fullReload, children }: { homeHref: Href; fullReload?: boolean; children: ReactNode }) {
+  if (Platform.OS === 'web' && fullReload) {
+    return (
+      <a
+        href={String(homeHref)}
+        aria-label="BeeReady หน้าแรก"
+        style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none', cursor: 'pointer' }}
+      >
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={homeHref} asChild>
+      <Pressable accessibilityRole="link" accessibilityLabel="BeeReady หน้าแรก">
+        {children}
+      </Pressable>
+    </Link>
+  );
+}
+
+export function HeaderBar({ homeHref, fullReload = false, right }: { homeHref: Href; fullReload?: boolean; right?: ReactNode }) {
   return (
     <View testID="kru-header" className="z-30 flex-row items-center justify-between gap-3 py-4 md:py-8">
-      <Link href={homeHref} asChild>
-        <Pressable accessibilityRole="link" accessibilityLabel="BeeReady หน้าแรก">
-          <BrandMark />
-        </Pressable>
-      </Link>
+      <LogoLink homeHref={homeHref} fullReload={fullReload}>
+        <BrandMark />
+      </LogoLink>
       <View className="flex-row items-center gap-2 md:gap-3">{right}</View>
     </View>
   );
@@ -92,12 +111,32 @@ export function MenuPanel({
   );
 }
 
-export function FooterBar({ links, lineLabel = 'แอดไลน์ @614mmwyf', tagline, copyright }: { links: { label: string; href: Href }[]; lineLabel?: string; tagline: string; copyright: string }) {
+export function FooterBar({
+  links,
+  homeHref,
+  fullReload = false,
+  lineLabel = 'แอดไลน์ @614mmwyf',
+  tagline,
+  copyright,
+}: {
+  links: { label: string; href: Href }[];
+  homeHref?: Href;
+  fullReload?: boolean;
+  lineLabel?: string;
+  tagline: string;
+  copyright: string;
+}) {
   return (
     <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
       <View className="flex-row flex-wrap items-center justify-between gap-6">
         <View className="min-w-0 flex-shrink flex-row flex-wrap items-center gap-x-8 gap-y-3">
-          <BrandMark onDark />
+          {homeHref ? (
+            <LogoLink homeHref={homeHref} fullReload={fullReload}>
+              <BrandMark onDark />
+            </LogoLink>
+          ) : (
+            <BrandMark onDark />
+          )}
           {links.map((l) => (
             <Link key={l.label} href={l.href} asChild>
               <Pressable accessibilityRole="link" hitSlop={6}>

@@ -32,7 +32,7 @@ import { WEB_ANALYTICS_TOKEN_BY_HOST } from '@/lib/config';
  */
 const ANALYTICS_SCRIPT = headAnalyticsScript(WEB_ANALYTICS_TOKEN_BY_HOST);
 
-const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;try{var r0=new URLSearchParams(q).get('ref');if(r0&&!localStorage.getItem('beeready.ref')){var r=r0.trim().toLowerCase();if(/^[a-z0-9_-]{1,40}$/.test(r))localStorage.setItem('beeready.ref',r)}}catch(e){}var legacy={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1,'/welcome':1,'/placement':1,'/account':1};if(location.hostname==='beeready.ing'&&legacy[p]){d.classList.add('bee-redirecting');location.replace('/kru/');return}var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
+const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search,h=location.hash;try{var r0=new URLSearchParams(q).get('ref');if(r0&&!localStorage.getItem('beeready.ref')){var r=r0.trim().toLowerCase();if(/^[a-z0-9_-]{1,40}$/.test(r))localStorage.setItem('beeready.ref',r)}}catch(e){}var isGp=/[?&]app=gp(?:&|$)/.test(q);var isLanding=(p==='/'&&!isGp)||p==='/landing';if(isLanding){if(sessionStorage.getItem('bee.liff.signedOut')!=='1'){var u=navigator.userAgent||'';var inLiff=/Line\\/\\d+\\.\\d+\\.\\d+\\s+LIFF/.test(u)||(/Line\\/\\d+\\.\\d+\\.\\d+/.test(u)&&/[#&](access_token|context_token|id_token)=/.test(h))||/[?&]liff\\.state=/.test(q)||sessionStorage.getItem('LIFF_STORE:isInClient')==='1';if(inLiff){d.classList.add('bee-redirecting');location.replace('/kru/login'+q+h);return}}return}var legacy={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1,'/welcome':1,'/placement':1,'/account':1};if(location.hostname==='beeready.ing'&&legacy[p]&&!isGp){d.classList.add('bee-redirecting');location.replace('/kru/');return}var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
 
 const INSTALL_SCRIPT = `(function(){try{window.__beeInstall=null;var n=function(){dispatchEvent(new Event('bee:install'))};addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__beeInstall=e;n()});addEventListener('appinstalled',function(){window.__beeInstall=null;n()})}catch(e){}})();`;
 
@@ -54,8 +54,11 @@ export default function Root({ children }: PropsWithChildren) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#FFF7E0" />
+        <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
         <title>BeeReady · เตรียมสอบครูผู้ช่วย</title>
         <meta name="description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
+        <link rel="icon" href="/favicon.ico" />
+        <link rel="alternate" type="text/markdown" href="https://beeready.ing/llms.txt" title="BeeReady AI & LLM Discovery Guide" />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="BeeReady" />
         <meta property="og:locale" content="th_TH" />

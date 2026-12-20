@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError } from './api';
 import { isSessionEvicted, kruApi, needsSignIn, onKruSessionEvicted, setKruExpectedUser, setSessionsEvictedNotifier, trialEnded } from './kru-api';
 import { showToast, toastError } from './kru-toast';
+import { isLiffAutoLoginPending, markLiffSignedOut, useLiffAutoLoginPending } from './liff-auto-login';
 
 setSessionsEvictedNotifier((msg) => showToast(msg));
 
@@ -70,6 +71,7 @@ onKruSessionEvicted(() => {
   meSignedOut = true;
   me = null;
   setKruExpectedUser(null);
+  markLiffSignedOut();
   emit();
 });
 
@@ -239,22 +241,23 @@ export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean } 
     () => meSessionEvicted,
     () => false,
   );
+  const liffPending = useLiffAutoLoginPending();
   useEffect(() => {
     if (me || meLoading) return;
     refreshKruMe().catch(() => undefined);
   }, [opts.redirect]);
   // Any load refused for sign-in (also a later refresh or a retry) ends at log-in; public pages
   // (redirect: false) stay open, and other failures keep the retry banner (useKruMeFailed).
-  // Wait for any in-flight refresh to settle before redirecting on stale meSignedOut.
+  // Wait for any in-flight refresh or LIFF auto-login to settle before redirecting on stale meSignedOut.
   // When session_evicted, stay put so KruPage can show the #50 signed-out Popup.
   useEffect(() => {
-    if (!signedOut || evicted || value || opts.redirect === false) return;
+    if (!signedOut || evicted || value || liffPending || opts.redirect === false) return;
     if (meLoading) {
       let alive = true;
       void meLoading.then(
         () => undefined,
         () => {
-          if (alive && meSignedOut && !meSessionEvicted && !me) router.replace('/kru/login');
+          if (alive && meSignedOut && !meSessionEvicted && !me && !isLiffAutoLoginPending()) router.replace('/kru/login');
         },
       );
       return () => {
@@ -262,7 +265,7 @@ export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean } 
       };
     }
     router.replace('/kru/login');
-  }, [signedOut, evicted, value, opts.redirect]);
+  }, [signedOut, evicted, value, liffPending, opts.redirect]);
   useEffect(() => {
     if (value && !value.profile && opts.requireProfile !== false) router.replace('/kru/register?step=1');
   }, [value, opts.requireProfile]);

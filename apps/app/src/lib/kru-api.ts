@@ -62,6 +62,15 @@ export function setSessionsEvictedNotifier(fn: (msg: string) => void) {
   sessionsEvictedToast = fn;
 }
 
+/** Shows the approved "oldest device signed out" notice when auth evicted an older session. */
+function notifyIfSessionsEvicted(headers: Headers) {
+  const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
+  if (!Number.isFinite(evicted) || evicted <= 0) return;
+  const msg = 'เข้าสู่ระบบแล้ว';
+  if (sessionsEvictedToast) sessionsEvictedToast(msg);
+  else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
+}
+
 /** Mistake item extended with optional server-supplied prompt text (no answer key). */
 export type KruMistakeRow = KruMistakeItem & { prompt?: string };
 export type KruMistakesViewResponse = Omit<KruMistakesResponse, 'items'> & { items: KruMistakeRow[] };
@@ -267,13 +276,7 @@ export const kruApi = {
       undefined,
       WRITE_DEADLINE_MS,
     );
-    const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
-    if (Number.isFinite(evicted) && evicted > 0) {
-      // Approved toast: เข้าสู่ระบบแล้ว + one line saying the oldest device was signed out.
-      const msg = 'เข้าสู่ระบบแล้ว';
-      if (sessionsEvictedToast) sessionsEvictedToast(msg);
-      else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
-    }
+    notifyIfSessionsEvicted(headers);
     return data;
   },
   resendVerification: (email: string, callbackURL = '/kru/login?verified=1') =>
@@ -299,12 +302,7 @@ export const kruApi = {
       undefined,
       WRITE_DEADLINE_MS,
     );
-    const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
-    if (Number.isFinite(evicted) && evicted > 0) {
-      const msg = 'เข้าสู่ระบบแล้ว';
-      if (sessionsEvictedToast) sessionsEvictedToast(msg);
-      else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
-    }
+    notifyIfSessionsEvicted(headers);
     return data;
   },
   signInPhoneFirebase: async (idToken: string, native = false) => {
@@ -315,14 +313,18 @@ export const kruApi = {
       undefined,
       WRITE_DEADLINE_MS,
     );
-    if (!native) {
-      const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
-      if (Number.isFinite(evicted) && evicted > 0) {
-        const msg = 'เข้าสู่ระบบแล้ว';
-        if (sessionsEvictedToast) sessionsEvictedToast(msg);
-        else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
-      }
-    }
+    if (!native) notifyIfSessionsEvicted(headers);
+    return data;
+  },
+  signInLineLiff: async (idToken: string, nonce?: string) => {
+    const { data, headers } = await requestWithHeaders<{ ok: boolean; user: { id: string; name: string; email: string; isAnonymous: boolean } }>(
+      'POST',
+      `${AUTH_BASE_PATH}/line/liff`,
+      nonce ? { idToken, nonce } : { idToken },
+      undefined,
+      WRITE_DEADLINE_MS,
+    );
+    notifyIfSessionsEvicted(headers);
     return data;
   },
   exchangeNativeAuthCode: async (code: string) => {
@@ -333,12 +335,7 @@ export const kruApi = {
       undefined,
       WRITE_DEADLINE_MS,
     );
-    const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
-    if (Number.isFinite(evicted) && evicted > 0) {
-      const msg = 'เข้าสู่ระบบแล้ว';
-      if (sessionsEvictedToast) sessionsEvictedToast(msg);
-      else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
-    }
+    notifyIfSessionsEvicted(headers);
     return data;
   },
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}, undefined, WRITE_DEADLINE_MS),

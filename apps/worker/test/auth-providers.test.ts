@@ -231,6 +231,36 @@ describe("verifyFirebasePhoneToken", () => {
 			expectedErr,
 		);
 	});
+
+	it("refreshes cached JWKS once when Firebase rotates the signing key", async () => {
+		const rotatedKey = { ...publicJwk, kid: "rotated-kid-1" };
+		const oldOnlyJwk = { ...publicJwk, kid: "stale-kid-0" };
+		const fetchSpy = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ keys: [oldOnlyJwk] }), {
+					status: 200,
+					headers: { "cache-control": "max-age=3600" },
+				}),
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ keys: [oldOnlyJwk, rotatedKey] }), {
+					status: 200,
+					headers: { "cache-control": "max-age=3600" },
+				}),
+			);
+
+		// Prime the cache with the stale key only.
+		const staleToken = await signJwt(phonePayload(), { kid: "stale-kid-0" });
+		await verifyFirebasePhoneToken(staleToken, TEST_PROJECT, { fetchImpl: fetchSpy });
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+		// Now verify a token signed with the rotated kid — should force-refresh JWKS once and succeed.
+		const rotatedToken = await signJwt(phonePayload({ phone_number: "+66899990000" }), { kid: "rotated-kid-1" });
+		const verified = await verifyFirebasePhoneToken(rotatedToken, TEST_PROJECT, { fetchImpl: fetchSpy });
+		expect(verified.phoneNumber).toBe("+66899990000");
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
+	});
 });
 
 describe("GET /api/features (phone & apple flags)", () => {
