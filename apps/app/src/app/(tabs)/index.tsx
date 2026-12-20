@@ -1,7 +1,7 @@
 import { pathStates } from '@beeready/shared';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { Bar } from '@/components/home/bar';
 import { LearningPath } from '@/components/home/learning-path';
@@ -18,6 +18,12 @@ import { startSync, useStore } from '@/lib/store';
 
 /** Home (tab เรียน): stats, daily goal, the learning path of one subject, unit details, the mock exam. */
 export default function Home() {
+  // Native apps launch directly into BeeReady ครูผู้ช่วย (/kru), matching beeready.ing on web.
+  if (Platform.OS !== 'web') return <Redirect href="/kru" />;
+  return <LegacyHome />;
+}
+
+function LegacyHome() {
   const hydrated = useStore((s) => s.hydrated);
   // The root layout skips this on /kru pages: a visitor who comes here from one starts it now.
   useEffect(() => {

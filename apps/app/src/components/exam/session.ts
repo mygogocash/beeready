@@ -39,7 +39,7 @@ export const sessionKey = (mockId: string) => `bee.exam.${mockId}`;
 
 function storage(): Storage | null {
   try {
-    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+    return typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function' ? window.localStorage : null;
   } catch {
     return null;
   }

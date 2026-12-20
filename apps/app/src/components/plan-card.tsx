@@ -1,6 +1,6 @@
 import type { BillingStatus, PassPlan } from '@beeready/shared';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { Button, Card, T } from '@/components/ui';
 import { ApiError, api } from '@/lib/api';
@@ -38,7 +38,7 @@ export function PlanCard({ userId }: { userId: string }) {
   // Back from Stripe: the browser may restore this page from its back/forward cache with the
   // button still busy, so clear it and read the pass again (a PromptPay payment may have landed).
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (native || Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
     const onShow = (e: PageTransitionEvent) => {
       if (!e.persisted) return;
       setBusy(null);

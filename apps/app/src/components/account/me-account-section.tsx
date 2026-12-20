@@ -67,7 +67,7 @@ const IN_APP_NOTICE_KEY = 'bee.inapp.noticeShown';
 
 function readFlag(key: string): boolean {
   try {
-    return typeof window !== 'undefined' && window.localStorage.getItem(key) === '1';
+    return typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function' && window.localStorage.getItem(key) === '1';
   } catch {
     return false;
   }
@@ -75,7 +75,7 @@ function readFlag(key: string): boolean {
 
 function writeFlag(key: string) {
   try {
-    window.localStorage.setItem(key, '1');
+    if (typeof window !== 'undefined' && typeof window.localStorage?.setItem === 'function') window.localStorage.setItem(key, '1');
   } catch {
     // storage blocked: the hint may show again next time
   }
