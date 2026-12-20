@@ -7,6 +7,9 @@
  * - Clean responsive layout with zero horizontal overflow from 344px to 1440px+
  */
 export const LANDING_CSS = `
+html,body{height:auto;min-height:100%;overflow:visible;scroll-behavior:smooth;background:#FFFFFF}
+body #root{display:block;height:auto;min-height:100vh;width:100%}
+body #root div:has(.br-land){position:relative;top:auto;right:auto;bottom:auto;left:auto;height:auto;width:100%;max-width:100%;min-width:0;flex:none}
 .br-land{font-family:'Sarabun','Noto Sans Thai',Thonburi,Tahoma,system-ui,sans-serif;color:#2B1A10;background:#FFFFFF;overflow-x:clip;width:100%;min-height:100vh}
 :where(.br-land *,.br-land *::before,.br-land *::after){box-sizing:border-box}
 :where(.br-land h1,.br-land h2,.br-land h3,.br-land p,.br-land ul){margin:0;padding:0}
@@ -209,4 +212,5 @@ export const LANDING_CSS = `
   .br-login-link{padding:0 4px;font-size:13px}
   .br-btn-sm{padding:8px 10px;font-size:13px}
 }
+@media (prefers-reduced-motion:reduce){html,body{scroll-behavior:auto}}
 `;

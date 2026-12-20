@@ -76,3 +76,39 @@ test('kru login preserves visible keyboard focus ring', async ({ page }) => {
   expect(outline.style).not.toBe('none');
   expect(outline.width).toBeGreaterThanOrEqual(2);
 });
+
+for (const vp of [
+  { name: 'desktop', width: 1440, height: 900 },
+  { name: 'mobile', width: 390, height: 844 },
+] as const) {
+  test(`landing page scrolls vertically on ${vp.name} (${vp.width}x${vp.height})`, async ({ page }) => {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+    await expect(page.getByTestId('landing-screen')).toBeVisible();
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow).toBe(false);
+
+    await page.mouse.move(vp.width / 2, vp.height / 2);
+    await page.mouse.wheel(0, 800);
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY), { timeout: 5000 })
+      .toBeGreaterThanOrEqual(300);
+
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await page.locator('a[href="#lessons"]').first().click();
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY), { timeout: 5000 })
+      .toBeGreaterThan(1000);
+
+    const footerVisible = await page.evaluate(() => {
+      const f = document.querySelector('.br-footer');
+      if (!f) return false;
+      f.scrollIntoView({ behavior: 'instant', block: 'end' });
+      const r = f.getBoundingClientRect();
+      return r.bottom <= window.innerHeight + 2 && r.top < window.innerHeight;
+    });
+    expect(footerVisible).toBe(true);
+  });
+}
