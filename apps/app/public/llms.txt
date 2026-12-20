@@ -18,10 +18,10 @@
 ## Core Pages
 - [Home & Overview](https://beeready.ing/): Landing page with sample question, exam countdown, schedule, features, curriculum, pricing, and FAQ
 - [Free Daily Mock Exam](https://beeready.ing/free): 10 free daily questions across core subjects with instant grading, no account required
-- [About BeeReady](https://beeready.ing/kru/about): Platform mission and learning approach
-- [FAQ](https://beeready.ing/kru/faq): Answers about trial, payment, devices, and exam coverage
-- [Contact](https://beeready.ing/kru/contact): Support channels and LINE OA
-- [Sign In & Register](https://beeready.ing/kru/login): Start the 30-day free trial via LINE, Google, Apple, Phone OTP, or Email
+- [About BeeReady](https://beeready.ing/about): Platform mission and learning approach
+- [FAQ](https://beeready.ing/faq): Answers about trial, payment, devices, and exam coverage
+- [Contact](https://beeready.ing/contact): Support channels and LINE OA
+- [Sign In & Register](https://beeready.ing/login): Start the 30-day free trial via LINE, Google, Apple, Phone OTP, or Email
 - [Privacy Policy](https://beeready.ing/kru/privacy): PDPA-compliant privacy notice
 - [Terms of Service](https://beeready.ing/kru/terms): Terms and conditions
 

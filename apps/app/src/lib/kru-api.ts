@@ -279,9 +279,9 @@ export const kruApi = {
     notifyIfSessionsEvicted(headers);
     return data;
   },
-  resendVerification: (email: string, callbackURL = '/kru/login?verified=1') =>
+  resendVerification: (email: string, callbackURL = '/login?verified=1') =>
     request<{ status?: boolean }>('POST', `${AUTH_BASE_PATH}/send-verification-email`, { email, callbackURL }, undefined, WRITE_DEADLINE_MS),
-  requestPasswordReset: (email: string, redirectTo = '/kru/reset-password') =>
+  requestPasswordReset: (email: string, redirectTo = '/reset-password') =>
     request<{ status?: boolean }>('POST', `${AUTH_BASE_PATH}/request-password-reset`, { email, redirectTo }, undefined, WRITE_DEADLINE_MS),
   resetPassword: (newPassword: string, token: string) =>
     request<{ status?: boolean }>('POST', `${AUTH_BASE_PATH}/reset-password`, { newPassword, token }, undefined, WRITE_DEADLINE_MS),
@@ -289,7 +289,7 @@ export const kruApi = {
     request<{ url: string; redirect: boolean }>('POST', `${AUTH_BASE_PATH}/sign-in/social`, {
       provider,
       callbackURL,
-      errorCallbackURL: `/kru/login?signin=error`,
+      errorCallbackURL: `/login?signin=error`,
     }, undefined, WRITE_DEADLINE_MS),
   signInAppleIdToken: async (token: string, nonce?: string) => {
     const { data, headers } = await requestWithHeaders<{ user: { id: string } }>(

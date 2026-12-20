@@ -203,7 +203,7 @@ export function CookieConsent() {
   // The free exam's buttons and the full ranking's own row sit at the bottom: no chip over them.
   const path = usePathname();
   const noChip = path === '/free-rank' || path === '/free' || path === '/kru/receipt' || path === '/kru/lesson';
-  const ours = path.startsWith('/kru') || path.startsWith('/free');
+  const ours = /^\/(kru|free|login|register|forgot-password|reset-password|phone-auth|about|faq|contact)(\/|$)/.test(path);
   const shared = useConsent();
   const [ready, setReady] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);

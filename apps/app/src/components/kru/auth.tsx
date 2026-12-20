@@ -261,7 +261,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
             kruSignedIn();
             await refreshKruMe().catch(() => undefined);
             const loaded = getKruMe();
-            router.replace(loaded && !loaded.profile ? '/kru/register?step=1' : '/kru');
+            router.replace(loaded && !loaded.profile ? '/register?step=1' : '/kru');
             return;
           }
         }
@@ -279,7 +279,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
     if (Platform.OS !== 'web') {
       setBusy('phone');
       try {
-        await startNativeBrowserAuth('/kru/phone-auth?native=1');
+        await startNativeBrowserAuth('/phone-auth?native=1');
       } catch (e) {
         toastError(e, `${verb}ด้วยเบอร์โทรศัพท์ไม่สำเร็จ ลองอีกครั้ง`);
       } finally {
@@ -287,7 +287,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
       }
       return;
     }
-    router.push('/kru/phone-auth');
+    router.push('/phone-auth');
   };
 
   const goApple = async () => {
@@ -444,10 +444,10 @@ export function AuthIntro({ sticker = 'bee-wave', pinned, motion }: { sticker?: 
   ];
   return (
     <View className={`min-w-full flex-1 gap-4 sm:min-w-[280px] ${pinned ? 'md:sticky md:top-6 md:self-start' : 'justify-center'}`}>
-      {motion ? lines.map((l, i) => <Fx key={i} kind="rise" delay={80 + i * 120} style={{ alignItems: 'flex-start' }}>{l}</Fx>) : lines}
+      {lines}
       <View className="hidden items-center md:flex">
         {motion ? (
-          <Fx kind="pop" delay={300} style={{ alignItems: 'center' }}>
+          <Fx kind="pop" delay={120} style={{ alignItems: 'center' }}>
             <Sticker name={sticker} size={380} float />
             <Twinkles spots={[[6, 12, 30], [88, 6, 22], [94, 58, 28], [2, 66, 20, '#7CCBF5'], [50, -2, 18]]} />
           </Fx>

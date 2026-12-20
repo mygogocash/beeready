@@ -50,7 +50,7 @@ function paidPill(me: { trial: { state: string }; passUntil?: number | null; pas
 
 function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
   const trialDays = useTrialDays();
-  const me = useKruMe(auth ? { redirect: false, requireProfile: false } : undefined);
+  const me = useKruMe(auth ? { redirect: false, requireProfile: false, enabled: auth !== 'login' } : undefined);
   const [open, setOpen] = useState(false);
   const pill = me ? paidPill(me) ?? trialPillText(me.trial) : null;
   const name = me?.profile?.nickname ?? me?.user.name ?? '';
@@ -65,17 +65,17 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
             <Text variant="small" tone="muted" className="hidden md:flex">
               ยังไม่มีบัญชี?
             </Text>
-            <Button href="/kru/register" variant="honey" size="sm" label={`สมัครฟรี ${trialDays} วัน`} />
+            <Button href="/register" variant="honey" size="sm" label={`สมัครฟรี ${trialDays} วัน`} />
           </>
         ) : auth === 'register' ? (
           <>
             <Text variant="small" tone="muted" className="hidden md:flex">
               มีบัญชีแล้ว?
             </Text>
-            <Button href="/kru/login" variant="outline" size="sm" label="เข้าสู่ระบบ" />
+            <Button href="/login" variant="outline" size="sm" label="เข้าสู่ระบบ" />
           </>
         ) : auth === 'public' && !me ? (
-          <Button href="/kru/login" variant="outline" size="sm" label="เข้าสู่ระบบ" />
+          <Button href="/login" variant="outline" size="sm" label="เข้าสู่ระบบ" />
         ) : me ? (
           <View className="flex-row items-center gap-2 md:gap-3">
             {pill ? (
@@ -150,7 +150,7 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
     onClose();
     markLiffSignedOut();
     setKruMe(null);
-    router.replace('/kru/login');
+    router.replace('/login');
   };
   return (
     <MenuPanel
@@ -161,7 +161,7 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
       items={[
         { label: 'โปรไฟล์ของฉัน', onPress: () => go('/kru/profile') },
         { label: 'ประวัติการฝึก', onPress: () => go('/kru/history?part=a') },
-        { label: 'ช่วยเหลือ', onPress: () => go('/kru/faq') },
+        { label: 'ช่วยเหลือ', onPress: () => go('/faq') },
         { label: 'ออกจากระบบ', onPress: () => void signOut() },
       ]}
       footer={
@@ -175,17 +175,17 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
   );
 }
 
-function Footer() {
-  const me = useKruMe({ redirect: false, requireProfile: false });
+function Footer({ auth }: { auth?: 'login' | 'register' | 'public' }) {
+  const me = useKruMe({ redirect: false, requireProfile: false, enabled: auth !== 'login' });
   const toLanding = Platform.OS === 'web' && !me;
   return (
     <FooterBar
       homeHref={toLanding ? '/' : '/kru'}
       fullReload={toLanding}
       links={[
-        { label: 'เกี่ยวกับเรา', href: '/kru/about' },
-        { label: 'คำถามที่พบบ่อย', href: '/kru/faq' },
-        { label: 'ติดต่อเรา', href: '/kru/contact' },
+        { label: 'เกี่ยวกับเรา', href: '/about' },
+        { label: 'คำถามที่พบบ่อย', href: '/faq' },
+        { label: 'ติดต่อเรา', href: '/contact' },
         { label: 'นโยบายความเป็นส่วนตัว', href: '/kru/privacy' },
         { label: 'เงื่อนไขการใช้งาน', href: '/kru/terms' },
       ]}
@@ -234,6 +234,7 @@ function blocks(children: ReactNode, prefix = ''): { key: string; node: ReactNod
 export function KruPage({
   children,
   auth,
+  ssr = false,
   testID,
   onScroll,
 }: {
@@ -243,11 +244,13 @@ export function KruPage({
    * 'public' (privacy, terms): open without signing in; the account menu when signed in.
    */
   auth?: 'login' | 'register' | 'public';
+  /** Render children immediately during static SSR & initial hydration (zero CLS, instant LCP). */
+  ssr?: boolean;
   testID?: string;
   onScroll?: (y: number, height: number) => void;
 }) {
   // Pages read the query string (?id=) and the session, which the static HTML cannot know: render
-  // the content after mount only, so hydration always matches the exported page.
+  // the content after mount only unless `ssr` is explicitly enabled for static-safe public pages.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const page = (
@@ -261,22 +264,24 @@ export function KruPage({
       >
         <Header auth={auth} />
         {mounted && auth === undefined ? <MeRetry /> : null}
-        {/* Blocks fade up into place top to bottom when the page opens (off with reduced motion). */}
+        {/* Blocks fade up into place top to bottom when the page opens (off with reduced motion and SSR pages). */}
         <View className="gap-6 pt-4 md:gap-8 md:pt-8">
-          {mounted
-            ? blocks(children).map(({ key, node: c }, i) =>
-                // A popup is a layer, not a block: leave it unwrapped so it adds no gap.
-                isValidElement(c) && c.type === Popup ? (
-                  <Fragment key={key}>{c}</Fragment>
-                ) : (
-                  <Reveal key={key} index={i}>
-                    {c}
-                  </Reveal>
-                ),
-              )
-            : null}
+          {ssr
+            ? children
+            : mounted
+              ? blocks(children).map(({ key, node: c }, i) =>
+                  // A popup is a layer, not a block: leave it unwrapped so it adds no gap.
+                  isValidElement(c) && c.type === Popup ? (
+                    <Fragment key={key}>{c}</Fragment>
+                  ) : (
+                    <Reveal key={key} index={i}>
+                      {c}
+                    </Reveal>
+                  ),
+                )
+              : null}
         </View>
-        <Footer />
+        <Footer auth={auth} />
       </ScrollView>
       <KruToast />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
@@ -325,7 +330,7 @@ function SessionEvictedPopup() {
   const devices = useMaxDevices();
   const goLogin = () => {
     clearKruSessionEvicted();
-    router.replace('/kru/login');
+    router.replace('/login');
   };
   return (
     <NoticePopup

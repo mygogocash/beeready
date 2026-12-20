@@ -19,11 +19,11 @@ User-agent: Meta-ExternalAgent
 Allow: /
 Allow: /free
 Allow: /landing
-Allow: /kru/about
-Allow: /kru/faq
-Allow: /kru/contact
-Allow: /kru/login
-Allow: /kru/register
+Allow: /about
+Allow: /faq
+Allow: /contact
+Allow: /login
+Allow: /register
 Allow: /kru/privacy
 Allow: /kru/terms
 Allow: /llms.txt
@@ -33,6 +33,8 @@ Disallow: /kru/attempt
 Disallow: /kru/profile
 Disallow: /kru/checkout
 Disallow: /kru/receipt
+Disallow: /reset-password
+Disallow: /phone-auth
 Disallow: /kru/reset-password
 Disallow: /kru/phone-auth
 

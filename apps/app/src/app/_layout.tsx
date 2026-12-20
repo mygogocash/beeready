@@ -25,12 +25,13 @@ export default function RootLayout() {
     if (Platform.OS === 'web') performance.mark('bee:hydrated');
     // Read localStorage, then make sure there is a session (a guest if needed) and sync progress.
     captureRef(); // ?ref= from a QR / link, kept for the promo claim
-    // Not on the ครูผู้ช่วย pages (/kru), public landing page, or native: they never start as a guest.
+    // Not on the ครูผู้ช่วย pages (/kru), public auth/info routes, landing page, or native: they never start as a guest.
     const pathname = Platform.OS === 'web' ? window.location.pathname : '';
     const isLanding =
       Platform.OS === 'web' &&
       ((pathname === '/' && !/[?&]app=gp(?:&|$)/.test(window.location.search)) || /^\/landing(\/|$)/.test(pathname));
-    if (Platform.OS === 'web' && !/^\/kru(\/|$)/.test(pathname) && !isLanding) startSync();
+    const isKruOrPublic = /^\/(kru|login|register|forgot-password|reset-password|phone-auth|about|faq|contact)(\/|$)/.test(pathname);
+    if (Platform.OS === 'web' && !isKruOrPublic && !isLanding) startSync();
     else {
       if (Platform.OS !== 'web') hydrate();
       settleKruDeletions();

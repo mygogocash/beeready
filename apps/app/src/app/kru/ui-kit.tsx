@@ -453,9 +453,9 @@ export default function UiKit() {
 
       <FooterBar
         links={[
-          { label: 'เกี่ยวกับเรา', href: '/kru/about' },
-          { label: 'คำถามที่พบบ่อย', href: '/kru/faq' },
-          { label: 'ติดต่อเรา', href: '/kru/contact' },
+          { label: 'เกี่ยวกับเรา', href: '/about' },
+          { label: 'คำถามที่พบบ่อย', href: '/faq' },
+          { label: 'ติดต่อเรา', href: '/contact' },
         ]}
         tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
         copyright={copyrightLine()}
