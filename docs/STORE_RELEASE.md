@@ -1,6 +1,6 @@
 # BeeReady Store Release Guide (iOS & Android)
 
-Preparation checklist and release runbook for publishing **BeeReady** (`co.beeready.app`) to the Apple App Store and Google Play Store.
+Preparation checklist and release runbook for publishing **BeeReady** (`ing.beeready.app`) to the Apple App Store and Google Play Store.
 
 > **v1 scope note:** Push notifications are **out for v1** (no APNs/FCM entitlements, no `expo-notifications`, and no push permission prompt in the v1 binary).
 
@@ -13,10 +13,10 @@ These actions require owner identity, billing, or organisation credentials and c
 ### Apple Developer Program & App Store Connect (GoGo Org)
 - Use the existing **GoGo organisation** Apple Developer account (no new \$99/yr enrollment needed).
 - Record the GoGo **Apple Team ID** (for EAS credentials / App Store Connect).
-- **Finalize Bundle ID / Package Name first:** `apps/app/app.json` (`ios.bundleIdentifier`, `android.package`) and `apps/app/eas.json` (`submit.production.ios.bundleIdentifier`) currently hold `co.beeready.app` (with `ing.beeready.app` now also an option since `beeready.ing` is owned). Because App Store & Play Store IDs are permanent once created, confirm the final reverse-domain ID **before** creating the store records or running `eas init`.
+- **Finalized Bundle ID / Package Name:** `ing.beeready.app` is finalized across `apps/app/app.json` (`ios.bundleIdentifier`, `android.package`) and `apps/app/eas.json` (`submit.production.ios.bundleIdentifier`). Because App Store & Play Store IDs are permanent once created, verify it matches `ing.beeready.app` when creating the store records.
 - In **App Store Connect** (under GoGo org), create the app record:
   - Name: `BeeReady` (see Section 3 for localized Thai metadata)
-  - Bundle ID: matches finalized `ios.bundleIdentifier` (currently `co.beeready.app`)
+  - Bundle ID: `ing.beeready.app`
   - Primary language: Thai (`th`)
   - SKU: matches finalized Bundle ID
 - Record the numeric **App Store Connect App ID** (`ascAppId`) and add it under `submit.production.ios.ascAppId` in `apps/app/eas.json` when ready for automated submission.
@@ -25,7 +25,7 @@ These actions require owner identity, billing, or organisation credentials and c
 ### Google Play Console (GoGo Org)
 - Use the existing **GoGo organisation** Google Play Developer account (no new \$25 registration needed).
 - Create the app record:
-  - Package name: matches finalized `android.package` (currently `co.beeready.app`)
+  - Package name: `ing.beeready.app`
   - Default language: Thai (`th-TH`)
   - App type: App (Free)
 - Create a Google Cloud service account linked to Play Console (Release Manager / Internal testing upload permission) and configure its JSON key in **EAS Credentials** (never commit the JSON key to git).
@@ -49,7 +49,7 @@ These actions require owner identity, billing, or organisation credentials and c
 ## 2. Release Workflow & Build Profiles
 
 Config files:
-- [`apps/app/app.json`](../apps/app/app.json) — bundle ID / package `co.beeready.app`, real BeeReady icon (`./assets/images/icon.png`), adaptive icon, splash screen, `ios.config.usesNonExemptEncryption: false`, Thai/English usage descriptions, minimal Android permissions.
+- [`apps/app/app.json`](../apps/app/app.json) — bundle ID / package `ing.beeready.app`, real BeeReady icon (`./assets/images/icon.png`), adaptive icon, splash screen, `ios.config.usesNonExemptEncryption: false`, zero camera/photo usage strings, empty Android permissions with legacy READ/WRITE_EXTERNAL_STORAGE blocked.
 - [`apps/app/eas.json`](../apps/app/eas.json) — `development`, `preview`, and `production` profiles with `EXPO_PUBLIC_API_ORIGIN: "https://beeready.ing"` and `autoIncrement: true` on `production` (`appVersionSource: "remote"`).
 - [`.github/workflows/eas-release.yml`](../.github/workflows/eas-release.yml) — triggered on version tags (`v*`) or manual `workflow_dispatch`.
 

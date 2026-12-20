@@ -8,8 +8,7 @@ function isKruHome(): boolean {
   if (typeof window === 'undefined') return false;
   return (
     window.location.pathname.startsWith('/kru') ||
-    window.location.hostname === 'beeready.ing' ||
-    window.location.hostname === 'beeready.formulal.cc'
+    window.location.hostname === 'beeready.ing'
   );
 }
 

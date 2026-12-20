@@ -24,10 +24,9 @@ describe("canonical host redirects", () => {
 		expect(res.headers.get("location")).toBe("https://beeready.ing/kru/plans?ref=p1");
 	});
 
-	it("301-redirects GET on legacy beeready.formulal.cc to beeready.ing", async () => {
+	it("does not redirect legacy beeready.formulal.cc", async () => {
 		const res = await req("https://beeready.formulal.cc/kru/privacy", undefined, prod);
-		expect(res.status).toBe(301);
-		expect(res.headers.get("location")).toBe("https://beeready.ing/kru/privacy");
+		expect(res.status).not.toBe(301);
 	});
 
 	it("301-redirects HEAD on www.beeready.ing", async () => {
@@ -42,12 +41,12 @@ describe("canonical host redirects", () => {
 	});
 
 	it("does not redirect POST requests", async () => {
-		const res = await req("https://beeready.formulal.cc/api/health", { method: "POST" }, prod);
+		const res = await req("https://www.beeready.ing/api/health", { method: "POST" }, prod);
 		expect(res.status).not.toBe(301);
 	});
 
 	it("does not redirect outside beeready.ing prod mode", async () => {
-		const res = await req("https://beeready.formulal.cc/api/health");
+		const res = await req("https://www.beeready.ing/api/health");
 		expect(res.status).toBe(200);
 	});
 });

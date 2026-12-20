@@ -734,7 +734,7 @@ app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL)
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 const CANONICAL_PROD_HOST = 'beeready.ing';
-const CANONICAL_REDIRECT_HOSTS = new Set(['www.beeready.ing', 'beeready.formulal.cc']);
+const CANONICAL_REDIRECT_HOSTS = new Set(['www.beeready.ing']);
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);

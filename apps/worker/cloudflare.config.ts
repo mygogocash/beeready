@@ -11,8 +11,8 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *   cf deploy --mode dev       -> beeready-dev.myinternal.workers.dev
  *   cf deploy --mode staging   -> beeready-staging.myinternal.workers.dev
  *   cf deploy --mode prod      -> https://beeready.ing (Worker beeready-prod, D1 beeready-prod)
- *   Custom domains: production beeready.ing (with 301 redirects from www.beeready.ing and legacy
- *   beeready.formulal.cc); staging and dev remain on workers.dev until moved.
+ *   Custom domains: production beeready.ing (with 301 redirect from www.beeready.ing);
+ *   staging and dev remain on workers.dev.
  *   Email sends from noreply@formulal.cc (verified in Resend). RESEND_API_KEY is integrated via
  *   src/kru/mail.ts and src/auth.ts for email verification and password reset, and is set as an
  *   undeclared secret on dev and staging (pair with EMAIL_VERIFY_SINCE on new deployments).
@@ -311,11 +311,11 @@ export default defineConfig((ctx) => {
 			name: mode.name,
 			...COMPAT,
 			entrypoint: "src/index.ts",
-			// Production serves beeready.ing as canonical; www.beeready.ing and legacy
-			// beeready.formulal.cc stay attached to issue 301 redirects (src/index.ts).
-			// Both zones are active in the GoGoCash Cloudflare account.
+			// Production serves beeready.ing as canonical; www.beeready.ing stays attached
+			// to issue 301 redirects (src/index.ts). The beeready.ing zone is active in the
+			// GoGoCash Cloudflare account.
 			workersDev: ctx.mode !== "prod",
-			...(ctx.mode === "prod" ? { domains: ["beeready.ing", "www.beeready.ing", "beeready.formulal.cc"] } : {}),
+			...(ctx.mode === "prod" ? { domains: ["beeready.ing", "www.beeready.ing"] } : {}),
 			previewUrls: false,
 			observability: {
 				enabled: true,

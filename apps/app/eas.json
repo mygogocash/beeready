@@ -39,7 +39,7 @@
   "submit": {
     "production": {
       "ios": {
-        "bundleIdentifier": "co.beeready.app"
+        "bundleIdentifier": "ing.beeready.app"
       },
       "android": {
         "track": "internal",

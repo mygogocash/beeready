@@ -10,14 +10,14 @@
     "ios": {
       "icon": "./assets/images/icon.png",
       "supportsTablet": true,
-      "bundleIdentifier": "co.beeready.app",
+      "bundleIdentifier": "ing.beeready.app",
       "buildNumber": "1",
       "config": {
         "usesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "co.beeready.app",
+      "package": "ing.beeready.app",
       "versionCode": 1,
       "permissions": [],
       "blockedPermissions": [
