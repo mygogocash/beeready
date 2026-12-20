@@ -10,6 +10,15 @@ const BRAND_ICONS: Partial<Record<IconName, ImageSourcePropType>> = {
   apple: require('../../assets/brand/icon-apple.png'),
 };
 
+/** Stroke icons drawn from the web paths (assets/icons, 96 px black), tinted with `color`. */
+const TINT_ICONS: Partial<Record<IconName, ImageSourcePropType>> = {
+  home: require('../../assets/icons/home.png'),
+  bookmark: require('../../assets/icons/bookmark.png'),
+  clock: require('../../assets/icons/clock.png'),
+  user: require('../../assets/icons/user.png'),
+};
+const BOOKMARK_FILL: ImageSourcePropType = require('../../assets/icons/bookmark-fill.png');
+
 /** Native icons: bundled PNGs for brand login marks, glyphs for simple stroke icons. */
 const GLYPH: Partial<Record<IconName, string>> = {
   flame: '🔥',
@@ -26,7 +35,11 @@ const GLYPH: Partial<Record<IconName, string>> = {
   phone: '📱',
 };
 
-export function Icon({ name, size = 22, color = '#14224A' }: IconProps) {
+export function Icon({ name, size = 22, color = '#14224A', filled }: IconProps) {
+  const tinted = name === 'bookmark' && filled ? BOOKMARK_FILL : TINT_ICONS[name];
+  if (tinted) {
+    return <Image source={tinted} accessibilityElementsHidden importantForAccessibility="no" resizeMode="contain" style={{ width: size, height: size, tintColor: color }} />;
+  }
   const brand = BRAND_ICONS[name];
   if (brand) {
     return (

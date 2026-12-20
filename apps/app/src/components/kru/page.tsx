@@ -25,6 +25,7 @@ import {
   ToastView,
   TrialPill,
 } from '@/components/bee';
+import { KruTabBar, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
@@ -161,6 +162,7 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
       items={[
         { label: 'โปรไฟล์ของฉัน', onPress: () => go('/kru/profile') },
         { label: 'ประวัติการฝึก', onPress: () => go('/kru/history?part=a') },
+        { label: 'บันทึกไว้', onPress: () => go('/kru/saved') },
         { label: 'ช่วยเหลือ', onPress: () => go('/faq') },
         { label: 'ออกจากระบบ', onPress: () => void signOut() },
       ]}
@@ -253,12 +255,15 @@ export function KruPage({
   // the content after mount only unless `ssr` is explicitly enabled for static-safe public pages.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  // Phone app: the bottom tab bar on signed-in pages (header menu stays for web and LINE).
+  const tabs = mounted && auth === undefined && showTabBar();
   const page = (
     <View className="flex-1 bg-white">
       <ScrollView
         testID={testID}
         className="flex-1 bg-white"
         contentContainerClassName={PAGE_COLUMN}
+        contentContainerStyle={tabs ? { paddingBottom: TAB_BAR_HEIGHT + 24 } : undefined}
         scrollEventThrottle={200}
         onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
       >
@@ -283,6 +288,7 @@ export function KruPage({
         </View>
         <Footer auth={auth} />
       </ScrollView>
+      {tabs ? <KruTabBar /> : null}
       <KruToast />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
       {mounted && auth === undefined ? <TrialEndedPopup /> : null}

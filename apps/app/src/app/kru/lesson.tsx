@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
+import { SaveButton } from '@/components/kru/save-button';
 import { Button, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text } from '@/components/bee';
 import { Fx, FxStyle, Sparks } from '@/components/free/motion';
 
@@ -291,7 +292,7 @@ function LessonView({ id }: { id: string }) {
         ) : (
           <>
             <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
-            <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} />
+            <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} action={<SaveButton kind="lesson" id={info.id} onDark />} />
             <PrintRow lessonId={info.id} owner={me.user.id} paid={me.trial.state === 'paid'} />
           </>
         )}

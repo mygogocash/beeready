@@ -443,7 +443,7 @@ export function AuthIntro({ sticker = 'bee-wave', pinned, motion }: { sticker?: 
     <Text key="p">เรียนสั้น ๆ ฝึกทำโจทย์ แล้วดูว่าต้องเน้นตรงไหน ครบทั้งภาค ก ข และ ค ในที่เดียว</Text>,
   ];
   return (
-    <View className={`min-w-full flex-1 gap-4 sm:min-w-[280px] ${pinned ? 'md:sticky md:top-6 md:self-start' : 'justify-center'}`}>
+    <View className={`hidden min-w-full flex-1 gap-4 sm:flex sm:min-w-[280px] ${pinned ? 'md:sticky md:top-6 md:self-start' : 'justify-center'}`}>
       {lines}
       <View className="hidden items-center md:flex">
         {motion ? (

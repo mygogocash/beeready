@@ -41,6 +41,8 @@ import {
   type KruStartMistakesRequest,
   type KeyedQuestion,
   type KruReviewItem,
+  type KruSaveRequest,
+  type KruSavedResponse,
   type KruSetInfo,
   type SignInProvider,
   type TrialStatus,
@@ -60,6 +62,8 @@ import {
   officialMarks,
   parseAttemptStamps,
   parseKruProfile,
+  normalizeUsername,
+  usernameError,
   parseMarkInput,
   partFocus,
   practiceHistory,
@@ -117,7 +121,29 @@ export interface KruDeps {
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 
-const PROFILE_KEYS = ['nickname', 'fullName', 'birthday', 'majorId', 'avatar', 'notebook'] as const;
+/**
+ * Claims `handle` (already normalised and well formed) for the learner in D1, where the handle is
+ * the primary key: two learners can never hold the same one. Changing it frees the old one.
+ * Returns false when someone else has it.
+ */
+async function claimUsername(db: D1Database, userId: string, handle: string): Promise<boolean> {
+  const row = await db.prepare('SELECT user_id FROM kru_username WHERE handle = ?1').bind(handle).first<{ user_id: string }>();
+  if (row) return row.user_id === userId;
+  try {
+    await db
+      .prepare('INSERT INTO kru_username (handle, user_id, created_at) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET handle = excluded.handle, created_at = excluded.created_at')
+      .bind(handle, userId, Date.now())
+      .run();
+    return true;
+  } catch (e) {
+    // Taken by another learner between the read and the write.
+    if (String(e).includes('UNIQUE')) return false;
+    throw e;
+  }
+}
+const USERNAME_TAKEN = { error: 'invalid_profile', fields: { username: 'มีคนใช้ชื่อนี้แล้ว ลองชื่ออื่น' } };
+
+const PROFILE_KEYS = ['nickname', 'username', 'fullName', 'birthday', 'majorId', 'avatar', 'notebook'] as const;
 
 /**
  * Writes that create attempts or reveal answers (lesson quiz, set start, submit) share the
@@ -591,6 +617,18 @@ export function kruRoutes(deps: KruDeps) {
     return ok ? c.body(null, 204, noStore) : c.json({ error: 'not_found' }, 404, noStore);
   });
 
+  // Live check while typing a username (register step 1, before the account exists): public,
+  // limited per client IP. Usernames are public names, so saying one is taken reveals nothing private.
+  app.get('/username', async (c) => {
+    const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `uname:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+    if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+    const handle = normalizeUsername(c.req.query('u'));
+    const bad = usernameError(handle);
+    if (bad) return c.json({ username: handle, available: false, error: bad }, 200, noStore);
+    const row = await c.env.DB.prepare('SELECT user_id FROM kru_username WHERE handle = ?1').bind(handle).first<{ user_id: string }>();
+    return c.json({ username: handle, available: !row }, 200, noStore);
+  });
+
   app.put('/profile', async (c) => {
     const w = await who(c);
     if ('error' in w) return w.error;
@@ -601,6 +639,17 @@ export function kruRoutes(deps: KruDeps) {
     // saving would write this learner's details (birthday, notebook) into the other account.
     if (typeof body?.expectUserId !== 'string') return c.json({ error: 'invalid_request' }, 400, noStore);
     if (body.expectUserId !== w.user.id) return c.json({ error: 'account_changed' }, 409, noStore);
+    // A username is claimed first (unique across learners), then saved in the profile.
+    if (body.username !== undefined && body.username !== '') {
+      const handle = normalizeUsername(body.username);
+      const bad = usernameError(handle);
+      if (bad) return c.json({ error: 'invalid_profile', fields: { username: bad } }, 400, noStore);
+      const stored = await w.store.getProfile();
+      // ifAbsent with a profile already there: nothing is saved, so nothing is claimed.
+      const keeps = body.ifAbsent === true && stored !== null;
+      if (!keeps && stored?.username !== handle && !(await claimUsername(c.env.DB, w.user.id, handle))) return c.json(USERNAME_TAKEN, 409, noStore);
+      body.username = handle;
+    }
     // partial: only the fields sent change (the profile page saves one editor at a time), on top of
     // the stored profile, so a save from another tab's older copy can't put back other fields.
     // Read, merge, check and write happen in one transaction (patchProfile), so two partial saves
@@ -944,6 +993,58 @@ export function kruRoutes(deps: KruDeps) {
     });
     const book = await bookOf(c.env, attempt);
     return c.json(openResponse(attempt, content.info, resumed, book), resumed ? 200 : 201, noStore);
+  });
+
+  // ---- บันทึกไว้ (saved lessons and questions, L 2026-12-20) ------------------------------------------
+
+  app.get('/saved', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const [items, resolved] = await Promise.all([w.store.listSaved(), resolveKruCatalog(c.env)]);
+    const lessonsById = new Map(resolved.catalog.lessons.map((l) => [l.id, l]));
+    const lessons: KruSavedResponse['lessons'] = [];
+    for (const r of items) {
+      const l = r.kind === 'lesson' ? lessonsById.get(r.id) : undefined;
+      if (l) lessons.push({ lessonId: l.id, title: l.title, partId: l.partId, subjectId: l.subjectId, savedAt: r.savedAt });
+    }
+    const qs = items.filter((r) => r.kind === 'question');
+    const book = await findKruQuestions(c.env, qs.map((r) => ({ id: r.id, partId: r.partId as KruPartId, subjectId: r.subjectId })));
+    const questions: KruSavedResponse['questions'] = [];
+    for (const r of qs) {
+      const q = book.get(r.id);
+      if (!q) continue;
+      const [review] = reviewOf([{ questionId: r.id, subjectId: r.subjectId, topicId: q.topicId, choice: null, correct: true }], new Map([[r.id, q]]));
+      questions.push({ questionId: r.id, partId: r.partId as KruPartId, subjectId: r.subjectId, savedAt: r.savedAt, question: publicQuestion(q), review: review! });
+    }
+    return c.json({ lessons, questions } satisfies KruSavedResponse, 200, noStore);
+  });
+
+  app.put('/saved', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const body = await readJson<Partial<KruSaveRequest>>(c.req.raw);
+    if (!body || (body.kind !== 'lesson' && body.kind !== 'question') || typeof body.id !== 'string' || typeof body.saved !== 'boolean') return c.json({ error: 'invalid_request' }, 400, noStore);
+    let partId: string;
+    let subjectId: string;
+    if (body.kind === 'lesson') {
+      const l = (await resolveKruCatalog(c.env)).catalog.lessons.find((x) => x.id === body.id);
+      if (!l) return c.json({ error: 'not_found' }, 404, noStore);
+      partId = l.partId;
+      subjectId = l.subjectId;
+    } else {
+      // The part comes from the subject (a question names its subject); a given partId must agree.
+      const part = typeof body.subjectId === 'string' ? partOfSubject(body.subjectId) : undefined;
+      if (!part || (body.partId !== undefined && body.partId !== part)) return c.json({ error: 'invalid_request' }, 400, noStore);
+      if (body.saved && !(await findKruQuestions(c.env, [{ id: body.id, partId: part, subjectId: body.subjectId! }])).get(body.id)) return c.json({ error: 'not_found' }, 404, noStore);
+      partId = part;
+      subjectId = body.subjectId!;
+    }
+    const r = await w.store.setSaved({ kind: body.kind, id: body.id, partId, subjectId, saved: body.saved, now: Date.now() });
+    if (r === 'full') return c.json({ error: 'saved_full' }, 409, noStore);
+    if (r === 'not_answered') return c.json({ error: 'not_answered' }, 403, noStore);
+    return c.json({ saved: body.saved }, 200, noStore);
   });
 
   // ---- mistake notebook -------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import { Text as RNText, Pressable, View } from 'react-native';
 import { Card, Highlight, Pop, Shake, StatusTag, Text, type TextVariant, color } from '@/components/bee';
 import { spaceActivates } from '@/components/bee/keys';
 import { CHOICE_LETTERS } from '@/components/question';
+import { SaveButton } from '@/components/kru/save-button';
 
 /** Text with **key term** markup: the term is bold on a honey highlight (same size as the text). */
 export function KruRichText({ text, variant = 'body', className = '', testID }: { text: string; variant?: TextVariant; className?: string; testID?: string }) {
@@ -209,7 +210,7 @@ function Explanation({ question, review }: { question: Question; review: KruRevi
 }
 
 /** A question card with its number and choices (lesson ลองทำ quiz, results review). */
-export function NumberedQuestion(props: Parameters<typeof ChoiceList>[0] & { n: number }) {
+export function NumberedQuestion(props: Parameters<typeof ChoiceList>[0] & { n: number; savable?: boolean }) {
   const r = props.review;
   return (
     <Card tone="white" size="card" className="gap-4" style={r ? { backgroundColor: REVIEW_CARD } : undefined} testID={`q-${props.question.id}`}>
@@ -221,6 +222,11 @@ export function NumberedQuestion(props: Parameters<typeof ChoiceList>[0] & { n: 
           <KruQuestionBody question={props.question} testID={`qb-${props.question.id}`} />
         </View>
       </View>
+      {r && props.savable ? (
+        <View className="md:pl-16">
+          <SaveButton kind="question" id={props.question.id} subjectId={props.question.subjectId} />
+        </View>
+      ) : null}
       <View className="md:pl-16">{r ? <ReviewAnswer question={props.question} review={r} /> : <ChoiceList {...props} />}</View>
     </Card>
   );
@@ -254,7 +260,8 @@ function ReviewAnswer({ question, review }: { question: Question; review: KruRev
       <View className="flex-row gap-3 md:gap-4">
         {box('คำตอบที่ถูก', review.answerIndex, true)}
         {wrong !== null ? box('คุณตอบ', wrong, false) : null}
-        {review.choice === null ? (
+        {/* Saved questions (บันทึกไว้) come as correct with no choice: only the right answer. */}
+        {review.choice === null && !review.correct ? (
           <View className="min-w-[120px] flex-1 justify-center rounded-[16px] border-[1.5px] border-cocoa-200 px-4 py-3 md:px-5 md:py-3.5">
             <Text variant="body" tone="muted">
               ข้อนี้ยังไม่ได้ตอบ
