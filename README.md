@@ -136,28 +136,23 @@ AI tutor ("อธิบายเพิ่ม" / "ยกตัวอย่าง"
 
 ### Official LINE MINI App setup (#58, GoGo Provider)
 
-Owner-only steps in the [LINE Developers Console](https://developers.line.biz/console/) under the **GoGo Provider** (never commit secrets to this repo):
+Created under the verified **GoGo Provider** (`GOGO HOLDING (Thailand) Limited Partnership`, ID `2004537359`) in the [LINE Developers Console](https://developers.line.biz/console/) (never commit secrets to this repo):
 
-1. Open the existing verified **GoGo Provider** (do not create a duplicate provider).
-2. Create an **Official LINE MINI App** channel (includes built-in **Developing / Reviewing / Published** endpoint tabs, LIFF URL `https://miniapp.line.me/<liffId>`, and verified badge after LINE MINI App review).
-3. Configure the three **Endpoint URL** tabs:
-   - **Developing:** `https://beeready-dev.myinternal.workers.dev/kru/`
-   - **Reviewing:** `https://beeready-staging.myinternal.workers.dev/kru/`
-   - **Published:** `https://beeready.ing/`
-   - **Scopes:** `openid`, `profile` (`apps/worker/src/auth-options.ts` requests `['openid', 'profile']` and falls back to `<sub>@line.beeready.invalid` when email is absent).
-4. Under **LINE Login → Callback URL**, register `https://<host>/api/auth/callback/line` for each environment (`dev`, `staging`, `prod`).
-5. Configure the LINE channel credentials per environment (never commit real secrets to this repo):
-   - **Deployed modes (`dev`, `staging`, `prod`):**
-     - `LINE_CHANNEL_ID` is a **text binding** set from `MODES.<mode>.lineChannelId` in `apps/worker/cloudflare.config.ts`. Replace the `REPLACE_WITH_LINE_CHANNEL_ID` placeholder with the channel ID and deploy it.
-     - `LINE_CHANNEL_SECRET` is the **only** LINE value stored in remote Worker secrets (`cf workers secrets update`). Note: `cloudflare.config.ts` attaches the `LINE_CHANNEL_SECRET` binding on deployed modes once `MODES.<mode>.lineChannelId` is no longer the placeholder.
-   - **Local dev:** put both `LINE_CHANNEL_ID` and `LINE_CHANNEL_SECRET` in `apps/worker/.dev.vars` (never in git).
-   The Worker feature flag route is `GET /api/features` — it reports `"line": true` only when both `LINE_CHANNEL_ID` (not `REPLACE_WITH_LINE_CHANNEL_ID`) and `LINE_CHANNEL_SECRET` are set.
-6. Record the public LIFF IDs in `LIFF_ID_BY_HOST` in `apps/app/src/lib/config.ts` (or inject `window.__BEE_CONFIG__ = { liffId }` at runtime so a single Expo export works across environments). Inside LINE, `openExternalUrl()` and `<LiffBrowserFallback />` use `liff.openWindow({ url, external: true })` to jump to the system browser for checkout/downloads.
-7. **LINE MINI App Review prerequisites:**
-   - Privacy Policy URL: `https://beeready.ing/kru/privacy` (Formula L Co., Ltd., operated under GoGo Provider)
-   - Terms of Use URL: `https://beeready.ing/kru/terms`
-   - Verified GoGo Provider identity in LINE Developers Console
-   - Payment flow note: web/LINE checkout uses Stripe or Direct PromptPay; `<LiffBrowserFallback />` opens the external browser when needed inside LINE's webview.
+- **Official LINE MINI App (`BeeReady`, Region: Thailand, Scopes: `openid, profile`, Size: `full`):**
+  - **Developing:** Channel ID `2013293537` · LIFF ID `2013293537-UlFHmsCn` · Endpoint `https://beeready-dev.myinternal.workers.dev/kru/`
+  - **Reviewing:** Channel ID `2013293538` · LIFF ID `2013293538-xNLJMJZF` · Endpoint `https://beeready-staging.myinternal.workers.dev/kru/`
+  - **Published:** Channel ID `2013293539` · LIFF ID `2013293539-SBdHVPy1` · Endpoint `https://beeready.ing/`
+- **Linked LINE Official Account:** **`@614mmwyf`** (`BeeReady`, Messaging API Channel ID `2013293616`, Add friend option `On (normal)`).
+- **Public LIFF IDs** are wired in `LIFF_ID_BY_HOST` in `apps/app/src/lib/config.ts` (`window.__BEE_CONFIG__ = { liffId }` can still override at runtime). Inside LINE, `openExternalUrl()` and `<LiffBrowserFallback />` use `liff.openWindow({ url, external: true })` to jump to the system browser for checkout/downloads.
+- **LINE OAuth credentials (still OFF until secret is set out-of-band):**
+  - Setting `LINE_CHANNEL_SECRET` alone does **not** enable LINE OAuth. To enable a deployed mode (`dev`, `staging`, `prod`), set `LINE_CHANNEL_SECRET` via `cf workers secrets update`, replace `MODES.<mode>.lineChannelId` (`REPLACE_WITH_LINE_CHANNEL_ID`) in `apps/worker/cloudflare.config.ts` with that mode's channel ID (`2013293537`, `2013293538`, or `2013293539`), and deploy (replacing the placeholder attaches the required `LINE_CHANNEL_SECRET` Worker binding).
+  - **Local dev:** put both `LINE_CHANNEL_ID` and `LINE_CHANNEL_SECRET` in `apps/worker/.dev.vars` (never in git).
+  - `GET /api/features` reports `"line": true` only when both `LINE_CHANNEL_ID` (non-placeholder) and `LINE_CHANNEL_SECRET` are set.
+- **LINE MINI App Review prerequisites:**
+  - Privacy Policy URL: `https://beeready.ing/kru/privacy` (Formula L Co., Ltd., operated under GoGo Provider)
+  - Terms of Use URL: `https://beeready.ing/kru/terms`
+  - Verified GoGo Provider identity in LINE Developers Console
+  - Payment flow note: web/LINE checkout uses Stripe or Direct PromptPay; `<LiffBrowserFallback />` opens the external browser when needed inside LINE's webview.
 
 Provision a mode with the cf CLI (after `bunx cf auth login`): `cd apps/worker && ./scripts/provision.sh dev` (or `staging`). Day-to-day deploys go through GitHub Actions (below). A deploy to dev by hand bypasses the dev release gate, so run CI on `main` by hand afterwards ([CONTRIBUTING.md](CONTRIBUTING.md), "CD").
 

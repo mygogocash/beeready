@@ -4,12 +4,9 @@
  * Precedence: EXPO_PUBLIC_LIFF_ID (build-time) -> window.__BEE_CONFIG__.liffId (runtime) -> host map.
  */
 const LIFF_ID_BY_HOST: Record<string, string> = {
-  // Filled in after the owner creates the LIFF apps in the LINE Developers Console (no fabricated IDs).
-  // dev:     'beeready-dev.myinternal.workers.dev': '<dev LIFF ID>',
-  // dev:     'dev.beeready.ing': '<dev LIFF ID>',
-  // staging: 'beeready-staging.myinternal.workers.dev': '<staging LIFF ID>',
-  // staging: 'staging.beeready.ing': '<staging LIFF ID>',
-  // prod:    'beeready.ing': '<prod LIFF ID>',
+  'beeready-dev.myinternal.workers.dev': '2013293537-UlFHmsCn',
+  'beeready-staging.myinternal.workers.dev': '2013293538-xNLJMJZF',
+  'beeready.ing': '2013293539-SBdHVPy1',
 };
 
 /**

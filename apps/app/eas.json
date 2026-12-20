@@ -39,7 +39,9 @@
   "submit": {
     "production": {
       "ios": {
-        "bundleIdentifier": "ing.beeready.app"
+        "bundleIdentifier": "ing.beeready.app",
+        "ascAppId": "6849731909",
+        "appleTeamId": "N66J8AA6TA"
       },
       "android": {
         "track": "internal",
