@@ -783,12 +783,14 @@ export function kruRoutes(deps: KruDeps) {
   app.get('/lessons/:id/print', async (c) => {
     const w = await who(c, { needAccess: true });
     if ('error' in w) return w.error;
+    // Lesson PDF export is for paid plans only (L, 2026-12-20); free-trial learners see the button greyed out.
+    if (w.trial.state !== 'paid') return c.json({ error: 'paid_only' }, 403, noStore);
     const lesson = await printLesson(c.env, c.req.param('id'));
     if (!lesson) return c.json({ error: 'not_found' }, 404, noStore);
     return c.json({ lessons: [lesson], userName: await printName(w) } satisfies KruPrintResponse, 200, noStore);
   });
 
-  // The whole set in one file is for paid plans only (L, 2026-12-15); single lessons print for everyone.
+  // The whole set in one file is for paid plans only (L, 2026-12-15); single lessons too (2026-12-20).
   // Filter by optional ?part=a|b|c and ?majorId=major-XX (defaulting to the learner's profile majorId)
   // so printing stays fast and within Worker memory limits even with all 14 majors in R2.
   app.get('/print/all', async (c) => {

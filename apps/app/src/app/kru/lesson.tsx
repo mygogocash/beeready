@@ -9,6 +9,7 @@ import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
+import { useCaptureGuard } from '@/lib/capture-guard';
 import { openPrint } from '@/lib/kru-print';
 import { showToast, toastError } from '@/lib/kru-toast';
 import { refreshKruMe, useKruCatalog, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
@@ -112,6 +113,7 @@ function viewportRect(node: unknown): { top: number; bottom: number } | null {
 }
 
 function LessonView({ id }: { id: string }) {
+  useCaptureGuard();
   const lesson = useKruOwnedData((o) => kruApi.lesson(id, o), [id], { toast: false });
   const { catalog } = useKruCatalog();
   const me = useKruMe();
@@ -277,14 +279,14 @@ function LessonView({ id }: { id: string }) {
 
   return (
     <KruPage testID="kru-lesson" onScroll={onScroll}>
-      <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id} title={doc.title} writing={writing} onWritingChange={setWriting}>
+      <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id} title={doc.title} writing={writing} onWritingChange={setWriting} exportLocked={me.trial.state !== 'paid'}>
         {writing ? (
           <WritingHeader tags={[part.title, doc.kicker ?? info.title]} title={doc.title} subtitle={doc.subtitle} />
         ) : (
           <>
             <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
             <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} />
-            <PrintRow lessonId={info.id} owner={me.user.id} />
+            <PrintRow lessonId={info.id} owner={me.user.id} paid={me.trial.state === 'paid'} />
           </>
         )}
         <View className={writing ? 'flex-row justify-center' : 'flex-row flex-wrap gap-10 md:mt-6'}>
@@ -405,7 +407,7 @@ function WritingHeader({ tags, title, subtitle }: { tags: string[]; title: strin
 }
 
 /** "พิมพ์บทนี้": the lesson as A4 pages (lesson, ลองทำ 5 ข้อ, เฉลย) in colour or black and white. */
-function PrintRow({ lessonId, owner }: { lessonId: string; owner: string }) {
+function PrintRow({ lessonId, owner, paid }: { lessonId: string; owner: string; paid: boolean }) {
   const [busy, setBusy] = useState<'color' | 'bw' | null>(null);
   const print = (mode: 'color' | 'bw') => {
     setBusy(mode);
@@ -418,10 +420,10 @@ function PrintRow({ lessonId, owner }: { lessonId: string; owner: string }) {
   return (
     <View className="mt-3 flex-row flex-wrap items-center gap-2" testID="lesson-print">
       <Text variant="small" tone="muted">
-        พิมพ์บทนี้ (A4)
+        {paid ? 'พิมพ์บทนี้ (A4)' : 'พิมพ์บทนี้ (A4) สำหรับแพ็กเกจแบบชำระเงิน'}
       </Text>
-      <Button variant="outline" size="sm" label="ฉบับสี" busy={busy === 'color'} onPress={() => print('color')} testID="print-color" />
-      <Button variant="outline" size="sm" label="ฉบับขาวดำ" busy={busy === 'bw'} onPress={() => print('bw')} testID="print-bw" />
+      <Button variant="outline" size="sm" label="ฉบับสี" disabled={!paid} busy={busy === 'color'} onPress={() => print('color')} testID="print-color" />
+      <Button variant="outline" size="sm" label="ฉบับขาวดำ" disabled={!paid} busy={busy === 'bw'} onPress={() => print('bw')} testID="print-bw" />
     </View>
   );
 }

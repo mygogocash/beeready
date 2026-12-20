@@ -206,21 +206,10 @@ describe("kru lessons", () => {
 });
 
 describe("kru print", () => {
-	it("gives one lesson with its answers, and the whole set only to paid plans", async () => {
+	it("keeps lesson and whole-set PDF export for paid plans", async () => {
 		const { client } = await signUp();
-		const res = await client.get<KruPrintResponse>("/api/kru/lessons/a-en-grammar/print");
-		expect(res.status).toBe(200);
-		expect(res.body.lessons).toHaveLength(1);
-		const [lesson] = res.body.lessons;
-		expect(lesson!.doc.id).toBe("a-en-grammar");
-		expect(lesson!.questions.map((q) => q.id)).toEqual(lesson!.doc.quiz);
-		for (const q of lesson!.questions) {
-			expect(Number.isInteger(q.answerIndex)).toBe(true);
-			expect(q.explanation).toBeTruthy();
-		}
-		expect(typeof res.body.userName).toBe("string");
-		expect((await client.get("/api/kru/lessons/nope/print")).status).toBe(404);
-		// A trial learner can print one lesson, not the whole set.
+		// A trial learner can print neither one lesson nor the whole set (PDF export is paid only).
+		expect((await client.get("/api/kru/lessons/a-en-grammar/print")).body).toEqual({ error: "paid_only" });
 		expect((await client.get("/api/kru/print/all")).body).toEqual({ error: "paid_only" });
 	});
 

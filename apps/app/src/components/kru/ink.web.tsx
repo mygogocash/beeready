@@ -92,6 +92,7 @@ export function LessonInk({
   title,
   writing,
   onWritingChange,
+  exportLocked,
   children,
 }: {
   userId: string;
@@ -99,6 +100,7 @@ export function LessonInk({
   title?: string;
   writing: boolean;
   onWritingChange: (on: boolean) => void;
+  exportLocked?: boolean;
   children: ReactNode;
 }) {
   const storageKey = key(userId, lessonId);
@@ -512,6 +514,7 @@ export function LessonInk({
           save={() => window.print()}
           share={() => void share()}
           print={() => window.print()}
+          exportLocked={exportLocked}
           exit={exit}
           timerDone={() => showToast('หมดเวลาแล้ว')}
         />

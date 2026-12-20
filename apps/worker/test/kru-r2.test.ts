@@ -625,11 +625,8 @@ describe("kru R2 content backend", () => {
     });
     expect(calRes.status).toBe(201);
 
-    // Single lesson print returns R2 lesson + answers.
-    const printOne = await client.get<KruPrintResponse>(`/api/kru/lessons/${lessonId}/print`);
-    expect(printOne.status).toBe(200);
-    expect(printOne.body.lessons).toHaveLength(1);
-    expect(printOne.body.lessons[0]?.questions).toHaveLength(5);
+    // Trial: single lesson PDF export is paid only.
+    expect((await client.get(`/api/kru/lessons/${lessonId}/print`)).status).toBe(403);
 
     // Grant paid pass and verify /print/all?part=b filters to learner's majorId (major-06, not major-01).
     const now = Date.now();
@@ -638,6 +635,11 @@ describe("kru R2 content backend", () => {
     )
       .bind(`test-paid-${userId}`, userId, now - 1000, now - 1000, now + 86_400_000)
       .run();
+    // Paid: single lesson print returns R2 lesson + answers.
+    const printOne = await client.get<KruPrintResponse>(`/api/kru/lessons/${lessonId}/print`);
+    expect(printOne.status).toBe(200);
+    expect(printOne.body.lessons).toHaveLength(1);
+    expect(printOne.body.lessons[0]?.questions).toHaveLength(5);
     const printB = await client.get<KruPrintResponse>("/api/kru/print/all?part=b");
     expect(printB.status).toBe(200);
     expect(printB.body.lessons.map((l) => l.doc.id)).toEqual([lessonId]);

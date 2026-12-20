@@ -275,6 +275,8 @@ export interface ToolbarProps {
   save: () => void;
   share: () => void;
   print: () => void;
+  /** Free-trial learners: save, share and print stay visible but greyed out. */
+  exportLocked?: boolean;
   exit: () => void;
   timerDone: () => void;
 }
@@ -501,9 +503,9 @@ export function WriteToolbar(p: ToolbarProps) {
         ) : null}
       </div>
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-        {action('save', 'บันทึกเป็น PDF', p.save)}
-        {action('share', 'แชร์', p.share)}
-        {action('print', 'พิมพ์', p.print)}
+        {action('save', 'บันทึกเป็น PDF', p.save, !!p.exportLocked)}
+        {action('share', 'แชร์', p.share, !!p.exportLocked)}
+        {action('print', 'พิมพ์', p.print, !!p.exportLocked)}
         <button
           type="button"
           data-testid="ink-exit"

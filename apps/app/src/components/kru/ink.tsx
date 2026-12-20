@@ -189,10 +189,12 @@ export interface LessonInkProps {
   title?: string;
   writing: boolean;
   onWritingChange: (on: boolean) => void;
+  /** Free-trial learners: export stays visible but greyed out. */
+  exportLocked?: boolean;
   children: ReactNode;
 }
 
-export function LessonInk({ userId, lessonId, title, writing, onWritingChange, children }: LessonInkProps) {
+export function LessonInk({ userId, lessonId, title, writing, onWritingChange, exportLocked, children }: LessonInkProps) {
   const { width: windowWidth } = useWindowDimensions();
   const isTablet = windowWidth >= TABLET_MIN_WIDTH;
   const storageKey = storageKeyOf(userId, lessonId);
@@ -677,8 +679,9 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, c
         <Pressable
           accessibilityLabel="ส่งออกภาพพร้อมลายน้ำ"
           testID="ink-export"
+          disabled={!!exportLocked}
           onPress={() => void exportWatermarkedSnapshot()}
-          style={styles.toolBtn}
+          style={[styles.toolBtn, exportLocked && styles.disabled]}
         >
           <Text style={styles.toolLabel}>ส่งออก</Text>
         </Pressable>
