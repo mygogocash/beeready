@@ -70,7 +70,7 @@ export function ReviewCallouts({ refRule, trapNote, idPrefix }: { refRule?: stri
       {trap ? (
         <View
           testID={idPrefix ? `review-trap-note-${idPrefix}` : undefined}
-          className="gap-1 rounded-[14px] border-2 border-warning bg-[#FFF4D6] px-3.5 py-2.5"
+          className="gap-1 rounded-[14px] border-[1.5px] border-warning bg-[#FFF4D6] px-3.5 py-2.5"
         >
           <Text variant="caption" weight="bold" tone="ink">
             จุดระวัง/ข้อควรจำ

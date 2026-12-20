@@ -80,7 +80,7 @@ export function RankHead({ resetIn }: { resetIn: string }) {
 export function RankLock({ rank }: { rank: FreeRankResponse }) {
   const narrow = useWindowDimensions().width < 700;
   return (
-    <View testID="free-rank-lock" style={{ borderColor: C.cocoa }} className={`gap-5 rounded-[24px] border-2 bg-white p-5 md:p-6 ${narrow ? 'items-center' : 'flex-row items-center'}`}>
+    <View testID="free-rank-lock" style={{ borderColor: C.cocoa }} className={`gap-5 rounded-[24px] border-[1.5px] bg-white p-5 md:p-6 ${narrow ? 'items-center' : 'flex-row items-center'}`}>
       <Sticker name="bee-hourglass" size={96} />
       <View className={`flex-1 ${narrow ? 'w-full items-center' : ''}`}>
         <T className="text-xl font-bold md:text-[18px]" style={{ color: C.cocoa }}>
@@ -109,7 +109,7 @@ export function RankLock({ rank }: { rank: FreeRankResponse }) {
 function YouCard({ rank }: { rank: FreeRankResponse }) {
   const me = rank.me!;
   return (
-    <View testID="free-rank-you" style={{ borderColor: C.cocoa }} className="mb-3.5 flex-row items-center gap-3.5 rounded-[24px] border-2 bg-white p-4 md:gap-5 md:px-6 md:py-5">
+    <View testID="free-rank-you" style={{ borderColor: C.cocoa }} className="mb-3.5 flex-row items-center gap-3.5 rounded-[24px] border-[1.5px] bg-white p-4 md:gap-5 md:px-6 md:py-5">
       <View className="flex-row items-baseline">
         <T className="text-[34px] font-bold leading-none md:text-[40px]" style={{ color: C.cocoa }}>
           #{me.rank}
@@ -166,7 +166,7 @@ function Podium({ r }: { r: FreeRankRow }) {
       </T>
       <View
         style={[{ height: b.h, backgroundColor: b.bg, borderColor: C.cocoa }, { boxShadow: 'inset 0 -6px 0 rgba(74,44,28,.12)' } as object]}
-        className="w-full items-center rounded-t-[14px] border-2 border-b-0 pt-2"
+        className="w-full items-center rounded-t-[14px] border-[1.5px] border-b-0 pt-2"
       >
         <T className="font-bold" style={{ color: C.cocoa, fontSize: b.size }}>
           {r.rank}
@@ -198,10 +198,10 @@ export function RankBoard({ rank }: { rank: FreeRankResponse }) {
   return (
     <View testID="free-rank-board">
       {me ? <YouCard rank={rank} /> : null}
-      <View style={{ borderColor: C.cocoa }} className="overflow-hidden rounded-[24px] border-2 bg-white">
+      <View style={{ borderColor: C.cocoa }} className="overflow-hidden rounded-[24px] border-[1.5px] bg-white">
         <View
           style={[{ borderBottomColor: C.cocoa }, { backgroundImage: 'linear-gradient(#FFF4CF,#FBF1D9)' } as object]}
-          className="flex-row items-end justify-center gap-3 overflow-hidden border-b-2 px-[18px] pt-16"
+          className="flex-row items-end justify-center gap-3 overflow-hidden border-b-[1.5px] px-[18px] pt-16"
         >
           {CONFETTI.map((c) => (
             <View key={c.name} pointerEvents="none" style={[{ position: 'absolute' }, c.style]}>

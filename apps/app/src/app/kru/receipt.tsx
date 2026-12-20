@@ -64,15 +64,15 @@ export default function ReceiptPage() {
         <View className="ml-auto flex-row gap-2.5">
           {web ? (
             <>
-              <Pressable onPress={print} testID="receipt-print" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-white px-[14px] md:min-h-[48px] md:px-[22px]">
+              <Pressable onPress={print} testID="receipt-print" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-[1.5px] border-cocoa-900 bg-white px-[14px] md:min-h-[48px] md:px-[22px]">
                 <PT className="text-[15px] font-bold md:text-[17px]">พิมพ์</PT>
               </Pressable>
-              <Pressable onPress={print} testID="receipt-pdf" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-cocoa-900 px-[14px] md:min-h-[48px] md:px-[22px]">
+              <Pressable onPress={print} testID="receipt-pdf" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-[1.5px] border-cocoa-900 bg-cocoa-900 px-[14px] md:min-h-[48px] md:px-[22px]">
                 <PT className="text-[15px] font-bold text-white md:text-[17px]">ดาวน์โหลด PDF</PT>
               </Pressable>
             </>
           ) : row ? (
-            <Pressable onPress={share} testID="receipt-share" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-2 border-cocoa-900 bg-cocoa-900 px-[14px]">
+            <Pressable onPress={share} testID="receipt-share" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-[1.5px] border-cocoa-900 bg-cocoa-900 px-[14px]">
               <PT className="text-[15px] font-bold text-white">แชร์ใบเสร็จ</PT>
             </Pressable>
           ) : null}
@@ -127,7 +127,7 @@ export default function ReceiptPage() {
           </View>
           <View className="mt-7 flex-row items-center justify-between">
             <PT className="text-[14px] md:text-[16px]">{`ชำระด้วย ${row.method === 'promptpay' ? 'พร้อมเพย์' : 'บัตร'}`}</PT>
-            <View className="rounded-[10px] border-2 border-[#1F7A43] px-[14px] py-1.5" style={{ transform: [{ rotate: '-4deg' }] }}>
+            <View className="rounded-[10px] border-[1.5px] border-[#1F7A43] px-[14px] py-1.5" style={{ transform: [{ rotate: '-4deg' }] }}>
               <PT className="font-bold text-[#1F7A43]">{row.refunded ? 'คืนเงินแล้ว' : '✓ ชำระแล้ว'}</PT>
             </View>
           </View>

@@ -141,7 +141,7 @@ export function BrandMark({ onDark, size = 64 }: { onDark?: boolean; size?: numb
 export function ArtPlaceholder({ label, width, height, tone = 'sky' }: { label: string; width: number | `${number}%`; height: number; tone?: 'sky' | 'white' | 'honey' }) {
   const bg = { sky: 'bg-sky-100', white: 'bg-white', honey: 'bg-hive-300' }[tone];
   return (
-    <View style={{ width, height, borderStyle: 'dashed' }} className={`items-center justify-center rounded-[28px] border-2 border-cocoa-500 ${bg}`}>
+    <View style={{ width, height, borderStyle: 'dashed' }} className={`items-center justify-center rounded-[28px] border-[1.5px] border-cocoa-500 ${bg}`}>
       <Text variant="caption" tone="muted" className="px-3 text-center">
         {label}
       </Text>
@@ -209,7 +209,7 @@ export function NotebookPaper({ filled, children, testID, grow }: { filled?: boo
         <View style={{ position: 'absolute', top: 0, bottom: 0, left: 50, width: 2, backgroundColor: color.sky }} className="md:left-[66px]" />
         <View style={{ position: 'absolute', left: 16, top: 30, gap: 46 }}>
           {Array.from({ length: 20 }, (_, i) => (
-            <View key={i} className="h-5 w-5 rounded-full border-2 border-cocoa-ink bg-hive-200" />
+            <View key={i} className="h-5 w-5 rounded-full border-[1.5px] border-cocoa-ink bg-hive-200" />
           ))}
         </View>
       </View>

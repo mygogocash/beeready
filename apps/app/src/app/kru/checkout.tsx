@@ -67,7 +67,7 @@ function Btn({ label, onPress, solid = true, disabled, busy, testID, className =
       accessibilityRole="button"
       disabled={disabled || busy}
       onPress={onPress}
-      className={`min-h-[44px] flex-row items-center justify-center gap-2 rounded-[12px] border-2 border-cocoa-900 ${solid ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''} ${className}`}
+      className={`min-h-[44px] flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 ${solid ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''} ${className}`}
     >
       {busy ? <ActivityIndicator color={solid ? '#fff' : COCOA} /> : null}
       <PT className={`text-[16px] font-bold ${solid ? 'text-white' : ''}`}>{label}</PT>
@@ -108,7 +108,7 @@ function SlipBox({ children, tone }: { children: ReactNode; tone: 'empty' | 'fil
         : tone === 'bad'
           ? 'border-solid border-[#E5484D] bg-[#FDEEEE]'
           : 'border-solid border-cocoa-900 bg-white';
-  return <View className={`mt-[18px] flex-row items-center gap-[10px] rounded-[18px] border-2 p-3 md:gap-[14px] md:p-4 ${cls}`}>{children}</View>;
+  return <View className={`mt-[18px] flex-row items-center gap-[10px] rounded-[18px] border-[1.5px] p-3 md:gap-[14px] md:p-4 ${cls}`}>{children}</View>;
 }
 
 function CardPay({ plan, price, userId, email, onPaid }: { plan: PassPlan; price: number; userId: string; email?: string; onPaid: () => void }) {
@@ -309,7 +309,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
         {left > 0 && qr ? (
           <>
             {/* eslint-disable-next-line react/no-danger */}
-            <View className="h-[200px] w-[200px] rounded-[16px] border-2 border-cocoa-900 bg-white p-[10px]" testID="checkout-qr">
+            <View className="h-[200px] w-[200px] rounded-[16px] border-[1.5px] border-cocoa-900 bg-white p-[10px]" testID="checkout-qr">
               <div style={{ width: '100%', height: '100%' }} dangerouslySetInnerHTML={{ __html: qr }} />
             </View>
             <Btn
@@ -333,7 +333,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
             ) : null}
           </>
         ) : (
-          <View className="h-[200px] w-[200px] items-center justify-center gap-3 rounded-[16px] border-2 border-[#EADBBE] bg-[#FFFCF5] p-4">
+          <View className="h-[200px] w-[200px] items-center justify-center gap-3 rounded-[16px] border-[1.5px] border-[#EADBBE] bg-[#FFFCF5] p-4">
             <PT className="text-center text-[16px] font-bold">QR หมดอายุแล้ว</PT>
             <Btn label="สร้าง QR ใหม่" solid={false} onPress={() => void make()} className="min-h-[44px] px-4" testID="checkout-qr-new" />
           </View>
@@ -434,7 +434,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
             testID="checkout-pp-preview-modal"
             accessibilityViewIsModal
             style={{ maxWidth: 380, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0px 7px 0px 0px #4A2C1C' } as object}
-            className="w-full items-center gap-3 rounded-[28px] border-2 border-cocoa-900 bg-white p-5"
+            className="w-full items-center gap-3 rounded-[28px] border-[1.5px] border-cocoa-900 bg-white p-5"
           >
             {qrPreviewUrl ? (
               <img
@@ -579,7 +579,7 @@ export default function CheckoutPage() {
       <View>
       <BackLink href="/kru/plans" label="เปลี่ยนแพ็กเกจ" />
       <View className="mt-5 gap-5 md:mt-7 md:flex-row md:gap-8">
-        <View testID="checkout-summary" className="rounded-[28px] border-2 border-cocoa-900 bg-[#FFF6DC] md:flex-1 p-5 md:p-7">
+        <View testID="checkout-summary" className="rounded-[28px] border-[1.5px] border-cocoa-900 bg-[#FFF6DC] md:flex-1 p-5 md:p-7">
           <PT className="font-head text-[18px] font-bold">สรุปคำสั่งซื้อ</PT>
           <View className="mt-[18px] flex-row items-center justify-between gap-3">
             <PT className="flex-shrink text-[16px]">{`แพ็กเกจ${plan === 'year' ? 'รายปี · 365' : 'รายเดือน · 30'} วัน`}</PT>
@@ -600,10 +600,10 @@ export default function CheckoutPage() {
           </View>
         </View>
 
-        <View testID="checkout-form" className="rounded-[28px] border-2 border-cocoa-900 bg-white p-5 md:flex-1 md:p-7">
+        <View testID="checkout-form" className="rounded-[28px] border-[1.5px] border-cocoa-900 bg-white p-5 md:flex-1 md:p-7">
           <PT className="font-head text-[18px] font-bold">ชำระเงิน</PT>
           {redirectError ? (
-            <View testID="checkout-redirect-error" className="mt-4 rounded-[16px] border-2 border-[#E5484D] bg-[#FDEEEE] px-4 py-3">
+            <View testID="checkout-redirect-error" className="mt-4 rounded-[16px] border-[1.5px] border-[#E5484D] bg-[#FDEEEE] px-4 py-3">
               <PT className="text-[15px] font-bold text-[#B42318]">{redirectError}</PT>
             </View>
           ) : null}
@@ -616,7 +616,7 @@ export default function CheckoutPage() {
                   accessibilityRole="tab"
                   accessibilityState={{ selected: tab === k }}
                   onPress={() => setTab(k)}
-                  className={`flex-1 items-center justify-center rounded-[16px] border-2 p-[14px] ${tab === k ? 'border-cocoa-900 bg-[#D6EFFC]' : 'border-[#EADBBE] bg-white'}`}
+                  className={`flex-1 items-center justify-center rounded-[16px] border-[1.5px] p-[14px] ${tab === k ? 'border-cocoa-900 bg-[#D6EFFC]' : 'border-[#EADBBE] bg-white'}`}
                 >
                   <PT className="text-[17px] font-bold">{label}</PT>
                 </Pressable>

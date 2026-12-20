@@ -42,7 +42,7 @@ export function NoticePopup({
           accessibilityViewIsModal
           aria-label={title}
           style={[{ maxWidth: 520 }, hardShadow(7)]}
-          className="w-full items-center gap-2.5 rounded-[32px] border-2 border-cocoa-900 bg-white px-5 pb-5 pt-7 md:px-8 md:pb-6 md:pt-9"
+          className="w-full items-center gap-2.5 rounded-[32px] border-[1.5px] border-cocoa-900 bg-white px-5 pb-5 pt-7 md:px-8 md:pb-6 md:pt-9"
         >
           {art ?? (sticker ? <Sticker name={sticker} size={128} /> : null)}
           <Text variant="h3" className="text-center">
@@ -71,7 +71,7 @@ export function NoticeToast({ title, line, testID = 'kru-done-toast' }: { title:
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
       style={{ boxShadow: '0 18px 34px -12px rgba(40,22,12,.45)' } as object}
-      className="max-w-full flex-row items-center gap-3 rounded-[32px] border-2 border-[#2a160b] bg-cocoa-900 px-3.5 py-3 md:gap-4 md:px-[22px] md:py-3.5"
+      className="max-w-full flex-row items-center gap-3 rounded-[32px] border-[1.5px] border-[#2a160b] bg-cocoa-900 px-3.5 py-3 md:gap-4 md:px-[22px] md:py-3.5"
     >
       <Sticker name="bee-thumbs-up" size={44} />
       <View className="flex-shrink">
