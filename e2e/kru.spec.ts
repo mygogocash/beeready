@@ -177,3 +177,12 @@ test('Flashcards page loads cleanly without errors', async ({ page, baseURL }) =
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
+
+test('the site root is the landing page, and a signed-in member goes straight into the app', async ({ page, baseURL }) => {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('section.s-hero h1')).toBeVisible();
+  await signUp(page, baseURL!);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/kru\/?$/);
+});

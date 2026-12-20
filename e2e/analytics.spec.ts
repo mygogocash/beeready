@@ -139,7 +139,7 @@ function examDateIn(days: number): string {
 
 /** Onboarding from the intro to home (consent is chosen by the caller, or not at all). */
 async function onboard(page: Page, beforeFirstStep?: () => Promise<void>) {
-  await page.goto('/');
+  await page.goto('/?app=gp');
   await onboardHere(page, beforeFirstStep);
 }
 
@@ -261,7 +261,7 @@ test.describe('consent', () => {
     const rec = await record(page, { posthog: true });
 
     // First visit: the banner sits under the onboarding button, which stays usable.
-    await page.goto('/');
+    await page.goto('/?app=gp');
     await expect(page).toHaveURL(/\/welcome$/);
     await expect(id(page, 'consent-banner')).toBeVisible();
     const next = await id(page, 'onboarding-next').boundingBox();
@@ -426,7 +426,7 @@ test.describe('consent', () => {
 
     // After a reload PostHog does not load at all.
     const fresh = await record(page, { posthog: true });
-    await page.reload();
+    await page.goto('/?app=gp'); // "/" is the landing page now; the ก.พ. app's home is /?app=gp
     await expect(id(page, 'tab-learn')).toBeVisible();
     await page.waitForTimeout(1500);
     expect(fresh.posthogRequests).toEqual([]);
@@ -778,7 +778,7 @@ test.describe('consent', () => {
       // Another tab of the same guest is open.
       const other = await context.newPage();
       const otherRec = await record(other, { posthog: true, google: true });
-      await other.goto('/');
+      await other.goto('/?app=gp');
       await expect(id(other, 'tab-learn')).toBeVisible();
       await expect.poll(() => otherRec.events.some((e) => e.properties.distinct_id === guestId), { timeout: 20_000 }).toBe(true);
 

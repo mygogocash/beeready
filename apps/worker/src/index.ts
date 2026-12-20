@@ -731,6 +731,23 @@ app.get('/account/export', async (c) => {
 
 app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL).hostname, maintenance: maintenanceOn(c.env.MAINTENANCE) }));
 
+/**
+ * The site's front door (L, 2026-12-20: "one link: landing page > log in / sign up > learning").
+ * A signed-in member goes straight into the app; everyone else gets the landing page at "/" itself.
+ * `?app=gp` still opens the old ก.พ. app's home (its tests and anyone who needs it).
+ */
+/** Pages outside /api that the Worker answers itself (the front door). */
+const site = new Hono<AppEnv>();
+site.get('/', async (c) => {
+  const user = await requireUser(c).catch(() => null);
+  if (user && !user.isAnonymous) return c.redirect('/kru', 302);
+  const page = await c.env.ASSETS!.fetch(new Request(new URL('/landing', c.req.url), c.req.raw));
+  const res = new Response(page.body, page);
+  res.headers.set('Cache-Control', 'private, no-cache');
+  res.headers.set('Vary', 'Cookie');
+  return res;
+});
+
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 const CANONICAL_PROD_HOST = 'beeready.ing';
@@ -755,6 +772,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     const closed = maintenanceResponse(request);
     if (closed) return closed;
   }
+  // "/" is the front door: landing page, or the app for a signed-in member (site.get('/') above).
+  if (env.ASSETS && url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD') && url.searchParams.get('app') !== 'gp') return site.fetch(request, env, ctx);
   // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
   if (env.ASSETS && url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
   return app.fetch(request, env, ctx);
