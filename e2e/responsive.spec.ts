@@ -8,7 +8,7 @@ const VIEWPORTS = [
   { name: 'desktop-1440', width: 1440, height: 900 },
 ] as const;
 
-const ROUTES = ['/', '/free', '/kru/login', '/kru/plans', '/kru'] as const;
+const ROUTES = ['/', '/free', '/login', '/kru/plans', '/kru'] as const;
 
 for (const vp of VIEWPORTS) {
   test.describe(`responsive ${vp.name} (${vp.width}x${vp.height})`, () => {
@@ -38,7 +38,7 @@ for (const vp of VIEWPORTS) {
 }
 
 test('head metadata includes manifest, theme-color, Open Graph, Twitter card, and reachable og-image', async ({ page, request }) => {
-  await page.goto('/kru/login', { waitUntil: 'domcontentloaded' });
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
 
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest');
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', '/icons/apple-touch-icon.png');
@@ -64,7 +64,7 @@ test('head metadata includes manifest, theme-color, Open Graph, Twitter card, an
 
 test('kru login preserves visible keyboard focus ring', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/kru/login', { waitUntil: 'domcontentloaded' });
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('login-email')).toBeVisible();
 
   await page.keyboard.press('Tab');

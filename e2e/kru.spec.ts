@@ -22,7 +22,7 @@ async function signUp(page: import('@playwright/test').Page, baseURL: string) {
     const features = (await featuresRes.json()) as { emailVerification?: boolean };
     test.skip(features.emailVerification === true, 'email verification is on: skipping @example.com sign-up');
   }
-  await page.goto('/kru/login');
+  await page.goto('/login');
   // Writes from a page carry its Origin (the Worker and Better Auth check it).
   const headers = { origin: new URL(baseURL).origin };
   const res = await page.request.post('/api/auth/sign-up/email', {
@@ -99,12 +99,12 @@ test('the privacy and terms pages open without signing in', async ({ page }) => 
 });
 
 test('the login page links to forgot-password and the forgot-password page opens publicly', async ({ page }) => {
-  await page.goto('/kru/login');
+  await page.goto('/login');
   const forgotLink = page.getByRole('link', { name: 'ลืมรหัสผ่าน?' });
   await expect(forgotLink).toBeVisible();
-  await expect(forgotLink).toHaveAttribute('href', '/kru/forgot-password');
+  await expect(forgotLink).toHaveAttribute('href', '/forgot-password');
   await forgotLink.click();
-  await expect(page).toHaveURL(/\/kru\/forgot-password$/);
+  await expect(page).toHaveURL(/\/forgot-password$/);
   await expect(page.getByRole('textbox')).toBeVisible();
 });
 
@@ -190,13 +190,18 @@ test('the site root is the landing page, and a signed-in member goes straight in
   await expect(page).toHaveURL(/\/kru\/?$/);
 });
 
-test('landing hides the old register form, redirects CTAs to /kru/login, and BeeReady logo returns home properly', async ({ page, baseURL }) => {
-  // Landing page has no outdated email-only register form; CTA redirects to /kru/login.
+test('landing hides the old register form, redirects CTAs to /login, and BeeReady logo returns home properly', async ({ page, baseURL }) => {
+  // Landing page has no outdated email-only register form; CTA redirects to /login.
   await page.goto('/');
   await expect(page.locator('#register')).toHaveCount(0);
   await expect(page.locator('#lreg')).toHaveCount(0);
   await page.getByRole('link', { name: /สมัครฟรี \d+ วัน/ }).click();
-  await expect(page).toHaveURL(/\/kru\/login\/?$/);
+  await expect(page).toHaveURL(/\/login\/?$/);
+
+  // Legacy /kru/login URLs redirect cleanly preserving query parameters.
+  await page.goto('/kru/login?verified=1');
+  await expect(page).toHaveURL(/\/login\?verified=1$/);
+  await expect(page.getByTestId('email-verified')).toBeVisible();
 
   // Login buttons render brand icons.
   for (const id of ['login-tab-email', 'login-tab-phone', 'signin-line', 'signin-google', 'signin-apple']) {
