@@ -25,6 +25,9 @@ export function printAssets(origin: string = window.location.origin): PrintAsset
 const WAIT_HTML =
   '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>BeeReady</title></head><body style="font:16px sans-serif;color:#3E2415;display:flex;align-items:center;justify-content:center;height:90vh">กำลังเตรียมหน้าพิมพ์…</body></html>';
 
+/** Deterrent only: blurs the on-screen preview when the tab loses focus, blocks right click and Print Screen. Printing itself is unaffected. */
+const PRINT_GUARD = `<style>@media screen{html.g body{filter:blur(18px)}body{-webkit-user-select:none;user-select:none}}</style><script>(function(){var r=document.documentElement;function b(o){r.classList.toggle('g',o)}window.addEventListener('blur',function(){b(true)});window.addEventListener('focus',function(){b(false)});document.addEventListener('contextmenu',function(e){e.preventDefault()});window.addEventListener('keyup',function(e){if(e.key==='PrintScreen'){b(true);try{navigator.clipboard.writeText('BeeReady')}catch(x){}setTimeout(function(){b(false)},1500)}})})()</script>`;
+
 function writeDoc(w: Window, html: string) {
   w.document.open();
   w.document.write(html);
@@ -58,7 +61,7 @@ export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: st
   if (w.closed) return 'หน้าต่างพิมพ์ถูกปิดก่อนข้อมูลโหลดเสร็จ ลองอีกครั้ง';
   try {
     const html = renderPrintHtml(data.lessons, { mode, userName: data.userName, assets: printAssets() });
-    writeDoc(w, html);
+    writeDoc(w, html.replace('</body>', `${PRINT_GUARD}</body>`));
   } catch (e) {
     try {
       if (!w.closed) w.close();
