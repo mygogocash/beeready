@@ -9,7 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CookieConsent } from '@/components/cookie-consent';
 import { useAppFonts } from '@/lib/fonts';
 import { captureRef } from '@/lib/ref';
-import { settleKruDeletions, startSync } from '@/lib/store';
+import { hydrate, settleKruDeletions, startSync } from '@/lib/store';
 import { useAnalytics } from '@/lib/use-analytics';
 
 // LINE: src/lib/liff*.ts and use-line-session.ts are kept but not imported, so LIFF stays inactive
@@ -26,7 +26,10 @@ export default function RootLayout() {
     captureRef(); // ?ref= from a QR / link, kept for the promo claim
     // Not on the ครูผู้ช่วย pages (/kru) or native (which redirects straight to /kru): they start at log-in or register, never as a guest.
     if (Platform.OS === 'web' && !/^\/kru(\/|$)/.test(window.location.pathname)) startSync();
-    else settleKruDeletions();
+    else {
+      if (Platform.OS !== 'web') hydrate();
+      settleKruDeletions();
+    }
   }, []);
   // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.
   if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;

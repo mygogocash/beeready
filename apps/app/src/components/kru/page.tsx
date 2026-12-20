@@ -1,7 +1,7 @@
 import { type Avatar, bangkokDay, formatThaiDate, trialPillText } from '@beeready/shared';
 import { type Href, router, usePathname } from 'expo-router';
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -82,8 +82,23 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
             ) : null}
             <View>
               <AvatarButton avatar={me.profile ? <AvatarBadge avatar={me.profile.avatar} size={34} /> : null} name={name} open={open} onPress={() => setOpen((o) => !o)} />
-              {open ? <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} /> : null}
-              {open ? <MenuDismiss onClose={() => setOpen(false)} /> : null}
+              {open && Platform.OS === 'web' ? (
+                <>
+                  <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
+                  <MenuDismiss onClose={() => setOpen(false)} />
+                </>
+              ) : null}
+              {open && Platform.OS !== 'web' ? (
+                <Modal visible transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+                  <Pressable accessibilityLabel="ปิดเมนู" onPress={() => setOpen(false)} style={{ flex: 1 }}>
+                    <SafeAreaView edges={['top', 'right']} style={{ flex: 1 }}>
+                      <View className="px-4 pt-14" style={{ position: 'relative' }}>
+                        <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
+                      </View>
+                    </SafeAreaView>
+                  </Pressable>
+                </Modal>
+              ) : null}
             </View>
           </View>
         ) : null

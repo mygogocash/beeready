@@ -20,8 +20,8 @@ export function captureRef(): void {
 }
 
 export function storedRef(): string | null {
-  if (typeof window === 'undefined' || typeof window.localStorage?.getItem !== 'function') return null;
   try {
+    if (typeof window === 'undefined' || typeof window.localStorage?.getItem !== 'function') return null;
     return window.localStorage.getItem(REF_KEY);
   } catch {
     return null;

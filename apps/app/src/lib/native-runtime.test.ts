@@ -12,9 +12,12 @@ mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
 describe('native Hermes runtime compatibility', () => {
   const g = globalThis as Record<string, unknown>;
   const saved: Record<string, PropertyDescriptor | undefined> = {};
-  const keys = ['window', 'document', 'localStorage', 'sessionStorage', 'location'];
+  const keys = ['window', 'document', 'localStorage', 'sessionStorage', 'location', 'addEventListener', 'removeEventListener', '__BEE_CONFIG__'];
+  let savedLiffEnv: string | undefined;
 
   beforeEach(() => {
+    savedLiffEnv = process.env.EXPO_PUBLIC_LIFF_ID;
+    delete process.env.EXPO_PUBLIC_LIFF_ID;
     for (const k of keys) {
       saved[k] = Object.getOwnPropertyDescriptor(globalThis, k);
     }
@@ -34,6 +37,8 @@ describe('native Hermes runtime compatibility', () => {
   });
 
   afterEach(() => {
+    if (savedLiffEnv === undefined) delete process.env.EXPO_PUBLIC_LIFF_ID;
+    else process.env.EXPO_PUBLIC_LIFF_ID = savedLiffEnv;
     for (const k of keys) {
       if (saved[k]) Object.defineProperty(globalThis, k, saved[k]!);
       else delete g[k];
@@ -73,6 +78,7 @@ describe('native Hermes runtime compatibility', () => {
     try {
       const store = await import('./store');
       expect(() => store.startSync()).not.toThrow();
+      await store.sync();
     } finally {
       globalThis.fetch = origFetch;
     }

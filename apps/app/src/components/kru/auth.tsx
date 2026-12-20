@@ -1,6 +1,6 @@
 import type { FeaturesResponse } from '@beeready/shared';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Linking, Platform, View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
 import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
@@ -20,12 +20,15 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
   const lineOn = features?.line === true;
   const googleOn = features !== null && features.google !== false;
   const go = async (provider: 'line' | 'google') => {
+    if (Platform.OS !== 'web') {
+      toastError(null, `เข้าสู่ระบบด้วย ${provider === 'line' ? 'LINE' : 'Google'} บนแอปยังไม่เปิดใช้งาน กรุณาใช้อีเมล`);
+      return;
+    }
     if (provider === 'google' && inApp.block()) return;
     setBusy(provider);
     try {
       const { url } = await kruApi.signInSocialUrl(provider, '/kru');
-      if (Platform.OS === 'web') window.location.assign(url);
-      else await Linking.openURL(url);
+      window.location.assign(url);
     } catch (e) {
       setBusy(null);
       toastError(e, `${verb}ด้วย ${provider === 'line' ? 'LINE' : 'Google'} ไม่สำเร็จ ลองอีกครั้ง`);
