@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, Share, View } from 'react-native';
 
-import { ArrowLeft, Loading } from '@/components/bee';
+import { ArrowLeft, BRAND_COLOR, Loading } from '@/components/bee';
 import { api } from '@/lib/api';
 import { useKruMe } from '@/lib/kru-hooks';
 import { formatReceiptShareText } from '@/lib/native-checkout';
@@ -86,11 +86,7 @@ export default function ReceiptPage() {
       ) : (
         <View testID="receipt" className="mx-3 bg-white px-5 py-7 md:mx-auto md:w-[794px] md:px-16 md:py-14" style={{ boxShadow: '0 2px 12px rgba(0,0,0,.08)' } as object}>
           <View className="flex-row flex-wrap items-start justify-between gap-3">
-            {web ? (
-              <Image source={{ uri: '/brand/BeeReady-Color.svg' }} accessibilityLabel="BeeReady" style={{ height: 40, width: 147 }} resizeMode="contain" />
-            ) : (
-              <PT className="font-head text-[20px] font-bold">BeeReady</PT>
-            )}
+            <Image source={BRAND_COLOR} accessibilityLabel="BeeReady" style={{ height: 40, width: 147 }} resizeMode="contain" />
             <View className="items-end">
               <PT className="font-head text-[18px] font-bold md:text-[22px]">ใบเสร็จรับเงิน</PT>
               <PT className="text-[15px] font-medium text-[#6A5646]">Receipt</PT>
