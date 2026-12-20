@@ -10,9 +10,9 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *   cf dev                     -> local (reads .dev.vars)
  *   cf deploy --mode dev       -> beeready-dev.myinternal.workers.dev
  *   cf deploy --mode staging   -> beeready-staging.myinternal.workers.dev
- *   cf deploy --mode prod      -> https://beeready.formulal.cc (Worker beeready-prod, D1 beeready-prod)
- *   Planned custom domains (README.md, "Planned domains and email"): production
- *   beeready.formulal.cc, staging.beeready.formulal.cc, dev.beeready.formulal.cc.
+ *   cf deploy --mode prod      -> https://beeready.ing (Worker beeready-prod, D1 beeready-prod)
+ *   Custom domains: production beeready.ing (with 301 redirects from www.beeready.ing and legacy
+ *   beeready.formulal.cc); staging and dev remain on workers.dev until moved.
  *   Email sends from noreply@formulal.cc (verified in Resend). RESEND_API_KEY is integrated via
  *   src/kru/mail.ts and src/auth.ts for email verification and password reset, and is set as an
  *   undeclared secret on dev and staging (pair with EMAIL_VERIFY_SINCE on new deployments).
@@ -110,7 +110,7 @@ const MODES = {
 	// a bare `cf deploy` must never reach the live site. Served only on its custom domain.
 	prod: {
 		name: "beeready-prod",
-		url: "https://beeready.formulal.cc",
+		url: "https://beeready.ing",
 		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
 		r2: { name: "beeready-kru-content-prod" },
 		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
@@ -311,10 +311,11 @@ export default defineConfig((ctx) => {
 			name: mode.name,
 			...COMPAT,
 			entrypoint: "src/index.ts",
-			// Production answers on its custom domain only (the auth origin check would refuse
-			// workers.dev anyway). The zone formulal.cc is in the same account.
+			// Production serves beeready.ing as canonical; www.beeready.ing and legacy
+			// beeready.formulal.cc stay attached to issue 301 redirects (src/index.ts).
+			// Both zones are active in the GoGoCash Cloudflare account.
 			workersDev: ctx.mode !== "prod",
-			...(ctx.mode === "prod" ? { domains: [new URL(mode.url).hostname] } : {}),
+			...(ctx.mode === "prod" ? { domains: ["beeready.ing", "www.beeready.ing", "beeready.formulal.cc"] } : {}),
 			previewUrls: false,
 			observability: {
 				enabled: true,

@@ -7,7 +7,7 @@ import { WEB_ANALYTICS_TOKEN_BY_HOST } from '@/lib/config';
 /**
  * Runs only in Node during static rendering.
  *
- * Production (beeready.formulal.cc) is the ครูผู้ช่วย app only: the old ก.พ. v1 pages redirect to /kru/
+ * Production (beeready.ing) is the ครูผู้ช่วย app only: the old ก.พ. v1 pages redirect to /kru/
  * there (they stay reachable on dev, staging and in e2e).
  *
  * The inline script runs before first paint and routes by the onboarding profile in localStorage
@@ -32,7 +32,7 @@ import { WEB_ANALYTICS_TOKEN_BY_HOST } from '@/lib/config';
  */
 const ANALYTICS_SCRIPT = headAnalyticsScript(WEB_ANALYTICS_TOKEN_BY_HOST);
 
-const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;try{var r0=new URLSearchParams(q).get('ref');if(r0&&!localStorage.getItem('beeready.ref')){var r=r0.trim().toLowerCase();if(/^[a-z0-9_-]{1,40}$/.test(r))localStorage.setItem('beeready.ref',r)}}catch(e){}var legacy={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1,'/welcome':1,'/placement':1,'/account':1};if(location.hostname==='beeready.formulal.cc'&&legacy[p]){d.classList.add('bee-redirecting');location.replace('/kru/');return}var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
+const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search;try{var r0=new URLSearchParams(q).get('ref');if(r0&&!localStorage.getItem('beeready.ref')){var r=r0.trim().toLowerCase();if(/^[a-z0-9_-]{1,40}$/.test(r))localStorage.setItem('beeready.ref',r)}}catch(e){}var legacy={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1,'/welcome':1,'/placement':1,'/account':1};if((location.hostname==='beeready.ing'||location.hostname==='beeready.formulal.cc')&&legacy[p]){d.classList.add('bee-redirecting');location.replace('/kru/');return}var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
 
 const INSTALL_SCRIPT = `(function(){try{window.__beeInstall=null;var n=function(){dispatchEvent(new Event('bee:install'))};addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__beeInstall=e;n()});addEventListener('appinstalled',function(){window.__beeInstall=null;n()})}catch(e){}})();`;
 
@@ -61,15 +61,15 @@ export default function Root({ children }: PropsWithChildren) {
         <meta property="og:locale" content="th_TH" />
         <meta property="og:title" content="BeeReady · เตรียมสอบครูผู้ช่วย" />
         <meta property="og:description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
-        <meta property="og:url" content="https://beeready.formulal.cc/" />
-        <meta property="og:image" content="https://beeready.formulal.cc/og-image.png" />
+        <meta property="og:url" content="https://beeready.ing/" />
+        <meta property="og:image" content="https://beeready.ing/og-image.png" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
         <meta property="og:image:alt" content="BeeReady — เตรียมสอบครูผู้ช่วย เรียนง่าย ฝึกแม่น รู้จุดที่ต้องเน้น" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="BeeReady · เตรียมสอบครูผู้ช่วย" />
         <meta name="twitter:description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
-        <meta name="twitter:image" content="https://beeready.formulal.cc/og-image.png" />
+        <meta name="twitter:image" content="https://beeready.ing/og-image.png" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
         <meta name="application-name" content="BeeReady" />

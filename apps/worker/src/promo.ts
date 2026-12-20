@@ -10,7 +10,7 @@ import { loadSettings, savedPromo } from './kru/settings';
  * counted from their sign-up. After that, new sign-ups get the plain no-card trial. The claim
  * is made by the first visit of a signed-in account (GET /api/promo or /api/access), once per user,
  * in one D1 statement so two people cannot take the last spot. `ref` is the QR / link source tag
- * (https://beeready.formulal.cc/?ref=poster1) stored with the claim so scans can be counted.
+ * (https://beeready.ing/?ref=poster1) stored with the claim so scans can be counted.
  * Counts: SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind.
  */
 export const TRIAL_DAYS_AFTER_PROMO = 30;

@@ -6,10 +6,10 @@
 const LIFF_ID_BY_HOST: Record<string, string> = {
   // Filled in after the owner creates the LIFF apps in the LINE Developers Console (no fabricated IDs).
   // dev:     'beeready-dev.myinternal.workers.dev': '<dev LIFF ID>',
-  // dev:     'dev.beeready.formulal.cc': '<dev LIFF ID>',
+  // dev:     'dev.beeready.ing': '<dev LIFF ID>',
   // staging: 'beeready-staging.myinternal.workers.dev': '<staging LIFF ID>',
-  // staging: 'staging.beeready.formulal.cc': '<staging LIFF ID>',
-  // prod:    'beeready.formulal.cc': '<prod LIFF ID>',
+  // staging: 'staging.beeready.ing': '<staging LIFF ID>',
+  // prod:    'beeready.ing': '<prod LIFF ID>',
 };
 
 /**

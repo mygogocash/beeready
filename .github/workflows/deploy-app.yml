@@ -42,7 +42,7 @@ jobs:
       actions: read
     environment:
       name: ${{ inputs.mode == 'prod' && 'production' || inputs.mode }}
-      url: ${{ inputs.mode == 'prod' && 'https://beeready.formulal.cc/' || format('https://beeready-{0}.myinternal.workers.dev/', inputs.mode) }}
+      url: ${{ inputs.mode == 'prod' && 'https://beeready.ing/' || format('https://beeready-{0}.myinternal.workers.dev/', inputs.mode) }}
     # One deploy at a time per mode. queue: max keeps every waiting job (up to 100) in arrival order;
     # the default would cancel a waiting job whenever another arrives, even a newer commit's.
     concurrency:
@@ -131,7 +131,7 @@ jobs:
       - name: Smoke check (HTTP)
         if: env.DEPLOY == 'true'
         run: |
-          if [[ "$MODE" == prod ]]; then url="https://beeready.formulal.cc"; else url="https://beeready-$MODE.myinternal.workers.dev"; fi
+          if [[ "$MODE" == prod ]]; then url="https://beeready.ing"; else url="https://beeready-$MODE.myinternal.workers.dev"; fi
           apps/worker/scripts/smoke.sh "$url"
 
       # Production gets the read-only HTTP smoke only: the Playwright flow signs up guests.

@@ -182,7 +182,7 @@ fi
 
 echo "==> Smoke test (a new route can take a few seconds to appear)"
 PUBLIC_URL="https://$WORKER_NAME.myinternal.workers.dev"
-[[ "$MODE" == prod ]] && PUBLIC_URL="https://beeready.formulal.cc"
+[[ "$MODE" == prod ]] && PUBLIC_URL="https://beeready.ing"
 ok=""
 for _ in $(seq 1 15); do
   if h="$(curl -fsS "$PUBLIC_URL/api/health")"; then

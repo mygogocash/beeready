@@ -6,7 +6,11 @@ import { T } from '@/components/ui';
 
 function isKruHome(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.location.pathname.startsWith('/kru') || window.location.hostname === 'beeready.formulal.cc';
+  return (
+    window.location.pathname.startsWith('/kru') ||
+    window.location.hostname === 'beeready.ing' ||
+    window.location.hostname === 'beeready.formulal.cc'
+  );
 }
 
 export default function NotFound() {

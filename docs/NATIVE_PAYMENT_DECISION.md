@@ -32,7 +32,7 @@ Eligibility is narrow (reader-type apps), the entitlement is granted per app by 
 - **3.1.3(a) Reader apps / 3.1.3(b) Multiplatform services** — content bought elsewhere may be accessed in the app. v1 only reads the account's existing access; it does not offer or steer to purchase.
 - **Google Play Payments Policy** — digital goods in Android apps must use Play Billing unless exempt. v1 contains no purchase flow.
 
-Consequently the iOS and Android binaries ship with **zero prices, zero Buy/Subscribe buttons, zero checkout form (no Stripe, no PromptPay), and zero clickable external purchase URL**. The website name `beeready.formulal.cc` appears only as a plain-text label (`COMPANION_SITE_LABEL`) and is never passed to `Linking`/`href` on native.
+Consequently the iOS and Android binaries ship with **zero prices, zero Buy/Subscribe buttons, zero checkout form (no Stripe, no PromptPay), and zero clickable external purchase URL**. The website name `beeready.ing` appears only as a plain-text label (`COMPANION_SITE_LABEL`) and is never passed to `Linking`/`href` on native.
 
 ## Implementation summary (Option A)
 
