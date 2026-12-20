@@ -1,7 +1,7 @@
 import type { FreeRankAllResponse, FreeRankRow } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 
 import { FreeHeader, Tag } from '@/components/free/parts';
 import { RankRow } from '@/components/free/ranking';
@@ -58,8 +58,20 @@ export default function FreeRankAll() {
     return () => clearInterval(id);
   }, [endsAt]);
 
+  const pinnedMe = data?.me ? (
+    <View
+      pointerEvents="box-none"
+      style={Platform.OS === 'web' ? ({ position: 'fixed' } as object) : undefined}
+      className={Platform.OS === 'web' ? 'bottom-3 left-4 right-4 z-20 items-center md:bottom-4' : 'px-4 pb-3 pt-1 items-center'}
+    >
+      <View style={[{ borderColor: C.cocoa, boxShadow: '0 10px 24px -8px rgba(40,22,12,.35)' } as object]} className="w-full max-w-[568px] overflow-hidden rounded-[18px] border-[1.5px] bg-white">
+        <RankRow r={data.me} first />
+      </View>
+    </View>
+  ) : null;
+
   return (
-    <Screen testID="free-rank-all-screen">
+    <Screen testID="free-rank-all-screen" bottom={Platform.OS !== 'web' ? pinnedMe : undefined}>
       <View className="mx-auto w-full max-w-[568px] flex-1 pb-28">
         <FreeHeader />
         <Pressable
@@ -123,17 +135,7 @@ export default function FreeRankAll() {
           </View>
         )}
       </View>
-      {data?.me ? (
-        <View
-          pointerEvents="box-none"
-          style={{ position: 'fixed' } as object}
-          className="bottom-3 left-4 right-4 z-20 items-center md:bottom-4"
-        >
-          <View style={[{ borderColor: C.cocoa, boxShadow: '0 10px 24px -8px rgba(40,22,12,.35)' } as object]} className="w-full max-w-[568px] overflow-hidden rounded-[18px] border-[1.5px] bg-white">
-            <RankRow r={data.me} first />
-          </View>
-        </View>
-      ) : null}
+      {Platform.OS === 'web' ? pinnedMe : null}
     </Screen>
   );
 }

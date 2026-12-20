@@ -18,6 +18,7 @@ const KEY = 'bee-cookie-consent';
 type Choice = { necessary: true; analytics: boolean; marketing: boolean; at: number };
 
 function readChoice(): Choice | null {
+  if (Platform.OS !== 'web') return null;
   try {
     const raw = window.localStorage.getItem(KEY);
     return raw ? (JSON.parse(raw) as Choice) : null;
@@ -27,6 +28,7 @@ function readChoice(): Choice | null {
 }
 
 function saveChoice(c: Omit<Choice, 'necessary' | 'at'>) {
+  if (Platform.OS !== 'web') return;
   try {
     window.localStorage.setItem(KEY, JSON.stringify({ necessary: true, ...c, at: Date.now() }));
   } catch {
@@ -209,6 +211,7 @@ export function CookieConsent() {
   const [toast, setToast] = useState(false);
 
   useEffect(() => {
+    if (Platform.OS !== 'web') return;
     setChoice(readChoice());
     setReady(true);
     if (Platform.OS === 'web' && !document.getElementById('cookie-fade')) {

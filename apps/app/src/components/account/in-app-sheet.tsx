@@ -1,6 +1,6 @@
 import { IN_APP_NAMES, type InAppBrowser, externalBrowserUrl, shareablePageUrl } from '@beeready/shared';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { Icon } from '@/components/icons';
 import { Bee } from '@/components/mascot';
@@ -49,7 +49,7 @@ export function InAppSheet({
 
   const app = IN_APP_NAMES[browser.app];
   const target = browserName(browser.os);
-  const here = typeof window !== 'undefined' ? window.location.href : '';
+  const here = typeof window !== 'undefined' && window.location?.href ? window.location.href : '';
   const openUrl = here ? externalBrowserUrl(browser, here) : null;
 
   const copy = async () => {
@@ -91,7 +91,7 @@ export function InAppSheet({
               label={`เปิดใน ${target}`}
               icon={<Icon name="external" size={20} color="#fff" />}
               onPress={() => {
-                window.location.href = openUrl;
+                if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) window.location.href = openUrl;
               }}
             />
           ) : null}

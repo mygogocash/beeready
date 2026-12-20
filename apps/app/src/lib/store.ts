@@ -184,7 +184,7 @@ export function useStore<T>(selector: (s: StoreState) => T): T {
 
 function storage(): Storage | null {
   try {
-    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+    return typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function' ? window.localStorage : null;
   } catch {
     return null;
   }
@@ -957,7 +957,7 @@ export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
   if (guest?.isAnonymous) markUpgrade(guest.id);
   const { url } = await api.signInGoogleUrl(returnTo);
   if (guest?.isAnonymous) beginGoogleLink(guest.id);
-  window.location.assign(url);
+  if (typeof window !== 'undefined' && typeof window.location?.assign === 'function') window.location.assign(url);
 }
 
 /** Erases this device's account data; answers to requests already on their way are dropped. */
@@ -1467,8 +1467,8 @@ const deletionListeners = new Set<() => void>();
 function notifyDeleted() {
   for (const fn of deletionListeners) fn();
 }
-if (typeof window !== 'undefined') {
-  window.addEventListener?.('storage', (e: StorageEvent) => {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (e: StorageEvent) => {
     if (e.key === DELETED_KEY) notifyDeleted();
     // A deletion started in another tab: an open ครูผู้ช่วย page checks its receipt too, in case
     // that tab closes before it hears back (settleKruDeletions does nothing when none is pending).
@@ -1635,11 +1635,14 @@ export function startSync() {
   syncStarted = true;
   hydrate();
   void sync();
-  if (typeof window === 'undefined') return;
-  window.addEventListener('online', () => void sync());
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void sync();
-  });
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', () => void sync());
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void sync();
+    });
+  }
 }
 
 /** Answers of a test page that the server has not confirmed yet: `epoch` is the page that gave them. */

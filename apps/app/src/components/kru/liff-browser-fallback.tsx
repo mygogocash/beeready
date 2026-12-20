@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Pressable } from 'react-native';
+import { Platform, Pressable } from 'react-native';
 
 import { Text } from '@/components/bee';
 import { ArrowUpRight } from '@/components/bee/icons';
@@ -27,7 +27,7 @@ export function LiffBrowserFallback({ path, label = 'เปิดในเบร
   if (status.state !== 'ready' || !status.inClient) return null;
 
   const handlePress = () => {
-    if (typeof window === 'undefined') return;
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.location) return;
     const target = path ?? `${window.location.pathname}${window.location.search}${window.location.hash}`;
     openExternalUrl(target);
   };

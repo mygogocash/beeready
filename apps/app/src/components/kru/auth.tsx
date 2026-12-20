@@ -1,6 +1,6 @@
 import type { FeaturesResponse } from '@beeready/shared';
 import { type ReactNode, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
 import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
@@ -20,6 +20,10 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
   const lineOn = features?.line === true;
   const googleOn = features !== null && features.google !== false;
   const go = async (provider: 'line' | 'google') => {
+    if (Platform.OS !== 'web') {
+      toastError(null, `เข้าสู่ระบบด้วย ${provider === 'line' ? 'LINE' : 'Google'} บนแอปยังไม่เปิดใช้งาน กรุณาใช้อีเมล`);
+      return;
+    }
     if (provider === 'google' && inApp.block()) return;
     setBusy(provider);
     try {
