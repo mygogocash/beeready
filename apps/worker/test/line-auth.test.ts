@@ -432,4 +432,31 @@ describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
 
 		expect(await isSessionEvicted(db, new Headers({ cookie: `better-auth.session_token=${d1Cookie}` }))).toBe(true);
 	});
+
+	it("rolls back the newly created user if linking the LINE account fails so retry succeeds", async () => {
+		const sub = `Uliffroll-${crypto.randomUUID().slice(0, 8)}`;
+		const email = `liff-roll-${crypto.randomUUID().slice(0, 8)}@example.com`;
+		const token = fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "Rollback Test" });
+		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "Rollback Test" }, { status: 200 }));
+		const db = (env as unknown as Env).DB;
+
+		await db.prepare(
+			`CREATE TRIGGER fail_line_account_once BEFORE INSERT ON account
+			 WHEN NEW.provider_id = 'line' AND NEW.account_id = '${sub}'
+			 BEGIN SELECT RAISE(ABORT, 'forced_account_failure'); END`,
+		).run();
+		try {
+			const client = new LineTestClient(miniEnv());
+			const failed = await client.post("/api/auth/line/liff", { idToken: token });
+			expect(failed.status).toBeGreaterThanOrEqual(500);
+			const orphan = await db.prepare("SELECT id FROM user WHERE email = ?").bind(email.toLowerCase()).first();
+			expect(orphan).toBeNull();
+		} finally {
+			await db.prepare("DROP TRIGGER IF EXISTS fail_line_account_once").run();
+		}
+
+		const retryClient = new LineTestClient(miniEnv());
+		const ok = await retryClient.post("/api/auth/line/liff", { idToken: token });
+		expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+	});
 });

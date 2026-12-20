@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError } from './api';
 import { isSessionEvicted, kruApi, needsSignIn, onKruSessionEvicted, setKruExpectedUser, setSessionsEvictedNotifier, trialEnded } from './kru-api';
 import { showToast, toastError } from './kru-toast';
-import { isLiffAutoLoginPending, useLiffAutoLoginPending } from './liff-auto-login';
+import { isLiffAutoLoginPending, markLiffSignedOut, useLiffAutoLoginPending } from './liff-auto-login';
 
 setSessionsEvictedNotifier((msg) => showToast(msg));
 
@@ -71,6 +71,7 @@ onKruSessionEvicted(() => {
   meSignedOut = true;
   me = null;
   setKruExpectedUser(null);
+  markLiffSignedOut();
   emit();
 });
 

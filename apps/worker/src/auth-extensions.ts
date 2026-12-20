@@ -98,6 +98,42 @@ type AuthUserRow = {
 };
 
 /**
+ * Resolves an incoming guest session before finalizing auth: distinguishes an absent cookie
+ * (definitely no guest) from a lookup failure when a cookie is present (503, never silently
+ * overwrite a guest cookie without migrating progress).
+ */
+async function resolveGuestSession(ctx: Parameters<typeof getSessionFromCtx>[0]) {
+  const cookie =
+    (ctx as { headers?: Headers; request?: Request }).headers?.get('cookie') ??
+    (ctx as { request?: Request }).request?.headers?.get('cookie');
+  if (!cookie?.trim()) return null;
+  try {
+    return await getSessionFromCtx(ctx);
+  } catch {
+    throw new APIError('SERVICE_UNAVAILABLE', { message: 'session_lookup_failed' });
+  }
+}
+
+/**
+ * Deletes a newly created user row if linking its provider account fails, so retrying never hits
+ * a collision on an orphaned user without an account record.
+ */
+async function rollbackCreatedUser(
+  ctx: { context: { internalAdapter: { deleteUser?: (userId: string) => Promise<unknown> } } },
+  db: D1Database,
+  userId: string,
+) {
+  if (typeof ctx.context.internalAdapter.deleteUser === 'function') {
+    const removed = await ctx.context.internalAdapter
+      .deleteUser(userId)
+      .then(() => true)
+      .catch(() => false);
+    if (removed) return;
+  }
+  await db.prepare('DELETE FROM user WHERE id = ?1').bind(userId).run().catch(() => undefined);
+}
+
+/**
  * Shared session finalization for custom auth endpoints: migrates an anonymous guest's progress
  * when present, creates a Better Auth session, sets the session cookie, and returns `{ ok, user }`.
  */
@@ -109,7 +145,7 @@ async function finalizeAuthSession(
   deps: Pick<AuthExtensionsDeps, 'db' | 'progress' | 'moveProgress'>,
   user: AuthUserRow,
 ) {
-  const guest = await getSessionFromCtx(ctx).catch(() => null);
+  const guest = await resolveGuestSession(ctx);
   if (guest?.user?.isAnonymous && guest.user.id !== user.id) {
     if (!deps.progress) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'progress_missing' });
     await deps.moveProgress(deps.db, deps.progress, guest.user.id, user.id);
@@ -169,6 +205,7 @@ export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlug
             const digits = phone.replace(/\D/g, '');
             const placeholderEmail = `${digits}@phone.beeready.invalid`;
             const byEmail = await ctx.context.internalAdapter.findUserByEmail(placeholderEmail);
+            let createdNewUser = false;
             if (byEmail?.user) {
               user = byEmail.user as unknown as AuthUserRow;
             } else {
@@ -181,17 +218,23 @@ export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlug
                 },
                 { method: 'phone-number' },
               )) as unknown as AuthUserRow;
+              createdNewUser = true;
             }
             if (!user) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'user_create_failed' });
-            await ctx.context.internalAdapter.createAccount({
-              providerId: 'phone',
-              accountId: phone,
-              userId: user.id,
-            });
+            try {
+              await ctx.context.internalAdapter.createAccount({
+                providerId: 'phone',
+                accountId: phone,
+                userId: user.id,
+              });
+            } catch (err) {
+              if (createdNewUser) await rollbackCreatedUser(ctx as never, deps.db, user.id);
+              throw err;
+            }
           }
 
           if (isNative) {
-            const guest = await getSessionFromCtx(ctx).catch(() => null);
+            const guest = await resolveGuestSession(ctx);
             if (guest?.user?.isAnonymous && guest.user.id !== user.id) {
               if (!deps.progress) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'progress_missing' });
               await deps.moveProgress(deps.db, deps.progress, guest.user.id, user.id);
@@ -253,11 +296,16 @@ export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlug
               { method: 'line-liff' },
             )) as unknown as AuthUserRow;
             if (!user) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'user_create_failed' });
-            await ctx.context.internalAdapter.createAccount({
-              providerId: 'line',
-              accountId: verified.sub,
-              userId: user.id,
-            });
+            try {
+              await ctx.context.internalAdapter.createAccount({
+                providerId: 'line',
+                accountId: verified.sub,
+                userId: user.id,
+              });
+            } catch (err) {
+              await rollbackCreatedUser(ctx as never, deps.db, user.id);
+              throw err;
+            }
           }
 
           return finalizeAuthSession(ctx as never, deps, user);

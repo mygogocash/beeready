@@ -1,6 +1,6 @@
 import '../../global.css';
 
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
@@ -58,6 +58,11 @@ export function ErrorBoundary({ retry }: { error: Error; retry: () => Promise<vo
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.location.assign('/');
       return;
+    }
+    try {
+      router.replace('/kru');
+    } catch {
+      // ignore navigation error during recovery
     }
     void retry();
   };

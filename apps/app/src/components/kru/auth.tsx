@@ -21,7 +21,7 @@ import { errorMessage, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 import { getLiffTokens, isInsideLineClient } from '@/lib/liff';
-import { clearLiffSignedOut } from '@/lib/liff-auto-login';
+import { cancelLiffAutoLogin, clearLiffSignedOut } from '@/lib/liff-auto-login';
 
 const NATIVE_CALLBACK_PREFIX = 'beeready://auth-callback';
 
@@ -120,6 +120,7 @@ export function PhoneLoginForm({
       return;
     }
     setBusy(true);
+    cancelLiffAutoLogin();
     try {
       const idToken = await confirmRef.current.confirm(cleanOtp);
       const res = await kruApi.signInPhoneFirebase(idToken, nativeHandoff);
@@ -235,6 +236,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
   const appleOn = Platform.OS === 'ios' ? features?.apple === true : features?.appleWeb === true;
 
   const go = async (provider: 'line' | 'google') => {
+    cancelLiffAutoLogin();
     if (Platform.OS !== 'web') {
       setBusy(provider);
       try {
@@ -251,13 +253,15 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
     try {
       if (provider === 'line') {
         clearLiffSignedOut();
+        cancelLiffAutoLogin();
         if (isInsideLineClient()) {
           const tokens = getLiffTokens();
           if (tokens?.idToken) {
             await kruApi.signInLineLiff(tokens.idToken, tokens.nonce);
             kruSignedIn();
             await refreshKruMe().catch(() => undefined);
-            router.replace(getKruMe()?.profile ? '/kru' : '/kru/register?step=1');
+            const loaded = getKruMe();
+            router.replace(loaded && !loaded.profile ? '/kru/register?step=1' : '/kru');
             return;
           }
         }
@@ -271,6 +275,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
   };
 
   const goPhone = async () => {
+    cancelLiffAutoLogin();
     if (Platform.OS !== 'web') {
       setBusy('phone');
       try {
@@ -286,6 +291,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
   };
 
   const goApple = async () => {
+    cancelLiffAutoLogin();
     setBusy('apple');
     if (Platform.OS === 'web') {
       try {

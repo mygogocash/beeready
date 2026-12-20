@@ -128,7 +128,7 @@ async function easySlipRead(env: Env, image: ArrayBuffer, type: string): Promise
   } catch {
     return { ok: false, reason: 'unavailable' };
   }
-  const json = (await res.json().catch(() => null)) as {
+  type EasySlipJson = {
     status?: number;
     message?: string;
     data?: {
@@ -137,7 +137,16 @@ async function easySlipRead(env: Env, image: ArrayBuffer, type: string): Promise
       amount?: { amount?: number };
       receiver?: { account?: { bank?: { account?: string }; proxy?: { account?: string } } };
     };
-  } | null;
+  };
+  let json: EasySlipJson | null = null;
+  try {
+    json = (await res.json()) as EasySlipJson | null;
+  } catch (err) {
+    if (err && typeof err === 'object' && 'name' in err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    json = null;
+  }
   if (res.status >= 500 || res.status === 401 || res.status === 403) return { ok: false, reason: 'unavailable' };
   const d = json?.data;
   if (!res.ok || !d?.transRef || typeof d.amount?.amount !== 'number' || !d.date) return { ok: false, reason: 'unreadable' };

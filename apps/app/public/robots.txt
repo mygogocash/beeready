@@ -2,7 +2,20 @@
 # Allow search engines and AI/answer-engine crawlers on public content.
 # LLM Discovery: https://beeready.ing/llms.txt
 
+# Default and named crawlers share the same allow/disallow rules (RFC 9309 §2.2.1).
 User-agent: *
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Applebot
+User-agent: DuckDuckBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: PerplexityBot
+User-agent: Google-Extended
+User-agent: Meta-ExternalAgent
 Allow: /
 Allow: /free
 Allow: /landing
@@ -22,55 +35,5 @@ Disallow: /kru/checkout
 Disallow: /kru/receipt
 Disallow: /kru/reset-password
 Disallow: /kru/phone-auth
-
-# Search Engines
-User-agent: Googlebot
-Allow: /
-Disallow: /api/
-
-User-agent: Bingbot
-Allow: /
-Disallow: /api/
-
-User-agent: Applebot
-Allow: /
-Disallow: /api/
-
-User-agent: DuckDuckBot
-Allow: /
-Disallow: /api/
-
-# AI Answer Engines & Discovery Crawlers (AEO / GEO)
-User-agent: OAI-SearchBot
-Allow: /
-Disallow: /api/
-
-User-agent: ChatGPT-User
-Allow: /
-Disallow: /api/
-
-User-agent: GPTBot
-Allow: /
-Disallow: /api/
-
-User-agent: ClaudeBot
-Allow: /
-Disallow: /api/
-
-User-agent: anthropic-ai
-Allow: /
-Disallow: /api/
-
-User-agent: PerplexityBot
-Allow: /
-Disallow: /api/
-
-User-agent: Google-Extended
-Allow: /
-Disallow: /api/
-
-User-agent: Meta-ExternalAgent
-Allow: /
-Disallow: /api/
 
 Sitemap: https://beeready.ing/sitemap.xml

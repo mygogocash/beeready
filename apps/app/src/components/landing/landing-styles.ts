@@ -8,11 +8,11 @@
  */
 export const LANDING_CSS = `
 .br-land{font-family:'Sarabun','Noto Sans Thai',Thonburi,Tahoma,system-ui,sans-serif;color:#2B1A10;background:#FFFFFF;overflow-x:clip;width:100%;min-height:100vh}
-.br-land *,.br-land *::before,.br-land *::after{box-sizing:border-box}
-.br-land h1,.br-land h2,.br-land h3,.br-land p,.br-land ul{margin:0;padding:0}
-.br-land a{color:inherit;text-decoration:none}
-.br-land button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-.br-land img{display:block;max-width:100%;height:auto}
+:where(.br-land *,.br-land *::before,.br-land *::after){box-sizing:border-box}
+:where(.br-land h1,.br-land h2,.br-land h3,.br-land p,.br-land ul){margin:0;padding:0}
+:where(.br-land a){color:inherit;text-decoration:none}
+:where(.br-land button){font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:where(.br-land img){display:block;max-width:100%;height:auto}
 .br-land :focus-visible{outline:3px solid #2B1A10;outline-offset:2px}
 .br-inner{width:100%;max-width:1184px;margin:0 auto;padding:0 32px}
 .br-hband{background:linear-gradient(180deg,#FFEFBF 0%,#FFF8E7 62%,#FFFFFF 100%)}

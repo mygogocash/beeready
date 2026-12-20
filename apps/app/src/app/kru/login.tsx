@@ -12,7 +12,7 @@ import { ApiError, api } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
-import { useLiffAutoLoginState } from '@/lib/liff-auto-login';
+import { cancelLiffAutoLogin, useLiffAutoLoginState } from '@/lib/liff-auto-login';
 import { useTrialDays } from '@/lib/trial-days';
 
 export default function Login() {
@@ -45,6 +45,7 @@ export default function Login() {
     }
   };
   const submit = async () => {
+    cancelLiffAutoLogin();
     setBusy(true);
     setError('');
     setUnverified(false);

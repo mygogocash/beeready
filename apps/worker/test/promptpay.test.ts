@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import worker from "../src/index";
 import { hashTransRef, promptpayPayload, slipVerifier } from "../src/promptpay";
@@ -460,5 +460,27 @@ describe("Admin PromptPay review API", () => {
 		const o3Row = await env.DB.prepare("SELECT status, reason, slip_key FROM pp_order WHERE id = ?").bind(o3.id).first<{ status: string; reason: string; slip_key: string | null }>();
 		expect(o3Row).toEqual({ status: "rejected", reason: "duplicate", slip_key: null });
 		expect(r2.store.size).toBe(0);
+	});
+
+	it("maps TimeoutError during EasySlip response body reading to unavailable", async () => {
+		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			json: async () => {
+				const err = new Error("body timeout");
+				err.name = "TimeoutError";
+				throw err;
+			},
+		} as unknown as Response);
+		try {
+			const res = await realRead(
+				{ ...(env as unknown as WorkerEnv), SLIP_VERIFY_KEY: "test-key" } as unknown as WorkerEnv,
+				new TextEncoder().encode("img").buffer,
+				"image/png",
+			);
+			expect(res).toEqual({ ok: false, reason: "unavailable" });
+		} finally {
+			fetchSpy.mockRestore();
+		}
 	});
 });
