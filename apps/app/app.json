@@ -20,6 +20,10 @@
       "package": "co.beeready.app",
       "versionCode": 1,
       "permissions": [],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#FBF7EF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

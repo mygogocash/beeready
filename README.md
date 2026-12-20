@@ -56,7 +56,7 @@ The deployed admin is behind Cloudflare Access. Staff with a `gogocash.co` or `f
 |---|---|---|
 | dev | https://beeready-dev.myinternal.workers.dev/ (https://dev.beeready.formulal.cc/ is attached but not usable yet, see below) | https://beeready-admin-dev.myinternal.workers.dev/ (Cloudflare Access) |
 | staging | https://beeready-staging.myinternal.workers.dev/ (https://staging.beeready.formulal.cc/ is attached but not usable yet, see below) | none |
-| production | planned at https://beeready.formulal.cc/ | none |
+| production | https://beeready.ing/ (`www.beeready.ing` & `beeready.formulal.cc` `301` redirect here) | none |
 
 There is no public production site yet. Until each mode moves to its new host (below), use the `workers.dev` addresses: on the `*.beeready.formulal.cc` hosts the Worker refuses sign-in, including the automatic guest sign-in, so the app cannot start a session and practice does not work there.
 
@@ -66,7 +66,7 @@ Decided by the owner on 2026-12-13: BeeReady lives under the `formulal.cc` domai
 
 | Mode | Planned address | Today |
 | --- | --- | --- |
-| production | https://beeready.formulal.cc/ | not created yet |
+| production | https://beeready.ing/ | active (`www.beeready.ing` & legacy `beeready.formulal.cc` `301` → `https://beeready.ing`) |
 | staging | https://staging.beeready.formulal.cc/ | attached and serving; sign-in still uses the `workers.dev` address above |
 | dev | https://dev.beeready.formulal.cc/ | attached and serving; sign-in still uses the `workers.dev` address above |
 
@@ -143,9 +143,9 @@ Owner-only steps in the [LINE Developers Console](https://developers.line.biz/co
 1. Open the existing verified **GoGo Provider** (do not create a duplicate provider).
 2. Create an **Official LINE MINI App** channel (includes built-in **Developing / Reviewing / Published** endpoint tabs, LIFF URL `https://miniapp.line.me/<liffId>`, and verified badge after LINE MINI App review).
 3. Configure the three **Endpoint URL** tabs:
-   - **Developing:** `https://beeready-dev.myinternal.workers.dev/` (or `https://dev.beeready.formulal.cc/` once attached)
-   - **Reviewing:** `https://beeready-staging.myinternal.workers.dev/` (or `https://staging.beeready.formulal.cc/` once attached)
-   - **Published:** `https://beeready.formulal.cc/`
+   - **Developing:** `https://beeready-dev.myinternal.workers.dev/kru/`
+   - **Reviewing:** `https://beeready-staging.myinternal.workers.dev/kru/`
+   - **Published:** `https://beeready.ing/`
    - **Scopes:** `openid`, `profile` (`apps/worker/src/auth-options.ts` requests `['openid', 'profile']` and falls back to `<sub>@line.beeready.invalid` when email is absent).
 4. Under **LINE Login → Callback URL**, register `https://<host>/api/auth/callback/line` for each environment (`dev`, `staging`, `prod`).
 5. Configure the LINE channel credentials per environment (never commit real secrets to this repo):
@@ -156,8 +156,8 @@ Owner-only steps in the [LINE Developers Console](https://developers.line.biz/co
    The Worker feature flag route is `GET /api/features` — it reports `"line": true` only when both `LINE_CHANNEL_ID` (not `REPLACE_WITH_LINE_CHANNEL_ID`) and `LINE_CHANNEL_SECRET` are set.
 6. Record the public LIFF IDs in `LIFF_ID_BY_HOST` in `apps/app/src/lib/config.ts` (or inject `window.__BEE_CONFIG__ = { liffId }` at runtime so a single Expo export works across environments). Inside LINE, `openExternalUrl()` and `<LiffBrowserFallback />` use `liff.openWindow({ url, external: true })` to jump to the system browser for checkout/downloads.
 7. **LINE MINI App Review prerequisites:**
-   - Privacy Policy URL: `https://beeready.formulal.cc/kru/privacy` (Formula L Co., Ltd., operated under GoGo Provider)
-   - Terms of Use URL: `https://beeready.formulal.cc/kru/terms`
+   - Privacy Policy URL: `https://beeready.ing/kru/privacy` (Formula L Co., Ltd., operated under GoGo Provider)
+   - Terms of Use URL: `https://beeready.ing/kru/terms`
    - Verified GoGo Provider identity in LINE Developers Console
    - Payment flow note: web/LINE checkout uses Stripe or Direct PromptPay; `<LiffBrowserFallback />` opens the external browser when needed inside LINE's webview.
 
@@ -186,7 +186,7 @@ Set them like the other undeclared secrets (`cf workers secrets update`); locall
 
 ## Launch promo, free round and QR tracking
 
-By default `PROMO_SPOTS` is `0` (no launch-promo spots), so new accounts start with a **30-day** no-card trial (admin-configurable via the `promo` setting). When `PROMO_SPOTS > 0`, the first `PROMO_SPOTS` accounts get full access free for `PROMO_DAYS` (default `60`) days from sign-up before falling back to the 30-day trial. It starts by itself on the first signed-in visit (`GET /api/promo` or `/api/access`), there is no button. Both defaults are text bindings in `apps/worker/cloudflare.config.ts`; `GET /api/promo` returns the live remaining count. Put `?ref=<tag>` on any link or QR code (for example `https://beeready.formulal.cc/?ref=poster1`): the app keeps the first tag it sees and stores it with the claim. Sign-ups per source: `SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind` (run with `cf d1 execute`).
+By default `PROMO_SPOTS` is `0` (no launch-promo spots), so new accounts start with a **30-day** no-card trial (admin-configurable via the `promo` setting). When `PROMO_SPOTS > 0`, the first `PROMO_SPOTS` accounts get full access free for `PROMO_DAYS` (default `60`) days from sign-up before falling back to the 30-day trial. It starts by itself on the first signed-in visit (`GET /api/promo` or `/api/access`), there is no button. Both defaults are text bindings in `apps/worker/cloudflare.config.ts`; `GET /api/promo` returns the live remaining count. Put `?ref=<tag>` on any link or QR code (for example `https://beeready.ing/?ref=poster1`): the app keeps the first tag it sees and stores it with the claim. Sign-ups per source: `SELECT ref, kind, COUNT(*) FROM promo_claim GROUP BY ref, kind` (run with `cf d1 execute`).
 
 **Free round (`/free`).** One permanent link or QR code, no sign-in: **10 questions that renew daily** at Bangkok midnight (`ROUND_QUESTIONS = 10`, `ROUND_EPOCH` and `ROUND_MS = 86_400_000` in `apps/worker/src/free-round.ts`), a countdown, the previous round, then a sign-up button. The questions come from the practice pool by a seeded shuffle, so every visitor sees the same ten. The visitor answers the whole set and submits to the server (`POST /api/free-round/grade`, rate-limited per IP); the key never reaches the browser early, and grading returns right/wrong without explanations (signing up unlocks explanations). Use `?ref=<tag>` per channel (for example `/free?ref=fbgroup1`); the tag follows the visitor into sign-up.
 

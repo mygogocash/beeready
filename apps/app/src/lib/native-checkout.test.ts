@@ -49,7 +49,7 @@ describe('startCheckout', () => {
     }
   });
   test('companion label is plain text, not a URL', () => {
-    expect(mod.COMPANION_SITE_LABEL).toBe('beeready.formulal.cc');
+    expect(mod.COMPANION_SITE_LABEL).toBe('beeready.ing');
     expect(mod.COMPANION_SITE_LABEL).not.toMatch(/^[a-z]+:/);
   });
 });
@@ -65,7 +65,7 @@ describe('parseBeeReadyReturnUrl', () => {
     expect(mod.parseBeeReadyReturnUrl('beeready://kru/plans#frag')).toBe('/kru/plans');
   });
   test.each([
-    'https://beeready.formulal.cc/kru/plans',
+    'https://beeready.ing/kru/plans',
     'http://kru/plans',
     'javascript:alert(1)',
     'beeready://evil/path',

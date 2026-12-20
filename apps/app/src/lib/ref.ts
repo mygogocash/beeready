@@ -1,5 +1,5 @@
 /**
- * The ?ref= tag of the link or QR code the visitor came from (e.g. beeready.formulal.cc/?ref=poster1).
+ * The ?ref= tag of the link or QR code the visitor came from (e.g. beeready.ing/?ref=poster1).
  * Kept in localStorage on first sight, so it survives navigation and the sign-up; sent with the
  * promo claim. Web only; elsewhere there is nothing to read.
  */
