@@ -67,6 +67,38 @@ export function ToastView({ text, tone = 'info', onClose, testID = 'kru-toast' }
  * picked item is a sky block. Phones get two rows of two, so no item hides past the edge.
  */
 export function FilterBar<V extends string>({ items, value, onChange, testID }: { items: { id: V; label: string }[]; value: V; onChange: (v: V) => void; testID?: string }) {
+  const narrow = useWindowDimensions().width < 768;
+  // Phones (L pick A, 2026-12-20): one row of outlined chips that scrolls sideways to the screen edge; picked = cocoa.
+  if (narrow)
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        testID={testID}
+        accessibilityRole="tablist"
+        className="-mx-4"
+        contentContainerClassName="gap-2 px-4 py-1"
+      >
+        {items.map((it) => {
+          const on = it.id === value;
+          return (
+            <Pressable
+              key={it.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              aria-selected={on}
+              onPress={() => onChange(it.id)}
+              {...spaceActivates(() => onChange(it.id))}
+              className={`min-h-[40px] items-center justify-center rounded-full border-[1.5px] border-cocoa-900 px-4 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
+            >
+              <Text variant="small" weight="bold" tone={on ? 'white' : 'ink'} className="whitespace-nowrap">
+                {it.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    );
   return (
     <View testID={testID} accessibilityRole="tablist" {...onDarkSurface} className="rounded-[24px] bg-cocoa-900 p-2 md:rounded-[34px]">
       <View className="flex-row flex-wrap gap-1">

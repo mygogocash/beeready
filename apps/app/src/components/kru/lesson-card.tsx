@@ -46,9 +46,10 @@ export function LessonCard({
         ) : null}
       </View>
       <Text variant="h4">{lesson.title}</Text>
-      <Text variant="small" className="md:flex-1" numberOfLines={3}>
+      <Text variant="small" className="flex-1" numberOfLines={3}>
         {lesson.description}
       </Text>
+      {/* Status sits on the bottom line of every card in a row; a 1-line description leaves blank space above it (L, 13:57). */}
       <View className="mt-2 md:mt-3">
         {understanding !== null ? <StatusTag status="ok" label="เรียนแล้ว" /> : <StatusTag status="neutral" label="ยังไม่ได้เรียน" />}
       </View>
