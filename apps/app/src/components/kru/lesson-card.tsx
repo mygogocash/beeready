@@ -25,7 +25,7 @@ export function LessonCard({
   const { catalog } = useKruCatalog();
   const subject = kruSubject(catalog, lesson.subjectId);
   const body = (
-    <View className="flex-1 gap-1.5">
+    <View className={`flex-1 gap-1.5 ${wide ? 'p-3.5 md:p-5' : 'p-5'}`}>
       <View className="flex-row flex-wrap items-center gap-1.5">
         <Text variant="caption" tone="muted">
           {subject?.shortTitle}
@@ -56,13 +56,14 @@ export function LessonCard({
     </View>
   );
   // Fit-content height on phones (L, 2026-12-20: no unused space); desktop keeps the even 220px cards.
-  const width = wide ? 'w-full sm:w-[48%] lg:w-[23%]' : 'w-[236px] md:w-[260px]';
+  // wide = the All lessons grid: 2 small cards per row on phones (L pick 5B), 2 on tablets, 4 on desktop.
+  const width = wide ? 'w-[calc(50%-6px)] md:w-[48%] lg:w-[23%]' : 'w-[236px] md:w-[260px]';
   return lesson.ready ? (
-    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" className={`${width} md:min-h-[220px]`} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
+    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" padded={false} className={`${width} md:min-h-[220px]`} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
       {body}
     </LinkCard>
   ) : (
-    <Card tone="white" size="box" className={`${width} md:min-h-[220px]`} testID={`lesson-card-${lesson.id}`}>
+    <Card tone="white" size="box" padded={false} className={`${width} md:min-h-[220px]`} testID={`lesson-card-${lesson.id}`}>
       {body}
     </Card>
   );

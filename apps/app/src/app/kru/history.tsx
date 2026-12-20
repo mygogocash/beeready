@@ -1,9 +1,10 @@
 import { type HistoryRow, type KruPartId, formatThaiDate, bangkokDay, kruPart } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
-import { Sticker, FilterBar, Button, Card, EmptyState, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
+import { Sticker, FilterBar, Button, Card, CircleButton, EmptyState, LinkCard, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
+import { color } from '@/components/bee/tokens';
 
 import { ListHeader } from '@/components/kru/list-header';
 import { BackLink, KruPage } from '@/components/kru/page';
@@ -14,6 +15,7 @@ type Tab = 'passed' | 'below' | 'inProgress';
 
 /** Practice history of a part: passed, below 60%, in progress. The เฉลย of a finished set is always one tap away. */
 export default function History() {
+  const narrow = useWindowDimensions().width < 768;
   const params = useLocalSearchParams<{ part?: string; tab?: string }>();
   const { catalog } = useKruCatalog();
   const part = kruPart(catalog, params.part ?? 'a') ?? kruPart(catalog, 'a')!;
@@ -51,7 +53,10 @@ export default function History() {
         />
       ) : null}
       <View testID="history-rows" className="gap-3">
-        {rows.map((r) => (
+        {rows.map((r) =>
+          narrow ? (
+            <ResultRow key={r.attemptId} r={r} tab={tab} />
+          ) : (
           <Card key={r.attemptId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8">
             <View className="min-w-[160px] flex-1">
               <Text variant="h4">{r.title}</Text>
@@ -77,8 +82,46 @@ export default function History() {
               label={tab === 'inProgress' ? 'ทำต่อ' : 'ดูเฉลย'}
             />
           </Card>
-        ))}
+          ),
+        )}
       </View>
     </KruPage>
+  );
+}
+
+/** Phones (L pick 1B, 2026-12-20): score ring, title + date, status pill, arrow; the whole card opens the เฉลย (or resumes). */
+function ResultRow({ r, tab }: { r: HistoryRow; tab: Tab }) {
+  const resume = tab === 'inProgress';
+  const ring = tab === 'passed' ? color.success : color.warning;
+  return (
+    <LinkCard
+      href={resume ? `/kru/attempt?id=${r.attemptId}` : `/kru/attempt?id=${r.attemptId}&view=review`}
+      tone="white"
+      size="box"
+      testID={`history-row-${r.attemptId}`}
+      accessibilityLabel={`${r.title} ${resume ? 'ทำต่อ' : 'ดูเฉลย'}`}
+    >
+      <View className="flex-row items-center gap-3.5">
+        {resume ? null : (
+          <View style={{ backgroundImage: `conic-gradient(${ring} ${r.pct ?? 0}%, #F4E6D4 0)` } as object} className="h-16 w-16 items-center justify-center rounded-full">
+            <View className="h-12 w-12 items-center justify-center rounded-full bg-white">
+              <Text variant="small" weight="bold" className="font-head">
+                {r.pct}%
+              </Text>
+            </View>
+          </View>
+        )}
+        <View className="min-w-0 flex-1 gap-1">
+          <Text variant="h4">{r.title}</Text>
+          <Text variant="caption" tone="muted">
+            {formatThaiDate(bangkokDay(r.at))} · {resume ? `${r.questionCount} ข้อ` : `ถูก ${r.correct}/${r.questionCount}`}
+          </Text>
+          <View className="flex-row">
+            {resume ? <StatusTag status="neutral" label="ยังไม่ส่ง" /> : <StatusTag status={tab === 'passed' ? 'ok' : 'warning'} label={tab === 'passed' ? 'ผ่าน' : 'ต่ำกว่าเกณฑ์'} />}
+          </View>
+        </View>
+        <CircleButton icon="right" size={40} tone="dark" accessibilityLabel={resume ? 'ทำต่อ' : 'ดูเฉลย'} />
+      </View>
+    </LinkCard>
   );
 }

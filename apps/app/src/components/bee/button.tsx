@@ -115,18 +115,19 @@ export function CircleButton({
   open?: boolean;
   onPress?: () => void;
   size?: number;
-  tone?: 'white' | 'cream' | 'sky';
+  tone?: 'white' | 'cream' | 'sky' | 'dark';
   accessibilityLabel: string;
   testID?: string;
 }) {
-  const bg = { white: 'bg-white', cream: 'bg-hive-200', sky: 'bg-sky-100' }[tone];
+  const bg = { white: 'bg-white', cream: 'bg-hive-200', sky: 'bg-sky-100', dark: 'bg-cocoa-900' }[tone];
+  const ink = tone === 'dark' ? color.white : color.ink;
   const rot = icon === 'right' ? -90 : open ? 180 : 0;
   const glyph =
     icon === 'close' ? (
-      <Close size={size * 0.36} color={color.ink} />
+      <Close size={size * 0.36} color={ink} />
     ) : (
       <View style={{ transform: [{ rotate: `${rot}deg` }] }}>
-        <ChevronDown size={size * 0.4} color={color.ink} />
+        <ChevronDown size={size * 0.4} color={ink} />
       </View>
     );
   const box = `items-center justify-center rounded-full border border-cocoa-900 ${bg}`;

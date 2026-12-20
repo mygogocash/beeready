@@ -120,24 +120,27 @@ test('Profile deletes the account and its data after typing the word', async ({ 
   expect((await page.request.get('/api/kru/me')).status()).toBe(401);
 });
 
-test('All lessons searches, filters with live counts, and clears an empty result', async ({ page, baseURL }) => {
+test('All lessons searches, filters with live counts, and clears an empty result', async ({ page, baseURL }, testInfo) => {
   await signUp(page, baseURL!);
   await page.goto('/kru/lessons?part=a');
   const cards = page.getByTestId('kru-lessons').locator('[data-testid^="lesson-card-"]');
   await expect(cards.first()).toBeVisible();
   const total = await cards.count();
   expect(total).toBeGreaterThan(1);
-  // Nothing is rated yet: the popup's button says how many it will show before applying.
-  await page.getByTestId('lesson-filter').click();
-  await page.getByTestId('filter-status-understood').click();
-  await expect(page.getByTestId('lesson-filter-apply')).toHaveText('แสดง 0 บท');
-  await page.getByTestId('filter-status-unrated').click();
-  await expect(page.getByTestId('lesson-filter-apply')).toHaveText(`แสดง ${total} บท`);
-  await page.getByTestId('filter-status-understood').click();
-  await page.getByTestId('lesson-filter-apply').click();
-  await expect(page.getByTestId('lessons-empty')).toBeVisible();
-  await page.getByTestId('lessons-empty').getByRole('button', { name: 'ล้างตัวกรอง' }).click();
-  await expect(cards).toHaveCount(total);
+  // Phones show search + subject chips only (L's pick 3A, no filter button), so the filter popup is checked on wider screens.
+  if (testInfo.project.name !== 'phone-360') {
+    // Nothing is rated yet: the popup's button says how many it will show before applying.
+    await page.getByTestId('lesson-filter').click();
+    await page.getByTestId('filter-status-understood').click();
+    await expect(page.getByTestId('lesson-filter-apply')).toHaveText('แสดง 0 บท');
+    await page.getByTestId('filter-status-unrated').click();
+    await expect(page.getByTestId('lesson-filter-apply')).toHaveText(`แสดง ${total} บท`);
+    await page.getByTestId('filter-status-understood').click();
+    await page.getByTestId('lesson-filter-apply').click();
+    await expect(page.getByTestId('lessons-empty')).toBeVisible();
+    await page.getByTestId('lessons-empty').getByRole('button', { name: 'ล้างตัวกรอง' }).click();
+    await expect(cards).toHaveCount(total);
+  }
   // A search that matches nothing shows the no-results state too.
   await page.getByTestId('lesson-search').fill('zzzz-no-such-lesson');
   await expect(page.getByTestId('lessons-empty')).toBeVisible();

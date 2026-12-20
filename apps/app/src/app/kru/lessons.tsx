@@ -1,7 +1,7 @@
 import { type KruLessonInfo, type KruLessonTier, type KruPartId, attemptPct, kruPart, lessonsOf } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, View, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text, TextField, TextLink } from '@/components/bee';
 
@@ -46,6 +46,7 @@ interface FilterState {
 const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
 
 export default function AllLessons() {
+  const narrow = useWindowDimensions().width < 768;
   const { part: partParam } = useLocalSearchParams<{ part?: string }>();
   const { catalog, failed: catalogFailed, reload: reloadCatalog } = useKruCatalog();
   const me = useKruMe({ redirect: false, requireProfile: false });
@@ -127,29 +128,60 @@ export default function AllLessons() {
             />
           </View>
         ) : null}
-        <View style={STICKY} className="-mx-1 flex-row flex-wrap items-center gap-3 bg-white px-1 py-2">
-          <View className="min-w-0 flex-1">
-            <Tabs testID="lesson-tabs" items={subjects.map((s) => ({ ...s, count: count(s.id) }))} value={subject} onChange={setSubject} />
+        {narrow ? (
+          // Phones (L pick 3A without the filter button): one row of subject chips with counts, scrolls sideways.
+          <View style={STICKY} className="-mx-4 bg-white py-2">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="lesson-tabs" accessibilityRole="tablist" contentContainerClassName="gap-2 px-4">
+              {subjects.map((s) => {
+                const on = s.id === subject;
+                const n = count(s.id);
+                return (
+                  <Pressable
+                    key={s.id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: on }}
+                    aria-selected={on}
+                    onPress={() => setSubject(s.id)}
+                    className={`min-h-[40px] flex-row items-center gap-1.5 rounded-full border-[1.5px] border-cocoa-900 px-3.5 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
+                  >
+                    <Text variant="small" weight="bold" tone={on ? 'white' : 'ink'} className="whitespace-nowrap">
+                      {s.label}
+                    </Text>
+                    {n !== undefined ? (
+                      <Text variant="caption" tone={on ? 'white70' : 'muted'}>
+                        {n}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`ตัวกรอง${extra ? ` ใช้อยู่ ${extra}` : ''}`}
-            onPress={() => setPopup(currentFilter)}
-            testID="lesson-filter"
-            className="min-h-[44px] flex-row items-center gap-2 rounded-[12px] border border-cocoa-900 bg-white px-4"
-          >
-            <Text variant="small" weight="bold">
-              ตัวกรอง
-            </Text>
-            {extra ? (
-              <View className="h-6 w-6 items-center justify-center rounded-full bg-cocoa-900">
-                <Text variant="caption" tone="white" weight="bold">
-                  {extra}
-                </Text>
-              </View>
-            ) : null}
-          </Pressable>
-        </View>
+        ) : (
+          <View style={STICKY} className="-mx-1 flex-row flex-wrap items-center gap-3 bg-white px-1 py-2">
+            <View className="min-w-0 flex-1">
+              <Tabs testID="lesson-tabs" items={subjects.map((s) => ({ ...s, count: count(s.id) }))} value={subject} onChange={setSubject} />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`ตัวกรอง${extra ? ` ใช้อยู่ ${extra}` : ''}`}
+              onPress={() => setPopup(currentFilter)}
+              testID="lesson-filter"
+              className="min-h-[44px] flex-row items-center gap-2 rounded-[12px] border border-cocoa-900 bg-white px-4"
+            >
+              <Text variant="small" weight="bold">
+                ตัวกรอง
+              </Text>
+              {extra ? (
+                <View className="h-6 w-6 items-center justify-center rounded-full bg-cocoa-900">
+                  <Text variant="caption" tone="white" weight="bold">
+                    {extra}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
+          </View>
+        )}
         {/* Understanding is unknown until the lessons load: a status filter waits for it, and a
             failed load offers a retry instead of showing every lesson as unrated. */}
         {lessons.error ? (
@@ -166,7 +198,7 @@ export default function AllLessons() {
         {status !== 'any' && !lessons.data ? (
           lessons.loading ? <Loading /> : null
         ) : shown.length ? (
-          <View className="flex-row flex-wrap gap-5 md:gap-6">
+          <View className="flex-row flex-wrap gap-3 md:gap-6">
             {shown.map((l) => (
               <LessonCard
                 key={l.id}
