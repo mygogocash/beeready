@@ -233,13 +233,15 @@ export function NumberedRow({
 
 /** FAQ item: white outlined, cream when open, down/up arrow. */
 export function FaqItem({ q, a, open, onPress }: { q: string; a: string; open: boolean; onPress: () => void }) {
+  // Phones (L, 2026-12-20): a 32px arrow button and the thinner 3px shadow.
+  const narrow = useWindowDimensions().width < 768;
   return (
-    <View style={hardShadow(5)} className={`rounded-[30px] border border-cocoa-900 px-5 md:px-10 ${open ? 'bg-hive-200' : 'bg-white'}`}>
+    <View style={hardShadow(narrow ? 3 : 5)} className={`rounded-[30px] border border-cocoa-900 px-5 md:px-10 ${open ? 'bg-hive-200' : 'bg-white'}`}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} className="flex-row items-center justify-between gap-4 py-5 md:py-7">
         <Text variant="h4" className="flex-1">
           {q}
         </Text>
-        <CircleButton icon="down" open={open} size={48} accessibilityLabel={q} />
+        <CircleButton icon="down" open={open} size={narrow ? 32 : 48} accessibilityLabel={q} />
       </Pressable>
       {open ? (
         <View className="border-t border-cocoa-900 pb-6 pt-5">
