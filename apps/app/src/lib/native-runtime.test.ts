@@ -1,4 +1,7 @@
 // @ts-nocheck — bun:test types are not installed for the Expo app's tsc; this file only runs under `bun test`.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 
 // react-native ships Flow source that bun cannot parse; transitive imports only need Platform.OS.
@@ -81,6 +84,24 @@ describe('native Hermes runtime compatibility', () => {
       await store.sync();
     } finally {
       globalThis.fetch = origFetch;
+    }
+  });
+
+  test('brand logos use bundled WebP fallback on native ios (not relative web SVG URIs)', async () => {
+    const { pick } = await import('../components/bee/pick');
+    expect(pick({ uri: '/brand/BeeReady-Color.svg' }, 'bundled-webp')).toBe('bundled-webp');
+
+    const appRoot = join(import.meta.dir, '..', '..');
+    for (const file of ['BeeReady-Color.webp', 'BeeReady-White.webp']) {
+      const buf = readFileSync(join(appRoot, 'assets', 'brand', file));
+      expect(buf.length).toBeGreaterThan(1000);
+      expect(buf.subarray(0, 4).toString('ascii')).toBe('RIFF');
+      expect(buf.subarray(8, 12).toString('ascii')).toBe('WEBP');
+    }
+
+    for (const rel of ['src/components/bee/art.tsx', 'src/app/kru/receipt.tsx']) {
+      const src = readFileSync(join(appRoot, rel), 'utf8');
+      expect(src).not.toMatch(/<Image\s+source=\{\{\s*uri:\s*['"]\/brand\//);
     }
   });
 });

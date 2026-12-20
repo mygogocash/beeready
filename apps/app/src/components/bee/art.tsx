@@ -114,9 +114,14 @@ export function Bee({ width = 120, flip, tilt = 0 }: { width?: number; flip?: bo
   );
 }
 
+/** Bundled WebP logo fallback on iOS/Android; crisp SVG URI on web. Files: public/brand/ and assets/brand/. */
+export const BRAND_COLOR: ImageSourcePropType = pick({ uri: '/brand/BeeReady-Color.svg' }, require('../../../assets/brand/BeeReady-Color.webp'));
+export const BRAND_WHITE: ImageSourcePropType = pick({ uri: '/brand/BeeReady-White.svg' }, require('../../../assets/brand/BeeReady-White.webp'));
+
 /**
- * The logo: the real BeeReady logo file (public/brand/BeeReady-Color.svg, the white version on
- * cocoa). `size` is its height; the file is 1100 x 300.
+ * The logo: the real BeeReady logo file (public/brand/BeeReady-Color.svg on web, white version on
+ * cocoa), with bundled WebP fallbacks in assets/brand/ for native iOS/Android. `size` is its
+ * height; the file is 1100 x 300.
  */
 export function BrandMark({ onDark, size = 64 }: { onDark?: boolean; size?: number }) {
   // Very narrow screens (foldable cover screens): a smaller logo, so header actions fit.
@@ -127,7 +132,7 @@ export function BrandMark({ onDark, size = 64 }: { onDark?: boolean; size?: numb
   const h = mounted && width < 340 ? Math.round(size * 0.7) : size;
   return (
     <Image
-      source={{ uri: onDark ? '/brand/BeeReady-White.svg' : '/brand/BeeReady-Color.svg' }}
+      source={onDark ? BRAND_WHITE : BRAND_COLOR}
       accessibilityRole="image"
       accessibilityLabel="BeeReady"
       alt="BeeReady"
