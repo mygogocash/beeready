@@ -16,6 +16,12 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   /** Secret; only declared once GOOGLE_CLIENT_ID is set. */
   GOOGLE_CLIENT_SECRET?: string;
+  /** Public Firebase Web config for Phone SMS OTP sign-in. All three required to enable phone auth. */
+  FIREBASE_API_KEY?: string;
+  FIREBASE_AUTH_DOMAIN?: string;
+  FIREBASE_PROJECT_ID?: string;
+  /** Apple iOS bundle identifier for native Sign in with Apple ID token verification. */
+  APPLE_BUNDLE_ID?: string;
   /** Rate limiter for guest sign-up, keyed by client IP. */
   GUEST_SIGNUP_LIMIT: RateLimit;
   /** Rate limiter for GET /api/check (practice answers), keyed by user ID. */
@@ -113,4 +119,21 @@ export function googleEnabled(env: Env): boolean {
 
 export function lineEnabled(env: Env): boolean {
   return !!env.LINE_CHANNEL_ID && env.LINE_CHANNEL_ID !== LINE_CHANNEL_ID_PLACEHOLDER && !!env.LINE_CHANNEL_SECRET;
+}
+
+export function firebaseWebConfig(env: Env): { apiKey: string; authDomain: string; projectId: string } | null {
+  if (!env.FIREBASE_API_KEY || !env.FIREBASE_AUTH_DOMAIN || !env.FIREBASE_PROJECT_ID) return null;
+  return {
+    apiKey: env.FIREBASE_API_KEY,
+    authDomain: env.FIREBASE_AUTH_DOMAIN,
+    projectId: env.FIREBASE_PROJECT_ID,
+  };
+}
+
+export function phoneEnabled(env: Env): boolean {
+  return firebaseWebConfig(env) !== null;
+}
+
+export function appleEnabled(env: Env): boolean {
+  return !!env.APPLE_BUNDLE_ID;
 }

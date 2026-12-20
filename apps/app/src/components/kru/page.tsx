@@ -121,7 +121,7 @@ function MenuDismiss({ onClose }: { onClose: () => void }) {
   return <Pressable accessible={false} onPress={onClose} style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40 }} />;
 }
 
-const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
+const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google', phone: 'เบอร์โทรศัพท์', apple: 'Apple' } as const;
 
 function AccountMenu({ name, provider, trial, onClose }: { name: string; provider: keyof typeof PROVIDER_TEXT | null; trial: string | null; onClose: () => void }) {
   const [signOutFailed, setSignOutFailed] = useState<string | null>(null);

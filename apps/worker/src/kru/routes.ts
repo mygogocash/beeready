@@ -182,7 +182,11 @@ function createdMs(u: SessionUser): number {
 }
 
 function mapProvider(p: string | undefined): SignInProvider | null {
-  return p === 'credential' ? 'email' : p === 'line' || p === 'google' ? p : null;
+  return p === 'credential'
+    ? 'email'
+    : p === 'line' || p === 'google' || p === 'phone' || p === 'apple'
+      ? p
+      : null;
 }
 
 async function providersOf(db: D1Database, userId: string): Promise<SignInProvider[]> {

@@ -44,6 +44,7 @@ import { HTTPException } from 'hono/http-exception';
 
 import { analyticsId, posthogConfig } from './analytics';
 import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } from './auth';
+import { mintNativeAuthCode } from './auth-extensions';
 import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
 import { freeRoundRoutes } from './free-round';
@@ -52,7 +53,7 @@ import { readJsonLimited } from './http';
 import { promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
 import { countingD1 } from './counting-d1';
-import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
+import { type Env, appleEnabled, emailVerificationOn, firebaseWebConfig, googleEnabled, lineEnabled, phoneEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
@@ -233,6 +234,86 @@ app.post('/auth/reset-password', async (c, next) => {
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
 });
+app.post('/auth/phone/firebase', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `phone:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+app.post('/auth/native/exchange', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `native-ex:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
+
+// Native iOS/Android OAuth start (ASWebAuthenticationSession / Chrome Custom Tabs):
+// starts Better Auth's social OAuth flow and forwards all Set-Cookie state headers onto the 302.
+app.get('/auth/native/start', async (c) => {
+  const provider = c.req.query('provider');
+  if (provider !== 'google' && provider !== 'line') {
+    return c.redirect('beeready://auth-callback?error=invalid_provider', 302);
+  }
+  const enabled = provider === 'google' ? googleEnabled(c.env) : lineEnabled(c.env);
+  if (!enabled) {
+    return c.redirect('beeready://auth-callback?error=provider_disabled', 302);
+  }
+  try {
+    const authRes = await authFor(c).api.signInSocial({
+      body: {
+        provider,
+        callbackURL: '/api/auth/native/complete',
+        errorCallbackURL: '/api/auth/native/complete?error=1',
+        disableRedirect: true,
+      },
+      headers: c.req.raw.headers,
+      asResponse: true,
+    });
+    const data = (await authRes.json().catch(() => null)) as { url?: string } | null;
+    if (!authRes.ok || !data?.url) {
+      return c.redirect('beeready://auth-callback?error=signin_failed', 302);
+    }
+    const headers = new Headers({
+      Location: data.url,
+      'Cache-Control': 'private, no-store',
+    });
+    const setCookies = typeof authRes.headers.getSetCookie === 'function' ? authRes.headers.getSetCookie() : [];
+    for (const cookie of setCookies) headers.append('Set-Cookie', cookie);
+    if (setCookies.length === 0) {
+      const single = authRes.headers.get('set-cookie');
+      if (single) headers.append('Set-Cookie', single);
+    }
+    return new Response(null, { status: 302, headers });
+  } catch {
+    return c.redirect('beeready://auth-callback?error=signin_failed', 302);
+  }
+});
+
+// Native iOS/Android OAuth callback: trades the temporary browser session for a single-use 120s
+// handoff code, deletes the temporary session row so it never consumes a maxDevices slot, and
+// redirects back to `beeready://auth-callback?code=...`.
+app.get('/auth/native/complete', async (c) => {
+  const noCacheHeaders = new Headers({ 'Cache-Control': 'private, no-store' });
+  const clearCookies = () => {
+    for (const name of ['__Secure-better-auth.session_token', 'better-auth.session_token']) {
+      noCacheHeaders.append('Set-Cookie', `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${name.startsWith('__Secure-') ? '; Secure' : ''}`);
+    }
+  };
+  if (c.req.query('error')) {
+    clearCookies();
+    noCacheHeaders.set('Location', 'beeready://auth-callback?error=signin_failed');
+    return new Response(null, { status: 302, headers: noCacheHeaders });
+  }
+  const session = await requireSession(c, { fresh: true });
+  if (!session || isAnonymous(session.user)) {
+    clearCookies();
+    noCacheHeaders.set('Location', 'beeready://auth-callback?error=signin_failed');
+    return new Response(null, { status: 302, headers: noCacheHeaders });
+  }
+  const code = await mintNativeAuthCode(c.env.DB, session.user.id);
+  await c.env.DB.prepare('DELETE FROM session WHERE id = ?1').bind(session.session.id).run();
+  clearCookies();
+  noCacheHeaders.set('Location', `beeready://auth-callback?code=${code}`);
+  return new Response(null, { status: 302, headers: noCacheHeaders });
+});
 
 app.on(['GET', 'POST'], '/auth/*', (c) => authFor(c).handler(c.req.raw));
 
@@ -258,6 +339,9 @@ app.get('/features', async (c) => {
   const body: FeaturesResponse = {
     google: googleEnabled(c.env),
     line: lineEnabled(c.env),
+    phone: phoneEnabled(c.env),
+    apple: appleEnabled(c.env),
+    firebase: firebaseWebConfig(c.env),
     tutor: tutorEnabled(c.env),
     emailVerification: emailVerificationOn(c.env),
     env: new URL(c.env.BETTER_AUTH_URL).hostname,

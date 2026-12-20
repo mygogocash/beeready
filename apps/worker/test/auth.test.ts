@@ -93,6 +93,9 @@ describe("GET /api/features", () => {
 		expect(res.body).toEqual({
 			google: true,
 			line: false,
+			phone: false,
+			apple: false,
+			firebase: null,
 			tutor: true,
 			emailVerification: false,
 			env: "localhost",

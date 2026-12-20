@@ -1,19 +1,24 @@
+import type { FeaturesResponse } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 
-import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
+import { AuthIntro, OrDivider, Field, PhoneLoginForm, SocialButtons, startNativeBrowserAuth } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { Fx, FxStyle } from '@/components/free/motion';
 import { Button, Card, Text, TextLink } from '@/components/bee';
-import { ApiError } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
+import { toastError } from '@/lib/kru-toast';
 import { useTrialDays } from '@/lib/trial-days';
 
 export default function Login() {
   const trialDays = useTrialDays();
   const { signin, deleted, verified } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string }>();
+  const [features, setFeatures] = useState<FeaturesResponse | null>(null);
+  const [mode, setMode] = useState<'email' | 'phone'>('email');
+  const [nativePhoneBusy, setNativePhoneBusy] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(signin === 'error' ? 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง' : '');
@@ -21,6 +26,21 @@ export default function Login() {
   const [resendBusy, setResendBusy] = useState(false);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.features().then(setFeatures, () => setFeatures(null));
+  }, []);
+
+  const launchNativePhone = async () => {
+    setNativePhoneBusy(true);
+    try {
+      await startNativeBrowserAuth('/kru/phone-auth?native=1');
+    } catch (e) {
+      toastError(e, 'เข้าสู่ระบบด้วยเบอร์โทรศัพท์ไม่สำเร็จ ลองอีกครั้ง');
+    } finally {
+      setNativePhoneBusy(false);
+    }
+  };
   const submit = async () => {
     setBusy(true);
     setError('');
@@ -81,45 +101,89 @@ export default function Login() {
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
           <Fx kind="rise" delay={200} style={{ gap: 12 }}>
             <Text variant="h4">เข้าสู่ระบบ</Text>
-          </Fx>
-          <Fx kind="rise" delay={300} style={{ gap: 12 }}>
-            <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
-          </Fx>
-          <Fx kind="rise" delay={400} style={{ gap: 12 }}>
-            <Field
-              label="รหัสผ่าน"
-              value={password}
-              onChange={setPassword}
-              secure
-              testID="login-password"
-              labelRight={<TextLink href="/kru/forgot-password" label="ลืมรหัสผ่าน?" testID="login-forgot" />}
-            />
-          </Fx>
-          {error ? (
-            <View className="gap-2">
-              <Text variant="small" tone="danger">
-                {error}
-              </Text>
-              {unverified ? (
+            <View className="flex-row gap-2">
+              <View className="flex-1">
                 <Button
-                  variant="outline"
+                  block
                   size="sm"
-                  label="ส่งอีเมลยืนยันอีกครั้ง"
-                  busy={resendBusy}
-                  onPress={() => void resend()}
-                  testID="login-resend-verify"
+                  variant={mode === 'email' ? 'dark' : 'outline'}
+                  label="อีเมล"
+                  onPress={() => setMode('email')}
+                  testID="login-tab-email"
                 />
-              ) : null}
-              {resendMsg ? (
-                <Text variant="small" tone="muted" testID="login-resend-msg">
-                  {resendMsg}
-                </Text>
-              ) : null}
+              </View>
+              <View className="flex-1">
+                <Button
+                  block
+                  size="sm"
+                  variant={mode === 'phone' ? 'dark' : 'outline'}
+                  label="เบอร์โทรศัพท์"
+                  onPress={() => setMode('phone')}
+                  testID="login-tab-phone"
+                />
+              </View>
             </View>
-          ) : null}
-          <Fx kind="pop" delay={520}>
-            <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
           </Fx>
+          {mode === 'email' ? (
+            <>
+              <Fx kind="rise" delay={300} style={{ gap: 12 }}>
+                <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
+              </Fx>
+              <Fx kind="rise" delay={400} style={{ gap: 12 }}>
+                <Field
+                  label="รหัสผ่าน"
+                  value={password}
+                  onChange={setPassword}
+                  secure
+                  testID="login-password"
+                  labelRight={<TextLink href="/kru/forgot-password" label="ลืมรหัสผ่าน?" testID="login-forgot" />}
+                />
+              </Fx>
+              {error ? (
+                <View className="gap-2">
+                  <Text variant="small" tone="danger">
+                    {error}
+                  </Text>
+                  {unverified ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      label="ส่งอีเมลยืนยันอีกครั้ง"
+                      busy={resendBusy}
+                      onPress={() => void resend()}
+                      testID="login-resend-verify"
+                    />
+                  ) : null}
+                  {resendMsg ? (
+                    <Text variant="small" tone="muted" testID="login-resend-msg">
+                      {resendMsg}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+              <Fx kind="pop" delay={520}>
+                <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
+              </Fx>
+            </>
+          ) : Platform.OS === 'web' ? (
+            <PhoneLoginForm firebaseConfig={features?.firebase ?? null} enabled={features?.phone === true} />
+          ) : (
+            <View className="gap-3">
+              <Text variant="small" tone="muted">
+                ยืนยันเบอร์มือถือไทยด้วยรหัส OTP ผ่านหน้าต่างปลอดภัยของ BeeReady
+              </Text>
+              <Button
+                block
+                size="md"
+                variant="honey"
+                label="ดำเนินการต่อด้วยเบอร์โทรศัพท์ (OTP)"
+                busy={nativePhoneBusy}
+                disabled={features?.phone !== true}
+                onPress={() => void launchNativePhone()}
+                testID="login-phone-native"
+              />
+            </View>
+          )}
           <Fx kind="rise" delay={640} style={{ gap: 12 }}>
             <OrDivider />
             <SocialButtons verb="เข้าสู่ระบบ" />

@@ -16,7 +16,7 @@ import { saveFile } from '@/lib/save-file';
 import { deleteAccount, exportMyData } from '@/lib/store';
 import { getKruMe, refreshKruMe, setKruMe, useKruData, useKruMe } from '@/lib/kru-hooks';
 
-const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
+const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google', phone: 'เบอร์โทรศัพท์', apple: 'Apple' } as const;
 
 /** Profile: the notebook (cream when written, white form when empty), my info, the avatar and the plan. */
 export default function Profile() {
