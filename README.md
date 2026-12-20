@@ -54,25 +54,23 @@ The deployed admin is behind Cloudflare Access. Staff with a `gogocash.co` or `f
 
 | Mode | App | Admin |
 |---|---|---|
-| dev | https://beeready-dev.myinternal.workers.dev/ (https://dev.beeready.formulal.cc/ is attached but not usable yet, see below) | https://beeready-admin-dev.myinternal.workers.dev/ (Cloudflare Access) |
-| staging | https://beeready-staging.myinternal.workers.dev/ (https://staging.beeready.formulal.cc/ is attached but not usable yet, see below) | none |
-| production | https://beeready.ing/ (`www.beeready.ing` & `beeready.formulal.cc` `301` redirect here) | none |
+| dev | https://beeready-dev.myinternal.workers.dev/ | https://beeready-admin-dev.myinternal.workers.dev/ (Cloudflare Access) |
+| staging | https://beeready-staging.myinternal.workers.dev/ | none |
+| production | https://beeready.ing/ (`www.beeready.ing` `301` redirects here) | none |
 
-There is no public production site yet. Until each mode moves to its new host (below), use the `workers.dev` addresses: on the `*.beeready.formulal.cc` hosts the Worker refuses sign-in, including the automatic guest sign-in, so the app cannot start a session and practice does not work there.
+### Domains and email
 
-### Planned domains and email
+Production runs on `https://beeready.ing/` (with `www.beeready.ing` issuing a `301` redirect to `https://beeready.ing`). `dev` and `staging` stay on `workers.dev`.
 
-Decided by the owner on 2026-12-13: BeeReady lives under the `formulal.cc` domain (no separate domain is bought).
-
-| Mode | Planned address | Today |
+| Mode | Address | Status |
 | --- | --- | --- |
-| production | https://beeready.ing/ | active (`www.beeready.ing` & legacy `beeready.formulal.cc` `301` → `https://beeready.ing`) |
-| staging | https://staging.beeready.formulal.cc/ | attached and serving; sign-in still uses the `workers.dev` address above |
-| dev | https://dev.beeready.formulal.cc/ | attached and serving; sign-in still uses the `workers.dev` address above |
+| production | https://beeready.ing/ | active (`www.beeready.ing` `301` → `https://beeready.ing`) |
+| staging | https://beeready-staging.myinternal.workers.dev/ | active |
+| dev | https://beeready-dev.myinternal.workers.dev/ | active |
 
 - Email (verification and password reset, through Resend) sends from `noreply@formulal.cc`. The `formulal.cc` domain is verified in Resend (region Tokyo, `ap-northeast-1`), and a send-only key for that domain is set as the `RESEND_API_KEY` secret on `beeready-dev` and `beeready-staging` (undeclared in `cloudflare.config.ts`, so deploys keep it; pair with `EMAIL_VERIFY_SINCE` for unverified-account cleanup). The sending code is integrated in `apps/worker/src/kru/mail.ts` and `apps/worker/src/auth.ts`.
-- The public contact address is `info@formulal.cc`, the same mailbox as in [LICENSE](LICENSE).
-- A Worker Custom Domain needs the `formulal.cc` zone to be active in the same Cloudflare account as the Workers (see `ACCOUNT_ID` in `apps/worker/cloudflare.config.ts`).
+- The public contact address is `info@formulal.cc`, the same mailbox as in [LICENSE](LICENSE). Staff Access sign-in also allows `gogocash.co` and `formulal.cc` emails.
+- Production Custom Domains use the `beeready.ing` zone, active in the same Cloudflare account as the Workers (see `ACCOUNT_ID` in `apps/worker/cloudflare.config.ts`).
 - Moving a mode to its new address, in this order:
   1. Attach the hostname to that mode's Worker as a Custom Domain (Cloudflare: Workers > the Worker > Settings > Domains & Routes) and check that `https://<host>/api/health` answers. Changing the URLs first would leave the new host unavailable while POSTs from the old host fail the origin check.
   2. Change its `url` in `apps/worker/cloudflare.config.ts` (it becomes `BETTER_AUTH_URL`, which the origin check also uses), the URLs in `.github/workflows/deploy-app.yml`, the LINE and Google callback URLs (`/api/auth/callback/line`, `/api/auth/callback/google`), the links under "Environments" above, and the web addresses in `REPORT.md`.

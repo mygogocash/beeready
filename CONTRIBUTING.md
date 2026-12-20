@@ -79,7 +79,7 @@ With no record (the first run, or after the records expired), the target deploys
 
 | Name | Kind | Where | Used for | Managed by |
 |---|---|---|---|---|
-| `CLOUDFLARE_API_TOKEN` | secret | environments `dev`, `staging`, and `production` | cf deploy, D1 migrations, the admin deploy (`production` also requires Workers Routes/Custom Domains edit for `formulal.cc` and Zone: Read; see [PRODUCTION.md](PRODUCTION.md)) | the project owner: an account-owned token for GoGoCash only, with Workers Scripts: Edit, D1: Edit and, optionally, Workers R2 Storage: Read |
+| `CLOUDFLARE_API_TOKEN` | secret | environments `dev`, `staging`, and `production` | cf deploy, D1 migrations, the admin deploy (`production` also requires Workers Routes/Custom Domains edit for `beeready.ing` and Zone: Read; see [PRODUCTION.md](PRODUCTION.md)) | the project owner: an account-owned token for GoGoCash only, with Workers Scripts: Edit, D1: Edit and, optionally, Workers R2 Storage: Read |
 | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | secret | environment `dev` | the Cloudflare Access service token: Wrangler's remote D1 proxy for the admin and `smoke:admin` | the project owner (Cloudflare Zero Trust > Service credentials) |
 | `CLOUDFLARE_ACCOUNT_ID` | variable | repository (and `production` environment) | the GoGoCash account ID; cf and Wrangler refuse to deploy to any other account | repository admins |
 
