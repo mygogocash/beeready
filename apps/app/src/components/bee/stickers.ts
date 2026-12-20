@@ -1,7 +1,7 @@
 /**
  * The GPT sticker set (Honey & Cocoa, delivered 2026-12-13): 92 transparent square pictures, the bee
  * mascot reactions, props, flowers, rewards, ภาค icons and state art. 512 px WebP in
- * assets/kru/stickers/, made from the kit's 1024 px PNGs. The web uses the traced SVG beside each one
+ * assets/kru/stickers/, made from the kit's 1024 px PNGs. The web uses the kit's original SVG beside each one
  * (sharp at any size); native apps keep the WebP, because React Native's Image cannot draw SVG. The Thai label is the alt text for the few
  * that are not decorative. Generated list: keep it sorted by name.
  */

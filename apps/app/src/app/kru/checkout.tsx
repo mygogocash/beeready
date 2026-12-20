@@ -14,7 +14,6 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, use
 import { ActivityIndicator, Image, Modal, Pressable, View } from 'react-native';
 
 import { Loading, NoticePopup, Sticker } from '@/components/bee';
-import { pick } from '@/components/bee/pick';
 import { LiffBrowserFallback } from '@/components/kru/liff-browser-fallback';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { savePromptPayQr } from '@/components/kru/promptpay-qr-save';
@@ -36,7 +35,7 @@ const mmss = (ms: number) => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const SLIP_ART = pick(require('../../../assets/kru/slip.svg'), require('../../../assets/kru/slip.webp'));
+const SLIP_ART = require('../../../assets/kru/slip.webp');
 
 const COCOA = '#4A2C1C';
 const PLACEHOLDER_EMAIL = /(@[a-z0-9.-]+\.beeready\.invalid|@placeholder)$/i;
