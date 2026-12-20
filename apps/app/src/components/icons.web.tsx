@@ -1,7 +1,7 @@
 import type { IconName, IconProps } from './icons.types';
 
 /** Stroke icons drawn for BeeReady (24x24 grid, round caps). Inline SVG: no font or image requests. */
-const PATHS: Record<Exclude<IconName, 'google'>, string> = {
+const PATHS: Record<Exclude<IconName, 'google' | 'line' | 'apple'>, string> = {
   flame: 'M12.5 2.5c.4 3.4 5.5 5.6 5.5 11.3A6 6 0 0 1 6 14c0-2.9 1.6-5 3.3-6.3-.1 2 .7 3.5 2 4.1-.6-3.4.2-6.6 1.2-9.3z',
   target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01',
   calendar: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4',
@@ -37,12 +37,15 @@ const PATHS: Record<Exclude<IconName, 'google'>, string> = {
   'chevron-down': 'M5 9l7 7 7-7',
   pencil: 'M4 20l4-1 11-11-3-3L5 16zM14 6l3 3',
   plus: 'M12 5v14M5 12h14',
+  mail: 'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM22 8l-10 6L2 8',
 };
 
 const FILLED: ReadonlySet<IconName> = new Set(['flame', 'star', 'bolt', 'play']);
 
 export function Icon({ name, size = 22, color = '#14224A', filled }: IconProps) {
   if (name === 'google') return <GoogleG size={size} />;
+  if (name === 'line') return <LineMark size={size} />;
+  if (name === 'apple') return <AppleMark size={size} color={color} />;
   const fill = filled ?? FILLED.has(name);
   return (
     <svg
@@ -70,6 +73,32 @@ function GoogleG({ size }: { size: number }) {
       <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
       <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
       <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
+}
+
+/** LINE's official #06C755 rounded-square speech-bubble mark for sign-in recognition. */
+function LineMark({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
+      <rect width="48" height="48" rx="11" fill="#06C755" />
+      <path
+        fill="#FFFFFF"
+        d="M39 22.1C39 15.4 32.3 10 24 10S9 15.4 9 22.1c0 6 5.3 11 12.5 11.9.5.1 1.1.3 1.3.7.2.4.1 1 .1 1.4l-.2 1.3c-.1.4-.3 1.6 1.4.9 1.7-.7 9.3-5.5 12.7-9.4 2.2-2.4 2.2-4.8 2.2-6.8z"
+      />
+      <path
+        fill="#06C755"
+        d="M19.8 25.6h-3.4a.6.6 0 0 1-.6-.6v-5.7a.6.6 0 0 1 1.2 0v5.1h2.8a.6.6 0 0 1 0 1.2zm2-.6a.6.6 0 0 1-1.2 0v-5.7a.6.6 0 0 1 1.2 0V25zm5.8 0a.6.6 0 0 1-.4.6h-.2a.6.6 0 0 1-.5-.2l-2.6-3.6V25a.6.6 0 0 1-1.2 0v-5.7a.6.6 0 0 1 .4-.6h.2a.6.6 0 0 1 .5.2l2.6 3.6v-3.2a.6.6 0 0 1 1.2 0V25zm4.6-3.4a.6.6 0 0 1 0 1.2h-2.2v1.6h2.2a.6.6 0 0 1 0 1.2h-2.8a.6.6 0 0 1-.6-.6v-5.7a.6.6 0 0 1 .6-.6h2.8a.6.6 0 0 1 0 1.2H30v1.7h2.2z"
+      />
+    </svg>
+  );
+}
+
+/** Apple's logo mark for Sign in with Apple buttons. */
+function AppleMark({ size, color }: { size: number; color: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }} fill={color}>
+      <path d="M17.05 12.54c-.03-2.55 2.08-3.77 2.18-3.83-1.19-1.74-3.04-1.97-3.69-2-1.57-.16-3.07.92-3.87.92-.8 0-2.03-.9-3.34-.88-1.72.03-3.31 1-4.19 2.54-1.79 3.1-.46 7.69 1.28 10.21.85 1.23 1.87 2.61 3.2 2.56 1.28-.05 1.77-.83 3.32-.83 1.55 0 1.99.83 3.34.8 1.38-.02 2.26-1.25 3.1-2.49.98-1.43 1.38-2.81 1.4-2.88-.03-.01-2.7-1.04-2.73-4.12zM14.52 5.05c.71-.86 1.19-2.05 1.06-3.24-1.02.04-2.26.68-2.99 1.54-.66.76-1.23 1.97-1.08 3.14 1.14.09 2.3-.58 3.01-1.44z" />
     </svg>
   );
 }

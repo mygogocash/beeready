@@ -2,7 +2,8 @@ import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthEndpoint, getSessionFromCtx } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 
-import { type Env, phoneEnabled } from './env';
+import { type Env, lineMiniAppChannelIds, phoneEnabled } from './env';
+import { type VerifiedLineLiffToken, verifyLineLiffIdToken } from './line-liff-auth';
 import { maskPhoneDisplay, verifyFirebasePhoneToken } from './phone-auth';
 import type { UserProgress } from './progress-do';
 
@@ -82,15 +83,54 @@ export interface AuthExtensionsDeps {
     toUserId: string,
   ) => Promise<{ attemptsAdded: number }>;
   verifyPhoneToken?: typeof verifyFirebasePhoneToken;
+  verifyLineLiffToken?: typeof verifyLineLiffIdToken;
+}
+
+type AuthUserRow = {
+  id: string;
+  email: string;
+  name: string;
+  image?: string | null;
+  emailVerified: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  isAnonymous?: boolean | null;
+};
+
+/**
+ * Shared session finalization for custom auth endpoints: migrates an anonymous guest's progress
+ * when present, creates a Better Auth session, sets the session cookie, and returns `{ ok, user }`.
+ */
+async function finalizeAuthSession(
+  ctx: Parameters<typeof getSessionFromCtx>[0] & {
+    context: { internalAdapter: { createSession: (userId: string) => Promise<unknown> } };
+    json: (body: unknown) => Response;
+  },
+  deps: Pick<AuthExtensionsDeps, 'db' | 'progress' | 'moveProgress'>,
+  user: AuthUserRow,
+) {
+  const guest = await getSessionFromCtx(ctx).catch(() => null);
+  if (guest?.user?.isAnonymous && guest.user.id !== user.id) {
+    if (!deps.progress) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'progress_missing' });
+    await deps.moveProgress(deps.db, deps.progress, guest.user.id, user.id);
+  }
+  const session = await ctx.context.internalAdapter.createSession(user.id);
+  await setSessionCookie(ctx as never, { session, user } as never);
+  return ctx.json({
+    ok: true,
+    user: { id: user.id, name: user.name, email: user.email, isAnonymous: false },
+  });
 }
 
 /**
  * Better Auth plugin adding:
  * - POST /api/auth/phone/firebase — exchanges a verified Firebase Phone Auth ID token for a session (or native code).
+ * - POST /api/auth/line/liff — exchanges a verified LINE MINI App / LIFF ID token for a session.
  * - POST /api/auth/native/exchange — atomically exchanges a single-use native handoff code for a session cookie.
  */
 export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlugin {
   const verify = deps.verifyPhoneToken ?? verifyFirebasePhoneToken;
+  const verifyLiff = deps.verifyLineLiffToken ?? verifyLineLiffIdToken;
 
   return {
     id: 'beeready-auth-extensions',
@@ -115,23 +155,12 @@ export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlug
             throw new APIError('UNAUTHORIZED', { message: code });
           }
 
-          const guest = await getSessionFromCtx(ctx).catch(() => null);
           const phone = verified.phoneNumber;
           const existingAccount = await deps.db
             .prepare(`SELECT user_id FROM account WHERE provider_id = 'phone' AND account_id = ?1 LIMIT 1`)
             .bind(phone)
             .first<{ user_id: string }>();
 
-          type AuthUserRow = {
-            id: string;
-            email: string;
-            name: string;
-            image?: string | null;
-            emailVerified: boolean;
-            createdAt: Date;
-            updatedAt: Date;
-            isAnonymous?: boolean | null;
-          };
           let user: AuthUserRow | null = null;
           if (existingAccount?.user_id) {
             user = (await ctx.context.internalAdapter.findUserById(existingAccount.user_id)) as AuthUserRow | null;
@@ -161,22 +190,77 @@ export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlug
             });
           }
 
-          if (guest?.user?.isAnonymous && guest.user.id !== user.id) {
-            if (!deps.progress) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'progress_missing' });
-            await deps.moveProgress(deps.db, deps.progress, guest.user.id, user.id);
-          }
-
           if (isNative) {
+            const guest = await getSessionFromCtx(ctx).catch(() => null);
+            if (guest?.user?.isAnonymous && guest.user.id !== user.id) {
+              if (!deps.progress) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'progress_missing' });
+              await deps.moveProgress(deps.db, deps.progress, guest.user.id, user.id);
+            }
             const code = await mintNativeAuthCode(deps.db, user.id);
             return ctx.json({ ok: true, code });
           }
 
-          const session = await ctx.context.internalAdapter.createSession(user.id);
-          await setSessionCookie(ctx, { session, user });
-          return ctx.json({
-            ok: true,
-            user: { id: user.id, name: user.name, email: user.email },
-          });
+          return finalizeAuthSession(ctx as never, deps, user);
+        },
+      ),
+      signInLineLiff: createAuthEndpoint(
+        '/line/liff',
+        { method: 'POST', metadata: { isAction: true } },
+        async (ctx) => {
+          const allowedIds = lineMiniAppChannelIds(deps.env);
+          if (allowedIds.length === 0) {
+            throw new APIError('SERVICE_UNAVAILABLE', { message: 'line_liff_disabled' });
+          }
+          const body = (ctx.body ?? {}) as { idToken?: unknown; nonce?: unknown };
+          const idToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
+          if (!idToken) throw new APIError('BAD_REQUEST', { message: 'missing_id_token' });
+          const nonce = typeof body.nonce === 'string' && body.nonce.trim() ? body.nonce.trim() : undefined;
+
+          let verified: VerifiedLineLiffToken;
+          try {
+            verified = await verifyLiff(idToken, allowedIds, nonce);
+          } catch (err) {
+            const code = err instanceof Error ? err.message : 'invalid_token';
+            throw new APIError('UNAUTHORIZED', { message: code });
+          }
+
+          const existingAccount = await deps.db
+            .prepare(`SELECT user_id FROM account WHERE provider_id = 'line' AND account_id = ?1 LIMIT 1`)
+            .bind(verified.sub)
+            .first<{ user_id: string }>();
+
+          let user: AuthUserRow | null = null;
+          if (existingAccount?.user_id) {
+            user = (await ctx.context.internalAdapter.findUserById(existingAccount.user_id)) as AuthUserRow | null;
+            if (!user) throw new APIError('UNAUTHORIZED', { message: 'user_not_found' });
+          } else {
+            const hasRealEmail = !!verified.email?.trim();
+            const email = hasRealEmail
+              ? verified.email!.trim().toLowerCase()
+              : `${verified.sub.toLowerCase()}@line.beeready.invalid`;
+            const byEmail = await ctx.context.internalAdapter.findUserByEmail(email);
+            if (byEmail?.user) {
+              throw new APIError('CONFLICT', { message: 'account_already_exists' });
+            }
+            user = (await ctx.context.internalAdapter.createUser(
+              {
+                email,
+                emailVerified: true,
+                name: verified.name || 'ผู้ใช้ LINE',
+                image: verified.picture ?? null,
+                isAnonymous: false,
+              },
+              { method: 'line-liff' },
+            )) as unknown as AuthUserRow;
+            if (!user) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'user_create_failed' });
+            await ctx.context.internalAdapter.createAccount({
+              providerId: 'line',
+              accountId: verified.sub,
+              userId: user.id,
+            });
+          }
+
+          return finalizeAuthSession(ctx as never, deps, user);
         },
       ),
       exchangeNativeAuthCode: createAuthEndpoint(
@@ -188,30 +272,10 @@ export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlug
           const userId = await consumeNativeAuthCode(deps.db, code);
           if (!userId) throw new APIError('UNAUTHORIZED', { message: 'invalid_or_expired_code' });
 
-          const user = (await ctx.context.internalAdapter.findUserById(userId)) as {
-            id: string;
-            email: string;
-            name: string;
-            image?: string | null;
-            emailVerified: boolean;
-            createdAt: Date;
-            updatedAt: Date;
-            isAnonymous?: boolean | null;
-          } | null;
+          const user = (await ctx.context.internalAdapter.findUserById(userId)) as AuthUserRow | null;
           if (!user) throw new APIError('UNAUTHORIZED', { message: 'user_not_found' });
 
-          const guest = await getSessionFromCtx(ctx).catch(() => null);
-          if (guest?.user?.isAnonymous && guest.user.id !== user.id) {
-            if (!deps.progress) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'progress_missing' });
-            await deps.moveProgress(deps.db, deps.progress, guest.user.id, user.id);
-          }
-
-          const session = await ctx.context.internalAdapter.createSession(user.id);
-          await setSessionCookie(ctx, { session, user });
-          return ctx.json({
-            ok: true,
-            user: { id: user.id, name: user.name, email: user.email },
-          });
+          return finalizeAuthSession(ctx as never, deps, user);
         },
       ),
     },

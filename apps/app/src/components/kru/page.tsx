@@ -28,6 +28,7 @@ import {
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
+import { markLiffSignedOut } from '@/lib/liff-auto-login';
 import { useMaxDevices } from '@/lib/max-devices';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { useTrialDays } from '@/lib/trial-days';
@@ -53,9 +54,11 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
   const [open, setOpen] = useState(false);
   const pill = me ? paidPill(me) ?? trialPillText(me.trial) : null;
   const name = me?.profile?.nickname ?? me?.user.name ?? '';
+  const toLanding = Platform.OS === 'web' && !me;
   return (
     <HeaderBar
-      homeHref="/kru"
+      homeHref={toLanding ? '/' : '/kru'}
+      fullReload={toLanding}
       right={
         auth === 'login' ? (
           <>
@@ -145,6 +148,7 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
       setSigningOut(false);
     }
     onClose();
+    markLiffSignedOut();
     setKruMe(null);
     router.replace('/kru/login');
   };
@@ -172,8 +176,12 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
 }
 
 function Footer() {
+  const me = useKruMe({ redirect: false, requireProfile: false });
+  const toLanding = Platform.OS === 'web' && !me;
   return (
     <FooterBar
+      homeHref={toLanding ? '/' : '/kru'}
+      fullReload={toLanding}
       links={[
         { label: 'เกี่ยวกับเรา', href: '/kru/about' },
         { label: 'คำถามที่พบบ่อย', href: '/kru/faq' },

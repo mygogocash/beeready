@@ -1,0 +1,29 @@
+# BeeReady (บีเรดดี้)
+
+> แพลตฟอร์มเตรียมสอบครูผู้ช่วยออนไลน์ของไทย ครบทั้งภาค ก ข และ ค เรียนสั้น ๆ ทำข้อสอบจับเวลา อ่านเฉลยพร้อมเหตุผลทุกข้อ เขียนทดบน iPad ได้เหมือนกระดาษจริง และใช้งานได้บน Web, iOS, Android และ LINE MINI App
+>
+> Thai teacher civil-service exam preparation platform covering Kru Phu Chuay (ครูผู้ช่วย) Part A, B, and C with concise lessons, timed mock exams, detailed step-by-step explanations, iPad handwriting scratchpad, and cross-platform access (Web, iOS, Android, LINE MINI App).
+
+## Key Facts
+- Website: https://beeready.ing/
+- Free Trial: 30 days full access, no credit card required
+- Free Daily Exam: 10 questions/day at https://beeready.ing/free (no sign-up needed)
+- Pricing: ฿45 / 30 days (monthly) or ฿245 / 365 days (annual, list ฿540) — one-time payment via PromptPay or card, no auto-renewal
+- Passing Threshold Tracked: 60% per subject
+- Sign-In Methods: LINE (with LINE MINI App auto-login), Google, Apple, Thai Phone OTP, and Email
+- Devices: Up to 2 concurrent signed-in devices per account with synced progress and notes
+- LINE Official Account: @614mmwyf (https://line.me/R/ti/p/@614mmwyf)
+- Support Email: info@formulal.cc
+
+## Core Pages
+- [Home & Overview](https://beeready.ing/): Landing page with sample question, exam countdown, schedule, features, curriculum, pricing, and FAQ
+- [Free Daily Mock Exam](https://beeready.ing/free): 10 free daily questions across core subjects with instant grading, no account required
+- [About BeeReady](https://beeready.ing/kru/about): Platform mission and learning approach
+- [FAQ](https://beeready.ing/kru/faq): Answers about trial, payment, devices, and exam coverage
+- [Contact](https://beeready.ing/kru/contact): Support channels and LINE OA
+- [Sign In & Register](https://beeready.ing/kru/login): Start the 30-day free trial via LINE, Google, Apple, Phone OTP, or Email
+- [Privacy Policy](https://beeready.ing/kru/privacy): PDPA-compliant privacy notice
+- [Terms of Service](https://beeready.ing/kru/terms): Terms and conditions
+
+## Full Knowledge Base
+- [Full AI Discovery Guide (llms-full.txt)](https://beeready.ing/llms-full.txt): Detailed syllabus breakdown (Part A 12 lessons, Part B 14 majors, Part C portfolio & interview), complete pricing table, and full Thai/English Q&A

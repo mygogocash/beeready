@@ -189,3 +189,28 @@ test('the site root is the landing page, and a signed-in member goes straight in
   await page.goto('/');
   await expect(page).toHaveURL(/\/kru\/?$/);
 });
+
+test('landing hides the old register form, redirects CTAs to /kru/login, and BeeReady logo returns home properly', async ({ page, baseURL }) => {
+  // Landing page has no outdated email-only register form; CTA redirects to /kru/login.
+  await page.goto('/');
+  await expect(page.locator('#register')).toHaveCount(0);
+  await expect(page.locator('#lreg')).toHaveCount(0);
+  await page.getByRole('link', { name: 'สมัครฟรี 30 วัน' }).click();
+  await expect(page).toHaveURL(/\/kru\/login\/?$/);
+
+  // Login buttons render brand icons.
+  for (const id of ['login-tab-email', 'login-tab-phone', 'signin-line', 'signin-google', 'signin-apple']) {
+    await expect(page.getByTestId(id).locator('svg')).toBeVisible();
+  }
+
+  // Signed-out BeeReady logo click returns to the server-served landing page (/).
+  await page.getByRole('link', { name: 'BeeReady หน้าแรก' }).first().click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('section.s-hero h1')).toBeVisible();
+
+  // Signed-in BeeReady logo click returns to /kru home.
+  await signUp(page, baseURL!);
+  await page.goto('/kru/profile');
+  await page.getByRole('link', { name: 'BeeReady หน้าแรก' }).first().click();
+  await expect(page).toHaveURL(/\/kru\/?$/);
+});

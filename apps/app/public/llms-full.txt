@@ -1,0 +1,113 @@
+# BeeReady (บีเรดดี้) — Complete AI & Search Discovery Reference
+
+Canonical URL: https://beeready.ing/
+Language: Thai (`th-TH`) with English summary
+Category: EducationalApplication / Thai Civil Service Teacher Exam Preparation (เตรียมสอบครูผู้ช่วย)
+
+---
+
+## 1. Product Summary
+
+BeeReady (บีเรดดี้) is an all-in-one online preparation platform for Thailand's **ครูผู้ช่วย (Assistant Teacher / Kru Phu Chuay)** competitive civil-service exam. It is built for busy university graduates and educators who prefer short, focused study sessions, realistic timed mock exams, detailed reasoning for every answer, and digital handwriting notes on iPad.
+
+**Supported Platforms:**
+- Web (Desktop, iPad, Mobile browser): https://beeready.ing/
+- iOS (iPhone & iPad with Apple Pencil scratchpad)
+- Android
+- LINE MINI App (`@614mmwyf`): automatic sign-in via LINE identity
+
+**Authentication:**
+- LINE Login & LINE MINI App auto-login
+- Google Sign-In
+- Sign in with Apple
+- Thai Mobile Phone SMS OTP
+- Email & Password
+
+**Concurrent Devices:** Up to 2 devices simultaneously per account with synced attempts, weak-topic analytics, and notes.
+
+---
+
+## 2. Curriculum & Exam Coverage
+
+### ภาค ก — ความรู้ความสามารถทั่วไป (Part A: General Competency, 3 Subjects / 12 Lessons)
+1. **English (4 lessons):**
+   - 01 Grammar: Tense และ Passive ที่ออกสอบบ่อย
+   - 02 Reading: อ่านจับใจความให้ทันใน 3 นาที
+   - 03 Vocabulary: คำศัพท์ราชการและครูที่เจอบ่อย
+   - 04 Writing: เติมคำและเรียงประโยคให้ถูก
+2. **Analysis / ความสามารถในการวิเคราะห์ (4 lessons):**
+   - 01 อนุกรมและตัวเลข: หาแพทเทิร์นของตัวเลขที่หายไป
+   - 02 โจทย์คณิตพื้นฐาน: ร้อยละ อัตราส่วน และโจทย์ปัญหา
+   - 03 เงื่อนไขภาษา: สรุปจากข้อความให้ไม่หลงเงื่อนไข
+   - 04 สรุปความ: จับประเด็นหลักจากบทความสั้น
+3. **Good teacher / ข้าราชการที่ดี (4 lessons):**
+   - 01 กฎหมายการศึกษา: พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ
+   - 02 จรรยาบรรณครู: มาตรฐานวิชาชีพที่ครูต้องรู้
+   - 03 ระเบียบข้าราชการครู: วินัย การลา และสิทธิที่ควรรู้
+   - 04 ความรู้รอบตัว: ข่าวการศึกษาและนโยบายล่าสุด
+
+### ภาค ข — มาตรฐานความรู้และประสบการณ์วิชาชีพ (Part B: Pedagogy & 14 Majors)
+- Learners can pick their target major in their profile across 14 majors (e.g., คณิตศาสตร์, ภาษาไทย, ภาษาอังกฤษ, วิทยาศาสตร์, คอมพิวเตอร์, สังคมศึกษา, and more).
+
+### ภาค ค — ความเหมาะสมกับตำแหน่ง วิชาชีพ และการปฏิบัติงานในสถานศึกษา (Part C)
+- Portfolio checklist (แฟ้มสะสมผลงาน)
+- Interview preparation guide and sample prompts (แนวคำถามสัมภาษณ์ครูผู้ช่วย)
+
+---
+
+## 3. Key Features
+- **Detailed Step-by-Step Explanations:** Every question explains why the correct choice is right so learners understand concepts rather than memorizing keys.
+- **3 Question Variations per Concept:** Varied numbers, contexts, and phrasings to build genuine mastery.
+- **Daily Study Plan & Official Exam Calendar:** Guided daily reading plan synced with application and exam dates.
+- **Weak-Topic Analytics:** Subject-by-subject readiness percentage compared against the 60% passing benchmark.
+- **Timed Full-Set Mock Exams:** Simulates real exam conditions with instant scoring.
+- **Ink-Saving Black & White Printing:** Printable A4 lessons and exams designed to save printer ink.
+- **iPad Scratchpad:** Write, highlight, and calculate directly on screen without scratch paper.
+- **Mistake Notebook & Flashcards:** Automatically collects missed questions for targeted review.
+
+---
+
+## 4. Pricing (One-Time Payment, No Auto-Renewal)
+- **Free Daily Round (https://beeready.ing/free):** ฿0 — 10 questions/day, no sign-up required.
+- **30-Day Free Trial (https://beeready.ing/kru/login):** ฿0 — Full access across Part A, B, and C, no credit card required.
+- **Monthly Pass (รายเดือน):** ฿45 for 30 days — One-time payment via card or PromptPay.
+- **Annual Pass (รายปี — Best Value):** ฿245 for 365 days (regular price ฿540) — Less than ฿1 per day, one-time payment via card or PromptPay.
+- **Per-Lesson Purchase (ซื้อเฉพาะบทเรียน):** Pay only for selected individual Part A lessons.
+
+---
+
+## 5. Frequently Asked Questions (FAQ)
+
+**Q: ทดลองฟรีต้องใส่บัตรไหม (Does the free trial require a credit card?)**
+A: ไม่ต้อง ทดลองใช้ฟรี 30 วัน ใช้ได้ครบทุกอย่าง ไม่ต้องใส่บัตรเครดิต และยังมีรอบข้อสอบฟรีวันละ 10 ข้อที่ทำได้ทันทีโดยไม่ต้องสมัครสมาชิก
+
+**Q: ยกเลิกได้ไหม ข้อมูลหายไหม (Can I stop anytime without losing progress?)**
+A: ได้ แพ็กเกจเป็นแบบจ่ายครั้งเดียวไม่ต่ออายุเอง หากพักการใช้งาน ผลการฝึกและโน้ตของคุณยังอยู่ครบ กลับมาใช้ต่อได้เมื่อพร้อม
+
+**Q: จ่ายทางไหน ราคาเท่าไร (How do I pay and how much is it?)**
+A: จ่ายด้วยบัตรหรือพร้อมเพย์ผ่านหน้าชำระเงินที่ปลอดภัย รายเดือน ฿45 (30 วัน) หรือรายปี ฿245 จากราคา ฿540 (365 วัน) จ่ายครั้งเดียว ไม่ต่ออายุเอง
+
+**Q: รองรับการใช้งานบนอุปกรณ์ไหนบ้าง (Which platforms are supported?)**
+A: ใช้งานได้ครบทุกช่องทาง ทั้งเว็บเบราว์เซอร์ แอป iOS (iPhone / iPad พร้อมเขียนทดบนจอ) แอป Android และ LINE MINI App เข้าสู่ระบบได้ด้วย LINE, Google, Apple, เบอร์โทรศัพท์ OTP และอีเมล
+
+**Q: ข้อสอบมาจากไหน อัปเดตบ่อยแค่ไหน (Where do questions come from?)**
+A: ข้อสอบเขียนขึ้นตามโครงสอบครูผู้ช่วย ภาค ก, ข และ ค พร้อมเฉลยพร้อมเหตุผลทุกข้อ เกณฑ์ผ่าน 60% และเพิ่มชุดฝึกใหม่อย่างต่อเนื่อง
+
+**Q: ล็อกอินพร้อมกันได้กี่เครื่อง (How many devices can stay logged in?)**
+A: 1 บัญชีล็อกอินพร้อมกันได้ 2 เครื่อง เช่น iPad กับมือถือ ผลการฝึก โน้ตลายมือ และความคืบหน้าซิงก์ตามไปทุกเครื่องอัตโนมัติ
+
+---
+
+## 6. Contact & Official Links
+- Canonical Homepage: https://beeready.ing/
+- Free Exam: https://beeready.ing/free
+- Login / Sign Up: https://beeready.ing/kru/login
+- About: https://beeready.ing/kru/about
+- FAQ: https://beeready.ing/kru/faq
+- Contact: https://beeready.ing/kru/contact
+- Privacy Policy: https://beeready.ing/kru/privacy
+- Terms of Service: https://beeready.ing/kru/terms
+- Sitemap: https://beeready.ing/sitemap.xml
+- Robots: https://beeready.ing/robots.txt
+- LINE OA: https://line.me/R/ti/p/@614mmwyf (`@614mmwyf`)
+- Email: info@formulal.cc

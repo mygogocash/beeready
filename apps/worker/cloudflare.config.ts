@@ -86,6 +86,7 @@ const MODES = {
 		r2: { name: "beeready-kru-content-dev" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
+		lineMiniAppChannelId: "2013293537" as string,
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
 		// Empty = Google sign-in off; the app hides the button.
 		googleClientId: GOOGLE_CLIENT_ID as string,
@@ -112,6 +113,7 @@ const MODES = {
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
 		r2: { name: "beeready-kru-content-staging" },
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
+		lineMiniAppChannelId: "2013293538" as string,
 		googleClientId: GOOGLE_CLIENT_ID as string,
 		firebase: FIREBASE_CONFIG,
 		appleBundleId: APPLE_BUNDLE_ID,
@@ -136,6 +138,7 @@ const MODES = {
 		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
 		r2: { name: "beeready-kru-content-prod" },
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
+		lineMiniAppChannelId: "2013293539" as string,
 		googleClientId: GOOGLE_CLIENT_ID as string,
 		firebase: FIREBASE_CONFIG,
 		appleBundleId: APPLE_BUNDLE_ID,
@@ -212,6 +215,13 @@ const RUN_WORKER_FIRST = [
 	"!/packs/*",
 	"!/print/*",
 	"!/icons/*",
+	"!/landing-img/*",
+	"!/brand/*",
+	"!/og-image.png",
+	"!/robots.txt",
+	"!/sitemap.xml",
+	"!/llms.txt",
+	"!/llms-full.txt",
 	"!/favicon.ico",
 	"!/manifest.webmanifest",
 ];
@@ -363,6 +373,7 @@ export default defineConfig((ctx) => {
 				LINE_CHANNEL_ID: local
 					? bindings.secret()
 					: bindings.text(mode.lineChannelId),
+				LINE_MINI_APP_CHANNEL_ID: bindings.text(local ? (devVars.LINE_MINI_APP_CHANNEL_ID ?? mode.lineMiniAppChannelId) : mode.lineMiniAppChannelId),
 				GOOGLE_CLIENT_ID: bindings.text(googleClientId),
 				FIREBASE_API_KEY: bindings.text(local ? (devVars.FIREBASE_API_KEY ?? mode.firebase.apiKey) : mode.firebase.apiKey),
 				FIREBASE_AUTH_DOMAIN: bindings.text(local ? (devVars.FIREBASE_AUTH_DOMAIN ?? mode.firebase.authDomain) : mode.firebase.authDomain),

@@ -257,3 +257,179 @@ describe("LINE sign-in session limit and account linking", () => {
 		expect((await userProgress(guestId).exportData()).attempts).toHaveLength(0);
 	});
 });
+
+describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
+	const LINE_MINI_APP_CHANNEL_ID = "2013293539";
+	const LINE_OAUTH_CHANNEL_ID = "2013297080";
+
+	function miniEnv(overrides: Partial<Env> = {}): WorkerEnv {
+		return lineEnv({
+			LINE_CHANNEL_ID: LINE_OAUTH_CHANNEL_ID,
+			LINE_CHANNEL_SECRET,
+			LINE_MINI_APP_CHANNEL_ID,
+			...overrides,
+		});
+	}
+
+	it("accepts a MINI App channel ID token, creates a line account with placeholder email, and sets a session cookie", async () => {
+		const sub = `Uliff-${crypto.randomUUID().slice(0, 8)}`;
+		const verifySpy = mockLineVerify((params) => {
+			expect(params.get("client_id")).toBe(LINE_MINI_APP_CHANNEL_ID);
+			return Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูมินิแอป" }, { status: 200 });
+		});
+		const client = new LineTestClient(miniEnv());
+
+		const res = await client.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูมินิแอป" }),
+		});
+		expect(res.status, JSON.stringify(res.body)).toBe(200);
+		expect(verifySpy).toHaveBeenCalledTimes(1);
+		expect(res.body.ok).toBe(true);
+		expect(res.body.user.email).toBe(`${sub.toLowerCase()}@line.beeready.invalid`);
+		expect(client.cookies.get("better-auth.session_token")).toBeTruthy();
+
+		const accountRow = await env.DB.prepare("SELECT user_id FROM account WHERE provider_id = 'line' AND account_id = ?").bind(sub).first("user_id");
+		expect(accountRow).toBe(res.body.user.id);
+	});
+
+	it("resolves Web LINE Login and LINE MINI App with the same sub to the exact same BeeReady user", async () => {
+		const sub = `Ushared-${crypto.randomUUID().slice(0, 8)}`;
+		mockLineVerify((params) => {
+			const cid = params.get("client_id");
+			return Response.json({ aud: cid, sub, name: "ครูคนเดียวกัน" }, { status: 200 });
+		});
+
+		const webClient = new LineTestClient(miniEnv());
+		const webRes = await webClient.post("/api/auth/sign-in/social", {
+			provider: "line",
+			idToken: { token: fakeLineIdToken({ aud: LINE_OAUTH_CHANNEL_ID, sub, name: "ครูคนเดียวกัน" }) },
+		});
+		expect(webRes.status).toBe(200);
+		const webUserId: string = webRes.body.user.id;
+
+		const miniClient = new LineTestClient(miniEnv());
+		const miniRes = await miniClient.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูคนเดียวกัน" }),
+		});
+		expect(miniRes.status).toBe(200);
+		expect(miniRes.body.user.id).toBe(webUserId);
+	});
+
+	it("rejects tampered tokens, wrong audience, mismatched nonce, and disabled config", async () => {
+		const sub = `Uliffbad-${crypto.randomUUID().slice(0, 8)}`;
+
+		// Disabled when neither channel ID is configured
+		const disabledClient = new LineTestClient(lineEnv({ LINE_CHANNEL_ID: LINE_CHANNEL_ID_PLACEHOLDER, LINE_MINI_APP_CHANNEL_ID: undefined }));
+		const disabledRes = await disabledClient.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub }),
+		});
+		expect(disabledRes.status).toBe(503);
+
+		// Wrong audience rejected before calling LINE verify
+		const audSpy = mockLineVerify(() => Response.json({ aud: "9999999999", sub }, { status: 200 }));
+		const client = new LineTestClient(miniEnv());
+		const wrongAud = await client.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: "9999999999", sub }),
+		});
+		expect(wrongAud.status).toBe(401);
+		expect(audSpy).not.toHaveBeenCalled();
+
+		// LINE verify returns 400
+		mockLineVerify(() => Response.json({ error: "invalid_request" }, { status: 400 }));
+		const badSig = await client.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub }, "bad"),
+		});
+		expect(badSig.status).toBe(401);
+		expect(client.cookies.size).toBe(0);
+
+		// Mismatched nonce
+		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, nonce: "other" }, { status: 200 }));
+		const badNonce = await client.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, nonce: "expected" }),
+			nonce: "expected",
+		});
+		expect(badNonce.status).toBe(401);
+		expect(client.cookies.size).toBe(0);
+	});
+
+	it("refuses silent account linking to an existing password user with the same email", async () => {
+		const email = `liff-nolink-${crypto.randomUUID()}@example.com`;
+		const sub = `Uconflict-${crypto.randomUUID().slice(0, 8)}`;
+		const client = new LineTestClient(miniEnv());
+
+		const pwRes = await client.post("/api/auth/sign-up/email", {
+			name: "existing",
+			email,
+			password: "correct horse 8",
+		});
+		expect(pwRes.status).toBe(200);
+		const pwUserId: string = pwRes.body.user.id;
+
+		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "LINE" }, { status: 200 }));
+		const miniClient = new LineTestClient(miniEnv());
+		const liffRes = await miniClient.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "LINE" }),
+		});
+		expect(liffRes.status).toBe(409);
+		expect(miniClient.cookies.size).toBe(0);
+
+		const lineAccounts = await env.DB.prepare("SELECT COUNT(*) AS n FROM account WHERE user_id = ? AND provider_id = 'line'")
+			.bind(pwUserId)
+			.first<{ n: number }>();
+		expect(lineAccounts?.n).toBe(0);
+	});
+
+	it("migrates anonymous guest progress on LIFF sign-in and retires the guest", async () => {
+		const sub = `Uliffmove-${crypto.randomUUID().slice(0, 8)}`;
+		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูย้ายข้อมูล" }, { status: 200 }));
+		const client = new LineTestClient(miniEnv());
+
+		const guestRes = await client.post("/api/auth/sign-in/anonymous");
+		expect(guestRes.status).toBe(200);
+		const guestId: string = guestRes.body.user.id;
+		expect((await client.put("/api/profile", validProfile)).status).toBe(200);
+		expect((await client.post("/api/attempts", attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds)))).status).toBe(201);
+
+		const liffRes = await client.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูย้ายข้อมูล" }),
+		});
+		expect(liffRes.status, JSON.stringify(liffRes.body)).toBe(200);
+		const lineUserId: string = liffRes.body.user.id;
+		expect(lineUserId).not.toBe(guestId);
+
+		const progress = await client.get("/api/progress");
+		expect(progress.status).toBe(200);
+		expect(progress.body.userId).toBe(lineUserId);
+		expect(progress.body.totals.attempts).toBe(1);
+		expect(await env.DB.prepare("SELECT id FROM user WHERE id = ?").bind(guestId).first()).toBeNull();
+	});
+
+	it("enforces the 2-device session limit and sets X-Bee-Sessions-Evicted", async () => {
+		const sub = `Uliffcap-${crypto.randomUUID().slice(0, 8)}`;
+		const token = fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูสามเครื่อง" });
+		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูสามเครื่อง" }, { status: 200 }));
+		const db = (env as unknown as Env).DB;
+
+		const d1 = new LineTestClient(miniEnv());
+		const r1 = await d1.post("/api/auth/line/liff", { idToken: token });
+		expect(r1.status).toBe(200);
+		expect(r1.headers.get("X-Bee-Sessions-Evicted")).toBeNull();
+		const userId: string = r1.body.user.id;
+		const d1Cookie = d1.cookies.get("better-auth.session_token")!;
+
+		const s1 = await db.prepare("SELECT id FROM session WHERE user_id = ?").bind(userId).first<{ id: string }>();
+		await db.prepare("UPDATE session SET created_at = ? WHERE id = ?").bind(Date.now() - 10_000, s1!.id).run();
+
+		const d2 = new LineTestClient(miniEnv());
+		const r2 = await d2.post("/api/auth/line/liff", { idToken: token });
+		expect(r2.status).toBe(200);
+		expect(r2.headers.get("X-Bee-Sessions-Evicted")).toBeNull();
+
+		const d3 = new LineTestClient(miniEnv());
+		const r3 = await d3.post("/api/auth/line/liff", { idToken: token });
+		expect(r3.status).toBe(200);
+		expect(r3.headers.get("X-Bee-Sessions-Evicted")).toBe("1");
+
+		expect(await isSessionEvicted(db, new Headers({ cookie: `better-auth.session_token=${d1Cookie}` }))).toBe(true);
+	});
+});

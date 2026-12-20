@@ -45,10 +45,12 @@ function parseMaxAge(cacheControl: string | null): number {
   return m ? Math.max(60, Math.min(86_400, Number(m[1]))) : 3600;
 }
 
-async function fetchFirebaseJwks(fetchImpl: typeof fetch): Promise<JsonWebKeyWithKid[]> {
+async function fetchFirebaseJwks(fetchImpl: typeof fetch, forceRefresh = false): Promise<JsonWebKeyWithKid[]> {
   const now = Date.now();
-  if (cachedJwks && cachedJwks.expiresAt > now) return cachedJwks.keys;
-  const res = await fetchImpl(FIREBASE_JWKS_URL);
+  if (!forceRefresh && cachedJwks && cachedJwks.expiresAt > now) return cachedJwks.keys;
+  const res = await fetchImpl(FIREBASE_JWKS_URL, {
+    signal: AbortSignal.timeout(8_000),
+  });
   if (!res.ok) throw new Error('firebase_jwks_unavailable');
   const body = (await res.json()) as { keys?: JsonWebKeyWithKid[] };
   if (!Array.isArray(body.keys) || body.keys.length === 0) throw new Error('firebase_jwks_empty');
@@ -99,8 +101,15 @@ export async function verifyFirebasePhoneToken(
     throw new Error('invalid_token_alg');
   }
 
-  const keys = opts.jwksOverride?.keys ?? (await fetchFirebaseJwks(opts.fetchImpl ?? fetch));
-  const jwk = keys.find((k) => k.kid === header.kid);
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const hadCache = !opts.jwksOverride?.keys && !!cachedJwks && cachedJwks.expiresAt > Date.now();
+  let keys = opts.jwksOverride?.keys ?? (await fetchFirebaseJwks(fetchImpl));
+  let jwk = keys.find((k) => k.kid === header.kid);
+  // Single cache-bypassing retry so Firebase signing-key rotation never causes transient 401s.
+  if (!jwk && !opts.jwksOverride?.keys && hadCache) {
+    keys = await fetchFirebaseJwks(fetchImpl, true);
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
   if (!jwk) throw new Error('unknown_signing_key');
 
   const key = await crypto.subtle.importKey(

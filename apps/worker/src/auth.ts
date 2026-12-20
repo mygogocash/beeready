@@ -343,6 +343,7 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
           !path.startsWith('/sign-in/') &&
           !path.startsWith('/callback/') &&
           path !== '/phone/firebase' &&
+          path !== '/line/liff' &&
           path !== '/native/exchange'
         ) {
           return;

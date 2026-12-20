@@ -6,6 +6,7 @@ import { Platform, View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
 import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
+import { Icon } from '@/components/bee/icons';
 import { Fx, Twinkles } from '@/components/free/motion';
 import { api } from '@/lib/api';
 import { getApiOrigin } from '@/lib/config';
@@ -17,8 +18,10 @@ import {
   sendPhoneOtp,
 } from '@/lib/firebase-phone';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
+import { getKruMe, kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
+import { getLiffTokens, isInsideLineClient } from '@/lib/liff';
+import { clearLiffSignedOut } from '@/lib/liff-auto-login';
 
 const NATIVE_CALLBACK_PREFIX = 'beeready://auth-callback';
 
@@ -246,6 +249,19 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
     if (provider === 'google' && inApp.block()) return;
     setBusy(provider);
     try {
+      if (provider === 'line') {
+        clearLiffSignedOut();
+        if (isInsideLineClient()) {
+          const tokens = getLiffTokens();
+          if (tokens?.idToken) {
+            await kruApi.signInLineLiff(tokens.idToken, tokens.nonce);
+            kruSignedIn();
+            await refreshKruMe().catch(() => undefined);
+            router.replace(getKruMe()?.profile ? '/kru' : '/kru/register?step=1');
+            return;
+          }
+        }
+      }
       const { url } = await kruApi.signInSocialUrl(provider, '/kru');
       window.location.assign(url);
     } catch (e) {
@@ -326,6 +342,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
       <Button
         block
         size="md"
+        icon={<Icon name="line" size={20} />}
         label={`${verb}ด้วย LINE${lineOn ? '' : ' (เร็ว ๆ นี้)'}`}
         disabled={!lineOn}
         busy={busy === 'line'}
@@ -336,6 +353,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
         block
         size="md"
         variant="outline"
+        icon={<Icon name="google" size={18} />}
         label={`${verb}ด้วย Google${googleOn ? '' : ' (เร็ว ๆ นี้)'}`}
         disabled={!googleOn}
         busy={busy === 'google'}
@@ -347,6 +365,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
           block
           size="md"
           variant="outline"
+          icon={<Icon name="phone" size={18} color="#2B1A10" />}
           label={`${verb}ด้วยเบอร์โทรศัพท์${phoneOn ? '' : ' (เร็ว ๆ นี้)'}`}
           disabled={!phoneOn}
           busy={busy === 'phone'}
@@ -358,6 +377,7 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
         block
         size="md"
         variant="outline"
+        icon={<Icon name="apple" size={18} color="#2B1A10" />}
         label={`${verb}ด้วย Apple${appleOn ? '' : ' (เร็ว ๆ นี้)'}`}
         disabled={!appleOn}
         busy={busy === 'apple'}

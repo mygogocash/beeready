@@ -7,14 +7,17 @@ import { AuthIntro, OrDivider, Field, PhoneLoginForm, SocialButtons, startNative
 import { KruPage } from '@/components/kru/page';
 import { Fx, FxStyle } from '@/components/free/motion';
 import { Button, Card, Text, TextLink } from '@/components/bee';
+import { Icon } from '@/components/bee/icons';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
+import { useLiffAutoLoginState } from '@/lib/liff-auto-login';
 import { useTrialDays } from '@/lib/trial-days';
 
 export default function Login() {
   const trialDays = useTrialDays();
+  const liffAutoState = useLiffAutoLoginState();
   const { signin, deleted, verified } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string }>();
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
   const [mode, setMode] = useState<'email' | 'phone'>('email');
@@ -101,12 +104,18 @@ export default function Login() {
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
           <Fx kind="rise" delay={200} style={{ gap: 12 }}>
             <Text variant="h4">เข้าสู่ระบบ</Text>
+            {liffAutoState === 'pending' ? (
+              <Card tone="cream" size="box" outline={false} testID="liff-autologin-banner">
+                <Text variant="small">กำลังเข้าสู่ระบบด้วย LINE อัตโนมัติ…</Text>
+              </Card>
+            ) : null}
             <View className="flex-row gap-2">
               <View className="flex-1">
                 <Button
                   block
                   size="sm"
                   variant={mode === 'email' ? 'dark' : 'outline'}
+                  icon={<Icon name="mail" size={16} color={mode === 'email' ? '#FFFFFF' : '#2B1A10'} />}
                   label="อีเมล"
                   onPress={() => setMode('email')}
                   testID="login-tab-email"
@@ -117,6 +126,7 @@ export default function Login() {
                   block
                   size="sm"
                   variant={mode === 'phone' ? 'dark' : 'outline'}
+                  icon={<Icon name="phone" size={16} color={mode === 'phone' ? '#FFFFFF' : '#2B1A10'} />}
                   label="เบอร์โทรศัพท์"
                   onPress={() => setMode('phone')}
                   testID="login-tab-phone"
@@ -176,6 +186,7 @@ export default function Login() {
                 block
                 size="md"
                 variant="honey"
+                icon={<Icon name="phone" size={18} color="#2B1A10" />}
                 label="ดำเนินการต่อด้วยเบอร์โทรศัพท์ (OTP)"
                 busy={nativePhoneBusy}
                 disabled={features?.phone !== true}

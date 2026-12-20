@@ -3,17 +3,18 @@ import '../../global.css';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { CookieConsent } from '@/components/cookie-consent';
 import { useAppFonts } from '@/lib/fonts';
+import { startLiff } from '@/lib/liff';
 import { captureRef } from '@/lib/ref';
 import { hydrate, settleKruDeletions, startSync } from '@/lib/store';
 import { useAnalytics } from '@/lib/use-analytics';
 
-// LINE: src/lib/liff*.ts and use-line-session.ts are kept but not imported, so LIFF stays inactive
-// (and out of the bundle) until LINE sign-in is switched on. The page <title> is in +html.tsx.
+// Start LIFF before React mounts or Expo Router mutates history (no-op on native and non-LINE browsers).
+startLiff();
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
@@ -24,8 +25,12 @@ export default function RootLayout() {
     if (Platform.OS === 'web') performance.mark('bee:hydrated');
     // Read localStorage, then make sure there is a session (a guest if needed) and sync progress.
     captureRef(); // ?ref= from a QR / link, kept for the promo claim
-    // Not on the ครูผู้ช่วย pages (/kru) or native (which redirects straight to /kru): they start at log-in or register, never as a guest.
-    if (Platform.OS === 'web' && !/^\/kru(\/|$)/.test(window.location.pathname)) startSync();
+    // Not on the ครูผู้ช่วย pages (/kru), public landing page, or native: they never start as a guest.
+    const pathname = Platform.OS === 'web' ? window.location.pathname : '';
+    const isLanding =
+      Platform.OS === 'web' &&
+      ((pathname === '/' && !/[?&]app=gp(?:&|$)/.test(window.location.search)) || /^\/landing(\/|$)/.test(pathname));
+    if (Platform.OS === 'web' && !/^\/kru(\/|$)/.test(pathname) && !isLanding) startSync();
     else {
       if (Platform.OS !== 'web') hydrate();
       settleKruDeletions();
@@ -40,6 +45,51 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FBF7EF' } }} />
       {/* Every web page, the free daily exam included: shown once until the learner chooses. */}
       <CookieConsent />
+    </SafeAreaProvider>
+  );
+}
+
+/**
+ * Root Expo Router ErrorBoundary so an unexpected render error shows a friendly BeeReady recovery
+ * screen instead of a blank page on Web, LINE MINI App, iOS, or Android.
+ */
+export function ErrorBoundary({ retry }: { error: Error; retry: () => Promise<void> }) {
+  const goHome = () => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.location.assign('/');
+      return;
+    }
+    void retry();
+  };
+  return (
+    <SafeAreaProvider>
+      <View
+        testID="root-error-boundary"
+        style={{ flex: 1, backgroundColor: '#FFF7E0', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 }}
+      >
+        <Text style={{ fontSize: 24, fontWeight: '700', color: '#2B1A10', textAlign: 'center' }}>
+          เกิดข้อผิดพลาดชั่วคราว
+        </Text>
+        <Text style={{ fontSize: 16, color: '#6A5646', textAlign: 'center', maxWidth: 360, lineHeight: 24 }}>
+          ระบบขัดข้องเล็กน้อย กรุณาลองโหลดหน้านี้อีกครั้ง หากยังไม่หายสามารถกลับไปหน้าแรกได้
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center', marginTop: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void retry()}
+            style={{ backgroundColor: '#FFC93C', borderColor: '#2B1A10', borderWidth: 1.5, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 24 }}
+          >
+            <Text style={{ fontSize: 16, fontWeight: '700', color: '#2B1A10' }}>ลองใหม่อีกครั้ง</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={goHome}
+            style={{ backgroundColor: '#FFFFFF', borderColor: '#2B1A10', borderWidth: 1.5, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 24 }}
+          >
+            <Text style={{ fontSize: 16, fontWeight: '700', color: '#2B1A10' }}>กลับหน้าแรก</Text>
+          </Pressable>
+        </View>
+      </View>
     </SafeAreaProvider>
   );
 }

@@ -1,5 +1,5 @@
 import { pathStates } from '@beeready/shared';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
@@ -11,15 +11,31 @@ import { DailyGoalCard, StatsRow } from '@/components/home/stats';
 import { SubjectTabs } from '@/components/home/subject-tabs';
 import { UnitDetail } from '@/components/home/unit-detail';
 import { Icon } from '@/components/icons';
+import { LandingScreen } from '@/components/landing/landing-screen';
 import { IconButton, Screen, Sheet, T } from '@/components/ui';
 import { findMock, getExam, subjectsOf } from '@/lib/content';
 import { useLayout } from '@/lib/layout';
 import { startSync, useStore } from '@/lib/store';
 
-/** Home (tab เรียน): stats, daily goal, the learning path of one subject, unit details, the mock exam. */
+/** Home (tab เรียน) or the public BeeReady landing page at `/` on web. */
 export default function Home() {
-  // Native apps launch directly into BeeReady ครูผู้ช่วย (/kru), matching beeready.ing on web.
+  const { app } = useLocalSearchParams<{ app?: string }>();
+  const [legacyProfile, setLegacyProfile] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (window.location.hostname === 'beeready.ing') return;
+    try {
+      if (window.localStorage.getItem('bee.profile.v1')) setLegacyProfile(true);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Native apps launch directly into BeeReady ครูผู้ช่วย (/kru).
   if (Platform.OS !== 'web') return <Redirect href="/kru" />;
+  const isLegacyGp = app === 'gp' || legacyProfile;
+  if (!isLegacyGp) return <LandingScreen />;
   return <LegacyHome />;
 }
 

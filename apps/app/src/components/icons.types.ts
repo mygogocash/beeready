@@ -34,7 +34,10 @@ export type IconName =
   | 'chevron-down'
   | 'pencil'
   | 'plus'
-  | 'google';
+  | 'mail'
+  | 'google'
+  | 'line'
+  | 'apple';
 
 export interface IconProps {
   name: IconName;

@@ -123,6 +123,7 @@ async function easySlipRead(env: Env, image: ArrayBuffer, type: string): Promise
       method: 'POST',
       headers: { Authorization: `Bearer ${env.SLIP_VERIFY_KEY}` },
       body: form,
+      signal: AbortSignal.timeout(12_000),
     });
   } catch {
     return { ok: false, reason: 'unavailable' };
