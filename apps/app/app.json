@@ -2,6 +2,7 @@
   "expo": {
     "name": "BeeReady",
     "slug": "beeready",
+    "owner": "gogocash",
     "version": "0.1.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
@@ -51,6 +52,16 @@
     "experiments": {
       "typedRoutes": false,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "90c024de-f499-4856-9ddf-97d9082e0215"
+      }
     }
   }
 }
