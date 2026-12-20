@@ -96,6 +96,26 @@ describe("kru accounts", () => {
 		expect((await guest.get("/api/kru/me")).body).toEqual({ error: "account_required" });
 	});
 
+	it("keeps usernames unique across learners (lower case, freed on change)", async () => {
+		const a = await signUp({ profile: false });
+		const b = await signUp({ profile: false });
+		const name = `mind_${Math.random().toString(36).slice(2, 8)}`;
+		expect((await a.client.get(`/api/kru/username?u=${name}`)).body).toEqual({ username: name, available: true });
+		expect((await a.client.get("/api/kru/username?u=1abc")).body).toMatchObject({ available: false, error: expect.any(String) });
+		expect((await a.client.get("/api/kru/username?u=admin")).body).toMatchObject({ available: false });
+		const saved = await a.client.put("/api/kru/profile", { ...BASIC_PROFILE, username: name.toUpperCase(), expectUserId: a.userId });
+		expect(saved.status).toBe(200);
+		expect((saved.body as { profile: { username: string } }).profile.username).toBe(name);
+		expect((await b.client.get(`/api/kru/username?u=${name}`)).body).toEqual({ username: name, available: false });
+		const taken = await b.client.put("/api/kru/profile", { ...BASIC_PROFILE, username: name, expectUserId: b.userId });
+		expect(taken.status).toBe(409);
+		expect(taken.body).toMatchObject({ error: "invalid_profile", fields: { username: expect.any(String) } });
+		// Saving the same name again is fine for its owner; a new name frees the old one.
+		expect((await a.client.put("/api/kru/profile", { username: name, partial: true, expectUserId: a.userId })).status).toBe(200);
+		expect((await a.client.put("/api/kru/profile", { username: `${name}x`, partial: true, expectUserId: a.userId })).status).toBe(200);
+		expect((await b.client.put("/api/kru/profile", { ...BASIC_PROFILE, username: name, expectUserId: b.userId })).status).toBe(200);
+	});
+
 	it("signs up with email, starts the 30-day trial and saves the 2-step profile", async () => {
 		const { client, userId } = await signUp({ profile: false });
 		const me = await client.get<KruMeResponse>("/api/kru/me");

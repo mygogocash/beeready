@@ -1,4 +1,4 @@
-import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, type PaymentRow, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor } from '@beeready/shared';
+import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, type PaymentRow, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor, normalizeUsername } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
@@ -153,7 +153,8 @@ export default function Profile() {
                 // Only what this editor changed: another tab's newer value of a field left alone
                 // is never sent back (birthday: null stays "cleared").
                 const patch: Partial<KruProfile> = {};
-                if (n.nickname !== b.nickname) patch.nickname = n.nickname;
+                // The username is the name shown in the app too (nickname follows it).
+                if (n.username && n.username !== (b.username ?? '')) Object.assign(patch, { username: n.username, nickname: n.username });
                 if (n.fullName !== b.fullName) patch.fullName = n.fullName;
                 if (n.birthday !== b.birthday) patch.birthday = n.birthday;
                 if ((n.majorId ?? null) !== (b.majorId ?? null)) patch.majorId = n.majorId ?? null;
@@ -166,7 +167,7 @@ export default function Profile() {
                 {(
                   [
                     ['ชื่อ', p.fullName || '–'],
-                    ['ชื่อเล่น', p.nickname],
+                    p.username ? ['ชื่อผู้ใช้', `@${p.username}`] : ['ชื่อเล่น', p.nickname],
                     ['วันเกิด', p.birthday ? formatThaiDate(p.birthday) : '–'],
                     ['วิชาเอก', p.majorId ? (kruMajor(p.majorId)?.title ?? p.majorId) : 'ยังไม่ระบุ'],
                     ['อีเมล', me.user.email ?? '–'],
@@ -278,7 +279,7 @@ function NotebookEditor({ initial, onSave, onCancel, disabled }: { initial: Note
 function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfile; onSave: (p: KruProfile, base: KruProfile) => Promise<void>; onCancel: () => void; disabled: boolean }) {
   // What the editor opened with: only fields changed from it are sent.
   const base = useRef(profile);
-  const [nickname, setNickname] = useState(profile.nickname);
+  const [username, setUsername] = useState(profile.username ?? '');
   const [fullName, setFullName] = useState(profile.fullName);
   const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
   const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
@@ -299,7 +300,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     if (any && !birthday) return setErrors({ birthday: 'วันเกิดไม่ถูกต้อง' });
     setBusy(true);
     try {
-      await onSave({ ...profile, nickname, fullName, birthday, majorId, avatar }, base.current);
+      await onSave({ ...profile, username: normalizeUsername(username), fullName, birthday, majorId, avatar }, base.current);
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
@@ -309,7 +310,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   return (
     <View className="gap-3">
       <Field label="ชื่อ" value={fullName} onChange={when(setFullName)} error={errors.fullName} />
-      <Field label="ชื่อเล่น" value={nickname} onChange={when(setNickname)} error={errors.nickname} />
+      <Field label="ชื่อผู้ใช้ (username)" value={username} onChange={when((v: string) => setUsername(v.replace(/\s+/g, '').toLowerCase()))} placeholder="เช่น mind_kru" error={errors.username ?? errors.nickname} />
       <View className="gap-1.5">
         <Text variant="small" weight="medium">
           วันเกิด (วัน เดือน ปี พ.ศ.)

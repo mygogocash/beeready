@@ -35,8 +35,36 @@ export const NOTEBOOK_MAX = 120;
 export const NICKNAME_MAX = 20;
 export const FULL_NAME_MAX = 60;
 
+/**
+ * Username (L, 2026-12-20): one per learner and unique across BeeReady, so with many users people
+ * are told apart by a name they chose, never by the internal user id. 3-20 characters: a-z, 0-9,
+ * _ and ., starting with a letter. Stored and compared in lower case ("Mind" and "mind" are one).
+ */
+export const USERNAME_MIN = 3;
+export const USERNAME_MAX = 20;
+const USERNAME_RE = /^[a-z][a-z0-9_.]{2,19}$/;
+/** Names that would look official or confuse support. */
+const USERNAME_RESERVED = new Set(['admin', 'administrator', 'beeready', 'bee', 'support', 'help', 'staff', 'system', 'root', 'official', 'kru', 'teacher', 'moderator', 'null', 'undefined']);
+
+/** Lower case, spaces and a leading @ removed: what is stored and compared. */
+export function normalizeUsername(s: unknown): string {
+  return typeof s === 'string' ? s.trim().replace(/^@/, '').replace(/\s+/g, '').toLowerCase() : '';
+}
+
+/** The Thai message for a wrong username, or null when it is well formed (taken or not). */
+export function usernameError(u: string): string | null {
+  if (!u) return 'ตั้งชื่อผู้ใช้';
+  if (u.length < USERNAME_MIN || u.length > USERNAME_MAX) return `ชื่อผู้ใช้ยาว ${USERNAME_MIN}-${USERNAME_MAX} ตัว`;
+  if (!/^[a-z]/.test(u)) return 'ขึ้นต้นด้วยตัวอักษรภาษาอังกฤษ';
+  if (!USERNAME_RE.test(u)) return 'ใช้ได้เฉพาะ a-z, 0-9, _ และ .';
+  if (USERNAME_RESERVED.has(u)) return 'ชื่อนี้ใช้ไม่ได้ ลองชื่ออื่น';
+  return null;
+}
+
 export interface KruProfile {
   nickname: string;
+  /** Unique username (lower case), or '' for learners who joined before usernames. */
+  username?: string;
   /** Full name ("ชื่อ"), optional. LINE and Google sign-ups get it from the provider. */
   fullName: string;
   /** Gregorian day key, or null when not given. */
@@ -66,7 +94,7 @@ export function birthdayFromThai(day: number, month: number, beYear: number): st
   return isDayKey(key) ? key : null;
 }
 
-export type ProfileField = 'nickname' | 'fullName' | 'birthday' | 'majorId' | 'avatar' | 'goal' | 'why' | 'affirmation';
+export type ProfileField = 'nickname' | 'username' | 'fullName' | 'birthday' | 'majorId' | 'avatar' | 'goal' | 'why' | 'affirmation';
 
 /** Collapses runs of spaces and trims. */
 export function cleanLine(s: unknown): string {
@@ -86,6 +114,12 @@ export function parseKruProfile(
   const nickname = cleanLine(o.nickname);
   if (!nickname) errors.nickname = 'กรอกชื่อเล่น';
   else if ([...nickname].length > NICKNAME_MAX) errors.nickname = `ชื่อเล่นยาวได้ไม่เกิน ${NICKNAME_MAX} ตัวอักษร`;
+  let username: string | undefined;
+  if (o.username !== undefined && o.username !== '') {
+    username = normalizeUsername(o.username);
+    const ue = usernameError(username);
+    if (ue) errors.username = ue;
+  }
   const fullName = cleanLine(o.fullName);
   if ([...fullName].length > FULL_NAME_MAX) errors.fullName = `ชื่อยาวได้ไม่เกิน ${FULL_NAME_MAX} ตัวอักษร`;
 
@@ -120,6 +154,7 @@ export function parseKruProfile(
   if (Object.keys(errors).length) return { ok: false, errors };
   const profile: KruProfile = {
     nickname,
+    ...(username ? { username } : {}),
     fullName,
     birthday,
     avatar: { id: a.id as AvatarId, color: a.color as AvatarColor },
