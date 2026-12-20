@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
 import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
+import { Fx, Twinkles } from '@/components/free/motion';
 import { api } from '@/lib/api';
 import { kruApi } from '@/lib/kru-api';
 import { toastError } from '@/lib/kru-toast';
@@ -93,15 +94,27 @@ export function Field({
 /**
  * Left side of log-in and register: name tag, headline, one line, and a bee from the sticker set
  * (log-in waves hello; register shows the free-trial sign). It replaced the old login art.
+ * `motion` (log-in, L 2026-12-20): the lines rise in one by one and the bee pops in with
+ * twinkling stars, the same motion as the landing page and the free exam.
  */
-export function AuthIntro({ sticker = 'bee-wave', pinned }: { sticker?: StickerName; pinned?: boolean }) {
+export function AuthIntro({ sticker = 'bee-wave', pinned, motion }: { sticker?: StickerName; pinned?: boolean; motion?: boolean }) {
+  const lines = [
+    <Highlight key="h" size="h2">BeeReady</Highlight>,
+    <Text key="t" variant="h3">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว</Text>,
+    <Text key="p">เรียนสั้น ๆ ฝึกทำโจทย์ แล้วดูว่าต้องเน้นตรงไหน ครบทั้งภาค ก ข และ ค ในที่เดียว</Text>,
+  ];
   return (
     <View className={`min-w-full flex-1 gap-4 sm:min-w-[280px] ${pinned ? 'md:sticky md:top-6 md:self-start' : 'justify-center'}`}>
-      <Highlight size="h2">BeeReady</Highlight>
-      <Text variant="h3">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว</Text>
-      <Text>เรียนสั้น ๆ ฝึกทำโจทย์ แล้วดูว่าต้องเน้นตรงไหน ครบทั้งภาค ก ข และ ค ในที่เดียว</Text>
+      {motion ? lines.map((l, i) => <Fx key={i} kind="rise" delay={80 + i * 120} style={{ alignItems: 'flex-start' }}>{l}</Fx>) : lines}
       <View className="hidden items-center md:flex">
-        <Sticker name={sticker} size={380} float />
+        {motion ? (
+          <Fx kind="pop" delay={300} style={{ alignItems: 'center' }}>
+            <Sticker name={sticker} size={380} float />
+            <Twinkles spots={[[6, 12, 30], [88, 6, 22], [94, 58, 28], [2, 66, 20, '#7CCBF5'], [50, -2, 18]]} />
+          </Fx>
+        ) : (
+          <Sticker name={sticker} size={380} float />
+        )}
       </View>
     </View>
   );

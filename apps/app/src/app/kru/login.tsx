@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
+import { Fx, FxStyle } from '@/components/free/motion';
 import { Button, Card, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
@@ -62,6 +63,7 @@ export default function Login() {
   };
   return (
     <KruPage auth="login" testID="kru-login">
+      <FxStyle />
       {verified === '1' ? (
         <Card testID="email-verified" tone="cream" size="box" outline={false} className="gap-1" accessibilityRole="alert">
           <Text variant="h4">ยืนยันอีเมลแล้ว</Text>
@@ -75,18 +77,24 @@ export default function Login() {
         </Card>
       ) : null}
       <View className="flex-row flex-wrap items-center gap-10 py-4 md:py-14">
-        <AuthIntro />
+        <AuthIntro motion />
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
-          <Text variant="h4">เข้าสู่ระบบ</Text>
-          <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
-          <Field
-            label="รหัสผ่าน"
-            value={password}
-            onChange={setPassword}
-            secure
-            testID="login-password"
-            labelRight={<TextLink href="/kru/forgot-password" label="ลืมรหัสผ่าน?" testID="login-forgot" />}
-          />
+          <Fx kind="rise" delay={200} style={{ gap: 12 }}>
+            <Text variant="h4">เข้าสู่ระบบ</Text>
+          </Fx>
+          <Fx kind="rise" delay={300} style={{ gap: 12 }}>
+            <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
+          </Fx>
+          <Fx kind="rise" delay={400} style={{ gap: 12 }}>
+            <Field
+              label="รหัสผ่าน"
+              value={password}
+              onChange={setPassword}
+              secure
+              testID="login-password"
+              labelRight={<TextLink href="/kru/forgot-password" label="ลืมรหัสผ่าน?" testID="login-forgot" />}
+            />
+          </Fx>
           {error ? (
             <View className="gap-2">
               <Text variant="small" tone="danger">
@@ -109,12 +117,16 @@ export default function Login() {
               ) : null}
             </View>
           ) : null}
-          <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
-          <OrDivider />
-          <SocialButtons verb="เข้าสู่ระบบ" />
-          <View className="items-center">
-            <TextLink href="/kru/register" label={`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`} size="body" />
-          </View>
+          <Fx kind="pop" delay={520}>
+            <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
+          </Fx>
+          <Fx kind="rise" delay={640} style={{ gap: 12 }}>
+            <OrDivider />
+            <SocialButtons verb="เข้าสู่ระบบ" />
+            <View className="items-center">
+              <TextLink href="/kru/register" label={`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`} size="body" />
+            </View>
+          </Fx>
         </Card>
       </View>
     </KruPage>
