@@ -128,7 +128,12 @@ export function kruSignedIn() {
 
 // Another tab may have signed out or in as someone else: a tab coming back to the front reloads the
 // learner, so the cached profile is not shown for an account that is no longer the session's.
-if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+if (
+  typeof document !== 'undefined' &&
+  typeof document.addEventListener === 'function' &&
+  typeof window !== 'undefined' &&
+  typeof window.addEventListener === 'function'
+) {
   const revalidate = () => {
     if (document.visibilityState !== 'visible') return;
     const onKru = window.location?.pathname?.startsWith('/kru');
@@ -181,8 +186,8 @@ export function refreshKruMe(): Promise<void> {
 }
 
 // Back online after a failed load: load the learner (and catalog) again.
-if (typeof window !== 'undefined') {
-  window.addEventListener?.('online', () => {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => {
     if (meFailed && !meLoading) refreshKruMe().catch(() => undefined);
     if (catalogState.failed && !catalogLoading) void refreshKruCatalog();
   });

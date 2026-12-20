@@ -1,13 +1,14 @@
 import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { T } from '@/components/ui';
 
 function isKruHome(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (Platform.OS !== 'web') return true;
+  if (typeof window === 'undefined' || !window.location) return false;
   return (
-    window.location.pathname.startsWith('/kru') ||
+    window.location.pathname?.startsWith('/kru') ||
     window.location.hostname === 'beeready.ing'
   );
 }

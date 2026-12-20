@@ -1,6 +1,6 @@
 import type { FeaturesResponse } from '@beeready/shared';
 import { type ReactNode, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
 import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
@@ -24,7 +24,8 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
     setBusy(provider);
     try {
       const { url } = await kruApi.signInSocialUrl(provider, '/kru');
-      window.location.assign(url);
+      if (Platform.OS === 'web') window.location.assign(url);
+      else await Linking.openURL(url);
     } catch (e) {
       setBusy(null);
       toastError(e, `${verb}ด้วย ${provider === 'line' ? 'LINE' : 'Google'} ไม่สำเร็จ ลองอีกครั้ง`);

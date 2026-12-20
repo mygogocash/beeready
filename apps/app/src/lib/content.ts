@@ -1,7 +1,9 @@
 import type { Catalog, ExamInfo, MockInfo, Question, QuestionPack, SubjectInfo, UnitInfo } from '@beeready/shared';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import catalogJson from '../../public/packs/catalog.v1.json';
+import { getApiOrigin } from './config';
 
 /**
  * Content access. The catalog (exam structure, units, mocks) is bundled; question packs are
@@ -52,7 +54,8 @@ const packCache = new Map<string, Promise<QuestionPack>>();
 export function loadPack(path: string): Promise<QuestionPack> {
   let p = packCache.get(path);
   if (!p) {
-    p = fetch(path, { credentials: 'same-origin' }).then(async (res) => {
+    const url = Platform.OS !== 'web' && path.startsWith('/') ? getApiOrigin() + path : path;
+    p = fetch(url, { credentials: Platform.OS === 'web' ? 'same-origin' : 'include' }).then(async (res) => {
       if (!res.ok) throw new Error(`โหลดชุดข้อสอบไม่สำเร็จ (${res.status})`);
       return (await res.json()) as QuestionPack;
     });

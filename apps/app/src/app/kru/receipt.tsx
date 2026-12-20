@@ -45,7 +45,7 @@ export default function ReceiptPage() {
   }, [id]);
 
   if (!me || row === undefined) return <Loading />;
-  const print = () => typeof window !== 'undefined' && window.print();
+  const print = () => Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function' && window.print();
   const web = Platform.OS === 'web';
   const customerName = me.profile?.fullName || me.profile?.nickname || me.user.name;
   const share = () => {

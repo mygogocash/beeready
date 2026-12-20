@@ -24,8 +24,8 @@ export default function RootLayout() {
     if (Platform.OS === 'web') performance.mark('bee:hydrated');
     // Read localStorage, then make sure there is a session (a guest if needed) and sync progress.
     captureRef(); // ?ref= from a QR / link, kept for the promo claim
-    // Not on the ครูผู้ช่วย pages (/kru): they start at log-in or register, never as a guest.
-    if (Platform.OS !== 'web' || !/^\/kru(\/|$)/.test(window.location.pathname)) startSync();
+    // Not on the ครูผู้ช่วย pages (/kru) or native (which redirects straight to /kru): they start at log-in or register, never as a guest.
+    if (Platform.OS === 'web' && !/^\/kru(\/|$)/.test(window.location.pathname)) startSync();
     else settleKruDeletions();
   }, []);
   // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.

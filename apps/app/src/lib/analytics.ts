@@ -180,16 +180,18 @@ function ensureBoundaryChannel(): BroadcastChannel | null {
  * here as well.
  */
 function watchConnectivity() {
-  if (watching || typeof window === 'undefined') return;
+  if (watching || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
   watching = true;
   const retry = () => {
     if (failures > 0 && !retryTimer) updateAnalytics(ctx);
     else void revalidate();
   };
   window.addEventListener('online', retry);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') retry();
-  });
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') retry();
+    });
+  }
   window.addEventListener('storage', (e) => {
     if (e.key !== FORGET_KEY) return;
     dropIdentity();

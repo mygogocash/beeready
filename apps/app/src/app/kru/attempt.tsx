@@ -18,7 +18,7 @@ import {
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, View } from 'react-native';
 
 import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Sticker, type StickerName, Text, onDarkSurface } from '@/components/bee';
 import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
@@ -353,8 +353,9 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     }
   }
   useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
     const retry = () => void flush();
-    window.addEventListener?.('online', retry);
+    window.addEventListener('online', retry);
     return () => window.removeEventListener?.('online', retry);
   }, [flush]);
   // A device copy held back while a deletion of this account was unsettled: once that check clears
@@ -537,7 +538,18 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
           {takenOver ? (
             <View testID="test-taken-over" className="flex-row flex-wrap items-center gap-2">
               <Text variant="small" tone="danger">{errorMessage(new ApiError(409, 'stale_page'))}</Text>
-              <Button variant="outline" size="sm" label="โหลดหน้าใหม่" onPress={() => { if (typeof window !== 'undefined') window.location.reload(); }} />
+              <Button
+                variant="outline"
+                size="sm"
+                label="โหลดหน้าใหม่"
+                onPress={() => {
+                  if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+                    window.location.reload();
+                  } else {
+                    router.replace(`/kru/attempt?id=${encodeURIComponent(open.attemptId)}`);
+                  }
+                }}
+              />
             </View>
           ) : null}
           {merged && !error ? (
@@ -686,10 +698,14 @@ function Celebration({ result, onDone }: { result: KruResultResponse; onDone: ()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onDone();
     };
-    if (typeof window !== 'undefined') window.addEventListener?.('keydown', onKey);
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', onKey);
+    }
     return () => {
       clearTimeout(t);
-      if (typeof window !== 'undefined') window.removeEventListener?.('keydown', onKey);
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('keydown', onKey);
+      }
     };
   }, [onDone]);
   return (

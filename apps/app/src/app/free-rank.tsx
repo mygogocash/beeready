@@ -1,7 +1,7 @@
 import type { FreeRankAllResponse, FreeRankRow } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 
 import { FreeHeader, Tag } from '@/components/free/parts';
 import { RankRow } from '@/components/free/ranking';
@@ -126,7 +126,7 @@ export default function FreeRankAll() {
       {data?.me ? (
         <View
           pointerEvents="box-none"
-          style={{ position: 'fixed' } as object}
+          style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute' } as object}
           className="bottom-3 left-4 right-4 z-20 items-center md:bottom-4"
         >
           <View style={[{ borderColor: C.cocoa, boxShadow: '0 10px 24px -8px rgba(40,22,12,.35)' } as object]} className="w-full max-w-[568px] overflow-hidden rounded-[18px] border-2 bg-white">

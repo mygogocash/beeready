@@ -28,7 +28,8 @@ export function getLiffId(): string | undefined {
   if (typeof window === 'undefined') return undefined;
   const fromRuntime = (window as { __BEE_CONFIG__?: { liffId?: string } }).__BEE_CONFIG__?.liffId?.trim();
   if (fromRuntime) return fromRuntime;
-  return LIFF_ID_BY_HOST[window.location.hostname];
+  const host = window.location?.hostname;
+  return host ? LIFF_ID_BY_HOST[host] : undefined;
 }
 
 /** Base URL of the Worker API. Same origin on web; native builds need an absolute URL. */

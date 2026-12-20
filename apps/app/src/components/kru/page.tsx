@@ -1,7 +1,8 @@
 import { type Avatar, bangkokDay, formatThaiDate, trialPillText } from '@beeready/shared';
 import { type Href, router, usePathname } from 'expo-router';
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   AvatarButton,
@@ -94,15 +95,15 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
 /** Closes the open account menu on Escape or on a tap anywhere outside it. */
 function MenuDismiss({ onClose }: { onClose: () => void }) {
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    window.addEventListener?.('keydown', onKey);
+    window.addEventListener('keydown', onKey);
     return () => window.removeEventListener?.('keydown', onKey);
   }, [onClose]);
   // A clear layer under the menu (fixed to the screen on web): a tap on it closes the menu.
-  return <Pressable accessible={false} onPress={onClose} style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40 }} />;
+  return <Pressable accessible={false} onPress={onClose} style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40 }} />;
 }
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google' } as const;
@@ -178,7 +179,7 @@ function KruToast() {
   if (t.tone === 'done')
     return (
       // Top of the screen; on phones under the header, so its button stays tappable.
-      <View pointerEvents="box-none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
+      <View pointerEvents="box-none" style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute' } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
         <SlideUp key={t.id}>
           <NoticeToast title={t.text} line={t.line} />
         </SlideUp>
@@ -186,7 +187,7 @@ function KruToast() {
     );
   return (
     // Top of the screen like the done toast (L's toast rule), clear of the cookie banner at the bottom.
-    <View pointerEvents="box-none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-4 md:top-4">
+    <View pointerEvents="box-none" style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute' } as object} className="inset-x-0 top-[88px] z-50 items-center px-4 md:top-4">
       <SlideUp key={t.id}>
         <ToastView text={t.text} tone={t.tone === 'error' ? 'error' : 'info'} onClose={hideToast} />
       </SlideUp>
@@ -226,7 +227,7 @@ export function KruPage({
   // the content after mount only, so hydration always matches the exported page.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  return (
+  const page = (
     <View className="flex-1 bg-white">
       <ScrollView
         testID={testID}
@@ -258,6 +259,12 @@ export function KruPage({
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
       {mounted && auth === undefined ? <TrialEndedPopup /> : null}
     </View>
+  );
+  if (Platform.OS === 'web') return page;
+  return (
+    <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-white">
+      {page}
+    </SafeAreaView>
   );
 }
 

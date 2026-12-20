@@ -9,7 +9,7 @@ const PROFILE_KEY = 'bee-free-profile';
 
 function store(): Storage | null {
   try {
-    return typeof window !== 'undefined' ? window.localStorage : null;
+    return typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function' ? window.localStorage : null;
   } catch {
     return null;
   }

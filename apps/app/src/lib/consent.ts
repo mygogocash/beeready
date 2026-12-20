@@ -25,7 +25,7 @@ const listeners = new Set<() => void>();
 
 function storage(): Storage | null {
   try {
-    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+    return typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function' ? window.localStorage : null;
   } catch {
     return null;
   }
@@ -51,7 +51,7 @@ function notify() {
 }
 
 function watchOtherTabs() {
-  if (watching || typeof window === 'undefined') return;
+  if (watching || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
   watching = true;
   window.addEventListener('storage', (e) => {
     if (e.key !== null && e.key !== CONSENT_KEY) return;
