@@ -10,21 +10,22 @@ Preparation checklist and release runbook for publishing **BeeReady** (`co.beere
 
 These actions require owner identity, billing, or organisation credentials and cannot be automated in CI:
 
-### Apple Developer Program & App Store Connect
-- Enroll an **organisation** Apple Developer account (\$99/year; requires D-U-N-S number and legal entity verification).
-- Record the **Apple Team ID** (for EAS credentials / App Store Connect).
-- In **App Store Connect**, create the app record:
+### Apple Developer Program & App Store Connect (GoGo Org)
+- Use the existing **GoGo organisation** Apple Developer account (no new \$99/yr enrollment needed).
+- Record the GoGo **Apple Team ID** (for EAS credentials / App Store Connect).
+- **Finalize Bundle ID / Package Name first:** `apps/app/app.json` (`ios.bundleIdentifier`, `android.package`) and `apps/app/eas.json` (`submit.production.ios.bundleIdentifier`) currently hold `co.beeready.app`. Because App Store & Play Store IDs are permanent once created, confirm whether to keep `co.beeready.app` or switch to a GoGo reverse-domain namespace **before** creating the store records or running `eas init`.
+- In **App Store Connect** (under GoGo org), create the app record:
   - Name: `BeeReady` (see Section 3 for localized Thai metadata)
-  - Bundle ID: `co.beeready.app` (matches `apps/app/app.json`)
+  - Bundle ID: matches finalized `ios.bundleIdentifier` (currently `co.beeready.app`)
   - Primary language: Thai (`th`)
-  - SKU: `co.beeready.app`
+  - SKU: matches finalized Bundle ID
 - Record the numeric **App Store Connect App ID** (`ascAppId`) and add it under `submit.production.ios.ascAppId` in `apps/app/eas.json` when ready for automated submission.
 - Grant developer/app-manager access as needed in App Store Connect → Users and Access.
 
-### Google Play Console
-- Register a **Google Play Developer** account (\$25 one-time fee; complete organisation identity verification).
+### Google Play Console (GoGo Org)
+- Use the existing **GoGo organisation** Google Play Developer account (no new \$25 registration needed).
 - Create the app record:
-  - Package name: `co.beeready.app` (matches `apps/app/app.json`)
+  - Package name: matches finalized `android.package` (currently `co.beeready.app`)
   - Default language: Thai (`th-TH`)
   - App type: App (Free)
 - Create a Google Cloud service account linked to Play Console (Release Manager / Internal testing upload permission) and configure its JSON key in **EAS Credentials** (never commit the JSON key to git).
@@ -76,7 +77,7 @@ Keep all copy accurate to the submitted binary. Do **not** include prices, compe
 | **Age Rating** | Apple: **4+** / Google Play: **Everyone** | No UGC chat, no violence, no gambling, no ads |
 | **Keywords (App Store)** | `กพ,ภาคก,สอบราชการ,ข้อสอบ,ครูผู้ช่วย,เตรียมสอบ,แบบฝึกหัด,เฉลย,ภาษาไทย,อังกฤษ,คณิต` | 80 chars (≤100 Apple, comma-separated, no spaces) |
 | **Support URL** | `https://beeready.formulal.cc` | Confirm reachable before submit |
-| **Privacy Policy URL** | `https://beeready.formulal.cc/privacy` | Must match in-app `/privacy` page |
+| **Privacy Policy URL** | `https://beeready.formulal.cc/kru/privacy` | Matches in-app `/kru/privacy` (legacy `/privacy` also complete) |
 
 ### Full Description Draft
 ```text
@@ -111,9 +112,7 @@ All screenshots must show actual app UI from the submitted build (no placeholder
 
 ## 4. Privacy, Data Safety & PDPA Compliance
 
-**Privacy Policy URL:** `https://beeready.formulal.cc/privacy` (in-app screen: `apps/app/src/app/privacy.tsx`).
-
-> **Blocker before submission:** `apps/app/src/app/privacy.tsx` currently contains `[bracketed]` owner placeholders (legal entity name, registered address, contact email, DPO contact, effective date, AI provider details, PostHog region/retention, minor age policy). All placeholders **must** be replaced with final legal text and deployed before App Store / Play Store submission.
+**Privacy Policy URL:** `https://beeready.formulal.cc/kru/privacy` (primary ครูผู้ช่วย notice in `apps/app/src/components/kru/legal.tsx`; legacy `/privacy` and `/terms` in `apps/app/src/app/{privacy,terms}.tsx` are also filled with Formula L Co., Ltd. details and zero `[bracketed]` placeholders).
 
 ### App Store Connect — App Privacy Nutrition Labels
 Based on `apps/app/src/app/privacy.tsx` and `apps/app/src/lib/analytics.ts` (verify against the exact archive before submitting):
@@ -137,7 +136,7 @@ Based on `apps/app/src/app/privacy.tsx` and `apps/app/src/lib/analytics.ts` (ver
   - *Device or other IDs:* Random guest/account user ID (Account management & App functionality).
 
 ### PDPA Parity Checklist (Thailand B.E. 2562)
-- [ ] All `[bracketed]` fields filled in `apps/app/src/app/privacy.tsx` and `terms.tsx` (controller name, address, email, DPO, effective date).
+- [x] All `[bracketed]` fields filled in `apps/app/src/app/privacy.tsx` and `terms.tsx` (controller Formula L Co., Ltd., address, `info@formulal.cc`, DPO team, effective date `13 ธันวาคม 2569`).
 - [ ] Lawful bases match actual flows: Contract §24(3) (account & progress), Legitimate Interest §24(5) (security/rate limits/bug reports), Consent §19 (PostHog analytics, revocable anytime at `ฉัน → ความเป็นส่วนตัว`).
 - [ ] Cross-border transfer disclosures (§28–29) confirmed for Cloudflare, Google, PostHog (if enabled), and AI tutor provider (when enabled).
 - [ ] Retention schedules confirmed: 90-day inactive guest auto-cleanup, question reports capped (200 / 180 days), server logs, PostHog retention.
@@ -152,11 +151,10 @@ Based on `apps/app/src/app/privacy.tsx` and `apps/app/src/lib/analytics.ts` (ver
 ### In-App Account Deletion (Already Built)
 - **ก.พ. flow:** `ฉัน` → `บัญชีและข้อมูล` (`/account`) → **ลบบัญชีและข้อมูล** (typed `"ลบ"` confirmation, calls `POST /api/account/delete`). Data export (**ดาวน์โหลดข้อมูลของฉัน**) is on the same screen.
 - **ครูผู้ช่วย flow:** `/kru/profile` → **ลบบัญชีและข้อมูล** (typed confirmation, calls `POST /api/account/delete`).
-- **Google Play web deletion URL:** Provide `https://beeready.formulal.cc/account` in Play Console → Data Safety → Account deletion URL.
+- **Google Play web deletion URL:** Provide `https://beeready.formulal.cc/kru/profile` (also available at `https://beeready.formulal.cc/account`) in Play Console → Data Safety → Account deletion URL.
 
 ### Permissions Audit (Before Final Submission)
-- `apps/app/app.json` declares Thai & English usage descriptions for `NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`, `NSPhotoLibraryAddUsageDescription` and minimal Android permissions (`CAMERA`, `READ_MEDIA_IMAGES`).
-- **Pre-submit check:** If v1 Reader binary does **not** invoke camera or photo library flows natively, either remove unused permission strings/declarations before final review or verify the exact user-facing flow exists (Apple Guideline 5.1.1 rejects unused or vague permission strings, and Google Play restricts `READ_MEDIA_IMAGES` unless broad media access is core — prefer Android system Photo Picker for one-off slip/image selection).
+- `apps/app/app.json` declares **zero** camera or photo-library permissions for v1 (`ios.infoPlist` unused slip strings removed; `android.permissions: []`). Both handwriting PNG export (`ink.tsx`) and receipt sharing (`receipt.tsx`) use native `Share.share` with no broad media access needed.
 - `ios.config.usesNonExemptEncryption: false` is set because the app uses only standard HTTPS/TLS.
 
 ### Reviewer Test Account & Payment Decision
@@ -165,7 +163,7 @@ Based on `apps/app/src/app/privacy.tsx` and `apps/app/src/lib/analytics.ts` (ver
   - App supports immediate entry as a **guest** without login.
   - For Google/full-account features, the owner must supply a working **non-expiring demo account** directly in **App Store Connect → App Review Information** and **Google Play Console → App access** (never commit demo passwords to git).
   - Review notes template:
-    > BeeReady is a Thai civil service exam (OCSC / ก.พ.) practice companion app. Reviewers can tap through directly as a guest or sign in using the demo credentials provided. All learning content and account management (including data export and permanent account deletion under Me → Account & Data) are accessible inside the app. No in-app purchases or external payment links are presented in this v1 Reader build.
+    > BeeReady is a Thai civil service exam (OCSC / ก.พ. & ครูผู้ช่วย) practice companion app. It is published under the GoGo organisation developer account and operated by Formula L Co., Ltd. (https://beeready.formulal.cc, info@formulal.cc). Reviewers can tap through directly as a guest or sign in using the demo credentials provided. All learning content and account management (including data export and permanent account deletion under Profile / Me → Account & Data) are accessible inside the app. No in-app purchases, external payment links, or camera/photo permissions are included in this v1 Reader build.
 
 ---
 
