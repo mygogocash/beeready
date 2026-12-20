@@ -10,7 +10,7 @@ import {
 } from '@beeready/shared';
 import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Animated, View } from 'react-native';
+import { Animated, useWindowDimensions, View } from 'react-native';
 
 import { useGrow } from '@/components/bee/motion';
 import { Burst, Fx, FxStyle, Sparks, Twinkles, useCountUp } from '@/components/free/motion';
@@ -405,8 +405,9 @@ function Result({
 
 /** The sign-up bar: one white card (landing card style) with the bee and a honey button. */
 function SignupBox({ title, sub, button }: { title: string; sub: string; button: string }) {
+  const narrow = useWindowDimensions().width < 700;
   return (
-    <View style={{ borderColor: C.cocoa, boxShadow: `0 6px 0 ${C.cocoa}` }} className="mt-7 gap-3 rounded-[28px] border bg-white p-5 md:flex-row md:items-center md:gap-5 md:px-6" testID="free-round-signup-box">
+    <View style={{ borderColor: C.cocoa, boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }} className="mt-7 gap-3 rounded-[28px] border bg-white p-5 md:flex-row md:items-center md:gap-5 md:px-6" testID="free-round-signup-box">
       <View className="absolute right-4 top-[-34px] md:static md:-my-4"><Bee size={84} /></View>
       <View className="flex-1 gap-1 pr-16 md:pr-0">
         <T className="text-xl font-bold" style={{ color: C.cocoa }}>{title}</T>
@@ -424,6 +425,7 @@ function SignupBox({ title, sub, button }: { title: string; sub: string; button:
  * heading, line; no button, L removed it), then the two paid passes as landing-page price cards side by side.
  */
 function Plans({ promo, prices }: { promo: PromoResponse | null; prices: BillingStatus['prices'] | null }) {
+  const narrow = useWindowDimensions().width < 700;
   const native = isNativeCompanionMode(); // Option A: no paid prices or buy buttons on iOS/Android
   const year = prices?.year ?? { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year };
   const month = prices?.month ?? { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month };
@@ -450,7 +452,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
           <View
             key={p.key}
             testID={`free-plan-${p.key}`}
-            style={{ borderColor: C.cocoa, backgroundColor: p.best ? '#FFD24D' : '#fff', boxShadow: `0 6px 0 ${C.cocoa}` }}
+            style={{ borderColor: C.cocoa, backgroundColor: p.best ? '#FFD24D' : '#fff', boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }}
             className="gap-3 rounded-[28px] border p-6 md:flex-1"
           >
             {p.best ? (

@@ -109,7 +109,7 @@ export default function FreeRankAll() {
         ) : rows.length === 0 ? (
           <T style={{ color: C.cocoa }}>ยังไม่เปิดอันดับวันนี้</T>
         ) : (
-          <View style={{ borderColor: C.cocoa }} className="overflow-hidden rounded-[24px] border-2 bg-white" testID="free-rank-list">
+          <View style={{ borderColor: C.cocoa }} className="overflow-hidden rounded-[24px] border-[1.5px] bg-white" testID="free-rank-list">
             {rows.map((r, i) => (
               <RankRow key={r.rank} r={r} first={i === 0} medals />
             ))}
@@ -129,7 +129,7 @@ export default function FreeRankAll() {
           style={{ position: 'fixed' } as object}
           className="bottom-3 left-4 right-4 z-20 items-center md:bottom-4"
         >
-          <View style={[{ borderColor: C.cocoa, boxShadow: '0 10px 24px -8px rgba(40,22,12,.35)' } as object]} className="w-full max-w-[568px] overflow-hidden rounded-[18px] border-2 bg-white">
+          <View style={[{ borderColor: C.cocoa, boxShadow: '0 10px 24px -8px rgba(40,22,12,.35)' } as object]} className="w-full max-w-[568px] overflow-hidden rounded-[18px] border-[1.5px] bg-white">
             <RankRow r={data.me} first />
           </View>
         </View>

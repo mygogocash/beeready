@@ -103,7 +103,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 /* Lessons row (scrolling cards + arrow) */
 .lessons{position:relative}
-.lrow{display:flex;gap:22px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding-bottom:8px}
+.lrow{display:flex;gap:22px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding-bottom:36px;margin-bottom:-28px}
 .lrow::-webkit-scrollbar{display:none}
 .lrow .subj{width:256px;flex:none;scroll-snap-align:start;padding:40px 30px}
 .more{position:absolute;right:-29px;top:100px;width:58px;height:58px;border-radius:50%;background:var(--dark);display:grid;place-items:center}
@@ -914,12 +914,16 @@ section.ld a.btn,section.ld button.btn{font-size:16px!important}
 .ag3 .dt b{font-size:26px!important;font-weight:600}
 .ag3 .dt small{font-size:15px}
 .ag3 .nd{gap:14px!important}
-.o6c,.prg{display:flex!important;grid-template-columns:none!important;gap:14px!important;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -16px;padding:22px 16px 18px;max-width:none!important}
+.o6c,.prg{display:flex!important;grid-template-columns:none!important;gap:14px!important;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -16px -18px;padding:22px 16px 40px;max-width:none!important}
 .o6c::-webkit-scrollbar,.prg::-webkit-scrollbar{display:none}
 .o6c>.card,.prg>.prc{flex:0 0 84%;scroll-snap-align:center;min-width:0}
 .prg>.prc.best{margin-top:0}
 }
-</style><style id="tab-fix">
+</style><style id="phone-shadow">
+/* L 2026-12-20: on phones the offset shadow under outlined cards is thinner (3px instead of 5-6px). */
+@media (max-width:700px){:root{--soft:0 3px 0 rgba(74,44,28,.9),0 18px 28px -14px rgba(74,44,28,.26)}}
+</style>
+<style id="tab-fix">
 /* tablet (L 2026-12-20): iPad widths stack the countdown band and the feature accordion so nothing squeezes or runs off the edge */
 @media (min-width:701px) and (max-width:1180px){
 .cdx{flex-direction:column!important;align-items:stretch!important;gap:24px!important}
