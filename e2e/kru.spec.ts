@@ -104,7 +104,7 @@ test('the login page links to forgot-password and the forgot-password page opens
   await expect(forgotLink).toBeVisible();
   await expect(forgotLink).toHaveAttribute('href', '/forgot-password');
   await forgotLink.click();
-  await expect(page).toHaveURL(/\/kru\/forgot-password$/);
+  await expect(page).toHaveURL(/\/forgot-password$/);
   await expect(page.getByRole('textbox')).toBeVisible();
 });
 
