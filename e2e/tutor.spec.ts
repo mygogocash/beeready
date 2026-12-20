@@ -69,7 +69,7 @@ async function mockTutor(page: Page, enabled = true): Promise<TutorMock> {
 
 /** A new guest through onboarding (scratch start), ending on home. */
 async function onboard(page: Page) {
-  await page.goto('/');
+  await page.goto('/?app=gp');
   await expect(page).toHaveURL(/\/welcome$/);
   await id(page, 'onboarding-next').click();
   await id(page, 'exam-option-ocsc-a-bachelor').click();

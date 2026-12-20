@@ -26,7 +26,7 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
   page.on('pageerror', (e) => errors.push(String(e)));
 
   // A new visitor is sent to onboarding before anything renders.
-  await page.goto('/');
+  await page.goto('/?app=gp');
   await expect(page).toHaveURL(/\/welcome$/);
 
   // Onboarding: intro → exam → date → start mode → daily goal.

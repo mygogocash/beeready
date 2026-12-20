@@ -23,7 +23,7 @@ async function shot(page: Page, name: string, scrollTo?: string) {
 
 /** A new guest through onboarding (scratch start, goal 20), ending on home. */
 async function onboard(page: Page) {
-  await page.goto('/');
+  await page.goto('/?app=gp');
   await expect(page).toHaveURL(/\/welcome$/);
   await id(page, 'onboarding-next').click();
   await id(page, 'exam-option-ocsc-a-bachelor').click();
@@ -138,7 +138,7 @@ test('a deletion whose answer never arrived is finished on the next visit, befor
   // request, learns the account is gone, and wipes this device like a normal deletion.
   await page.unroute('**/api/account/delete');
   await context.addCookies(cookies);
-  await page.goto('/');
+  await page.goto('/?app=gp');
   await expect.poll(() => pendingDeletionKeys(page)).toEqual([]);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.profile.v1'))).toBeNull();
   await expect.poll(async () => (await me(page.request))?.id ?? null).not.toBeNull();
@@ -160,7 +160,7 @@ test('another open tab of a deleted guest uploads none of its unsent sets and ke
   // A second tab of the same guest finishes a lesson while its set cannot be sent.
   const other = await context.newPage();
   await other.route('**/api/attempts', (route) => route.abort('failed'));
-  await other.goto('/');
+  await other.goto('/?app=gp');
   await id(other, 'unit-start').first().click();
   await expect(id(other, 'lesson-progress')).toBeVisible();
   for (let i = 0; i < 20; i++) {
@@ -230,7 +230,7 @@ test('a delete request with no outcome yet: syncing waits for it, then carries o
   // Next visit: "no such deletion" is not final yet, so nothing is created, adopted or uploaded.
   const calls: string[] = [];
   page.on('request', (r) => calls.push(new URL(r.url()).pathname));
-  await page.goto('/');
+  await page.goto('/?app=gp');
   await expect.poll(() => calls.filter((p) => p === '/api/account/deletion').length).toBeGreaterThan(0);
   await page.waitForTimeout(1000);
   expect(calls.filter((p) => p === '/api/me' || p === '/api/attempts' || p === '/api/progress')).toEqual([]);
@@ -415,7 +415,7 @@ test("a guest's unsent sets are not handed to the account that replaces its sess
   // tab of this browser becomes a new guest.
   await context.clearCookies();
   const other = await context.newPage();
-  await other.goto('/');
+  await other.goto('/?app=gp');
   await expect.poll(async () => (await me(other.request))?.id ?? null).not.toBeNull();
   const second = (await me(other.request))!;
   expect(second.id).not.toBe(first.id);

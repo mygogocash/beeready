@@ -35,7 +35,7 @@ function unitAnswers(unitId: string): number[] {
 }
 
 async function onboard(page: Page) {
-  await page.goto('/');
+  await page.goto('/?app=gp');
   await expect(page).toHaveURL(/\/welcome$/);
   await id(page, 'onboarding-next').click();
   await id(page, 'exam-option-ocsc-a-bachelor').click();
