@@ -200,9 +200,9 @@ function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean;
 
 export function CookieConsent() {
   const wide = useWindowDimensions().width >= 700;
-  // The free exam's buttons and the full ranking's own row sit at the bottom: no chip over them.
+  // The free exam's buttons, the full ranking's own row and the welcome buttons sit at the bottom: no chip over them.
   const path = usePathname();
-  const noChip = path === '/free-rank' || path === '/free' || path === '/kru/receipt' || path === '/kru/lesson';
+  const noChip = path === '/free-rank' || path === '/free' || path === '/kru/receipt' || path === '/kru/lesson' || path === '/kru/welcome';
   const ours = path.startsWith('/kru') || path.startsWith('/free');
   const shared = useConsent();
   const [ready, setReady] = useState(false);

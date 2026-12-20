@@ -19,7 +19,7 @@ import {
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { Button, ChoiceChips, CircleButton, DayCell, Highlight, MarkSwatch, Popup, Text, TextField } from '@/components/bee';
+import { Button, ChoiceChips, CircleButton, DayCell, Highlight, MarkSwatch, Popup, Sticker, Text, TextField } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi, newClientId } from '@/lib/kru-api';
 import { getKruMe, useKruCatalog } from '@/lib/kru-hooks';
@@ -40,7 +40,11 @@ function Dot({ mark }: { mark: CalendarMark }) {
   return <MarkSwatch kind={mark.type} plan={mark.source === 'plan'} size={9} />;
 }
 
-export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; onChanged: () => void }) {
+/**
+ * `guest`: guest mode shows the official dates and the suggested plan, but the add buttons become one
+ * line plus a sign-up button (adding your own marks needs an account).
+ */
+export function CalendarBlock({ data, onChanged, guest }: { data: KruCalendarResponse; onChanged: () => void; guest?: { onLocked: () => void } }) {
   const [y0, m0] = data.today.split('-').map(Number) as [number, number];
   const { catalog } = useKruCatalog();
   const [ym, setYm] = useState({ y: y0, m: m0 });
@@ -144,6 +148,17 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
             </Pressable>
           ))}
         </View>
+        {guest ? (
+          <View testID="calendar-guest" className="gap-2">
+            <View className="flex-row items-center gap-1.5">
+              <Sticker name="state-lock" size={16} />
+              <Text variant="small" tone="muted">
+                วันสมัครและวันสอบจริงใส่ไว้ให้แล้ว
+              </Text>
+            </View>
+            <Button variant="outline" size="md" block label="สมัครเพื่อจดแผนของฉันเอง" onPress={guest.onLocked} testID="calendar-guest-signup" />
+          </View>
+        ) : (
         <View className="flex-row flex-wrap gap-2">
           {MARK_TYPES.map((t) => (
             <Pressable
@@ -158,6 +173,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
             </Pressable>
           ))}
         </View>
+        )}
       </View>
       <View className="min-w-full lg:min-w-[240px] flex-1 gap-4">
         <Highlight size="small">นับถอยหลังวันสอบ</Highlight>

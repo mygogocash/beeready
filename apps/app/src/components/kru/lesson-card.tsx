@@ -1,5 +1,5 @@
 import { type KruLessonInfo, type KruLessonTier, kruSubject } from '@beeready/shared';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { Card, InView, LinkCard, Pill, StatusTag, Text } from '@/components/bee';
 import { useKruCatalog } from '@/lib/kru-hooks';
@@ -16,11 +16,14 @@ export function LessonCard({
   understanding,
   wide,
   highlightMajor,
+  onLocked,
 }: {
   lesson: KruLessonInfo;
   understanding: number | null;
   wide?: boolean;
   highlightMajor?: boolean;
+  /** Guest mode: the card opens the sign-up sheet instead of the lesson. */
+  onLocked?: () => void;
 }) {
   const { catalog } = useKruCatalog();
   const subject = kruSubject(catalog, lesson.subjectId);
@@ -51,7 +54,13 @@ export function LessonCard({
       </Text>
       {/* Status sits on the bottom line of every card in a row; a 1-line description leaves blank space above it (L, 13:57). */}
       <View className="mt-2 md:mt-3">
-        {understanding !== null ? <StatusTag status="ok" label="เรียนแล้ว" /> : <StatusTag status="neutral" label="ยังไม่ได้เรียน" />}
+        {onLocked ? (
+          <StatusTag status="neutral" label="สำหรับสมาชิก" />
+        ) : understanding !== null ? (
+          <StatusTag status="ok" label="เรียนแล้ว" />
+        ) : (
+          <StatusTag status="neutral" label="ยังไม่ได้เรียน" />
+        )}
       </View>
     </View>
   );
@@ -60,7 +69,13 @@ export function LessonCard({
   const width = wide ? 'w-[calc(50%-6px)] md:w-[48%] lg:w-[23%]' : 'w-[236px] md:w-[260px]';
   // flex-1: every card in a row stretches to the tallest one (the status pill sits on one line).
   const cls = wide ? 'w-full flex-1 md:min-h-[220px]' : `${width} flex-1 md:min-h-[220px]`;
-  const card = lesson.ready ? (
+  const card = onLocked && lesson.ready ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${lesson.title} (สำหรับสมาชิก)`} onPress={onLocked} testID={`lesson-card-${lesson.id}`} className={cls}>
+      <Card tone="white" size="box" padded={false} className="w-full flex-1">
+        {body}
+      </Card>
+    </Pressable>
+  ) : lesson.ready ? (
     <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" padded={false} className={cls} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
       {body}
     </LinkCard>

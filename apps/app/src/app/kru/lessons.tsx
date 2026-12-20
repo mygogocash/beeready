@@ -5,11 +5,12 @@ import { Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewSt
 
 import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text, TextField, TextLink, webTransition } from '@/components/bee';
 
+import { LockSheet } from '@/components/kru/guest';
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
-import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
+import { useKruCatalog, useKruMe, useKruOwnedData, useKruSignedOut } from '@/lib/kru-hooks';
 import { openPrint } from '@/lib/kru-print';
 import { showToast } from '@/lib/kru-toast';
 
@@ -50,6 +51,9 @@ export default function AllLessons() {
   const { part: partParam } = useLocalSearchParams<{ part?: string }>();
   const { catalog, failed: catalogFailed, reload: reloadCatalog } = useKruCatalog();
   const me = useKruMe({ redirect: false, requireProfile: false });
+  // Guest mode (signed out): the list is open to look at; a lesson opens the sign-up sheet.
+  const guest = useKruSignedOut() && !me;
+  const [locked, setLocked] = useState<KruLessonInfo | null>(null);
   const part = kruPart(catalog, partParam ?? 'a') ?? kruPart(catalog, 'a')!;
   const learnerMajorId = me?.profile?.majorId ?? null;
   const [subject, setSubject] = useState('all');
@@ -108,8 +112,8 @@ export default function AllLessons() {
   };
 
   return (
-    <KruPage testID="kru-lessons">
-      <BackLink href={`/kru/part?id=${part.id}`} label="กลับ" />
+    <KruPage testID="kru-lessons" auth={guest ? 'public' : undefined}>
+      <BackLink href={guest ? '/kru' : `/kru/part?id=${part.id}`} label="กลับ" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
       <SectionTitle title="บทเรียนทั้งหมด" sub={`บทเรียนทั้งหมดของ ${part.title}`} />
       <PrintAllRow partId={part.id} />
@@ -187,7 +191,7 @@ export default function AllLessons() {
             failed load offers a retry instead of showing every lesson as unrated. */}
         {lessons.error ? (
           <ErrorState message={loadErrorMessage(lessons.error, 'โหลดความเข้าใจของแต่ละบทไม่สำเร็จ')} onRetry={lessons.reload} />
-        ) : catalogFailed ? (
+        ) : catalogFailed && !guest ? (
           <ErrorState
             message="โหลดรายการบทเรียนล่าสุดไม่สำเร็จ กำลังแสดงรายการพื้นฐาน"
             onRetry={() => {
@@ -207,6 +211,7 @@ export default function AllLessons() {
                 lesson={l}
                 understanding={understanding(l.id)}
                 highlightMajor={part.id === 'b' && isMyMajor(l)}
+                onLocked={guest ? () => setLocked(l) : undefined}
               />
             ))}
           </View>
@@ -222,6 +227,12 @@ export default function AllLessons() {
           />
         )}
       </View>
+      <LockSheet
+        visible={!!locked}
+        onClose={() => setLocked(null)}
+        title={locked?.title ?? ''}
+        returnTo={locked ? `/kru/lesson?id=${locked.id}` : undefined}
+      />
       <Popup visible={!!popup} onClose={() => setPopup(null)} title="ตัวกรอง" testID="lesson-filter-popup">
         {popup ? (
           <View className="gap-6">

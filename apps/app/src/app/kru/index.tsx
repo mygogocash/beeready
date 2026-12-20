@@ -1,22 +1,10 @@
-import {
-  type KruMeResponse,
-  type KruPartId,
-  greeting,
-} from "@beeready/shared";
-import { Link, useFocusEffect } from "expo-router";
+import { type KruMeResponse, greeting } from "@beeready/shared";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 
 import {
-  ArrowUpRight,
-  Art,
-  type ArtName,
-  Card,
-  type CardTone,
   color,
-  EdgeRow,
-  hardShadow,
-  Highlight,
   Loading,
   ErrorState,
   Sticker,
@@ -25,7 +13,9 @@ import {
 } from "@/components/bee";
 import { FocusChips } from "@/components/kru/analysis";
 import { CalendarBlock } from "@/components/kru/calendar";
+import { GuestHome } from "@/components/kru/guest";
 import { KruPage, SectionTitle } from "@/components/kru/page";
+import { PartCards } from "@/components/kru/part-cards";
 import {
   errorMessage,
   kruApi,
@@ -34,40 +24,22 @@ import {
 import { ApiError } from "@/lib/api";
 import {
   refreshKruMe,
-  useKruCatalog,
   useKruData,
   useKruMe,
+  useKruSignedOut,
 } from "@/lib/kru-hooks";
-
-/** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art and Thai subtitle. */
-const PART_LOOK: Record<
-  KruPartId,
-  { tone: CardTone; art: ArtName; tag: string }
-> = {
-  a: { tone: "cream", art: "part-a", tag: "ความรู้ทั่วไป" },
-  b: { tone: "honey", art: "part-b", tag: "วิชาชีพครู" },
-  c: { tone: "cocoa", art: "part-c", tag: "สัมภาษณ์และแฟ้ม" },
-};
+import { hasSeenWelcome, takeReturnTo } from "@/lib/onboarding";
 
 /** Home: greeting, focus analysis (all parts vs 60%), the Parts cards and the calendar. Same page on every device. */
-/** "เร็ว ๆ นี้" sticker in the top-right corner of a part card whose content is not ready (L picked 5B). */
-function SoonBadge({ dark, testID }: { dark: boolean; testID?: string }) {
-  return (
-    <View
-      testID={testID}
-      pointerEvents="none"
-      style={[{ transform: [{ rotate: "8deg" }] }, hardShadow(4, color.ink)]}
-      className={`absolute right-6 top-6 rounded-[14px] border-[1.5px] border-cocoa-900 px-4 py-2 md:right-8 md:top-8 ${dark ? "bg-hive-500" : "bg-white"}`}
-    >
-      <Text variant="h4" weight="bold">
-        เร็ว ๆ นี้
-      </Text>
-    </View>
-  );
-}
-
 export default function KruHome() {
-  const me = useKruMe();
+  // Signed out: guest mode (the same home with guest versions of the personal blocks) instead of
+  // the log-in page; the app intro comes first, once per device.
+  const signedOut = useKruSignedOut();
+  const me = useKruMe({ redirect: false });
+  useEffect(() => {
+    if (signedOut && !hasSeenWelcome()) router.replace("/kru/welcome");
+  }, [signedOut]);
+  if (signedOut && !me) return <GuestHome />;
   // The learner's data loads for the learner shown, and only once known: another learner signing in
   // (another tab) remounts the page, so nothing of the one before stays on screen (an open
   // calendar popup closes with it).
@@ -81,9 +53,12 @@ export default function KruHome() {
 }
 
 function HomeBody({ me }: { me: KruMeResponse }) {
-  const narrow = useWindowDimensions().width < 700;
   const owner = me.user.id;
-  const { catalog, source: catalogSource } = useKruCatalog();
+  // Back from sign-up or log-in that started on a locked item in guest mode: open that item again.
+  useEffect(() => {
+    const to = takeReturnTo();
+    if (to) router.push(to as never);
+  }, []);
   const analysis = useKruData(() => kruApi.analysis(owner), [], {
     toast: false,
   });
@@ -169,90 +144,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
       ) : null}
 
       <SectionTitle title="ภาคสอบ" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
-      {/* Phones: the 3 ภาค cards slide sideways (L, 2026-12-20); tablets stack, desktop sits in one row. */}
-      <PartRow narrow={narrow}>
-        {catalog.parts.map((p) => {
-          const look = PART_LOOK[p.id];
-          const dark = look.tone === "cocoa";
-          const partSetCount = catalog.sets.filter(
-            (s) => s.partId === p.id,
-          ).length;
-          const isReady =
-            p.contentReady || partSetCount > 0 || p.format === "portfolio";
-          const card = (
-            <Card
-              tone={look.tone}
-              size="panel"
-              shadow
-              className={`relative justify-between gap-4 ${narrow ? "min-h-[360px] w-[272px]" : "min-h-[440px] lg:min-h-[515px]"}`}
-              outline
-            >
-              <View className="gap-1">
-                <Highlight
-                  size="h3"
-                  tone={look.tone === "cream" ? "honey" : "white"}
-                >
-                  {p.title}
-                </Highlight>
-                <Highlight
-                  size="h3"
-                  tone={look.tone === "cream" ? "honey" : "white"}
-                >
-                  {look.tag}
-                </Highlight>
-                {partSetCount > 0 && catalogSource === "r2" ? (
-                  <Text
-                    variant="caption"
-                    tone={dark ? "white70" : "muted"}
-                    className="mt-1"
-                  >
-                    {`${partSetCount} ชุดฝึกพร้อมทำ`}
-                  </Text>
-                ) : null}
-              </View>
-              <View className="items-center">
-                <Art name={look.art} width={narrow ? 210 : 280} />
-              </View>
-              <View className="flex-row items-center gap-3">
-                <View
-                  className={`h-[41px] w-[41px] items-center justify-center rounded-full ${dark ? "bg-white" : "bg-cocoa-900"}`}
-                >
-                  <ArrowUpRight size={20} color={color.sky} />
-                </View>
-                <Text variant="lead" tone={dark ? "white" : "ink"}>
-                  เข้าไปดู
-                </Text>
-              </View>
-              {isReady ? null : (
-                <SoonBadge dark={dark} testID={`part-soon-${p.id}`} />
-              )}
-            </Card>
-          );
-          // Not ready yet (เร็ว ๆ นี้): the card shows but can't be tapped.
-          if (!isReady)
-            return (
-              <View
-                key={p.id}
-                testID={`part-card-${p.id}`}
-                className="lg:flex-1"
-              >
-                {card}
-              </View>
-            );
-          return (
-            <Link key={p.id} href={`/kru/part?id=${p.id}`} asChild>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel={p.title}
-                testID={`part-card-${p.id}`}
-                className="lg:flex-1"
-              >
-                {card}
-              </Pressable>
-            </Link>
-          );
-        })}
-      </PartRow>
+      <PartCards />
 
 
       {shownCalendar ? (
@@ -275,13 +167,5 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         />
       ) : null}
     </KruPage>
-  );
-}
-
-function PartRow({ narrow, children }: { narrow: boolean; children: React.ReactNode }) {
-  return narrow ? (
-    <EdgeRow testID="part-row">{children}</EdgeRow>
-  ) : (
-    <View className="flex-col gap-6 lg:flex-row lg:gap-10">{children}</View>
   );
 }

@@ -215,6 +215,23 @@ export function useKruMeFailed(): boolean {
   );
 }
 
+/**
+ * True once the learner is known to be signed out (no session, nothing in flight, no LINE auto
+ * log-in on its way): the ครูผู้ช่วย home then shows guest mode instead of sending them to log-in.
+ */
+export function useKruSignedOut(): boolean {
+  const signedOut = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => meSignedOut && !me && !meSessionEvicted,
+    () => false,
+  );
+  const liffPending = useLiffAutoLoginPending();
+  return signedOut && !liffPending;
+}
+
 /** The learner, loaded once per page load. `requireProfile` sends sign-ups without one to register step 1. */
 export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean } = { redirect: true, requireProfile: true }) {
   const value = useSyncExternalStore(

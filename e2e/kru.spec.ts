@@ -214,3 +214,29 @@ test('landing hides the old register form, redirects CTAs to /kru/login, and Bee
   await page.getByRole('link', { name: 'BeeReady หน้าแรก' }).first().click();
   await expect(page).toHaveURL(/\/kru\/?$/);
 });
+
+test('signed out: welcome screens, then guest home; a lesson opens the sign-up sheet', async ({ page }) => {
+  // First open goes to the welcome screens; "ลองดูก่อน" shows the guest home instead of the login page.
+  await page.goto('/kru');
+  await expect(page).toHaveURL(/\/kru\/welcome/);
+  await expect(page.getByTestId('welcome-next')).toBeVisible();
+  // Answer the cookie banner first: on a phone it sits over the welcome buttons.
+  await page.getByRole('button', { name: 'ไม่ยอมรับ' }).click();
+  await page.getByTestId('welcome-skip').click();
+  await page.getByTestId('welcome-guest').click();
+  await expect(page.getByTestId('kru-guest-home')).toBeVisible();
+  await expect(page.getByTestId('guest-free-exam')).toBeVisible();
+  // Seen once: the next open goes straight to the guest home.
+  await page.goto('/kru');
+  await expect(page.getByTestId('kru-guest-home')).toBeVisible();
+  await expect(page).toHaveURL(/\/kru\/?$/);
+  // The lesson list is open to look at; opening a lesson asks to sign up.
+  await page.goto('/kru/lessons?part=a');
+  await page.locator('[data-testid^="lesson-card-"]').first().click();
+  await expect(page.getByTestId('lock-sheet')).toBeVisible();
+  await page.getByTestId('lock-sheet-later').click();
+  await expect(page.getByTestId('lock-sheet')).toBeHidden();
+  await page.locator('[data-testid^="lesson-card-"]').first().click();
+  await page.getByTestId('lock-sheet-signup').click();
+  await expect(page).toHaveURL(/\/kru\/register/);
+});
