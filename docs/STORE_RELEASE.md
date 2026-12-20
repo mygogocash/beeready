@@ -11,23 +11,23 @@ Preparation checklist and release runbook for publishing **BeeReady** (`ing.beer
 These actions require owner identity, billing, or organisation credentials and cannot be automated in CI:
 
 ### Apple Developer Program & App Store Connect (GoGo Org)
-- Use the existing **GoGo organisation** Apple Developer account (no new \$99/yr enrollment needed).
-- Record the GoGo **Apple Team ID** (for EAS credentials / App Store Connect).
-- **Finalized Bundle ID / Package Name:** `ing.beeready.app` is finalized across `apps/app/app.json` (`ios.bundleIdentifier`, `android.package`) and `apps/app/eas.json` (`submit.production.ios.bundleIdentifier`). Because App Store & Play Store IDs are permanent once created, verify it matches `ing.beeready.app` when creating the store records.
-- In **App Store Connect** (under GoGo org), create the app record:
-  - Name: `BeeReady` (see Section 3 for localized Thai metadata)
-  - Bundle ID: `ing.beeready.app`
+- Use the existing **GoGo organisation** Apple Developer account (`GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP`, Team ID **`N66J8AA6TA`** — no new \$99/yr enrollment needed).
+- Explicit Bundle ID **`ing.beeready.app`** is registered on Apple Developer and finalized across `apps/app/app.json` (`ios.bundleIdentifier`, `android.package`) and `apps/app/eas.json` (`submit.production.ios.bundleIdentifier`).
+- App Store Connect app record created (draft `Prepare for Submission`):
+  - Name: `BeeReady: เตรียมสอบ ก.พ.` (subtitle: `ฝึกข้อสอบภาค ก และดูคำอธิบาย`)
+  - Bundle ID / SKU: `ing.beeready.app`
   - Primary language: Thai (`th`)
-  - SKU: matches finalized Bundle ID
-- Record the numeric **App Store Connect App ID** (`ascAppId`) and add it under `submit.production.ios.ascAppId` in `apps/app/eas.json` when ready for automated submission.
+  - **App Store Connect App ID (`ascAppId`): `6849731909`** (configured in `apps/app/eas.json` under `submit.production.ios.ascAppId`, along with `appleTeamId: "N66J8AA6TA"`).
+- Saved draft metadata: Primary Category `Education`, Privacy Policy `https://beeready.ing/kru/privacy`, Support URL `https://beeready.ing`, Copyright `2026 Formula L Co., Ltd.`, guest review (`Sign-in required` unchecked), and Option A Reader Review Notes.
 - Grant developer/app-manager access as needed in App Store Connect → Users and Access.
 
 ### Google Play Console (GoGo Org)
-- Use the existing **GoGo organisation** Google Play Developer account (no new \$25 registration needed).
-- Create the app record:
-  - Package name: `ing.beeready.app`
-  - Default language: Thai (`th-TH`)
+- Use the existing **GoGo organisation** Google Play Developer account (`GoGoCash`, Account ID **`7809578781158392361`** — no new \$25 registration needed).
+- App record created (**Play App ID: `4973032729772721663`**, draft `2/12` setup tasks done):
+  - Package name: `ing.beeready.app` (reserved & available)
+  - Default language: Thai (`th`)
   - App type: App (Free)
+  - Saved drafts: Privacy Policy `https://beeready.ing/kru/privacy`, Category `Education`, Contact (`info@formulal.cc`, `https://beeready.ing`), and Main store listing draft (`BeeReady: เตรียมสอบ ก.พ.`). Account deletion URL `https://beeready.ing/account` goes in Data safety.
 - Create a Google Cloud service account linked to Play Console (Release Manager / Internal testing upload permission) and configure its JSON key in **EAS Credentials** (never commit the JSON key to git).
 - Upload the **first** `.aab` manually to the **Internal testing** track in Play Console (Google Play requires the first upload via the web console before API/EAS automated submissions work).
 

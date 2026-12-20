@@ -92,7 +92,7 @@ export function MenuPanel({
   );
 }
 
-export function FooterBar({ links, lineLabel = 'แอดไลน์ @beeready', tagline, copyright }: { links: { label: string; href: Href }[]; lineLabel?: string; tagline: string; copyright: string }) {
+export function FooterBar({ links, lineLabel = 'แอดไลน์ @614mmwyf', tagline, copyright }: { links: { label: string; href: Href }[]; lineLabel?: string; tagline: string; copyright: string }) {
   return (
     <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
       <View className="flex-row flex-wrap items-center justify-between gap-6">

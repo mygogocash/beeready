@@ -9,11 +9,11 @@ import { useTrialDays, withDays } from '@/lib/trial-days';
  * section 20, transfers under sections 28-29, the rights in sections 30-36) and common practice of
  * Thai and international ed-tech services. The owner chose to publish without a lawyer's review
  * (2026-12-13). The operator is Formula L Co., Ltd. (LEGAL_ENTITY, as registered with the
- * Department of Business Development). The LINE OA is still the planned one.
+ * Department of Business Development). The LINE OA is @614mmwyf (BeeReady).
  */
 
 export const LEGAL_UPDATED = '13 ธันวาคม 2569';
-export const LEGAL_CONTACT = { email: 'info@formulal.cc', line: '@beeready' } as const;
+export const LEGAL_CONTACT = { email: 'info@formulal.cc', line: '@614mmwyf' } as const;
 
 /** The company that runs BeeReady (registered 11 Sep 2569, Surin; the registration number is also its tax ID). */
 export const LEGAL_ENTITY = {
