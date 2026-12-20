@@ -12,9 +12,12 @@ import {
   type DeleteAccountResponse,
   type DisplayNameRequest,
   type ExportedAccount,
+  FREE_ROUND_QUESTIONS,
   type FeaturesResponse,
+  KRU_CATALOG,
   type MeResponse,
   type Profile,
+  type PublicConfigResponse,
   RANKING_DAILY_XP_CAP,
   RANKING_TOP,
   RANKING_WEEKS,
@@ -25,6 +28,7 @@ import {
   type ReportRequest,
   type ReviewItem,
   SERVER_SCORED_KINDS,
+  SITE_CONFIG,
   type TutorResponse,
   UnknownQuestionError,
   bangkokDay,
@@ -51,7 +55,7 @@ import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
 import { freeRoundRoutes } from './free-round';
 import { promptpayRoutes } from './promptpay';
 import { readJsonLimited } from './http';
-import { promoRoutes } from './promo';
+import { promoConfig, promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, appleEnabled, appleWebEnabled, emailVerificationOn, firebaseWebConfig, googleEnabled, lineEnabled, phoneEnabled } from './env';
@@ -59,7 +63,7 @@ import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
-import { SETTING_KEYS, type SettingKey, loadSettings, maxDevices, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
+import { SETTING_KEYS, type SettingKey, activeOfficialDates, activePricing, loadSettings, maxDevices, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
 import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from './reports';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
 import { type ScoredAttempt, type StoredAnswer, type UserProgress, isUserDeleted, kruObjectName } from './progress-do';
@@ -383,6 +387,19 @@ app.get('/features', async (c) => {
     env: new URL(c.env.BETTER_AUTH_URL).hostname,
     maxDevices: maxDevices(),
     posthog: posthogConfig(c.env),
+  };
+  return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
+});
+
+app.get('/public-config', async (c) => {
+  await loadSettings(c.env.DB).catch(() => undefined);
+  const body: PublicConfigResponse = {
+    officialDates: activeOfficialDates(),
+    pricing: activePricing(),
+    trialDays: promoConfig(c.env).trialDays,
+    maxDevices: maxDevices(),
+    passPct: KRU_CATALOG.passPct,
+    freeRoundSize: FREE_ROUND_QUESTIONS,
   };
   return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
 });
@@ -861,21 +878,24 @@ const site = new Hono<AppEnv>();
 site.get('/', async (c) => {
   const user = await requireUser(c).catch(() => null);
   if (user && !user.isAnonymous) return c.redirect('/kru', 302);
-  const page = await c.env.ASSETS!.fetch(new Request(new URL('/landing', c.req.url), c.req.raw));
+  // Serve dist/index.html (which pre-renders <LandingScreen />) for "/" so Expo Router's client
+  // hydration matches the exact route tree and suspense boundaries without React #418 errors.
+  const page = await c.env.ASSETS!.fetch(c.req.raw);
   const res = new Response(page.body, page);
   res.headers.set('Cache-Control', 'private, no-cache');
   res.headers.set('Vary', 'Cookie');
+  const origin = new URL(c.env.BETTER_AUTH_URL || SITE_CONFIG.prodOrigin).origin;
   res.headers.set(
     'Link',
-    '<https://beeready.ing/llms.txt>; rel="alternate"; type="text/markdown", <https://beeready.ing/sitemap.xml>; rel="sitemap"; type="application/xml"',
+    `<${origin}/llms.txt>; rel="alternate"; type="text/markdown", <${origin}/sitemap.xml>; rel="sitemap"; type="application/xml"`,
   );
   return res;
 });
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
-const CANONICAL_PROD_HOST = 'beeready.ing';
-const CANONICAL_REDIRECT_HOSTS = new Set(['www.beeready.ing']);
+const CANONICAL_PROD_HOST = SITE_CONFIG.prodHost;
+const CANONICAL_REDIRECT_HOSTS = new Set<string>([SITE_CONFIG.wwwHost]);
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);

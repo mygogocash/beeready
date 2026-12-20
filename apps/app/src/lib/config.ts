@@ -1,3 +1,5 @@
+import { SITE_CONFIG } from '@beeready/shared';
+
 /**
  * LIFF IDs are public identifiers (they appear in https://liff.line.me/<id> links), so they live in
  * code. Each deployed environment has its own LIFF app because the endpoint URL differs.
@@ -6,7 +8,7 @@
 const LIFF_ID_BY_HOST: Record<string, string> = {
   'beeready-dev.myinternal.workers.dev': '2013293537-UlFHmsCn',
   'beeready-staging.myinternal.workers.dev': '2013293538-xNLJMJZF',
-  'beeready.ing': '2013293539-SBdHVPy1',
+  [SITE_CONFIG.prodHost]: '2013293539-SBdHVPy1',
 };
 
 /**

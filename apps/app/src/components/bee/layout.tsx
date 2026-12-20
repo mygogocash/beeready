@@ -1,3 +1,4 @@
+import { SITE_CONFIG, copyrightLine } from '@beeready/shared';
 import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Platform, Pressable, View } from 'react-native';
@@ -115,16 +116,16 @@ export function FooterBar({
   links,
   homeHref,
   fullReload = false,
-  lineLabel = 'แอดไลน์ @614mmwyf',
+  lineLabel = `แอดไลน์ ${SITE_CONFIG.lineOaHandle}`,
   tagline,
-  copyright,
+  copyright = copyrightLine(),
 }: {
   links: { label: string; href: Href }[];
   homeHref?: Href;
   fullReload?: boolean;
   lineLabel?: string;
   tagline: string;
-  copyright: string;
+  copyright?: string;
 }) {
   return (
     <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">

@@ -1,4 +1,4 @@
-import { type PaymentRow, bangkokDay, formatThaiDate } from '@beeready/shared';
+import { type PaymentRow, SITE_CONFIG, bangkokDay, formatThaiDate } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, Share, View } from 'react-native';
@@ -127,7 +127,7 @@ export default function ReceiptPage() {
               <PT className="font-bold text-[#1F7A43]">{row.refunded ? 'คืนเงินแล้ว' : '✓ ชำระแล้ว'}</PT>
             </View>
           </View>
-          <PT className="mt-10 text-center text-[13px] text-[#6A5646]">ขอบคุณที่เตรียมสอบกับ BeeReady · ติดต่อ info@formulal.cc</PT>
+          <PT className="mt-10 text-center text-[13px] text-[#6A5646]">{`ขอบคุณที่เตรียมสอบกับ ${SITE_CONFIG.name} · ติดต่อ ${SITE_CONFIG.supportEmail}`}</PT>
         </View>
       )}
     </ScrollView>

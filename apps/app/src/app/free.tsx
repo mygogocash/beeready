@@ -6,6 +6,10 @@ import {
   type FreeRoundGradeResponse,
   type FreeRoundResponse,
   DEFAULT_PRICING,
+  DEFAULT_PROMO,
+  FREE_ROUND_QUESTIONS,
+  KRU_CATALOG,
+  PASS_DAYS,
   type PromoResponse,
 } from '@beeready/shared';
 import { Link } from 'expo-router';
@@ -27,6 +31,7 @@ import { useKruFonts } from '@/lib/fonts';
 import { freePlayerId, saveFreeProfile, savedFreeProfile } from '@/lib/free-player';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { captureRef } from '@/lib/ref';
+import { useTrialDays, withDays } from '@/lib/trial-days';
 
 /** "04:05:09" until the round ends. */
 function countdown(ms: number): string {
@@ -194,7 +199,7 @@ function Intro({ left, onStart }: { left: number; onStart: () => void }) {
         </Fx>
       </View>
       <View className="mt-6 w-full max-w-[520px] flex-row gap-2.5">
-        {([['10', 'ข้อ / วัน'], ['4', 'วิชา'], ['60%', 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
+        {([[String(FREE_ROUND_QUESTIONS), 'ข้อ / วัน'], ['4', 'วิชา'], [`${KRU_CATALOG.passPct}%`, 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
           <Fx key={big} kind="pop" delay={640 + i * 110} style={{ flex: 1 }}>
             <Tile big={big} small={small} />
           </Fx>
@@ -288,7 +293,9 @@ function Result({
   const [failed, setFailed] = useState(false);
   const [promo, setPromo] = useState<PromoResponse | null>(null);
   const [prices, setPrices] = useState<BillingStatus['prices'] | null>(null);
-  const text = useMemo(() => SIGNUP_TEXTS[Math.floor(Math.random() * SIGNUP_TEXTS.length)]!, []);
+  const trialDays = useTrialDays();
+  const rawText = useMemo(() => SIGNUP_TEXTS[Math.floor(Math.random() * SIGNUP_TEXTS.length)]!, []);
+  const text = { ...rawText, sub: withDays(rawText.sub, trialDays) };
 
   function grade() {
     setFailed(false);
@@ -339,21 +346,21 @@ function Result({
       <View style={{ backgroundColor: C.cocoa }} className="relative mt-4 gap-5 overflow-hidden rounded-[28px] p-5 md:gap-6 md:p-8" testID="free-score-card">
         <View pointerEvents="none" style={{ position: 'absolute', right: -60, top: -60, width: 200, height: 200, borderRadius: 100, backgroundColor: C.honey, opacity: 0.14 }} />
         <View pointerEvents="none" style={{ position: 'absolute', left: -50, bottom: -70, width: 170, height: 170, borderRadius: 85, backgroundColor: C.sky, opacity: 0.12 }} />
-        {pct >= 60 ? <Burst /> : null}
+        {pct >= KRU_CATALOG.passPct ? <Burst /> : null}
         <View className="flex-row items-center gap-4 md:gap-6">
           <ScoreRing pct={pct} sparks={!returning} />
           <View className="flex-1 gap-1.5">
             <Tag>คะแนน</Tag>
             <T className="text-lg font-bold md:text-2xl" style={{ color: '#fff' }}>ถูก {right} จาก {results.length} ข้อ</T>
-            <View className="self-start rounded-full px-3 py-1" style={{ backgroundColor: pct >= 60 ? '#3FA66B' : C.honeySoft }}>
-              <T className="text-sm font-bold" style={{ color: pct >= 60 ? '#fff' : C.cocoa }}>{pct >= 60 ? 'ผ่านเกณฑ์ 60% แล้ว' : `อีก ${need} ข้อก็ผ่าน 60%`}</T>
+            <View className="self-start rounded-full px-3 py-1" style={{ backgroundColor: pct >= KRU_CATALOG.passPct ? '#3FA66B' : C.honeySoft }}>
+              <T className="text-sm font-bold" style={{ color: pct >= KRU_CATALOG.passPct ? '#fff' : C.cocoa }}>{pct >= KRU_CATALOG.passPct ? `ผ่านเกณฑ์ ${KRU_CATALOG.passPct}% แล้ว` : `อีก ${need} ข้อก็ผ่าน ${KRU_CATALOG.passPct}%`}</T>
             </View>
           </View>
         </View>
         <View className="h-px" style={{ backgroundColor: '#ffffff26' }} />
         <View className="gap-3">
           {subjects.map((s, si) => {
-            const low = s.right / s.total < 0.6;
+            const low = s.right / s.total < KRU_CATALOG.passPct / 100;
             return (
               <View key={s.name} className="flex-row items-center gap-3">
                 <View className="h-3 w-3 rounded-full" style={{ backgroundColor: SUBJECT_DOTS[si % SUBJECT_DOTS.length] }} />
@@ -429,10 +436,10 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
   const native = isNativeCompanionMode(); // Option A: no paid prices or buy buttons on iOS/Android
   const year = prices?.year ?? { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year };
   const month = prices?.month ?? { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month };
-  const days = promo && promo.left > 0 ? promo.days : (promo?.trialDays ?? 30);
+  const days = promo && promo.left > 0 ? promo.days : (promo?.trialDays ?? DEFAULT_PROMO.trialDays);
   const cards = [
-    { key: 'year', name: 'รายปี', price: `฿${year.price}`, list: year.list > year.price ? `฿${year.list}` : null, per: '/ 365 วัน', note: year.price < 365 ? 'ไม่ถึงวันละบาท' : 'จ่ายครั้งเดียว', perks: ['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์'], button: 'เลือกรายปี', best: true },
-    { key: 'month', name: 'รายเดือน', price: `฿${month.price}`, list: null, per: '/ 30 วัน', note: 'จ่ายครั้งเดียว ไม่ต่ออายุเอง', perks: ['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก'], button: 'เริ่มด้วยรายเดือน', best: false },
+    { key: 'year', name: 'รายปี', price: `฿${year.price}`, list: year.list > year.price ? `฿${year.list}` : null, per: `/ ${PASS_DAYS.year} วัน`, note: year.price < PASS_DAYS.year ? 'ไม่ถึงวันละบาท' : 'จ่ายครั้งเดียว', perks: ['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์'], button: 'เลือกรายปี', best: true },
+    { key: 'month', name: 'รายเดือน', price: `฿${month.price}`, list: null, per: `/ ${PASS_DAYS.month} วัน`, note: 'จ่ายครั้งเดียว ไม่ต่ออายุเอง', perks: ['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก'], button: 'เริ่มด้วยรายเดือน', best: false },
   ];
   return (
     <View className="mt-12 gap-8" testID="free-round-plans">

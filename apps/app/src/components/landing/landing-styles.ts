@@ -182,12 +182,12 @@ export const LANDING_CSS = `
   .br-quote{padding:32px 24px}
 }
 @media (max-width:700px){
-  .br-inner{padding:0 18px}
-  .br-nav{padding:16px 0 6px}
-  .br-brand img{height:38px}
+  .br-inner{padding:0 16px}
+  .br-nav{gap:8px;padding:16px 0 6px}
+  .br-brand img{height:32px}
   .br-nr{gap:6px}
-  .br-login-link{padding:0 8px;font-size:15px}
-  .br-btn-sm{padding:8px 12px;font-size:14px}
+  .br-login-link{padding:0 6px;font-size:14px}
+  .br-btn-sm{padding:8px 12px;font-size:13px}
   .s-hero{padding:20px 0 40px}
   .br-ctas .br-btn{width:100%}
   .br-card-shadow{border-radius:26px;box-shadow:0 3px 0 #2B1A10}
@@ -200,5 +200,13 @@ export const LANDING_CSS = `
   .br-sec{padding-top:48px}
   .br-wr-band{margin-top:48px;padding:44px 0}
   .br-footer{margin-top:52px;padding:36px 0 64px}
+}
+@media (max-width:400px){
+  .br-inner{padding:0 12px}
+  .br-nav{gap:6px}
+  .br-brand img{height:28px}
+  .br-nr{gap:4px}
+  .br-login-link{padding:0 4px;font-size:13px}
+  .br-btn-sm{padding:8px 10px;font-size:13px}
 }
 `;

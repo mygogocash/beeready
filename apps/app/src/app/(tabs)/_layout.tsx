@@ -1,3 +1,4 @@
+import { SITE_CONFIG } from '@beeready/shared';
 import { Slot, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -23,7 +24,7 @@ export default function TabsLayout() {
       setShowLegacyGp(true);
       return;
     }
-    if (window.location.hostname === 'beeready.ing') {
+    if (window.location.hostname === SITE_CONFIG.prodHost) {
       setShowLegacyGp(false);
       return;
     }

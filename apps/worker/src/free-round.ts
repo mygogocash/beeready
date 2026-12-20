@@ -4,6 +4,7 @@ import {
   FREE_MAJORS,
   FREE_NICKNAME_MAX,
   FREE_RANK_MIN_PLAYERS,
+  FREE_ROUND_QUESTIONS,
   type FreePlayerProfile,
   type FreeRankAllResponse,
   type FreeRankResponse,
@@ -29,7 +30,7 @@ import { readJsonLimited } from './http';
  * questions of a round are a fixed shuffle of the practice pool seeded by the round number, so
  * everyone sees the same ones and a round never changes.
  */
-export const ROUND_QUESTIONS = 10;
+export const ROUND_QUESTIONS = FREE_ROUND_QUESTIONS;
 export const ROUND_MS = 86_400_000;
 /** 2026-12-14 00:00 in Bangkok (UTC+7): round 0 starts here. */
 export const ROUND_EPOCH = Date.UTC(2026, 11, 13, 17, 0, 0);

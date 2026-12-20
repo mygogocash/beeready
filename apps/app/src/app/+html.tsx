@@ -1,4 +1,4 @@
-import { headAnalyticsScript } from '@beeready/shared';
+import { SITE_CONFIG, headAnalyticsScript } from '@beeready/shared';
 import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import { type PropsWithChildren } from 'react';
 
@@ -32,7 +32,7 @@ import { WEB_ANALYTICS_TOKEN_BY_HOST } from '@/lib/config';
  */
 const ANALYTICS_SCRIPT = headAnalyticsScript(WEB_ANALYTICS_TOKEN_BY_HOST);
 
-const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search,h=location.hash;try{var r0=new URLSearchParams(q).get('ref');if(r0&&!localStorage.getItem('beeready.ref')){var r=r0.trim().toLowerCase();if(/^[a-z0-9_-]{1,40}$/.test(r))localStorage.setItem('beeready.ref',r)}}catch(e){}var isGp=/[?&]app=gp(?:&|$)/.test(q);var isLanding=(p==='/'&&!isGp)||p==='/landing';if(isLanding){if(sessionStorage.getItem('bee.liff.signedOut')!=='1'){var u=navigator.userAgent||'';var inLiff=/Line\\/\\d+\\.\\d+\\.\\d+\\s+LIFF/.test(u)||(/Line\\/\\d+\\.\\d+\\.\\d+/.test(u)&&/[#&](access_token|context_token|id_token)=/.test(h))||/[?&]liff\\.state=/.test(q)||sessionStorage.getItem('LIFF_STORE:isInClient')==='1';if(inLiff){d.classList.add('bee-redirecting');location.replace('/kru/login'+q+h);return}}return}var legacy={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1,'/welcome':1,'/placement':1,'/account':1};if(location.hostname==='beeready.ing'&&legacy[p]&&!isGp){d.classList.add('bee-redirecting');location.replace('/kru/');return}var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
+const ROUTE_SCRIPT = `(function(){try{var d=document.documentElement,p=location.pathname.replace(/\\/+$/,'')||'/',q=location.search,h=location.hash;try{var r0=new URLSearchParams(q).get('ref');if(r0&&!localStorage.getItem('beeready.ref')){var r=r0.trim().toLowerCase();if(/^[a-z0-9_-]{1,40}$/.test(r))localStorage.setItem('beeready.ref',r)}}catch(e){}var isGp=/[?&]app=gp(?:&|$)/.test(q);var isLanding=(p==='/'&&!isGp)||p==='/landing';if(isLanding){if(sessionStorage.getItem('bee.liff.signedOut')!=='1'){var u=navigator.userAgent||'';var inLiff=/Line\\/\\d+\\.\\d+\\.\\d+\\s+LIFF/.test(u)||(/Line\\/\\d+\\.\\d+\\.\\d+/.test(u)&&/[#&](access_token|context_token|id_token)=/.test(h))||/[?&]liff\\.state=/.test(q)||sessionStorage.getItem('LIFF_STORE:isInClient')==='1';if(inLiff){d.classList.add('bee-redirecting');location.replace('/kru/login'+q+h);return}}return}var legacy={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1,'/welcome':1,'/placement':1,'/account':1};if(location.hostname===${JSON.stringify(SITE_CONFIG.prodHost)}&&legacy[p]&&!isGp){d.classList.add('bee-redirecting');location.replace('/kru/');return}var has=!!localStorage.getItem('bee.profile.v1');var app={'/':1,'/practice':1,'/ranking':1,'/me':1,'/lesson':1,'/exam':1,'/results':1};var to=null;if(!has&&app[p])to='/welcome';else if(has&&p==='/welcome'&&!/[?&]edit=1/.test(q))to='/';if(to){d.classList.add('bee-redirecting');location.replace(to)}}catch(e){}})();`;
 
 const INSTALL_SCRIPT = `(function(){try{window.__beeInstall=null;var n=function(){dispatchEvent(new Event('bee:install'))};addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__beeInstall=e;n()});addEventListener('appinstalled',function(){window.__beeInstall=null;n()})}catch(e){}})();`;
 
@@ -58,28 +58,28 @@ export default function Root({ children }: PropsWithChildren) {
         <title>BeeReady · เตรียมสอบครูผู้ช่วย</title>
         <meta name="description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
         <link rel="icon" href="/favicon.ico" />
-        <link rel="alternate" type="text/markdown" href="https://beeready.ing/llms.txt" title="BeeReady AI & LLM Discovery Guide" />
+        <link rel="alternate" type="text/markdown" href={`${SITE_CONFIG.prodOrigin}/llms.txt`} title={`${SITE_CONFIG.name} AI & LLM Discovery Guide`} />
         <meta property="og:type" content="website" />
-        <meta property="og:site_name" content="BeeReady" />
+        <meta property="og:site_name" content={SITE_CONFIG.name} />
         <meta property="og:locale" content="th_TH" />
-        <meta property="og:title" content="BeeReady · เตรียมสอบครูผู้ช่วย" />
+        <meta property="og:title" content={`${SITE_CONFIG.name} · เตรียมสอบครูผู้ช่วย`} />
         <meta property="og:description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
-        <meta property="og:url" content="https://beeready.ing/" />
-        <meta property="og:image" content="https://beeready.ing/og-image.png" />
+        <meta property="og:url" content={`${SITE_CONFIG.prodOrigin}/`} />
+        <meta property="og:image" content={`${SITE_CONFIG.prodOrigin}/og-image.png`} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
-        <meta property="og:image:alt" content="BeeReady — เตรียมสอบครูผู้ช่วย เรียนง่าย ฝึกแม่น รู้จุดที่ต้องเน้น" />
+        <meta property="og:image:alt" content={`${SITE_CONFIG.name} — เตรียมสอบครูผู้ช่วย เรียนง่าย ฝึกแม่น รู้จุดที่ต้องเน้น`} />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="BeeReady · เตรียมสอบครูผู้ช่วย" />
+        <meta name="twitter:title" content={`${SITE_CONFIG.name} · เตรียมสอบครูผู้ช่วย`} />
         <meta name="twitter:description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค" />
-        <meta name="twitter:image" content="https://beeready.ing/og-image.png" />
+        <meta name="twitter:image" content={`${SITE_CONFIG.prodOrigin}/og-image.png`} />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-        <meta name="application-name" content="BeeReady" />
+        <meta name="application-name" content={SITE_CONFIG.name} />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="บีเรดดี้" />
+        <meta name="apple-mobile-web-app-title" content={SITE_CONFIG.thaiName} />
         <script dangerouslySetInnerHTML={{ __html: ROUTE_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: ANALYTICS_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }} />

@@ -1,4 +1,4 @@
-import { type PassPlan, type PaymentRow, bangkokDay, formatThaiDate } from '@beeready/shared';
+import { type PassPlan, type PaymentRow, SITE_CONFIG, bangkokDay, formatThaiDate } from '@beeready/shared';
 import { Platform } from 'react-native';
 
 /**
@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
  */
 
 /** Plain-text label only. Never render this as a link or pass it to Linking on native. */
-export const COMPANION_SITE_LABEL = 'beeready.ing';
+export const COMPANION_SITE_LABEL = SITE_CONFIG.prodHost;
 
 /** True on iOS/Android (everything that is not the web build). */
 export function isNativeCompanionMode(os: string = Platform.OS): boolean {

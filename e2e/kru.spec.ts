@@ -195,7 +195,7 @@ test('landing hides the old register form, redirects CTAs to /kru/login, and Bee
   await page.goto('/');
   await expect(page.locator('#register')).toHaveCount(0);
   await expect(page.locator('#lreg')).toHaveCount(0);
-  await page.getByRole('link', { name: 'สมัครฟรี 30 วัน' }).click();
+  await page.getByRole('link', { name: /สมัครฟรี \d+ วัน/ }).click();
   await expect(page).toHaveURL(/\/kru\/login\/?$/);
 
   // Login buttons render brand icons.

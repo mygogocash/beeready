@@ -18,6 +18,7 @@ import type {
   FreeRoundResponse,
   PassPlan,
   PromoResponse,
+  PublicConfigResponse,
   MeResponse,
   Profile,
   ProgressSummary,
@@ -113,6 +114,7 @@ async function download(path: string): Promise<{ blob: Blob; fileName: string }>
 export const api = {
   me: () => request<MeResponse>('GET', '/api/me'),
   features: () => request<FeaturesResponse>('GET', '/api/features'),
+  publicConfig: () => request<PublicConfigResponse>('GET', '/api/public-config'),
   progress: () => request<ProgressSummary>('GET', '/api/progress'),
   saveProfile: (profile: Profile) => request<ProgressSummary>('PUT', '/api/profile', profile),
   recordAttempt: (attempt: AttemptRequest) => request<RecordAttemptResponse>('POST', '/api/attempts', attempt),
