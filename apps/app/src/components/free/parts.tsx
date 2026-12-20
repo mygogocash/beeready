@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 
 import { webTransition } from '@/components/bee/motion';
+import { pick } from '@/components/bee/pick';
 import { Fx, Shine, Sparks } from '@/components/free/motion';
 import { T } from '@/components/free/text';
 
@@ -21,7 +22,7 @@ export function FreeHeader() {
 }
 
 export function Bee({ size }: { size: number }) {
-  return <Image source={require('../../../assets/free/bee.webp')} style={{ width: size, height: size * 0.745 }} resizeMode="contain" accessibilityElementsHidden />;
+  return <Image source={pick(require('../../../assets/free/bee.svg'), require('../../../assets/free/bee.webp'))} style={{ width: size, height: size * 0.834 }} resizeMode="contain" accessibilityElementsHidden />;
 }
 
 export function Tag({ children, className = '' }: { children: ReactNode; className?: string }) {
