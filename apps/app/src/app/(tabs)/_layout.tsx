@@ -14,19 +14,27 @@ export default function TabsLayout() {
   const focused = useIsFocused();
   const pathname = usePathname();
   const { app } = useLocalSearchParams<{ app?: string }>();
-  const [legacyProfile, setLegacyProfile] = useState(false);
+  const [showLegacyGp, setShowLegacyGp] = useState(false);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    if (window.location.hostname === 'beeready.ing') return;
-    try {
-      if (window.localStorage.getItem('bee.profile.v1')) setLegacyProfile(true);
-    } catch {
-      // ignore storage errors
+    const isGpParam = app === 'gp' || new URLSearchParams(window.location.search).get('app') === 'gp';
+    if (isGpParam) {
+      setShowLegacyGp(true);
+      return;
     }
-  }, [pathname]);
+    if (window.location.hostname === 'beeready.ing') {
+      setShowLegacyGp(false);
+      return;
+    }
+    try {
+      setShowLegacyGp(Boolean(window.localStorage.getItem('bee.profile.v1')));
+    } catch {
+      setShowLegacyGp(false);
+    }
+  }, [app, pathname]);
 
-  const isLandingRoot = Platform.OS === 'web' && pathname === '/' && app !== 'gp' && !legacyProfile;
+  const isLandingRoot = Platform.OS === 'web' && pathname === '/' && !showLegacyGp;
   if (isLandingRoot) return <Slot />;
 
   if (!focused) return <View className="flex-1 bg-cream" />;

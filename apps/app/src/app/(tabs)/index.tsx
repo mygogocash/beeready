@@ -20,22 +20,29 @@ import { startSync, useStore } from '@/lib/store';
 /** Home (tab เรียน) or the public BeeReady landing page at `/` on web. */
 export default function Home() {
   const { app } = useLocalSearchParams<{ app?: string }>();
-  const [legacyProfile, setLegacyProfile] = useState(false);
+  const [showLegacyGp, setShowLegacyGp] = useState(false);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    if (window.location.hostname === 'beeready.ing') return;
-    try {
-      if (window.localStorage.getItem('bee.profile.v1')) setLegacyProfile(true);
-    } catch {
-      // ignore storage errors
+    const isGpParam = app === 'gp' || new URLSearchParams(window.location.search).get('app') === 'gp';
+    if (isGpParam) {
+      setShowLegacyGp(true);
+      return;
     }
-  }, []);
+    if (window.location.hostname === 'beeready.ing') {
+      setShowLegacyGp(false);
+      return;
+    }
+    try {
+      setShowLegacyGp(Boolean(window.localStorage.getItem('bee.profile.v1')));
+    } catch {
+      setShowLegacyGp(false);
+    }
+  }, [app]);
 
   // Native apps launch directly into BeeReady ครูผู้ช่วย (/kru).
   if (Platform.OS !== 'web') return <Redirect href="/kru" />;
-  const isLegacyGp = app === 'gp' || legacyProfile;
-  if (!isLegacyGp) return <LandingScreen />;
+  if (!showLegacyGp) return <LandingScreen />;
   return <LegacyHome />;
 }
 
