@@ -1,5 +1,5 @@
 import { splitHighlights } from '@beeready/shared';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 
 import { webTransition } from '@/components/bee/motion';
@@ -51,6 +51,7 @@ export function FreeButton({
   /** A sheen sweeps across it every few seconds (the one main action on a screen). */
   shine?: boolean;
 }) {
+  const [pressed, setPressed] = useState(false);
   const bg = variant === 'solid' ? C.cocoa : variant === 'honey' ? C.honey : 'transparent';
   const fg = variant === 'solid' ? '#fff' : C.cocoa;
   return (
@@ -60,7 +61,11 @@ export function FreeButton({
       disabled={disabled}
       testID={testID}
       onPress={onPress}
-      style={({ pressed }) => ({ backgroundColor: bg, borderColor: C.cocoa, borderWidth: variant === 'solid' ? 0 : 2, opacity: disabled ? 0.4 : 1, transform: [{ scale: pressed && !disabled ? 0.97 : 1 }], ...webTransition('transform, opacity, background-color', 160), ...(variant === 'honey' ? { boxShadow: `0 4px 0 ${C.cocoa}` } : null), ...(shine ? { overflow: 'hidden' as const } : null) })}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      // A plain style object: with a className, NativeWind drops a style function on the web,
+      // which left these buttons with no fill (PR 75 to 76).
+      style={{ backgroundColor: bg, borderColor: C.cocoa, borderWidth: variant === 'solid' ? 0 : 2, opacity: disabled ? 0.4 : 1, transform: [{ scale: pressed && !disabled ? 0.97 : 1 }], ...webTransition('transform, opacity, background-color', 160), ...(variant === 'honey' ? { boxShadow: `0 4px 0 ${C.cocoa}` } : null), ...(shine ? { overflow: 'hidden' as const } : null) }}
       className={`min-h-11 items-center justify-center rounded-xl px-5 ${className}`}
     >
       <Text className="font-body text-base font-bold" style={{ color: fg }}>{label}</Text>
