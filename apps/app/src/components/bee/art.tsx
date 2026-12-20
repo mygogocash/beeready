@@ -19,15 +19,15 @@ export { STICKERS, type StickerName } from './stickers';
  * (GPT will draw them).
  */
 export const ART = {
-  'part-a': { src: pick(require('../../../assets/kru/part-a.svg'), require('../../../assets/kru/part-a.webp')), w: 628, h: 483 },
-  'part-b': { src: pick(require('../../../assets/kru/part-b.svg'), require('../../../assets/kru/part-b.webp')), w: 662, h: 527 },
-  'part-c': { src: pick(require('../../../assets/kru/part-c.svg'), require('../../../assets/kru/part-c.webp')), w: 694, h: 483 },
-  'banner-a': { src: pick(require('../../../assets/kru/banner-a.svg'), require('../../../assets/kru/banner-a.webp')), w: 858, h: 653 },
-  login: { src: pick(require('../../../assets/kru/login-art.svg'), require('../../../assets/kru/login-art.webp')), w: 1139, h: 720 },
-  about: { src: pick(require('../../../assets/kru/about-art.svg'), require('../../../assets/kru/about-art.webp')), w: 813, h: 615 },
-  faq: { src: pick(require('../../../assets/kru/faq-art.svg'), require('../../../assets/kru/faq-art.webp')), w: 823, h: 615 },
-  contact: { src: pick(require('../../../assets/kru/contact-art.svg'), require('../../../assets/kru/contact-art.webp')), w: 813, h: 615 },
-  lesson: { src: pick(require('../../../assets/kru/lesson-art.svg'), require('../../../assets/kru/lesson-art.webp')), w: 949, h: 689 },
+  'part-a': { src: require('../../../assets/kru/part-a.webp'), w: 628, h: 483 },
+  'part-b': { src: require('../../../assets/kru/part-b.webp'), w: 662, h: 527 },
+  'part-c': { src: require('../../../assets/kru/part-c.webp'), w: 694, h: 483 },
+  'banner-a': { src: require('../../../assets/kru/banner-a.webp'), w: 858, h: 653 },
+  login: { src: require('../../../assets/kru/login-art.webp'), w: 1139, h: 720 },
+  about: { src: require('../../../assets/kru/about-art.webp'), w: 813, h: 615 },
+  faq: { src: require('../../../assets/kru/faq-art.webp'), w: 823, h: 615 },
+  contact: { src: require('../../../assets/kru/contact-art.webp'), w: 813, h: 615 },
+  lesson: { src: require('../../../assets/kru/lesson-art.webp'), w: 949, h: 689 },
 } as const satisfies Record<string, { src: ImageSourcePropType; w: number; h: number }>;
 export type ArtName = keyof typeof ART;
 
