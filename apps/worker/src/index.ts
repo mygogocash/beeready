@@ -897,6 +897,17 @@ app.notFound((c) => c.json({ error: 'not_found' }, 404));
 const CANONICAL_PROD_HOST = SITE_CONFIG.prodHost;
 const CANONICAL_REDIRECT_HOSTS = new Set<string>([SITE_CONFIG.wwwHost]);
 
+const LEGACY_KRU_PUBLIC_REDIRECTS: Record<string, string> = {
+  '/kru/login': '/login',
+  '/kru/register': '/register',
+  '/kru/forgot-password': '/forgot-password',
+  '/kru/reset-password': '/reset-password',
+  '/kru/phone-auth': '/phone-auth',
+  '/kru/about': '/about',
+  '/kru/faq': '/faq',
+  '/kru/contact': '/contact',
+};
+
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   if (
@@ -915,6 +926,19 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (maintenanceOn(env.MAINTENANCE)) {
     const closed = maintenanceResponse(request);
     if (closed) return closed;
+  }
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const normPath = url.pathname.replace(/\/+$/, '') || '/';
+    const redirectTo = LEGACY_KRU_PUBLIC_REDIRECTS[normPath];
+    if (redirectTo) {
+      return new Response(null, {
+        status: 301,
+        headers: {
+          Location: `${redirectTo}${url.search}`,
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
   }
   // "/" is the front door: landing page, or the app for a signed-in member (site.get('/') above).
   if (env.ASSETS && url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD') && url.searchParams.get('app') !== 'gp') return site.fetch(request, env, ctx);

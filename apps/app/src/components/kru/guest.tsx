@@ -383,7 +383,7 @@ function PlanSection({ pricing }: { pricing: Pricing }) {
         />
       </InView>
       <View className="mt-1 gap-2">
-        <Button variant="honey" size="lg" block label="สมัครใช้งาน" href="/kru/register" testID="guest-signup" />
+        <Button variant="honey" size="lg" block label="สมัครใช้งาน" href="/register" testID="guest-signup" />
         <Text variant="caption" tone="muted" className="text-center text-[13px]">
           ไม่ต้องใส่บัตร · เลือกแพ็กเกจทีหลังได้
         </Text>
@@ -521,7 +521,7 @@ export function LockSheet({
   const go = (back: string | undefined) => {
     if (back) setReturnTo(back);
     onClose();
-    router.push('/kru/register' as never);
+    router.push('/register' as never);
   };
   if (!shown) return null;
   return (

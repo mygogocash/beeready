@@ -69,7 +69,7 @@ export default function Welcome() {
     setPage(i);
     scroller.current?.scrollTo({ x: i * pageW, animated: true });
   };
-  const leave = (to: '/kru' | '/kru/register' | '/kru/login') => {
+  const leave = (to: '/kru' | '/register' | '/login') => {
     markWelcomeSeen();
     router.replace(to as never);
   };
@@ -111,11 +111,11 @@ export default function Welcome() {
             </>
           ) : (
             <View className="gap-3">
-              <Button variant="honey" size="lg" block label={`สมัครฟรี ${trialDays} วัน`} onPress={() => leave('/kru/register')} testID="welcome-register" />
+              <Button variant="honey" size="lg" block label={`สมัครฟรี ${trialDays} วัน`} onPress={() => leave('/register')} testID="welcome-register" />
               <Button variant="outline" size="lg" block label="ลองดูก่อน" onPress={() => leave('/kru')} testID="welcome-guest" />
               <Pressable
                 accessibilityRole="link"
-                onPress={() => leave('/kru/login')}
+                onPress={() => leave('/login')}
                 className="min-h-[44px] items-center justify-center"
                 testID="welcome-login"
               >

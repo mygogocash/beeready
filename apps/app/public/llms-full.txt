@@ -69,7 +69,7 @@ BeeReady (บีเรดดี้) is an all-in-one online preparation platform
 
 ## 4. Pricing (One-Time Payment, No Auto-Renewal)
 - **Free Daily Round (https://beeready.ing/free):** ฿0 — 10 questions/day, no sign-up required.
-- **30-Day Free Trial (https://beeready.ing/kru/login):** ฿0 — Full access across Part A, B, and C, no credit card required.
+- **30-Day Free Trial (https://beeready.ing/login):** ฿0 — Full access across Part A, B, and C, no credit card required.
 - **Monthly Pass (รายเดือน):** ฿45 for 30 days — One-time payment via card or PromptPay.
 - **Annual Pass (รายปี — Best Value):** ฿245 for 365 days (regular price ฿540) — Less than ฿1 per day, one-time payment via card or PromptPay.
 - **Per-Lesson Purchase (ซื้อเฉพาะบทเรียน):** Pay only for selected individual Part A lessons.
@@ -101,10 +101,10 @@ A: 1 บัญชีล็อกอินพร้อมกันได้ 2 เ
 ## 6. Contact & Official Links
 - Canonical Homepage: https://beeready.ing/
 - Free Exam: https://beeready.ing/free
-- Login / Sign Up: https://beeready.ing/kru/login
-- About: https://beeready.ing/kru/about
-- FAQ: https://beeready.ing/kru/faq
-- Contact: https://beeready.ing/kru/contact
+- Login / Sign Up: https://beeready.ing/login
+- About: https://beeready.ing/about
+- FAQ: https://beeready.ing/faq
+- Contact: https://beeready.ing/contact
 - Privacy Policy: https://beeready.ing/kru/privacy
 - Terms of Service: https://beeready.ing/kru/terms
 - Sitemap: https://beeready.ing/sitemap.xml

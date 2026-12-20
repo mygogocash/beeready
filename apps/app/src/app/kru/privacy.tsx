@@ -4,7 +4,7 @@ import { LegalDoc, PRIVACY_SECTIONS } from '@/components/kru/legal';
 /** นโยบายความเป็นส่วนตัว (PDPA privacy notice, draft): open without signing in. */
 export default function Privacy() {
   return (
-    <KruPage auth="public" testID="kru-privacy">
+    <KruPage auth="public" ssr testID="kru-privacy">
       <LegalDoc
         testID="privacy-doc"
         title="นโยบายความเป็นส่วนตัว"
