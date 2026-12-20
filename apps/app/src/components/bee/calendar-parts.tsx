@@ -15,7 +15,7 @@ const SWATCH: Record<MarkKind, string> = {
   apply: 'bg-hive-500 border-cocoa-900',
   exam: 'bg-cocoa-900 border-cocoa-900',
   study: 'bg-hive-100 border-hive-700',
-  practice: 'bg-white border-hive-700 border-2',
+  practice: 'bg-white border-hive-700 border-[1.5px]',
   todo: 'bg-white border-cocoa-900',
 };
 

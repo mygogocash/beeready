@@ -56,7 +56,7 @@ function SoonBadge({ dark, testID }: { dark: boolean; testID?: string }) {
       testID={testID}
       pointerEvents="none"
       style={[{ transform: [{ rotate: "8deg" }] }, hardShadow(4, color.ink)]}
-      className={`absolute right-6 top-6 rounded-[14px] border-2 border-cocoa-900 px-4 py-2 md:right-8 md:top-8 ${dark ? "bg-hive-500" : "bg-white"}`}
+      className={`absolute right-6 top-6 rounded-[14px] border-[1.5px] border-cocoa-900 px-4 py-2 md:right-8 md:top-8 ${dark ? "bg-hive-500" : "bg-white"}`}
     >
       <Text variant="h4" weight="bold">
         เร็ว ๆ นี้

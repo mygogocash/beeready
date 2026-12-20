@@ -633,7 +633,7 @@ function PaymentHistory() {
   }, []);
   if (!rows || rows.length === 0) return null;
   return (
-    <View testID="payment-history" className="rounded-[24px] border-2 border-cocoa-900 bg-white px-4 py-5 md:rounded-[28px] md:px-8 md:py-7">
+    <View testID="payment-history" className="rounded-[24px] border-[1.5px] border-cocoa-900 bg-white px-4 py-5 md:rounded-[28px] md:px-8 md:py-7">
       <View className="flex-row flex-wrap items-center justify-between gap-3">
         <Text variant="h4" weight="bold" className="md:text-[19px]">ประวัติการชำระเงิน</Text>
         {isNativeCompanionMode() ? null : <TextLink href="/kru/plans" label="ซื้อเพิ่ม/ต่ออายุ" size="body" testID="history-buy" />}

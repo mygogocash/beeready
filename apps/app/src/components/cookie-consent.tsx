@@ -52,7 +52,7 @@ function Btn({ label, kind, onPress, dark, testID }: { label: string; kind: 'fil
       accessibilityRole="button"
       onPress={onPress}
       testID={testID}
-      style={[box, { borderWidth: 2, borderRadius: 999, minHeight: 40, paddingHorizontal: kind === 'ghost' ? 10 : narrow ? 8 : 18, alignItems: 'center', justifyContent: 'center' }]}
+      style={[box, { borderWidth: 1.5, borderRadius: 999, minHeight: 40, paddingHorizontal: kind === 'ghost' ? 10 : narrow ? 8 : 18, alignItems: 'center', justifyContent: 'center' }]}
     >
       <Text weight="bold" style={{ color: ink, fontSize: 15, textDecorationLine: kind === 'ghost' ? 'underline' : 'none', textAlign: 'center' }}>
         {label}
@@ -86,7 +86,7 @@ function Toggle({ on, locked, onChange, label }: { on: boolean; locked?: boolean
       accessibilityState={{ checked: on, disabled: locked }}
       disabled={locked}
       onPress={() => onChange?.(!on)}
-      style={{ width: 56, height: 32, borderRadius: 999, borderWidth: 2, borderColor: COCOA, backgroundColor: on ? HONEY : '#fff', opacity: locked ? 0.6 : 1 }}
+      style={{ width: 56, height: 32, borderRadius: 999, borderWidth: 1.5, borderColor: COCOA, backgroundColor: on ? HONEY : '#fff', opacity: locked ? 0.6 : 1 }}
     >
       <View style={{ position: 'absolute', top: 3, left: on ? 27 : 3, width: 22, height: 22, borderRadius: 11, backgroundColor: COCOA }} />
     </Pressable>
@@ -105,7 +105,7 @@ function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean;
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View className="flex-1 items-center justify-center p-4">
         <Pressable accessibilityLabel="ปิด" onPress={onClose} style={{ backgroundColor: 'rgba(40,22,12,.55)' }} className="absolute inset-0" />
-        <View testID="cookie-prefs" style={[{ maxWidth: 640, boxShadow: '0 5px 0 rgba(74,44,28,.9),0 22px 34px -14px rgba(74,44,28,.3)' } as object]} className="w-full gap-3.5 rounded-[28px] border-2 border-cocoa-900 bg-white px-[18px] py-[22px] md:gap-5 md:rounded-[32px] md:p-8">
+        <View testID="cookie-prefs" style={[{ maxWidth: 640, boxShadow: '0 5px 0 rgba(74,44,28,.9),0 22px 34px -14px rgba(74,44,28,.3)' } as object]} className="w-full gap-3.5 rounded-[28px] border-[1.5px] border-cocoa-900 bg-white px-[18px] py-[22px] md:gap-5 md:rounded-[32px] md:p-8">
           <View className="flex-row items-center gap-4">
             <Sticker name="bee-wave" size={64} />
             <View className="flex-1 gap-1">
@@ -114,7 +114,7 @@ function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean;
             </View>
           </View>
           {rows.map((r) => (
-            <View key={r.title} className="flex-row items-center justify-between gap-4 rounded-[24px] border-2 border-cocoa-900 bg-[#FFF8E6] px-3.5 py-3 md:px-5 md:py-4">
+            <View key={r.title} className="flex-row items-center justify-between gap-4 rounded-[24px] border-[1.5px] border-cocoa-900 bg-[#FFF8E6] px-3.5 py-3 md:px-5 md:py-4">
               <View className="flex-1">
                 <Text weight="bold" className="text-[16px] md:text-[17px]">
                   {r.title}
@@ -182,8 +182,8 @@ export function CookieConsent() {
           style={[{ position: 'fixed', backgroundColor: COCOA, borderColor: '#2a160b' } as object, SHADOW]}
           className={
             wide
-              ? 'bottom-6 left-1/2 z-40 w-[min(1120px,calc(100%-40px))] -translate-x-1/2 flex-row items-center gap-5 rounded-[24px] border-2 px-6 py-4'
-              : 'bottom-3 left-3 right-3 z-40 gap-3 rounded-[22px] border-2 p-4'
+              ? 'bottom-6 left-1/2 z-40 w-[min(1120px,calc(100%-40px))] -translate-x-1/2 flex-row items-center gap-5 rounded-[24px] border-[1.5px] px-6 py-4'
+              : 'bottom-3 left-3 right-3 z-40 gap-3 rounded-[22px] border-[1.5px] p-4'
           }
         >
           {wide ? (
@@ -225,7 +225,7 @@ export function CookieConsent() {
           accessibilityLabel="ตั้งค่าคุกกี้"
           onPress={() => setPrefs(true)}
           style={[{ position: 'fixed', boxShadow: '0 4px 0 rgba(74,44,28,.9)' } as object]}
-          className="bottom-3 left-3 z-30 min-h-[40px] flex-row items-center gap-2 rounded-full border-2 border-cocoa-900 bg-white px-4 md:bottom-6 md:left-6"
+          className="bottom-3 left-3 z-30 min-h-[40px] flex-row items-center gap-2 rounded-full border-[1.5px] border-cocoa-900 bg-white px-4 md:bottom-6 md:left-6"
         >
           <Text weight="bold" className="text-[15px]">
             🍪 คุกกี้

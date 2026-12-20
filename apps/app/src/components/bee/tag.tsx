@@ -32,7 +32,7 @@ const STATUS_BG: Record<Status, string> = {
 
 export function StatusTag({ status, label, testID }: { status: Status; label: string; testID?: string }) {
   return (
-    <View testID={testID} className={`self-start rounded-full border-2 px-3 py-0.5 ${STATUS_BG[status]}`}>
+    <View testID={testID} className={`self-start rounded-full border-[1.5px] px-3 py-0.5 ${STATUS_BG[status]}`}>
       <Text variant="caption" weight="bold" tone="ink">
         {label}
       </Text>

@@ -188,7 +188,7 @@ function Intro({ left, onStart }: { left: number; onStart: () => void }) {
           </T>
         </Fx>
         <Fx kind="pop" delay={520}>
-          <View style={{ backgroundColor: C.honeySoft, borderColor: C.cocoa }} className="mt-4 rounded-full border-2 px-5 py-2">
+          <View style={{ backgroundColor: C.honeySoft, borderColor: C.cocoa }} className="mt-4 rounded-full border-[1.5px] px-5 py-2">
             <T className="font-bold" style={{ color: C.cocoa }}>💛 เก่งขึ้นวันละ 1%</T>
           </View>
         </Fx>

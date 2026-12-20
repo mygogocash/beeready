@@ -50,7 +50,7 @@ function PlanCard({
   return (
     <View
       testID={`plan-card-${plan}`}
-      className={`relative flex-1 rounded-[28px] border-2 border-cocoa-900 px-[22px] pb-[22px] pt-[26px] md:px-[28px] md:pb-[28px] md:pt-[30px] ${best ? 'bg-[#FFD24D]' : 'bg-white'}`}
+      className={`relative flex-1 rounded-[28px] border-[1.5px] border-cocoa-900 px-[22px] pb-[22px] pt-[26px] md:px-[28px] md:pb-[28px] md:pt-[30px] ${best ? 'bg-[#FFD24D]' : 'bg-white'}`}
       style={{ boxShadow: '0 7px 0 #4A2C1C' } as object}
     >
       {best ? (
@@ -77,7 +77,7 @@ function PlanCard({
         accessibilityRole="button"
         disabled={disabled}
         onPress={() => startCheckout(plan, (href) => router.push(href as never))}
-        className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-2 border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
+        className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
       >
         <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
       </Pressable>
@@ -125,7 +125,7 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
           <Sticker name="bee-thumbs-up" size={96} />
           <PT className="mt-2 text-center font-head text-[24px] font-bold leading-[34px]">{title}</PT>
         </View>
-        <View className="mt-6 rounded-[24px] border-2 border-cocoa-900 bg-[#FFF1CC] px-5 py-5" testID={`${testID}-status`}>
+        <View className="mt-6 rounded-[24px] border-[1.5px] border-cocoa-900 bg-[#FFF1CC] px-5 py-5" testID={`${testID}-status`}>
           <PT className="text-[16px] font-bold leading-[26px]">{accessStatusLine(me)}</PT>
         </View>
         <PT className="mt-5 text-[16px] leading-[26px]">
@@ -137,7 +137,7 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
           accessibilityRole="button"
           disabled={busy}
           onPress={refresh}
-          className={`mt-6 min-h-[44px] flex-row items-center justify-center gap-2 rounded-[12px] border-2 border-cocoa-900 bg-cocoa-900 ${busy ? 'opacity-60' : ''}`}
+          className={`mt-6 min-h-[44px] flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-cocoa-900 ${busy ? 'opacity-60' : ''}`}
         >
           {busy ? <ActivityIndicator color="#fff" /> : null}
           <PT className="text-[16px] font-bold text-white">รีเฟรชสถานะสิทธิ์</PT>
@@ -151,7 +151,7 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
           testID={`${page}-native-profile`}
           accessibilityRole="button"
           onPress={() => router.push('/kru/profile')}
-          className="mt-3 min-h-[44px] items-center justify-center rounded-[12px] border-2 border-cocoa-900 bg-white"
+          className="mt-3 min-h-[44px] items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 bg-white"
         >
           <PT className="text-[16px] font-bold">กลับโปรไฟล์</PT>
         </Pressable>
