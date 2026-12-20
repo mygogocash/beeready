@@ -1,8 +1,8 @@
 import type { KruSaveRequest, KruSavedKind, KruSavedResponse } from '@beeready/shared';
 import { useEffect, useSyncExternalStore } from 'react';
 
-import { kruApi } from '@/lib/kru-api';
-import { toastError } from '@/lib/kru-toast';
+import { kruApi } from './kru-api';
+import { toastError } from './kru-toast';
 
 /**
  * บันทึกไว้ (L, 2026-12-20): which lessons and questions the learner saved, shared by every save
