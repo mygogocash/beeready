@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Animated, View } from 'react-native';
 
 import { useGrow } from '@/components/bee/motion';
-import { Burst, Fx, FxStyle, Twinkles, useCountUp } from '@/components/free/motion';
+import { Burst, Fx, FxStyle, Sparks, Twinkles, useCountUp } from '@/components/free/motion';
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
 import { Prescreen } from '@/components/free/prescreen';
 import { RankBoard, RankHead, RankLock } from '@/components/free/ranking';
@@ -337,8 +337,10 @@ function Result({
       <View style={{ backgroundColor: C.cocoa }} className="relative mt-4 gap-5 rounded-[28px] p-6 md:flex-row md:gap-10 md:p-9">
         {pct >= 60 ? <Burst /> : null}
         <View className="flex-row items-center gap-4 md:block">
-          <View className="h-28 w-28 items-center justify-center rounded-full border-[10px] md:hidden" style={{ borderColor: C.honey, borderLeftColor: '#ffffff33' }}>
+          <View className="relative h-28 w-28 items-center justify-center rounded-full border-[10px] md:hidden" style={{ borderColor: C.honey, borderLeftColor: '#ffffff33' }}>
             <Score pct={pct} className="text-2xl font-bold" />
+            {/* The sparkle burst plays once here, for finishing the set (it used to play on an answer pick and read as "correct"). */}
+            {returning ? null : <Sparks />}
           </View>
           <View className="gap-1">
             <Tag>คะแนน</Tag>
