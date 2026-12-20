@@ -110,10 +110,22 @@ export interface ReportRequest {
   tutorKind?: TutorKind;
 }
 
+export interface FirebaseWebConfig {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+}
+
 /** GET /api/features: which sign-in methods and optional features this deployment has configured. */
 export interface FeaturesResponse {
   google: boolean;
   line: boolean;
+  /** Phone SMS OTP via Firebase Auth: on when FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID are set. */
+  phone: boolean;
+  /** Native Sign in with Apple on iOS: on when APPLE_BUNDLE_ID is set. */
+  apple: boolean;
+  /** Public Firebase web config for client-side Phone Auth; null when unconfigured. */
+  firebase: FirebaseWebConfig | null;
   /** The AI tutor buttons: on when the Worker has its ANTHROPIC_API_KEY secret. */
   tutor: boolean;
   emailVerification?: boolean;

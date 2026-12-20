@@ -269,7 +269,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
         {signedIn ? null : (
           <>
             <OrDivider />
-            <SocialButtons verb="สมัคร" />
+            <SocialButtons verb="สมัคร" showPhone />
           </>
         )}
         <View className="flex-row items-center justify-center gap-1">

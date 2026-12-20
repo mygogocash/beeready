@@ -1,5 +1,5 @@
 import type { BetterAuthOptions } from 'better-auth';
-import type { GoogleOptions, LineOptions } from 'better-auth/social-providers';
+import type { AppleOptions, GoogleOptions, LineOptions } from 'better-auth/social-providers';
 
 /**
  * Better Auth options shared by the Worker and the schema generator (auth.cli.ts).
@@ -29,6 +29,20 @@ export function googleProvider(clientId: string, clientSecret: string): GoogleOp
     clientSecret,
     // Always show the account chooser, so a shared phone does not silently reuse another account.
     prompt: 'select_account',
+  };
+}
+
+/**
+ * Native Sign in with Apple (iOS Guideline 4.8 compliance). Uses the app bundle identifier so
+ * Better Auth verifies identity tokens directly against Apple's JWKS with no rotating client secret.
+ */
+export function appleProvider(bundleId: string): AppleOptions {
+  return {
+    clientId: bundleId,
+    appBundleIdentifier: bundleId,
+    mapProfileToUser: (profile) => ({
+      email: profile.email?.trim() || `${profile.sub}@apple.beeready.invalid`,
+    }),
   };
 }
 

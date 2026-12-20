@@ -5,9 +5,11 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { anonymous } from 'better-auth/plugins';
 import { drizzle } from 'drizzle-orm/d1';
 
-import { anonymousBase, googleProvider, lineProvider, sharedOptions } from './auth-options';
+import { anonymousBase, appleProvider, googleProvider, lineProvider, sharedOptions } from './auth-options';
+import { beereadyAuthExtensions } from './auth-extensions';
 import * as schema from './db/schema';
-import { type Env, emailVerificationOn, googleEnabled, lineEnabled } from './env';
+import { type Env, appleEnabled, emailVerificationOn, googleEnabled, lineEnabled } from './env';
+import type { verifyFirebasePhoneToken } from './phone-auth';
 import { resetPasswordMail, verificationMail } from './kru/mail';
 import { hashPassword, verifyPassword } from './kru/password';
 import { loadSettings, maxDevices } from './kru/settings';
@@ -21,6 +23,8 @@ export interface AuthDeps {
   db?: D1Database;
   /** UserProgress namespace (ctx.exports.UserProgress), needed to move a guest's progress. */
   progress?: DurableObjectNamespace<UserProgress>;
+  /** Optional test override for Firebase phone ID token verification. */
+  verifyPhoneToken?: typeof verifyFirebasePhoneToken;
 }
 
 const VERIFY_BINDING_TTL_MS = 24 * 60 * 60 * 1000;
@@ -144,6 +148,7 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
   const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {};
   if (googleEnabled(env)) socialProviders.google = googleProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET!);
   if (lineEnabled(env)) socialProviders.line = lineProvider(env.LINE_CHANNEL_ID, env.LINE_CHANNEL_SECRET!);
+  if (appleEnabled(env)) socialProviders.apple = appleProvider(env.APPLE_BUNDLE_ID!);
 
   return betterAuth({
     ...sharedOptions,
@@ -317,7 +322,14 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
       }),
       after: createAuthMiddleware(async (ctx) => {
         const path = ctx.path ?? '';
-        if (!path.startsWith('/sign-in/') && !path.startsWith('/callback/')) return;
+        if (
+          !path.startsWith('/sign-in/') &&
+          !path.startsWith('/callback/') &&
+          path !== '/phone/firebase' &&
+          path !== '/native/exchange'
+        ) {
+          return;
+        }
         const key = ctx.request ?? ctx;
         const count = evictedSessions.get(key) ?? 0;
         if (count > 0) {
@@ -336,6 +348,13 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
           if (!deps.progress) throw new Error('UserProgress namespace missing: cannot move guest progress');
           await moveProgress(db, deps.progress, anonymousUser.user.id, newUser.user.id);
         },
+      }),
+      beereadyAuthExtensions({
+        env,
+        db,
+        progress: deps.progress,
+        moveProgress,
+        verifyPhoneToken: deps.verifyPhoneToken,
       }),
     ],
   });

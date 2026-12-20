@@ -1,27 +1,246 @@
-import type { FeaturesResponse } from '@beeready/shared';
-import { type ReactNode, useEffect, useState } from 'react';
+import type { FeaturesResponse, FirebaseWebConfig } from '@beeready/shared';
+import * as WebBrowser from 'expo-web-browser';
+import { router } from 'expo-router';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
 import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
 import { Fx, Twinkles } from '@/components/free/motion';
 import { api } from '@/lib/api';
-import { kruApi } from '@/lib/kru-api';
+import { getApiOrigin } from '@/lib/config';
+import {
+  clearPhoneRecaptcha,
+  firebasePhoneErrorMessage,
+  normalizeThaiPhone,
+  type PhoneConfirmationHandle,
+  sendPhoneOtp,
+} from '@/lib/firebase-phone';
+import { errorMessage, kruApi } from '@/lib/kru-api';
+import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 
-/** Shared by log-in and register step 1: LINE and Google, when the server has them switched on. */
-export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบบ' | 'สมัคร' }) {
+const NATIVE_CALLBACK_PREFIX = 'beeready://auth-callback';
+
+/**
+ * Opens an external auth session on native iOS/Android (`ASWebAuthenticationSession` /
+ * Chrome Custom Tabs), captures `beeready://auth-callback?code=...`, and exchanges the
+ * single-use handoff code for a real BeeReady session cookie.
+ */
+export async function startNativeBrowserAuth(path: string): Promise<boolean> {
+  const origin = getApiOrigin();
+  const result = await WebBrowser.openAuthSessionAsync(`${origin}${path}`, NATIVE_CALLBACK_PREFIX);
+  if (result.type !== 'success' || !result.url) return false;
+  let code: string | null = null;
+  let error: string | null = null;
+  try {
+    const parsed = new URL(result.url);
+    code = parsed.searchParams.get('code');
+    error = parsed.searchParams.get('error');
+  } catch {
+    error = 'invalid_callback';
+  }
+  if (error || !code) {
+    toastError(null, 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง');
+    return false;
+  }
+  await kruApi.exchangeNativeAuthCode(code);
+  kruSignedIn();
+  await refreshKruMe().catch(() => undefined);
+  router.replace('/kru');
+  return true;
+}
+
+/** Shared phone SMS OTP form (Firebase Phone Auth on Web, and hosted inside native auth session). */
+export function PhoneLoginForm({
+  firebaseConfig,
+  enabled,
+  nativeHandoff = false,
+  onSuccess,
+}: {
+  firebaseConfig: FirebaseWebConfig | null;
+  enabled: boolean;
+  nativeHandoff?: boolean;
+  onSuccess?: (code?: string) => void;
+}) {
+  const rawId = useId();
+  const recaptchaId = `bee-recaptcha-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const confirmRef = useRef<PhoneConfirmationHandle | null>(null);
+
+  useEffect(() => () => clearPhoneRecaptcha(), []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const sendOtp = async () => {
+    setError('');
+    if (!enabled || !firebaseConfig) {
+      setError('การเข้าสู่ระบบด้วยเบอร์โทรศัพท์ยังไม่เปิดใช้งาน');
+      return;
+    }
+    const e164 = normalizeThaiPhone(phone);
+    if (!e164) {
+      setError('กรุณากรอกเบอร์มือถือไทย 10 หลัก (เช่น 081-234-5678)');
+      return;
+    }
+    setBusy(true);
+    try {
+      confirmRef.current = await sendPhoneOtp(firebaseConfig, e164, recaptchaId);
+      setSentTo(e164);
+      setOtp('');
+      setCooldown(60);
+    } catch (err) {
+      setError(firebasePhoneErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyOtp = async () => {
+    setError('');
+    const cleanOtp = otp.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      setError('กรุณากรอกรหัส OTP 6 หลัก');
+      return;
+    }
+    if (!confirmRef.current) {
+      setError('กรุณากดส่งรหัส OTP ใหม่อีกครั้ง');
+      return;
+    }
+    setBusy(true);
+    try {
+      const idToken = await confirmRef.current.confirm(cleanOtp);
+      const res = await kruApi.signInPhoneFirebase(idToken, nativeHandoff);
+      if (nativeHandoff) {
+        onSuccess?.(res.code);
+        return;
+      }
+      kruSignedIn();
+      await refreshKruMe().catch(() => undefined);
+      if (onSuccess) onSuccess();
+      else router.replace('/kru');
+    } catch (err) {
+      if (err && typeof err === 'object' && 'code' in err && String((err as { code: unknown }).code).startsWith('auth/')) {
+        setError(firebasePhoneErrorMessage(err));
+      } else {
+        setError(errorMessage(err, 'ยืนยันรหัส OTP ไม่สำเร็จ กรุณาลองอีกครั้ง'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!enabled || !firebaseConfig) {
+    return (
+      <Text variant="small" tone="muted" testID="phone-login-disabled">
+        ระบบเข้าสู่ระบบด้วยเบอร์โทรศัพท์ยังไม่พร้อมใช้งาน กรุณาใช้อีเมล Google หรือ LINE
+      </Text>
+    );
+  }
+
+  return (
+    <View className="gap-3" testID="phone-login-form">
+      {Platform.OS === 'web' ? <View nativeID={recaptchaId} /> : null}
+      {!sentTo ? (
+        <>
+          <TextField
+            label="เบอร์โทรศัพท์ (ไทย)"
+            value={phone}
+            onChange={setPhone}
+            placeholder="081-234-5678"
+            keyboardType="phone-pad"
+            testID="login-phone-input"
+          />
+          {error ? (
+            <Text variant="small" tone="danger" testID="login-phone-error">
+              {error}
+            </Text>
+          ) : null}
+          <Button block size="md" variant="honey" label="ส่งรหัส OTP" onPress={() => void sendOtp()} busy={busy} testID="login-phone-send" />
+        </>
+      ) : (
+        <>
+          <Text variant="small" tone="muted">
+            {`ส่งรหัส OTP 6 หลักไปที่ ${sentTo} แล้ว`}
+          </Text>
+          <TextField
+            label="รหัส OTP"
+            value={otp}
+            onChange={setOtp}
+            placeholder="123456"
+            keyboardType="number-pad"
+            testID="login-phone-otp"
+          />
+          {error ? (
+            <Text variant="small" tone="danger" testID="login-phone-error">
+              {error}
+            </Text>
+          ) : null}
+          <Button block size="md" variant="honey" label="ยืนยันและเข้าสู่ระบบ" onPress={() => void verifyOtp()} busy={busy} testID="login-phone-verify" />
+          <View className="flex-row items-center justify-between gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              label={cooldown > 0 ? `ส่งใหม่ (${cooldown} วิ)` : 'ส่งรหัสอีกครั้ง'}
+              disabled={cooldown > 0 || busy}
+              onPress={() => void sendOtp()}
+              testID="login-phone-resend"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              label="เปลี่ยนเบอร์"
+              disabled={busy}
+              onPress={() => {
+                clearPhoneRecaptcha();
+                confirmRef.current = null;
+                setSentTo(null);
+                setOtp('');
+                setError('');
+              }}
+              testID="login-phone-change"
+            />
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
+/** Shared by log-in and register step 1: LINE, Google, optional Phone, and Sign in with Apple on iOS. */
+export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้าสู่ระบบ' | 'สมัคร'; showPhone?: boolean }) {
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const inApp = useInAppGate();
+
   useEffect(() => {
     api.features().then(setFeatures, () => setFeatures(null));
   }, []);
+
   const lineOn = features?.line === true;
   const googleOn = features !== null && features.google !== false;
+  const phoneOn = features?.phone === true;
+  const appleOn = Platform.OS === 'ios' && features?.apple !== false;
+
   const go = async (provider: 'line' | 'google') => {
     if (Platform.OS !== 'web') {
-      toastError(null, `เข้าสู่ระบบด้วย ${provider === 'line' ? 'LINE' : 'Google'} บนแอปยังไม่เปิดใช้งาน กรุณาใช้อีเมล`);
+      setBusy(provider);
+      try {
+        await startNativeBrowserAuth(`/api/auth/native/start?provider=${provider}`);
+      } catch (e) {
+        toastError(e, `${verb}ด้วย ${provider === 'line' ? 'LINE' : 'Google'} ไม่สำเร็จ ลองอีกครั้ง`);
+      } finally {
+        setBusy(null);
+      }
       return;
     }
     if (provider === 'google' && inApp.block()) return;
@@ -34,6 +253,54 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
       toastError(e, `${verb}ด้วย ${provider === 'line' ? 'LINE' : 'Google'} ไม่สำเร็จ ลองอีกครั้ง`);
     }
   };
+
+  const goPhone = async () => {
+    if (Platform.OS !== 'web') {
+      setBusy('phone');
+      try {
+        await startNativeBrowserAuth('/kru/phone-auth?native=1');
+      } catch (e) {
+        toastError(e, `${verb}ด้วยเบอร์โทรศัพท์ไม่สำเร็จ ลองอีกครั้ง`);
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+    router.push('/kru/phone-auth');
+  };
+
+  const goApple = async () => {
+    setBusy('apple');
+    try {
+      const AppleAuthentication = await import('expo-apple-authentication');
+      const available = await AppleAuthentication.isAvailableAsync();
+      if (!available) {
+        toastError(null, 'อุปกรณ์นี้ยังไม่รองรับ Sign in with Apple');
+        return;
+      }
+      const cred = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+      });
+      if (!cred.identityToken) {
+        toastError(null, 'ไม่พบโทเค็นยืนยันตัวตนจาก Apple กรุณาลองอีกครั้ง');
+        return;
+      }
+      await kruApi.signInAppleIdToken(cred.identityToken);
+      kruSignedIn();
+      await refreshKruMe().catch(() => undefined);
+      router.replace('/kru');
+    } catch (e) {
+      const code = e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : '';
+      if (code === 'ERR_REQUEST_CANCELED' || code === 'ERR_CANCELED') return;
+      toastError(e, `${verb}ด้วย Apple ไม่สำเร็จ ลองอีกครั้ง`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <View className="gap-2">
       <Button
@@ -55,6 +322,29 @@ export function SocialButtons({ verb }: { verb: 'เข้าสู่ระบ�
         onPress={() => void go('google')}
         testID="signin-google"
       />
+      {showPhone ? (
+        <Button
+          block
+          size="md"
+          variant="outline"
+          label={`${verb}ด้วยเบอร์โทรศัพท์${phoneOn ? '' : ' (เร็ว ๆ นี้)'}`}
+          disabled={!phoneOn}
+          busy={busy === 'phone'}
+          onPress={() => void goPhone()}
+          testID="signin-phone"
+        />
+      ) : null}
+      {appleOn ? (
+        <Button
+          block
+          size="md"
+          variant="outline"
+          label={`${verb}ด้วย Apple`}
+          busy={busy === 'apple'}
+          onPress={() => void goApple()}
+          testID="signin-apple"
+        />
+      ) : null}
       {inApp.sheet}
     </View>
   );

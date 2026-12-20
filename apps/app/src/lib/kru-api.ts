@@ -288,5 +288,58 @@ export const kruApi = {
       callbackURL,
       errorCallbackURL: `/kru/login?signin=error`,
     }, undefined, WRITE_DEADLINE_MS),
+  signInAppleIdToken: async (token: string, nonce?: string) => {
+    const { data, headers } = await requestWithHeaders<{ user: { id: string } }>(
+      'POST',
+      `${AUTH_BASE_PATH}/sign-in/social`,
+      {
+        provider: 'apple',
+        idToken: nonce ? { token, nonce } : { token },
+      },
+      undefined,
+      WRITE_DEADLINE_MS,
+    );
+    const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
+    if (Number.isFinite(evicted) && evicted > 0) {
+      const msg = 'เข้าสู่ระบบแล้ว';
+      if (sessionsEvictedToast) sessionsEvictedToast(msg);
+      else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
+    }
+    return data;
+  },
+  signInPhoneFirebase: async (idToken: string, native = false) => {
+    const { data, headers } = await requestWithHeaders<{ ok: boolean; code?: string; user?: { id: string; name: string; email: string } }>(
+      'POST',
+      `${AUTH_BASE_PATH}/phone/firebase`,
+      { idToken, native },
+      undefined,
+      WRITE_DEADLINE_MS,
+    );
+    if (!native) {
+      const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
+      if (Number.isFinite(evicted) && evicted > 0) {
+        const msg = 'เข้าสู่ระบบแล้ว';
+        if (sessionsEvictedToast) sessionsEvictedToast(msg);
+        else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
+      }
+    }
+    return data;
+  },
+  exchangeNativeAuthCode: async (code: string) => {
+    const { data, headers } = await requestWithHeaders<{ ok: boolean; user: { id: string; name: string; email: string } }>(
+      'POST',
+      `${AUTH_BASE_PATH}/native/exchange`,
+      { code },
+      undefined,
+      WRITE_DEADLINE_MS,
+    );
+    const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
+    if (Number.isFinite(evicted) && evicted > 0) {
+      const msg = 'เข้าสู่ระบบแล้ว';
+      if (sessionsEvictedToast) sessionsEvictedToast(msg);
+      else void import('./kru-toast').then((m) => m.showDone(msg, 'ออกจากเครื่องเก่าให้แล้ว'));
+    }
+    return data;
+  },
   signOut: () => request<{ success: boolean }>('POST', `${AUTH_BASE_PATH}/sign-out`, {}, undefined, WRITE_DEADLINE_MS),
 };

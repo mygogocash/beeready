@@ -11,7 +11,7 @@ import type { Question } from '../content';
 
 /** Response and request shapes of /api/kru/*. */
 
-export type SignInProvider = 'email' | 'line' | 'google';
+export type SignInProvider = 'email' | 'line' | 'google' | 'phone' | 'apple';
 
 export interface KruMeResponse {
   user: {

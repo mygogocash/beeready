@@ -66,6 +66,15 @@ const ACCOUNT_ID = "187ab61ed9dbc6e616cb23e6b95aa8f1"; // GoGoCash
 
 const LINE_CHANNEL_ID_PLACEHOLDER = "REPLACE_WITH_LINE_CHANNEL_ID";
 
+const GOOGLE_CLIENT_ID = "756656922343-62nd4hi07jehhbdalnuedcs01cjp2qp4.apps.googleusercontent.com";
+const LINE_LOGIN_CHANNEL_ID = "2013297080";
+const FIREBASE_CONFIG = {
+	apiKey: "AIzaSyBd9S89d1UZVNaUnrwZGr9hfuC6qZ1UaME",
+	authDomain: "beeready-676aa.firebaseapp.com",
+	projectId: "beeready-676aa",
+} as const;
+const APPLE_BUNDLE_ID = "ing.beeready.app";
+
 const MODES = {
 	dev: {
 		name: "beeready-dev",
@@ -73,10 +82,12 @@ const MODES = {
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
 		r2: { name: "beeready-kru-content-dev" },
 		// The LINE Login channel ID is public (it is the ID-token audience).
-		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
+		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
 		// The Google OAuth client ID is public (it appears in the sign-in URL).
 		// Empty = Google sign-in off; the app hides the button.
-		googleClientId: "" as string,
+		googleClientId: GOOGLE_CLIENT_ID as string,
+		firebase: FIREBASE_CONFIG,
+		appleBundleId: APPLE_BUNDLE_ID,
 		// PostHog project API key (phc_…, public) and ingestion host. Empty key = PostHog off.
 		posthogKey: "" as string,
 		posthogHost: "https://us.i.posthog.com" as string,
@@ -94,8 +105,10 @@ const MODES = {
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
 		r2: { name: "beeready-kru-content-staging" },
-		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
-		googleClientId: "" as string,
+		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
+		googleClientId: GOOGLE_CLIENT_ID as string,
+		firebase: FIREBASE_CONFIG,
+		appleBundleId: APPLE_BUNDLE_ID,
 		posthogKey: "" as string,
 		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7102",
@@ -113,8 +126,10 @@ const MODES = {
 		url: "https://beeready.ing",
 		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
 		r2: { name: "beeready-kru-content-prod" },
-		lineChannelId: LINE_CHANNEL_ID_PLACEHOLDER as string,
-		googleClientId: "" as string,
+		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
+		googleClientId: GOOGLE_CLIENT_ID as string,
+		firebase: FIREBASE_CONFIG,
+		appleBundleId: APPLE_BUNDLE_ID,
 		posthogKey: "" as string,
 		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7104",
@@ -333,6 +348,10 @@ export default defineConfig((ctx) => {
 					? bindings.secret()
 					: bindings.text(mode.lineChannelId),
 				GOOGLE_CLIENT_ID: bindings.text(googleClientId),
+				FIREBASE_API_KEY: bindings.text(local ? (devVars.FIREBASE_API_KEY ?? mode.firebase.apiKey) : mode.firebase.apiKey),
+				FIREBASE_AUTH_DOMAIN: bindings.text(local ? (devVars.FIREBASE_AUTH_DOMAIN ?? mode.firebase.authDomain) : mode.firebase.authDomain),
+				FIREBASE_PROJECT_ID: bindings.text(local ? (devVars.FIREBASE_PROJECT_ID ?? mode.firebase.projectId) : mode.firebase.projectId),
+				APPLE_BUNDLE_ID: bindings.text(local ? (devVars.APPLE_BUNDLE_ID ?? mode.appleBundleId) : mode.appleBundleId),
 				BETTER_AUTH_SECRET: bindings.secret(),
 				...lineSecret,
 				...googleSecret,
