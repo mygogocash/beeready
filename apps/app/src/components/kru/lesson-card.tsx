@@ -1,7 +1,7 @@
 import { type KruLessonInfo, type KruLessonTier, kruSubject } from '@beeready/shared';
 import { View } from 'react-native';
 
-import { Card, LinkCard, Pill, StatusTag, Text } from '@/components/bee';
+import { Card, InView, LinkCard, Pill, StatusTag, Text } from '@/components/bee';
 import { useKruCatalog } from '@/lib/kru-hooks';
 
 const TIER_LABEL: Record<KruLessonTier, string> = {
@@ -25,7 +25,7 @@ export function LessonCard({
   const { catalog } = useKruCatalog();
   const subject = kruSubject(catalog, lesson.subjectId);
   const body = (
-    <View className="flex-1 gap-1.5">
+    <View className={`flex-1 gap-1.5 ${wide ? 'p-3.5 md:p-5' : 'p-5'}`}>
       <View className="flex-row flex-wrap items-center gap-1.5">
         <Text variant="caption" tone="muted">
           {subject?.shortTitle}
@@ -49,19 +49,26 @@ export function LessonCard({
       <Text variant="small" className="flex-1" numberOfLines={3}>
         {lesson.description}
       </Text>
-      <View className="mt-3">
+      {/* Status sits on the bottom line of every card in a row; a 1-line description leaves blank space above it (L, 13:57). */}
+      <View className="mt-2 md:mt-3">
         {understanding !== null ? <StatusTag status="ok" label="เรียนแล้ว" /> : <StatusTag status="neutral" label="ยังไม่ได้เรียน" />}
       </View>
     </View>
   );
-  const width = wide ? 'w-full sm:w-[48%] lg:w-[23%]' : 'w-[260px]';
-  return lesson.ready ? (
-    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" className={`${width} min-h-[220px]`} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
+  // Fit-content height on phones (L, 2026-12-20: no unused space); desktop keeps the even 220px cards.
+  // wide = the All lessons grid: 2 small cards per row on phones (L pick 5B), 2 on tablets, 4 on desktop.
+  const width = wide ? 'w-[calc(50%-6px)] md:w-[48%] lg:w-[23%]' : 'w-[236px] md:w-[260px]';
+  // flex-1: every card in a row stretches to the tallest one (the status pill sits on one line).
+  const cls = wide ? 'w-full flex-1 md:min-h-[220px]' : `${width} flex-1 md:min-h-[220px]`;
+  const card = lesson.ready ? (
+    <LinkCard href={`/kru/lesson?id=${lesson.id}`} tone="white" size="box" padded={false} className={cls} testID={`lesson-card-${lesson.id}`} accessibilityLabel={lesson.title}>
       {body}
     </LinkCard>
   ) : (
-    <Card tone="white" size="box" className={`${width} min-h-[220px]`} testID={`lesson-card-${lesson.id}`}>
+    <Card tone="white" size="box" padded={false} className={cls} testID={`lesson-card-${lesson.id}`}>
       {body}
     </Card>
   );
+  // The grid card rises in as it scrolls into view on touch screens (swipe rows do this in EdgeRow).
+  return wide ? <InView className={width}>{card}</InView> : card;
 }

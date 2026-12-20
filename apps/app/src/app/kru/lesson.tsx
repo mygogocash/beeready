@@ -1,9 +1,12 @@
 import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Image, ScrollView, View } from 'react-native';
+import { Image, Platform, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
-import { Button, Card, Highlight, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Text, onDarkSurface } from '@/components/bee';
+import { Button, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text } from '@/components/bee';
+import { Fx, FxStyle, Sparks } from '@/components/free/motion';
+
+const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
 import { KruRichText, QuizRow } from '@/components/kru/choices';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
@@ -114,6 +117,9 @@ function viewportRect(node: unknown): { top: number; bottom: number } | null {
 
 function LessonView({ id }: { id: string }) {
   useCaptureGuard();
+  const narrow = useWindowDimensions().width < 768;
+  // The lesson-done card: the bee bounces and sparkles once the card comes into view.
+  const [cheer, setCheer] = useState(false);
   const lesson = useKruOwnedData((o) => kruApi.lesson(id, o), [id], { toast: false });
   const { catalog } = useKruCatalog();
   const me = useKruMe();
@@ -290,6 +296,8 @@ function LessonView({ id }: { id: string }) {
           </>
         )}
         <View className={writing ? 'flex-row justify-center' : 'flex-row flex-wrap gap-10 md:mt-6'}>
+          {/* Phones (L pick 6A): no "ในบทนี้" box; a slim bar sticks to the top instead. */}
+          {narrow ? null : (
           <View className="w-full gap-1 md:w-60" style={writing ? { display: 'none' } : undefined} testID="lesson-outline">
             <Text variant="h4" className="mb-2">
               ในบทนี้
@@ -306,7 +314,23 @@ function LessonView({ id }: { id: string }) {
               </Text>
             </View>
           </View>
+          )}
           <View className={writing ? 'w-full max-w-[760px] gap-12' : 'min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12'}>
+            {narrow && !writing ? (
+              <View style={STICKY} className="-mx-4 -mb-6 border-b border-cocoa-200 bg-white px-4 py-2.5" testID="lesson-outline">
+                <View className="flex-row items-center justify-between gap-3">
+                  <Text variant="caption" weight="bold" numberOfLines={1} className="flex-1">
+                    หัวข้อ {Math.min(outline.filter((o) => seen.includes(o.id)).length + 1, outline.length)}/{outline.length} · {outline[Math.min(outline.filter((o) => seen.includes(o.id)).length, outline.length - 1)]?.title}
+                  </Text>
+                  <Text variant="caption" tone="muted" testID="reading-progress">
+                    อ่านไปแล้ว {progress}%
+                  </Text>
+                </View>
+                <View className="mt-1.5">
+                  <ProgressLine pct={progress} />
+                </View>
+              </View>
+            ) : null}
             {doc.sections.map((s, i) => (
               <View key={s.id} className="gap-4" ref={(n) => void (offsets.current[s.id] = n)}>
                 <View className="flex-row items-center gap-3">
@@ -360,16 +384,32 @@ function LessonView({ id }: { id: string }) {
                 <Button label="ตรวจคำตอบ" onPress={check} busy={busy} disabled={Object.keys(answers).length < quiz.length} testID="quiz-check" />
               )}
             </View>
-            <View {...onDarkSurface} className="gap-4 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-12 md:py-10">
-              <Text variant="h3" tone="white">
-                จบบทนี้แล้ว
-              </Text>
-              <Text tone="white">ลองใช้สิ่งที่เรียนกับชุดฝึก {practice?.questionCount ?? ''} ข้อ ทำครบแล้วค่อยดูเฉลย</Text>
-              <View className="flex-row flex-wrap gap-3">
-                {practice ? <Button href={`/kru/set?id=${practice.id}`} variant="honey" label={`ไป${practice.title}`} /> : null}
-                {next ? <Button href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} variant="light" label={`บทถัดไป: ${next.title}`} /> : null}
+            {/* Lesson done (L pick 7C): the bee cheers in a speech bubble, then practise this lesson or go on. */}
+            <InView kind="pop" onShow={() => setCheer(true)}>
+            <FxStyle />
+            <Card tone="white" size="card" testID="lesson-done">
+              <View className="flex-row items-end gap-2.5">
+                <View className="relative">
+                  {cheer ? (
+                    <Fx kind="boom" key="cheer">
+                      <Sticker name="bee-thumbs-up" size={narrow ? 92 : 120} />
+                      <Sparks count={10} spread={56} />
+                    </Fx>
+                  ) : (
+                    <Sticker name="bee-thumbs-up" size={narrow ? 92 : 120} />
+                  )}
+                </View>
+                <View className="flex-1 rounded-[18px] rounded-bl-[4px] border border-cocoa-900 bg-hive-200 px-4 py-2.5">
+                  <Text variant="h4">จบบทแล้ว เยี่ยมมาก!</Text>
+                  <Text variant="small">ลองทำข้อสอบเพิ่ม จะได้รู้ว่าจำได้แน่น</Text>
+                </View>
               </View>
-            </View>
+              <View className="mt-4 flex-row gap-2">
+                {practice ? <Button href={`/kru/set?id=${practice.id}`} variant="dark" label="ฝึกทำข้อสอบบทนี้เพิ่ม" className="flex-[1.3] !px-3" /> : null}
+                {next ? <Button href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} variant="outline" label="เรียนบทถัดไป" className="flex-1 !px-3" /> : null}
+              </View>
+            </Card>
+            </InView>
           </View>
         </View>
       </LessonInk>

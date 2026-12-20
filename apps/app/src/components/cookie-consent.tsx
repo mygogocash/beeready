@@ -36,6 +36,64 @@ function saveChoice(c: Omit<Choice, 'necessary' | 'at'>) {
   }
 }
 
+/**
+ * L (2026-12-20): the bar keeps its cocoa colour, but turns white (with a short colour transition) while it sits over
+ * a dark band, such as the cocoa footer with its links, so it never melts into it. Same on phone, iPad and desktop.
+ * We look at what is painted behind the bar's middle line and check whether it is dark.
+ */
+function bgBehind(el: Element | null, skip: Element): string | null {
+  for (let n: Element | null = el; n; n = n.parentElement) {
+    if (n === skip || skip.contains(n)) return null;
+    const c = getComputedStyle(n).backgroundColor;
+    const m = c.match(/rgba?\(([^)]+)\)/);
+    if (!m) continue;
+    const [r, g, b, a = '1'] = m[1]!.split(',').map((x) => x.trim());
+    if (Number(a) < 0.5) continue;
+    return `${r},${g},${b}`;
+  }
+  return '255,255,255';
+}
+function isDark(rgb: string) {
+  const [r, g, b] = rgb.split(',').map(Number) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 110;
+}
+export function useOverDark(testID: string, active: boolean) {
+  const [dark, setDark] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !active) return;
+    let raf = 0;
+    const check = () => {
+      raf = 0;
+      const bar = document.querySelector(`[data-testid="${testID}"]`);
+      if (!bar) return;
+      const r = bar.getBoundingClientRect();
+      const y = r.top + r.height / 2;
+      let hits = 0;
+      for (const x of [r.left + 8, r.left + r.width / 2, r.right - 8]) {
+        const under = document.elementsFromPoint(x, y).find((e) => e !== bar && !bar.contains(e)) ?? null;
+        const bg = bgBehind(under, bar);
+        if (bg && isDark(bg)) hits += 1;
+      }
+      setDark(hits >= 2);
+    };
+    const queue = () => {
+      if (!raf) raf = requestAnimationFrame(check);
+    };
+    queue();
+    window.addEventListener('scroll', queue, { passive: true, capture: true });
+    window.addEventListener('resize', queue);
+    const t = setInterval(queue, 800);
+    return () => {
+      window.removeEventListener('scroll', queue, { capture: true });
+      window.removeEventListener('resize', queue);
+      clearInterval(t);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [testID, active]);
+  return dark;
+}
+const FADE_CSS = '[data-testid="cookie-banner"],[data-testid="cookie-banner"] *{transition:background-color .35s ease,border-color .35s ease,color .35s ease}';
+
 const COCOA = '#4A2C1C';
 const HONEY = '#FFD24D';
 const SHADOW = { boxShadow: '0 18px 34px -12px rgba(40,22,12,.45)' } as object;
@@ -156,7 +214,15 @@ export function CookieConsent() {
     if (Platform.OS !== 'web') return;
     setChoice(readChoice());
     setReady(true);
+    if (Platform.OS === 'web' && !document.getElementById('cookie-fade')) {
+      const st = document.createElement('style');
+      st.id = 'cookie-fade';
+      st.textContent = FADE_CSS;
+      document.head.appendChild(st);
+    }
   }, []);
+  const known0 = choice ?? (shared ? true : null);
+  const overDark = useOverDark('cookie-banner', ready && ours && !known0);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(false), 4000);
@@ -182,7 +248,7 @@ export function CookieConsent() {
       {!known ? (
         <View
           testID="cookie-banner"
-          style={[{ position: 'fixed', backgroundColor: COCOA, borderColor: '#2a160b' } as object, SHADOW]}
+          style={[{ position: 'fixed', backgroundColor: overDark ? '#fff' : COCOA, borderColor: overDark ? COCOA : '#2a160b' } as object, SHADOW]}
           className={
             wide
               ? 'bottom-6 left-1/2 z-40 w-[min(1120px,calc(100%-40px))] -translate-x-1/2 flex-row items-center gap-5 rounded-[24px] border-[1.5px] px-6 py-4'
@@ -193,12 +259,12 @@ export function CookieConsent() {
             <>
               <Sticker name="bee-wave" size={56} />
               <View className="flex-1">
-                <Copy dark />
+                <Copy dark={!overDark} />
               </View>
               <View className="flex-row items-center gap-3">
-                <Btn label="ตั้งค่า" kind="ghost" dark onPress={() => setPrefs(true)} />
-                <Btn label="ไม่ยอมรับ" kind="line" dark onPress={none} testID="cookie-reject" />
-                <Btn label="ยอมรับทั้งหมด" kind="fill" dark onPress={all} testID="cookie-accept" />
+                <Btn label="ตั้งค่า" kind="ghost" dark={!overDark} onPress={() => setPrefs(true)} />
+                <Btn label="ไม่ยอมรับ" kind="line" dark={!overDark} onPress={none} testID="cookie-reject" />
+                <Btn label="ยอมรับทั้งหมด" kind="fill" dark={!overDark} onPress={all} testID="cookie-accept" />
               </View>
             </>
           ) : (
@@ -206,18 +272,18 @@ export function CookieConsent() {
               <View className="flex-row items-start gap-4">
                 <Sticker name="bee-wave" size={48} />
                 <View className="flex-1">
-                  <Copy dark />
+                  <Copy dark={!overDark} />
                 </View>
               </View>
               <View className="flex-row gap-3">
                 <View className="flex-1">
-                  <Btn label="ไม่ยอมรับ" kind="line" dark onPress={none} testID="cookie-reject" />
+                  <Btn label="ไม่ยอมรับ" kind="line" dark={!overDark} onPress={none} testID="cookie-reject" />
                 </View>
                 <View className="flex-1">
-                  <Btn label="ยอมรับทั้งหมด" kind="fill" dark onPress={all} testID="cookie-accept" />
+                  <Btn label="ยอมรับทั้งหมด" kind="fill" dark={!overDark} onPress={all} testID="cookie-accept" />
                 </View>
               </View>
-              <Btn label="ตั้งค่าคุกกี้" kind="ghost" dark onPress={() => setPrefs(true)} />
+              <Btn label="ตั้งค่าคุกกี้" kind="ghost" dark={!overDark} onPress={() => setPrefs(true)} />
             </>
           )}
         </View>

@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, type StyleProp, type ViewStyle } from 'react-native';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, type StyleProp, View, type ViewStyle } from 'react-native';
 
 /**
  * Motion (picked design options "Apple: purposeful motion" + "Framer: micro-interactions").
@@ -110,4 +110,73 @@ export function SlideUp({ children, style }: { children: ReactNode; style?: Styl
     return () => a.stop();
   }, [v, reduced]);
   return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }]}>{children}</Animated.View>;
+}
+
+/* ------------------------------------------------------------------ in view (touch screens) */
+
+const SPRING_CSS = 'cubic-bezier(.34,1.56,.64,1)';
+const OUT_CSS = 'cubic-bezier(.16,1,.3,1)';
+const useIsoLayoutEffect = Platform.OS === 'web' ? useLayoutEffect : useEffect;
+// Blocks that come into view in the same moment enter one after another.
+let batchAt = 0;
+let batchN = 0;
+function nextDelay() {
+  const now = Date.now();
+  if (now - batchAt > 60) {
+    batchAt = now;
+    batchN = 0;
+  }
+  return Math.min(batchN++, 5) * 70;
+}
+
+type InViewKind = 'rise' | 'slide' | 'pop';
+const HIDDEN: Record<InViewKind, string> = {
+  rise: 'translateY(34px) scale(.96)',
+  slide: 'translateX(56px)',
+  pop: 'scale(.82)',
+};
+
+/**
+ * Phones and tablets (L, 2026-12-20: "add motion to mobile too"): there is no hover on a touch
+ * screen, so blocks enter as they scroll into view instead: rise (lists), slide (swipe rows: also
+ * while swiping) or pop (good news). Web touch screens only; desktop keeps its hover lifts, and
+ * native and reduced motion show the block at once. After it lands it keeps no transform.
+ */
+export function InView({ kind = 'rise', children, className, style, onShow }: { kind?: InViewKind; children: ReactNode; className?: string; style?: StyleProp<ViewStyle>; onShow?: () => void }) {
+  const reduced = useReducedMotion();
+  const ref = useRef<unknown>(null);
+  const [phase, setPhase] = useState<'off' | 'hidden' | 'shown'>('off');
+  const [delay, setDelay] = useState(0);
+  const onShowRef = useRef(onShow);
+  onShowRef.current = onShow;
+  useIsoLayoutEffect(() => {
+    if (Platform.OS !== 'web' || reduced || typeof window === 'undefined' || !('IntersectionObserver' in window)) return;
+    if (!window.matchMedia('(hover: none)').matches) return;
+    const el = ref.current as unknown as HTMLElement | null;
+    if (!el) return;
+    setPhase('hidden');
+    const io = new IntersectionObserver(
+      (es) => {
+        if (!es.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        setDelay(nextDelay());
+        requestAnimationFrame(() => setPhase('shown'));
+        onShowRef.current?.();
+      },
+      { rootMargin: '0px 0px -6% 0px', threshold: 0.15 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [reduced]);
+  const motion =
+    phase === 'hidden'
+      ? ({ opacity: 0, transform: HIDDEN[kind] } as unknown as ViewStyle)
+      : phase === 'shown'
+        ? ({ opacity: 1, transition: `opacity .45s ${OUT_CSS} ${delay}ms, transform ${kind === 'slide' ? '.6s' : '.75s'} ${kind === 'slide' ? OUT_CSS : SPRING_CSS} ${delay}ms` } as unknown as ViewStyle)
+        : null;
+  return (
+    <View ref={ref as never} className={className} style={StyleSheet.flatten([style, motion])}>
+      {children}
+    </View>
+  );
 }

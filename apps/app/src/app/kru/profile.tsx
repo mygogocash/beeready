@@ -1,7 +1,7 @@
 import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, type PaymentRow, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { Button, Card, Divider, Download, ErrorState, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Pill, Popup, ProgressLine, Text, TextField, TextLink } from '@/components/bee';
 
@@ -22,6 +22,8 @@ const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google'
 export default function Profile() {
   const me = useKruMe();
   const [editInfo, setEditInfo] = useState(false);
+  // Phones (L, 2026-12-20): ข้อมูลของฉัน, แผนของฉัน, then devices, then account data.
+  const narrow = useWindowDimensions().width < 768;
   const [editNotebook, setEditNotebook] = useState(false);
   const [saving, setSaving] = useState(false);
   // A sign-in as someone else (another tab) closes open editors, so one account's draft is never
@@ -57,6 +59,13 @@ export default function Profile() {
     }
   };
   const empty = isNotebookEmpty(p.notebook);
+  // Keyed by learner: another account signing in drops a confirmation typed for this one.
+  const devicesAndData = (
+    <>
+      <DevicesCard key={`dev-${me.user.id}`} userId={me.user.id} />
+      <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
+    </>
+  );
   const providers = me.user.providers?.length ? me.user.providers : me.user.provider ? [me.user.provider] : [];
   const providerLabels = providers.length ? providers.map((pr) => PROVIDER_TEXT[pr]).join(', ') : null;
   const passUntil = me.passUntil ?? me.trial.passUntil ?? null;
@@ -133,9 +142,7 @@ export default function Profile() {
               </View>
             )}
           </NotebookPaper>
-          {/* Keyed by learner: another account signing in drops a confirmation typed for this one. */}
-          <DevicesCard key={`dev-${me.user.id}`} userId={me.user.id} />
-          <MyDataCard key={me.user.id} userId={me.user.id} provider={me.user.provider} />
+          {narrow ? null : devicesAndData}
         </View>
 
         <View className="min-w-full sm:min-w-[280px] flex-1 gap-8">
@@ -218,6 +225,7 @@ export default function Profile() {
             )}
             <Button href="/kru/plans" label={isNativeCompanionMode() ? 'ตรวจสอบสิทธิ์การใช้งาน' : 'ดูแพ็กเกจ'} testID="profile-plans-link" />
           </Card>
+          {narrow ? devicesAndData : null}
 
         </View>
       </View>
@@ -639,8 +647,9 @@ function PaymentHistory() {
         {isNativeCompanionMode() ? null : <TextLink href="/kru/plans" label="ซื้อเพิ่ม/ต่ออายุ" size="body" testID="history-buy" />}
       </View>
       <View className="mt-3.5">
-        {rows.map((r) => (
-          <View key={r.id} className="flex-row flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#EADBBE] py-4">
+        {rows.map((r, i) => (
+          // The last row ends at the card's own padding (L, 2026-12-20: no extra space at the bottom).
+          <View key={r.id} className={`flex-row flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#EADBBE] pt-4 ${i === rows.length - 1 ? 'pb-0' : 'pb-4'}`}>
             <Text variant="small" tone="muted" className="w-full md:w-[200px] md:text-[17px] md:text-cocoa-ink">
               {`${formatThaiDate(bangkokDay(r.paidAt))} · ${new Date(r.paidAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })}`}
             </Text>

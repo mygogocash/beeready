@@ -5,7 +5,7 @@ import {
 } from "@beeready/shared";
 import { Link, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, useWindowDimensions, View } from "react-native";
 
 import {
   ArrowUpRight,
@@ -14,6 +14,7 @@ import {
   Card,
   type CardTone,
   color,
+  EdgeRow,
   hardShadow,
   Highlight,
   Loading,
@@ -80,6 +81,7 @@ export default function KruHome() {
 }
 
 function HomeBody({ me }: { me: KruMeResponse }) {
+  const narrow = useWindowDimensions().width < 700;
   const owner = me.user.id;
   const { catalog, source: catalogSource } = useKruCatalog();
   const analysis = useKruData(() => kruApi.analysis(owner), [], {
@@ -167,7 +169,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
       ) : null}
 
       <SectionTitle title="ภาคสอบ" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
-      <View className="flex-col gap-6 lg:flex-row lg:gap-10">
+      {/* Phones: the 3 ภาค cards slide sideways (L, 2026-12-20); tablets stack, desktop sits in one row. */}
+      <PartRow narrow={narrow}>
         {catalog.parts.map((p) => {
           const look = PART_LOOK[p.id];
           const dark = look.tone === "cocoa";
@@ -181,7 +184,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
               tone={look.tone}
               size="panel"
               shadow
-              className="relative min-h-[440px] justify-between gap-4 lg:min-h-[515px]"
+              className={`relative justify-between gap-4 ${narrow ? "min-h-[360px] w-[272px]" : "min-h-[440px] lg:min-h-[515px]"}`}
               outline
             >
               <View className="gap-1">
@@ -208,7 +211,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
                 ) : null}
               </View>
               <View className="items-center">
-                <Art name={look.art} width={280} />
+                <Art name={look.art} width={narrow ? 210 : 280} />
               </View>
               <View className="flex-row items-center gap-3">
                 <View
@@ -249,7 +252,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
             </Link>
           );
         })}
-      </View>
+      </PartRow>
 
 
       {shownCalendar ? (
@@ -272,5 +275,13 @@ function HomeBody({ me }: { me: KruMeResponse }) {
         />
       ) : null}
     </KruPage>
+  );
+}
+
+function PartRow({ narrow, children }: { narrow: boolean; children: React.ReactNode }) {
+  return narrow ? (
+    <EdgeRow testID="part-row">{children}</EdgeRow>
+  ) : (
+    <View className="flex-col gap-6 lg:flex-row lg:gap-10">{children}</View>
   );
 }

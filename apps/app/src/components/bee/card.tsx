@@ -78,6 +78,8 @@ export function LinkCard({
             style={[
               webTransition('transform, box-shadow', 220),
               hovered && !pressed ? [hardShadow((card.size ?? 'card') === 'box' ? 8 : 9), { transform: [{ translateY: -4 }] }] : null,
+              // Touch: the card presses in under the finger.
+              pressed ? { transform: [{ scale: 0.97 }] } : null,
               card.style,
             ]}
           >

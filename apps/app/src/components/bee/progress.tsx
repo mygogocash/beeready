@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 
 import { useGrow, webTransition } from './motion';
@@ -65,11 +66,17 @@ export function PassBar({
   label?: string;
 }) {
   const below = pct !== null && pct < passPct;
+  // The fill grows in from empty once, shortly after the bar shows (its width already eases).
+  const [grown, setGrown] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setGrown(true), 250);
+    return () => clearTimeout(t);
+  }, []);
   const barFill = fill ?? (tone === 'dark' ? (below ? color.honey : color.white) : color.cocoa);
   return (
     <View style={width ? { width: '100%', maxWidth: width } : undefined} className="gap-1" {...barProps(pct, label)}>
       <View className={`h-3 rounded-full border ${tone === 'dark' ? 'border-white/60 bg-transparent' : 'border-cocoa-900 bg-white'}`}>
-        <View style={[{ width: `${clamp(pct ?? 0)}%`, backgroundColor: barFill }, webTransition('width', 500)]} className="h-full rounded-full" />
+        <View style={{ width: `${grown ? clamp(pct ?? 0) : 0}%`, backgroundColor: barFill, ...webTransition('width', 900) }} className="h-full rounded-full" />
         <View style={{ left: `${passPct}%`, backgroundColor: color.sky }} className="absolute -bottom-1.5 -top-1.5 w-[3px] rounded" />
       </View>
       {showLabel ? (

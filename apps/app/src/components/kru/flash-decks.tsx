@@ -1,7 +1,7 @@
 import type { KruFlashcard } from '@beeready/shared';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Card, LinkCard, StatusTag, Text } from '@/components/bee';
+import { Card, EdgeRow, LinkCard, StatusTag, Text } from '@/components/bee';
 import { SoonSticker } from '@/components/kru/soon';
 
 /**
@@ -40,11 +40,11 @@ function DeckCard({ deck, count }: { deck: FlashDeck; count: number }) {
     </View>
   );
   return count > 0 ? (
-    <LinkCard href={`/kru/flashcards?subject=${deck.subjectId}&topic=${deck.topics.join(',')}` as never} tone="white" size="box" className="min-h-[220px] w-[260px]" testID={`deck-${deck.id}`} accessibilityLabel={deck.title}>
+    <LinkCard href={`/kru/flashcards?subject=${deck.subjectId}&topic=${deck.topics.join(',')}` as never} tone="white" size="box" className="w-[236px] flex-1 md:min-h-[220px] md:w-[260px]" testID={`deck-${deck.id}`} accessibilityLabel={deck.title}>
       {body}
     </LinkCard>
   ) : (
-    <Card tone="white" size="box" className="relative min-h-[220px] w-[260px]" testID={`deck-${deck.id}`}>
+    <Card tone="white" size="box" className="relative w-[236px] flex-1 md:min-h-[220px] md:w-[260px]" testID={`deck-${deck.id}`}>
       <SoonSticker />
       {body}
     </Card>
@@ -56,10 +56,10 @@ export function FlashDecks({ subjectIds, cards }: { subjectIds: string[]; cards:
   const decks = FLASH_DECKS.filter((d) => subjectIds.includes(d.subjectId));
   if (!decks.length) return null;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-5 pb-2 pr-4" testID="flash-decks">
+    <EdgeRow testID="flash-decks">
       {decks.map((d) => (
         <DeckCard key={d.id} deck={d} count={cards.filter((c) => c.topicId && d.topics.includes(c.topicId)).length} />
       ))}
-    </ScrollView>
+    </EdgeRow>
   );
 }
