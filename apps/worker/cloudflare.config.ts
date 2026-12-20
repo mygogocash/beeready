@@ -74,6 +74,9 @@ const FIREBASE_CONFIG = {
 	projectId: "beeready-676aa",
 } as const;
 const APPLE_BUNDLE_ID = "ing.beeready.app";
+const APPLE_CLIENT_ID = "ing.beeready.app.web";
+const APPLE_TEAM_ID = "N66J8AA6TA";
+const APPLE_KEY_ID = "A35326353Z";
 
 const MODES = {
 	dev: {
@@ -88,6 +91,9 @@ const MODES = {
 		googleClientId: GOOGLE_CLIENT_ID as string,
 		firebase: FIREBASE_CONFIG,
 		appleBundleId: APPLE_BUNDLE_ID,
+		appleClientId: APPLE_CLIENT_ID,
+		appleTeamId: APPLE_TEAM_ID,
+		appleKeyId: APPLE_KEY_ID,
 		// PostHog project API key (phc_…, public) and ingestion host. Empty key = PostHog off.
 		posthogKey: "" as string,
 		posthogHost: "https://us.i.posthog.com" as string,
@@ -109,6 +115,9 @@ const MODES = {
 		googleClientId: GOOGLE_CLIENT_ID as string,
 		firebase: FIREBASE_CONFIG,
 		appleBundleId: APPLE_BUNDLE_ID,
+		appleClientId: APPLE_CLIENT_ID,
+		appleTeamId: APPLE_TEAM_ID,
+		appleKeyId: APPLE_KEY_ID,
 		posthogKey: "" as string,
 		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7102",
@@ -130,6 +139,9 @@ const MODES = {
 		googleClientId: GOOGLE_CLIENT_ID as string,
 		firebase: FIREBASE_CONFIG,
 		appleBundleId: APPLE_BUNDLE_ID,
+		appleClientId: APPLE_CLIENT_ID,
+		appleTeamId: APPLE_TEAM_ID,
+		appleKeyId: APPLE_KEY_ID,
 		posthogKey: "" as string,
 		posthogHost: "https://us.i.posthog.com" as string,
 		rateLimitNamespace: "7104",
@@ -302,6 +314,10 @@ export default defineConfig((ctx) => {
 		googleClientId && (!local || devVars.GOOGLE_CLIENT_SECRET)
 			? { GOOGLE_CLIENT_SECRET: bindings.secret() }
 			: {};
+	const appleSecret =
+		!local || devVars.APPLE_PRIVATE_KEY
+			? { APPLE_PRIVATE_KEY: bindings.secret() }
+			: {};
 	// The AI tutor's key is optional: declared only for a local run whose .dev.vars has it (so
 	// `cf dev` loads it). Deployed modes never declare it, so a deploy cannot fail without it; once
 	// it is set on the Worker, `cf deploy` keeps it and the tutor turns on.
@@ -352,9 +368,13 @@ export default defineConfig((ctx) => {
 				FIREBASE_AUTH_DOMAIN: bindings.text(local ? (devVars.FIREBASE_AUTH_DOMAIN ?? mode.firebase.authDomain) : mode.firebase.authDomain),
 				FIREBASE_PROJECT_ID: bindings.text(local ? (devVars.FIREBASE_PROJECT_ID ?? mode.firebase.projectId) : mode.firebase.projectId),
 				APPLE_BUNDLE_ID: bindings.text(local ? (devVars.APPLE_BUNDLE_ID ?? mode.appleBundleId) : mode.appleBundleId),
+				APPLE_CLIENT_ID: bindings.text(local ? (devVars.APPLE_CLIENT_ID ?? mode.appleClientId) : mode.appleClientId),
+				APPLE_TEAM_ID: bindings.text(local ? (devVars.APPLE_TEAM_ID ?? mode.appleTeamId) : mode.appleTeamId),
+				APPLE_KEY_ID: bindings.text(local ? (devVars.APPLE_KEY_ID ?? mode.appleKeyId) : mode.appleKeyId),
 				BETTER_AUTH_SECRET: bindings.secret(),
 				...lineSecret,
 				...googleSecret,
+				...appleSecret,
 				DB: bindings.d1(mode.d1),
 				KRU_CONTENT_R2: bindings.r2(mode.r2),
 				ASSETS: bindings.assets(),

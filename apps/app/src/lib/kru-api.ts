@@ -282,7 +282,7 @@ export const kruApi = {
     request<{ status?: boolean }>('POST', `${AUTH_BASE_PATH}/request-password-reset`, { email, redirectTo }, undefined, WRITE_DEADLINE_MS),
   resetPassword: (newPassword: string, token: string) =>
     request<{ status?: boolean }>('POST', `${AUTH_BASE_PATH}/reset-password`, { newPassword, token }, undefined, WRITE_DEADLINE_MS),
-  signInSocialUrl: (provider: 'google' | 'line', callbackURL: string) =>
+  signInSocialUrl: (provider: 'google' | 'line' | 'apple', callbackURL: string) =>
     request<{ url: string; redirect: boolean }>('POST', `${AUTH_BASE_PATH}/sign-in/social`, {
       provider,
       callbackURL,

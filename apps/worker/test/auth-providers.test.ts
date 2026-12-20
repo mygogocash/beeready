@@ -3,6 +3,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { clearAppleSecretCache, mintAppleClientSecret } from "../src/apple-secret";
 import { consumeNativeAuthCode, mintNativeAuthCode } from "../src/auth-extensions";
 import type { Env } from "../src/env";
 import worker from "../src/index";
@@ -25,6 +26,8 @@ const TEST_KID = "test-kid-1";
 
 let privateKey: CryptoKey;
 let publicJwk: JsonWebKey & { kid: string; alg: string; use: string };
+let applePrivatePem: string;
+let applePublicKey: CryptoKey;
 
 function b64uBytes(bytes: Uint8Array): string {
 	let bin = "";
@@ -69,6 +72,35 @@ function firebaseEnv(overrides: Partial<Env> = {}): WorkerEnv {
 		APPLE_BUNDLE_ID: "ing.beeready.app",
 		...overrides,
 	} as unknown as WorkerEnv;
+}
+
+function appleWebEnv(overrides: Partial<Env> = {}): WorkerEnv {
+	return {
+		...(env as unknown as Env),
+		APPLE_BUNDLE_ID: "ing.beeready.app",
+		APPLE_CLIENT_ID: "ing.beeready.app.web",
+		APPLE_TEAM_ID: "N66J8AA6TA",
+		APPLE_KEY_ID: "TESTKEY123",
+		APPLE_PRIVATE_KEY: applePrivatePem,
+		...overrides,
+	} as unknown as WorkerEnv;
+}
+
+function derToPem(der: ArrayBuffer): string {
+	const bytes = new Uint8Array(der);
+	let bin = "";
+	for (const b of bytes) bin += String.fromCharCode(b);
+	const b64 = btoa(bin);
+	const lines = b64.match(/.{1,64}/g) ?? [];
+	return `-----BEGIN PRIVATE KEY-----\n${lines.join("\n")}\n-----END PRIVATE KEY-----`;
+}
+
+function b64uDecode(input: string): Uint8Array {
+	const padded = input.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(input.length / 4) * 4, "=");
+	const bin = atob(padded);
+	const out = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+	return out;
 }
 
 function mockJwks() {
@@ -147,10 +179,19 @@ beforeAll(async () => {
 	privateKey = pair.privateKey;
 	const jwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
 	publicJwk = { ...jwk, kid: TEST_KID, alg: "RS256", use: "sig" };
+
+	const ecPair = (await crypto.subtle.generateKey(
+		{ name: "ECDSA", namedCurve: "P-256" },
+		true,
+		["sign", "verify"],
+	)) as CryptoKeyPair;
+	applePublicKey = ecPair.publicKey;
+	applePrivatePem = derToPem((await crypto.subtle.exportKey("pkcs8", ecPair.privateKey)) as ArrayBuffer);
 });
 
 afterEach(() => {
 	clearFirebaseJwksCache();
+	clearAppleSecretCache();
 	vi.restoreAllMocks();
 });
 
@@ -280,5 +321,117 @@ describe("POST /api/auth/phone/firebase & native code exchange", () => {
 			firebaseEnv({ FIREBASE_API_KEY: "", FIREBASE_AUTH_DOMAIN: "", FIREBASE_PROJECT_ID: "" }),
 		).post("/api/auth/phone/firebase", { idToken: "dummy" });
 		expect(res.status).toBe(503);
+	});
+});
+
+describe("Sign in with Apple (Web & Android OAuth)", () => {
+	it("mints a valid ES256 client-secret JWT from both multiline and escaped single-line PEM", async () => {
+		const now = 1_760_000_000;
+		const escapedPem = applePrivatePem.replace(/\n/g, "\\n");
+		for (const pem of [applePrivatePem, escapedPem]) {
+			const jwt = await mintAppleClientSecret({
+				teamId: "N66J8AA6TA",
+				keyId: "TESTKEY123",
+				clientId: "ing.beeready.app.web",
+				privateKeyPem: pem,
+				nowSec: now,
+			});
+			const parts = jwt.split(".");
+			expect(parts).toHaveLength(3);
+			const [headerB64, payloadB64, sigB64] = parts as [string, string, string];
+			const header = JSON.parse(new TextDecoder().decode(b64uDecode(headerB64)));
+			const payload = JSON.parse(new TextDecoder().decode(b64uDecode(payloadB64)));
+			expect(header).toEqual({ alg: "ES256", kid: "TESTKEY123", typ: "JWT" });
+			expect(payload).toEqual({
+				iss: "N66J8AA6TA",
+				iat: now,
+				exp: now + 300,
+				aud: "https://appleid.apple.com",
+				sub: "ing.beeready.app.web",
+			});
+			const sigBytes = b64uDecode(sigB64);
+			const valid = await crypto.subtle.verify(
+				{ name: "ECDSA", hash: "SHA-256" },
+				applePublicKey,
+				sigBytes as BufferSource,
+				new TextEncoder().encode(`${headerB64}.${payloadB64}`),
+			);
+			expect(valid).toBe(true);
+		}
+	});
+
+	it("reports appleWeb flag accurately in GET /api/features", async () => {
+		const webRes = await new AuthClient(appleWebEnv()).get<FeaturesResponse>("/api/features");
+		expect(webRes.status).toBe(200);
+		expect(webRes.body.apple).toBe(true);
+		expect(webRes.body.appleWeb).toBe(true);
+
+		const nativeOnlyRes = await new AuthClient(
+			firebaseEnv({ APPLE_CLIENT_ID: "", APPLE_PRIVATE_KEY: "" }),
+		).get<FeaturesResponse>("/api/features");
+		expect(nativeOnlyRes.status).toBe(200);
+		expect(nativeOnlyRes.body.apple).toBe(true);
+		expect(nativeOnlyRes.body.appleWeb).toBe(false);
+	});
+
+	it("starts web Apple OAuth with Services ID and form_post response mode", async () => {
+		const res = await new AuthClient(appleWebEnv()).post<{ url: string }>("/api/auth/sign-in/social", {
+			provider: "apple",
+			callbackURL: "/kru",
+		});
+		expect(res.status).toBe(200);
+		const authUrl = new URL(res.body.url);
+		expect(authUrl.origin + authUrl.pathname).toBe("https://appleid.apple.com/auth/authorize");
+		expect(authUrl.searchParams.get("client_id")).toBe("ing.beeready.app.web");
+		expect(authUrl.searchParams.get("response_mode")).toBe("form_post");
+		expect(authUrl.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/api/auth/callback/apple`);
+	});
+
+	it("allows Apple cross-site form_post callback and blocks untrusted origins", async () => {
+		const applePost = new Request(`${ORIGIN}/api/auth/callback/apple`, {
+			method: "POST",
+			headers: {
+				"content-type": "application/x-www-form-urlencoded",
+				origin: "https://appleid.apple.com",
+				"sec-fetch-site": "cross-site",
+			},
+			body: "code=abc&state=xyz",
+		}) as unknown as IncomingRequest;
+		const ctx1 = createExecutionContext();
+		const res1 = await worker.fetch(applePost, appleWebEnv(), ctx1 as unknown as ExecutionContext);
+		await waitOnExecutionContext(ctx1);
+		expect(res1.status).toBe(302);
+		expect(res1.headers.get("location")).toBe(`${ORIGIN}/api/auth/callback/apple?code=abc&state=xyz`);
+
+		const evilPost = new Request(`${ORIGIN}/api/auth/callback/apple`, {
+			method: "POST",
+			headers: {
+				"content-type": "application/x-www-form-urlencoded",
+				origin: "https://evil.example",
+				"sec-fetch-site": "cross-site",
+			},
+			body: "code=abc&state=xyz",
+		}) as unknown as IncomingRequest;
+		const ctx2 = createExecutionContext();
+		const res2 = await worker.fetch(evilPost, appleWebEnv(), ctx2 as unknown as ExecutionContext);
+		await waitOnExecutionContext(ctx2);
+		expect(res2.status).toBe(403);
+		expect(await res2.json()).toEqual({ error: "invalid_origin" });
+	});
+
+	it("starts native Android Apple OAuth via /api/auth/native/start?provider=apple", async () => {
+		const req = new Request(`${ORIGIN}/api/auth/native/start?provider=apple`, {
+			method: "GET",
+		}) as unknown as IncomingRequest;
+		const ctx = createExecutionContext();
+		const res = await worker.fetch(req, appleWebEnv(), ctx as unknown as ExecutionContext);
+		await waitOnExecutionContext(ctx);
+		expect(res.status).toBe(302);
+		const loc = res.headers.get("location") ?? "";
+		const authUrl = new URL(loc);
+		expect(authUrl.origin + authUrl.pathname).toBe("https://appleid.apple.com/auth/authorize");
+		expect(authUrl.searchParams.get("client_id")).toBe("ing.beeready.app.web");
+		const setCookies = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
+		expect(setCookies.length).toBeGreaterThan(0);
 	});
 });

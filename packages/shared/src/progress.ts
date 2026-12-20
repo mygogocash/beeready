@@ -122,8 +122,10 @@ export interface FeaturesResponse {
   line: boolean;
   /** Phone SMS OTP via Firebase Auth: on when FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID are set. */
   phone: boolean;
-  /** Native Sign in with Apple on iOS: on when APPLE_BUNDLE_ID is set. */
+  /** Native iOS or web Sign in with Apple available. */
   apple: boolean;
+  /** Web & Android browser OAuth Sign in with Apple available (Services ID + key configured). */
+  appleWeb?: boolean;
   /** Public Firebase web config for client-side Phone Auth; null when unconfigured. */
   firebase: FirebaseWebConfig | null;
   /** The AI tutor buttons: on when the Worker has its ANTHROPIC_API_KEY secret. */
