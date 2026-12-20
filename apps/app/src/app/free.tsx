@@ -316,6 +316,7 @@ function Result({
     if (results[i]?.correct) s.right += 1;
     bySubject.set(q.subjectId, s);
   });
+  const need = Math.max(0, Math.ceil(results.length * 0.6) - right);
   const subjects = [...bySubject].map(([id, v]) => ({ name: findSubject(exam, id)?.shortTitle ?? id, ...v }));
 
   const ranking = rank ? (
@@ -334,41 +335,41 @@ function Result({
       </View>
 
       <Fx kind="card" delay={returning ? 300 : 80}>
-      <View style={{ backgroundColor: C.cocoa }} className="relative mt-4 gap-5 rounded-[28px] p-6 md:flex-row md:gap-10 md:p-9">
+      {/* Score card option A (L, 2026-12-20: "A, apply more colour"): ring + one counting line, then a row per subject. */}
+      <View style={{ backgroundColor: C.cocoa }} className="relative mt-4 gap-5 overflow-hidden rounded-[28px] p-5 md:gap-6 md:p-8" testID="free-score-card">
+        <View pointerEvents="none" style={{ position: 'absolute', right: -60, top: -60, width: 200, height: 200, borderRadius: 100, backgroundColor: C.honey, opacity: 0.14 }} />
+        <View pointerEvents="none" style={{ position: 'absolute', left: -50, bottom: -70, width: 170, height: 170, borderRadius: 85, backgroundColor: C.sky, opacity: 0.12 }} />
         {pct >= 60 ? <Burst /> : null}
-        <View className="flex-row items-center gap-4 md:block">
-          <View className="relative h-28 w-28 items-center justify-center rounded-full border-[10px] md:hidden" style={{ borderColor: C.honey, borderLeftColor: '#ffffff33' }}>
-            <Score pct={pct} className="text-2xl font-bold" />
-            {/* The sparkle burst plays once here, for finishing the set (it used to play on an answer pick and read as "correct"). */}
-            {returning ? null : <Sparks />}
-          </View>
-          <View className="gap-1">
+        <View className="flex-row items-center gap-4 md:gap-6">
+          <ScoreRing pct={pct} sparks={!returning} />
+          <View className="flex-1 gap-1.5">
             <Tag>คะแนน</Tag>
-            <Score pct={pct} className="hidden text-6xl font-bold md:flex" testID="free-round-score" origin="left center" />
-            <T className="text-lg font-bold md:text-base md:font-normal" style={{ color: '#fff' }}>ถูก {right} จาก {results.length} ข้อ</T>
-            <T className="text-sm" style={{ color: '#fff', opacity: 0.8 }}>{pct >= 60 ? 'ผ่านเกณฑ์ 60%' : 'เกณฑ์ผ่าน 60%'}</T>
+            <T className="text-lg font-bold md:text-2xl" style={{ color: '#fff' }}>ถูก {right} จาก {results.length} ข้อ</T>
+            <View className="self-start rounded-full px-3 py-1" style={{ backgroundColor: pct >= 60 ? '#3FA66B' : C.honeySoft }}>
+              <T className="text-sm font-bold" style={{ color: pct >= 60 ? '#fff' : C.cocoa }}>{pct >= 60 ? 'ผ่านเกณฑ์ 60% แล้ว' : `อีก ${need} ข้อก็ผ่าน 60%`}</T>
+            </View>
           </View>
         </View>
-        <View className="flex-1 gap-3">
-          <Tag>คะแนนรายวิชา</Tag>
-          <View className="flex-row flex-wrap gap-2 md:hidden">
-            {subjects.map((s) => (
-              <View key={s.name} className="rounded-full px-3 py-1.5" style={{ backgroundColor: s.right / s.total < 0.6 ? C.warn : '#ffffff1f' }}>
-                <T className="text-sm" style={{ color: '#fff' }}>{s.name} {s.right}/{s.total}</T>
-              </View>
-            ))}
-          </View>
-          <View className="hidden gap-3 md:flex">
-            {subjects.map((s, si) => (
-              <View key={s.name}>
-                <View className="flex-row justify-between"><T className="text-sm" style={{ color: '#fff' }}>{s.name}</T><T className="text-sm" style={{ color: '#fff' }}>{s.right}/{s.total}</T></View>
-                <View className="mt-1 h-2.5 overflow-hidden rounded-full bg-white">
+        <View className="h-px" style={{ backgroundColor: '#ffffff26' }} />
+        <View className="gap-3">
+          {subjects.map((s, si) => {
+            const low = s.right / s.total < 0.6;
+            return (
+              <View key={s.name} className="flex-row items-center gap-3">
+                <View className="h-3 w-3 rounded-full" style={{ backgroundColor: SUBJECT_DOTS[si % SUBJECT_DOTS.length] }} />
+                <T className="w-[104px] text-sm md:w-[128px] md:text-base" style={{ color: '#fff' }} numberOfLines={1}>{s.name}</T>
+                <View className="h-2.5 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: '#ffffff26' }}>
                   <SubjectFill k={s.right / s.total} delay={700 + si * 160} />
-                  <View className="absolute bottom-0 top-0 w-0.5" style={{ left: '60%', backgroundColor: C.cocoa, opacity: 0.4 }} />
+                </View>
+                <View className="min-w-[44px] items-center rounded-full px-2 py-0.5" style={{ backgroundColor: low ? '#F2711C33' : '#3FA66B40' }}>
+                  <T className="text-sm font-bold" style={{ color: low ? '#FFB27A' : '#8FE0AE' }}>{s.right}/{s.total}</T>
                 </View>
               </View>
-            ))}
-            <T className="text-xs" style={{ color: '#fff', opacity: 0.7 }}>เส้น 60% = เกณฑ์ผ่าน · สีส้ม = ควรฝึกเพิ่ม</T>
+            );
+          })}
+          <View className="mt-1 flex-row flex-wrap gap-x-4 gap-y-1">
+            <T className="text-xs" style={{ color: '#FFB27A' }}>● ควรฝึกเพิ่ม</T>
+            <T className="text-xs" style={{ color: '#8FE0AE' }}>● ดีแล้ว</T>
           </View>
         </View>
       </View>
@@ -481,7 +482,23 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
 /** A subject's bar on the result card, growing from 0 once. */
 function SubjectFill({ k, delay }: { k: number; delay: number }) {
   const g = useGrow(delay);
-  return <Animated.View style={{ height: '100%', borderRadius: 999, width: g.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${k * 100}%`] }), backgroundColor: k < 0.6 ? C.warn : C.honey }} />;
+  return <Animated.View style={{ height: '100%', borderRadius: 999, width: g.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${k * 100}%`] }), backgroundColor: k < 0.6 ? C.warn : '#3FA66B' }} />;
+}
+
+/** Each subject keeps its own dot colour from the art palette (sky, peach, lilac, leaf, blush). */
+const SUBJECT_DOTS = [C.sky, '#FFC7A1', '#C9B6F2', '#8FE0AE', '#FF9FB2'];
+
+/** The round score ring: honey arc (green once passed) on a soft track, the % counting up inside. */
+function ScoreRing({ pct, sparks }: { pct: number; sparks: boolean }) {
+  const col = pct >= 60 ? '#3FA66B' : C.honey;
+  return (
+    <View className="relative h-[104px] w-[104px] items-center justify-center rounded-full md:h-[140px] md:w-[140px]" style={{ backgroundImage: `conic-gradient(${col} 0 ${pct}%, #ffffff26 ${pct}% 100%)` } as object}>
+      <View className="absolute inset-[10px] rounded-full md:inset-[12px]" style={{ backgroundColor: C.cocoa }} />
+      <Score pct={pct} className="text-[28px] font-bold md:text-[40px]" testID="free-round-score" />
+      {/* The sparkle burst plays once here, for finishing the set (it used to play on an answer pick and read as "correct"). */}
+      {sparks ? <Sparks /> : null}
+    </View>
+  );
 }
 
 /** The score, counting up from 0 when the result shows. */

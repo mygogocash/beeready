@@ -200,8 +200,9 @@ export function InfoHero({ title, subtitle, art }: { title: string; subtitle: st
 /** The cocoa call-to-action strip ("พร้อมเริ่มเตรียมสอบแล้วหรือยัง"). */
 export function DarkStrip({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <View {...onDarkSurface} className="flex-row flex-wrap items-center justify-between gap-5 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-11">
-      <Text variant="h3" tone="white" className="flex-1">
+    <View {...onDarkSurface} className="items-start gap-5 rounded-[32px] bg-cocoa-900 px-6 py-8 md:flex-row md:items-center md:justify-between md:rounded-[45px] md:px-[60px] md:py-11">
+      {/* Phones stack the line over the button: side by side squeezed the line to one word per row. */}
+      <Text variant="h3" tone="white" className="md:flex-1">
         {title}
       </Text>
       {action}
