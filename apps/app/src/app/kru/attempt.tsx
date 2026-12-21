@@ -517,12 +517,12 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
               {open.questions.length} ข้อ
             </Text>
           </View>
-          <Text variant="small" tone="muted">
+          <Text variant="body" weight="medium" tone="muted">
             ข้อ {state.current + 1} / {open.questions.length}
           </Text>
-          <KruQuestionBody question={q} testID="test-question" />
+          <KruQuestionBody question={q} testID="test-question" variant="question" />
           {/* Fixed while the submit is on its way: a change then could no longer be sent. */}
-          <ChoiceList question={q} choice={state.answers[q.id]} onChoose={busy || gone || left === 0 ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
+          <ChoiceList large question={q} choice={state.answers[q.id]} onChoose={busy || gone || left === 0 ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
           {error ? <Text tone="danger">{error}</Text> : null}
           {timeUp ? (
             <Text testID="test-time-up" variant="small" tone="danger">

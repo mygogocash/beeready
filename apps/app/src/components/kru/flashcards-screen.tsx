@@ -63,6 +63,7 @@ function shuffleCards(cards: KruFlashcard[]): KruFlashcard[] {
 
 /** Interactive active-recall flashcards screen (/kru/flashcards). */
 export function FlashcardsScreen() {
+  const touch = useTouchOnly();
   const params = useLocalSearchParams<{ part?: string; subject?: string; topic?: string }>();
   const topics = params.topic ? params.topic.split(',') : null;
   const initialPart: PartFilter =
@@ -210,14 +211,14 @@ export function FlashcardsScreen() {
             {feed.data ? (
               <Pill tone="cream" testID="flashcards-source-pill">
                 <Text variant="caption" weight="bold">
-                  {`${feed.data.total} ใบ${feed.data.source === 'r2' ? ' · คลังออนไลน์' : ''}`}
+                  {`${feed.data.total} ใบ`}
                 </Text>
               </Pill>
             ) : null}
           </View>
           <Text variant="h1">ทบทวนเร็วแบบพลิกการ์ด</Text>
           <Text variant="small" tone="muted">
-            แตะที่การ์ดหรือกดปุ่ม Space / Enter เพื่อพลิกดูคำตอบ อ้างอิงกฎหมาย และข้อควรจำ
+            แตะที่การ์ดเพื่อพลิกดูคำตอบ อ้างอิงกฎหมาย และข้อควรจำ
           </Text>
         </View>
         {total > 1 ? (
@@ -308,7 +309,7 @@ export function FlashcardsScreen() {
           title={allCards.length === 0 ? 'ยังไม่มีแฟลชการ์ด' : 'ยังไม่มีแฟลชการ์ดในหมวดนี้'}
           description={
             allCards.length === 0
-              ? 'แฟลชการ์ดสรุปหลักการสำคัญจะพร้อมให้ทบทวนเมื่ออัปโหลดคลังข้อสอบออนไลน์'
+              ? 'แฟลชการ์ดสรุปหลักการสำคัญจะพร้อมให้ทบทวนเร็ว ๆ นี้'
               : 'ลองเลือกหมวดอื่น หรือแสดงการ์ดทั้งหมด'
           }
           action={
@@ -450,11 +451,23 @@ export function FlashcardsScreen() {
               testID="flashcard-next"
             />
           </View>
-          <Text variant="caption" tone="muted" className="text-center">
-            คีย์ลัดบนคอมพิวเตอร์: Space / Enter พลิกการ์ด · ← / → เปลี่ยนใบ
-          </Text>
+          {/* Keyboard keys mean nothing on a phone (the app, or a touch screen on the web). */}
+          {Platform.OS === 'web' && !touch ? (
+            <Text variant="caption" tone="muted" className="text-center">
+              คีย์ลัดบนคอมพิวเตอร์: Space / Enter พลิกการ์ด · ← / → เปลี่ยนใบ
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </KruPage>
   );
+}
+
+/** A touch-only screen (phone or tablet without a mouse); read after mount so the static page matches. */
+function useTouchOnly(): boolean {
+  const [touch, setTouch] = useState(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') setTouch(window.matchMedia('(hover: none)').matches);
+  }, []);
+  return touch;
 }

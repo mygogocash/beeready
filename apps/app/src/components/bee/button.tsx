@@ -131,7 +131,7 @@ export function CircleButton({
       <Close size={size * 0.36} color={ink} />
     ) : (
       <View style={{ transform: [{ rotate: `${rot}deg` }] }}>
-        <ChevronDown size={size * 0.4} color={ink} />
+        <ChevronDown size={size * 0.5} color={ink} />
       </View>
     );
   const box = `items-center justify-center rounded-full border border-cocoa-900 ${bg}`;

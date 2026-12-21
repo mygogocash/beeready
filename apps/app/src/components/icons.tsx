@@ -21,6 +21,14 @@ const TINT_ICONS: Partial<Record<IconName, ImageSourcePropType>> = {
   'calendar-check': require('../../assets/icons/calendar-check.png'),
   bell: require('../../assets/icons/bell.png'),
   settings: require('../../assets/icons/settings.png'),
+  // Arrows and marks too (L, 2026-12-21): the text glyphs (⌄ → ✕) drew tiny and off centre on iOS.
+  'chevron-down': require('../../assets/icons/chevron-down.png'),
+  'arrow-left': require('../../assets/icons/arrow-left.png'),
+  'arrow-right': require('../../assets/icons/arrow-right.png'),
+  'arrow-up-right': require('../../assets/icons/arrow-up-right.png'),
+  close: require('../../assets/icons/close.png'),
+  check: require('../../assets/icons/check.png'),
+  plus: require('../../assets/icons/plus.png'),
 };
 const BOOKMARK_FILL: ImageSourcePropType = require('../../assets/icons/bookmark-fill.png');
 

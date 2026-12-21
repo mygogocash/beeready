@@ -9,7 +9,7 @@ import { useKruPortfolio } from '@/lib/kru-portfolio';
 /** ภาค ค guideline: the portfolio sections with the learner's own checklist progress. */
 export default function Portfolio() {
   const me = useKruMe();
-  const { catalog, source: catalogSource } = useKruCatalog();
+  const { catalog } = useKruCatalog();
   const { progress } = useKruPortfolio(me?.user.id ?? null);
   if (!me) return <KruPage testID="kru-portfolio"><Loading /></KruPage>;
   if (!me.trial.hasAccess) return <KruPage><TrialGate /></KruPage>;
@@ -67,7 +67,7 @@ export default function Portfolio() {
           <SectionTitle
             title="ฝึกสถานการณ์จำลอง (SJT)"
             sub="เตรียมพร้อมสอบสัมภาษณ์และสมรรถนะวิชาชีพด้วยชุดฝึกจากคลังข้อสอบ"
-            right={catalogSource === 'r2' ? <Pill tone="cream">{`${sjtSets.length} ชุด · คลังออนไลน์`}</Pill> : undefined}
+            right={sjtSets.length > 0 ? <Pill tone="cream">{`${sjtSets.length} ชุด`}</Pill> : undefined}
           />
           <View className="flex-row flex-wrap gap-3">
             {sjtSets.map((s) => (
