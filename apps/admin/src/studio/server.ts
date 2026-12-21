@@ -61,7 +61,7 @@ export function errorMessage(error: unknown): string {
       e.name === 'RangeError' ||
       e.name === 'SyntaxError'
     if (isRuntimeError || (typeof e.status === 'number' && e.status >= 500) || e.isPublic === false) {
-      return 'Something went wrong. Please try again.'
+      return 'มีบางอย่างผิดพลาด ลองอีกครั้ง'
     }
     const details = e.data?.errors
       ?.map((x) => (x.path ? `${x.path}: ${x.message}` : x.message))
@@ -69,14 +69,14 @@ export function errorMessage(error: unknown): string {
     if (details?.length) return details.join(' · ')
     if (e.message && !INTERNAL_ERROR_RE.test(e.message)) return e.message
   }
-  return 'Something went wrong. Please try again.'
+  return 'มีบางอย่างผิดพลาด ลองอีกครั้ง'
 }
 
 /** Runs a write for the signed-in staff member and turns any refusal into a message. */
 export async function act<T>(fn: (staff: Staff) => Promise<T>, ...roles: Role[]): Promise<ActionResult<T>> {
   const staff = await currentStaff()
-  if (!staff) return { ok: false, error: 'Your session has ended. Sign in again.' }
-  if (roles.length && !roles.includes(staff.role)) return { ok: false, error: `Only ${roles.join(' or ')} users can do this.` }
+  if (!staff) return { ok: false, error: 'หมดเวลาเข้าระบบแล้ว เข้าสู่ระบบอีกครั้ง' }
+  if (roles.length && !roles.includes(staff.role)) return { ok: false, error: `เฉพาะ${roles.map((r) => ({ admin: 'แอดมิน', editor: 'ผู้เขียน', reviewer: 'ผู้ตรวจ' })[r] ?? r).join(' หรือ ')}ทำได้` }
   try {
     return { ok: true, data: await fn(staff) }
   } catch (error) {

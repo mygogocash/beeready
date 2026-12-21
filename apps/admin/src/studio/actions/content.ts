@@ -18,7 +18,7 @@ export type LessonInput = { id: number | null; version: string | null; lessonId:
 /** Creates or updates a lesson. The collection checks who may publish and the lesson rules. */
 export async function saveLesson(input: LessonInput) {
   const result = await act(async (staff) => {
-    if (!isStatus(input.status)) throw new Error('Unknown status.')
+    if (!isStatus(input.status)) throw new Error('ไม่รู้จักสถานะนี้')
     if (input.id == null) {
       const created = await staff.payload.create({ collection: 'lessons', data: { lessonId: input.lessonId.trim(), status: input.status, doc: input.doc as never }, ...as(staff) })
       return { id: created.id, version: created.updatedAt }
@@ -30,7 +30,7 @@ export async function saveLesson(input: LessonInput) {
       input.id,
       async () => {
         const stored = await staff.payload.findByID({ collection: 'lessons', id: input.id!, depth: 0, disableErrors: true, ...as(staff) })
-        if (!stored) throw new Error('This lesson no longer exists.')
+        if (!stored) throw new Error('บทเรียนนี้ถูกลบไปแล้ว')
         if (stored.updatedAt !== input.version) throw new Error(CHANGED)
         return stored
       },
@@ -70,7 +70,7 @@ export type SetInput = { id: number | null; version: string | null; setId: strin
 
 export async function saveSet(input: SetInput) {
   const result = await act(async (staff) => {
-    if (!isStatus(input.status)) throw new Error('Unknown status.')
+    if (!isStatus(input.status)) throw new Error('ไม่รู้จักสถานะนี้')
     const data = { title: input.title.trim(), status: input.status, questionIds: input.questionIds }
     if (input.id == null) {
       const created = await staff.payload.create({ collection: 'practice-sets', data: { ...data, setId: input.setId.trim() }, ...as(staff) })
@@ -83,7 +83,7 @@ export async function saveSet(input: SetInput) {
       input.id,
       async () => {
         const stored = await staff.payload.findByID({ collection: 'practice-sets', id: input.id!, depth: 0, disableErrors: true, ...as(staff) })
-        if (!stored) throw new Error('This set no longer exists.')
+        if (!stored) throw new Error('ชุดนี้ถูกลบไปแล้ว')
         if (stored.updatedAt !== input.version) throw new Error(CHANGED)
         return stored
       },
@@ -122,7 +122,7 @@ export async function deleteSet(id: number, version: string) {
 export async function saveSetting(key: string, version: string | null, value: unknown) {
   let pushed: PushResult | null = null
   const result = await act(async (staff) => {
-    if (!isSettingKey(key)) throw new Error('Unknown setting.')
+    if (!isSettingKey(key)) throw new Error('ไม่รู้จักการตั้งค่านี้')
     const lockId = settingLockId(key)
     const context: RequestContext = {}
     await lockRecord(staff.payload, context, 'kru-settings', lockId)

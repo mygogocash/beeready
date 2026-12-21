@@ -1,11 +1,10 @@
 'use client'
-import { useRouter } from 'next/navigation.js'
+import { usePathname, useRouter } from 'next/navigation.js'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { DropdownMenu } from '@/studio/ui/dropdown-menu'
 import { Icon } from '@/studio/ui/icons'
 import { IconButton } from '@/studio/ui/icon-button'
-import { Brand } from './brand'
 import { Notice } from './page'
 import { type NavGroup, Sidebar } from './sidebar'
 
@@ -14,13 +13,12 @@ type Me = { name: string; email: string; role: string }
 /** App frame: fixed sidebar on wide screens, a drawer on narrow ones, and the account menu. */
 export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: Me; children: ReactNode }) {
   const router = useRouter()
+  const pathname = usePathname()
   const [open, setOpen] = useState(false)
-  const [dark, setDark] = useState(false)
   const [signOutError, setSignOutError] = useState(false)
   const drawer = useRef<HTMLDivElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const page = useRef<HTMLDivElement>(null)
-  useEffect(() => setDark(document.documentElement.classList.contains('dark')), [])
   // The drawer only exists below the lg breakpoint: widening the window closes it (and its cleanup
   // makes the page interactive again).
   useEffect(() => {
@@ -64,15 +62,6 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
     }
   }, [open])
 
-  function toggleTheme() {
-    const next = !dark
-    setDark(next)
-    document.documentElement.classList.toggle('dark', next)
-    try {
-      localStorage.setItem('studio-theme', next ? 'dark' : 'light')
-    } catch {}
-  }
-
   /** Leaves only once Payload confirms the session ended; otherwise says so and stays. */
   async function signOut() {
     setSignOutError(false)
@@ -83,53 +72,91 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
   }
 
   const initials = (me.name || me.email).trim().slice(0, 1).toUpperCase()
+  const ROLE_TH: Record<string, string> = { admin: 'แอดมิน', editor: 'ผู้เขียน', reviewer: 'ผู้ตรวจ' }
+  const account = (
+    <DropdownMenu
+      trigger={
+        <button className="br-press flex w-full items-center gap-2.5 rounded-fu-md px-2 py-2 text-left hover:bg-fu-hover focus-visible:outline-2 focus-visible:outline-fu-series-2">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-fu-accent text-[13px] font-bold text-white">{initials}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] text-fu-ink">{me.name || me.email}</span>
+            <span className="block truncate text-[12px] leading-4 text-fu-faint">{ROLE_TH[me.role] ?? me.role} · {me.email}</span>
+          </span>
+          <Icon name="chevron-down" size={14} className="text-fu-muted" />
+        </button>
+      }
+      items={[
+        { label: 'บัญชีของฉัน', icon: 'user', onSelect: () => router.push('/account') },
+        'separator',
+        { label: 'ออกจากระบบ', icon: 'log-out', danger: true, onSelect: signOut },
+      ]}
+    />
+  )
 
   return (
-    <div className="min-h-dvh lg:pl-64">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-fu-line bg-fu-page lg:block">
-        <Sidebar groups={groups} />
+    <div className="min-h-dvh lg:pl-[248px]">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] bg-fu-page lg:block">
+        <Sidebar groups={groups} footer={account} />
       </aside>
       {open && (
-        <div ref={drawer} role="dialog" aria-modal="true" aria-label="Menu" className="fixed inset-0 z-40 lg:hidden">
-          <button aria-label="Close menu" tabIndex={-1} className="absolute inset-0 bg-fu-scrim" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 border-r border-fu-line bg-fu-page shadow-fu-overlay">
-            <Sidebar groups={groups} onNavigate={() => setOpen(false)} />
+        <div ref={drawer} role="dialog" aria-modal="true" aria-label="เมนู" className="fixed inset-0 z-40 lg:hidden">
+          <button aria-label="ปิดเมนู" tabIndex={-1} className="br-scrim absolute inset-0 bg-fu-scrim" onClick={() => setOpen(false)} />
+          <aside className="br-panel absolute inset-y-0 left-0 w-72 bg-fu-page shadow-fu-overlay">
+            <Sidebar groups={groups} footer={account} onNavigate={() => setOpen(false)} />
           </aside>
         </div>
       )}
-      <div ref={page}>
-      <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-fu-line bg-fu-page/90 px-4 backdrop-blur sm:px-6">
-        <IconButton ref={menuButton} icon="menu" label="Open menu" size="sm" className="lg:hidden" aria-expanded={open} onClick={() => setOpen(true)} />
-        <div className="lg:hidden">
-          <Brand />
+      <div ref={page} className="lg:py-2 lg:pr-2">
+        <div className="relative min-h-[calc(100dvh-16px)] overflow-hidden border-fu-line bg-fu-surface lg:rounded-fu-xl lg:border">
+          <header className="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-fu-line bg-fu-surface/95 px-4 backdrop-blur sm:px-6">
+            <IconButton ref={menuButton} icon="menu" label="เปิดเมนู" size="sm" className="lg:hidden" aria-expanded={open} onClick={() => setOpen(true)} />
+            <Crumbs />
+          </header>
+          <main key={pathname} className="br-page mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8">
+            {signOutError && (
+              <div className="mb-4">
+                <Notice tone="negative">ยังออกจากระบบไม่ได้ ตรวจการเชื่อมต่อแล้วกดออกจากระบบอีกครั้ง</Notice>
+              </div>
+            )}
+            {children}
+          </main>
         </div>
-        <div className="flex-1" />
-        <IconButton icon={dark ? 'sun' : 'moon'} label={dark ? 'Switch to light mode' : 'Switch to dark mode'} size="sm" onClick={toggleTheme} />
-        <DropdownMenu
-          trigger={
-            <button className="flex items-center gap-2 rounded-full border border-fu-line-strong bg-fu-surface py-1 pl-1 pr-2.5 text-[13px] font-medium text-fu-ink hover:bg-fu-hover focus-visible:outline-2 focus-visible:outline-fu-accent">
-              <span className="flex size-7 items-center justify-center rounded-full text-xs text-white [background:var(--fu-accent-grad)]">{initials}</span>
-              <span className="hidden max-w-40 truncate sm:inline">{me.name || me.email}</span>
-              <span className="hidden rounded-full bg-fu-hover px-2 text-[11px] text-fu-muted sm:inline">{me.role}</span>
-              <Icon name="chevron-down" size={14} className="text-fu-muted" />
-            </button>
-          }
-          items={[
-            { label: 'My account', icon: 'user', onSelect: () => router.push('/account') },
-            'separator',
-            { label: 'Sign out', icon: 'log-out', danger: true, onSelect: signOut },
-          ]}
-        />
-      </header>
-      <main className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8">
-        {signOutError && (
-          <div className="mb-4">
-            <Notice tone="negative">Sign-out did not go through, so you are still signed in. Check your connection and choose Sign out again.</Notice>
-          </div>
-        )}
-        {children}
-      </main>
       </div>
     </div>
+  )
+}
+
+/** Where am I: menu group, page, and the record when one is open. */
+const CRUMBS: [string, string[]][] = [
+  ['/questions', ['เนื้อหา', 'ข้อสอบ']],
+  ['/review', ['เนื้อหา', 'ตรวจข้อสอบ']],
+  ['/lessons', ['เนื้อหา', 'บทเรียน']],
+  ['/reports', ['เนื้อหา', 'แจ้งปัญหาข้อสอบ']],
+  ['/sets', ['เนื้อหา', 'ชุดข้อสอบ']],
+  ['/catalog', ['เนื้อหา', 'โครงสร้างวิชา']],
+  ['/media', ['เนื้อหา', 'รูปประกอบ']],
+  ['/learners', ['ผู้เรียนและการเงิน', 'ผู้เรียน']],
+  ['/payments', ['ผู้เรียนและการเงิน', 'ตรวจสลิป']],
+  ['/ranking', ['ผู้เรียนและการเงิน', 'อันดับข้อสอบฟรี']],
+  ['/settings', ['ระบบ', 'ตั้งค่าธุรกิจ']],
+  ['/users', ['ระบบ', 'ทีมงาน']],
+  ['/export', ['ระบบ', 'ส่งออก']],
+  ['/account', ['บัญชีของฉัน']],
+]
+function Crumbs() {
+  const pathname = usePathname() ?? '/'
+  const hit = CRUMBS.find(([p]) => pathname === p || pathname.startsWith(p + '/'))
+  const parts = hit ? [...hit[1]] : ['ภาพรวม']
+  const rest = hit ? pathname.slice(hit[0].length).split('/').filter(Boolean) : []
+  if (rest.length) parts.push(rest[0] === 'new' ? 'เพิ่มใหม่' : decodeURIComponent(rest[0]))
+  return (
+    <nav aria-label="ตำแหน่ง" className="flex min-w-0 items-center gap-1.5 text-[14px]">
+      {parts.map((p, i) => (
+        <span key={i} className="flex min-w-0 items-center gap-1.5">
+          {i > 0 && <Icon name="chevron-right" size={14} className="text-fu-faint" />}
+          <span className={i === parts.length - 1 ? 'truncate font-medium text-fu-ink' : 'truncate text-fu-faint'}>{p}</span>
+        </span>
+      ))}
+    </nav>
   )
 }

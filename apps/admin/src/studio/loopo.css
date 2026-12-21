@@ -3,42 +3,45 @@
    Dark turns on under [data-theme="dark"] or .dark on any ancestor (or on the [data-system] element itself). */
 :root,
 [data-system="loopo"] {
-  /* BeeReady: Thai fallbacks after Geist, which has no Thai glyphs (question content is Thai). */
-  --fu-font: var(--font-geist-sans, "Geist"), "Sarabun", "Noto Sans Thai", "Thonburi", "Leelawadee UI", ui-sans-serif, system-ui, sans-serif;
+  /* BeeReady admin: BR colours, neutral first, cocoa is the one accent; Sarabun like the app. */
+  --fu-honey: #ffc93c;
+  --fu-honey-soft: #fff4d6;
+  --fu-sel-line: #a8dcf8;
+  --fu-font: var(--font-sarabun, "Sarabun"), "Noto Sans Thai", "Thonburi", "Leelawadee UI", ui-sans-serif, system-ui, sans-serif;
   --fu-font-mono: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
-  --fu-page: #f5f5f5;
+  --fu-page: #f6f4f1;
   --fu-surface: #ffffff;
-  --fu-raised: #fefefe;
-  --fu-sunken: #fafafa;
-  --fu-hover: #f4f4f5;
-  --fu-line: #ececec;
-  --fu-line-strong: #e1e1e1;
-  --fu-ink: #202020;
-  --fu-body: #2d2d2d;
-  --fu-muted: #747474;
-  --fu-faint: #a6a6a6;
-  --fu-accent: #fd4b23;
-  --fu-accent-soft: #fff1ed;
+  --fu-raised: #ffffff;
+  --fu-sunken: #f6f4f1;
+  --fu-hover: #f4efea;
+  --fu-line: #ece7e2;
+  --fu-line-strong: #d5ccc4;
+  --fu-ink: #2b1a10;
+  --fu-body: #2b1a10;
+  --fu-muted: #6e5d52;
+  --fu-faint: #7c6c61;
+  --fu-accent: #4a2c1c;
+  --fu-accent-soft: #f4ede8;
   --fu-accent-ink: #ffffff;
-  --fu-accent-grad: linear-gradient(180deg, #fd6a48 0%, #fd4b23 100%);
-  --fu-series-2: #4d98fe;
-  --fu-series-3: #ff72ab;
-  --fu-series-4: #f3c83d;
-  --fu-positive: #18b170;
-  --fu-positive-soft: #ebf8f2;
+  --fu-accent-grad: linear-gradient(180deg, #4a2c1c 0%, #4a2c1c 100%);
+  --fu-series-2: #3e9bd0;
+  --fu-series-3: #c9a78f;
+  --fu-series-4: #ffc93c;
+  --fu-positive: #2e9e5b;
+  --fu-positive-soft: #e7f4ec;
   --fu-negative: #e5484d;
-  --fu-negative-soft: #fdeeee;
-  --fu-warning: #d99a06;
-  --fu-warning-soft: #fdf6e3;
+  --fu-negative-soft: #fceaeb;
+  --fu-warning: #f2711c;
+  --fu-warning-soft: #fdeee3;
   /* Text tones: pass WCAG AA (4.5:1+) on their soft backgrounds and on white. Fills keep the bright tones. */
-  --fu-positive-text: #0f7d4f;
-  --fu-negative-text: #c4282e;
-  --fu-warning-text: #8a6000;
-  --fu-accent-text: #c2361a;
-  --fu-primary-grad: linear-gradient(180deg, #838383 0%, #2d2d2d 100%);
-  --fu-selected: #ececed;
-  --fu-track: #f4f4f5;
-  --fu-track-soft: #f6f6f4;
+  --fu-positive-text: #1f7a44;
+  --fu-negative-text: #b9262c;
+  --fu-warning-text: #a8480a;
+  --fu-accent-text: #4a2c1c;
+  --fu-primary-grad: linear-gradient(180deg, #4a2c1c 0%, #4a2c1c 100%);
+  --fu-selected: #eef8fe;
+  --fu-track: #f4efea;
+  --fu-track-soft: #f6f4f1;
   --fu-grid: #ececee;
   --fu-grid-base: #e2e2e5;
   --fu-axis: #8b8b91;
@@ -46,22 +49,22 @@
   --fu-tooltip-line: #e4e4e6;
   --fu-inset: rgb(255 255 255 / 0.9);
   --fu-band: #0d0d12;
-  --fu-scrim: rgb(13 13 18 / 0.32);
+  --fu-scrim: rgb(43 26 16 / 0.32);
   /* what soft chart tints fade toward (light: white, dark: the card) */
   --fu-mix: #ffffff;
-  --fu-tint-1: #ffe3d9;
-  --fu-tint-2: #dce9ff;
+  --fu-tint-1: #f4ede8;
+  --fu-tint-2: #eef8fe;
   --fu-tint-3: #ffe1ee;
-  --fu-tint-4: #fdf1c9;
-  --fu-tint-5: #dff5ea;
+  --fu-tint-4: #fff4d6;
+  --fu-tint-5: #e7f4ec;
   --fu-radius-xs: 6px;
   --fu-radius-sm: 8px;
-  --fu-radius-md: 10px;
-  --fu-radius-lg: 14px;
-  --fu-radius-xl: 22px;
-  --fu-shadow-card: 0 1px 4px rgb(0 0 0 / 0.05);
-  --fu-shadow-overlay: 0 16px 32px -12px rgb(13 13 18 / 0.12), 0 1px 2px rgb(13 13 18 / 0.05);
-  --fu-shadow-button: 0 9px 8px rgb(0 0 0 / 0.04), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  --fu-radius-md: 8px;
+  --fu-radius-lg: 12px;
+  --fu-radius-xl: 14px;
+  --fu-shadow-card: none;
+  --fu-shadow-overlay: 0 24px 64px rgb(43 26 16 / 0.18), 0 1px 2px rgb(43 26 16 / 0.06);
+  --fu-shadow-button: none;
 }
 
 /* Dark mode (Figma "Color" collection, mode Dark, Revision 2): pure neutral surfaces, brand on accents only. */

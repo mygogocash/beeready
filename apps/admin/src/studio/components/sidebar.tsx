@@ -6,22 +6,22 @@ import { cx } from '@/studio/ui/cx'
 import { Icon, type IconName } from '@/studio/ui/icons'
 import { Brand } from './brand'
 
-export type NavLink = { href: string; label: string; icon: IconName; badge?: number }
+export type NavLink = { href: string; label: string; icon: IconName; badge?: number; strong?: boolean }
 export type NavGroup = { group: string; items: NavLink[] }
 
 const isActive = (pathname: string, href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/'))
 
-/** Loopo's sidebar navigation, as links: grouped items, active surface with hairline, count badges. */
-export function Sidebar({ groups, onNavigate }: { groups: NavGroup[]; onNavigate?: () => void }) {
+/** BR admin menu: Thai groups, the selected item in cocoa tint, counts as small pills. */
+export function Sidebar({ groups, footer, onNavigate }: { groups: NavGroup[]; footer?: React.ReactNode; onNavigate?: () => void }) {
   const pathname = usePathname() ?? '/'
   return (
-    <nav className="flex h-full flex-col gap-5 p-3" aria-label="Main">
-      <div className="px-2 pt-1">
+    <nav className="flex h-full flex-col gap-[18px] px-3 py-5" aria-label="เมนูหลัก">
+      <div className="px-2">
         <Brand />
       </div>
       {groups.map((g) => (
-        <div key={g.group} className="flex flex-col gap-0.5">
-          <p className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-[0.05em] text-fu-faint">{g.group}</p>
+        <div key={g.group || 'top'} className="flex flex-col gap-0.5">
+          {g.group && <p className="px-2 pb-1.5 text-[12px] leading-4 text-fu-muted">{g.group}</p>}
           {g.items.map((it) => {
             const on = isActive(pathname, it.href)
             return (
@@ -31,20 +31,28 @@ export function Sidebar({ groups, onNavigate }: { groups: NavGroup[]; onNavigate
                 onClick={onNavigate}
                 aria-current={on ? 'page' : undefined}
                 className={cx(
-                  'flex h-9 items-center gap-2.5 rounded-fu-md border px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-fu-accent',
-                  on ? 'border-fu-line-strong bg-fu-selected text-fu-ink' : 'border-transparent text-fu-muted hover:bg-fu-hover hover:text-fu-body',
+                  'br-press flex items-center gap-2.5 rounded-fu-md px-2 py-[7px] text-[14px] focus-visible:outline-2 focus-visible:outline-fu-series-2',
+                  on ? 'bg-fu-accent-soft font-bold text-fu-accent' : 'text-fu-ink hover:bg-fu-hover',
                 )}
               >
-                <Icon name={it.icon} size={17} />
+                <Icon name={it.icon} size={18} className={on ? 'text-fu-accent' : 'text-fu-muted'} />
                 <span className="flex-1 text-left">{it.label}</span>
                 {it.badge !== undefined && it.badge > 0 && (
-                  <span className="rounded-full bg-fu-surface px-1.5 text-[11px] tabular-nums text-fu-muted ring-1 ring-fu-line">{it.badge}</span>
+                  <span
+                    className={cx(
+                      'rounded-full px-[7px] text-[12px] font-medium leading-[18px]',
+                      it.strong ? 'bg-fu-accent text-white' : 'bg-fu-sunken text-fu-muted',
+                    )}
+                  >
+                    {it.badge}
+                  </span>
                 )}
               </Link>
             )
           })}
         </div>
       ))}
+      {footer && <div className="mt-auto border-t border-fu-line pt-2.5">{footer}</div>}
     </nav>
   )
 }

@@ -9,16 +9,16 @@ import type { Question } from '@/payload-types'
 export function QuestionTable({ rows, emptyText }: { rows: Question[]; emptyText: string }) {
   return (
     <Table
-      head={['Question', 'Stem', 'Status', 'Subject', 'Topic', 'Changed']}
+      head={['รหัสข้อ', 'โจทย์', 'สถานะ', 'วิชา', 'บทเรียน', 'แก้ไขล่าสุด']}
       empty={!rows.length ? <p className="border-t border-fu-line px-4 py-8 text-center text-[13px] text-fu-muted">{emptyText}</p> : undefined}
     >
       {rows.map((q) => (
-        <tr key={q.id} className="border-t border-fu-line transition-colors hover:bg-fu-sunken">
+        <tr key={q.id} className="border-t border-fu-line">
           <td className="py-3 pl-4">
             <Link href={`/questions/${q.id}`} className="font-fu-mono text-xs font-medium text-fu-ink hover:underline">
               {q.questionId}
             </Link>
-            {(q.reportedByUsers ?? 0) > 0 && <span className="ml-2 rounded-full bg-fu-negative-soft px-1.5 text-[11px] text-fu-negative-text">{q.reportedByUsers} reports</span>}
+            {(q.reportedByUsers ?? 0) > 0 && <span className="ml-2 rounded-full bg-fu-negative-soft px-1.5 text-[11px] text-fu-negative-text">แจ้ง {q.reportedByUsers}</span>}
           </td>
           <td className="max-w-[360px] py-3 pr-3">
             <Link href={`/questions/${q.id}`} className="line-clamp-2 text-fu-body hover:text-fu-ink">
@@ -40,21 +40,21 @@ export function QuestionTable({ rows, emptyText }: { rows: Question[]; emptyText
 export function Pager({ page, totalPages, query }: { page: number; totalPages: number; query: Record<string, string> }) {
   if (totalPages <= 1) return null
   const href = (p: number) => '?' + new URLSearchParams({ ...query, page: String(p) }).toString()
-  const btn = 'inline-flex h-8 items-center rounded-full border border-fu-line-strong bg-fu-surface px-3 text-[13px] font-medium text-fu-ink hover:bg-fu-hover'
+  const btn = 'inline-flex h-8 items-center rounded-fu-md border border-fu-line-strong bg-fu-surface px-3 br-press text-[13px] font-medium text-fu-ink hover:bg-fu-hover'
   return (
     <div className="mt-4 flex items-center justify-between text-[13px] text-fu-muted">
       <span>
-        Page {page} of {totalPages}
+        หน้า {page} จาก {totalPages}
       </span>
       <div className="flex gap-2">
         {page > 1 && (
           <Link className={btn} href={href(page - 1)}>
-            Previous
+            ก่อนหน้า
           </Link>
         )}
         {page < totalPages && (
           <Link className={btn} href={href(page + 1)}>
-            Next
+            ถัดไป
           </Link>
         )}
       </div>

@@ -4,7 +4,7 @@ import { cx } from "./cx";
 type Tone = "neutral" | "accent" | "positive" | "negative" | "warning";
 
 const tones: Record<Tone, string> = {
-  neutral: "bg-fu-hover text-fu-body border-fu-line",
+  neutral: "bg-fu-sunken text-fu-muted",
   accent: "bg-fu-accent-soft text-fu-accent-text border-[color-mix(in_srgb,var(--fu-accent)_18%,transparent)]",
   positive: "bg-fu-positive-soft text-fu-positive-text border-[color-mix(in_srgb,var(--fu-positive)_18%,transparent)]",
   negative: "bg-fu-negative-soft text-fu-negative-text border-[color-mix(in_srgb,var(--fu-negative)_18%,transparent)]",
@@ -19,7 +19,7 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 export function Badge({ tone = "neutral", className, ...rest }: BadgeProps) {
   return (
     <span
-      className={cx("inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-medium", tones[tone], className)}
+      className={cx("inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-transparent px-2 py-0.5 text-[12px] font-medium leading-4", tones[tone], className)}
       {...rest}
     />
   );

@@ -4,9 +4,8 @@ import { ExportError } from '@/lib/packs'
 import { requireStaff } from '@/studio/server'
 import { Card, Notice, PageHeader, Table } from '@/studio/components/page'
 import { Badge } from '@/studio/ui/badge'
-import { Icon } from '@/studio/ui/icons'
 
-export const metadata = { title: 'Export packs' }
+export const metadata = { title: 'ส่งออก' }
 
 /** Admin-only preview of what an export would change in content/packs. It writes nothing. */
 export default async function ExportPage() {
@@ -23,25 +22,16 @@ export default async function ExportPage() {
   return (
     <>
       <PageHeader
-        title="Export packs"
-        description="What the published questions would change in the app's question packs. Nothing is written here: a developer runs the export, then the app is deployed."
-        actions={
-          <a
-            href="/api/export"
-            target="_blank"
-            rel="noopener"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-fu-line-strong bg-fu-surface px-4 text-sm font-medium text-fu-ink hover:bg-fu-hover"
-          >
-            <Icon name="download" size={15} /> Open as JSON
-          </a>
-        }
+        icon="download"
+        title="ส่งออก"
+        description="ข้อสอบที่เผยแพร่แล้วจะเปลี่ยนชุดข้อสอบในแอปอย่างไร หน้านี้ยังไม่เขียนอะไร ทีมพัฒนาเป็นคนส่งออกแล้วอัปเดตแอป"
       />
-      {problem && <Notice tone="negative">The export cannot run: {problem}</Notice>}
+      {problem && <Notice tone="negative">ส่งออกไม่ได้: {problem}</Notice>}
       {preview && (
         <div className="flex flex-col gap-4">
-          <Card title={`Packs that change (${preview.packs.length})`} action={<span className="text-xs text-fu-muted">Catalog version {preview.catalogVersion}</span>}>
+          <Card title="ชุดที่จะเปลี่ยน" count={preview.packs.length} action={<span className="text-xs text-fu-muted">แคตตาล็อกเวอร์ชัน {preview.catalogVersion}</span>}>
             {preview.packs.length ? (
-              <Table head={['New pack', 'Replaces', 'Questions']}>
+              <Table head={['ชุดใหม่', 'แทนที่', 'ข้อ']}>
                 {preview.packs.map((p) => (
                   <tr key={p.path} className="border-t border-fu-line">
                     <td className="py-2.5 pl-4 font-fu-mono text-xs text-fu-ink">{p.path}</td>
@@ -53,18 +43,18 @@ export default async function ExportPage() {
                 ))}
               </Table>
             ) : (
-              <p className="text-[13px] text-fu-muted">{preview.published ? 'No pack changes are planned.' : 'No published questions to compare yet.'}</p>
+              <p className="text-[13px] text-fu-muted">{preview.published ? 'ไม่มีชุดที่ต้องเปลี่ยน' : 'ยังไม่มีข้อสอบที่เผยแพร่ให้เทียบ'}</p>
             )}
           </Card>
-          <Card title={`Unchanged (${preview.unchanged.length})`}>
+          <Card title="ไม่เปลี่ยน" count={preview.unchanged.length}>
             <ul className="grid gap-1 font-fu-mono text-xs text-fu-muted sm:grid-cols-2">
               {preview.unchanged.map((p) => (
                 <li key={p}>{p}</li>
               ))}
             </ul>
           </Card>
-          <Card title={`Lessons and sets (${kru.lessons.length} lessons, ${Object.keys(kru.sets.file.sets).length} sets)`}>
-            <p className="mb-2 text-[13px] text-fu-muted">Published lessons and practice sets, written to these files by the same export.</p>
+          <Card title={`บทเรียน ${kru.lessons.length} บท · ชุดฝึก ${Object.keys(kru.sets.file.sets).length} ชุด`}>
+            <p className="mb-2 text-[13px] text-fu-muted">บทเรียนและชุดฝึกที่เผยแพร่แล้ว การส่งออกเดียวกันจะเขียนลงไฟล์เหล่านี้</p>
             <ul className="grid gap-1 font-fu-mono text-xs text-fu-muted sm:grid-cols-2">
               {kru.lessons.map((l) => (
                 <li key={l.path}>{l.path}</li>

@@ -13,8 +13,8 @@ const isRole = (r: string): r is Role => (ROLES as readonly string[]).includes(r
 /** Admins only (the Users collection refuses everyone else anyway). */
 export async function addStaff(input: { email: string; name: string; role: string; password: string }) {
   const result = await act(async (staff) => {
-    if (!isRole(input.role)) throw new Error('Choose a role.')
-    if (input.password.length < 12) throw new Error('Use a password of at least 12 characters.')
+    if (!isRole(input.role)) throw new Error('เลือกบทบาท')
+    if (input.password.length < 12) throw new Error('ใช้รหัสผ่านอย่างน้อย 12 ตัวอักษร')
     await staff.payload.create({ collection: 'users', data: { email: input.email.trim(), name: input.name.trim() || null, role: input.role, password: input.password }, ...as(staff) })
   }, 'admin')
   revalidatePath('/users')
@@ -44,8 +44,8 @@ function onAccount(staff: Staff, id: number, email: string, createdAt: string, c
 
 export async function setStaffRole(id: number, email: string, createdAt: string, role: string) {
   const result = await act(async (staff) => {
-    if (!isRole(role)) throw new Error('Unknown role.')
-    if (id === staff.user.id) throw new Error('You cannot change your own role.')
+    if (!isRole(role)) throw new Error('ไม่รู้จักบทบาทนี้')
+    if (id === staff.user.id) throw new Error('เปลี่ยนบทบาทของตัวเองไม่ได้')
     await onAccount(staff, id, email, createdAt, CHANGED, async (context) => {
       await staff.payload.update({ collection: 'users', id, data: { role }, context, ...as(staff) })
     })
@@ -56,7 +56,7 @@ export async function setStaffRole(id: number, email: string, createdAt: string,
 
 export async function removeStaff(id: number, email: string, createdAt: string) {
   const result = await act(async (staff) => {
-    if (id === staff.user.id) throw new Error('You cannot remove your own account here.')
+    if (id === staff.user.id) throw new Error('ลบบัญชีของตัวเองจากที่นี่ไม่ได้')
     await onAccount(staff, id, email, createdAt, CHANGED, async (context) => {
       await staff.payload.delete({ collection: 'users', id, context, ...as(staff) })
     })
@@ -90,11 +90,11 @@ export async function updateMyAccount(input: { name: string; currentPassword: st
     // account that proved the password is the one written (by id) and nothing replaces it meanwhile.
     await onAccount(staff, me.id, me.email, me.createdAt, gone, async (context) => {
       if (input.newPassword) {
-        if (input.newPassword.length < 12) throw new Error('Use a new password of at least 12 characters.')
+        if (input.newPassword.length < 12) throw new Error('รหัสผ่านใหม่ต้องมีอย่างน้อย 12 ตัวอักษร')
         // Checked without signing in (no session is created), for the account the lock holds.
         const proof = await provePassword(staff.payload, me.id, input.currentPassword)
-        if (proof === 'locked') throw new Error('Too many wrong passwords: this account is locked for a while. Try again later.')
-        if (proof !== 'ok') throw new Error('Your current password is incorrect.')
+        if (proof === 'locked') throw new Error('ใส่รหัสผ่านผิดหลายครั้ง บัญชีถูกล็อกชั่วคราว ลองใหม่ภายหลัง')
+        if (proof !== 'ok') throw new Error('รหัสผ่านปัจจุบันไม่ถูกต้อง')
         data.password = input.newPassword
       }
       await staff.payload.update({ collection: 'users', id: me.id, data, context, ...as(staff) })

@@ -3,7 +3,7 @@ import { PageHeader } from '@/studio/components/page'
 import { StaffManager } from '@/studio/components/staff-manager'
 import { formatDate } from '@/studio/questions'
 
-export const metadata = { title: 'Staff' }
+export const metadata = { title: 'ทีมงาน' }
 
 export default async function StaffPage() {
   const staff = await requireStaff('admin')
@@ -13,8 +13,9 @@ export default async function StaffPage() {
   return (
     <>
       <PageHeader
-        title="Staff"
-        description="Admins manage users, the catalog and exports. Editors write drafts. Reviewers approve or send back. Staff also need Cloudflare Access to reach the admin."
+        icon="users"
+        title="ทีมงาน"
+        description="แอดมินดูแลทุกอย่าง ผู้เขียนเขียนฉบับร่าง ผู้ตรวจอนุมัติหรือส่งกลับไปแก้"
       />
       <StaffManager
         meId={staff.user.id}

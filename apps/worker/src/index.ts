@@ -54,6 +54,7 @@ import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
 import { freeRoundRoutes } from './free-round';
 import { promptpayRoutes } from './promptpay';
+import { adminStatsRoutes } from './admin-stats';
 import { readJsonLimited } from './http';
 import { promoConfig, promoRoutes } from './promo';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
@@ -221,6 +222,8 @@ accessRoutes(
 );
 
 freeRoundRoutes(app);
+
+adminStatsRoutes(app);
 
 // Email sign-up and sign-in (the ครูผู้ช่วย register page): each sign-up creates a D1 user and each
 // sign-in costs a password hash, so both share the per-IP limit of guest sign-up.
