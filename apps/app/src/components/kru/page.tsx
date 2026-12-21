@@ -88,7 +88,7 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
               <AvatarButton avatar={me.profile ? <AvatarBadge avatar={me.profile.avatar} size={34} /> : null} name={name} open={open} onPress={() => setOpen((o) => !o)} />
               {open && Platform.OS === 'web' ? (
                 <>
-                  <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
+                  <AccountMenu name={me.profile?.username || me.profile?.nickname || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
                   <MenuDismiss onClose={() => setOpen(false)} />
                 </>
               ) : null}
@@ -97,7 +97,7 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
                   <Pressable accessibilityLabel="ปิดเมนู" onPress={() => setOpen(false)} style={{ flex: 1 }}>
                     <SafeAreaView edges={['top', 'right']} style={{ flex: 1 }}>
                       <View className="mx-4 pt-14" style={{ position: 'relative' }}>
-                        <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
+                        <AccountMenu name={me.profile?.username || me.profile?.nickname || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
                       </View>
                     </SafeAreaView>
                   </Pressable>

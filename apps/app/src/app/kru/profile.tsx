@@ -99,7 +99,7 @@ export default function Profile() {
           }}
         />
         <View className="min-w-[160px] flex-1">
-          <Text variant="h1">{p.fullName || p.nickname}</Text>
+          <Text variant="h1">{p.username || p.nickname}</Text>
           <Text variant="small" tone="muted">
             {providerLabels ? `เข้าสู่ระบบด้วย ${providerLabels} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
           </Text>
@@ -187,7 +187,6 @@ export default function Profile() {
               <>
                 {(
                   [
-                    ['ชื่อ', p.fullName || '–'],
                     p.username ? ['ชื่อผู้ใช้', `@${p.username}`] : ['ชื่อเล่น', p.nickname],
                     ['วันเกิด', p.birthday ? formatThaiDate(p.birthday) : '–'],
                     ['วิชาเอก', p.majorId ? (kruMajor(p.majorId)?.title ?? p.majorId) : 'ยังไม่ระบุ'],
@@ -303,7 +302,6 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   // What the editor opened with: only fields changed from it are sent.
   const base = useRef(profile);
   const [username, setUsername] = useState(profile.username ?? '');
-  const [fullName, setFullName] = useState(profile.fullName);
   const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
   const [bd, setBd] = useState(() => {
     if (!profile.birthday) return { d: '', m: '', y: '' };
@@ -322,7 +320,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     if (any && !birthday) return setErrors({ birthday: 'วันเกิดไม่ถูกต้อง' });
     setBusy(true);
     try {
-      await onSave({ ...profile, username: normalizeUsername(username), fullName, birthday, majorId }, base.current);
+      await onSave({ ...profile, username: normalizeUsername(username), birthday, majorId }, base.current);
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
@@ -331,7 +329,6 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   };
   return (
     <View className="gap-3">
-      <Field label="ชื่อ" value={fullName} onChange={when(setFullName)} error={errors.fullName} />
       <Field label="ชื่อผู้ใช้ (username)" value={username} onChange={when((v: string) => setUsername(v.replace(/\s+/g, '').toLowerCase()))} placeholder="เช่น mind_kru" error={errors.username ?? errors.nickname} />
       <View className="gap-1.5">
         <Text variant="small" weight="medium">
