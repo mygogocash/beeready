@@ -3,6 +3,7 @@ import { type ReactNode, cloneElement, isValidElement, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { CircleButton } from './button';
+import { SupportLink } from './support';
 import { NumberBox } from './input';
 import { spaceActivates } from './keys';
 import { Sticker } from './art';
@@ -489,6 +490,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
           <Text weight="medium">ลองอีกครั้ง</Text>
         </Pressable>
       ) : null}
+      <SupportLink lead="ยังไม่หาย?" />
     </View>
   );
 }

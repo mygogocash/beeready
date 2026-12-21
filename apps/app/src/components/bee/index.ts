@@ -17,3 +17,4 @@ export * from './icons';
 export * from './motion';
 export * from './notice';
 export * from './edge-row';
+export * from './support';

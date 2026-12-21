@@ -14,7 +14,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, View } from 'react-native';
 
-import { Loading, NoticePopup, Sticker } from '@/components/bee';
+import { Loading, NoticePopup, Sticker, SupportLink } from '@/components/bee';
 import { LiffBrowserFallback } from '@/components/kru/liff-browser-fallback';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { savePromptPayQr } from '@/components/kru/promptpay-qr-save';
@@ -636,6 +636,9 @@ export default function CheckoutPage() {
           {tab === 'card' ? <CardPay plan={plan} price={price} userId={me.user.id} email={realEmail} onPaid={() => paid()} /> : null}
           {tab === 'pp' ? <PromptPayPay plan={plan} onPaid={(o) => paid(o)} onReview={() => setPopup('wait')} /> : null}
           <PT className="mt-3 text-center text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
+          <View className="mt-3">
+            <SupportLink lead="ชำระเงินไม่ได้หรือโอนแล้วไม่เปิดสิทธิ์?" testID="checkout-support" />
+          </View>
           <View className="mt-2">
             <LiffBrowserFallback path={`/kru/checkout?plan=${plan}`} />
           </View>

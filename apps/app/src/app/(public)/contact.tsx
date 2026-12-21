@@ -1,12 +1,12 @@
 import { View } from 'react-native';
 
-import { Card, Highlight, InfoHero, Text } from '@/components/bee';
+import { Button, Card, Highlight, InfoHero, Text, TextLink } from '@/components/bee';
 import { LEGAL_CONTACT } from '@/components/kru/legal';
 import { KruPage } from '@/components/kru/page';
+import { openLineOa, openSupportEmail } from '@/lib/support';
 
 /**
- * Contact us (placeholder details from the design). The message form lands with PR #9's
- * POST /api/contact; until then the page lists the channels only.
+ * Contact us: LINE OA first (fastest), then email. Both open on tap; there is no message form.
  */
 export default function Contact() {
   return (
@@ -19,14 +19,17 @@ export default function Contact() {
           </Highlight>
           <Text variant="h2">LINE {LEGAL_CONTACT.line}</Text>
           <Text>แอดไลน์แล้วพิมพ์คำถามได้เลย</Text>
+          <View className="mt-1 flex-row">
+            <Button label="เปิด LINE ทักทีมงาน" onPress={openLineOa} testID="contact-line" />
+          </View>
         </Card>
         <Card tone="white" size="card" className="gap-3 md:flex-1">
           <Highlight size="small">ช่องทางอื่น</Highlight>
-          <Text variant="lead">อีเมล {LEGAL_CONTACT.email}</Text>
+          <View className="flex-row flex-wrap items-center gap-x-2">
+            <Text variant="lead">อีเมล</Text>
+            <TextLink label={LEGAL_CONTACT.email} onPress={openSupportEmail} size="body" testID="contact-email" />
+          </View>
           <Text variant="lead">เวลาทำการ จ.–ศ. 9:00–18:00</Text>
-          <Text variant="small" tone="muted">
-            แบบฟอร์มส่งข้อความกำลังจะเปิดให้ใช้เร็ว ๆ นี้
-          </Text>
         </Card>
       </View>
     </KruPage>
