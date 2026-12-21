@@ -156,7 +156,7 @@ export const KRU_CATALOG: KruCatalog = {
     { id: 'a-an-fraction', partId: 'a', subjectId: 'a-analysis', order: 8, title: 'สมการเศษส่วน', description: 'คูณ ค.ร.น. ให้เศษส่วนหาย แล้วแก้ทีละบรรทัด', topicIds: ['a-analysis-math'], ready: true },
     { id: 'a-an-conditions', partId: 'a', subjectId: 'a-analysis', order: 9, title: 'เงื่อนไขภาษา', description: 'สรุปจากข้อความให้ไม่หลงเงื่อนไข', topicIds: ['a-analysis-conditions'], ready: true },
     { id: 'a-an-summary', partId: 'a', subjectId: 'a-analysis', order: 10, title: 'สรุปความ', description: 'จับประเด็นหลักจากบทความสั้น', topicIds: ['a-analysis-summary'], ready: true },
-    { id: 'a-gt-law', partId: 'a', subjectId: 'a-teacher', order: 11, title: 'กฎหมายการศึกษา', description: 'พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ', topicIds: ['a-teacher-law'], ready: false },
+    { id: 'a-gt-law', partId: 'a', subjectId: 'a-teacher', order: 11, title: 'กฎหมายการศึกษา', description: 'พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ', topicIds: ['a-teacher-law'], ready: true },
     { id: 'a-gt-ethics', partId: 'a', subjectId: 'a-teacher', order: 12, title: 'จรรยาบรรณครู', description: 'มาตรฐานวิชาชีพที่ครูต้องรู้', topicIds: ['a-teacher-ethics'], ready: false },
     { id: 'a-gt-rules', partId: 'a', subjectId: 'a-teacher', order: 13, title: 'ระเบียบข้าราชการครู', description: 'วินัย การลา และสิทธิที่ควรรู้', topicIds: ['a-teacher-rules'], ready: false },
     { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 14, title: 'ความรู้รอบตัว', description: 'ข่าวการศึกษาและนโยบายล่าสุด', topicIds: ['a-teacher-current'], ready: false },
