@@ -159,7 +159,7 @@ export const KRU_CATALOG: KruCatalog = {
     { id: 'a-gt-law', partId: 'a', subjectId: 'a-teacher', order: 11, title: 'กฎหมายการศึกษา', description: 'พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ', topicIds: ['a-teacher-law'], ready: true },
     { id: 'a-gt-ethics', partId: 'a', subjectId: 'a-teacher', order: 12, title: 'จรรยาบรรณครู', description: 'มาตรฐานวิชาชีพที่ครูต้องรู้', topicIds: ['a-teacher-ethics'], ready: true },
     { id: 'a-gt-rules', partId: 'a', subjectId: 'a-teacher', order: 13, title: 'ระเบียบข้าราชการครู', description: 'ครูผู้ช่วย วินัย โทษ 5 สถาน และสิทธิอุทธรณ์', topicIds: ['a-teacher-rules'], ready: true },
-    { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 14, title: 'ความรู้รอบตัว', description: 'ข่าวการศึกษาและนโยบายล่าสุด', topicIds: ['a-teacher-current'], ready: false },
+    { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 14, title: 'ความรู้รอบตัว', description: 'ผู้บริหาร ศธ. นโยบาย All-In และหน่วยงานใหม่', topicIds: ['a-teacher-current'], ready: true },
   ],
   sets: [
     {
