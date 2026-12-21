@@ -148,7 +148,7 @@ export const KRU_CATALOG: KruCatalog = {
   lessons: [
     { id: 'a-en-grammar', partId: 'a', subjectId: 'a-english', order: 1, title: 'Grammar', description: 'Tense, Passive และจุดที่ออกสอบบ่อย', topicIds: ['a-english-grammar'], ready: true },
     { id: 'a-en-reading', partId: 'a', subjectId: 'a-english', order: 2, title: 'Reading', description: 'อ่านจับใจความให้ทันใน 3 นาที', topicIds: ['a-english-reading'], ready: true },
-    { id: 'a-en-vocab', partId: 'a', subjectId: 'a-english', order: 3, title: 'Vocabulary', description: 'คำศัพท์ราชการและครูที่เจอบ่อย', topicIds: ['a-english-vocab'], ready: false },
+    { id: 'a-en-vocab', partId: 'a', subjectId: 'a-english', order: 3, title: 'Vocabulary', description: 'คำศัพท์ราชการและครูที่เจอบ่อย', topicIds: ['a-english-vocab'], ready: true },
     { id: 'a-en-writing', partId: 'a', subjectId: 'a-english', order: 4, title: 'Writing', description: 'เติมคำและเรียงประโยคให้ถูก', topicIds: ['a-english-grammar'], ready: false },
     { id: 'a-an-series', partId: 'a', subjectId: 'a-analysis', order: 5, title: 'อนุกรมและตัวเลข', description: 'หาแพทเทิร์นของตัวเลขที่หายไป', topicIds: ['a-analysis-series'], ready: true },
     { id: 'a-an-math', partId: 'a', subjectId: 'a-analysis', order: 6, title: 'โจทย์คณิตพื้นฐาน', description: 'ร้อยละ อัตราส่วน และโจทย์ปัญหา', topicIds: ['a-analysis-math'], ready: true },
