@@ -390,3 +390,12 @@ export interface PaymentRow {
   expiresAt: number;
   refunded: boolean;
 }
+
+/**
+ * The short order reference a learner reads out or screenshots (last 8 characters of the order id,
+ * upper case). The admin shows and searches the same value, so a screenshot is enough to find the order.
+ */
+export function orderRef(orderId: string): string {
+  const t = orderId.trim();
+  return t ? t.slice(-8).toUpperCase() : '-';
+}

@@ -1,3 +1,4 @@
+import { orderRef } from '@beeready/shared'
 import Link from 'next/link.js'
 
 import { isSlipQueue, isSlipTab, SLIP_REASON_TH, slipGap, type SlipQueue, type SlipRow, type SlipTab } from '@/lib/slips'
@@ -158,7 +159,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                   <div className="font-medium text-fu-ink">{r.username ?? <span className="text-fu-muted">ยังไม่ตั้ง username</span>}</div>
                   <div className="truncate text-[12px] text-fu-muted">{r.email ?? '–'}</div>
                 </td>
-                <td className="font-fu-mono text-[13px]">{r.id.slice(0, 11)}</td>
+                <td className="font-fu-mono text-[13px]">{orderRef(r.id)}</td>
                 <td>{PLAN_TH[r.plan] ?? r.plan}</td>
                 <td className="tabular-nums">{formatTHB(r.amount)}</td>
                 <td className="tabular-nums">{r.slipAmount == null ? '–' : formatTHB(r.slipAmount)}</td>

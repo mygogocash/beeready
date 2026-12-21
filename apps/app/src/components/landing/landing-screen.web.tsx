@@ -460,8 +460,8 @@ export function LandingScreen() {
                   <li>✓ เฉลยพร้อมเหตุผลทุกข้อ</li>
                   <li>✓ เขียนบน iPad ได้</li>
                 </ul>
-                <SemanticLink href="/login" className="br-btn br-btn-outline">
-                  เริ่มด้วยรายเดือน
+                <SemanticLink href="/register" className="br-btn br-btn-outline">
+                  สมัครก่อน แล้วเลือกรายเดือน
                 </SemanticLink>
               </SemanticArticle>
 
@@ -479,8 +479,8 @@ export function LandingScreen() {
                   <li>✓ ประหยัดกว่าจ่ายรายเดือนเกือบครึ่ง</li>
                   <li>✓ ใช้ได้ยาวถึงวันสอบ</li>
                 </ul>
-                <SemanticLink href="/login" className="br-btn br-btn-dark">
-                  เลือกรายปี
+                <SemanticLink href="/register" className="br-btn br-btn-dark">
+                  สมัครก่อน แล้วเลือกรายปี
                 </SemanticLink>
               </SemanticArticle>
 

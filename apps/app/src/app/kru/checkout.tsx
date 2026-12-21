@@ -8,6 +8,7 @@ import {
   SLIP_MAX_BYTES,
   bangkokDay,
   formatThaiDate,
+  orderRef,
 } from '@beeready/shared';
 import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -90,6 +91,55 @@ const REASON: Record<string, [string, (o: PromptPayOrder) => string]> = {
   incomplete: ['การโอนยังไม่สำเร็จ', () => 'โอนให้สำเร็จก่อน แล้วแนบสลิปใหม่'],
   refunded: ['คืนเงินแล้ว', (o) => `ทีมงานโอนคืน ${baht(o.slipAmount ?? o.amount)} ให้แล้ว`],
 };
+
+const SIGNIN_TEXT: Record<string, string> = { email: 'อีเมล', line: 'LINE', google: 'Google', phone: 'เบอร์โทรศัพท์', apple: 'Apple' };
+
+/** Opens the LINE OA chat with the order details already typed in (LINE's oaMessage link). */
+function lineWithDetails(text: string): string {
+  return `https://line.me/R/oaMessage/${SITE_CONFIG.lineOaHandle}/?${encodeURIComponent(text)}`;
+}
+
+/**
+ * Wrong amount: tells the learner exactly what to do and puts the username and order reference on
+ * the screen, so a screenshot carries everything the team needs to find the account and the order.
+ */
+function AmountGuide({ order }: { order: PromptPayOrder }) {
+  const me = getKruMe();
+  const username = me?.profile?.username || me?.profile?.nickname || '-';
+  const how = SIGNIN_TEXT[me?.user.provider ?? ''] ?? 'อีเมล';
+  const ref = orderRef(order.id);
+  const hasEmail = !!me?.user.email && !PLACEHOLDER_EMAIL.test(me.user.email);
+  const msg = `สวัสดีค่ะ โอนไม่ตรงยอด ขอให้ช่วยตรวจ\nชื่อผู้ใช้: ${username}\nเลขคำสั่งซื้อ: ${ref}\nเข้าสู่ระบบด้วย: ${how}${hasEmail ? ` (${me!.user.email})` : ''}\nยอดที่ต้องจ่าย: ${baht(order.amount)}${order.slipAmount != null ? ` · โอนมา ${baht(order.slipAmount)}` : ''}`;
+  const steps = ['แคปหน้านี้ไว้ (รวมกรอบข้อมูลด้านล่าง)', 'ทักไลน์ทีมงาน กดปุ่มด้านล่าง ข้อความจะพิมพ์ให้แล้ว', `ส่งสลิปกับภาพแคปให้เรา และบอกว่าเข้าสู่ระบบด้วย ${how}`];
+  return (
+    <View testID="checkout-pp-guide" className="mt-[18px] gap-3">
+      <PT className="text-[15px] font-bold md:text-[16px]">ทำตามนี้ ทีมงานจะแก้ให้ภายใน 1 วันทำการ</PT>
+      {steps.map((t, i) => (
+        <View key={t} className="flex-row items-start gap-3">
+          <View className="h-7 w-7 items-center justify-center rounded-full bg-cocoa-900">
+            <PT className="text-[14px] font-bold text-white">{String(i + 1)}</PT>
+          </View>
+          <PT className="min-w-0 flex-1 text-[15px] leading-[24px]">{t}</PT>
+        </View>
+      ))}
+      <View testID="checkout-pp-ref" className="mt-1 gap-1.5 rounded-[16px] border-[1.5px] border-cocoa-900 bg-[#FFF6DC] p-4">
+        {[
+          ['ชื่อผู้ใช้', username],
+          ['เลขคำสั่งซื้อ', ref],
+          ['เข้าสู่ระบบด้วย', hasEmail ? `${how} · ${me!.user.email}` : how],
+          ['ยอดที่ต้องจ่าย', baht(order.amount)],
+          ...(order.slipAmount != null ? [['ยอดในสลิป', baht(order.slipAmount)]] : []),
+        ].map(([k, v]) => (
+          <View key={k} className="flex-row flex-wrap justify-between gap-x-3">
+            <PT className="text-[14px] text-[#6A5646]">{k}</PT>
+            <PT className="text-[15px] font-bold">{v}</PT>
+          </View>
+        ))}
+      </View>
+      <Btn className="mt-1" label="ทักไลน์ทีมงาน" onPress={() => Linking.openURL(lineWithDetails(msg)).catch(() => undefined)} testID="checkout-pp-line" />
+    </View>
+  );
+}
 
 /** Shrinks a big photo to a JPEG under the 2 MB slip limit (web). */
 async function fitSlip(file: File): Promise<Blob> {
@@ -375,7 +425,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
             <BadIcon />
           </SlipBox>
           {order.reason === 'amount' ? (
-            <Btn className="mt-[22px]" label="ทักไลน์ทีมงาน" onPress={() => Linking.openURL(SITE_CONFIG.lineOaUrl).catch(() => setError(`เปิด LINE ไม่ได้ ค้นหา ${SITE_CONFIG.lineOaUrl} ด้วยตัวเอง`))} testID="checkout-pp-line" />
+            <AmountGuide order={order} />
           ) : order.reason === 'refunded' ? null : (
             <>
               <Btn className="mt-[22px]" label="ส่งสลิปใหม่" onPress={choose} testID="checkout-pp-retry" />
