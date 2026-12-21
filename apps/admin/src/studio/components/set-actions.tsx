@@ -13,8 +13,7 @@ type Candidate = { id: string; prompt: string; topic: string; sameTopic: boolean
 
 /** The sticky "ไปที่ข้อ" frame: jump grid by subject (picked = cocoa, reported = red) and every set action. */
 export function SetActions({
-  setDocId,
-  version,
+  setDoc,
   setId,
   title,
   ids,
@@ -24,8 +23,8 @@ export function SetActions({
   canWrite,
   canRetire,
 }: {
-  setDocId: number
-  version: string
+  /** The admin's copy of the set; null = a set from the app's bank only (view, no edits here). */
+  setDoc: { id: number; version: string } | null
   setId: string
   title: string
   ids: string[]
@@ -44,7 +43,8 @@ export function SetActions({
 
   const save = (questionIds: string[], status: 'published' | 'draft', done: string, then?: () => void) =>
     start(async () => {
-      const r = await saveSet({ id: setDocId, version, setId, title, status, questionIds })
+      if (!setDoc) return
+      const r = await saveSet({ id: setDoc.id, version: setDoc.version, setId, title, status, questionIds })
       if (!r.ok) return setMsg({ tone: 'negative', text: r.error ?? 'บันทึกไม่ได้' })
       setMsg({ tone: 'positive', text: done })
       then?.()
@@ -84,8 +84,14 @@ export function SetActions({
         ) : (
           <Button variant="secondary" disabled>แก้ข้อนี้</Button>
         )}
-        <Button variant="secondary" disabled={!picked || !canWrite || pending} onClick={() => (setChoice(null), setSwap(true))}>สลับข้อนี้</Button>
-        <Button variant="danger" disabled={!canRetire || pending} onClick={() => setRetire(true)}>ปลดชุดนี้</Button>
+        {setDoc ? (
+          <>
+            <Button variant="secondary" disabled={!picked || !canWrite || pending} onClick={() => (setChoice(null), setSwap(true))}>สลับข้อนี้</Button>
+            <Button variant="danger" disabled={!canRetire || pending} onClick={() => setRetire(true)}>ปลดชุดนี้</Button>
+          </>
+        ) : (
+          <p className="text-[12px] text-fu-muted">ชุดนี้มาจากคลังในแอป สลับข้อและปลดชุดทำได้ตอนอัปโหลดคลังรอบถัดไป</p>
+        )}
       </div>
 
       <Dialog
