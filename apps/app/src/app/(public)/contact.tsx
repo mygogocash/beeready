@@ -29,7 +29,7 @@ export default function Contact() {
             <Text variant="lead">อีเมล</Text>
             <TextLink label={LEGAL_CONTACT.email} onPress={openSupportEmail} size="body" testID="contact-email" />
           </View>
-          <Text variant="lead">เวลาทำการ จ.–ศ. 9:00–18:00</Text>
+          <Text variant="lead">เวลาทำการ จ.–ศ. 9:00–17:00</Text>
         </Card>
       </View>
     </KruPage>

@@ -112,10 +112,10 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
   const ref = orderRef(order.id);
   const hasEmail = !!me?.user.email && !PLACEHOLDER_EMAIL.test(me.user.email);
   const msg = `สวัสดีค่ะ โอนไม่ตรงยอด ขอให้ช่วยตรวจ\nชื่อผู้ใช้: ${username}\nเลขคำสั่งซื้อ: ${ref}\nเข้าสู่ระบบด้วย: ${how}${hasEmail ? ` (${me!.user.email})` : ''}\nยอดที่ต้องจ่าย: ${baht(order.amount)}${order.slipAmount != null ? ` · โอนมา ${baht(order.slipAmount)}` : ''}`;
-  const steps = ['แคปหน้านี้ไว้ (รวมกรอบข้อมูลด้านล่าง)', 'กดคัดลอกข้อความ แล้วเปิดไลน์ทีมงานและวาง (ข้อความอาจพิมพ์ให้เองแล้ว)', `ส่งสลิปกับภาพแคปให้เรา และบอกว่าเข้าสู่ระบบด้วย ${how}`];
+  const steps = ['กดปุ่ม “คัดลอก” ด้านล่าง', 'เปิดไลน์ทีมงาน', 'วางข้อความให้ทีมงาน (แนบสลิปด้วย)', 'ทีมงานจัดการให้ทุกอย่างภายใน 1 วันทำการ'];
   return (
     <View testID="checkout-pp-guide" className="mt-[18px] gap-3">
-      <PT className="text-[15px] font-bold md:text-[16px]">ทำตามนี้ ทีมงานจะแก้ให้ภายใน 1 วันทำการ</PT>
+      <PT className="text-[15px] font-bold md:text-[16px]">แค่ทำ 4 ขั้นนี้ ที่เหลือทีมงานจัดการให้</PT>
       {steps.map((t, i) => (
         <View key={t} className="flex-row items-start gap-3">
           <View className="h-7 w-7 items-center justify-center rounded-full bg-cocoa-900">
