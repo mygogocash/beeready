@@ -21,3 +21,27 @@ body {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ---- Motion (BR admin): calm, short, and only where it explains a change. ---- */
+@keyframes br-rise { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+@keyframes br-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes br-slide-in { from { transform: translateX(32px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes br-pop { from { opacity: 0; transform: translateY(8px) scale(.98) } to { opacity: 1; transform: none } }
+@keyframes br-row { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+@keyframes br-toast { from { opacity: 0; transform: translate(-50%, -12px) } to { opacity: 1; transform: translate(-50%, 0) } }
+.br-page { animation: br-rise .28s cubic-bezier(.2,.7,.2,1) both }
+.br-scrim { animation: br-fade .18s ease-out both }
+.br-panel { animation: br-slide-in .26s cubic-bezier(.2,.7,.2,1) both }
+.br-dialog { animation: br-pop .2s cubic-bezier(.2,.7,.2,1) both }
+.br-toast { animation: br-toast .22s cubic-bezier(.2,.7,.2,1) both }
+.br-rows > tr, .br-rows > li { animation: br-row .3s cubic-bezier(.2,.7,.2,1) both }
+.br-rows > :nth-child(2) { animation-delay: 30ms } .br-rows > :nth-child(3) { animation-delay: 60ms }
+.br-rows > :nth-child(4) { animation-delay: 90ms } .br-rows > :nth-child(5) { animation-delay: 120ms }
+.br-rows > :nth-child(6) { animation-delay: 150ms } .br-rows > :nth-child(7) { animation-delay: 180ms }
+.br-rows > :nth-child(n+8) { animation-delay: 210ms }
+.br-tiles > * { animation: br-rise .3s cubic-bezier(.2,.7,.2,1) both }
+.br-tiles > :nth-child(2) { animation-delay: 40ms } .br-tiles > :nth-child(3) { animation-delay: 80ms } .br-tiles > :nth-child(4) { animation-delay: 120ms }
+.br-press { transition: transform .12s ease, background-color .15s ease, border-color .15s ease, color .15s ease }
+.br-press:active { transform: scale(.97) }
+tr.br-hl > td { background: var(--fu-selected) }
+@keyframes br-grow { from { transform: scaleX(0) } to { transform: none } }

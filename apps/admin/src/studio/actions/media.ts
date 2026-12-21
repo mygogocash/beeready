@@ -28,7 +28,7 @@ function onImage(staff: Staff, id: number, filename: string, createdAt: string, 
 
 export async function updateAlt(id: number, filename: string, createdAt: string, alt: string) {
   const result = await act(async (staff) => {
-    if (!alt.trim()) throw new Error('Describe the image for screen readers.')
+    if (!alt.trim()) throw new Error('เขียนคำอธิบายรูปให้โปรแกรมอ่านหน้าจอ')
     await onImage(staff, id, filename, createdAt, async (context) => {
       await staff.payload.update({ collection: 'media', id, data: { alt: alt.trim() }, context, ...as(staff) })
     })

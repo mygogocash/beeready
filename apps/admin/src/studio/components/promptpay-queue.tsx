@@ -6,25 +6,26 @@ import { decidePayment } from '@/studio/actions/payments'
 import { NativeSelect } from '@/studio/components/fields'
 import { Notice, Table } from '@/studio/components/page'
 import { formatDate } from '@/studio/questions'
+import { PLAN_TH } from '@/studio/labels'
 import { Badge } from '@/studio/ui/badge'
 import { Button } from '@/studio/ui/button'
 import { Dialog } from '@/studio/ui/dialog'
 import type { PromptPayReviewOrder, RejectReason } from '@/lib/promptpay-queue'
 
 const REASON_LABEL: Record<string, string> = {
-  amount: 'Wrong amount',
-  receiver: 'Wrong receiver',
-  too_old: 'Slip too old',
-  duplicate: 'Duplicate slip',
-  unreadable: 'Unreadable slip',
+  amount: 'ยอดไม่ตรง',
+  receiver: 'ผู้รับไม่ใช่บัญชีเรา',
+  too_old: 'สลิปเก่าเกินไป',
+  duplicate: 'สลิปซ้ำ',
+  unreadable: 'อ่านสลิปไม่ได้',
 }
 
 const REJECT_OPTIONS: { value: RejectReason; label: string }[] = [
-  { value: 'amount', label: 'Wrong amount' },
-  { value: 'receiver', label: 'Wrong receiver' },
-  { value: 'too_old', label: 'Slip too old' },
-  { value: 'duplicate', label: 'Duplicate slip' },
-  { value: 'unreadable', label: 'Unreadable slip' },
+  { value: 'amount', label: 'ยอดไม่ตรง' },
+  { value: 'receiver', label: 'ผู้รับไม่ใช่บัญชีเรา' },
+  { value: 'too_old', label: 'สลิปเก่าเกินไป' },
+  { value: 'duplicate', label: 'สลิปซ้ำ' },
+  { value: 'unreadable', label: 'อ่านสลิปไม่ได้' },
 ]
 
 function formatTimestamp(ms: number | null): string {
@@ -51,8 +52,8 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
   const decide = (order: PromptPayReviewOrder, action: 'approve' | 'reject') => {
     const reason = action === 'reject' ? reasonOf(order) : undefined
     const label = action === 'approve'
-      ? `Approve order ${order.id} (฿${order.amountThb.toLocaleString()}) and activate ${order.plan}?`
-      : `Reject order ${order.id} (${REASON_LABEL[reason ?? ''] ?? reason})?`
+      ? `อนุมัติคำสั่งซื้อ ${order.id} (${order.amountThb.toFixed(2)} THB) และให้สิทธิ์${PLAN_TH[order.plan] ?? order.plan}?`
+      : `ไม่ผ่านคำสั่งซื้อ ${order.id} (${REASON_LABEL[reason ?? ''] ?? reason})? ผู้เรียนจะเห็นเหตุผลและส่งสลิปใหม่ได้`
     if (!window.confirm(label)) return
 
     setMsg(null)
@@ -61,14 +62,14 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
       try {
         res = await decidePayment({ id: order.id, action, reason })
       } catch {
-        res = { ok: false, error: 'The request did not reach the server. Check your connection and try again.' }
+        res = { ok: false, error: 'ส่งไม่ถึงเซิร์ฟเวอร์ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง' }
       }
       if (!res.ok) {
-        return setMsg({ tone: 'negative', text: res.error ?? 'Failed.' })
+        return setMsg({ tone: 'negative', text: res.error ?? 'ไม่สำเร็จ' })
       }
       setMsg({
         tone: 'positive',
-        text: res.data?.status === 'paid' ? `Order ${order.id} approved.` : `Order ${order.id} rejected.`,
+        text: res.data?.status === 'paid' ? `อนุมัติ ${order.id} แล้ว` : `${order.id} ไม่ผ่านแล้ว`,
       })
       router.refresh()
     })
@@ -78,11 +79,11 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
     <div className="flex flex-col gap-4">
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       <Table
-        head={['Order', 'Learner', 'Plan / Amount', 'Slip / Reason', 'Submitted', 'Actions']}
+        head={['คำสั่งซื้อ', 'ผู้เรียน', 'แผน · ยอด', 'สลิป · เหตุผลที่ระบบตรวจไม่ผ่าน', 'ส่งเมื่อ', '']}
         empty={
           !orders.length ? (
             <p className="border-t border-fu-line px-4 py-8 text-center text-[13px] text-fu-muted">
-              No PromptPay slips waiting for review.
+              ไม่มีสลิปรอตรวจ
             </p>
           ) : undefined
         }
@@ -90,7 +91,7 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
         {orders.map((order) => {
           const slipSrc = order.hasSlip ? `/api/promptpay-slip/${order.id}` : null
           return (
-            <tr key={order.id} className="border-t border-fu-line align-top">
+            <tr key={order.id} className="align-top">
               <td className="py-3 pl-4 font-fu-mono text-xs font-medium text-fu-ink whitespace-nowrap">
                 {order.id}
               </td>
@@ -100,8 +101,8 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
               </td>
               <td className="py-3 pr-3 whitespace-nowrap">
                 <div className="flex items-center gap-2">
-                  <Badge>{order.plan}</Badge>
-                  <span className="font-medium tabular-nums text-fu-ink">฿{order.amountThb.toLocaleString()}</span>
+                  <Badge>{PLAN_TH[order.plan] ?? order.plan}</Badge>
+                  <span className="font-medium tabular-nums text-fu-ink">{order.amountThb.toFixed(2)} THB</span>
                 </div>
               </td>
               <td className="py-3 pr-3">
@@ -114,23 +115,23 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
                           download
                           className="inline-flex h-8 items-center rounded-fu-xs border border-fu-line-strong bg-fu-surface px-2.5 text-xs font-medium text-fu-ink hover:bg-fu-hover"
                         >
-                          Download slip
+                          ดาวน์โหลดสลิป
                         </a>
-                        <span className="text-[11px] text-fu-muted">HEIC/preview unavailable in this browser</span>
+                        <span className="text-[11px] text-fu-muted">เบราว์เซอร์นี้เปิดดูรูปนี้ไม่ได้</span>
                       </div>
                     ) : (
                       <Dialog
-                        title={`Slip · ${order.id}`}
-                        description={`${order.email || order.userId} · ${order.plan} · ฿${order.amountThb.toLocaleString()}`}
+                        title={`สลิป · ${order.id}`}
+                        description={`${order.email || order.userId} · ${PLAN_TH[order.plan] ?? order.plan} · ${order.amountThb.toFixed(2)} THB`}
                         trigger={
                           <button
                             type="button"
                             className="group relative shrink-0 overflow-hidden rounded-fu-xs border border-fu-line bg-fu-sunken focus-visible:outline-2 focus-visible:outline-fu-accent"
-                            aria-label={`View slip for ${order.id}`}
+                            aria-label={`ดูสลิป ${order.id}`}
                           >
                             <img
                               src={slipSrc}
-                              alt={`PromptPay slip for ${order.id}`}
+                              alt={`สลิป ${order.id}`}
                               className="h-14 w-12 object-cover transition-transform group-hover:scale-105"
                               onError={() => setFailedSlips((prev) => ({ ...prev, [order.id]: true }))}
                             />
@@ -140,7 +141,7 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
                         <div className="flex flex-col items-center gap-3 rounded-fu-sm bg-fu-sunken p-2">
                           <img
                             src={slipSrc}
-                            alt={`Full PromptPay slip for ${order.id}`}
+                            alt={`สลิปเต็ม ${order.id}`}
                             className="max-h-[70vh] w-auto rounded-fu-xs object-contain"
                             onError={() => setFailedSlips((prev) => ({ ...prev, [order.id]: true }))}
                           />
@@ -149,17 +150,17 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
                             download
                             className="text-xs font-medium text-fu-accent-text hover:underline"
                           >
-                            Download original slip
+                            ดาวน์โหลดไฟล์สลิป
                           </a>
                         </div>
                       </Dialog>
                     )
                   ) : (
-                    <span className="text-xs text-fu-muted">No slip</span>
+                    <span className="text-xs text-fu-muted">ไม่มีสลิป</span>
                   )}
                   <div className="flex flex-col gap-1 text-xs">
                     <span className="tabular-nums text-fu-body">
-                      Slip amount: {order.slipAmount !== null ? `฿${order.slipAmount.toLocaleString()}` : '—'}
+                      ยอดในสลิป {order.slipAmount !== null ? `${order.slipAmount.toFixed(2)} THB` : '—'}
                     </span>
                     {order.reason && (
                       <Badge tone="warning">{REASON_LABEL[order.reason] ?? order.reason}</Badge>
@@ -170,16 +171,16 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
               <td className="whitespace-nowrap py-3 pr-3 text-xs text-fu-muted">
                 <div>{formatTimestamp(order.createdAt)}</div>
                 {order.checkedAt != null && (
-                  <div className="text-[11px] text-fu-faint">Checked {formatTimestamp(order.checkedAt)}</div>
+                  <div className="text-[11px] text-fu-faint">ตรวจ {formatTimestamp(order.checkedAt)}</div>
                 )}
               </td>
               <td className="py-3 pr-4">
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <Button size="sm" variant="accent" disabled={pending} onClick={() => decide(order, 'approve')}>
-                    Approve
+                    อนุมัติ
                   </Button>
                   <NativeSelect
-                    aria-label={`Reject reason for ${order.id}`}
+                    aria-label={`เหตุผลที่ไม่ผ่าน ${order.id}`}
                     value={reasonOf(order)}
                     disabled={pending}
                     onChange={(e) =>
@@ -189,7 +190,7 @@ export function PromptPayQueue({ orders }: { orders: PromptPayReviewOrder[] }) {
                     className="h-8 text-xs"
                   />
                   <Button size="sm" variant="danger" disabled={pending} onClick={() => decide(order, 'reject')}>
-                    Reject
+                    ไม่ผ่าน
                   </Button>
                 </div>
               </td>

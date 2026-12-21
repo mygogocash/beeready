@@ -7,7 +7,7 @@ import { QuestionForm } from '@/studio/components/question-form'
 import { idOf, type Status } from '@/studio/questions'
 import { stemIsPlain, textFromStem } from '@/studio/stem'
 
-export const metadata = { title: 'Question' }
+export const metadata = { title: 'ข้อสอบ' }
 
 export default async function QuestionPage({ params }: { params: Promise<{ id: string }> }) {
   const staff = await requireStaff()
@@ -21,13 +21,13 @@ export default async function QuestionPage({ params }: { params: Promise<{ id: s
   const lastEditorId = idOf(q.lastEditedBy)
   return (
     <>
-      <PageHeader title={q.questionId} description="Edit while it is a draft; reviewers approve or send back." />
+      <PageHeader icon="file-text" title={<span className="font-fu-mono">{q.questionId}</span>} description="แก้ได้ตอนเป็นฉบับร่าง ผู้ตรวจอนุมัติหรือส่งกลับ" />
       <QuestionForm
         id={q.id}
         status={q.status as Status}
         role={staff.role}
         isAuthor={(authorId != null && authorId === staff.user.id) || (lastEditorId != null && lastEditorId === staff.user.id)}
-        authorLabel={author ? author.name || author.email : authorId != null ? 'Another staff member' : null}
+        authorLabel={author ? author.name || author.email : authorId != null ? 'ทีมงานคนอื่น' : null}
         reported={q.reportedByUsers ?? 0}
         catalog={catalog}
         version={q.updatedAt}

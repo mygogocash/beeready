@@ -7,6 +7,7 @@ import { deleteQuestion, moveQuestion, saveQuestion, type QuestionField, type Qu
 import { NativeSelect, TextArea } from '@/studio/components/fields'
 import { Card, Notice } from '@/studio/components/page'
 import { StatusBadge } from '@/studio/components/status-badge'
+import { DIFFICULTY_TH } from '@/studio/labels'
 import { DIFFICULTIES, MOVES, canEditContent, type Status } from '@/studio/questions'
 import type { Role } from '@/access'
 import { Button } from '@/studio/ui/button'
@@ -38,7 +39,7 @@ export type QuestionFormProps = {
   tagsLocked?: boolean
 }
 
-const OFFLINE = 'The request did not reach the server. Check your connection and try again; your changes are still here.'
+const OFFLINE = 'ส่งไม่ถึงระบบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง สิ่งที่แก้ยังอยู่ครบ'
 
 const LETTERS = 'ABCDEFGH'
 
@@ -80,16 +81,16 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
   const moves = MOVES[status].filter((m) => m.roles.includes(role) && !(m.to === 'published' && isAuthor))
 
   function localProblem(): string | null {
-    if (!v.questionId.trim()) return 'Give the question an id.'
-    if (!v.stem.trim()) return 'Write the question (stem).'
-    if (v.choices.length < 2) return 'Add at least two choices.'
-    if (v.choices.some((c) => !c.text.trim())) return 'Every choice needs text.'
-    if (!v.exam || !v.subject || !v.topic) return 'Choose the exam, subject and topic.'
+    if (!v.questionId.trim()) return 'ใส่รหัสข้อ'
+    if (!v.stem.trim()) return 'เขียนโจทย์'
+    if (v.choices.length < 2) return 'ใส่ตัวเลือกอย่างน้อย 2 ข้อ'
+    if (v.choices.some((c) => !c.text.trim())) return 'ทุกตัวเลือกต้องมีข้อความ'
+    if (!v.exam || !v.subject || !v.topic) return 'เลือกสนามสอบ วิชา และบทเรียน'
     if (v.table.trim()) {
       try {
         JSON.parse(v.table)
       } catch {
-        return 'The table is not valid JSON.'
+        return 'ตารางไม่ใช่ JSON ที่ถูกต้อง'
       }
     }
     return null
@@ -126,10 +127,10 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
         setDirty(false)
       }
       if (then) {
-        if (!stillCurrent) return setError('You changed the question while it was saving. Save it again first.')
+        if (!stillCurrent) return setError('มีการแก้ระหว่างบันทึก กดบันทึกอีกครั้งก่อน')
         await then(newId, res.data!.version as string)
       } else {
-        setSaved(stillCurrent ? 'Saved.' : 'Saved, but your newest changes are not saved yet.')
+        setSaved(stillCurrent ? 'บันทึกแล้ว' : 'บันทึกแล้ว แต่ส่วนที่แก้ล่าสุดยังไม่ได้บันทึก')
         if (created) router.replace(`/questions/${newId}`)
         else router.refresh()
       }
@@ -141,7 +142,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
       const res = await moveQuestion(qid, to, at)
       if (!res.ok) return setError(res.error)
       setShown((res.data as { version?: string } | undefined)?.version ?? null)
-      setSaved(to === 'in-review' ? 'Sent for review.' : to === 'published' ? 'Published.' : 'Moved back to draft.')
+      setSaved(to === 'in-review' ? 'ส่งตรวจแล้ว' : to === 'published' ? 'เผยแพร่แล้ว' : 'กลับเป็นฉบับร่างแล้ว')
       router.refresh()
     }
     if (editable && (dirty || id == null)) return save(go)
@@ -165,32 +166,32 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
         {!editable && (
           <Notice>
             {status === 'draft'
-              ? 'Only editors and admins can change a draft.'
+              ? 'ผู้เขียนและแอดมินเท่านั้นที่แก้ฉบับร่างได้'
               : status === 'in-review'
-                ? 'This question is in review, so its content is locked. A reviewer approves it or sends it back to draft for changes.'
-                : 'This question is published, so its content is locked. An admin can unpublish it to revise it.'}
+                ? 'ข้อนี้รอตรวจอยู่ เนื้อหาจึงล็อกไว้ ผู้ตรวจจะอนุมัติหรือส่งกลับมาแก้'
+                : 'ข้อนี้เผยแพร่แล้ว เนื้อหาจึงล็อกไว้ แอดมินเลิกเผยแพร่เพื่อแก้ได้'}
           </Notice>
         )}
-        <Card title="Question">
+        <Card title="โจทย์">
           <div className="flex flex-col gap-4">
-            <Input label="Question id" value={v.questionId} onChange={(e) => set('questionId', e.target.value)} disabled={!open} placeholder="e.g. kru-a-law-0123" />
+            <Input label="รหัสข้อ" value={v.questionId} onChange={(e) => set('questionId', e.target.value)} disabled={!open} placeholder="เช่น kru-a-law-0123" />
             <TextArea
-              label="Stem"
+              label="โจทย์"
               rows={4}
               value={v.stem}
               onChange={(e) => set('stem', e.target.value)}
               disabled={!open || stemLocked}
               hint={
                 stemLocked
-                  ? 'This stem has formatting the studio cannot edit (for example a list or a link), so it is read-only here. Edit it in the classic panel at /admin.'
-                  : 'One paragraph per line. Wrap a key term in **double stars** to make it bold.'
+                  ? 'โจทย์นี้มีรูปแบบที่หน้านี้แก้ไม่ได้ (เช่น รายการหรือลิงก์) จึงอ่านได้อย่างเดียว แก้ได้ที่ /admin'
+                  : 'บรรทัดละย่อหน้า ครอบคำสำคัญด้วย **ดอกจันคู่** เพื่อทำตัวหนา'
               }
             />
-            <TextArea label="Passage (optional)" rows={3} value={v.passage} onChange={(e) => set('passage', e.target.value)} disabled={!open} hint="Reading text shown above the question." />
+            <TextArea label="บทอ่าน (ถ้ามี)" rows={3} value={v.passage} onChange={(e) => set('passage', e.target.value)} disabled={!open} hint="ข้อความที่แสดงเหนือโจทย์" />
           </div>
         </Card>
 
-        <Card title="Choices" action={<span className="text-xs text-fu-muted">Pick exactly one correct answer</span>}>
+        <Card title="ตัวเลือก" action={<span className="text-xs text-fu-muted">เลือกคำตอบที่ถูก 1 ข้อ</span>}>
           <ol className="flex flex-col gap-2">
             {v.choices.map((c, i) => (
               <li key={i} className={cx('flex items-center gap-2 rounded-fu-md border p-2', c.correct ? 'border-fu-positive bg-fu-positive-soft' : 'border-fu-line')}>
@@ -202,7 +203,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
                     disabled={!open}
                     onChange={() => set('choices', v.choices.map((x, j) => ({ ...x, correct: j === i })))}
                     className="size-4 accent-[var(--fu-positive)]"
-                    aria-label={`Choice ${LETTERS[i]} is correct`}
+                    aria-label={`ข้อ ${LETTERS[i]} ถูก`}
                   />
                   {LETTERS[i]}
                 </label>
@@ -210,11 +211,11 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
                   value={c.text}
                   disabled={!open}
                   onChange={(e) => set('choices', v.choices.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
-                  aria-label={`Choice ${LETTERS[i]}`}
+                  aria-label={`ตัวเลือก ${LETTERS[i]}`}
                   className="h-9 min-w-0 flex-1 rounded-fu-sm border border-fu-line-strong bg-fu-surface px-2.5 text-sm text-fu-ink outline-none focus:border-fu-accent disabled:bg-transparent disabled:border-transparent"
                 />
                 {editable && v.choices.length > 2 && (
-                  <button type="button" aria-label={`Remove choice ${LETTERS[i]}`} onClick={() => set('choices', v.choices.filter((_, j) => j !== i))} className="rounded-fu-xs p-1.5 text-fu-muted hover:bg-fu-hover hover:text-fu-negative-text">
+                  <button type="button" aria-label={`ลบตัวเลือก ${LETTERS[i]}`} onClick={() => set('choices', v.choices.filter((_, j) => j !== i))} className="rounded-fu-xs p-1.5 text-fu-muted hover:bg-fu-hover hover:text-fu-negative-text">
                     <Icon name="trash" size={16} />
                   </button>
                 )}
@@ -223,37 +224,37 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
           </ol>
           {editable && v.choices.length < LETTERS.length && (
             <Button type="button" variant="ghost" size="sm" className="mt-2" leading={<Icon name="plus" size={14} />} onClick={() => set('choices', [...v.choices, { text: '', correct: false }])}>
-              Add choice
+              เพิ่มตัวเลือก
             </Button>
           )}
-          {correct < 0 && <p className="mt-2 text-xs text-fu-warning-text">No correct answer is marked yet. It is needed before review.</p>}
+          {correct < 0 && <p className="mt-2 text-xs text-fu-warning-text">ยังไม่ได้เลือกคำตอบที่ถูก ต้องมีก่อนส่งตรวจ</p>}
         </Card>
 
-        <Card title="Answer explanation (เฉลย)">
+        <Card title="เฉลย">
           <div className="flex flex-col gap-4">
-            <TextArea label="Explanation" rows={4} value={v.explanation} onChange={(e) => set('explanation', e.target.value)} disabled={!open} hint="Required before review. Learners see it after they answer." />
-            <TextArea label="Hint (optional)" rows={2} value={v.hint} onChange={(e) => set('hint', e.target.value)} disabled={!open} />
+            <TextArea label="คำอธิบาย" rows={4} value={v.explanation} onChange={(e) => set('explanation', e.target.value)} disabled={!open} hint="ต้องมีก่อนส่งตรวจ ผู้เรียนเห็นหลังตอบ" />
+            <TextArea label="คำใบ้ (ถ้ามี)" rows={2} value={v.hint} onChange={(e) => set('hint', e.target.value)} disabled={!open} />
             <TextArea
-              label="Table (optional, JSON)"
+              label="ตาราง (ถ้ามี, JSON)"
               rows={3}
               value={v.table}
               onChange={(e) => set('table', e.target.value)}
               disabled={!open}
               inputClassName="font-fu-mono text-[13px]"
-              hint='For data questions, e.g. {"headers":["ปี","จำนวน"],"rows":[["2566","120"]]}'
+              hint='สำหรับข้อที่มีข้อมูล เช่น {"headers":["ปี","จำนวน"],"rows":[["2566","120"]]}'
             />
           </div>
         </Card>
       </div>
 
       <div className="flex flex-col gap-4">
-        <Card title="Status" action={<StatusBadge status={status} />}>
+        <Card title="สถานะ" action={<StatusBadge status={status} />}>
           <div className="flex flex-col gap-2">
             {error && <Notice tone="negative">{error}</Notice>}
             {saved && !error && <Notice tone="positive">{saved}</Notice>}
             {editable && (
               <Button type="button" variant="primary" onClick={() => save()} disabled={pending || (!dirty && id != null)}>
-                {pending ? 'Saving…' : id == null ? 'Create draft' : dirty ? 'Save draft' : 'Saved'}
+                {pending ? 'กำลังบันทึก…' : id == null ? 'สร้างฉบับร่าง' : dirty ? 'บันทึกฉบับร่าง' : 'บันทึกแล้ว'}
               </Button>
             )}
             {id != null &&
@@ -262,24 +263,24 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
                   {m.label}
                 </Button>
               ))}
-            {status === 'in-review' && isAuthor && role !== 'editor' && <p className="text-xs text-fu-muted">You wrote this question, so another reviewer or admin must approve it.</p>}
+            {status === 'in-review' && isAuthor && role !== 'editor' && <p className="text-xs text-fu-muted">คุณเขียนข้อนี้เอง ผู้ตรวจหรือแอดมินคนอื่นต้องเป็นคนอนุมัติ</p>}
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px]">
-              <dt className="text-fu-muted">Writer</dt>
-              <dd className="text-fu-body">{authorLabel ?? 'Imported from packs'}</dd>
+              <dt className="text-fu-muted">ผู้เขียน</dt>
+              <dd className="text-fu-body">{authorLabel ?? 'นำเข้าจากชุดข้อสอบ'}</dd>
               {reported > 0 && (
                 <>
-                  <dt className="text-fu-muted">Reports</dt>
-                  <dd className="text-fu-negative-text">{reported} from learners</dd>
+                  <dt className="text-fu-muted">แจ้งปัญหา</dt>
+                  <dd className="text-fu-negative-text">{reported} ครั้ง</dd>
                 </>
               )}
             </dl>
           </div>
         </Card>
 
-        <Card title="Placement">
+        <Card title="หมวดหมู่">
           <div className="flex flex-col gap-3">
             <NativeSelect
-              label="Exam"
+              label="สนามสอบ"
               value={v.exam == null ? '' : String(v.exam)}
               disabled={!open}
               onChange={(e) => {
@@ -287,10 +288,10 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
                 setV((p) => ({ ...p, exam, subject: null, topic: null }))
                 touch('exam', 'subject', 'topic')
               }}
-              options={[{ value: '', label: 'Choose an exam' }, ...catalog.exams.map((x) => ({ value: String(x.id), label: x.label }))]}
+              options={[{ value: '', label: 'เลือกสนามสอบ' }, ...catalog.exams.map((x) => ({ value: String(x.id), label: x.label }))]}
             />
             <NativeSelect
-              label="Subject"
+              label="วิชา"
               value={v.subject == null ? '' : String(v.subject)}
               disabled={!open}
               onChange={(e) => {
@@ -298,39 +299,39 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
                 setV((p) => ({ ...p, subject, topic: null }))
                 touch('subject', 'topic')
               }}
-              options={[{ value: '', label: 'Choose a subject' }, ...subjects.map((x) => ({ value: String(x.id), label: x.label }))]}
+              options={[{ value: '', label: 'เลือกวิชา' }, ...subjects.map((x) => ({ value: String(x.id), label: x.label }))]}
             />
             <NativeSelect
-              label="Topic"
+              label="บทเรียน"
               value={v.topic == null ? '' : String(v.topic)}
               disabled={!open}
               onChange={(e) => set('topic', e.target.value ? Number(e.target.value) : null)}
-              options={[{ value: '', label: 'Choose a topic' }, ...topics.map((x) => ({ value: String(x.id), label: x.label }))]}
+              options={[{ value: '', label: 'เลือกบทเรียน' }, ...topics.map((x) => ({ value: String(x.id), label: x.label }))]}
             />
             <NativeSelect
-              label="Difficulty"
+              label="ความยาก"
               value={v.difficulty}
               disabled={!open}
               onChange={(e) => set('difficulty', e.target.value as QuestionInput['difficulty'])}
-              options={DIFFICULTIES.map((d) => ({ value: d, label: d[0].toUpperCase() + d.slice(1) }))}
+              options={DIFFICULTIES.map((d) => ({ value: d, label: DIFFICULTY_TH[d] ?? d }))}
             />
             <NativeSelect
-              label="Mock exam"
+              label="ชุดจำลองสอบ"
               value={v.mock}
               disabled={!open}
               onChange={(e) => set('mock', e.target.value)}
-              options={[{ value: '', label: 'None (practice question)' }, ...catalog.mocks]}
+              options={[{ value: '', label: 'ไม่มี (ข้อฝึก)' }, ...catalog.mocks]}
             />
             <Input
-              label="Tags"
+              label="แท็ก"
               value={v.tags}
               disabled={!open || tagsLocked}
               onChange={(e) => set('tags', e.target.value)}
-              hint={tagsLocked ? 'A tag here contains a comma, so tags are read-only in the studio. Edit them in the classic panel at /admin.' : 'Separate with commas.'}
+              hint={tagsLocked ? 'มีแท็กที่มีจุลภาค จึงอ่านได้อย่างเดียว แก้ได้ที่ /admin' : 'คั่นด้วยจุลภาค'}
             />
             <label className="flex items-center gap-2 text-[13px] text-fu-body">
               <input type="checkbox" checked={v.sample} disabled={!open} onChange={(e) => set('sample', e.target.checked)} className="size-4 accent-[var(--fu-accent)]" />
-              Sample content (not from a real exam)
+              เนื้อหาตัวอย่าง (ไม่ใช่ข้อสอบจริง)
             </label>
           </div>
         </Card>
@@ -339,20 +340,20 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
           <Dialog
             trigger={
               <Button type="button" variant="ghost" className="text-fu-negative-text" leading={<Icon name="trash" size={15} />}>
-                Delete question
+                ลบข้อนี้
               </Button>
             }
-            title="Delete this question?"
-            description="It is removed from the CMS. A published question stays in the app's packs until the next export."
+            title="ลบข้อนี้?"
+            description="ลบออกจากคลังแอดมิน ถ้าเผยแพร่แล้ว ข้อนี้ยังอยู่ในแอปจนกว่าจะส่งออกครั้งถัดไป"
             footer={
               <Button type="button" variant="danger" onClick={remove} disabled={pending}>
-                Delete
+                ลบ
               </Button>
             }
           />
         )}
         <Link href="/questions" className="inline-flex items-center gap-1.5 px-1 text-[13px] font-medium text-fu-muted hover:text-fu-ink">
-          <Icon name="arrow-left" size={14} /> All questions
+          <Icon name="arrow-left" size={14} /> ข้อสอบทั้งหมด
         </Link>
       </div>
     </div>

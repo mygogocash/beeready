@@ -34,7 +34,7 @@ export function LessonForm(p: LessonFormProps) {
     try {
       sections = JSON.parse(String(f.get('sections') ?? '[]'))
     } catch {
-      return { error: 'The sections are not valid JSON.' }
+      return { error: 'ส่วนเนื้อหาไม่ใช่ JSON ที่ถูกต้อง' }
     }
     const doc: LessonDoc = {
       id: p.id == null ? String(f.get('lessonId') ?? '').trim() : p.lessonId,
@@ -52,7 +52,7 @@ export function LessonForm(p: LessonFormProps) {
 
   function submit(form: HTMLFormElement, status: 'draft' | 'published') {
     const built = build(new FormData(form))
-    if (built.error || !built.doc) return setMsg({ tone: 'negative', text: built.error ?? 'Failed.' })
+    if (built.error || !built.doc) return setMsg({ tone: 'negative', text: built.error ?? 'ไม่สำเร็จ' })
     if (status === 'published') {
       const problems = validateLesson(built.doc)
       if (problems.length) return setMsg({ tone: 'negative', text: `Cannot publish yet: ${problems.join('; ')}.` })
@@ -63,10 +63,10 @@ export function LessonForm(p: LessonFormProps) {
       try {
         res = await saveLesson({ id: p.id, version: p.version, lessonId: built.doc!.id, status, doc: built.doc })
       } catch {
-        res = { ok: false as const, error: 'The request did not reach the server. Check your connection and try again.', data: undefined }
+        res = { ok: false as const, error: 'ส่งไม่ถึงระบบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง', data: undefined }
       }
-      if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'Failed.' })
-      setMsg({ tone: 'positive', text: status === 'published' ? 'Published.' : 'Saved.' })
+      if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'ไม่สำเร็จ' })
+      setMsg({ tone: 'positive', text: status === 'published' ? 'เผยแพร่แล้ว' : 'บันทึกแล้ว' })
       if (p.id == null && res.data) router.replace(`/lessons/${res.data.id}`)
       else router.refresh()
     })
@@ -75,42 +75,42 @@ export function LessonForm(p: LessonFormProps) {
   return (
     <form onSubmit={(e) => e.preventDefault()} className="grid max-w-4xl gap-4">
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-      {!editable && <Notice tone="warning">This lesson is published. Only an admin or reviewer can change it.</Notice>}
-      <Card title="Header">
+      {!editable && <Notice tone="warning">บทนี้เผยแพร่แล้ว แอดมินหรือผู้ตรวจเท่านั้นที่แก้ได้</Notice>}
+      <Card title="หัวบท">
         <fieldset disabled={!editable || pending} className="grid gap-3 sm:grid-cols-2">
-          <Input label="Lesson id" name="lessonId" defaultValue={p.lessonId} readOnly={p.id != null} required hint="The catalog id, e.g. a-an-math. It never changes." />
-          <Input label="Kicker" name="kicker" defaultValue={p.doc.kicker ?? ''} hint="Small label above the title" />
-          <Input label="Title" name="title" defaultValue={p.doc.title ?? ''} required />
-          <Input label="Subtitle" name="subtitle" defaultValue={p.doc.subtitle ?? ''} />
-          <Input label="Practice set after the lesson" name="practiceSetId" defaultValue={p.doc.practiceSetId ?? ''} />
-          <Input label="Next lesson id" name="nextLessonId" defaultValue={p.doc.nextLessonId ?? ''} />
+          <Input label="รหัสบท" name="lessonId" defaultValue={p.lessonId} readOnly={p.id != null} required hint="รหัสในแคตตาล็อก เช่น a-an-math เปลี่ยนไม่ได้" />
+          <Input label="ป้ายเล็ก" name="kicker" defaultValue={p.doc.kicker ?? ''} hint="ข้อความเล็กเหนือชื่อบท" />
+          <Input label="ชื่อบท" name="title" defaultValue={p.doc.title ?? ''} required />
+          <Input label="คำโปรย" name="subtitle" defaultValue={p.doc.subtitle ?? ''} />
+          <Input label="ชุดฝึกหลังเรียน" name="practiceSetId" defaultValue={p.doc.practiceSetId ?? ''} />
+          <Input label="รหัสบทถัดไป" name="nextLessonId" defaultValue={p.doc.nextLessonId ?? ''} />
         </fieldset>
       </Card>
-      <Card title="Sections">
+      <Card title="เนื้อหา">
         <fieldset disabled={!editable || pending}>
           <TextArea
-            label="Sections (JSON)"
+            label="หัวข้อ (JSON)"
             name="sections"
             rows={18}
             defaultValue={JSON.stringify(p.doc.sections ?? [{ id: 'intro', title: '', blocks: [{ type: 'paragraph', text: '' }] }], null, 2)}
-            hint="Blocks: paragraph, example, formula, table, tip, list. Use **bold** for emphasis."
+            hint="บล็อก: paragraph, example, formula, table, tip, list ใช้ **ตัวหนา** เพื่อเน้น"
             spellCheck={false}
             inputClassName="font-mono text-xs"
           />
         </fieldset>
       </Card>
-      <Card title={`Quiz (${LESSON_QUIZ_SIZE} questions)`}>
+      <Card title={`ลองทำ ${LESSON_QUIZ_SIZE} ข้อ`}>
         <fieldset disabled={!editable || pending}>
-          <TextArea label="Question ids, one per line" name="quiz" rows={6} defaultValue={(p.doc.quiz ?? []).join('\n')} hint={`Exactly ${LESSON_QUIZ_SIZE} ids from the question bank. A draft may be unfinished; publishing needs all ${LESSON_QUIZ_SIZE}.`} spellCheck={false} />
+          <TextArea label="รหัสข้อ บรรทัดละข้อ" name="quiz" rows={6} defaultValue={(p.doc.quiz ?? []).join('\n')} hint={`รหัสจากคลังข้อสอบ ${LESSON_QUIZ_SIZE} ข้อพอดี ฉบับร่างยังไม่ครบได้ แต่เผยแพร่ต้องครบ`} spellCheck={false} />
         </fieldset>
       </Card>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="accent" disabled={!editable || pending} onClick={(e) => submit(e.currentTarget.form!, 'draft')}>
-          {pending ? 'Saving…' : 'Save as draft'}
+          {pending ? 'กำลังบันทึก…' : 'บันทึกฉบับร่าง'}
         </Button>
         {canPublish && (
           <Button type="button" disabled={pending} onClick={(e) => submit(e.currentTarget.form!, 'published')}>
-            Publish
+            เผยแพร่
           </Button>
         )}
         {p.role === 'admin' && p.id != null && (
@@ -119,15 +119,15 @@ export function LessonForm(p: LessonFormProps) {
             variant="danger"
             disabled={pending}
             onClick={() => {
-              if (!confirm('Delete this lesson?')) return
+              if (!confirm('ลบบทเรียนนี้?')) return
               start(async () => {
                 const res = await deleteLesson(p.id!, p.version!)
-                if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'Failed.' })
+                if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'ไม่สำเร็จ' })
                 router.replace('/lessons')
               })
             }}
           >
-            Delete
+            ลบ
           </Button>
         )}
       </div>

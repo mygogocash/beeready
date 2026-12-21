@@ -6,7 +6,7 @@ import { Badge } from '@/studio/ui/badge'
 import { Button } from '@/studio/ui/button'
 import { formatDate } from '@/studio/questions'
 
-export const metadata = { title: 'Practice sets' }
+export const metadata = { title: 'ชุดฝึก' }
 
 export default async function SetsPage() {
   const staff = await requireStaff()
@@ -14,7 +14,7 @@ export default async function SetsPage() {
   const canWrite = staff.role === 'admin' || staff.role === 'editor'
   return (
     <>
-      <PageHeader title="Practice sets" description="Ordered lists of questions for timed practice." actions={canWrite && <Link href="/sets/new"><Button variant="accent">New set</Button></Link>} />
+      <PageHeader icon="layers" title="ชุดฝึก" description="รายการข้อเรียงลำดับสำหรับฝึกจับเวลา" actions={canWrite && <Link href="/sets/new"><Button variant="accent">เพิ่มชุด</Button></Link>} />
       <Table
         head={['Set', 'Title', 'Questions', 'Status', 'Changed']}
         empty={!sets.docs.length ? <p className="border-t border-fu-line px-4 py-8 text-center text-[13px] text-fu-muted">No sets yet.</p> : undefined}

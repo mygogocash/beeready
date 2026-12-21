@@ -3,7 +3,7 @@ import type { Role } from '@/access'
 
 export type Status = 'draft' | 'in-review' | 'published'
 export const STATUSES: Status[] = ['draft', 'in-review', 'published']
-export const STATUS_LABEL: Record<Status, string> = { draft: 'Draft', 'in-review': 'In review', published: 'Published' }
+export const STATUS_LABEL: Record<Status, string> = { draft: 'ฉบับร่าง', 'in-review': 'รอตรวจ', published: 'เผยแพร่แล้ว' }
 export const STATUS_TONE = { draft: 'neutral', 'in-review': 'warning', published: 'positive' } as const
 export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const
 
@@ -11,12 +11,12 @@ export type Move = { to: Status; label: string; roles: Role[]; tone: 'accent' | 
 
 /** The status moves, as buttons. The server checks them again (roles, own questions, explanation, one correct choice). */
 export const MOVES: Record<Status, Move[]> = {
-  draft: [{ to: 'in-review', label: 'Send for review', roles: ['admin', 'editor'], tone: 'accent' }],
+  draft: [{ to: 'in-review', label: 'ส่งตรวจ', roles: ['admin', 'editor'], tone: 'accent' }],
   'in-review': [
-    { to: 'published', label: 'Approve and publish', roles: ['admin', 'reviewer'], tone: 'accent' },
-    { to: 'draft', label: 'Send back to draft', roles: ['admin', 'reviewer'], tone: 'secondary' },
+    { to: 'published', label: 'อนุมัติและเผยแพร่', roles: ['admin', 'reviewer'], tone: 'accent' },
+    { to: 'draft', label: 'ส่งกลับไปแก้', roles: ['admin', 'reviewer'], tone: 'secondary' },
   ],
-  published: [{ to: 'draft', label: 'Unpublish', roles: ['admin'], tone: 'danger' }],
+  published: [{ to: 'draft', label: 'เลิกเผยแพร่', roles: ['admin'], tone: 'danger' }],
 }
 
 /** Who may edit the content of a question in this status (field access on the collection). */
@@ -28,5 +28,14 @@ export const idOf = (value: unknown): number | string | null =>
 export const titleOf = (value: unknown): string =>
   value && typeof value === 'object' ? String((value as { title?: string; shortTitle?: string }).shortTitle ?? (value as { title?: string }).title ?? '') : ''
 
-export const formatDate = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) : ''
+/** dd/mm/yyyy · hh:mm in Bangkok time (the admin's one date format). */
+export const formatDate = (iso?: string | number | null) => {
+  if (iso === undefined || iso === null || iso === '') return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }).formatToParts(d)
+  const v = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+  return `${v('day')}/${v('month')}/${v('year')} · ${v('hour')}:${v('minute')}`
+}
+/** Money as 1,290.00 THB. */
+export const formatTHB = (n: number) => `${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} THB`

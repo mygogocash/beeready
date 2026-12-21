@@ -5,7 +5,7 @@ import { PageHeader } from '@/studio/components/page'
 import { Pager, QuestionTable } from '@/studio/components/question-table'
 import type { Question } from '@/payload-types'
 
-export const metadata = { title: 'Review queue' }
+export const metadata = { title: 'ตรวจข้อสอบ' }
 
 /** Questions waiting for a reviewer, oldest first. Reviewers and admins only. */
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
@@ -17,10 +17,11 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader
-        title="Review queue"
-        description="Oldest first. Open a question to approve and publish it, or send it back to its writer. Nobody can publish a question they wrote."
+        icon="check"
+        title="ตรวจข้อสอบ"
+        description="เก่าสุดก่อน เปิดข้อเพื่ออนุมัติและเผยแพร่ หรือส่งกลับไปแก้ ไม่มีใครเผยแพร่ข้อที่ตัวเองเขียนได้"
       />
-      <QuestionTable rows={result.docs as Question[]} emptyText="Nothing waits for review." />
+      <QuestionTable rows={result.docs as Question[]} emptyText="ไม่มีข้อรอตรวจ" />
       <Pager page={result.page ?? 1} totalPages={result.totalPages} query={{}} />
     </>
   )

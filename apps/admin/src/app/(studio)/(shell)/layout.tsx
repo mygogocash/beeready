@@ -13,32 +13,29 @@ export default async function ShellLayout({ children }: { children: ReactNode })
     payload.count({ collection: 'questions', where: { status: { equals: status }, ...extra }, user, overrideAccess: false }).then((r) => r.totalDocs)
   const [inReview, myDrafts] = await Promise.all([count('in-review'), count('draft', { createdBy: { equals: user.id } })])
 
+  const isAdmin = role === 'admin'
   const groups: NavGroup[] = [
+    { group: '', items: [{ href: '/', label: 'ภาพรวม', icon: 'home' }] },
     {
-      group: 'Content',
+      group: 'เนื้อหา',
       items: [
-        { href: '/', label: 'Overview', icon: 'home' },
-        { href: '/questions', label: 'Questions', icon: 'invoice', badge: role === 'editor' ? myDrafts : undefined },
-        ...(role !== 'editor' ? [{ href: '/review', label: 'Review queue', icon: 'user-check' as const, badge: inReview }] : []),
-        { href: '/lessons', label: 'Lessons', icon: 'book' },
-        { href: '/sets', label: 'Practice sets', icon: 'invoice' },
-        { href: '/reports', label: 'Reports', icon: 'bell' },
-        { href: '/catalog', label: 'Catalog', icon: 'book' },
-        { href: '/media', label: 'Media', icon: 'image' },
+        { href: '/questions', label: 'ข้อสอบ', icon: 'file-text', badge: role === 'editor' ? myDrafts : undefined },
+        ...(role !== 'editor' ? [{ href: '/review', label: 'ตรวจข้อสอบ', icon: 'user-check' as const, badge: inReview }] : []),
+        { href: '/lessons', label: 'บทเรียน', icon: 'book' },
+        { href: '/reports', label: 'แจ้งปัญหาข้อสอบ', icon: 'flag' },
       ],
     },
+    ...(isAdmin ? [{ group: 'ผู้เรียนและการเงิน', items: [{ href: '/payments', label: 'ตรวจสลิป', icon: 'receipt' as const }] }] : []),
     {
-      group: 'Workspace',
+      group: 'ระบบ',
       items: [
-        ...(role === 'admin'
+        { href: '/settings', label: 'ตั้งค่าธุรกิจ', icon: 'sliders' },
+        ...(isAdmin
           ? [
-              { href: '/users', label: 'Staff', icon: 'users' as const },
-              { href: '/export', label: 'Export packs', icon: 'download' as const },
-              { href: '/payments', label: 'Payments', icon: 'wallet' as const },
+              { href: '/users', label: 'ทีมงาน', icon: 'users' as const },
+              { href: '/export', label: 'ส่งออก', icon: 'download' as const },
             ]
           : []),
-        { href: '/settings', label: 'Exam settings', icon: 'sliders' },
-        { href: '/account', label: 'My account', icon: 'user' },
       ],
     },
   ]
