@@ -2,7 +2,7 @@ import { as, requireStaff } from '@/studio/server'
 import { PageHeader } from '@/studio/components/page'
 import { SettingsForm } from '@/studio/components/settings-form'
 import { defaultSetting, type FullSetTime, SETTING_KEYS } from '@/lib/kru-settings'
-import { KRU_CATALOG } from '@beeready/shared'
+import { KRU_CATALOG, KRU_PART_A_FULL_MINUTES } from '@beeready/shared'
 import { workerAdmin } from '@/lib/worker-admin'
 import type { LearningSetting, OfficialDate, Pricing, PromoSetting, SessionSetting } from '@beeready/shared'
 
@@ -18,7 +18,7 @@ export default async function SettingsPage() {
   // Not saved yet: start from the catalog's full sets and their built-in minutes, so there is something to edit.
   const sets = savedSets.saved
     ? savedSets
-    : { ...savedSets, value: KRU_CATALOG.sets.filter((x) => x.kind === 'full').map((x) => ({ setId: x.id, minutes: x.minutes ?? 180, confirmed: Boolean(x.minutesConfirmed) })) }
+    : { ...savedSets, value: KRU_CATALOG.sets.filter((x) => x.kind === 'full').map((x) => ({ setId: x.id, minutes: x.minutes ?? KRU_PART_A_FULL_MINUTES, confirmed: Boolean(x.minutesConfirmed) })) }
   const pricing = get<Pricing>('pricing')
   const promo = get<PromoSetting>('promo')
   const sessions = get<SessionSetting>('sessions')

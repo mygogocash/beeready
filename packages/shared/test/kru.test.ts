@@ -5,15 +5,20 @@ import {
   AVATAR_IDS,
   type AnsweredQuestion,
   type CalendarMark,
+  DEFAULT_SET_RULES,
   KRU_CATALOG,
+  KRU_MARKS_PER_QUESTION,
+  KRU_PART_A_FULL_QUESTIONS,
   type KruAttempt,
   type LessonDoc,
   celebration,
   examCountdown,
   expandMarks,
+  fullSetPct,
   greeting,
   randomAvatar,
   isNotebookEmpty,
+  isSetRules,
   kruAnalysis,
   kruSet,
   latestFullSet,
@@ -229,11 +234,29 @@ describe('practice', () => {
   const full = kruSet(C, 'a-full-1')!;
   it('suggests 1.5 minutes a question and locks the full set', () => {
     expect(timerPlan(sub)).toEqual({ mode: 'adjustable', suggestedMinutes: 15 });
-    expect(timerPlan(full)).toEqual({ mode: 'locked', minutes: 180, confirmed: false });
+    expect(timerPlan(full)).toEqual({ mode: 'locked', minutes: 300, confirmed: true });
     expect(timeLimitSec(sub, { timerOn: true })).toBe(900);
     expect(timeLimitSec(sub, { timerOn: true, minutes: 20 })).toBe(1200);
     expect(timeLimitSec(sub, { timerOn: false, minutes: 20 })).toBeNull();
-    expect(timeLimitSec(full, { timerOn: false, minutes: 5 })).toBe(180 * 60);
+    expect(timeLimitSec(full, { timerOn: false, minutes: 5 })).toBe(300 * 60);
+  });
+  it('runs the full set as three sittings (150/90/60) over 100 questions at 2 marks', () => {
+    expect(full.sittings?.map((x) => [x.subjectId, x.questions, x.minutes])).toEqual([
+      ['a-analysis', 50, 150],
+      ['a-english', 25, 90],
+      ['a-teacher', 25, 60],
+    ]);
+    expect(full.sittings?.reduce((n, x) => n + x.minutes, 0)).toBe(full.minutes);
+    expect(KRU_PART_A_FULL_QUESTIONS * KRU_MARKS_PER_QUESTION).toBe(C.parts[0]!.fullMarks);
+    expect(DEFAULT_SET_RULES.perSubject).toEqual({ 'a-analysis': 50, 'a-english': 25, 'a-teacher': 25 });
+    expect(Object.values(DEFAULT_SET_RULES.sittingMinutes!).reduce((a, b) => a + b, 0)).toBe(DEFAULT_SET_RULES.minutes);
+    expect(isSetRules(DEFAULT_SET_RULES)).toBe(true);
+  });
+  it('scores the full set like the real exam: 2 marks a question, pass at 60% of 200 (120)', () => {
+    const mk = (id: string, n: number, right: number) => Array.from({ length: n }, (_, i) => ({ subjectId: id, correct: i < right }));
+    // 30/50 + 15/25 + 15/25 = 60 right of 100 = 120 of 200 marks = exactly the pass line
+    expect(fullSetPct(C, 'a', [...mk('a-analysis', 50, 30), ...mk('a-english', 25, 15), ...mk('a-teacher', 25, 15)])).toBe(60);
+    expect(fullSetPct(C, 'a', [...mk('a-analysis', 50, 29), ...mk('a-english', 25, 15), ...mk('a-teacher', 25, 15)])).toBe(59);
   });
   it('parses typed minutes', () => {
     expect(['15', ' 7 ', '0', '301', '1.5', 'abc'].map(parseMinutes)).toEqual([15, 7, null, null, null, null]);

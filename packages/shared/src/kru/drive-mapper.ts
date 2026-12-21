@@ -1,6 +1,14 @@
 import type { KeyedQuestion } from '../content';
 import type { KruFlashcard } from './api';
-import { type KruLessonInfo, type KruPartId, type KruSetInfo, validateKruCatalog } from './catalog';
+import {
+  KRU_PART_A_FULL_MINUTES,
+  KRU_PART_A_FULL_QUESTIONS,
+  KRU_PART_A_SITTINGS,
+  type KruLessonInfo,
+  type KruPartId,
+  type KruSetInfo,
+  validateKruCatalog,
+} from './catalog';
 import { KRU_CATALOG } from './catalog-data';
 import { type DriveCurriculumChunk, buildDriveLessons } from './drive-lesson-mapper';
 import { KRU_MAJORS, type KruMajorId, isKruMajorId, kruMajorByCode } from './majors';
@@ -681,7 +689,7 @@ export function buildDriveImportBundle(
   const source = options.source ?? 'drive-golden-seed';
   const setSize = options.setSize ?? 25;
   const partAFullMockCount = options.partAFullMockCount ?? 4;
-  const partAFullMockSize = options.partAFullMockSize ?? 100;
+  const partAFullMockSize = options.partAFullMockSize ?? KRU_PART_A_FULL_QUESTIONS;
   const partBFullMockCount = options.partBFullMockCount ?? 2;
   const partBFullMockSize = options.partBFullMockSize ?? 100;
   const reserved = new Set<string>(options.reservedSetIds ?? KRU_CATALOG.sets.map((s) => s.id));
@@ -787,8 +795,9 @@ export function buildDriveImportBundle(
         title: `สอบชุดเต็ม ภาค ก. ชุดที่ ${nextNum}`,
         questionCount: mockSize,
         topicIds: [],
-        minutes: 180,
-        minutesConfirmed: false,
+        minutes: KRU_PART_A_FULL_MINUTES,
+        minutesConfirmed: true,
+        sittings: KRU_PART_A_SITTINGS.map((x) => ({ ...x })),
       });
       nextNum++;
     }

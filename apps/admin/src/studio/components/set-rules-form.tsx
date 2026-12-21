@@ -61,6 +61,12 @@ export function SetRulesForm({ value, version, saved, canEdit }: { value: SetRul
   const [msg, setMsg] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null)
   const [pending, start] = useTransition()
   const set = (patch: Partial<SetRules>) => setR((x) => ({ ...x, ...patch }))
+  const sittingTotal = SUBJECTS.reduce((a, s) => a + (r.sittingMinutes?.[s.id] ?? 0), 0)
+  // The total time is always the sum of the sittings, so the two never disagree.
+  const setSitting = (id: string, n: number) => {
+    const next = { ...(r.sittingMinutes ?? {}), [id]: n }
+    setR((x) => ({ ...x, sittingMinutes: next, minutes: SUBJECTS.reduce((a, s) => a + (next[s.id] ?? 0), 0) || x.minutes }))
+  }
   const total = Object.values(r.perSubject).reduce((a, b) => a + (b || 0), 0)
   const mixSum = r.mix[0] + r.mix[1] + r.mix[2]
   const save = () =>
@@ -76,8 +82,13 @@ export function SetRulesForm({ value, version, saved, canEdit }: { value: SetRul
     <fieldset disabled={!canEdit || pending} className="flex flex-col gap-4">
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       <Card title="ชุดเต็ม" sub="ใช้กับทุกชุดเต็ม ทั้งชุดคงที่และชุดที่สร้างให้แต่ละคน">
-        <Row label="เวลาทำ" sub="เหมือนสนามสอบจริง">
-          <Num label="นาที" value={r.minutes} min={1} unit="นาที" onChange={(n) => set({ minutes: n })} />
+        <Row label="เวลาทำ" sub="สอบแยก 3 รอบ เหมือนสนามสอบจริง" help={`รวม ${sittingTotal} นาที (${total} ข้อ × 2 คะแนน = ${total * 2} คะแนน)`}>
+          {SUBJECTS.map((s) => (
+            <span key={s.id} className="flex items-center gap-2">
+              <span className="text-fu-ink">{s.title}</span>
+              <Num label={`เวลา ${s.title}`} value={r.sittingMinutes?.[s.id] ?? 0} min={1} unit="นาที" onChange={(n) => setSitting(s.id, n)} />
+            </span>
+          ))}
         </Row>
         <Row label="ข้อต่อวิชา" sub="แต่ละชุดมีกี่ข้อจากวิชาไหน" help={`รวม ${total} ข้อต่อชุด`}>
           {SUBJECTS.map((s) => (

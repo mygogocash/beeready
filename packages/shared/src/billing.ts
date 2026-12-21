@@ -105,6 +105,8 @@ export interface SetRules {
   /** Full set: questions per subject (subject id -> count) and minutes. */
   perSubject: Record<string, number>;
   minutes: number;
+  /** Minutes of each subject's own sitting (subject id -> minutes); they add up to `minutes`. */
+  sittingMinutes?: Record<string, number>;
   /** Per-lesson split of a subject's questions: by bank size, or set by hand later. */
   perLesson: 'bank' | 'manual';
   /** Difficulty mix in %, easy · medium · hard (adds up to 100). */
@@ -122,8 +124,9 @@ export interface SetRules {
   weakTiltPct: number;
 }
 export const DEFAULT_SET_RULES: SetRules = {
-  perSubject: { 'a-analysis': 50, 'a-english': 50, 'a-teacher': 50 },
-  minutes: 180,
+  perSubject: { 'a-analysis': 50, 'a-english': 25, 'a-teacher': 25 },
+  minutes: 300,
+  sittingMinutes: { 'a-analysis': 150, 'a-english': 90, 'a-teacher': 60 },
   perLesson: 'bank',
   mix: [30, 50, 20],
   backups: 10,
@@ -144,6 +147,12 @@ export function isSetRules(v: unknown): v is SetRules {
     subjects.length <= 10 &&
     subjects.every(([k, n]) => /^[a-z0-9-]{2,40}$/.test(k) && int(n, 0, 500)) &&
     int(p.minutes, 1, 600) &&
+    (p.sittingMinutes === undefined ||
+      (!!p.sittingMinutes &&
+        typeof p.sittingMinutes === 'object' &&
+        !Array.isArray(p.sittingMinutes) &&
+        Object.entries(p.sittingMinutes).length <= 10 &&
+        Object.entries(p.sittingMinutes).every(([k, n]) => /^[a-z0-9-]{2,40}$/.test(k) && int(n, 1, 600)))) &&
     (p.perLesson === 'bank' || p.perLesson === 'manual') &&
     Array.isArray(p.mix) &&
     p.mix.length === 3 &&
