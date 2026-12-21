@@ -399,7 +399,7 @@ describe("kru practice", () => {
 	it("locks the full set's time, and a restart drops only the unfinished try it names", async () => {
 		const { client } = await signUp();
 		const a = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", { timerOn: false, minutes: 5 });
-		expect(a.body.limitSec).toBe(180 * 60);
+		expect(a.body.limitSec).toBe(300 * 60);
 		expect(a.body.questions).toHaveLength(30);
 		const b = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-full-1/start", { discardId: a.body.attemptId });
 		expect(b.status).toBe(201);

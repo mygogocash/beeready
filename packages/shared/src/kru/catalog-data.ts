@@ -1,4 +1,4 @@
-import type { KruCatalog } from './catalog';
+import { KRU_PART_A_FULL_MINUTES, KRU_PART_A_SITTINGS, type KruCatalog } from './catalog';
 import { KRU_MAJORS } from './majors';
 
 /**
@@ -9,8 +9,9 @@ import { KRU_MAJORS } from './majors';
  * กฎหมายและระเบียบที่เกี่ยวข้อง 25), ภาค ค 100 (interview, portfolio, teaching). Pass: 60% per part.
  *
  * Lesson titles are the 12 ภาค ก lessons in the approved design. Only lessons with ready: true have
- * text (content/kru/lessons). The full set's 180 minutes is a placeholder (minutesConfirmed false)
- * until the real announcement is read.
+ * text (content/kru/lessons). The full set follows the real ภาค ก: 100 questions at 2 marks (50 + 25 + 25),
+ * three timed sittings of 150, 90 and 60 minutes. The bundled sample set below has only the 30 questions
+ * in content/kru; the full-size sets come from the question bank. Pass: 60% of the ภาค ก total (120/200).
  */
 export const KRU_CATALOG: KruCatalog = {
   version: 1,
@@ -164,8 +165,9 @@ export const KRU_CATALOG: KruCatalog = {
       title: 'สอบชุดเต็ม ภาค ก. ชุดที่ 1',
       questionCount: 30,
       topicIds: [],
-      minutes: 180,
-      minutesConfirmed: false,
+      minutes: KRU_PART_A_FULL_MINUTES,
+      minutesConfirmed: true,
+      sittings: KRU_PART_A_SITTINGS.map((x) => ({ ...x })),
     },
     { id: 'a-analysis-1', partId: 'a', kind: 'subject', subjectId: 'a-analysis', number: 1, title: 'ฝึกคิดวิเคราะห์ ชุดที่ 1', questionCount: 10, topicIds: ['a-analysis-series', 'a-analysis-math', 'a-analysis-conditions', 'a-analysis-summary'] },
     { id: 'a-english-1', partId: 'a', kind: 'subject', subjectId: 'a-english', number: 1, title: 'ฝึกภาษาอังกฤษ ชุดที่ 1', questionCount: 10, topicIds: ['a-english-grammar', 'a-english-vocab', 'a-english-conversation', 'a-english-reading'] },

@@ -75,6 +75,32 @@ export interface KruLessonInfo {
 
 export type KruSetKind = 'subject' | 'full';
 
+/**
+ * One timed sitting of a full set. The real ภาค ก runs as three separate sittings, one per subject,
+ * each with its own clock (ว14/2566 round schedule). `questions` is the official size of the sitting.
+ */
+export interface KruSitting {
+  subjectId: string;
+  questions: number;
+  minutes: number;
+}
+
+/** Marks per question in the real ภาค ก: 100 questions, 200 marks. */
+export const KRU_MARKS_PER_QUESTION = 2;
+
+/**
+ * ภาค ก full set, as the real exam: คิดวิเคราะห์ 50 questions in 150 min (09.00-11.30), English 25 in
+ * 90 min (13.00-14.30), ข้าราชการที่ดี 25 in 60 min (15.30-16.30). 100 questions, 200 marks, 300 min.
+ * Sources are tutoring and news sites, not the official announcement: keep it editable in admin.
+ */
+export const KRU_PART_A_SITTINGS: readonly KruSitting[] = [
+  { subjectId: 'a-analysis', questions: 50, minutes: 150 },
+  { subjectId: 'a-english', questions: 25, minutes: 90 },
+  { subjectId: 'a-teacher', questions: 25, minutes: 60 },
+];
+export const KRU_PART_A_FULL_QUESTIONS = 100;
+export const KRU_PART_A_FULL_MINUTES = 300;
+
 /** One practice set. A 'full' set is the whole part (สอบชุดเต็ม) and has a fixed, locked time. */
 export interface KruSetInfo {
   id: string;
@@ -95,6 +121,8 @@ export interface KruSetInfo {
    */
   minutes?: number;
   minutesConfirmed?: boolean;
+  /** Full sets only: the separate timed sittings, their minutes adding up to `minutes`. */
+  sittings?: KruSitting[];
 }
 
 export function kruPart(catalog: KruCatalog, partId: string): KruPart | undefined {
@@ -173,6 +201,14 @@ export function validateKruCatalog(catalog: KruCatalog): string[] {
     if (set.kind === 'full') {
       if (set.subjectId) errors.push(`set ${set.id}: a full set has no subject`);
       if (!set.minutes || set.minutes <= 0) errors.push(`set ${set.id}: a full set needs minutes`);
+      if (set.sittings?.length) {
+        const sum = set.sittings.reduce((n, x) => n + x.minutes, 0);
+        if (sum !== set.minutes) errors.push(`set ${set.id}: sittings add up to ${sum} min, not ${set.minutes}`);
+        for (const x of set.sittings) {
+          const sub = kruSubject(catalog, x.subjectId);
+          if (!sub || sub.partId !== set.partId) errors.push(`set ${set.id}: sitting for unknown subject ${x.subjectId}`);
+        }
+      }
     } else {
       const s = set.subjectId ? kruSubject(catalog, set.subjectId) : undefined;
       if (!s || s.partId !== set.partId) errors.push(`set ${set.id}: unknown subject ${set.subjectId}`);
