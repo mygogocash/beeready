@@ -43,6 +43,7 @@ import conversationLesson from '../../../../content/kru/lessons/a-en-conversatio
 import adminLesson from '../../../../content/kru/lessons/a-gt-admin.json';
 import governanceLesson from '../../../../content/kru/lessons/a-gt-governance.json';
 import procedureLesson from '../../../../content/kru/lessons/a-gt-procedure.json';
+import conductLesson from '../../../../content/kru/lessons/a-gt-conduct.json';
 import currentLesson from '../../../../content/kru/lessons/a-gt-current.json';
 import seriesLesson from '../../../../content/kru/lessons/a-an-series.json';
 import grammarLesson from '../../../../content/kru/lessons/a-en-grammar.json';
@@ -61,7 +62,7 @@ export const kruQuestions: ReadonlyMap<string, KeyedQuestion> = new Map(
 );
 
 export const LESSONS: Readonly<Record<string, LessonDoc>> = Object.fromEntries(
-  ([grammarLesson, seriesLesson, mathLesson, equationLesson, fractionLesson, conditionsLesson, ineqLesson, tablesLesson, logicLesson, summaryLesson, lawLesson, ethicsLesson, rulesLesson, adminLesson, governanceLesson, procedureLesson, readingLesson, vocabLesson, conversationLesson, writingLesson, currentLesson] as unknown as LessonDoc[]).map((l) => [l.id, l]),
+  ([grammarLesson, seriesLesson, mathLesson, equationLesson, fractionLesson, conditionsLesson, ineqLesson, tablesLesson, logicLesson, summaryLesson, lawLesson, ethicsLesson, rulesLesson, adminLesson, governanceLesson, procedureLesson, conductLesson, readingLesson, vocabLesson, conversationLesson, writingLesson, currentLesson] as unknown as LessonDoc[]).map((l) => [l.id, l]),
 );
 
 const SETS = (setsJson as { sets: Record<string, string[]> }).sets;
