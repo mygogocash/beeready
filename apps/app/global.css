@@ -65,3 +65,9 @@ body.kru a[href] {
     animation: none !important;
   }
 }
+
+/* No white band when a page is pulled past its end on a phone (iOS rubber-band), on every page (L, 2026-12-21). */
+html,
+body {
+  overscroll-behavior-y: none;
+}

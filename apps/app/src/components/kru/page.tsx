@@ -96,7 +96,7 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
                 <Modal visible transparent animationType="fade" onRequestClose={() => setOpen(false)}>
                   <Pressable accessibilityLabel="ปิดเมนู" onPress={() => setOpen(false)} style={{ flex: 1 }}>
                     <SafeAreaView edges={['top', 'right']} style={{ flex: 1 }}>
-                      <View className="px-4 pt-14" style={{ position: 'relative' }}>
+                      <View className="mx-4 pt-14" style={{ position: 'relative' }}>
                         <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
                       </View>
                     </SafeAreaView>
@@ -263,6 +263,8 @@ export function KruPage({
       <ScrollView
         testID={testID}
         className="flex-1 bg-white"
+        // No white band past the footer when the page is pulled at its end (L, 2026-12-21); native shows cocoa there.
+        style={Platform.OS === 'web' ? ({ overscrollBehaviorY: 'none' } as object) : undefined}
         contentContainerClassName={PAGE_COLUMN}
         contentContainerStyle={tabs ? { paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : undefined}
         scrollEventThrottle={200}
@@ -382,8 +384,8 @@ function MeRetry() {
 }
 
 /** A section heading with its highlight tag ("Parts", "Overall Lessons"). */
-export function SectionTitle({ title, sub, right, testID }: { title: string; sub?: string; right?: ReactNode; testID?: string }) {
-  return <SectionHeading title={title} sub={sub} right={right} testID={testID} />;
+export function SectionTitle({ title, sub, right, testID, tight }: { title: string; sub?: string; right?: ReactNode; testID?: string; tight?: boolean }) {
+  return <SectionHeading title={title} sub={sub} right={right} testID={testID} tight={tight} />;
 }
 
 export function BackLink({ href, label = 'กลับ' }: { href: Href; label?: string }) {

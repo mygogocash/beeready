@@ -1,6 +1,6 @@
 import { type Href, Link } from 'expo-router';
 import { type ReactNode, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { CircleButton } from './button';
 import { NumberBox } from './input';
@@ -101,6 +101,8 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
             </Pressable>
           );
         })}
+        {/* iOS drops the end padding of a sideways row: keep a gap after the last chip (see EdgeRow). */}
+        {Platform.OS === 'web' ? null : <View style={{ width: 8 }} />}
       </ScrollView>
     );
   return (

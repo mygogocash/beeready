@@ -1,5 +1,5 @@
 import { Children, type ReactNode } from 'react';
-import { ScrollView } from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
 
 import { InView } from './motion';
 
@@ -19,6 +19,9 @@ export function EdgeRow({ children, testID, gap = 'gap-4 md:gap-5' }: { children
     >
       {/* Touch screens: each card slides in as the row comes into view, and again as it is swiped into sight. */}
       {Children.map(children, (c) => (c ? <InView kind="slide">{c}</InView> : null))}
+      {/* iOS drops a sideways list's end padding: a hair-wide end piece keeps the last card one gap (16px) off the
+          screen edge, like the first one (L, 2026-12-21). */}
+      {Platform.OS === 'web' ? null : <View style={{ width: 1 }} />}
     </ScrollView>
   );
 }

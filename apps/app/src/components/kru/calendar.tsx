@@ -37,7 +37,7 @@ const ADD_STYLE: Record<MarkType, string> = {
 };
 
 function Dot({ mark }: { mark: CalendarMark }) {
-  return <MarkSwatch kind={mark.type} plan={mark.source === 'plan'} size={9} />;
+  return <MarkSwatch kind={mark.type} plan={mark.source === 'plan'} size={7} round />;
 }
 
 export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; onChanged: () => void }) {
@@ -60,8 +60,9 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
   const shift = (d: number) => setYm(({ y, m }) => (m + d < 1 ? { y: y - 1, m: 12 } : m + d > 12 ? { y: y + 1, m: 1 } : { y, m: m + d }));
 
   return (
-    <View testID="calendar" className="mt-10 flex-row flex-wrap gap-8 rounded-[32px] bg-hive-200 p-4 md:mt-[70px] md:gap-10 md:rounded-[45px] md:p-[60px]">
-      <View className="min-w-full lg:min-w-[300px] flex-[1.6] gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6">
+    <View testID="calendar" className="mt-10 flex-col gap-8 rounded-[32px] bg-hive-200 p-4 md:mt-[70px] md:gap-10 md:rounded-[45px] md:p-[60px] lg:flex-row lg:flex-wrap">
+      {/* Phones and tablets stack (no 100% min-width: the iPhone app let it run past the cream box, L 2026-12-21). */}
+      <View className="gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6 lg:min-w-[300px] lg:flex-[1.6]">
         <View className="flex-row items-center justify-between">
           <Text variant="h3">
             {THAI_MONTHS[ym.m - 1]} {ym.y + 543}
@@ -73,28 +74,31 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
             <CircleButton icon="right" size={44} accessibilityLabel="เดือนถัดไป" onPress={() => shift(1)} />
           </View>
         </View>
-        <View className="flex-row gap-1">
+        <View className="flex-row">
           {DOW.map((d) => (
             <Text key={d} variant="caption" tone="muted" className="flex-1 text-center">
               {d}
             </Text>
           ))}
         </View>
+        {/* Apple-style weeks: a hairline above each row, no gaps, no boxes. */}
+        <View>
         {weeks.map((w, i) => (
-          <View key={i} className="flex-row gap-1">
+          <View key={i} className="flex-row border-t border-cocoa-200">
             {w.map((day, j) =>
               day ? (
                 <DayCell key={j} day={Number(day.slice(8))} label={formatThaiDate(day)} selected={day === selected} today={day === data.today} onPress={() => setSelected(day)}>
-                  {(byDay.get(day) ?? []).slice(0, 4).map((m) => (
+                  {(byDay.get(day) ?? []).slice(0, 3).map((m) => (
                     <Dot key={`${m.id}-${m.on}`} mark={m} />
                   ))}
                 </DayCell>
               ) : (
-                <View key={j} className="h-12 min-w-0 flex-1 basis-0 md:h-[52px]" />
+                <View key={j} className="h-[56px] min-w-0 flex-1 basis-0" />
               ),
             )}
           </View>
         ))}
+        </View>
         <View className="mt-1 flex-row flex-wrap items-center gap-x-4 gap-y-1">
           {MARK_TYPES.map((t) => (
             <View key={t} className="flex-row items-center gap-1.5">
@@ -159,7 +163,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
           ))}
         </View>
       </View>
-      <View className="min-w-full lg:min-w-[240px] flex-1 gap-4">
+      <View className="gap-4 lg:min-w-[240px] lg:flex-1">
         <Highlight size="small">นับถอยหลังวันสอบ</Highlight>
         {data.countdown ? (
           <View testID="countdown" className="gap-1">
