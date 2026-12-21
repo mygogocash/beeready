@@ -25,7 +25,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         { href: '/reports', label: 'แจ้งปัญหาข้อสอบ', icon: 'flag' },
       ],
     },
-    ...(isAdmin ? [{ group: 'ผู้เรียนและการเงิน', items: [{ href: '/payments', label: 'ตรวจสลิป', icon: 'receipt' as const }] }] : []),
+    ...(isAdmin ? [{ group: 'ผู้เรียนและการเงิน', items: [{ href: '/learners', label: 'ผู้เรียน', icon: 'users' as const }, { href: '/payments', label: 'ตรวจสลิป', icon: 'receipt' as const }] }] : []),
     {
       group: 'ระบบ',
       items: [

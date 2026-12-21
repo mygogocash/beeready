@@ -107,7 +107,7 @@ export type LearnerRow = {
 
 const PLACEHOLDER = /@[a-z0-9.-]+\.beeready\.invalid$/i;
 
-export async function listLearners(env: Env, q: { search?: string; state?: string; provider?: string; page?: number }, now = Date.now()) {
+export async function listLearners(env: Env, q: { search?: string; state?: string; provider?: string; page?: number }, progress?: DurableObjectNamespace<UserProgress>, now = Date.now()) {
   await loadSettings(env.DB);
   const { trialDays } = promoConfig(env);
   const { day } = bangkokStarts(now);
@@ -160,6 +160,19 @@ export async function listLearners(env: Env, q: { search?: string; state?: strin
     lastSeen: Math.max(r.seen_s ?? 0, r.seen_d ?? 0) || null,
     devices: r.devices,
   }));
+  // The avatar lives in the learner's own progress object (register step 2); one quick read each.
+  if (progress) {
+    await Promise.all(
+      rows.map(async (r) => {
+        try {
+          const p = (await storeFor(progress, r.id).getProfile()) as { avatar?: { id?: string; color?: string } } | null;
+          r.avatar = p?.avatar?.id ? `${p.avatar.id}|${p.avatar.color ?? ''}` : null;
+        } catch {
+          r.avatar = null;
+        }
+      }),
+    );
+  }
   const total = stateFilter ? tally[stateFilter] : tally.all;
   return { counts: tally, rows, page, pages: Math.max(1, Math.ceil(total / PAGE)), total, maxDevices: maxDevices() };
 }
@@ -172,7 +185,7 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
   const [accounts, handle, passes, orders, claim, devices, live, notes, grants] = await db.batch([
     db.prepare(`SELECT provider_id, password IS NOT NULL AS has_password, created_at, updated_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(id),
     db.prepare(`SELECT handle FROM kru_username WHERE user_id = ?`).bind(id),
-    db.prepare(`SELECT id, plan, amount_thb, created_at, starts_at, expires_at, revoked_at FROM pass WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id),
+    db.prepare(`SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, s.rowid AS seq FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT 50`).bind(id),
     db.prepare(`SELECT id, plan, amount_thb, status, reason, slip_amount, slip_key IS NOT NULL AS has_slip, created_at, paid_at, checked_at FROM pp_order WHERE user_id = ? AND status != 'open' ORDER BY created_at DESC LIMIT 50`).bind(id),
     db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(id),
     db.prepare(`SELECT id, device, city, created_at, ended_at, ended_by FROM device_log WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id),
@@ -216,10 +229,12 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
     createdAt: user.created_at,
     providers: accs.map((a) => (a.provider_id === 'credential' ? 'email' : a.provider_id)),
     password: cred ? { set: !!cred.has_password, changedAt: cred.updated_at } : null,
-    profile: profile !== null ? { birthday: profile.birthday ?? null, majorId: profile.majorId ?? null, avatar: profile.avatar ?? null } : null,
+    profile: profile !== null ? { birthday: profile.birthday ?? null, majorId: profile.majorId ?? null, avatar: (profile.avatar as { id?: string; color?: string } | undefined) ?? null } : null,
     access,
-    passes: (passes!.results as { id: string; plan: string; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null }[]).map((p) => ({
+    passes: (passes!.results as { id: string; plan: string; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; seq: number | null }[]).map((p) => ({
       id: p.id,
+      // Same number as the learner's receipt (billing.paymentHistory).
+      receiptNo: p.plan === GRANT_PLAN ? null : `BR-${new Date(p.created_at + 7 * 3_600_000).getUTCFullYear() + 543}-${String(p.seq ?? 0).padStart(6, '0')}`,
       plan: p.plan,
       amount: p.amount_thb,
       createdAt: p.created_at,
@@ -279,7 +294,7 @@ export function adminLearnerRoutes<E extends { Bindings: Env }>(app: Hono<E>, pr
   app.get('/admin/learners', async (c) => {
     const denied = await requireAdminToken(c);
     if (denied) return denied;
-    const out = await listLearners(c.env, { search: c.req.query('q'), state: c.req.query('state'), provider: c.req.query('provider'), page: Number(c.req.query('page')) || 1 });
+    const out = await listLearners(c.env, { search: c.req.query('q'), state: c.req.query('state'), provider: c.req.query('provider'), page: Number(c.req.query('page')) || 1 }, progress(c));
     return c.json(out, 200, noStore);
   });
 

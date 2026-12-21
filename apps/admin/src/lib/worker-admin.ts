@@ -10,7 +10,9 @@ export function workerAdminUrl(env: Record<string, string | undefined>, path: st
   const base = resolvePromptPayBaseUrl(env)
   if (!base) return null
   const url = new URL(base)
-  url.pathname = url.pathname.replace(/\/promptpay$/, '/' + path.replace(/^\/+/, ''))
+  const [route = '', query = ''] = path.split('?', 2)
+  url.pathname = url.pathname.replace(/\/promptpay$/, '/' + route.replace(/^\/+/, ''))
+  url.search = query
   return url.toString()
 }
 
@@ -18,7 +20,7 @@ export async function workerAdmin<T>(
   env: Record<string, string | undefined>,
   path: string,
   isValid: (body: unknown) => body is T,
-  init: { method?: 'GET' | 'POST'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
   fetcher: typeof fetch = fetch,
 ): Promise<WorkerAdminResult<T>> {
   const token = env.SETTINGS_WRITE_TOKEN?.trim()
