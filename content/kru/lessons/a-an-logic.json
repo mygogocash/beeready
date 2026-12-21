@@ -1,0 +1,141 @@
+{
+ "id": "a-an-logic",
+ "version": 1,
+ "kicker": "คิดวิเคราะห์ · อุปมาอุปไมยและเหตุผล",
+ "title": "อุปมาอุปไมยและการสรุปเหตุผล",
+ "subtitle": "หาคำเชื่อมของคู่แรก แล้วใช้ตรวจคู่ที่สอง และแยกเหตุกับผลให้ออก",
+ "sections": [
+  {
+   "id": "what",
+   "title": "อุปมาอุปไมยคืออะไร",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "โจทย์อุปมาอุปไมยเขียนเป็น **ก : ข = ค : ?** แปลว่า ก สัมพันธ์กับ ข แบบใด ค ก็ต้องสัมพันธ์กับคำตอบแบบเดียวกัน วิธีที่ได้ผลที่สุดคือ **แต่งประโยคสั้น ๆ** เชื่อมคู่แรก แล้วนำประโยคนั้นไปใช้กับคู่ที่สอง"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 138\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"ปากกาใช้สำหรับเขียน กรรไกรใช้สำหรับตัด ความสัมพันธ์เดียวกัน\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"224.5\" y=\"22.0\" width=\"97.0\" height=\"46.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"273.0\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#2B7FC4\">ปากกา</text><path d=\"M325.5 45.0 L413.2 45.0\" stroke=\"#7A5C48\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M406.1953125 39 L415.1953125 45 L406.1953125 51 Z\" fill=\"#7A5C48\"/><text xml:space=\"preserve\" x=\"370.4\" y=\"30.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">ใช้สำหรับ</text><rect x=\"419.2\" y=\"22.0\" width=\"76.3\" height=\"46.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"457.3\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#2B7FC4\">เขียน</text><rect x=\"224.5\" y=\"88.0\" width=\"97.0\" height=\"46.0\" rx=\"10\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"273.0\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#C98A00\">กรรไกร</text><path d=\"M325.5 111.0 L413.2 111.0\" stroke=\"#7A5C48\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M406.1953125 105 L415.1953125 111 L406.1953125 117 Z\" fill=\"#7A5C48\"/><text xml:space=\"preserve\" x=\"370.4\" y=\"96.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">ใช้สำหรับ</text><rect x=\"419.2\" y=\"88.0\" width=\"76.3\" height=\"46.0\" rx=\"10\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"457.3\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#2E9E5B\">ตัด</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 138\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"ปากกาใช้สำหรับเขียน กรรไกรใช้สำหรับตัด ความสัมพันธ์เดียวกัน\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"39.1\" y=\"22.0\" width=\"84.5\" height=\"46.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"81.4\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#2B7FC4\">ปากกา</text><path d=\"M127.6 45.0 L207.3 45.0\" stroke=\"#7A5C48\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M200.3359375 39 L209.3359375 45 L200.3359375 51 Z\" fill=\"#7A5C48\"/><text xml:space=\"preserve\" x=\"168.5\" y=\"30.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ใช้สำหรับ</text><rect x=\"213.3\" y=\"22.0\" width=\"67.5\" height=\"46.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"247.1\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#2B7FC4\">เขียน</text><rect x=\"39.1\" y=\"88.0\" width=\"84.5\" height=\"46.0\" rx=\"10\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"81.4\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#C98A00\">กรรไกร</text><path d=\"M127.6 111.0 L207.3 111.0\" stroke=\"#7A5C48\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M200.3359375 105 L209.3359375 111 L200.3359375 117 Z\" fill=\"#7A5C48\"/><text xml:space=\"preserve\" x=\"168.5\" y=\"96.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ใช้สำหรับ</text><rect x=\"213.3\" y=\"88.0\" width=\"67.5\" height=\"46.0\" rx=\"10\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"247.1\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#2E9E5B\">ตัด</text></svg>"
+     },
+     "alt": "ปากกาใช้สำหรับเขียน กรรไกรใช้สำหรับตัด ความสัมพันธ์เดียวกัน"
+    },
+    {
+     "type": "table",
+     "header": [
+      "ความสัมพันธ์",
+      "ตัวอย่าง"
+     ],
+     "rows": [
+      [
+       "เครื่องมือกับหน้าที่",
+       "ปากกา : เขียน"
+      ],
+      [
+       "ส่วนย่อยกับส่วนรวม",
+       "นิ้ว : มือ"
+      ],
+      [
+       "ผู้ทำกับงาน",
+       "ชาวนา : ทำนา"
+      ],
+      [
+       "คำตรงข้าม",
+       "ร้อน : เย็น"
+      ],
+      [
+       "เหตุกับผล",
+       "ฝนตก : ถนนเปียก"
+      ],
+      [
+       "สิ่งของกับประเภท",
+       "มะม่วง : ผลไม้"
+      ],
+      [
+       "ตัวเลขตามกฎ",
+       "3 : 9 (ยกกำลังสอง)"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "steps",
+   "title": "ตอบอุปมาอุปไมยใน 3 ขั้น",
+   "blocks": [
+    {
+     "type": "list",
+     "items": [
+      "แต่งประโยคเชื่อมคู่แรกให้ **เจาะจง** ที่สุด เช่น หมอ **ทำงานที่** โรงพยาบาล",
+      "แทนคำแรกของคู่ที่สองลงในประโยคเดิม",
+      "ลองตัวเลือกทีละข้อ ข้อที่ประโยคยังจริงคือคำตอบ ถ้าจริงหลายข้อ ให้แต่งประโยคให้แคบลง"
+     ]
+    },
+    {
+     "type": "formula",
+     "text": "ประโยคเชื่อมคู่แรก = ประโยคเชื่อมคู่ที่สอง"
+    }
+   ]
+  },
+  {
+   "id": "example",
+   "title": "ตัวอย่างทำให้ดู",
+   "blocks": [
+    {
+     "type": "example",
+     "label": "โจทย์",
+     "text": "หมอ : โรงพยาบาล = ครู : ?  ตัวเลือก นักเรียน · โรงเรียน · หนังสือ · สอน"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 204\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"หมอทำงานที่โรงพยาบาล ครูทำงานที่โรงเรียน ส่วนครูกับนักเรียนเป็นความสัมพันธ์อื่น\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"92.0\" y=\"22.0\" width=\"69.3\" height=\"46.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"126.7\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#2B7FC4\">หมอ</text><path d=\"M165.3 45.0 L245.4 45.0\" stroke=\"#7A5C48\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M238.4375 39 L247.4375 45 L238.4375 51 Z\" fill=\"#7A5C48\"/><text xml:space=\"preserve\" x=\"206.4\" y=\"30.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">ทำงานที่</text><rect x=\"251.4\" y=\"22.0\" width=\"137.7\" height=\"46.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"320.3\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#2B7FC4\">โรงพยาบาล</text><rect x=\"92.0\" y=\"88.0\" width=\"69.3\" height=\"46.0\" rx=\"10\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"126.7\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#C98A00\">ครู</text><path d=\"M165.3 111.0 L245.4 111.0\" stroke=\"#7A5C48\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M238.4375 105 L247.4375 111 L238.4375 117 Z\" fill=\"#7A5C48\"/><text xml:space=\"preserve\" x=\"206.4\" y=\"96.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">ทำงานที่</text><rect x=\"251.4\" y=\"88.0\" width=\"137.7\" height=\"46.0\" rx=\"10\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"320.3\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#2E9E5B\">โรงเรียน</text><rect x=\"92.0\" y=\"154.0\" width=\"69.3\" height=\"46.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"126.7\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#C2453A\">ครู</text><path d=\"M165.3 177.0 L245.4 177.0\" stroke=\"#C2453A\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M238.4375 171 L247.4375 177 L238.4375 183 Z\" fill=\"#C2453A\"/><text xml:space=\"preserve\" x=\"206.4\" y=\"162.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">สอน</text><rect x=\"251.4\" y=\"154.0\" width=\"137.7\" height=\"46.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"320.3\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"22\" font-weight=\"700\" fill=\"#C2453A\">นักเรียน</text><text xml:space=\"preserve\" x=\"413.1\" y=\"184.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ความสัมพันธ์คนละแบบกับคู่แรก</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 228\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"หมอทำงานที่โรงพยาบาล ครูทำงานที่โรงเรียน ส่วนครูกับนักเรียนเป็นความสัมพันธ์อื่น\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"28.7\" y=\"22.0\" width=\"61.8\" height=\"46.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"59.6\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#2B7FC4\">หมอ</text><path d=\"M94.5 45.0 L167.6 45.0\" stroke=\"#7A5C48\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M160.5546875 39 L169.5546875 45 L160.5546875 51 Z\" fill=\"#7A5C48\"/><text xml:space=\"preserve\" x=\"132.0\" y=\"30.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ทำงานที่</text><rect x=\"173.6\" y=\"22.0\" width=\"117.8\" height=\"46.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"232.4\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#2B7FC4\">โรงพยาบาล</text><rect x=\"28.7\" y=\"88.0\" width=\"61.8\" height=\"46.0\" rx=\"10\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"59.6\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#C98A00\">ครู</text><path d=\"M94.5 111.0 L167.6 111.0\" stroke=\"#7A5C48\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M160.5546875 105 L169.5546875 111 L160.5546875 117 Z\" fill=\"#7A5C48\"/><text xml:space=\"preserve\" x=\"132.0\" y=\"96.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ทำงานที่</text><rect x=\"173.6\" y=\"88.0\" width=\"117.8\" height=\"46.0\" rx=\"10\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"232.4\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#2E9E5B\">โรงเรียน</text><rect x=\"28.7\" y=\"154.0\" width=\"61.8\" height=\"46.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"59.6\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#C2453A\">ครู</text><path d=\"M94.5 177.0 L167.6 177.0\" stroke=\"#C2453A\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M160.5546875 171 L169.5546875 177 L160.5546875 183 Z\" fill=\"#C2453A\"/><text xml:space=\"preserve\" x=\"132.0\" y=\"162.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">สอน</text><rect x=\"173.6\" y=\"154.0\" width=\"117.8\" height=\"46.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"232.4\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"18\" font-weight=\"700\" fill=\"#C2453A\">นักเรียน</text><text xml:space=\"preserve\" x=\"160.0\" y=\"218.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">ความสัมพันธ์คนละแบบกับคู่แรก</text></svg>"
+     },
+     "alt": "หมอทำงานที่โรงพยาบาล ครูทำงานที่โรงเรียน ส่วนครูกับนักเรียนเป็นความสัมพันธ์อื่น"
+    },
+    {
+     "type": "trap",
+     "text": "นักเรียนเป็นคำที่คู่กับครูบ่อยที่สุดจึงหลอกง่าย แต่ ครู **ทำงานที่** นักเรียน ไม่เป็นประโยค คำตอบคือ **โรงเรียน**"
+    }
+   ]
+  },
+  {
+   "id": "reason",
+   "title": "การสรุปเหตุผลแบบ ถ้า...แล้ว...",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "โจทย์สรุปเหตุผลให้ข้อความ **ถ้า เหตุ แล้ว ผล** มาหนึ่งข้อ และบอกข้อเท็จจริงอีกหนึ่งข้อ แล้วถามว่าสรุปอะไรได้แน่นอน มีเพียง 4 แบบ"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 242\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"ถ้าเหตุแล้วผล ยืนยันเหตุและปฏิเสธผลสรุปได้ ยืนยันผลและปฏิเสธเหตุสรุปไม่ได้\" xmlns=\"http://www.w3.org/2000/svg\"><text xml:space=\"preserve\" x=\"360.0\" y=\"26.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"700\" fill=\"#3B2416\">ถ้า เหตุ แล้ว ผล</text><rect x=\"4.0\" y=\"44.0\" width=\"351.0\" height=\"92.0\" rx=\"12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"68.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">ยืนยันเหตุ</text><text xml:space=\"preserve\" x=\"341.0\" y=\"68.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">✓ สรุปได้</text><text xml:space=\"preserve\" x=\"18.0\" y=\"98.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">รู้ว่าเกิด เหตุ</text><text xml:space=\"preserve\" x=\"18.0\" y=\"122.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">→ สรุป ผล เกิด</text><rect x=\"365.0\" y=\"44.0\" width=\"351.0\" height=\"92.0\" rx=\"12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"379.0\" y=\"68.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">ปฏิเสธผล</text><text xml:space=\"preserve\" x=\"702.0\" y=\"68.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">✓ สรุปได้</text><text xml:space=\"preserve\" x=\"379.0\" y=\"98.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">รู้ว่า ผล ไม่เกิด</text><text xml:space=\"preserve\" x=\"379.0\" y=\"122.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">→ สรุป เหตุ ไม่เกิด</text><rect x=\"4.0\" y=\"146.0\" width=\"351.0\" height=\"92.0\" rx=\"12\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"170.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">ยืนยันผล</text><text xml:space=\"preserve\" x=\"341.0\" y=\"170.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">✗ สรุปไม่ได้</text><text xml:space=\"preserve\" x=\"18.0\" y=\"200.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">รู้ว่าเกิด ผล</text><text xml:space=\"preserve\" x=\"18.0\" y=\"224.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">→ สรุปว่าเกิดเหตุ ไม่ได้</text><rect x=\"365.0\" y=\"146.0\" width=\"351.0\" height=\"92.0\" rx=\"12\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"379.0\" y=\"170.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">ปฏิเสธเหตุ</text><text xml:space=\"preserve\" x=\"702.0\" y=\"170.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">✗ สรุปไม่ได้</text><text xml:space=\"preserve\" x=\"379.0\" y=\"200.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">รู้ว่า เหตุ ไม่เกิด</text><text xml:space=\"preserve\" x=\"379.0\" y=\"224.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">→ สรุปว่าไม่เกิดผล ไม่ได้</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 446\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"ถ้าเหตุแล้วผล ยืนยันเหตุและปฏิเสธผลสรุปได้ ยืนยันผลและปฏิเสธเหตุสรุปไม่ได้\" xmlns=\"http://www.w3.org/2000/svg\"><text xml:space=\"preserve\" x=\"160.0\" y=\"26.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ถ้า เหตุ แล้ว ผล</text><rect x=\"4.0\" y=\"44.0\" width=\"312.0\" height=\"92.0\" rx=\"12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"68.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">ยืนยันเหตุ</text><text xml:space=\"preserve\" x=\"302.0\" y=\"68.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">✓ สรุปได้</text><text xml:space=\"preserve\" x=\"18.0\" y=\"98.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">รู้ว่าเกิด เหตุ</text><text xml:space=\"preserve\" x=\"18.0\" y=\"122.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">→ สรุป ผล เกิด</text><rect x=\"4.0\" y=\"146.0\" width=\"312.0\" height=\"92.0\" rx=\"12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"170.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">ปฏิเสธผล</text><text xml:space=\"preserve\" x=\"302.0\" y=\"170.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">✓ สรุปได้</text><text xml:space=\"preserve\" x=\"18.0\" y=\"200.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">รู้ว่า ผล ไม่เกิด</text><text xml:space=\"preserve\" x=\"18.0\" y=\"224.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">→ สรุป เหตุ ไม่เกิด</text><rect x=\"4.0\" y=\"248.0\" width=\"312.0\" height=\"92.0\" rx=\"12\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"272.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">ยืนยันผล</text><text xml:space=\"preserve\" x=\"302.0\" y=\"272.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">✗ สรุปไม่ได้</text><text xml:space=\"preserve\" x=\"18.0\" y=\"302.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">รู้ว่าเกิด ผล</text><text xml:space=\"preserve\" x=\"18.0\" y=\"326.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">→ สรุปว่าเกิดเหตุ ไม่ได้</text><rect x=\"4.0\" y=\"350.0\" width=\"312.0\" height=\"92.0\" rx=\"12\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"374.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">ปฏิเสธเหตุ</text><text xml:space=\"preserve\" x=\"302.0\" y=\"374.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">✗ สรุปไม่ได้</text><text xml:space=\"preserve\" x=\"18.0\" y=\"404.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">รู้ว่า เหตุ ไม่เกิด</text><text xml:space=\"preserve\" x=\"18.0\" y=\"428.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">→ สรุปว่าไม่เกิดผล ไม่ได้</text></svg>"
+     },
+     "alt": "ถ้าเหตุแล้วผล ยืนยันเหตุและปฏิเสธผลสรุปได้ ยืนยันผลและปฏิเสธเหตุสรุปไม่ได้"
+    },
+    {
+     "type": "example",
+     "label": "ตัวอย่าง",
+     "text": "ถ้าฝนตก แล้วถนนจะเปียก · วันนี้ถนนไม่เปียก จึงสรุปได้ว่าฝนไม่ได้ตก (ปฏิเสธผล)"
+    },
+    {
+     "type": "tip",
+     "text": "ถนนเปียกอาจมาจากการรดน้ำ จึงสรุปย้อนจากผลไปหาเหตุไม่ได้ ถามตัวเองเสมอว่า ผลนี้เกิดจากเหตุอื่นได้ไหม"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  "kru-qz-lg-1",
+  "kru-qz-lg-2",
+  "kru-qz-lg-3",
+  "kru-qz-lg-4",
+  "kru-qz-lg-5"
+ ],
+ "practiceSetId": "a-analysis-1",
+ "nextLessonId": "a-an-summary"
+}
