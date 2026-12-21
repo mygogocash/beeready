@@ -48,8 +48,10 @@ export const promoClaim = sqliteTable(
     ref: text('ref'),
     claimedAt: integer('claimed_at').notNull(),
     expiresAt: integer('expires_at').notNull(),
+    /** The promo this claim came from (PromoRun.id); null = the launch promo. */
+    promoId: text('promo_id'),
   },
-  (t) => [index('promo_claim_kind_idx').on(t.kind)],
+  (t) => [index('promo_claim_kind_idx').on(t.kind), index('promo_claim_promo_idx').on(t.promoId)],
 );
 
 /** Direct PromptPay orders (promptpay.ts). `trans_ref` is the bank's slip reference: unique, so one slip pays once. */
@@ -70,6 +72,15 @@ export const ppOrder = sqliteTable(
     slipKey: text('slip_key'),
     paidAt: integer('paid_at'),
     checkedAt: integer('checked_at'),
+    /** The team member who settled the order (admin-slips.ts); null = the slip check settled it. */
+    decidedBy: text('decided_by'),
+    decidedAt: integer('decided_at'),
+    /** Underpaid: the learner's extra slip and its amount. */
+    extraKey: text('extra_key'),
+    extraThb: real('extra_thb'),
+    /** Our refund slip (underpaid refund, or the excess of an overpaid order) and its amount. */
+    refundKey: text('refund_key'),
+    refundThb: real('refund_thb'),
   },
   (t) => [uniqueIndex('pp_order_trans_ref_idx').on(t.transRef), index('pp_order_user_idx').on(t.userId), index('pp_order_status_idx').on(t.status)],
 );

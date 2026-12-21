@@ -37,5 +37,16 @@ export const formatDate = (iso?: string | number | null) => {
   const v = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
   return `${v('day')}/${v('month')}/${v('year')} · ${v('hour')}:${v('minute')}`
 }
+/** dd/mm/yyyy in Bangkok time. */
+export const formatDay = (iso?: string | number | null) => formatDate(iso).split(' · ')[0] ?? ''
+/** วันนี้ · hh:mm / เมื่อวาน · hh:mm, else the full date (lists of recent activity). */
+export const formatRecent = (ms?: number | null, now = Date.now()) => {
+  if (!ms) return '–'
+  const full = formatDate(ms)
+  const day = (t: number) => formatDay(t)
+  if (day(ms) === day(now)) return `วันนี้ · ${full.split(' · ')[1]}`
+  if (day(ms) === day(now - 86_400_000)) return `เมื่อวาน · ${full.split(' · ')[1]}`
+  return full
+}
 /** Money as 1,290.00 THB. */
 export const formatTHB = (n: number) => `${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} THB`

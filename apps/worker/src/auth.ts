@@ -12,6 +12,7 @@ import { type Env, appleNativeEnabled, appleWebEnabled, emailVerificationOn, goo
 import type { verifyFirebasePhoneToken } from './phone-auth';
 import { resetPasswordMail, verificationMail } from './kru/mail';
 import { hashPassword, verifyPassword } from './kru/password';
+import { endDevices, logDevice } from './admin-learners';
 import { loadSettings, maxDevices } from './kru/settings';
 import { isUserDeleted, type UserProgress } from './progress-do';
 import { promoConfig } from './promo';
@@ -275,6 +276,8 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
             await loadSettings(db);
             const limit = maxDevices();
             const now = Date.now();
+            const req = (ctx as { request?: Request } | null | undefined)?.request as (Request & { cf?: { city?: unknown } }) | undefined;
+            await logDevice(db, created, typeof req?.cf?.city === 'string' ? req.cf.city : null, now);
             const keepOthers = Math.max(0, limit - 1);
             // Purge expired sessions first so dead rows never consume a device slot.
             await db
@@ -310,6 +313,7 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
               );
               stmts.push(db.prepare('DELETE FROM session WHERE id = ?1').bind(s.id));
             }
+            stmts.push(...endDevices(db, toEvict.map((s) => s.id), 'limit', now));
             await db.batch(stmts);
             if (ctx) {
               const key = ctx.request ?? ctx;

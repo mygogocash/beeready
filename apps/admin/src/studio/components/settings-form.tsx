@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation.js'
 import { type ReactNode, useState, useTransition } from 'react'
 
-import type { LearningSetting, OfficialDate, Pricing, PromoSetting, SessionSetting } from '@beeready/shared'
+import { promosOverlap, type LearningSetting, type OfficialDate, type Pricing, type PromoRun, type PromoSetting, type SessionSetting } from '@beeready/shared'
 
 import type { FullSetTime, SettingKey } from '@/lib/kru-settings'
 import { saveSetting } from '@/studio/actions/content'
@@ -95,6 +95,114 @@ function Section({ title, sub, children, foot, onCancel, onSave, pending, canEdi
 
 const footOf = (b: { saved: boolean; version: string | null }) => (b.saved && b.version ? `บันทึกล่าสุด ${formatDate(b.version)}` : 'ยังไม่เคยบันทึก · ใช้ค่าเริ่มต้นของแอป')
 
+const DAY = 86_400_000
+const BKK = 7 * 3_600_000
+/** Bangkok calendar day (yyyy-mm-dd) to the Unix ms it starts at, and back. */
+const dayStart = (iso: string) => Date.parse(`${iso}T00:00:00+07:00`)
+const isoOf = (ms: number) => new Date(ms + BKK).toISOString().slice(0, 10)
+const thaiShort = (ms: number) => new Date(ms).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'Asia/Bangkok' })
+type PromoDraft = { id: string; name: string; start: string; end: string; spots: number | ''; days: number | '' }
+
+/** Repeatable free promos (L, 2026-12-21): list + the edit form under it (frame a6_set_free). */
+function PromoRuns({ list, taken, legacy, canEdit, pending, onSave }: { list: PromoRun[]; taken: Record<string, number>; legacy: { spots: number; days: number } | null; canEdit: boolean; pending: boolean; onSave: (next: PromoRun[]) => void }) {
+  const [draft, setDraft] = useState<PromoDraft | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const now = Date.now()
+  const rows = [...list].sort((a, b) => b.startsAt - a.startsAt)
+  const used = (id: string) => taken[id] ?? 0
+  const state = (p: PromoRun) => (now < p.startsAt ? ['รอเริ่ม', 'neutral'] : now >= p.endsAt ? ['จบแล้ว', 'neutral'] : used(p.id) >= p.spots ? ['เต็มแล้ว', 'warning'] : ['กำลังใช้', 'positive']) as [string, 'neutral' | 'warning' | 'positive']
+  const open = (p?: PromoRun) => {
+    setErr(null)
+    setDraft(p ? { id: p.id, name: p.name, start: isoOf(p.startsAt), end: isoOf(p.endsAt - DAY), spots: p.spots, days: p.days } : { id: '', name: '', start: isoOf(now), end: isoOf(now + 13 * DAY), spots: 1000, days: 60 })
+  }
+  const save = () => {
+    if (!draft) return
+    const startsAt = dayStart(draft.start)
+    const endsAt = dayStart(draft.end) + DAY
+    if (!draft.name.trim()) return setErr('ใส่ชื่อโปร')
+    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || endsAt <= startsAt) return setErr('วันจบต้องไม่ก่อนวันเริ่ม')
+    if (!draft.spots || draft.spots < 1) return setErr('สิทธิ์ต้องมีอย่างน้อย 1 คน')
+    if (!draft.days || draft.days < 1) return setErr('ใช้ฟรีอย่างน้อย 1 วัน')
+    const run: PromoRun = { id: draft.id || `p-${Date.now().toString(36)}`, name: draft.name.trim(), startsAt, endsAt, spots: draft.spots, days: draft.days }
+    const next = [...list.filter((x) => x.id !== run.id), run]
+    if (promosOverlap(next)) return setErr('ช่วงเวลาทับกับโปรอื่น')
+    onSave(next)
+    setDraft(null)
+  }
+  const editing = draft ? list.find((x) => x.id === draft.id) : undefined
+  const left = draft && draft.spots ? Math.max(0, draft.spots - (editing ? used(editing.id) : 0)) : 0
+  return (
+    <section className="overflow-hidden rounded-fu-xl border border-fu-line bg-fu-surface">
+      <div className="flex items-start gap-3 px-6 pt-5">
+        <div className="flex-1">
+          <h2 className="flex items-center gap-2 text-[16px] font-bold text-fu-ink">โปรใช้ฟรี <Badge>{list.length} โปร</Badge></h2>
+          <p className="text-fu-muted">ในช่วงเวลาที่ตั้ง คนสมัครใหม่ได้ใช้ฟรีตามจำนวนสิทธิ์ เปิดโปรใหม่ได้เรื่อย ๆ</p>
+        </div>
+        <Button variant="accent" disabled={!canEdit || pending} onClick={() => open()} leading={<Icon name="plus" size={16} />}>สร้างโปรใหม่</Button>
+      </div>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-left text-[14px]">
+          <thead className="bg-fu-sunken text-[12px] text-fu-muted">
+            <tr>{['ชื่อโปร', 'ช่วงเวลา', 'สิทธิ์ที่ใช้ได้', 'ใช้ฟรี', 'สถานะ', ''].map((h, i) => <th key={i} className={cx('py-2 font-normal', i === 0 ? 'pl-6' : 'pl-3', i === 5 && 'pr-6')}>{h}</th>)}</tr>
+          </thead>
+          <tbody className="br-rows">
+            {rows.map((p) => {
+              const [label, tone] = state(p)
+              return (
+                <tr key={p.id} className={cx('border-t border-fu-line', draft?.id === p.id && 'br-hl')}>
+                  <td className="py-2.5 pl-6 font-medium text-fu-ink">{p.name}</td>
+                  <td className="pl-3 tabular-nums">{dmy(isoOf(p.startsAt))} – {dmy(isoOf(p.endsAt - DAY))}</td>
+                  <td className="pl-3 tabular-nums">{used(p.id).toLocaleString('en-US')} / {p.spots.toLocaleString('en-US')} คน</td>
+                  <td className="pl-3 tabular-nums">{p.days} วัน</td>
+                  <td className="pl-3"><Badge tone={tone}>{label}</Badge></td>
+                  <td className="pl-3 pr-6 text-right"><Button variant="secondary" size="sm" disabled={!canEdit || pending} onClick={() => open(p)}>แก้ไข</Button></td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {!rows.length && (
+          <p className="border-t border-fu-line px-6 py-5 text-[14px] text-fu-muted">
+            ยังไม่มีโปรในรายการ{legacy && legacy.spots > 0 ? ` · ตอนนี้ใช้โปรเปิดตัวเดิม ${legacy.spots.toLocaleString('en-US')} คนแรก ใช้ฟรี ${legacy.days} วัน (ใช้ไปแล้ว ${used('launch').toLocaleString('en-US')}) จนกว่าจะบันทึกโปรแรก` : ''}
+          </p>
+        )}
+      </div>
+      {draft && (
+        <div className="br-page border-t border-fu-line bg-[#fbf8f6] px-6 py-4">
+          <h3 className="text-[15px] font-bold text-fu-ink">{editing ? `แก้ไขโปร · ${editing.name}` : 'สร้างโปรใหม่'}</h3>
+          <p className="text-[13px] text-fu-muted">{editing ? 'แก้ระหว่างโปรได้ คนที่ได้สิทธิ์ไปแล้วไม่เปลี่ยน' : 'ตั้งชื่อ ช่วงเวลา จำนวนสิทธิ์ และวันใช้ฟรี'}</p>
+          <fieldset disabled={!canEdit || pending} className="mt-2">
+            <Row label="ชื่อโปร" sub="ทีมเห็นคนเดียว">
+              <input aria-label="ชื่อโปร" value={draft.name} maxLength={80} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="h-9 w-72 rounded-fu-md border border-fu-line-strong bg-fu-surface px-2.5 text-[14px] text-fu-ink outline-none focus:border-fu-series-2" />
+            </Row>
+            <Row label="ช่วงเวลา" sub="สมัครในช่วงนี้จึงได้สิทธิ์" help="ช่วงเวลาของแต่ละโปรห้ามทับกัน">
+              <input type="date" aria-label="วันเริ่ม" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} className="h-9 rounded-fu-md border border-fu-line-strong bg-fu-surface px-2.5 text-[14px] text-fu-ink" />
+              <span className="text-fu-muted">ถึง</span>
+              <input type="date" aria-label="วันจบ" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} className="h-9 rounded-fu-md border border-fu-line-strong bg-fu-surface px-2.5 text-[14px] text-fu-ink" />
+            </Row>
+            <Row label="สิทธิ์ที่ใช้ได้" sub="จำนวนคนแรกที่ได้ใช้ฟรี" help={editing ? `ใช้ไปแล้ว ${used(editing.id).toLocaleString('en-US')} · เหลือ ${left.toLocaleString('en-US')} · ตัวนับบนหน้า Landing ใช้ตัวเลขนี้` : 'ตัวนับบนหน้า Landing ใช้ตัวเลขนี้'}>
+              <Num label="สิทธิ์ที่ใช้ได้" value={draft.spots} min={1} unit="คน" onChange={(n) => setDraft({ ...draft, spots: n })} />
+            </Row>
+            <Row label="ใช้ฟรี" sub="นับจากวันสมัคร">
+              <Num label="ใช้ฟรี" value={draft.days} min={1} unit="วัน" onChange={(n) => setDraft({ ...draft, days: n })} />
+            </Row>
+            {draft.start && draft.end && draft.spots && draft.days ? (
+              <p className="mt-1 text-[13px] text-fu-muted">
+                ผู้ใช้จะเห็น: สมัคร {thaiShort(dayStart(draft.start))} – {thaiShort(dayStart(draft.end))} · {Number(draft.spots).toLocaleString('en-US')} คนแรก ใช้ฟรี {draft.days} วัน · เหลือ {left.toLocaleString('en-US')} สิทธิ์
+              </p>
+            ) : null}
+          </fieldset>
+          {err && <div className="mt-3"><Notice tone="negative">{err}</Notice></div>}
+          <div className="mt-3 flex justify-end gap-2">
+            <Button variant="secondary" disabled={pending} onClick={() => setDraft(null)}>ยกเลิก</Button>
+            <Button variant="accent" disabled={!canEdit || pending} onClick={save}>{pending ? 'กำลังบันทึก…' : 'บันทึก'}</Button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 const EMPTY_DATE: OfficialDate = { id: '', type: 'exam', day: '', note: '', confirmed: false }
 const dmy = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '–')
 
@@ -107,7 +215,9 @@ export function SettingsForm({
   promo,
   sessions,
   learning,
+  promoTaken = {},
 }: {
+  promoTaken?: Record<string, number>
   canEdit: boolean
   dates: Block<OfficialDate[]>
   sets: Block<FullSetTime[]>
@@ -236,25 +346,32 @@ export function SettingsForm({
         )}
 
         {tab === 'ช่วงฟรี' && (
-          <Section
-            title="ช่วงใช้ฟรี"
-            sub="คนที่ได้ช่วงฟรีไปแล้วใช้ต่อจนครบ ค่าใหม่ใช้กับคนสมัครใหม่ภายในประมาณ 30 วินาที"
-            foot={footOf({ saved: promo.saved, version: versions.promo })}
-            canEdit={canEdit}
-            pending={pending}
-            onCancel={() => setFp(promo.value)}
-            onSave={() => save('promo', fp, 'ช่วงฟรี')}
-          >
-            <Row label="ทดลองใช้ฟรีปกติ" sub="ทุกคนที่สมัคร เมื่อไม่มีโปรหรือโปรเต็ม">
-              <Num label="วันทดลองใช้" value={fp.trialDays || ''} min={1} unit="วัน" onChange={(n) => setFp((p) => ({ ...p, trialDays: Number(n) }))} />
-            </Row>
-            <Row label="โปรเปิดตัว · สิทธิ์ที่ใช้ได้" sub="คนแรก ๆ ที่สมัคร ใส่ 0 = ปิดโปร">
-              <Num label="จำนวนสิทธิ์" value={fp.spots} min={0} unit="คน" onChange={(n) => setFp((p) => ({ ...p, spots: Number(n || 0) }))} />
-            </Row>
-            <Row label="โปรเปิดตัว · ใช้ฟรี" sub="นับจากวันสมัคร" help="ข้อความในหน้าเว็บที่เขียนจำนวนวันไว้ ไม่ได้เปลี่ยนตามค่านี้">
-              <Num label="วันฟรีของโปร" value={fp.days || ''} min={1} unit="วัน" onChange={(n) => setFp((p) => ({ ...p, days: Number(n) }))} />
-            </Row>
-          </Section>
+          <>
+            <PromoRuns
+              list={fp.promos ?? []}
+              taken={promoTaken}
+              legacy={fp.promos ? null : { spots: fp.spots, days: fp.days }}
+              canEdit={canEdit}
+              pending={pending}
+              onSave={(promos) => {
+                const next = { ...promo.value, trialDays: promo.value.trialDays, promos }
+                save('promo', next, 'โปรใช้ฟรี', () => setFp((p) => ({ ...p, promos })))
+              }}
+            />
+            <Section
+              title="ทดลองใช้ฟรีปกติ"
+              sub="ใช้เมื่อไม่มีโปร หรือสิทธิ์ของโปรเต็มแล้ว ไม่ต้องใส่บัตร"
+              foot={footOf({ saved: promo.saved, version: versions.promo })}
+              canEdit={canEdit}
+              pending={pending}
+              onCancel={() => setFp((p) => ({ ...p, trialDays: promo.value.trialDays }))}
+              onSave={() => save('promo', { ...promo.value, promos: fp.promos, trialDays: fp.trialDays }, 'ทดลองใช้ฟรี')}
+            >
+              <Row label="ทดลองใช้ฟรี" sub="นับจากวันสมัคร">
+                <Num label="วันทดลองใช้" value={fp.trialDays || ''} min={1} unit="วัน" onChange={(n) => setFp((p) => ({ ...p, trialDays: Number(n) }))} />
+              </Row>
+            </Section>
+          </>
         )}
 
         {tab === 'วันสอบ' && (

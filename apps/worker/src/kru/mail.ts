@@ -79,3 +79,20 @@ export async function resetPasswordMail(env: Env, user: { email: string; name: s
   const html = mailHtml(env, { bee: 'bee-thinking', title: 'ลืมรหัสผ่านใช่ไหม?', line, button: 'ตั้งรหัสผ่านใหม่', url, note });
   await sendResend(env, user.email, `รีเซ็ตรหัสผ่าน ${SITE_CONFIG.name}`, text, html);
 }
+
+/** A message from the team with added days (admin learner page): the team's words, the days and the new end date. */
+export async function teamMessageMail(env: Env, to: string, message: string, days: number, until: number): Promise<void> {
+  const d = new Date(until + 7 * 3_600_000);
+  const end = `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+  const title = `ทีม ${SITE_CONFIG.name} เพิ่มให้ ${days} วัน`;
+  const note = `ใช้ได้ถึง ${end}`;
+  let url = '';
+  try {
+    url = new URL('/kru', env.BETTER_AUTH_URL).toString();
+  } catch {
+    url = '';
+  }
+  const text = [title, '', message, '', note, url].join('\n');
+  const html = mailHtml(env, { bee: 'bee-contact-envelope', title, line: message, button: 'เปิดแอป', url, note });
+  await sendResend(env, to, title, text, html);
+}

@@ -390,6 +390,9 @@ export default defineConfig((ctx) => {
 				...appleSecret,
 				DB: bindings.d1(mode.d1),
 				KRU_CONTENT_R2: bindings.r2(mode.r2),
+				// PromptPay slips waiting for the team (promptpay.ts, admin-slips.ts) live under slips/ in the
+				// same private bucket; nothing serves it publicly, and a slip is deleted once its order settles.
+				SLIP_R2: bindings.r2(mode.r2),
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({
 					namespace: mode.rateLimitNamespace,

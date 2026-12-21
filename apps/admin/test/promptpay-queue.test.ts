@@ -226,11 +226,11 @@ describe('promptpay queue client', () => {
       status: 'paid',
     })
     expect(
-      await decidePromptPayReview(envFromSettings, VALID_ID, { action: 'reject', reason: 'duplicate' }, fake),
+      await decidePromptPayReview(envFromSettings, VALID_ID, { action: 'reject', reason: 'not_slip' }, fake),
     ).toEqual({
       state: 'ok',
       status: 'rejected',
-      reason: 'duplicate',
+      reason: 'not_slip',
     })
 
     expect(calls).toEqual([
@@ -244,7 +244,7 @@ describe('promptpay queue client', () => {
       {
         url: `https://other.example/api/admin/promptpay/${VALID_ID}/decide`,
         method: 'POST',
-        body: JSON.stringify({ action: 'reject', reason: 'duplicate' }),
+        body: JSON.stringify({ action: 'reject', reason: 'not_slip' }),
         auth: `Bearer ${SECRET}`,
         redirect: 'manual',
       },

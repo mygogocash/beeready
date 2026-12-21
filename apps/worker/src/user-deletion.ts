@@ -47,6 +47,10 @@ export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
   { table: 'pp_order', column: 'user_id' },
   // Unique usernames (kru/routes.ts): freed when the account goes.
   { table: 'kru_username', column: 'user_id' },
+  // Admin learner page (admin-learners.ts): device history, team notes and added days.
+  { table: 'device_log', column: 'user_id' },
+  { table: 'admin_note', column: 'user_id' },
+  { table: 'day_grant', column: 'user_id' },
 ];
 
 /** Better Auth tables with a user_id column; the user row itself is deleted last. */
@@ -265,7 +269,7 @@ export async function deleteAccount(
   if (slipR2) {
     try {
       const { results } = await db
-        .prepare(`SELECT slip_key FROM pp_order WHERE user_id = ? AND slip_key IS NOT NULL`)
+        .prepare(`SELECT slip_key FROM pp_order WHERE user_id = ?1 AND slip_key IS NOT NULL UNION ALL SELECT extra_key FROM pp_order WHERE user_id = ?1 AND extra_key IS NOT NULL UNION ALL SELECT refund_key FROM pp_order WHERE user_id = ?1 AND refund_key IS NOT NULL`)
         .bind(userId)
         .all<{ slip_key: string }>();
       await Promise.allSettled(results.map((r) => slipR2.delete(r.slip_key)));

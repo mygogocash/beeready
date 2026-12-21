@@ -1,4 +1,4 @@
-import type { PromoKind, PromoResponse } from '@beeready/shared';
+import { activePromo, type PromoKind, type PromoResponse } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
 
 import type { BillingUser } from './billing';
@@ -24,10 +24,19 @@ function numberOf(v: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
 
-export function promoConfig(env: Env): { spots: number; days: number; trialDays: number } {
+/**
+ * The free-period numbers at `now`. Once the admin saved a promo list, the promo running now (or
+ * none: 0 spots) replaces the single launch promo; `promoId` tags its claims so each promo counts
+ * its own spots (null = the launch promo).
+ */
+export function promoConfig(env: Env, now = Date.now()): { spots: number; days: number; trialDays: number; promoId: string | null } {
   const saved = savedPromo();
-  if (saved) return saved;
-  return { trialDays: TRIAL_DAYS_AFTER_PROMO, spots: numberOf(env.PROMO_SPOTS, 1000), days: numberOf(env.PROMO_DAYS, 60) };
+  if (saved?.promos) {
+    const run = activePromo(saved, now);
+    return { trialDays: saved.trialDays, spots: run?.spots ?? 0, days: run?.days ?? saved.days, promoId: run?.id ?? null };
+  }
+  if (saved) return { spots: saved.spots, days: saved.days, trialDays: saved.trialDays, promoId: null };
+  return { trialDays: TRIAL_DAYS_AFTER_PROMO, spots: numberOf(env.PROMO_SPOTS, 1000), days: numberOf(env.PROMO_DAYS, 60), promoId: null };
 }
 
 export function cleanRef(ref: unknown): string | null {
@@ -40,8 +49,8 @@ type ClaimRow = { kind: PromoKind; expires_at: number };
 
 export async function build(env: Env, userId: string | null, now: number): Promise<PromoResponse> {
   await loadSettings(env.DB);
-  const { spots, days, trialDays } = promoConfig(env);
-  const taken = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM promo_claim WHERE kind = 'promo'`).first<{ n: number }>())?.n ?? 0;
+  const { spots, days, trialDays, promoId } = promoConfig(env, now);
+  const taken = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM promo_claim WHERE kind = 'promo' AND promo_id IS ?`).bind(promoId).first<{ n: number }>())?.n ?? 0;
   const mine = userId ? await env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(userId).first<ClaimRow>() : null;
   return {
     spots,
@@ -64,15 +73,15 @@ export async function ensureClaim(env: Env, userId: string, ref: string | null, 
   // Fast path: returning users already have a claim row, avoiding 2 D1 writes and the COUNT scan.
   if (await hasClaim(env, userId)) return;
   await loadSettings(env.DB);
-  const { spots, days, trialDays } = promoConfig(env);
+  const { spots, days, trialDays, promoId } = promoConfig(env, now);
   const promo = await env.DB.prepare(
-    `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
-     SELECT ?1, 'promo', ?2, ?3, (SELECT created_at FROM user WHERE id = ?1) + ?4
-     WHERE (SELECT COUNT(*) FROM promo_claim WHERE kind = 'promo') < ?5
+    `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at, promo_id)
+     SELECT ?1, 'promo', ?2, ?3, (SELECT created_at FROM user WHERE id = ?1) + ?4, ?6
+     WHERE (SELECT COUNT(*) FROM promo_claim WHERE kind = 'promo' AND promo_id IS ?6) < ?5
        AND (SELECT created_at FROM user WHERE id = ?1) + ?4 > ?3
      ON CONFLICT (user_id) DO NOTHING`,
   )
-    .bind(userId, ref, now, days * DAY_MS, spots)
+    .bind(userId, ref, now, days * DAY_MS, spots, promoId)
     .run();
   if ((promo.meta.changes ?? 0) === 0) {
     await env.DB.prepare(

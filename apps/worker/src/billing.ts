@@ -247,7 +247,7 @@ export async function createCardIntent(
 export async function paymentHistory(env: Env, userId: string): Promise<PaymentRow[]> {
   const { results } = await env.DB.prepare(
     `SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, s.rowid AS seq
-     FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT 100`,
+     FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? AND p.plan != 'grant' ORDER BY p.created_at DESC LIMIT 100`,
   )
     .bind(userId)
     .all<{ id: string; plan: PassPlan; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; seq: number | null }>();

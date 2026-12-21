@@ -62,14 +62,14 @@ export async function adminOverview(env: Env, now = Date.now()): Promise<AdminOv
                 SUM(p.e IS NULL AND u.created_at >= ?2) AS trial,
                 SUM(p.e IS NULL AND u.created_at < ?2) AS expired
          FROM user u
-         LEFT JOIN (SELECT user_id, MAX(expires_at) AS e FROM pass WHERE revoked_at IS NULL AND expires_at > ?1 GROUP BY user_id) p
+         LEFT JOIN (SELECT user_id, MAX(expires_at) AS e FROM pass WHERE revoked_at IS NULL AND plan != 'grant' AND expires_at > ?1 GROUP BY user_id) p
            ON p.user_id = u.id
          WHERE COALESCE(u.is_anonymous, 0) = 0`,
       )
       .bind(now, trialFrom)
       .first<{ paid: number | null; trial: number | null; expired: number | null }>(),
     db
-      .prepare(`SELECT plan, COUNT(*) AS orders, SUM(amount_thb) AS amount FROM pass WHERE created_at >= ?1 AND revoked_at IS NULL GROUP BY plan`)
+      .prepare(`SELECT plan, COUNT(*) AS orders, SUM(amount_thb) AS amount FROM pass WHERE created_at >= ?1 AND revoked_at IS NULL AND plan != 'grant' GROUP BY plan`)
       .bind(month)
       .all<{ plan: string; orders: number; amount: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM pp_order WHERE status = 'review'`).first<{ n: number }>(),
@@ -97,5 +97,13 @@ export function adminStatsRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const denied = await requireAdminToken(c);
     if (denied) return denied;
     return c.json(await adminOverview(c.env), 200, noStore);
+  });
+
+  /** Spots taken per promo (key = PromoRun.id; "launch" = the single launch promo). */
+  app.get('/admin/promos/usage', async (c) => {
+    const denied = await requireAdminToken(c);
+    if (denied) return denied;
+    const rows = await c.env.DB.prepare(`SELECT COALESCE(promo_id, 'launch') AS id, COUNT(*) AS n FROM promo_claim WHERE kind = 'promo' GROUP BY promo_id`).all<{ id: string; n: number }>();
+    return c.json({ taken: Object.fromEntries(rows.results.map((r) => [r.id, r.n])) }, 200, noStore);
   });
 }

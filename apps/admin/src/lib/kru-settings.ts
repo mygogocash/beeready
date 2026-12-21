@@ -105,6 +105,7 @@ export function promoProblems(value: unknown): string[] {
   if (!whole(p.spots, 0, 1_000_000)) problems.push('Promo spots must be a whole number from 0 to 1,000,000')
   if (!whole(p.days, 1, 3650)) problems.push('Promo days must be a whole number from 1 to 3650')
   if (!whole(p.trialDays, 1, 3650)) problems.push('Trial days must be a whole number from 1 to 3650')
+  if (p.promos !== undefined) problems.push('Each promo needs a name, dates, spots and days, and promo periods must not overlap')
   return problems.length ? problems : ['The free-period numbers are invalid']
 }
 
