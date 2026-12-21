@@ -165,7 +165,8 @@ export const KRU_CATALOG: KruCatalog = {
     { id: 'a-gt-rules', partId: 'a', subjectId: 'a-teacher', order: 17, title: 'ระเบียบข้าราชการครู', description: 'ครูผู้ช่วย วินัย โทษ 5 สถาน และสิทธิอุทธรณ์', topicIds: ['a-teacher-rules'], ready: true },
     { id: 'a-gt-admin', partId: 'a', subjectId: 'a-teacher', order: 18, title: 'พ.ร.บ.ระเบียบบริหารราชการแผ่นดิน', description: 'ส่วนกลาง ภูมิภาค ท้องถิ่น นิติบุคคล และกฎหมายที่ใช้ตั้งหน่วยงาน', topicIds: ['a-teacher-admin'], ready: true },
     { id: 'a-gt-governance', partId: 'a', subjectId: 'a-teacher', order: 19, title: 'ธรรมาภิบาล', description: 'เป้าหมาย 7 ข้อ หลัก 6 ประการ ตอบหนังสือ 15 วัน และการเปิดเผยข้อมูล', topicIds: ['a-teacher-governance'], ready: true },
-    { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 20, title: 'ความรู้รอบตัว', description: 'ผู้บริหาร ศธ. นโยบาย All-In และหน่วยงานใหม่', topicIds: ['a-teacher-current'], ready: true },
+    { id: 'a-gt-procedure', partId: 'a', subjectId: 'a-teacher', order: 20, title: 'วิธีปฏิบัติราชการทางปกครอง', description: 'ผู้พิจารณาที่เป็นกลาง เหตุผลในคำสั่ง อุทธรณ์ 15 วัน และความรับผิดทางละเมิด', topicIds: ['a-teacher-procedure'], ready: true },
+    { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 21, title: 'ความรู้รอบตัว', description: 'ผู้บริหาร ศธ. นโยบาย All-In และหน่วยงานใหม่', topicIds: ['a-teacher-current'], ready: true },
   ],
   sets: [
     {
