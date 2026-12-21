@@ -14,10 +14,13 @@ import { loadKruR2Manifest, loadKruR2Track, resolveKruCatalog, resolveSetContent
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 
-export type AdminBankSet = Pick<KruSetInfo, 'id' | 'partId' | 'kind' | 'subjectId' | 'majorId' | 'number' | 'title' | 'questionCount'>;
+export type AdminBankSet = Pick<KruSetInfo, 'id' | 'partId' | 'kind' | 'subjectId' | 'majorId' | 'number' | 'title' | 'questionCount'> & { lessonId?: string };
 
 function bankSet(s: KruSetInfo, questionCount = s.questionCount): AdminBankSet {
+  // Lesson sets (kind 'lesson') name their lesson; read it loosely so older catalogs still type-check.
+  const lessonId = (s as { lessonId?: unknown }).lessonId;
   return {
+    ...(typeof lessonId === 'string' ? { lessonId } : {}),
     id: s.id,
     partId: s.partId,
     kind: s.kind,

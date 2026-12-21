@@ -5,7 +5,7 @@ import { DEFAULT_SET_RULES, isSetRules, type SetRules } from '@beeready/shared'
 import { as, requireStaff } from '@/studio/server'
 import { Card, Notice, PageHeader, StatCard, Table } from '@/studio/components/page'
 import { SetRulesForm } from '@/studio/components/set-rules-form'
-import { KIND_TH, PART_TITLE, PERIODS, SUBJECTS, SUBJECT_TITLE, loadLiveBank, loadSetStats, periodLabel, periodOf, setInfo, type LiveBank } from '@/studio/exam-sets'
+import { KIND_TH, LESSON_TITLE, PART_TITLE, PERIODS, SUBJECTS, SUBJECT_TITLE, loadLiveBank, loadSetStats, periodLabel, periodOf, setInfo, type LiveBank } from '@/studio/exam-sets'
 import { Icon } from '@/studio/ui/icons'
 
 export const metadata = { title: 'ข้อสอบ' }
@@ -89,6 +89,7 @@ async function SetsTab({ sets, bank, sp, href }: { sets: SetDoc[]; bank: LiveBan
         partId: s.partId,
         kind: s.kind,
         subjectId: s.subjectId ?? '',
+        lessonId: s.lessonId ?? '',
         count: s.questionCount,
         people: runs[s.id] ?? 0,
         reported: bank.reported[s.id] ?? 0,
@@ -102,6 +103,7 @@ async function SetsTab({ sets, bank, sp, href }: { sets: SetDoc[]; bank: LiveBan
       partId: info?.partId ?? '',
       kind: info?.kind ?? 'subject',
       subjectId: info?.subjectId ?? '',
+      lessonId: '',
       count: ids.length,
       people: runs[s.setId] ?? 0,
       reported: ids.reduce((n, id) => n + (reports[id] ?? 0), 0),
@@ -160,7 +162,7 @@ async function SetsTab({ sets, bank, sp, href }: { sets: SetDoc[]; bank: LiveBan
               <td>{PART_TITLE[r.partId] ?? '–'}</td>
               <td>{KIND_TH[r.kind] ?? r.kind}</td>
               <td>{SUBJECT_TITLE[r.subjectId] ?? '–'}</td>
-              <td>–</td>
+              <td>{LESSON_TITLE[r.lessonId] ?? '–'}</td>
               <td className="font-fu-mono text-[13px]">{r.setId}</td>
               <td className="tabular-nums">{r.count}</td>
               <td className="tabular-nums">{r.people.toLocaleString('en-US')}</td>

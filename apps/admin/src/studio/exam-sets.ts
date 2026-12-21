@@ -45,7 +45,7 @@ export async function loadLessonStats(period: Period) {
  * The live bank from the app (R2 manifest + bundled catalog): every set learners can take now, the
  * question counts per subject and lesson, and reports per set for the chosen period.
  */
-export type LiveSet = { id: string; partId: string; kind: string; subjectId?: string; number: number; title: string; questionCount: number }
+export type LiveSet = { id: string; partId: string; kind: string; subjectId?: string; lessonId?: string; number: number; title: string; questionCount: number }
 export type LiveBank = {
   source: 'r2' | 'bundled'
   version: string | null
@@ -95,7 +95,9 @@ export async function loadLiveSet(setId: string) {
 }
 
 /** setName for a set the bundled catalog does not know (the live R2 sets). */
-export function liveSetName(s: Pick<LiveSet, 'partId' | 'kind' | 'subjectId' | 'number'>): string {
-  const what = s.kind === 'full' ? 'ชุดเต็ม' : SUBJECT_TITLE[s.subjectId ?? ''] ?? s.kind
+export const LESSON_TITLE: Record<string, string> = Object.fromEntries(KRU_CATALOG.lessons.map((l) => [l.id, l.title]))
+
+export function liveSetName(s: Pick<LiveSet, 'partId' | 'kind' | 'subjectId' | 'lessonId' | 'number'>): string {
+  const what = s.kind === 'full' ? 'ชุดเต็ม' : s.kind === 'lesson' ? LESSON_TITLE[s.lessonId ?? ''] ?? 'รายบท' : SUBJECT_TITLE[s.subjectId ?? ''] ?? s.kind
   return `${PART_TITLE[s.partId] ?? s.partId} - ${what} (ชุดที่ ${s.number})`
 }
