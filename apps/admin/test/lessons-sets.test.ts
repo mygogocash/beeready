@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { DEFAULT_SET_RULES } from '@beeready/shared'
+
 import { importPacks } from '../src/lib/pack-import'
 import { startLocalPayload, type LocalPayload } from './local-payload'
 
@@ -177,6 +179,7 @@ describe('exam settings', () => {
       promo: { spots: 0, days: 60, trialDays: 30 },
       sessions: { maxDevices: 2 },
       learning: { dailyPlanSize: 10, subjectPassPct: {} },
+      setRules: DEFAULT_SET_RULES,
     })
   })
 })

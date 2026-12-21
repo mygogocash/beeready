@@ -796,6 +796,16 @@ export function kruRoutes(deps: KruDeps) {
       w.store.listAttempts(),
     ]);
     if (!resolvedQuiz) return c.json({ error: 'not_found' }, 404, noStore);
+    // Counts readers per lesson for the admin table; never blocks the page.
+    c.executionCtx.waitUntil(
+      c.env.DB.prepare(
+        `INSERT INTO lesson_read (lesson_id, user_id, read_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
+         ON CONFLICT (lesson_id, user_id) DO UPDATE SET read_at = excluded.read_at`,
+      )
+        .bind(content.info.id, w.user.id, Date.now())
+        .run()
+        .catch(() => undefined),
+    );
     const body: KruLessonResponse = {
       info: content.info,
       doc: content.doc,
@@ -1342,6 +1352,18 @@ export function kruRoutes(deps: KruDeps) {
       // The page before saved after this one opened: merge those answers first, then send again.
       if ('conflict' in done) return snapshotChanged(done.conflict);
       finished = done;
+      // Counts people per exam set for the admin table; never blocks the learner's result.
+      if (a.kind === 'set') {
+        c.executionCtx.waitUntil(
+          c.env.DB.prepare(
+            `INSERT INTO set_run (set_id, user_id, finished_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
+             ON CONFLICT (set_id, user_id) DO UPDATE SET finished_at = excluded.finished_at`,
+          )
+            .bind(a.refId, w.user.id, now)
+            .run()
+            .catch(() => undefined),
+        );
+      }
     }
     const [all, book] = await Promise.all([w.store.listAttempts(), bookOf(c.env, finished)]);
     return c.json(resultResponse(finished, set, all, book, resolved.catalog), 200, noStore);

@@ -132,4 +132,21 @@ describe("admin slips", () => {
 		expect(r.body).toMatchObject({ status: "rejected", reason: "refunded", refundThb: 30 });
 		expect((await admin("GET", "/admin/slips?tab=mismatch")).body.counts.mismatch).toBe(0);
 	});
+
+	it("counts people per exam set and reports per question for the set table", async () => {
+		const user = await learnerId();
+		await env.DB.prepare("INSERT INTO set_run (set_id, user_id, finished_at) VALUES ('a-full-1', ?, ?)").bind(user, Date.now()).run();
+		await env.DB.prepare("INSERT INTO question_report (id, question_id, reason, created_at) VALUES (?, 'kru-en-01', 'unclear', ?)").bind(crypto.randomUUID(), Date.now() - 40 * 86_400_000).run();
+		const all = await admin("GET", "/admin/sets/stats?days=all");
+		expect(all.body.runs["a-full-1"]).toBeGreaterThanOrEqual(1);
+		expect(all.body.reports["kru-en-01"]).toBeGreaterThanOrEqual(1);
+		expect((await admin("GET", "/admin/sets/stats?days=30")).body.reports["kru-en-01"] ?? 0).toBe(0);
+	});
+
+	it("counts readers per lesson for the lesson table", async () => {
+		const user = await learnerId();
+		await env.DB.prepare("INSERT INTO lesson_read (lesson_id, user_id, read_at) VALUES ('a-an-math', ?, ?)").bind(user, Date.now() - 40 * 86_400_000).run();
+		expect((await admin("GET", "/admin/lessons/stats?days=all")).body.reads["a-an-math"]).toBeGreaterThanOrEqual(1);
+		expect((await admin("GET", "/admin/lessons/stats?days=30")).body.reads["a-an-math"] ?? 0).toBe(0);
+	});
 });

@@ -101,6 +101,13 @@ describe("kru accounts", () => {
 		expect((await client.put("/api/kru/saved", { kind: "lesson", id: "a-en-grammar", saved: true })).status).toBe(200);
 		expect((await client.put("/api/kru/saved", { kind: "lesson", id: "no-such-lesson", saved: true })).status).toBe(404);
 		const lesson = await client.get<KruLessonResponse>("/api/kru/lessons/a-en-grammar");
+		// The admin lesson table counts this reader once.
+		let reads = 0;
+		for (let i = 0; i < 20 && !reads; i++) {
+			reads = (await env.DB.prepare("SELECT COUNT(*) AS n FROM lesson_read WHERE lesson_id = 'a-en-grammar' AND user_id = ?").bind((await client.me()).id).first<number>("n")) ?? 0;
+			if (!reads) await new Promise((r) => setTimeout(r, 25));
+		}
+		expect(reads).toBe(1);
 		const q = lesson.body.quiz[0]!;
 		const where = { partId: lesson.body.info.partId, subjectId: lesson.body.info.subjectId };
 		// Not answered yet: its answer key must not be reachable through the saved list.
@@ -344,6 +351,13 @@ describe("kru practice", () => {
 		expect(done.body.celebration?.badges).toContain("first-pass");
 		expect(done.body.review.filter((r) => !r.correct)).toHaveLength(3);
 		expect(done.body.byTopic.reduce((s, t) => s + t.total, 0)).toBe(10);
+		// The admin set table counts this learner once for the set.
+		let runs = 0;
+		for (let i = 0; i < 20 && !runs; i++) {
+			runs = (await env.DB.prepare("SELECT COUNT(*) AS n FROM set_run WHERE set_id = 'a-english-1' AND user_id = ?").bind((await client.me()).id).first<number>("n")) ?? 0;
+			if (!runs) await new Promise((r) => setTimeout(r, 25));
+		}
+		expect(runs).toBe(1);
 
 		// A second submit returns the same result; the เฉลย stays viewable.
 		const repeat = await client.post<KruResultResponse>(`/api/kru/attempts/${start.body.attemptId}/submit`, { answers: [] });

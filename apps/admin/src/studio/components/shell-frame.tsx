@@ -128,6 +128,7 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
 
 /** Where am I: menu group, page, and the record when one is open. */
 const CRUMBS: [string, string[]][] = [
+  ['/questions/sets', ['เนื้อหา', 'ข้อสอบ']],
   ['/questions', ['เนื้อหา', 'ข้อสอบ']],
   ['/review', ['เนื้อหา', 'ตรวจข้อสอบ']],
   ['/lessons', ['เนื้อหา', 'บทเรียน']],
@@ -148,7 +149,7 @@ function Crumbs() {
   const hit = CRUMBS.find(([p]) => pathname === p || pathname.startsWith(p + '/'))
   const parts = hit ? [...hit[1]] : ['ภาพรวม']
   const rest = hit ? pathname.slice(hit[0].length).split('/').filter(Boolean) : []
-  if (rest.length) parts.push(rest[0] === 'new' ? 'เพิ่มใหม่' : decodeURIComponent(rest[0]))
+  if (rest.length) parts.push(rest[0] === 'new' ? 'เพิ่มใหม่' : rest[0] === 'import' ? 'นำเข้า' : decodeURIComponent(rest[0]))
   return (
     <nav aria-label="ตำแหน่ง" className="flex min-w-0 items-center gap-1.5 text-[14px]">
       {parts.map((p, i) => (

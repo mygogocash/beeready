@@ -3,6 +3,8 @@ import {
   DEFAULT_PRICING,
   DEFAULT_PROMO,
   DEFAULT_SESSIONS,
+  DEFAULT_SET_RULES,
+  isSetRules,
   type LearningSetting,
   MAX_PRICE,
   MAX_SET_MINUTES,
@@ -19,7 +21,7 @@ import {
 } from '@beeready/shared'
 
 /** The settings records stored in `kru-settings`. */
-export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo', 'sessions', 'learning'] as const
+export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo', 'sessions', 'learning', 'set-rules'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 /** Stable numeric write-lock ID per setting key (works before the row exists). */
@@ -155,7 +157,11 @@ export const settingProblems = (key: unknown, value: unknown) =>
             ? sessionProblems(value)
             : key === 'learning'
               ? learningProblems(value)
-              : ['Unknown setting.']
+              : key === 'set-rules'
+                ? isSetRules(value)
+                  ? []
+                  : ['Set rules: subject counts, minutes and the difficulty mix (adding up to 100%) must be whole numbers in range']
+                : ['Unknown setting.']
 
 /** What the app uses today (shared constants), for a setting that has no record yet. */
 export const defaultSetting = (key: SettingKey): unknown =>
@@ -169,4 +175,6 @@ export const defaultSetting = (key: SettingKey): unknown =>
           ? DEFAULT_SESSIONS
           : key === 'learning'
             ? DEFAULT_LEARNING
-            : []
+            : key === 'set-rules'
+              ? DEFAULT_SET_RULES
+              : []

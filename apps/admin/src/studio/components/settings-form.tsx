@@ -246,6 +246,7 @@ export function SettingsForm({
     promo: promo.version,
     sessions: sessions.version,
     learning: learning.version,
+    'set-rules': null,
   })
   const [editing, setEditing] = useState<{ index: number; row: OfficialDate } | null>(null)
 

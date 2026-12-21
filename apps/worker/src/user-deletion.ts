@@ -49,6 +49,8 @@ export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
   { table: 'kru_username', column: 'user_id' },
   // Admin learner page (admin-learners.ts): device history, team notes and added days.
   { table: 'device_log', column: 'user_id' },
+  { table: 'set_run', column: 'user_id' },
+  { table: 'lesson_read', column: 'user_id' },
   { table: 'admin_note', column: 'user_id' },
   { table: 'day_grant', column: 'user_id' },
 ];
