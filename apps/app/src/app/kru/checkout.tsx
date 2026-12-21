@@ -4,6 +4,7 @@ import {
   PASS_DAYS,
   type PassPlan,
   type PromptPayOrder,
+  SITE_CONFIG,
   SLIP_MAX_BYTES,
   bangkokDay,
   formatThaiDate,
@@ -11,7 +12,7 @@ import {
 import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, Pressable, View } from 'react-native';
 
 import { Loading, NoticePopup, Sticker } from '@/components/bee';
 import { LiffBrowserFallback } from '@/components/kru/liff-browser-fallback';
@@ -79,11 +80,15 @@ function SlipImage({ size }: { size: number }) {
 }
 
 const REASON: Record<string, [string, (o: PromptPayOrder) => string]> = {
-  amount: ['สลิปไม่ตรงกับยอดนี้', (o) => (o.slipAmount != null ? `ยอดในสลิป ${baht(o.slipAmount)} ไม่ใช่ ${baht(o.amount)}` : `ยอดที่ต้องโอนคือ ${baht(o.amount)}`)],
+  // L (2026-12-21): paid more or less = talk to the team on LINE (top up, or get the money back).
+  amount: ['ยอดโอนไม่ตรงกับราคา', (o) => `${o.slipAmount != null ? `ในสลิป ${baht(o.slipAmount)} ราคา ${baht(o.amount)}` : `ราคา ${baht(o.amount)}`} · ทักไลน์ทีมงานเพื่อโอนเพิ่มหรือรับเงินคืน`],
   receiver: ['สลิปนี้โอนไปบัญชีอื่น', () => 'สแกน QR ด้านบนแล้วโอนใหม่'],
   too_old: ['สลิปนี้เก่ากว่าคำสั่งซื้อ', () => 'แนบสลิปที่โอนหลังสแกน QR นี้'],
   duplicate: ['สลิปนี้ถูกใช้ไปแล้ว', () => 'แนบสลิปของการโอนครั้งนี้'],
   unreadable: ['อ่านสลิปไม่ออก', () => 'ถ่ายให้เห็นทั้งใบ แล้วลองอีกครั้ง'],
+  not_slip: ['รูปนี้ไม่ใช่สลิป', () => 'แนบรูปสลิปจากแอปธนาคาร'],
+  incomplete: ['การโอนยังไม่สำเร็จ', () => 'โอนให้สำเร็จก่อน แล้วแนบสลิปใหม่'],
+  refunded: ['คืนเงินแล้ว', (o) => `ทีมงานโอนคืน ${baht(o.slipAmount ?? o.amount)} ให้แล้ว`],
 };
 
 /** Shrinks a big photo to a JPEG under the 2 MB slip limit (web). */
@@ -369,8 +374,14 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
             </View>
             <BadIcon />
           </SlipBox>
-          <Btn className="mt-[22px]" label="ส่งสลิปใหม่" onPress={choose} testID="checkout-pp-retry" />
-          <Btn className="mt-[10px]" solid={false} label="ให้ทีมงานตรวจให้" onPress={() => void askTeam()} testID="checkout-pp-team" />
+          {order.reason === 'amount' ? (
+            <Btn className="mt-[22px]" label="ทักไลน์ทีมงาน" onPress={() => void Linking.openURL(SITE_CONFIG.lineOaUrl)} testID="checkout-pp-line" />
+          ) : order.reason === 'refunded' ? null : (
+            <>
+              <Btn className="mt-[22px]" label="ส่งสลิปใหม่" onPress={choose} testID="checkout-pp-retry" />
+              <Btn className="mt-[10px]" solid={false} label="ให้ทีมงานตรวจให้" onPress={() => void askTeam()} testID="checkout-pp-team" />
+            </>
+          )}
         </>
       ) : file ? (
         <>

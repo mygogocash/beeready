@@ -269,7 +269,7 @@ export async function deleteAccount(
   if (slipR2) {
     try {
       const { results } = await db
-        .prepare(`SELECT slip_key FROM pp_order WHERE user_id = ? AND slip_key IS NOT NULL`)
+        .prepare(`SELECT slip_key FROM pp_order WHERE user_id = ?1 AND slip_key IS NOT NULL UNION ALL SELECT extra_key FROM pp_order WHERE user_id = ?1 AND extra_key IS NOT NULL UNION ALL SELECT refund_key FROM pp_order WHERE user_id = ?1 AND refund_key IS NOT NULL`)
         .bind(userId)
         .all<{ slip_key: string }>();
       await Promise.allSettled(results.map((r) => slipR2.delete(r.slip_key)));

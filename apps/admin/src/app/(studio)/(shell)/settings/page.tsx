@@ -3,6 +3,7 @@ import { PageHeader } from '@/studio/components/page'
 import { SettingsForm } from '@/studio/components/settings-form'
 import { defaultSetting, type FullSetTime, SETTING_KEYS } from '@/lib/kru-settings'
 import { KRU_CATALOG } from '@beeready/shared'
+import { workerAdmin } from '@/lib/worker-admin'
 import type { LearningSetting, OfficialDate, Pricing, PromoSetting, SessionSetting } from '@beeready/shared'
 
 export const metadata = { title: 'ตั้งค่าธุรกิจ' }
@@ -22,10 +23,15 @@ export default async function SettingsPage() {
   const promo = get<PromoSetting>('promo')
   const sessions = get<SessionSetting>('sessions')
   const learning = get<LearningSetting>('learning')
+  const usage = await workerAdmin(
+    process.env as Record<string, string | undefined>,
+    'promos/usage',
+    (b): b is { taken: Record<string, number> } => !!b && typeof b === 'object' && !!(b as { taken?: unknown }).taken && typeof (b as { taken?: unknown }).taken === 'object',
+  )
   return (
     <>
       <PageHeader icon="sliders" title="ตั้งค่าธุรกิจ" description="ตัวเลขที่ผู้ใช้เห็น แก้ที่นี่ได้เลยไม่ต้องแก้โค้ด ถ้ายังไม่บันทึก แอปใช้ค่าเริ่มต้น" />
-      <SettingsForm canEdit={staff.role === 'admin'} dates={dates} sets={sets} pricing={pricing} promo={promo} sessions={sessions} learning={learning} />
+      <SettingsForm canEdit={staff.role === 'admin'} dates={dates} sets={sets} pricing={pricing} promo={promo} sessions={sessions} learning={learning} promoTaken={usage.state === 'ok' ? usage.data.taken : {}} />
     </>
   )
 }

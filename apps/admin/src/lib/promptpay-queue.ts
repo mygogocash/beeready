@@ -5,7 +5,8 @@
  */
 export const ORDER_ID_RE = /^pp_[0-9a-f]{32}$/
 
-export const REJECT_REASONS = ['amount', 'receiver', 'too_old', 'duplicate', 'unreadable'] as const
+/** The only two real failures (L, 2026-12-21); the Worker still accepts the older reasons. */
+export const REJECT_REASONS = ['not_slip', 'incomplete'] as const
 export type RejectReason = (typeof REJECT_REASONS)[number]
 export type DecideAction = 'approve' | 'reject'
 
@@ -189,6 +190,7 @@ export async function decidePromptPayReview(
   id: string,
   decision: { action: DecideAction; reason?: RejectReason },
   fetcher: typeof fetch = fetch,
+  author?: string,
 ): Promise<PromptPayDecideResult> {
   if (!isValidOrderId(id)) return { state: 'error', message: 'Invalid order ID.' }
   if (decision.action !== 'approve' && decision.action !== 'reject') {
@@ -200,12 +202,14 @@ export async function decidePromptPayReview(
   const cfg = resolveConfig(env)
   if (cfg.state === 'off') return { state: 'off' }
   if (cfg.state === 'invalid') return { state: 'error', message: INVALID_URL_MESSAGE }
-  const payload =
-    decision.action === 'approve'
+  const payload = {
+    ...(decision.action === 'approve'
       ? { action: 'approve' as const }
       : decision.reason
         ? { action: 'reject' as const, reason: decision.reason }
-        : { action: 'reject' as const }
+        : { action: 'reject' as const }),
+    ...(author ? { author } : {}),
+  }
   try {
     const res = await fetcher(`${cfg.baseUrl}/${id}/decide`, {
       method: 'POST',

@@ -37,9 +37,9 @@ const QR_MS = 15 * 60_000;
 const SLIP_WINDOW_MS = 24 * 3_600_000;
 /** Bank clocks and ours differ a little. */
 const CLOCK_SKEW_MS = 2 * 60_000;
-const SLIP_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
-const VALID_SLIP_REASONS: readonly SlipReason[] = ['amount', 'receiver', 'too_old', 'duplicate', 'unreadable'];
-const ID_RE = /^pp_[0-9a-f]{32}$/;
+export const SLIP_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
+const VALID_SLIP_REASONS: readonly SlipReason[] = ['amount', 'receiver', 'too_old', 'duplicate', 'unreadable', 'not_slip', 'incomplete'];
+export const ID_RE = /^pp_[0-9a-f]{32}$/;
 
 /** Lowercase hex SHA-256 digest of a bank transfer reference (stored in `used_slip`). */
 export async function hashTransRef(transRef: string): Promise<string> {
@@ -47,7 +47,7 @@ export async function hashTransRef(transRef: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function deleteSlipObject(r2: R2Bucket | undefined, key: string | null | undefined): Promise<void> {
+export async function deleteSlipObject(r2: R2Bucket | undefined, key: string | null | undefined): Promise<void> {
   if (!r2 || !key) return;
   try {
     await r2.delete(key);
@@ -257,6 +257,8 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     const row = await orderFor(c.env, c.req.param('id'), user.id);
     if (!row) return c.json({ error: 'not_found' }, 404, noStore);
     if (row.status === 'paid' || row.status === 'review') return c.json(await view(c.env, row), 200, noStore);
+    // Refunded by the team: the order is closed; a new purchase starts a new order.
+    if (row.reason === 'refunded') return c.json({ error: 'order_closed' }, 409, noStore);
     const now = Date.now();
     if (now > row.created_at + SLIP_WINDOW_MS) return c.json({ error: 'order_expired' }, 410, noStore);
     const type = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
@@ -356,8 +358,8 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
     const row = await orderFor(c.env, c.req.param('id'), user.id);
     if (!row) return c.json({ error: 'not_found' }, 404, noStore);
-    if (row.status === 'rejected' || row.status === 'open') {
-      await c.env.DB.prepare(`UPDATE pp_order SET status = 'review' WHERE id = ? AND status IN ('open', 'rejected')`).bind(row.id).run();
+    if ((row.status === 'rejected' && row.reason !== 'refunded') || row.status === 'open') {
+      await c.env.DB.prepare(`UPDATE pp_order SET status = 'review' WHERE id = ? AND (status = 'open' OR (status = 'rejected' AND COALESCE(reason, '') != 'refunded'))`).bind(row.id).run();
     }
     return c.json(await view(c.env, (await orderFor(c.env, row.id, user.id))!), 200, noStore);
   });
@@ -437,7 +439,7 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     if (denied) return denied;
     const id = c.req.param('id');
     if (!ID_RE.test(id)) return c.json({ error: 'not_found' }, 404, noStore);
-    const parsed = await readJsonLimited<{ action?: unknown; reason?: unknown }>(c.req.raw, 4096);
+    const parsed = await readJsonLimited<{ action?: unknown; reason?: unknown; author?: unknown }>(c.req.raw, 4096);
     if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid' }, parsed.tooLarge ? 413 : 400, noStore);
     const action = parsed.data?.action;
     if (action !== 'approve' && action !== 'reject') return c.json({ error: 'invalid_action' }, 400, noStore);
@@ -447,6 +449,7 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     if (row.status !== 'review') return c.json({ error: 'not_in_review' }, 409, noStore);
 
     const now = Date.now();
+    const author = typeof parsed.data?.author === 'string' && parsed.data.author.trim() ? parsed.data.author.trim().slice(0, 80) : 'ทีม';
     if (action === 'approve') {
       if (row.trans_ref) {
         const refHash = await hashTransRef(row.trans_ref);
@@ -470,9 +473,9 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
         }
       }
       const upd = await c.env.DB.prepare(
-        `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?), slip_key = NULL, checked_at = ? WHERE id = ? AND status = 'review'`,
+        `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?), slip_key = NULL, checked_at = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'review'`,
       )
-        .bind(now, now, row.id)
+        .bind(now, now, author, now, row.id)
         .run();
       if ((upd.meta.changes ?? 0) === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
       const outcome = await grantPassRecord(
@@ -494,9 +497,9 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
       reason = rawReason as SlipReason;
     }
     const upd = await c.env.DB.prepare(
-      `UPDATE pp_order SET status = 'rejected', reason = ?, slip_key = NULL, checked_at = ? WHERE id = ? AND status = 'review'`,
+      `UPDATE pp_order SET status = 'rejected', reason = ?, slip_key = NULL, checked_at = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'review'`,
     )
-      .bind(reason, now, row.id)
+      .bind(reason, now, author, now, row.id)
       .run();
     if ((upd.meta.changes ?? 0) === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
     await deleteSlipObject(c.env.SLIP_R2, row.slip_key);

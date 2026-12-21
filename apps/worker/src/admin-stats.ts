@@ -98,4 +98,12 @@ export function adminStatsRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     if (denied) return denied;
     return c.json(await adminOverview(c.env), 200, noStore);
   });
+
+  /** Spots taken per promo (key = PromoRun.id; "launch" = the single launch promo). */
+  app.get('/admin/promos/usage', async (c) => {
+    const denied = await requireAdminToken(c);
+    if (denied) return denied;
+    const rows = await c.env.DB.prepare(`SELECT COALESCE(promo_id, 'launch') AS id, COUNT(*) AS n FROM promo_claim WHERE kind = 'promo' GROUP BY promo_id`).all<{ id: string; n: number }>();
+    return c.json({ taken: Object.fromEntries(rows.results.map((r) => [r.id, r.n])) }, 200, noStore);
+  });
 }

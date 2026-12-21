@@ -68,7 +68,26 @@ describe("exam settings from the admin", () => {
 		expect((await put("s", "Bearer s", { key: "promo", value: { spots: 200, days: 0, trialDays: 14 } })).status).toBe(400);
 		forgetSettings();
 		await loadSettings(env.DB);
-		expect(promoConfig(env as never)).toEqual({ spots: 200, days: 30, trialDays: 14 });
+		expect(promoConfig(env as never)).toEqual({ spots: 200, days: 30, trialDays: 14, promoId: null });
+	});
+
+	it("runs the promo whose period covers now, one at a time", async () => {
+		const day = 86_400_000;
+		const now = Date.now();
+		const runs = [
+			{ id: "dec-launch", name: "เปิดตัว", startsAt: now - day, endsAt: now + day, spots: 100, days: 60 },
+			{ id: "jan-exam", name: "ก่อนสอบ", startsAt: now + day, endsAt: now + 5 * day, spots: 50, days: 30 },
+		];
+		expect((await put("s", "Bearer s", { key: "promo", value: { spots: 0, days: 60, trialDays: 30, promos: runs } })).status).toBe(200);
+		const overlap = [runs[0], { ...runs[1], startsAt: now }];
+		expect((await put("s", "Bearer s", { key: "promo", value: { spots: 0, days: 60, trialDays: 30, promos: overlap } })).status).toBe(400);
+		forgetSettings();
+		await loadSettings(env.DB);
+		expect(promoConfig(env as never, now)).toEqual({ spots: 100, days: 60, trialDays: 30, promoId: "dec-launch" });
+		expect(promoConfig(env as never, now + 2 * day)).toEqual({ spots: 50, days: 30, trialDays: 30, promoId: "jan-exam" });
+		expect(promoConfig(env as never, now + 9 * day)).toMatchObject({ spots: 0, promoId: null });
+		await put("s", "Bearer s", { key: "promo", value: { spots: 200, days: 30, trialDays: 14 } });
+		forgetSettings();
 	});
 
 	it("validates and loads sessions and learning settings", async () => {

@@ -24,10 +24,11 @@ const REASON_TH: Record<string, string> = {
   unreadable: 'อ่านสลิปไม่ได้',
   amount: 'ยอดไม่ตรง',
   receiver: 'ผู้รับเงินไม่ตรง',
-  stale: 'สลิปเก่าเกินไป',
+  too_old: 'สลิปเก่ากว่าคำสั่งซื้อ',
   duplicate: 'สลิปถูกใช้ไปแล้ว',
-  'not-slip': 'ไม่ใช่รูปสลิป',
+  not_slip: 'ไม่ใช่รูปสลิป',
   incomplete: 'การโอนไม่สำเร็จ',
+  refunded: 'คืนเงินแล้ว',
 }
 
 function passLabel(p: LearnerPass) {

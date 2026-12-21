@@ -31,19 +31,70 @@ export function isPricing(v: unknown): v is Pricing {
 }
 
 /**
- * Free-period numbers (admin /settings): launch-promo spots and days, and the no-card trial given
- * once the spots are gone. Built-in values apply until the admin saves them.
+ * One free promo (L, 2026-12-21: promos repeat): people who sign up between startsAt and endsAt
+ * (Unix ms, end exclusive) get `days` free from sign-up, while `spots` are left. Periods never overlap.
+ */
+export interface PromoRun {
+  id: string;
+  name: string;
+  startsAt: number;
+  endsAt: number;
+  spots: number;
+  days: number;
+}
+
+/**
+ * Free-period numbers (admin /settings). `promos`, once saved, replaces the single launch promo
+ * (`spots`/`days`); `trialDays` is the no-card trial used when no promo runs or it is full.
+ * Built-in values apply until the admin saves them.
  */
 export interface PromoSetting {
   spots: number;
   days: number;
   trialDays: number;
+  promos?: PromoRun[];
 }
 export const DEFAULT_PROMO: PromoSetting = { spots: 0, days: 60, trialDays: 30 };
+const PROMO_ID_RE = /^[a-z0-9-]{4,40}$/;
+export function isPromoRun(v: unknown): v is PromoRun {
+  const p = v as Partial<PromoRun> | null;
+  const ok = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
+  return (
+    !!p &&
+    typeof p === 'object' &&
+    typeof p.id === 'string' &&
+    PROMO_ID_RE.test(p.id) &&
+    typeof p.name === 'string' &&
+    p.name.trim().length > 0 &&
+    p.name.length <= 80 &&
+    ok(p.startsAt, 0, 9e15) &&
+    ok(p.endsAt, 0, 9e15) &&
+    p.endsAt! > p.startsAt! &&
+    ok(p.spots, 1, 1_000_000) &&
+    ok(p.days, 1, 3650)
+  );
+}
+/** Two promos overlap when one starts before the other ends. */
+export function promosOverlap(list: PromoRun[]): boolean {
+  const s = [...list].sort((a, b) => a.startsAt - b.startsAt);
+  return s.some((p, i) => i > 0 && p.startsAt < s[i - 1]!.endsAt);
+}
 export function isPromoSetting(v: unknown): v is PromoSetting {
   const p = v as Partial<PromoSetting> | null;
   const ok = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
-  return !!p && typeof p === 'object' && ok(p.spots, 0, 1_000_000) && ok(p.days, 1, 3650) && ok(p.trialDays, 1, 3650);
+  if (!p || typeof p !== 'object' || !ok(p.spots, 0, 1_000_000) || !ok(p.days, 1, 3650) || !ok(p.trialDays, 1, 3650)) return false;
+  if (p.promos === undefined) return true;
+  return (
+    Array.isArray(p.promos) &&
+    p.promos.length <= 100 &&
+    p.promos.every(isPromoRun) &&
+    new Set(p.promos.map((x) => x.id)).size === p.promos.length &&
+    !promosOverlap(p.promos)
+  );
+}
+/** The promo running at `now`, if any. */
+export function activePromo(s: Pick<PromoSetting, 'promos'>, now: number): PromoRun | null {
+  return s.promos?.find((p) => p.startsAt <= now && now < p.endsAt) ?? null;
 }
 
 /** Sign-in limit (admin /settings): how many devices may be signed in to one account at once. */
@@ -109,7 +160,12 @@ export interface CardIntentResponse {
  * rejected: the slip did not match (see reason), a new slip can be sent.
  */
 export type PromptPayStatus = 'open' | 'paid' | 'review' | 'rejected';
-export type SlipReason = 'amount' | 'receiver' | 'too_old' | 'duplicate' | 'unreadable';
+/**
+ * Why a slip did not pass. The slip check sets amount / receiver / too_old / duplicate / unreadable;
+ * the team sets not_slip (not a slip picture) or incomplete (the transfer did not go through), and
+ * refunded closes an underpaid order the team paid back (L, 2026-12-21).
+ */
+export type SlipReason = 'amount' | 'receiver' | 'too_old' | 'duplicate' | 'unreadable' | 'not_slip' | 'incomplete' | 'refunded';
 
 export interface PromptPayOrder {
   id: string;

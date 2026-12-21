@@ -354,15 +354,15 @@ export function adminLearnerRoutes<E extends { Bindings: Env }>(app: Hono<E>, pr
   app.post('/admin/learners/:id/notes', async (c) => {
     const denied = await requireAdminToken(c);
     if (denied) return denied;
-    const parsed = await readJsonLimited<{ body?: unknown; author?: unknown }>(c.req.raw, 8192);
+    const parsed = await readJsonLimited<{ body?: unknown; author?: unknown; ref?: unknown }>(c.req.raw, 8192);
     if (!parsed.ok) return bad(c, 'bad_body');
     const body = clean(parsed.data.body, 1000);
     const author = clean(parsed.data.author, 80);
     if (!body || !author) return bad(c, 'body_required');
     const res = await c.env.DB.prepare(
-      `INSERT INTO admin_note (id, user_id, author, body, created_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)`,
+      `INSERT INTO admin_note (id, user_id, author, body, created_at, ref) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)`,
     )
-      .bind(crypto.randomUUID(), c.req.param('id'), author, body, Date.now())
+      .bind(crypto.randomUUID(), c.req.param('id'), author, body, Date.now(), typeof parsed.data.ref === 'string' && /^pp_[0-9a-f]{32}$/.test(parsed.data.ref) ? parsed.data.ref : null)
       .run();
     return (res.meta.changes ?? 0) === 1 ? c.json({ ok: true }, 200, noStore) : bad(c, 'not_found', 404);
   });
