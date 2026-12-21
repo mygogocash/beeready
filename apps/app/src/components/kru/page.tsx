@@ -1,7 +1,7 @@
 import { type Avatar, bangkokDay, copyrightLine, formatThaiDate, trialPillText } from '@beeready/shared';
-import { type Href, router, usePathname } from 'expo-router';
-import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { type Href, router, useGlobalSearchParams, usePathname } from 'expo-router';
+import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -258,10 +258,22 @@ export function KruPage({
   // Phone app: the bottom tab bar on signed-in pages (header menu stays for web and LINE).
   const tabs = mounted && auth === undefined && showTabBar();
   const insets = useSafeAreaInsets();
+  // A step or lesson that swaps content on the same screen (register step 1 -> 2, ?id= changes) must open at the top,
+  // not at the old scroll offset.
+  const scroller = useRef<ScrollViewInstance>(null);
+  const where = `${usePathname()}?${JSON.stringify(useGlobalSearchParams())}`;
+  useEffect(() => {
+    scroller.current?.scrollTo({ y: 0, animated: false });
+  }, [where]);
   const page = (
     <View className="flex-1 bg-white">
       <ScrollView
+        ref={scroller}
         testID={testID}
+        // iPhone: the keyboard must not cover the field being typed in, and a tap on a button while it is open must
+        // press the button instead of only closing the keyboard.
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         className="flex-1 bg-white"
         // No white band past the footer when the page is pulled at its end (L, 2026-12-21); native shows cocoa there.
         style={Platform.OS === 'web' ? ({ overscrollBehaviorY: 'none' } as object) : undefined}
