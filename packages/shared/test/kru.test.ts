@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AVATAR_COLORS,
+  AVATAR_IDS,
   type AnsweredQuestion,
   type CalendarMark,
   KRU_CATALOG,
@@ -10,6 +12,7 @@ import {
   examCountdown,
   expandMarks,
   greeting,
+  randomAvatar,
   isNotebookEmpty,
   kruAnalysis,
   kruSet,
@@ -132,6 +135,19 @@ describe('profile', () => {
     expect(r.ok && r.profile).toMatchObject({ nickname: 'มายด์', notebook: { goal: '', affirmation: 'ฉันทำได้' } });
     const bad = parseKruProfile({ nickname: '', birthday: '2020-01-01', avatar: { id: 'dragon', color: '#000' } }, '2026-12-13');
     expect(bad.ok ? {} : Object.keys(bad.errors).sort()).toEqual(['avatar', 'birthday', 'nickname']);
+  });
+  it('accepts the 18 picked avatars and the old placeholder ids', () => {
+    const ok = (id: string) => parseKruProfile({ nickname: 'มายด์', birthday: '2000-02-14', avatar: { id, color: '#F6B23E' } }, '2026-12-13').ok;
+    expect(AVATAR_IDS).toHaveLength(18);
+    for (const id of [...AVATAR_IDS, 'owl', 'fox']) expect(ok(id)).toBe(true);
+    expect(ok('bee-wave')).toBe(false);
+  });
+  it('gives a new learner a random avatar and colour from the sets', () => {
+    expect(randomAvatar(() => 0)).toEqual({ id: AVATAR_IDS[0], color: AVATAR_COLORS[0] });
+    expect(randomAvatar(() => 0.9999)).toEqual({ id: AVATAR_IDS[17], color: AVATAR_COLORS[AVATAR_COLORS.length - 1] });
+    const a = randomAvatar();
+    expect(AVATAR_IDS).toContain(a.id);
+    expect(AVATAR_COLORS).toContain(a.color);
   });
   it('greets with the affirmation when there is one', () => {
     expect(greeting({ nickname: 'มายด์', notebook: { goal: '', why: '', affirmation: 'ฉันทำได้' } })).toEqual({ hello: 'สวัสดี มายด์', affirmation: 'ฉันทำได้' });

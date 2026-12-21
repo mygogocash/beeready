@@ -1,8 +1,8 @@
 import { type Href, router, usePathname } from 'expo-router';
-import { Platform, Pressable, View } from 'react-native';
+import { LayoutAnimation, Platform, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Text } from '@/components/bee';
+import { Pop, Text, useReducedMotion, webTransition } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import type { IconName } from '@/components/icons';
 
@@ -10,15 +10,23 @@ import type { IconName } from '@/components/icons';
  * Bottom tab bar of the phone app (L, 2026-12-20): หน้าแรก, บันทึกไว้, ประวัติ, โปรไฟล์. Native
  * apps only: the website and the LINE mini app keep the header menu. `?tabs=1` (or localStorage
  * br-tabs = 1) shows it on the web, for design shots.
+ *
+ * Look B (L, 2026-12-21): a floating cocoa capsule. The open tab is a pale blue pill with its icon and
+ * name; the others show a cream icon only. Icons picked by L: arched house, heart, calendar with a
+ * check, person.
  */
 const TABS: { href: Href; match: string[]; icon: IconName; label: string }[] = [
-  { href: '/kru', match: ['/kru'], icon: 'home', label: 'หน้าแรก' },
-  { href: '/kru/saved', match: ['/kru/saved'], icon: 'bookmark', label: 'บันทึกไว้' },
-  { href: '/kru/history?part=a', match: ['/kru/history', '/kru/mistakes'], icon: 'clock', label: 'ประวัติ' },
+  { href: '/kru', match: ['/kru'], icon: 'home-arch', label: 'หน้าแรก' },
+  { href: '/kru/saved', match: ['/kru/saved'], icon: 'heart', label: 'บันทึกไว้' },
+  { href: '/kru/history?part=a', match: ['/kru/history', '/kru/mistakes'], icon: 'calendar-check', label: 'ประวัติ' },
   { href: '/kru/profile', match: ['/kru/profile'], icon: 'user', label: 'โปรไฟล์' },
 ];
 
 export const TAB_BAR_HEIGHT = 64;
+/** Space under the capsule when the phone has no home indicator. */
+export const TAB_BAR_GAP = 12;
+const CREAM = '#FFF1D0';
+const PICKED = '#D6EFFC';
 
 export function showTabBar(): boolean {
   if (Platform.OS !== 'web') return true;
@@ -32,12 +40,13 @@ export function showTabBar(): boolean {
 export function KruTabBar() {
   const path = usePathname();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
   return (
     <View
       testID="kru-tab-bar"
       accessibilityRole="tablist"
-      style={{ paddingBottom: Math.max(insets.bottom, 8), boxShadow: '0px -3px 0px 0px rgba(43,26,16,0.06)' }}
-      className="absolute bottom-0 left-0 right-0 flex-row border-t-[1.5px] border-cocoa-900 bg-white px-2 pt-2"
+      style={{ bottom: Math.max(insets.bottom, TAB_BAR_GAP), height: TAB_BAR_HEIGHT, backgroundColor: '#4A2C1C', boxShadow: '0px 6px 16px 0px rgba(43,26,16,0.25)' }}
+      className="absolute left-5 right-5 flex-row items-center justify-between rounded-full px-2.5"
     >
       {TABS.map((t) => {
         const on = t.match.includes(path);
@@ -47,16 +56,29 @@ export function KruTabBar() {
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             accessibilityLabel={t.label}
-            onPress={() => (on ? undefined : router.navigate(t.href))}
+            onPress={() => {
+              if (on) return;
+              // The pill slides over to the new tab (native); the web eases its colour.
+              if (Platform.OS !== 'web' && !reduced) LayoutAnimation.configureNext(LayoutAnimation.create(220, 'easeInEaseOut', 'opacity'));
+              router.navigate(t.href);
+            }}
             testID={`tab-${t.icon}`}
-            className="h-12 flex-1 items-center justify-center gap-0.5 active:scale-95"
+            style={webTransition('transform', 150)}
+            className="h-12 min-w-[56px] items-center justify-center active:scale-90"
           >
-            <View className={`h-7 w-12 items-center justify-center rounded-full ${on ? 'bg-hive-500' : ''}`}>
-              <Icon name={t.icon} size={20} color="#2B1A10" filled={on && t.icon === 'bookmark'} />
-            </View>
-            <Text variant="caption" weight={on ? 'bold' : 'regular'} tone={on ? 'ink' : 'muted'}>
-              {t.label}
-            </Text>
+            <Pop trigger={on}>
+              <View
+                style={{ backgroundColor: on ? PICKED : 'transparent', ...webTransition('background-color, padding', 220) }}
+                className={`h-11 flex-row items-center justify-center gap-1.5 rounded-full ${on ? 'px-3.5' : 'px-0'}`}
+              >
+                <Icon name={t.icon} size={22} color={on ? '#2B1A10' : CREAM} />
+                {on ? (
+                  <Text variant="small" weight="bold" tone="ink">
+                    {t.label}
+                  </Text>
+                ) : null}
+              </View>
+            </Pop>
           </Pressable>
         );
       })}

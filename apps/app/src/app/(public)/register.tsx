@@ -1,6 +1,6 @@
 import {
+  randomAvatar,
   type Avatar,
-  DEFAULT_AVATAR,
   EMPTY_NOTEBOOK,
   type KruMajorId,
   type KruProfile,
@@ -15,7 +15,7 @@ import { View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
-import { AvatarPicker, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
+import { AvatarSection, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
@@ -158,7 +158,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
         }
       }
       // The username is also the name shown in the app (greeting, header), so nickname = username.
-      const profile: KruProfile = { nickname: handle, username: handle, fullName: '', birthday, avatar: DEFAULT_AVATAR, notebook: EMPTY_NOTEBOOK };
+      const profile: KruProfile = { nickname: handle, username: handle, fullName: '', birthday, avatar: randomAvatar(), notebook: EMPTY_NOTEBOOK };
       // Create only: if another tab already joined, its profile (and notebook) stays as it is.
       const saved = (await kruApi.createProfile(userId, profile)).profile;
       const loaded = await refreshKruMe().then(
@@ -368,10 +368,9 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
             <NotebookFields value={notebook} onChange={(n) => { if (!busy) setNotebook(n); }} errors={errors} />
           </NotebookPaper>
         </View>
-        <Card tone="white" size="card" className="min-w-full sm:min-w-[280px] flex-1 gap-4">
-          <Highlight size="small">รูปโปรไฟล์</Highlight>
-          <AvatarPicker value={avatar} onChange={(a) => { if (!busy) setAvatar(a); }} />
-        </Card>
+        <View className="min-w-full sm:min-w-[300px] flex-1">
+          <AvatarSection value={avatar} onChange={(a) => { if (!busy) setAvatar(a); }} />
+        </View>
       </View>
       <Card tone="cream" size="card" className="gap-4">
         <Highlight size="small">วิชาเอกเป้าหมาย (ไม่บังคับ)</Highlight>

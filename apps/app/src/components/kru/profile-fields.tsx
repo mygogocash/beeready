@@ -1,41 +1,138 @@
 import { AVATAR_COLORS, AVATAR_IDS, KRU_MAJORS, type Avatar, type KruMajorId, type Notebook, kruMajor } from '@beeready/shared';
 import { useMemo, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Modal, Pressable, TextInput, View } from 'react-native';
 
-import { Pill, Text } from '@/components/bee';
+import { AvatarCircle, Button, Pill, Pop, ScaleIn, SlideUp, Text, color, hardShadow, webTransition } from '@/components/bee';
 import { spaceActivates } from '@/components/bee/keys';
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge } from '@/components/kru/page';
 
-export function AvatarPicker({ value, onChange }: { value: Avatar; onChange: (a: Avatar) => void }) {
+const PICK_BG = '#FFF1D0';
+
+/**
+ * The avatar editor card (L, 2026-12-21): pill รูปโปรไฟล์, a big preview, the 18 pictures (6 x 3), the
+ * background colours, then ยกเลิก / บันทึก. The preview pops on every pick. Used in register step 2
+ * and, as a popup, on the profile page.
+ */
+export function AvatarEditor({ initial, onSave, onCancel, busy, testID = 'avatar-editor' }: { initial: Avatar; onSave: (a: Avatar) => void; onCancel: () => void; busy?: boolean; testID?: string }) {
+  const [draft, setDraft] = useState<Avatar>(initial);
+  const set = (a: Avatar) => setDraft(a);
   return (
-    <View testID="avatar-picker" className="gap-3">
-      <Text variant="caption" tone="muted">
-        รูปการ์ตูนชุดจริงกำลังวาด ตอนนี้เป็นรูปตัวอย่าง
-      </Text>
-      <View className="flex-row flex-wrap gap-3" accessibilityRole="radiogroup" accessibilityLabel="รูปโปรไฟล์">
-        {AVATAR_IDS.map((id) => (
-          <Pressable key={id} accessibilityRole="radio" accessibilityLabel={`รูป ${id}`} accessibilityState={{ checked: value.id === id }} aria-checked={value.id === id} onPress={() => onChange({ ...value, id })} {...spaceActivates(() => onChange({ ...value, id }))} className={`rounded-full border-[3px] p-0.5 ${value.id === id ? 'border-sky-500' : 'border-transparent'}`}>
-            <AvatarBadge avatar={{ ...value, id }} size={48} />
-          </Pressable>
-        ))}
+    <View testID={testID} style={hardShadow(3, color.ink)} className="gap-4 rounded-[24px] border-[1.5px] border-cocoa-900 bg-white p-5">
+      <Pill tone="honey">รูปโปรไฟล์</Pill>
+      <View className="items-center">
+        <Pop trigger={`${draft.id}|${draft.color}`}>
+          <AvatarBadge avatar={draft} size={96} />
+        </Pop>
       </View>
-      <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup" accessibilityLabel="สีพื้นหลัง">
-        {AVATAR_COLORS.map((color) => (
+      <View className="flex-row flex-wrap" style={{ rowGap: 12 }} accessibilityRole="radiogroup" accessibilityLabel="รูปโปรไฟล์">
+        {AVATAR_IDS.map((id) => {
+          const on = draft.id === id;
+          return (
+            <View key={id} style={{ width: `${100 / 6}%` }} className="items-center">
+              <Pressable
+                testID={`avatar-${id}`}
+                accessibilityRole="radio"
+                accessibilityLabel={`รูป ${id}`}
+                accessibilityState={{ checked: on }}
+                aria-checked={on}
+                onPress={() => set({ ...draft, id })}
+                {...spaceActivates(() => set({ ...draft, id }))}
+                style={webTransition('transform', 150)}
+                className={`rounded-full border-[3px] active:scale-90 ${on ? 'border-sky-500' : 'border-transparent'}`}
+              >
+                <AvatarCircle id={id} bg={on ? draft.color : PICK_BG} size={44} />
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+      <Text variant="caption" tone="muted">
+        สีพื้นหลัง
+      </Text>
+      <View className="flex-row justify-between" accessibilityRole="radiogroup" accessibilityLabel="สีพื้นหลัง">
+        {AVATAR_COLORS.map((c) => (
           <Pressable
-            key={color}
+            key={c}
             accessibilityRole="radio"
-            accessibilityLabel={`สีพื้นหลัง ${color}`}
-            accessibilityState={{ checked: value.color === color }}
-            aria-checked={value.color === color}
-            onPress={() => onChange({ ...value, color })}
-            {...spaceActivates(() => onChange({ ...value, color }))}
-            style={{ backgroundColor: color }}
-            className={`h-9 w-9 rounded-full ${value.color === color ? 'border-[3px] border-sky-500' : 'border border-cocoa-900'}`}
+            accessibilityLabel={`สีพื้นหลัง ${c}`}
+            accessibilityState={{ checked: draft.color === c }}
+            aria-checked={draft.color === c}
+            onPress={() => set({ ...draft, color: c })}
+            {...spaceActivates(() => set({ ...draft, color: c }))}
+            style={{ backgroundColor: c, ...webTransition('transform', 150) }}
+            className={`h-[34px] w-[34px] rounded-full active:scale-90 ${draft.color === c ? 'border-[3px] border-sky-500' : 'border-[1.5px] border-cocoa-900'}`}
           />
         ))}
       </View>
+      <View className="mt-2 flex-row gap-3">
+        <View className="flex-1">
+          <Button label="ยกเลิก" variant="outline" block onPress={onCancel} testID={`${testID}-cancel`} />
+        </View>
+        <View className="flex-1">
+          <Button label="บันทึก" block busy={busy} onPress={() => onSave(draft)} testID={`${testID}-save`} />
+        </View>
+      </View>
     </View>
+  );
+}
+
+/**
+ * Register step 2's avatar section: opens in edit mode with the random pick chosen; บันทึก goes to
+ * view mode (picture, pill, caption, แก้ไข); ยกเลิก goes back to the last saved pick.
+ */
+export function AvatarSection({ value, onChange }: { value: Avatar; onChange: (a: Avatar) => void }) {
+  const [editing, setEditing] = useState(true);
+  const [saved, setSaved] = useState(false);
+  if (editing) {
+    return (
+      <SlideUp>
+        <AvatarEditor
+          key={`${value.id}|${value.color}`}
+          initial={value}
+          onCancel={() => setEditing(false)}
+          onSave={(a) => {
+            onChange(a);
+            setSaved(true);
+            setEditing(false);
+          }}
+        />
+      </SlideUp>
+    );
+  }
+  return (
+    <SlideUp>
+      <View testID="avatar-view" style={hardShadow(3, color.ink)} className="flex-row items-center gap-3.5 rounded-[24px] border-[1.5px] border-cocoa-900 bg-white p-5">
+        <Pop trigger={`${value.id}|${value.color}`}>
+          <AvatarBadge avatar={value} size={72} />
+        </Pop>
+        <View className="flex-1 gap-1.5">
+          <Pill tone="honey">รูปโปรไฟล์</Pill>
+          <Text variant="caption" tone="muted">
+            {saved ? 'เปลี่ยนได้ทุกเมื่อ' : 'สุ่มให้แล้ว เลือกเองได้'}
+          </Text>
+        </View>
+        <Button label="แก้ไข" variant="outline" size="sm" onPress={() => setEditing(true)} testID="avatar-edit" />
+      </View>
+    </SlideUp>
+  );
+}
+
+/** Profile: tapping the picture opens the same editor as a popup on a faded backdrop. */
+export function AvatarPopup({ visible, value, onClose, onSave, busy }: { visible: boolean; value: Avatar; onClose: () => void; onSave: (a: Avatar) => void; busy?: boolean }) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View className="flex-1 items-center justify-center p-4">
+        <Pressable accessibilityLabel="ปิด" onPress={onClose} style={{ backgroundColor: color.backdrop }} className="absolute inset-0" />
+        {visible ? (
+          <ScaleIn style={{ width: '100%', maxWidth: 400 }}>
+            <View accessibilityViewIsModal aria-label="รูปโปรไฟล์">
+              <AvatarEditor testID="avatar-popup" initial={value} onCancel={onClose} onSave={onSave} busy={busy} />
+            </View>
+          </ScaleIn>
+        ) : null}
+      </View>
+    </Modal>
   );
 }
 

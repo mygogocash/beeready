@@ -2,7 +2,7 @@ import { type Avatar, bangkokDay, copyrightLine, formatThaiDate, trialPillText }
 import { type Href, router, usePathname } from 'expo-router';
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   AvatarButton,
@@ -25,7 +25,7 @@ import {
   ToastView,
   TrialPill,
 } from '@/components/bee';
-import { KruTabBar, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
+import { KruTabBar, TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
@@ -257,13 +257,14 @@ export function KruPage({
   useEffect(() => setMounted(true), []);
   // Phone app: the bottom tab bar on signed-in pages (header menu stays for web and LINE).
   const tabs = mounted && auth === undefined && showTabBar();
+  const insets = useSafeAreaInsets();
   const page = (
     <View className="flex-1 bg-white">
       <ScrollView
         testID={testID}
         className="flex-1 bg-white"
         contentContainerClassName={PAGE_COLUMN}
-        contentContainerStyle={tabs ? { paddingBottom: TAB_BAR_HEIGHT + 24 } : undefined}
+        contentContainerStyle={tabs ? { paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : undefined}
         scrollEventThrottle={200}
         onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
       >
@@ -286,7 +287,8 @@ export function KruPage({
                 )
               : null}
         </View>
-        <Footer auth={auth} />
+        {/* The phone app has the tab bar only (L, 2026-12-21: "why 2 nav bars"): no web footer there. */}
+        {tabs ? null : <Footer auth={auth} />}
       </ScrollView>
       {tabs ? <KruTabBar /> : null}
       <KruToast />

@@ -162,6 +162,21 @@ test('Profile picks major-06 and persists it after reload', async ({ page, baseU
   await expect(page.getByTestId('profile-major-value')).toContainText('คอมพิวเตอร์');
 });
 
+test('Profile picture opens the avatar popup and saves a new pick', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/profile');
+  await page.getByTestId('profile-avatar').click();
+  await expect(page.getByTestId('avatar-popup')).toBeVisible();
+  await page.getByTestId('avatar-reward-star').click();
+  await expect(page.getByTestId('avatar-reward-star')).toHaveAttribute('aria-checked', 'true');
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/kru/profile') && r.request().method() === 'PUT');
+  await page.getByTestId('avatar-popup-save').click();
+  const res = await saved;
+  expect(res.status()).toBe(200);
+  expect((res.request().postDataJSON() as { avatar?: { id: string } }).avatar?.id).toBe('reward-star');
+  await expect(page.getByTestId('avatar-popup')).toHaveCount(0);
+});
+
 test('Flashcards page loads cleanly without errors', async ({ page, baseURL }) => {
   await signUp(page, baseURL!);
   const consoleErrors: string[] = [];

@@ -432,7 +432,7 @@ export default function UiKit() {
         </View>
         <View className="flex-row flex-wrap items-center gap-6">
           <ArtPlaceholder label="รูปการ์ตูนโปรไฟล์ (รอวาด)" width={160} height={120} />
-          {['bee', 'owl', 'cat', 'bunny'].map((id, i) => (
+          {['bee', 'bee-flex', 'flower-daisy', 'reward-star'].map((id, i) => (
             <AvatarCircle key={id} id={id} bg={['#F6B23E', '#BFE3F7', '#F4B6C2', '#CFE8C9'][i]!} size={64} />
           ))}
         </View>
