@@ -1,4 +1,4 @@
-import { DEFAULT_PROMO, SITE_CONFIG } from '@beeready/shared';
+import { DEFAULT_PROMO, NOTICE_ART, type NoticeDraft, SITE_CONFIG } from '@beeready/shared';
 import type { Env } from '../env';
 
 const DEFAULT_FROM = SITE_CONFIG.defaultMailFrom;
@@ -95,4 +95,18 @@ export async function teamMessageMail(env: Env, to: string, message: string, day
   const text = [title, '', message, '', note, url].join('\n');
   const html = mailHtml(env, { bee: 'bee-contact-envelope', title, line: message, button: 'เปิดแอป', url, note });
   await sendResend(env, to, title, text, html);
+}
+
+/** A notification by email (trial ending, slip result): the notice's sticker, title, line and link. */
+export async function noticeMail(env: Env, to: string, n: NoticeDraft): Promise<void> {
+  let url = '';
+  try {
+    url = new URL(n.href ?? '/kru/notifications', env.BETTER_AUTH_URL).toString();
+  } catch {
+    url = '';
+  }
+  const note = 'ปิดอีเมลแจ้งเตือนได้ที่ ตั้งค่าการแจ้งเตือน ในแอป';
+  const text = [n.title, '', n.body, url, '', note].join('\n');
+  const html = mailHtml(env, { bee: n.art ?? NOTICE_ART[n.kind], title: n.title, line: n.body, button: n.go ?? `เปิด ${SITE_CONFIG.name}`, url, note });
+  await sendResend(env, to, n.title, text, html);
 }

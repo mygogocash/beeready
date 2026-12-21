@@ -50,7 +50,13 @@
         }
       ],
       "expo-web-browser",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      [
+        "expo-notifications",
+        {
+          "color": "#4A2C1C"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false,

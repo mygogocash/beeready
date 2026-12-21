@@ -19,6 +19,8 @@ const TINT_ICONS: Partial<Record<IconName, ImageSourcePropType>> = {
   'home-arch': require('../../assets/icons/home-arch.png'),
   heart: require('../../assets/icons/heart.png'),
   'calendar-check': require('../../assets/icons/calendar-check.png'),
+  bell: require('../../assets/icons/bell.png'),
+  settings: require('../../assets/icons/settings.png'),
 };
 const BOOKMARK_FILL: ImageSourcePropType = require('../../assets/icons/bookmark-fill.png');
 

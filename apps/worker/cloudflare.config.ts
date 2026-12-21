@@ -206,6 +206,9 @@ const GUEST_CLEANUP_CRON = "17 20 * * *";
 // Every hour: the purge queue only. scheduled() in src/index.ts tells the two apart by the hour
 // field: "*" is this hourly run.
 const PURGE_QUEUE_CRON = "47 * * * *";
+// Every 15 minutes: notifications (study reminders at each learner's time, official dates, trial, nudge).
+// Same string as NOTICE_CRON in src/notices.ts, which scheduled() matches.
+const NOTICE_CRON = "*/15 * * * *";
 
 // The app's pages go through the Worker first, only so that maintenance mode can answer them
 // (src/maintenance.ts); everything else passes straight to the static assets. Static files that
@@ -418,7 +421,7 @@ export default defineConfig((ctx) => {
 				POSTHOG_HOST: bindings.text(local ? (devVars.POSTHOG_HOST ?? mode.posthogHost) : mode.posthogHost),
 			},
 			exports: WORKER_EXPORTS,
-			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON }), triggers.scheduled({ schedule: PURGE_QUEUE_CRON })],
+			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON }), triggers.scheduled({ schedule: PURGE_QUEUE_CRON }), triggers.scheduled({ schedule: NOTICE_CRON })],
 		},
 	};
 });

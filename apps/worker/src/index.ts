@@ -66,6 +66,7 @@ import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
+import { NOTICE_CRON, runNoticeJob } from './notices';
 import { SETTING_KEYS, type SettingKey, activeOfficialDates, activePricing, loadSettings, maxDevices, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
 import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from './reports';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
@@ -981,6 +982,13 @@ export default {
    * in the invocation's subrequest budget, then delete guests inactive for 90 days.
    */
   async scheduled(controller, env, ctx) {
+    // Every 15 minutes: notifications only (notices.ts).
+    if (controller.cron.trim() === NOTICE_CRON) {
+      if (maintenanceOn(env.MAINTENANCE)) return;
+      const sent = await runNoticeJob(env, progressOf(ctx));
+      if (sent.study + sent.dates + sent.trial + sent.nudge > 0) console.log(JSON.stringify({ event: 'notice_job', ...sent }));
+      return;
+    }
     // The hourly trigger is the one whose hour field is "*".
     const daily = controller.cron.trim().split(/\s+/)[1] !== '*';
     // Objects whose erase failed are not retried again in this invocation.

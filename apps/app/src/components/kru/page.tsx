@@ -1,7 +1,7 @@
 import { type Avatar, bangkokDay, copyrightLine, formatThaiDate, trialPillText } from '@beeready/shared';
 import { type Href, router, useGlobalSearchParams, usePathname } from 'expo-router';
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -25,10 +25,13 @@ import {
   ToastView,
   TrialPill,
 } from '@/components/bee';
+import { Icon } from '@/components/bee/icons';
 import { KruTabBar, TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
+import { useNotices } from '@/lib/kru-notices';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
+import { usePushRouting } from '@/lib/push';
 import { markLiffSignedOut } from '@/lib/liff-auto-login';
 import { useMaxDevices } from '@/lib/max-devices';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
@@ -49,10 +52,45 @@ function paidPill(me: { trial: { state: string }; passUntil?: number | null; pas
   return `⭐ ${me.passPlan === 'year' ? 'รายปี' : 'รายเดือน'} ถึง ${formatThaiDate(bangkokDay(me.passUntil)).replace(/\d\d(\d\d)$/, '$1')}`;
 }
 
-function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
+/** Phone-size website (L, 2026-12-21): a smaller logo, so the bell fits beside the avatar. After mount only (hydration). */
+function useNarrowWeb(): boolean {
+  const width = useWindowDimensions().width;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return Platform.OS === 'web' && mounted && width < 768;
+}
+
+/** The website's bell (header, beside the avatar): opens the inbox; the honey count = unread. */
+function BellButton({ unread }: { unread: number }) {
+  return (
+    <Pressable
+      testID="header-bell"
+      accessibilityRole="link"
+      accessibilityLabel={unread > 0 ? `การแจ้งเตือน ${unread} รายการใหม่` : 'การแจ้งเตือน'}
+      onPress={() => router.push('/kru/notifications')}
+      className="h-11 w-11 items-center justify-center rounded-full border border-cocoa-900 bg-white active:bg-hive-200"
+    >
+      <Icon name="bell" size={20} color="#2B1A10" />
+      {unread > 0 ? (
+        <View pointerEvents="none" className="absolute -right-2 -top-1.5 h-[22px] min-w-[22px] items-center justify-center rounded-full border border-cocoa-900 bg-hive-500 px-1">
+          <Text variant="caption" weight="bold" style={{ fontSize: 12, lineHeight: 16 }}>
+            {unread > 99 ? '99+' : String(unread)}
+          </Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?: boolean }) {
   const trialDays = useTrialDays();
   const me = useKruMe(auth ? { redirect: false, requireProfile: false, enabled: auth !== 'login' } : undefined);
   const [open, setOpen] = useState(false);
+  const narrow = useNarrowWeb();
+  // The app and the LINE mini app have the แจ้งเตือน tab instead of the bell.
+  const bell = !!me && !tabs && Platform.OS === 'web';
+  const notices = useNotices(bell ? me.user.id : null);
+  usePushRouting(me?.user.id);
   const pill = me ? paidPill(me) ?? trialPillText(me.trial) : null;
   const name = me?.profile?.nickname ?? me?.user.name ?? '';
   const toLanding = Platform.OS === 'web' && !me;
@@ -60,6 +98,7 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
     <HeaderBar
       homeHref={toLanding ? '/' : '/kru'}
       fullReload={toLanding}
+      logoSize={narrow ? 48 : undefined}
       right={
         auth === 'login' ? (
           <>
@@ -84,6 +123,7 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
                 <TrialPill text={pill} testID="trial-pill" />
               </View>
             ) : null}
+            {bell ? <BellButton unread={notices.unread} /> : null}
             <View>
               <AvatarButton avatar={me.profile ? <AvatarBadge avatar={me.profile.avatar} size={34} /> : null} name={name} open={open} onPress={() => setOpen((o) => !o)} />
               {open && Platform.OS === 'web' ? (
@@ -286,7 +326,7 @@ export function KruPage({
         scrollEventThrottle={200}
         onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
       >
-        <Header auth={auth} />
+        <Header auth={auth} tabs={tabs} />
         {mounted && auth === undefined ? <MeRetry /> : null}
         {/* Blocks fade up into place top to bottom when the page opens (off with reduced motion and SSR pages). */}
         <View className="gap-6 pt-4 md:gap-8 md:pt-8">
@@ -308,7 +348,7 @@ export function KruPage({
         {/* The phone app has the tab bar only (L, 2026-12-21: "why 2 nav bars"): no web footer there. */}
         {tabs ? null : <Footer auth={auth} />}
       </ScrollView>
-      {tabs ? <KruTabBar /> : null}
+      {tabs ? <TabBarWithCount /> : null}
       <KruToast top={Platform.OS === 'web' ? 0 : insets.top} />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
       {mounted && auth === undefined ? <TrialEndedPopup /> : null}
@@ -320,6 +360,13 @@ export function KruPage({
       {page}
     </SafeAreaView>
   );
+}
+
+/** The tab bar with the inbox's unread count on แจ้งเตือน. */
+function TabBarWithCount() {
+  const me = useKruMe({ redirect: false, requireProfile: false });
+  const notices = useNotices(me?.user.id);
+  return <KruTabBar unread={notices.unread} />;
 }
 
 /** Shown when any /api/kru/* call fails with 401 session_evicted (#50): the approved signed-out popup. */

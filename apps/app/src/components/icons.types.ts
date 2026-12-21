@@ -38,6 +38,8 @@ export type IconName =
   | 'home'
   | 'bookmark'
   | 'home-arch'
+  | 'bell'
+  | 'settings'
   | 'heart'
   | 'calendar-check'
   | 'google'

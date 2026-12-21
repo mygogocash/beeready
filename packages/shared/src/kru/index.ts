@@ -14,3 +14,4 @@ export * from './portfolio';
 export * from './print';
 export * from './majors';
 export * from './r2-schema';
+export * from './notices';
