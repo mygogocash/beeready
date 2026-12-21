@@ -127,9 +127,12 @@ describe('content/kru import and export', () => {
     const { importKruContent } = await import('../src/lib/kru-import')
     const { kruExportPreview } = await import('../src/lib/kru-content')
     const { payload } = local
+    const { readdirSync } = await import('node:fs')
+    const { REPO_ROOT: root } = await import('../src/lib/pack-files')
+    const lessonFiles = readdirSync(`${root}/content/kru/lessons`).filter((f) => f.endsWith('.json')).length
     const first = await importKruContent(payload)
     expect(first.questions).toBeGreaterThan(0)
-    expect(first.lessons).toBe(3)
+    expect(first.lessons).toBe(lessonFiles)
     expect(first.sets).toBeGreaterThan(0)
     const again = await importKruContent(payload)
     expect(again.questions + again.lessons + again.sets).toBe(0)
