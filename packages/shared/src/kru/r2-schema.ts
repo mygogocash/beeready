@@ -84,7 +84,7 @@ export interface KruR2FlashcardsFile {
 }
 
 const PART_IDS = new Set<string>(['a', 'b', 'c']);
-const SET_KINDS = new Set<string>(['subject', 'full']);
+const SET_KINDS = new Set<string>(['subject', 'full', 'lesson']);
 const LESSON_TIERS = new Set<string>(['prestudy', 'textbook', 'atlas']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -132,6 +132,8 @@ function isSetInfo(value: unknown): value is KruSetInfo {
   if (typeof value.kind !== 'string' || !SET_KINDS.has(value.kind)) return false;
   if (value.subjectId !== undefined && !isNonEmptyString(value.subjectId)) return false;
   if (!isOptionalMajorId(value.majorId)) return false;
+  if (value.lessonId !== undefined && !isNonEmptyString(value.lessonId)) return false;
+  if (value.kind === 'lesson' && !isNonEmptyString(value.lessonId)) return false;
   if (typeof value.number !== 'number' || !Number.isInteger(value.number) || value.number < 0) return false;
   if (!isNonEmptyString(value.title)) return false;
   if (!isNonNegativeInt(value.questionCount)) return false;

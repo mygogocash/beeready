@@ -73,7 +73,8 @@ export interface KruLessonInfo {
   ready: boolean;
 }
 
-export type KruSetKind = 'subject' | 'full';
+/** 'lesson' sets drill one lesson (20 questions) and are listed on that lesson's page. */
+export type KruSetKind = 'subject' | 'full' | 'lesson';
 
 /**
  * One timed sitting of a full set. The real ภาค ก runs as three separate sittings, one per subject,
@@ -112,6 +113,8 @@ export interface KruSetInfo {
   subjectId?: string;
   /** Major-specific practice sets only (วิชาเอก). */
   majorId?: KruMajorId;
+  /** 'lesson' sets only: the lesson this set drills. */
+  lessonId?: string;
   /** Number shown as "ชุดที่ N" inside its subject (or among the part's full sets). */
   number: number;
   title: string;
@@ -159,12 +162,17 @@ export function setsOf(catalog: KruCatalog, partId: KruPartId, subjectId?: strin
   const part = kruPart(catalog, partId);
   const subjectOrder = new Map(part?.subjects.map((s, i) => [s.id, i]) ?? []);
   return catalog.sets
-    .filter((s) => s.partId === partId && (!subjectId || s.subjectId === subjectId))
+    .filter((s) => s.partId === partId && s.kind !== 'lesson' && (!subjectId || s.subjectId === subjectId))
     .sort(
       (a, b) =>
         (a.kind === 'full' ? -1 : subjectOrder.get(a.subjectId ?? '') ?? 99) -
           (b.kind === 'full' ? -1 : subjectOrder.get(b.subjectId ?? '') ?? 99) || a.number - b.number,
     );
+}
+
+/** A lesson's own practice sets (kind 'lesson'), in order. They are listed on the lesson page, not with the part's sets. */
+export function lessonSetsOf(catalog: KruCatalog, lessonId: string): KruSetInfo[] {
+  return catalog.sets.filter((s) => s.kind === 'lesson' && s.lessonId === lessonId).sort((a, b) => a.number - b.number);
 }
 
 /** Structural problems in a catalog (empty when fine). Used by tests and by the content build. */
