@@ -195,7 +195,7 @@ const MAX_BODY_ANSWERS = 300;
 
 type Store = { [K in KruOp]: (input?: Parameters<KruStore[K]>[0]) => Promise<ReturnType<KruStore[K]>> };
 
-function storeFor(ns: DurableObjectNamespace<UserProgress>, userId: string): Store {
+export function storeFor(ns: DurableObjectNamespace<UserProgress>, userId: string): Store {
   const stub = ns.getByName(kruObjectName(userId));
   return new Proxy({} as Store, {
     get: (_t, op: string) => (input?: unknown) => (stub.kru as (op: string, input?: unknown) => Promise<unknown>)(op, input),
@@ -591,7 +591,7 @@ export function kruRoutes(deps: KruDeps) {
       trial: w.trial,
       passUntil: w.trial.passUntil ?? null,
       passPlan: w.trial.passUntil
-        ? ((await c.env.DB.prepare('SELECT plan FROM pass WHERE user_id = ? AND revoked_at IS NULL ORDER BY expires_at DESC LIMIT 1').bind(w.user.id).first<{ plan: 'month' | 'year' }>())?.plan ?? null)
+        ? ((await c.env.DB.prepare("SELECT plan FROM pass WHERE user_id = ? AND revoked_at IS NULL AND plan != 'grant' ORDER BY expires_at DESC LIMIT 1").bind(w.user.id).first<{ plan: 'month' | 'year' }>())?.plan ?? null)
         : null,
       planSource: w.trial.planSource,
       profile,

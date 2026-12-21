@@ -47,6 +47,10 @@ export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
   { table: 'pp_order', column: 'user_id' },
   // Unique usernames (kru/routes.ts): freed when the account goes.
   { table: 'kru_username', column: 'user_id' },
+  // Admin learner page (admin-learners.ts): device history, team notes and added days.
+  { table: 'device_log', column: 'user_id' },
+  { table: 'admin_note', column: 'user_id' },
+  { table: 'day_grant', column: 'user_id' },
 ];
 
 /** Better Auth tables with a user_id column; the user row itself is deleted last. */
