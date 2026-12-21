@@ -127,7 +127,7 @@ export default function ReceiptPage() {
               <PT className="font-bold text-[#1F7A43]">{row.refunded ? 'คืนเงินแล้ว' : '✓ ชำระแล้ว'}</PT>
             </View>
           </View>
-          <PT className="mt-10 text-center text-[13px] text-[#6A5646]">{`ขอบคุณที่เตรียมสอบกับ ${SITE_CONFIG.name} · ติดต่อ ${SITE_CONFIG.supportEmail}`}</PT>
+          <PT className="mt-10 text-center text-[13px] text-[#6A5646]">{`ขอบคุณที่เตรียมสอบกับ ${SITE_CONFIG.name} · ติดต่อ ${SITE_CONFIG.supportEmail} · LINE ${SITE_CONFIG.lineOaHandle}`}</PT>
         </View>
       )}
     </ScrollView>

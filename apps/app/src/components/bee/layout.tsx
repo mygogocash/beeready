@@ -3,6 +3,8 @@ import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
+import { openLineOa } from '@/lib/support';
+
 import { Art, type ArtName, BrandMark } from './art';
 import { ChevronDown } from './icons';
 import { spaceActivates } from './keys';
@@ -148,9 +150,9 @@ export function FooterBar({
             </Link>
           ))}
         </View>
-        <View className="rounded-full bg-hive-500 px-5 py-2.5">
+        <Pressable accessibilityRole="link" accessibilityLabel={lineLabel} onPress={openLineOa} testID="footer-line" className="min-h-[44px] justify-center rounded-full bg-hive-500 px-5 py-2.5 active:bg-hive-700">
           <Text weight="medium">{lineLabel}</Text>
-        </View>
+        </Pressable>
       </View>
       <Text variant="lead" tone="white" className="max-w-[420px]">
         {tagline}

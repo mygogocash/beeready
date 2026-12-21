@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 
-import { Button, Card, Divider, Download, ErrorState, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Pill, Popup, ProgressLine, Text, TextField, TextLink, webTransition } from '@/components/bee';
+import { Button, Card, Divider, SupportLink, Download, ErrorState, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Pill, Popup, ProgressLine, Text, TextField, TextLink, webTransition } from '@/components/bee';
 
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
@@ -252,6 +252,7 @@ export default function Profile() {
 
         </View>
       </View>
+      <SupportLink lead="มีปัญหาเรื่องบัญชีหรือการชำระเงิน?" testID="profile-support" />
     </KruPage>
   );
 }
