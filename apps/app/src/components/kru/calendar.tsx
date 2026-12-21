@@ -82,6 +82,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
           ))}
         </View>
         {/* Apple-style weeks: a hairline above each row, no gaps, no boxes. */}
+        <View>
         {weeks.map((w, i) => (
           <View key={i} className="flex-row border-t border-cocoa-200">
             {w.map((day, j) =>
@@ -92,11 +93,12 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
                   ))}
                 </DayCell>
               ) : (
-                <View key={j} className="h-[50px] min-w-0 flex-1 basis-0 md:h-[60px]" />
+                <View key={j} className="h-[56px] min-w-0 flex-1 basis-0" />
               ),
             )}
           </View>
         ))}
+        </View>
         <View className="mt-1 flex-row flex-wrap items-center gap-x-4 gap-y-1">
           {MARK_TYPES.map((t) => (
             <View key={t} className="flex-row items-center gap-1.5">

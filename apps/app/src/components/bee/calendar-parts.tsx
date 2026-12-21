@@ -49,14 +49,17 @@ export function DayCell({
       accessibilityState={{ selected: !!selected }}
       aria-pressed={!!selected}
       onPress={onPress}
-      className="h-[50px] min-w-0 flex-1 basis-0 items-center gap-[3px] pt-1 active:opacity-70 md:h-[60px]"
+      className="h-[56px] min-w-0 flex-1 basis-0 items-center justify-center active:opacity-70"
     >
       <View className={`h-[34px] w-[34px] items-center justify-center rounded-full ${fill} ${ring}`}>
         <Text variant="body" weight={today || selected ? 'bold' : 'regular'}>
           {day}
         </Text>
       </View>
-      <View className="h-[7px] flex-row items-center justify-center gap-[3px]">{children}</View>
+      {/* The dots hang under the number without moving it: the number stays centred between the week lines. */}
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 2 }} className="h-[7px] flex-row items-center justify-center gap-[3px]">
+        {children}
+      </View>
     </Pressable>
   );
 }
