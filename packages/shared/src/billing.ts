@@ -97,6 +97,67 @@ export function activePromo(s: Pick<PromoSetting, 'promos'>, now: number): Promo
   return s.promos?.find((p) => p.startsAt <= now && now < p.endsAt) ?? null;
 }
 
+/**
+ * How exam sets are put together (admin ข้อสอบ · ตั้งค่าการจัดชุด, L 2026-12-21). Saved now; the set
+ * builder reads it once the question bank is big enough for backup sets.
+ */
+export interface SetRules {
+  /** Full set: questions per subject (subject id -> count) and minutes. */
+  perSubject: Record<string, number>;
+  minutes: number;
+  /** Per-lesson split of a subject's questions: by bank size, or set by hand later. */
+  perLesson: 'bank' | 'manual';
+  /** Difficulty mix in %, easy · medium · hard (adds up to 100). */
+  mix: [number, number, number];
+  /** Backup sets kept ready per kind (full, each subject, each lesson). */
+  backups: number;
+  /** Fixed sets everyone takes first, then sets built per learner. */
+  fixedSets: number;
+  perLearner: boolean;
+  /** At most this many questions from one original (similar questions) in a set. */
+  maxPerOrigin: number;
+  /** A question seen before may come back after this many days, once unseen ones run out. */
+  repeatAfterDays: number;
+  /** Share of a set tilted to the learner's weak subjects (0 = off). */
+  weakTiltPct: number;
+}
+export const DEFAULT_SET_RULES: SetRules = {
+  perSubject: { 'a-analysis': 50, 'a-english': 50, 'a-teacher': 50 },
+  minutes: 180,
+  perLesson: 'bank',
+  mix: [30, 50, 20],
+  backups: 10,
+  fixedSets: 5,
+  perLearner: true,
+  maxPerOrigin: 1,
+  repeatAfterDays: 30,
+  weakTiltPct: 20,
+};
+export function isSetRules(v: unknown): v is SetRules {
+  const p = v as Partial<SetRules> | null;
+  const int = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+  const subjects = p.perSubject && typeof p.perSubject === 'object' && !Array.isArray(p.perSubject) ? Object.entries(p.perSubject) : null;
+  return (
+    !!subjects &&
+    subjects.length > 0 &&
+    subjects.length <= 10 &&
+    subjects.every(([k, n]) => /^[a-z0-9-]{2,40}$/.test(k) && int(n, 0, 500)) &&
+    int(p.minutes, 1, 600) &&
+    (p.perLesson === 'bank' || p.perLesson === 'manual') &&
+    Array.isArray(p.mix) &&
+    p.mix.length === 3 &&
+    p.mix.every((n) => int(n, 0, 100)) &&
+    p.mix[0] + p.mix[1] + p.mix[2] === 100 &&
+    int(p.backups, 1, 50) &&
+    int(p.fixedSets, 0, 100) &&
+    typeof p.perLearner === 'boolean' &&
+    int(p.maxPerOrigin, 1, 10) &&
+    int(p.repeatAfterDays, 1, 3650) &&
+    int(p.weakTiltPct, 0, 50)
+  );
+}
+
 /** Sign-in limit (admin /settings): how many devices may be signed in to one account at once. */
 export interface SessionSetting {
   maxDevices: number;

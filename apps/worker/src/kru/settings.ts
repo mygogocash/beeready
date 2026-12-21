@@ -21,9 +21,11 @@ import {
   type Pricing,
   type PromoSetting,
   type SessionSetting,
+  type SetRules,
+  isSetRules,
 } from '@beeready/shared';
 
-export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo', 'sessions', 'learning'] as const;
+export const SETTING_KEYS = ['official-dates', 'full-sets', 'pricing', 'promo', 'sessions', 'learning', 'set-rules'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 export type FullSetTime = { setId: string; minutes: number; confirmed: boolean };
 
@@ -31,7 +33,8 @@ export type FullSetTime = { setId: string; minutes: number; confirmed: boolean }
 export function parseSetting(
   key: string,
   value: unknown,
-): OfficialDate[] | FullSetTime[] | Pricing | PromoSetting | SessionSetting | LearningSetting | null {
+): OfficialDate[] | FullSetTime[] | Pricing | PromoSetting | SessionSetting | LearningSetting | SetRules | null {
+  if (key === 'set-rules') return isSetRules(value) ? value : null;
   if (key === 'pricing') return isPricing(value) ? value : null;
   if (key === 'promo') return isPromoSetting(value) ? value : null;
   if (key === 'sessions') return isSessionSetting(value) ? value : null;

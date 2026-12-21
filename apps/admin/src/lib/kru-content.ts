@@ -17,6 +17,7 @@ const SETTING_FIELD: Record<SettingKey, string> = {
   promo: 'promo',
   sessions: 'sessions',
   learning: 'learning',
+  'set-rules': 'setRules',
 }
 
 /** The files the published lessons and sets would write to content/kru. Writes nothing. */

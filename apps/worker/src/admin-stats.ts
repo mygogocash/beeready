@@ -99,6 +99,33 @@ export function adminStatsRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     return c.json(await adminOverview(c.env), 200, noStore);
   });
 
+  /**
+   * Exam-set numbers for the admin set table: people who finished each set, and reports per
+   * question, in the last `days` days (7, 30, 90; anything else = all time).
+   */
+  app.get('/admin/sets/stats', async (c) => {
+    const denied = await requireAdminToken(c);
+    if (denied) return denied;
+    const d = Number(c.req.query('days'));
+    const since = d === 7 || d === 30 || d === 90 ? Date.now() - d * 86_400_000 : 0;
+    const [runs, reports] = await c.env.DB.batch([
+      c.env.DB.prepare(`SELECT set_id AS id, COUNT(*) AS n FROM set_run WHERE finished_at >= ? GROUP BY set_id`).bind(since),
+      c.env.DB.prepare(`SELECT question_id AS id, COUNT(*) AS n FROM question_report WHERE created_at >= ? GROUP BY question_id`).bind(since),
+    ]);
+    const map = (r: D1Result) => Object.fromEntries((r.results as { id: string; n: number }[]).map((x) => [x.id, x.n]));
+    return c.json({ runs: map(runs!), reports: map(reports!) }, 200, noStore);
+  });
+
+  /** People who opened each lesson in the last `days` days (7, 30, 90; anything else = all time). */
+  app.get('/admin/lessons/stats', async (c) => {
+    const denied = await requireAdminToken(c);
+    if (denied) return denied;
+    const d = Number(c.req.query('days'));
+    const since = d === 7 || d === 30 || d === 90 ? Date.now() - d * 86_400_000 : 0;
+    const rows = await c.env.DB.prepare(`SELECT lesson_id AS id, COUNT(*) AS n FROM lesson_read WHERE read_at >= ? GROUP BY lesson_id`).bind(since).all<{ id: string; n: number }>();
+    return c.json({ reads: Object.fromEntries(rows.results.map((r) => [r.id, r.n])) }, 200, noStore);
+  });
+
   /** Spots taken per promo (key = PromoRun.id; "launch" = the single launch promo). */
   app.get('/admin/promos/usage', async (c) => {
     const denied = await requireAdminToken(c);
