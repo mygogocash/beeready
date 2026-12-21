@@ -10,7 +10,7 @@ import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPopup, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
-import { showToast, toastError } from '@/lib/kru-toast';
+import { showDone, showToast, toastError } from '@/lib/kru-toast';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { saveFile } from '@/lib/save-file';
 import { deleteAccount, exportMyData } from '@/lib/store';
@@ -55,7 +55,8 @@ export default function Profile() {
         () => true,
         () => false,
       );
-      showToast(fresh ? 'บันทึกแล้ว' : 'บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด');
+      if (fresh) showDone('บันทึกแล้ว');
+      else showToast('บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด');
     } finally {
       setSaving(false);
     }
@@ -88,11 +89,12 @@ export default function Profile() {
           busy={saving}
           onClose={() => setEditAvatar(false)}
           onSave={async (a) => {
+            // บันทึก closes the popup at once (L, 2026-12-21); a failed save shows the error toast on the page.
+            setEditAvatar(false);
             try {
               if (JSON.stringify(a) !== JSON.stringify(p.avatar)) await save(me.user.id, { avatar: a });
-              setEditAvatar(false);
             } catch (e) {
-              showToast(formError(e) ?? 'บันทึกไม่สำเร็จ ลองอีกครั้ง');
+              showToast(formError(e) ?? 'บันทึกไม่สำเร็จ ลองอีกครั้ง', 'error');
             }
           }}
         />
