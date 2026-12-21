@@ -792,7 +792,10 @@ test.describe('consent', () => {
       });
       await id(page, 'tab-me').click();
       await id(page, 'google-signin').click();
-      await expect.poll(() => page.evaluate(() => localStorage.getItem('bee.analytics.google-link')), { timeout: 10_000 }).not.toBeNull();
+      // The click navigates, so an evaluate can hit a destroyed context: treat that as 'not yet' and poll again.
+      await expect
+        .poll(() => page.evaluate(() => localStorage.getItem('bee.analytics.google-link')).catch(() => null), { timeout: 10_000 })
+        .not.toBeNull();
 
       // The other tab adopts the Google session first, before the returning tab finishes the draft.
       await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
