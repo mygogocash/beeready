@@ -127,8 +127,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
       {/* One greeting, no bee beside it (L, 2026-12-21: the bee pulled the eye from the logo); the notebook line
           sits under it, not on the same line. */}
       {g ? (
-        <View testID="home-greeting" className="gap-2">
-          <Text variant="h2">{g.hello}</Text>
+        <View testID="home-greeting" className="gap-1">
+          <Text variant="h1">{g.hello}</Text>
           <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
             {g.affirmation ? (
               <View style={{ backgroundColor: color.honey }} className="rounded-[4px] px-1">
@@ -157,11 +157,12 @@ function HomeBody({ me }: { me: KruMeResponse }) {
               {focusPart ? `ควรเน้น ${focusPart.title} ก่อน` : "ภาพรวมการเตรียมสอบ"}
             </Text>
           )}
-          <FocusChips items={a.focus} />
+          {a.focus.some((f) => f.pct !== null) ? <FocusChips items={a.focus} /> : null}
         </>
       ) : null}
 
-      <SectionTitle title="ภาคสอบ" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" />
+      {/* New learners: the parts follow the greeting closely (L, 2026-12-21: "too big space"). */}
+      <SectionTitle title="ภาคสอบ" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" tight={!a || analysis.data!.empty} />
       {/* Phones: the 3 ภาค cards slide sideways (L, 2026-12-20); tablets stack, desktop sits in one row. */}
       <PartRow narrow={narrow}>
         {catalog.parts.map((p) => {

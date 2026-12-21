@@ -168,9 +168,9 @@ export function FooterBar({
 }
 
 /** Section heading: highlighted title tag + a short line beside it ("Parts", "Overall Lessons"). */
-export function SectionHeading({ title, sub, right, testID }: { title: string; sub?: string; right?: ReactNode; testID?: string }) {
+export function SectionHeading({ title, sub, right, testID, tight }: { title: string; sub?: string; right?: ReactNode; testID?: string; tight?: boolean }) {
   return (
-    <View testID={testID} className="mt-10 flex-row flex-wrap items-center justify-between gap-4 md:mt-[70px]">
+    <View testID={testID} className={`${tight ? 'mt-2 md:mt-10' : 'mt-10 md:mt-[70px]'} flex-row flex-wrap items-center justify-between gap-4`}>
       <View className="min-w-full flex-1 flex-row flex-wrap items-center gap-x-10 gap-y-3 sm:min-w-0">
         <View className="rounded-[7px] bg-hive-500 px-2">
           <Text variant="h2">{title}</Text>

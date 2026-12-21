@@ -37,7 +37,7 @@ const ADD_STYLE: Record<MarkType, string> = {
 };
 
 function Dot({ mark }: { mark: CalendarMark }) {
-  return <MarkSwatch kind={mark.type} plan={mark.source === 'plan'} size={9} />;
+  return <MarkSwatch kind={mark.type} plan={mark.source === 'plan'} size={7} round />;
 }
 
 export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; onChanged: () => void }) {
@@ -74,24 +74,25 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
             <CircleButton icon="right" size={44} accessibilityLabel="เดือนถัดไป" onPress={() => shift(1)} />
           </View>
         </View>
-        <View className="flex-row gap-1">
+        <View className="flex-row">
           {DOW.map((d) => (
             <Text key={d} variant="caption" tone="muted" className="flex-1 text-center">
               {d}
             </Text>
           ))}
         </View>
+        {/* Apple-style weeks: a hairline above each row, no gaps, no boxes. */}
         {weeks.map((w, i) => (
-          <View key={i} className="flex-row gap-1">
+          <View key={i} className="flex-row border-t border-cocoa-200">
             {w.map((day, j) =>
               day ? (
                 <DayCell key={j} day={Number(day.slice(8))} label={formatThaiDate(day)} selected={day === selected} today={day === data.today} onPress={() => setSelected(day)}>
-                  {(byDay.get(day) ?? []).slice(0, 4).map((m) => (
+                  {(byDay.get(day) ?? []).slice(0, 3).map((m) => (
                     <Dot key={`${m.id}-${m.on}`} mark={m} />
                   ))}
                 </DayCell>
               ) : (
-                <View key={j} className="h-12 min-w-0 flex-1 basis-0 border border-transparent p-1 md:h-[52px] md:p-1.5" />
+                <View key={j} className="h-[50px] min-w-0 flex-1 basis-0 md:h-[60px]" />
               ),
             )}
           </View>

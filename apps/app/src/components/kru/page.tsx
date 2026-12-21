@@ -384,8 +384,8 @@ function MeRetry() {
 }
 
 /** A section heading with its highlight tag ("Parts", "Overall Lessons"). */
-export function SectionTitle({ title, sub, right, testID }: { title: string; sub?: string; right?: ReactNode; testID?: string }) {
-  return <SectionHeading title={title} sub={sub} right={right} testID={testID} />;
+export function SectionTitle({ title, sub, right, testID, tight }: { title: string; sub?: string; right?: ReactNode; testID?: string; tight?: boolean }) {
+  return <SectionHeading title={title} sub={sub} right={right} testID={testID} tight={tight} />;
 }
 
 export function BackLink({ href, label = 'กลับ' }: { href: Href; label?: string }) {

@@ -7,7 +7,9 @@ import { Text } from './text';
  * Calendar building blocks (the month grid lives in components/kru/calendar.tsx).
  * Mark colours from the design: สมัครสอบ honey, วันสอบ cocoa, เรียน light honey, ฝึกทำโจทย์ white with a
  * honey ring, สิ่งที่ต้องทำ white with a cocoa ring. A dashed edge means "suggested plan".
- * The picked day is sky (selection), today has a bold number.
+ * Month grid learned from Apple Calendar (L, 2026-12-21): no boxes, a plain number per day, a thin
+ * line above each week, small dots under the number for marks. Today = honey circle number (Apple's
+ * red), the picked day = sky circle (selection colour); today picked = honey circle with a sky ring.
  */
 export type MarkKind = 'apply' | 'exam' | 'study' | 'practice' | 'todo';
 
@@ -19,8 +21,8 @@ const SWATCH: Record<MarkKind, string> = {
   todo: 'bg-white border-cocoa-900',
 };
 
-export function MarkSwatch({ kind, plan, size = 10 }: { kind: MarkKind; plan?: boolean; size?: number }) {
-  return <View style={{ width: size, height: size, borderStyle: plan ? 'dashed' : 'solid' }} className={`rounded-[3px] border ${SWATCH[kind]}`} />;
+export function MarkSwatch({ kind, plan, size = 10, round }: { kind: MarkKind; plan?: boolean; size?: number; round?: boolean }) {
+  return <View style={{ width: size, height: size, borderStyle: plan ? 'dashed' : 'solid' }} className={`${round ? 'rounded-full' : 'rounded-[3px]'} border ${SWATCH[kind]}`} />;
 }
 
 export function DayCell({
@@ -38,6 +40,8 @@ export function DayCell({
   label: string;
   children?: ReactNode;
 }) {
+  const fill = today ? 'bg-hive-500' : selected ? 'bg-sky-500' : 'bg-transparent';
+  const ring = today && selected ? 'border-2 border-sky-700' : 'border-2 border-transparent';
   return (
     <Pressable
       accessibilityRole="button"
@@ -45,12 +49,14 @@ export function DayCell({
       accessibilityState={{ selected: !!selected }}
       aria-pressed={!!selected}
       onPress={onPress}
-      className={`h-12 min-w-0 flex-1 basis-0 gap-0.5 overflow-hidden rounded-[10px] border p-1 md:h-[52px] md:p-1.5 ${selected ? 'border-cocoa-900 bg-sky-100' : 'border-cocoa-200 bg-white active:bg-hive-200'}`}
+      className="h-[50px] min-w-0 flex-1 basis-0 items-center gap-[3px] pt-1 active:opacity-70 md:h-[60px]"
     >
-      <Text variant="caption" weight={today ? 'bold' : 'regular'} className={today ? 'underline' : ''}>
-        {day}
-      </Text>
-      <View className="flex-row flex-wrap gap-0.5">{children}</View>
+      <View className={`h-[34px] w-[34px] items-center justify-center rounded-full ${fill} ${ring}`}>
+        <Text variant="body" weight={today || selected ? 'bold' : 'regular'}>
+          {day}
+        </Text>
+      </View>
+      <View className="h-[7px] flex-row items-center justify-center gap-[3px]">{children}</View>
     </Pressable>
   );
 }
