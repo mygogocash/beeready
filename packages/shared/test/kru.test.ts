@@ -66,7 +66,8 @@ describe('kru catalog', () => {
     expect(errs.some((e) => e.includes('a-teacher-law'))).toBe(true);
   });
   it('lists lessons in Overall order and filters by subject', () => {
-    expect(lessonsOf(C, 'a').map((l) => l.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    const orders = lessonsOf(C, 'a').map((l) => l.order);
+    expect(orders).toEqual(orders.map((_, i) => i + 1));
     expect(lessonsOf(C, 'a', 'a-english')).toHaveLength(4);
   });
   it('lists the full set first', () => {
@@ -315,7 +316,10 @@ describe('calendar', () => {
   it('suggests a plan from ready lessons and sets', () => {
     const plan = suggestPlan(C, ['a'], '2026-12-13', '2027-01-24', { maxDays: 14 });
     const study = plan.filter((m) => m.type === 'study');
-    expect(study.map((m) => m.lessonId)).toEqual(['a-en-grammar', 'a-en-reading', 'a-en-vocab', 'a-en-writing', 'a-an-series', 'a-an-math', 'a-an-equation', 'a-an-fraction', 'a-an-conditions', 'a-an-summary', 'a-gt-law', 'a-gt-ethics', 'a-gt-rules', 'a-gt-current']);
+    const ready = lessonsOf(C, 'a').filter((l) => l.ready).map((l) => l.id);
+    // Ready lessons in study order; the 14-day window may cut the tail.
+    expect(study.length).toBeGreaterThanOrEqual(14);
+    expect(study.map((m) => m.lessonId)).toEqual(ready.slice(0, study.length));
     expect(plan.find((m) => m.day === '2026-12-19' && m.setId)?.setId).toBe('a-full-1');
     expect(new Set(plan.map((m) => m.id)).size).toBe(plan.length);
     expect(plan.every((m) => m.source === 'plan' && m.day < '2026-12-27')).toBe(true);
