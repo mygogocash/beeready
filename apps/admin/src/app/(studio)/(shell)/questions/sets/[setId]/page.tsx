@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation.js'
 
 import { as, requireStaff } from '@/studio/server'
 import { SetActions } from '@/studio/components/set-actions'
-import { SUBJECTS, SUBJECT_TITLE, loadSetStats, setInfo, setName } from '@/studio/exam-sets'
+import { SUBJECTS, SUBJECT_TITLE, liveSetName, loadLiveSet, loadSetStats, setInfo, setName } from '@/studio/exam-sets'
 import { bankQuestion, bankQuestions } from '@/studio/question-bank'
 import { Icon } from '@/studio/ui/icons'
 
@@ -18,10 +18,16 @@ export default async function SetPage({ params, searchParams }: { params: Promis
   const staff = await requireStaff()
   const { setId } = await params
   const pick = [(await searchParams).pick].flat()[0] ?? ''
-  const found = await staff.payload.find({ collection: 'practice-sets', where: { setId: { equals: setId } }, limit: 1, depth: 0, ...as(staff) })
+  // The set as learners get it now (live from the app); the admin's own copy only when the app has none.
+  const [found, live] = await Promise.all([
+    staff.payload.find({ collection: 'practice-sets', where: { setId: { equals: setId } }, limit: 1, depth: 0, ...as(staff) }),
+    loadLiveSet(setId),
+  ])
   const set = found.docs[0]
-  if (!set) notFound()
-  const ids = Array.isArray(set.questionIds) ? (set.questionIds as string[]) : []
+  const liveSet = live.state === 'ok' ? live.data : null
+  if (!set && !liveSet) notFound()
+  const ids = liveSet ? liveSet.questions.map((q) => q.id) : Array.isArray(set?.questionIds) ? (set.questionIds as string[]) : []
+  const liveById = new Map(liveSet?.questions.map((q) => [q.id, q]))
   const [cms, stats] = await Promise.all([
     staff.payload.find({ collection: 'questions', where: { questionId: { in: ids.length ? ids : ['-'] } }, pagination: false, depth: 0, select: { questionId: true }, ...as(staff) }),
     loadSetStats('all'),
@@ -29,7 +35,7 @@ export default async function SetPage({ params, searchParams }: { params: Promis
   const cmsId = new Map(cms.docs.map((q) => [q.questionId, q.id]))
   const reports = stats.state === 'ok' ? stats.data.reports : {}
   const info = setInfo(setId)
-  const questions = ids.map((id, i) => ({ id, n: i + 1, q: bankQuestion(id), reported: reports[id] ?? 0 }))
+  const questions = ids.map((id, i) => ({ id, n: i + 1, q: liveById.get(id) ?? bankQuestion(id), reported: reports[id] ?? 0 }))
   const picked = questions.find((x) => x.id === pick) ?? null
   const inSet = new Set(ids)
   const candidates = picked?.q
@@ -48,9 +54,9 @@ export default async function SetPage({ params, searchParams }: { params: Promis
           <Icon name="arrow-left" size={18} />
         </Link>
         <div>
-          <h1 className="text-[24px] font-bold leading-8 text-fu-ink">{setName(setId, set.title)}</h1>
+          <h1 className="text-[24px] font-bold leading-8 text-fu-ink">{info || !liveSet ? setName(setId, set?.title ?? setId) : liveSetName(liveSet.info)}</h1>
           <p className="text-fu-muted">
-            <span className="font-fu-mono">{setId}</span> · {ids.length} ข้อ{info?.minutes ? ` · ${info.minutes} นาที` : ''} · ข้อสอบจริงในระบบตอนนี้
+            <span className="font-fu-mono">{setId}</span> · {ids.length} ข้อ{info?.minutes ? ` · ${info.minutes} นาที` : ''} · {liveSet ? 'ข้อสอบจริงในแอปตอนนี้' : 'ชุดในแอดมิน (แอปยังไม่ตอบ)'}
           </p>
         </div>
       </div>
@@ -115,10 +121,9 @@ export default async function SetPage({ params, searchParams }: { params: Promis
           ))}
         </ol>
         <SetActions
-          setDocId={set.id}
-          version={set.updatedAt}
+          setDoc={set ? { id: set.id, version: set.updatedAt } : null}
           setId={setId}
-          title={set.title}
+          title={set?.title ?? (liveSet ? liveSetName(liveSet.info) : setId)}
           ids={ids}
           groups={groups.map((g) => ({ title: g.title, items: g.items.map((x) => ({ id: x.id, n: x.n, reported: x.reported > 0 })) }))}
           picked={picked ? { id: picked.id, n: picked.n, editId: cmsId.get(picked.id) ?? null } : null}

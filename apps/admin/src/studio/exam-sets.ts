@@ -40,3 +40,62 @@ export const isLessonStats = (b: unknown): b is LessonStats => !!b && typeof b =
 export async function loadLessonStats(period: Period) {
   return workerAdmin<LessonStats>(process.env as Record<string, string | undefined>, `lessons/stats?days=${period}`, isLessonStats)
 }
+
+/**
+ * The live bank from the app (R2 manifest + bundled catalog): every set learners can take now, the
+ * question counts per subject and lesson, and reports per set for the chosen period.
+ */
+export type LiveSet = { id: string; partId: string; kind: string; subjectId?: string; number: number; title: string; questionCount: number }
+export type LiveBank = {
+  source: 'r2' | 'bundled'
+  version: string | null
+  updatedAt: string | null
+  totalQuestions: number
+  sets: LiveSet[]
+  bySubject: Record<string, number>
+  byTopic: Record<string, number>
+  reported: Record<string, number>
+  matches?: string[]
+}
+const isLiveSet = (s: unknown): s is LiveSet =>
+  !!s && typeof s === 'object' && typeof (s as LiveSet).id === 'string' && typeof (s as LiveSet).partId === 'string' && typeof (s as LiveSet).questionCount === 'number'
+export const isLiveBank = (b: unknown): b is LiveBank =>
+  !!b &&
+  typeof b === 'object' &&
+  typeof (b as LiveBank).totalQuestions === 'number' &&
+  Array.isArray((b as LiveBank).sets) &&
+  (b as LiveBank).sets.every(isLiveSet) &&
+  isCounts((b as LiveBank).bySubject) &&
+  isCounts((b as LiveBank).byTopic) &&
+  isCounts((b as LiveBank).reported)
+
+export async function loadLiveBank(period: Period, q = '') {
+  const query = new URLSearchParams({ days: period, ...(q ? { q } : {}) })
+  return workerAdmin<LiveBank>(process.env as Record<string, string | undefined>, `bank?${query}`, isLiveBank, { timeoutMs: 20_000 })
+}
+
+export type LiveQuestion = {
+  id: string
+  subjectId: string
+  topicId: string
+  prompt: string
+  passage?: string
+  choices: string[]
+  answerIndex: number
+  explanation?: string
+  steps?: string[]
+  calc?: string[]
+}
+export type LiveSetContent = { info: LiveSet; source: 'r2' | 'bundled'; questions: LiveQuestion[] }
+const isLiveSetContent = (b: unknown): b is LiveSetContent =>
+  !!b && typeof b === 'object' && isLiveSet((b as LiveSetContent).info) && Array.isArray((b as LiveSetContent).questions)
+
+export async function loadLiveSet(setId: string) {
+  return workerAdmin<LiveSetContent>(process.env as Record<string, string | undefined>, `bank/sets/${encodeURIComponent(setId)}`, isLiveSetContent, { timeoutMs: 10_000 })
+}
+
+/** setName for a set the bundled catalog does not know (the live R2 sets). */
+export function liveSetName(s: Pick<LiveSet, 'partId' | 'kind' | 'subjectId' | 'number'>): string {
+  const what = s.kind === 'full' ? 'ชุดเต็ม' : SUBJECT_TITLE[s.subjectId ?? ''] ?? s.kind
+  return `${PART_TITLE[s.partId] ?? s.partId} - ${what} (ชุดที่ ${s.number})`
+}

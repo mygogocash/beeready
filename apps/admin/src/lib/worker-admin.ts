@@ -20,7 +20,7 @@ export async function workerAdmin<T>(
   env: Record<string, string | undefined>,
   path: string,
   isValid: (body: unknown) => body is T,
-  init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown; timeoutMs?: number } = {},
   fetcher: typeof fetch = fetch,
 ): Promise<WorkerAdminResult<T>> {
   const token = env.SETTINGS_WRITE_TOKEN?.trim()
@@ -34,7 +34,7 @@ export async function workerAdmin<T>(
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: 'no-store',
       redirect: 'manual',
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(init.timeoutMs ?? 5_000),
     })
     if (!res.ok) return { state: 'error', message: `แอปตอบกลับ ${res.status}` }
     const body: unknown = await res.json()

@@ -149,4 +149,21 @@ describe("admin slips", () => {
 		expect((await admin("GET", "/admin/lessons/stats?days=all")).body.reads["a-an-math"]).toBeGreaterThanOrEqual(1);
 		expect((await admin("GET", "/admin/lessons/stats?days=30")).body.reads["a-an-math"] ?? 0).toBe(0);
 	});
+	it("lists the live bank and opens one set with its answers", async () => {
+		const bank = await admin("GET", "/admin/bank");
+		expect(bank.status).toBe(200);
+		expect(bank.body.sets.some((s: { id: string }) => s.id === "a-full-1")).toBe(true);
+		expect(bank.body.totalQuestions).toBeGreaterThan(0);
+		expect(bank.body.bySubject["a-english"]).toBeGreaterThan(0);
+		await env.DB.prepare("INSERT INTO question_report (id, question_id, reason, created_at) VALUES (?, 'kru-en-01', 'unclear', ?)").bind(crypto.randomUUID(), Date.now()).run();
+		const withReports = await admin("GET", "/admin/bank?days=7&q=kru-en-01");
+		expect(withReports.body.reported["a-full-1"]).toBeGreaterThanOrEqual(1);
+		expect(withReports.body.matches).toContain("a-full-1");
+		const set = await admin("GET", "/admin/bank/sets/a-full-1");
+		expect(set.body.info.id).toBe("a-full-1");
+		expect(set.body.questions.length).toBe(set.body.info.questionCount);
+		expect(typeof set.body.questions[0].answerIndex).toBe("number");
+		expect((await admin("GET", "/admin/bank/sets/nope")).status).toBe(404);
+		expect((await admin("GET", "/admin/bank", undefined, null)).status).toBe(404);
+	});
 });
