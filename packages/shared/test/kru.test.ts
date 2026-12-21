@@ -234,7 +234,7 @@ describe('practice', () => {
   const full = kruSet(C, 'a-full-1')!;
   it('suggests 1.5 minutes a question and locks the full set', () => {
     expect(timerPlan(sub)).toEqual({ mode: 'adjustable', suggestedMinutes: 15 });
-    expect(timerPlan(full)).toEqual({ mode: 'locked', minutes: 300, confirmed: true });
+    expect(timerPlan(full)).toEqual({ mode: 'locked', minutes: 300, confirmed: false });
     expect(timeLimitSec(sub, { timerOn: true })).toBe(900);
     expect(timeLimitSec(sub, { timerOn: true, minutes: 20 })).toBe(1200);
     expect(timeLimitSec(sub, { timerOn: false, minutes: 20 })).toBeNull();

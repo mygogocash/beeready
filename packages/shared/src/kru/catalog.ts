@@ -91,7 +91,9 @@ export const KRU_MARKS_PER_QUESTION = 2;
 /**
  * ภาค ก full set, as the real exam: คิดวิเคราะห์ 50 questions in 150 min (09.00-11.30), English 25 in
  * 90 min (13.00-14.30), ข้าราชการที่ดี 25 in 60 min (15.30-16.30). 100 questions, 200 marks, 300 min.
- * Sources are tutoring and news sites, not the official announcement: keep it editable in admin.
+ * ว14/2566 (หลักสูตร ภาค ก, p.7) fixes only the marks per subject (100/50/50) and the pass rule; it gives no
+ * question counts or times (the exam runner sets those, ข้อ 8.2/9.1). The counts and times here come from
+ * tutoring sites, so they stay unconfirmed (minutesConfirmed false) and editable in admin.
  */
 export const KRU_PART_A_SITTINGS: readonly KruSitting[] = [
   { subjectId: 'a-analysis', questions: 50, minutes: 150 },
