@@ -18,6 +18,8 @@ import {
   type KruAttemptState,
   type KruCatalog,
   type KruCatalogResponse,
+  type KruNoticesResponse,
+  parseNoticePrefs,
   type KruFlashcardsResponse,
   type KruSnapshotChanged,
   type KruCalendarResponse,
@@ -75,7 +77,8 @@ import {
 import { type Context, Hono } from 'hono';
 
 import type { Env } from '../env';
-import { passUntil } from '../billing';
+import { PLACEHOLDER_EMAIL, passUntil } from '../billing';
+import { deletePushToken, listNotices, loadPrefs, markRead, savePrefs, savePushToken, validPushToken } from '../notices';
 import { kruObjectName, type UserProgress } from '../progress-do';
 import { promoConfig } from '../promo';
 import { activeLearning, activeOfficialDates, loadSettings, maxDevices } from './settings';
@@ -665,6 +668,75 @@ export function kruRoutes(deps: KruDeps) {
     // ifAbsent: create only (register step 1); an existing profile is kept and sent back.
     const profile: KruProfile = await w.store.putProfile({ profile: parsed.profile, now: Date.now(), today: bangkokDay(Date.now()), ifAbsent: body.ifAbsent === true });
     return c.json({ profile }, 200, noStore);
+  });
+
+  // ---- notifications (notices.ts) -----------------------------------------------------------------
+
+  app.get('/notices', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const body: KruNoticesResponse = await listNotices(c.env.DB, w.user.id);
+    return c.json(body, 200, noStore);
+  });
+
+  app.post('/notices/read', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const body = await readJson<{ ids?: unknown }>(c.req.raw);
+    const ids = Array.isArray(body?.ids) ? body.ids.filter((x): x is string => typeof x === 'string' && x.length < 80) : null;
+    await markRead(c.env.DB, w.user.id, ids);
+    return c.body(null, 204, noStore);
+  });
+
+  /** Settings, and which channels this learner can get at all (LINE sign-in, a real email). */
+  async function noticeSettings(env: Env, userId: string) {
+    const [{ prefs, saved }, line, mail] = await Promise.all([
+      loadPrefs(env.DB, userId),
+      env.DB.prepare(`SELECT 1 AS x FROM account WHERE user_id = ? AND provider_id = 'line' LIMIT 1`).bind(userId).first('x'),
+      env.DB.prepare(`SELECT email FROM user WHERE id = ?`).bind(userId).first<string>('email'),
+    ]);
+    // The page shows the defaults switched on: opening it once keeps them, so the reminder it shows really comes.
+    if (!saved) await savePrefs(env.DB, userId, prefs);
+    return { prefs, has: { line: !!line, email: !!mail && !PLACEHOLDER_EMAIL.test(mail) } };
+  }
+
+  app.get('/notices/prefs', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    return c.json(await noticeSettings(c.env, w.user.id), 200, noStore);
+  });
+
+  app.put('/notices/prefs', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const current = (await loadPrefs(c.env.DB, w.user.id)).prefs;
+    const parsed = parseNoticePrefs(await readJson(c.req.raw), current);
+    if (!parsed.ok) return c.json({ error: 'invalid_prefs', field: parsed.field }, 400, noStore);
+    await savePrefs(c.env.DB, w.user.id, parsed.prefs);
+    return c.json(await noticeSettings(c.env, w.user.id), 200, noStore);
+  });
+
+  app.post('/notices/push', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await writeLimited(c, w.user.id);
+    if (limited) return limited;
+    const body = await readJson<{ token?: unknown; platform?: unknown }>(c.req.raw);
+    if (!validPushToken(body?.token)) return c.json({ error: 'invalid_token' }, 400, noStore);
+    await savePushToken(c.env.DB, w.user.id, body.token, typeof body.platform === 'string' ? body.platform : 'ios');
+    return c.body(null, 204, noStore);
+  });
+
+  app.delete('/notices/push', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const body = await readJson<{ token?: unknown }>(c.req.raw);
+    if (validPushToken(body?.token)) await deletePushToken(c.env.DB, w.user.id, body.token);
+    return c.body(null, 204, noStore);
   });
 
   // ---- calendar ---------------------------------------------------------------------------------

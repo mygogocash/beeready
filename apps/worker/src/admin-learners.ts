@@ -6,15 +6,15 @@
  * "trial" = no live bought pass but still has access (the trial from sign-up, a launch promo, or
  * days the team added); "expired" = neither.
  */
-import { attemptPct, type KruAttempt } from '@beeready/shared';
+import { attemptPct, bangkokDay, type KruAttempt, teamNotice } from '@beeready/shared';
 import type { Context, Hono } from 'hono';
 
 import { bangkokStarts, requireAdminToken } from './admin-stats';
 import type { Env } from './env';
 import { readJsonLimited } from './http';
 import { loadSettings, maxDevices } from './kru/settings';
-import { teamMessageMail } from './kru/mail';
 import { storeFor } from './kru/routes';
+import { notify } from './notices';
 import type { UserProgress } from './progress-do';
 import { promoConfig } from './promo';
 import { deleteAccount } from './user-deletion';
@@ -339,13 +339,14 @@ export function adminLearnerRoutes<E extends { Bindings: Env }>(app: Hono<E>, pr
         until,
       ),
     ]);
+    // The team's message: the learner's inbox, and by email (notices.ts; the learner can switch the email off).
     let mailed = false;
-    if (message && detail.email && c.env.RESEND_API_KEY) {
+    if (message) {
       try {
-        await teamMessageMail(c.env, detail.email, message, days, until);
-        mailed = true;
+        const sent = await notify(c.env, id, teamNotice(message, days, bangkokDay(until)), { dedupe: `team:${grantId}`, now, team: { message, days, until } });
+        mailed = sent.email;
       } catch (e) {
-        console.warn(JSON.stringify({ event: 'grant_mail_failed', error: String(e) }));
+        console.warn(JSON.stringify({ event: 'grant_notice_failed', error: String(e).slice(0, 120) }));
       }
     }
     return c.json({ ok: true, until, mailed }, 200, noStore);

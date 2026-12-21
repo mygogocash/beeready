@@ -39,11 +39,11 @@ function LogoLink({ homeHref, fullReload, children }: { homeHref: Href; fullRelo
   );
 }
 
-export function HeaderBar({ homeHref, fullReload = false, right }: { homeHref: Href; fullReload?: boolean; right?: ReactNode }) {
+export function HeaderBar({ homeHref, fullReload = false, right, logoSize }: { homeHref: Href; fullReload?: boolean; right?: ReactNode; logoSize?: number }) {
   return (
     <View testID="kru-header" className="z-30 flex-row items-center justify-between gap-3 py-4 md:py-8">
       <LogoLink homeHref={homeHref} fullReload={fullReload}>
-        <BrandMark />
+        <BrandMark size={logoSize} />
       </LogoLink>
       <View className="flex-row items-center gap-2 md:gap-3">{right}</View>
     </View>

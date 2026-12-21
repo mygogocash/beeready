@@ -116,6 +116,12 @@ export interface Env {
   SETTINGS_WRITE_TOKEN?: string;
   /** Sender for account mail; default noreply@formulal.cc. */
   MAIL_FROM?: string;
+  /**
+   * Channel access token of the BeeReady LINE Official Account (Messaging API), an undeclared Worker
+   * secret. Its channel must sit in the same LINE Provider as the login / mini app channels, so the
+   * LINE user IDs match. Unset: notices are not sent on LINE (inbox, push and email still are).
+   */
+  LINE_MESSAGING_TOKEN?: string;
 }
 
 /** Email sign-ups verify their address (a mail sender is configured). */

@@ -24,6 +24,8 @@ import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi, newClientId } from '@/lib/kru-api';
 import { getKruMe, useKruCatalog } from '@/lib/kru-hooks';
 
+import { NoticeAsk, shouldAskPush } from './notice-ask';
+
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
@@ -46,6 +48,8 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
   const [ym, setYm] = useState({ y: y0, m: m0 });
   const [selected, setSelected] = useState(data.today);
   const [editing, setEditing] = useState<{ mark?: CalendarMark; input: Partial<MarkInput> } | null>(null);
+  // Push is offered once a study time is saved (phone app only, while iOS can still ask).
+  const [askAt, setAskAt] = useState<string | null | undefined>(undefined);
 
   const weeks = useMemo(() => monthGrid(ym.y, ym.m), [ym]);
   const first = weeks.flat().find(Boolean)!;
@@ -199,7 +203,11 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
         <MarkPopup
           initial={editing}
           onClose={() => setEditing(null)}
-          onSaved={() => {
+          onSaved={(saved) => {
+            if (saved?.type === 'study' && saved.time)
+              void shouldAskPush().then((ask) => {
+                if (ask) setAskAt(saved.time ?? null);
+              });
             // Closes only this popup: if it was closed during the save and another opened, that
             // one stays with its draft. The change shows either way.
             const mine = editing;
@@ -208,12 +216,13 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
           }}
         />
       ) : null}
+      {askAt !== undefined ? <NoticeAsk studyAt={askAt} onClose={() => setAskAt(undefined)} /> : null}
     </View>
   );
 }
 
 /** "เพิ่มในปฏิทิน": date; type; one field by type; time + repeat. */
-function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMark; input: Partial<MarkInput> }; onClose: () => void; onSaved: () => void }) {
+function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMark; input: Partial<MarkInput> }; onClose: () => void; onSaved: (saved?: Partial<MarkInput>) => void }) {
   const [v, setV] = useState<Partial<MarkInput>>(initial.input);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -249,7 +258,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
         });
         if (differs) await kruApi.updateMark(mark.id, body, who);
       }
-      onSaved();
+      onSaved(body);
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {

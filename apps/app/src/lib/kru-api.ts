@@ -16,6 +16,8 @@ import type {
   KruMeResponse,
   KruMistakeItem,
   KruMistakesResponse,
+  KruNoticesResponse,
+  NoticePrefs,
   KruOpenAttemptResponse,
   KruPrintResponse,
   KruPartId,
@@ -42,6 +44,9 @@ import { getApiOrigin } from './config';
  * Errors are ApiError with the server's code: 'unauthorized' and 'account_required' mean "go to
  * log-in", 'session_evicted' opens the signed-out popup, 'trial_ended' means "show the plan gate".
  */
+/** Notification settings and which channels this learner can get (a LINE sign-in, a real email). */
+export type NoticeSettings = { prefs: NoticePrefs; has: { line: boolean; email: boolean } };
+
 let expectedUser: string | null = null;
 const sessionEvictedListeners = new Set<() => void>();
 let sessionsEvictedToast: ((msg: string) => void) | null = null;
@@ -206,6 +211,13 @@ export const kruApi = {
     request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...patch, partial: true, expectUserId: userId }, undefined, WRITE_DEADLINE_MS),
   // `owner`: the learner the page shows; refused (409 account_changed) if the session is someone else's.
   analysis: (owner?: string) => request<KruAnalysisResponse>('GET', `${K}/analysis`, undefined, owner, READ_DEADLINE_MS),
+  // Notifications (L, 2026-12-21): inbox, settings, this phone's push token.
+  notices: () => request<KruNoticesResponse>('GET', `${K}/notices`, undefined, undefined, READ_DEADLINE_MS),
+  readNotices: (ids?: string[]) => request<null>('POST', `${K}/notices/read`, ids ? { ids } : {}, undefined, WRITE_DEADLINE_MS),
+  noticePrefs: () => request<NoticeSettings>('GET', `${K}/notices/prefs`, undefined, undefined, READ_DEADLINE_MS),
+  saveNoticePrefs: (p: Partial<NoticePrefs>) => request<NoticeSettings>('PUT', `${K}/notices/prefs`, p, undefined, WRITE_DEADLINE_MS),
+  savePushToken: (token: string, platform: string) => request<null>('POST', `${K}/notices/push`, { token, platform }, undefined, WRITE_DEADLINE_MS),
+  deletePushToken: (token: string) => request<null>('DELETE', `${K}/notices/push`, { token }, undefined, WRITE_DEADLINE_MS),
   calendar: (owner?: string) => request<KruCalendarResponse>('GET', `${K}/calendar`, undefined, owner, READ_DEADLINE_MS),
   // `owner`: the learner whose calendar the popup was opened on (a write for anyone else is refused).
   /** clientId: one id per new mark, the same on a retry, so a lost answer never adds it twice. */

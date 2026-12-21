@@ -53,6 +53,10 @@ export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
   { table: 'lesson_read', column: 'user_id' },
   { table: 'admin_note', column: 'user_id' },
   { table: 'day_grant', column: 'user_id' },
+  // Notifications (notices.ts): inbox, settings, push tokens.
+  { table: 'notice', column: 'user_id' },
+  { table: 'notice_pref', column: 'user_id' },
+  { table: 'push_token', column: 'user_id' },
 ];
 
 /** Better Auth tables with a user_id column; the user row itself is deleted last. */

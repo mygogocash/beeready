@@ -4,6 +4,9 @@ import {
   type PromptPayStatus,
   SLIP_MAX_BYTES,
   type SlipReason,
+  bangkokDay,
+  slipBadNotice,
+  slipOkNotice,
 } from '@beeready/shared';
 import type { Context, Hono } from 'hono';
 import qrcode from 'qrcode-generator';
@@ -11,6 +14,7 @@ import qrcode from 'qrcode-generator';
 import { type BillingUser, grantPassRecord, passUntil } from './billing';
 import type { Env } from './env';
 import { readJsonLimited } from './http';
+import { notify } from './notices';
 import { activePricing, loadSettings } from './kru/settings';
 import { tokenMatches } from './reports';
 
@@ -485,6 +489,11 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
       );
       console.log(JSON.stringify({ event: 'promptpay_admin_approved', outcome }));
       await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+      // The learner waited for the team: tell them (inbox, push, LINE, email). Never fails the decision.
+      const until = await passUntil(c.env, row.user_id).catch(() => null);
+      await notify(c.env, row.user_id, slipOkNotice(row.plan, row.amount_thb, until ? bangkokDay(until) : null, row.id), { dedupe: `slip:${row.id}:paid`, now }).catch((e: unknown) =>
+        console.warn(JSON.stringify({ event: 'notice_failed', kind: 'slip', error: String(e).slice(0, 120) })),
+      );
       return c.json({ ok: true, status: 'paid' }, 200, noStore);
     }
 
@@ -503,6 +512,9 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
       .run();
     if ((upd.meta.changes ?? 0) === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
     await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+    await notify(c.env, row.user_id, slipBadNotice(reason, row.amount_thb), { dedupe: `slip:${row.id}:rejected:${now}`, now }).catch((e: unknown) =>
+      console.warn(JSON.stringify({ event: 'notice_failed', kind: 'slip', error: String(e).slice(0, 120) })),
+    );
     return c.json({ ok: true, status: 'rejected', reason }, 200, noStore);
   });
 }
