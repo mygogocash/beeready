@@ -888,9 +888,9 @@ const site = new Hono<AppEnv>();
 site.get('/', async (c) => {
   const user = await requireUser(c).catch(() => null);
   if (user && !user.isAnonymous) return c.redirect('/kru', 302);
-  // Serve dist/index.html (which pre-renders <LandingScreen />) for "/" so Expo Router's client
-  // hydration matches the exact route tree and suspense boundaries without React #418 errors.
-  const page = await c.env.ASSETS!.fetch(c.req.raw);
+  // The approved landing design (L, 2026-12-21): the static page public/landing-classic.html,
+  // with its motion, nav and sticker art. The Expo <LandingScreen /> stays at /landing.
+  const page = await c.env.ASSETS!.fetch(new Request(new URL('/landing-classic', c.req.url), c.req.raw));
   const res = new Response(page.body, page);
   res.headers.set('Cache-Control', 'private, no-cache');
   res.headers.set('Vary', 'Cookie');
