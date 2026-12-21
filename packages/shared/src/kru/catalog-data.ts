@@ -154,7 +154,7 @@ export const KRU_CATALOG: KruCatalog = {
     { id: 'a-an-math', partId: 'a', subjectId: 'a-analysis', order: 6, title: 'โจทย์คณิตพื้นฐาน', description: 'ร้อยละ อัตราส่วน และโจทย์ปัญหา', topicIds: ['a-analysis-math'], ready: true },
     { id: 'a-an-equation', partId: 'a', subjectId: 'a-analysis', order: 7, title: 'สมการและโจทย์ปัญหา', description: 'ตั้งสมการจากโจทย์ แล้วแก้ทีละบรรทัด', topicIds: ['a-analysis-math'], ready: true },
     { id: 'a-an-fraction', partId: 'a', subjectId: 'a-analysis', order: 8, title: 'สมการเศษส่วน', description: 'คูณ ค.ร.น. ให้เศษส่วนหาย แล้วแก้ทีละบรรทัด', topicIds: ['a-analysis-math'], ready: true },
-    { id: 'a-an-conditions', partId: 'a', subjectId: 'a-analysis', order: 9, title: 'เงื่อนไขภาษา', description: 'สรุปจากข้อความให้ไม่หลงเงื่อนไข', topicIds: ['a-analysis-conditions'], ready: false },
+    { id: 'a-an-conditions', partId: 'a', subjectId: 'a-analysis', order: 9, title: 'เงื่อนไขภาษา', description: 'สรุปจากข้อความให้ไม่หลงเงื่อนไข', topicIds: ['a-analysis-conditions'], ready: true },
     { id: 'a-an-summary', partId: 'a', subjectId: 'a-analysis', order: 10, title: 'สรุปความ', description: 'จับประเด็นหลักจากบทความสั้น', topicIds: ['a-analysis-summary'], ready: false },
     { id: 'a-gt-law', partId: 'a', subjectId: 'a-teacher', order: 11, title: 'กฎหมายการศึกษา', description: 'พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ', topicIds: ['a-teacher-law'], ready: false },
     { id: 'a-gt-ethics', partId: 'a', subjectId: 'a-teacher', order: 12, title: 'จรรยาบรรณครู', description: 'มาตรฐานวิชาชีพที่ครูต้องรู้', topicIds: ['a-teacher-ethics'], ready: false },

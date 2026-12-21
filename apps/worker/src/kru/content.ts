@@ -28,6 +28,7 @@ import setsJson from '../../../../content/kru/sets.json';
 import mathLesson from '../../../../content/kru/lessons/a-an-math.json';
 import equationLesson from '../../../../content/kru/lessons/a-an-equation.json';
 import fractionLesson from '../../../../content/kru/lessons/a-an-fraction.json';
+import conditionsLesson from '../../../../content/kru/lessons/a-an-conditions.json';
 import seriesLesson from '../../../../content/kru/lessons/a-an-series.json';
 import grammarLesson from '../../../../content/kru/lessons/a-en-grammar.json';
 
@@ -45,7 +46,7 @@ export const kruQuestions: ReadonlyMap<string, KeyedQuestion> = new Map(
 );
 
 export const LESSONS: Readonly<Record<string, LessonDoc>> = Object.fromEntries(
-  ([grammarLesson, seriesLesson, mathLesson, equationLesson, fractionLesson] as unknown as LessonDoc[]).map((l) => [l.id, l]),
+  ([grammarLesson, seriesLesson, mathLesson, equationLesson, fractionLesson, conditionsLesson] as unknown as LessonDoc[]).map((l) => [l.id, l]),
 );
 
 const SETS = (setsJson as { sets: Record<string, string[]> }).sets;
