@@ -375,7 +375,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
             <BadIcon />
           </SlipBox>
           {order.reason === 'amount' ? (
-            <Btn className="mt-[22px]" label="ทักไลน์ทีมงาน" onPress={() => void Linking.openURL(SITE_CONFIG.lineOaUrl)} testID="checkout-pp-line" />
+            <Btn className="mt-[22px]" label="ทักไลน์ทีมงาน" onPress={() => Linking.openURL(SITE_CONFIG.lineOaUrl).catch(() => setError(`เปิด LINE ไม่ได้ ค้นหา ${SITE_CONFIG.lineOaUrl} ด้วยตัวเอง`))} testID="checkout-pp-line" />
           ) : order.reason === 'refunded' ? null : (
             <>
               <Btn className="mt-[22px]" label="ส่งสลิปใหม่" onPress={choose} testID="checkout-pp-retry" />
