@@ -163,7 +163,9 @@ export const KRU_CATALOG: KruCatalog = {
     { id: 'a-gt-law', partId: 'a', subjectId: 'a-teacher', order: 15, title: 'กฎหมายการศึกษา', description: 'พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ', topicIds: ['a-teacher-law'], ready: true },
     { id: 'a-gt-ethics', partId: 'a', subjectId: 'a-teacher', order: 16, title: 'จรรยาบรรณครู', description: 'มาตรฐานวิชาชีพที่ครูต้องรู้', topicIds: ['a-teacher-ethics'], ready: true },
     { id: 'a-gt-rules', partId: 'a', subjectId: 'a-teacher', order: 17, title: 'ระเบียบข้าราชการครู', description: 'ครูผู้ช่วย วินัย โทษ 5 สถาน และสิทธิอุทธรณ์', topicIds: ['a-teacher-rules'], ready: true },
-    { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 18, title: 'ความรู้รอบตัว', description: 'ผู้บริหาร ศธ. นโยบาย All-In และหน่วยงานใหม่', topicIds: ['a-teacher-current'], ready: true },
+    { id: 'a-gt-admin', partId: 'a', subjectId: 'a-teacher', order: 18, title: 'พ.ร.บ.ระเบียบบริหารราชการแผ่นดิน', description: 'ส่วนกลาง ภูมิภาค ท้องถิ่น นิติบุคคล และกฎหมายที่ใช้ตั้งหน่วยงาน', topicIds: ['a-teacher-admin'], ready: true },
+    { id: 'a-gt-governance', partId: 'a', subjectId: 'a-teacher', order: 19, title: 'ธรรมาภิบาล', description: 'เป้าหมาย 7 ข้อ หลัก 6 ประการ ตอบหนังสือ 15 วัน และการเปิดเผยข้อมูล', topicIds: ['a-teacher-governance'], ready: true },
+    { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 20, title: 'ความรู้รอบตัว', description: 'ผู้บริหาร ศธ. นโยบาย All-In และหน่วยงานใหม่', topicIds: ['a-teacher-current'], ready: true },
   ],
   sets: [
     {
