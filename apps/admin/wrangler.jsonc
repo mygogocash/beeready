@@ -25,5 +25,23 @@
   "observability": {
     "enabled": true,
     "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  },
+  // Production admin (`--env prod`): its own Worker, D1, R2 and Access app on admin.beeready.ing; it talks to beeready.ing.
+  // vars, d1_databases and r2_buckets are not inherited by an env, so all are repeated here.
+  "env": {
+    "prod": {
+      "name": "beeready-admin-prod",
+      // Served only on admin.beeready.ing (behind its own Access app); no workers.dev address.
+      "routes": [{ "pattern": "admin.beeready.ing", "custom_domain": true }],
+      "workers_dev": false,
+      "d1_databases": [{ "binding": "D1", "database_name": "beeready-admin-prod", "database_id": "905dba3a-ab59-4068-962d-f484cfb6e193", "remote": true }],
+      "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-prod" }],
+      "vars": {
+        "ADMIN_ORIGIN": "https://admin.beeready.ing",
+        "CF_ACCESS_TEAM_DOMAIN": "gogocash.cloudflareaccess.com",
+        "CF_ACCESS_AUD": "6c4fa4d2b1b11fd27aad75f8e9ed3f32aa05112ef7fdf350304e8b2f72a3275a",
+        "REPORTS_FEED_URL": "https://beeready.ing/api/admin/reports"
+      }
+    }
   }
 }
