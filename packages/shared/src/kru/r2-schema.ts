@@ -42,6 +42,11 @@ export interface KruR2TrackSummary {
   title?: string;
   questionCount: number;
   topicIds?: string[];
+  /**
+   * Kept only so old attempts can still look their questions up by id. A retired track never feeds
+   * a set, the daily plan or a hint search.
+   */
+  retired?: boolean;
 }
 
 export interface KruR2Manifest {
@@ -54,6 +59,12 @@ export interface KruR2Manifest {
   tracks: KruR2TrackSummary[];
   sets: KruSetInfo[];
   lessons?: KruLessonInfo[];
+  /**
+   * Set id -> the one track that holds exactly that set's questions, in order. A full set takes the
+   * whole track; a subject set takes the track's questions of its subject. Sets listed here never
+   * fall back to round-robin picking, so every full set has its own questions and real subject mix.
+   */
+  setTracks?: Record<string, string>;
 }
 
 export interface KruR2TrackShard {
@@ -106,7 +117,12 @@ function isTrackSummary(value: unknown): value is KruR2TrackSummary {
   if (value.title !== undefined && typeof value.title !== 'string') return false;
   if (!isNonNegativeInt(value.questionCount)) return false;
   if (value.topicIds !== undefined && !isStringArray(value.topicIds)) return false;
+  if (value.retired !== undefined && typeof value.retired !== 'boolean') return false;
   return true;
+}
+
+function isSetTracks(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every(isNonEmptyString);
 }
 
 function isSetInfo(value: unknown): value is KruSetInfo {
@@ -174,6 +190,7 @@ export function isKruR2Manifest(value: unknown): value is KruR2Manifest {
   if (!Array.isArray(value.tracks) || !value.tracks.every(isTrackSummary)) return false;
   if (!Array.isArray(value.sets) || !value.sets.every(isSetInfo)) return false;
   if (value.lessons !== undefined && (!Array.isArray(value.lessons) || !value.lessons.every(isKruLessonInfo))) return false;
+  if (value.setTracks !== undefined && !isSetTracks(value.setTracks)) return false;
   return true;
 }
 
