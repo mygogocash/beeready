@@ -103,7 +103,7 @@ for (const vp of [
       .toBeGreaterThan(1000);
 
     const footerVisible = await page.evaluate(() => {
-      const f = document.querySelector('.br-footer');
+      const f = document.querySelector('footer.footer, .br-footer');
       if (!f) return false;
       f.scrollIntoView({ behavior: 'instant', block: 'end' });
       const r = f.getBoundingClientRect();

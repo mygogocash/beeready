@@ -205,13 +205,11 @@ test('the site root is the landing page, and a signed-in member goes straight in
   await expect(page).toHaveURL(/\/kru\/?$/);
 });
 
-test('landing hides the old register form, redirects CTAs to /login, and BeeReady logo returns home properly', async ({ page, baseURL }) => {
-  // Landing page has no outdated email-only register form; CTA redirects to /login.
+test('landing sign-up buttons go to /register, and BeeReady logo returns home properly', async ({ page, baseURL }) => {
+  // The approved landing page (static, with its motion): sign-up CTAs open the register page.
   await page.goto('/');
-  await expect(page.locator('#register')).toHaveCount(0);
-  await expect(page.locator('#lreg')).toHaveCount(0);
   await page.getByRole('link', { name: /สมัครฟรี \d+ วัน/ }).click();
-  await expect(page).toHaveURL(/\/login\/?$/);
+  await expect(page).toHaveURL(/\/register\/?$/);
 
   // Legacy /kru/login URLs redirect cleanly preserving query parameters.
   await page.goto('/kru/login?verified=1');
