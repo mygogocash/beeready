@@ -3,6 +3,7 @@ import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
+import { SupportLink } from '@/components/bee';
 import { T } from '@/components/ui';
 
 function isKruHome(): boolean {
@@ -25,6 +26,7 @@ export default function NotFound() {
       <Link href={home}>
         <T className="text-base text-navy-700 underline">กลับหน้าแรก</T>
       </Link>
+      <SupportLink lead="หาหน้าที่ต้องการไม่เจอ?" />
     </View>
   );
 }

@@ -28,6 +28,7 @@ import {
 import { Icon } from '@/components/bee/icons';
 import { KruTabBar, TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
 import { errorMessage, kruApi } from '@/lib/kru-api';
+import { openLineOa } from '@/lib/support';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { useNotices } from '@/lib/kru-notices';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
@@ -204,6 +205,7 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
         { label: 'ประวัติการฝึก', onPress: () => go('/kru/history?part=a') },
         { label: 'บันทึกไว้', onPress: () => go('/kru/saved') },
         { label: 'ช่วยเหลือ', onPress: () => go('/faq') },
+        { label: 'ทักไลน์ทีมงาน', onPress: () => { onClose(); openLineOa(); } },
         { label: 'ออกจากระบบ', onPress: () => void signOut() },
       ]}
       footer={

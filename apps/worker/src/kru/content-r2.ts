@@ -508,8 +508,10 @@ export async function resolveSetContent(env: Env, setId: string): Promise<Resolv
     const summary = manifest.tracks.find((t) => t.id === ownTrackId);
     const shard = summary ? await loadKruR2Track(env, summary.id, summary) : null;
     if (shard) {
-      const questions =
-        r2Set.kind === 'full' ? shard.questions : shard.questions.filter((q) => !r2Set.subjectId || q.subjectId === r2Set.subjectId);
+      // A full set, a lesson set, or a subject set with a track of its own subject is the whole
+      // track; a subject set cut from a full set's track is that track's subject part.
+      const whole = r2Set.kind !== 'subject' || !r2Set.subjectId || summary?.subjectId === r2Set.subjectId;
+      const questions = whole ? shard.questions : shard.questions.filter((q) => q.subjectId === r2Set.subjectId);
       if (questions.length > 0) {
         return { info: withSetting({ ...r2Set, questionCount: questions.length }), questions, source: 'r2' };
       }

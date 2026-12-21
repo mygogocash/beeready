@@ -57,7 +57,7 @@ function mailHtml(env: Env, o: { bee: string; title: string; line: string; butto
     `</td></tr></table>` +
     `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#8A7767">${esc(o.note)}</p>` +
     `</td></tr>` +
-    `<tr><td align="center" style="padding:18px 24px;border-top:1px solid #EADBBE;font-size:12px;line-height:1.6;color:#8A7767">${esc(SITE_CONFIG.companyNameTh)} · ${esc(SITE_CONFIG.supportEmail)}<br>คุณได้รับอีเมลนี้เพราะมีการใช้อีเมลนี้ที่ ${esc(SITE_CONFIG.name)}</td></tr>` +
+    `<tr><td align="center" style="padding:18px 24px;border-top:1px solid #EADBBE;font-size:12px;line-height:1.6;color:#8A7767">${esc(SITE_CONFIG.companyNameTh)} · ${esc(SITE_CONFIG.supportEmail)} · LINE ${esc(SITE_CONFIG.lineOaHandle)}<br>คุณได้รับอีเมลนี้เพราะมีการใช้อีเมลนี้ที่ ${esc(SITE_CONFIG.name)}</td></tr>` +
     `</table></td></tr></table></body></html>`
   );
 }
