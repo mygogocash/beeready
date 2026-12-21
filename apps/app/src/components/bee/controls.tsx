@@ -1,5 +1,5 @@
 import { type Href, Link } from 'expo-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, cloneElement, isValidElement, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { CircleButton } from './button';
@@ -134,6 +134,34 @@ export function FilterBar<V extends string>({ items, value, onChange, testID }: 
 
 /** Light tabs with counts (All lessons "All 12", history "ผ่านแล้ว 8"). Picked = sky. */
 export function Tabs<V extends string>({ items, value, onChange, testID }: { items: { id: V; label: string; count?: number | string }[]; value: V; onChange: (v: V) => void; testID?: string }) {
+  // Phones: the same chips as FilterBar (L pick A, 2026-12-20: one sideways row, picked = cocoa),
+  // so สมุดข้อผิด and บันทึกไว้ match the ภาค page and ทำแล้ว.
+  const narrow = useWindowDimensions().width < 768;
+  if (narrow)
+    return (
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} testID={testID} accessibilityRole="tablist" className="-mx-4" contentContainerClassName="gap-2 px-4 py-1">
+        {items.map((it) => {
+          const on = it.id === value;
+          return (
+            <Pressable
+              key={it.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              aria-selected={on}
+              onPress={() => onChange(it.id)}
+              {...spaceActivates(() => onChange(it.id))}
+              style={PRESS}
+              className={`min-h-[40px] flex-row items-center justify-center gap-1.5 rounded-full border-[1.5px] border-cocoa-900 px-4 active:scale-95 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
+            >
+              <Text variant="small" weight="bold" tone={on ? 'white' : 'ink'} className="whitespace-nowrap">
+                {it.count !== undefined && it.count !== '' ? `${it.label} ${it.count}` : it.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+        {Platform.OS === 'web' ? null : <View style={{ width: 8 }} />}
+      </ScrollView>
+    );
   return (
     <View testID={testID} accessibilityRole="tablist" className="flex-row flex-wrap gap-2">
       {items.map((it) => {
@@ -199,13 +227,16 @@ export function NumberedRow({
   const head = narrow ? (
     <>
       <View className="flex-1 flex-row items-center gap-3">
-        {art ? <View className="h-12 w-12 items-center justify-center overflow-visible" style={{ transform: [{ scale: 0.68 }] }}>{art}</View> : n ? <Text variant="h3">{n}</Text> : null}
+        {/* The picture is drawn at the box size (L, 2026-12-21 "icon too small"): a scaled-down
+            72px sticker was clamped to the box first, then shrunk again, and sat off centre. */}
+        {art ? <View className="h-12 w-12 items-center justify-center">{isValidElement<{ size?: number }>(art) ? cloneElement(art, { size: 48 }) : art}</View> : n ? <Text variant="h3">{n}</Text> : null}
         <View className="flex-1 gap-0.5">
           <Text variant="h4">{title}</Text>
           {meta ? <Text variant="small" tone="muted" numberOfLines={2}>{meta}</Text> : null}
         </View>
       </View>
-      <CircleButton icon={expandable ? 'down' : 'right'} open={open} size={40} tone={open ? 'cream' : 'white'} accessibilityLabel={title} />
+      {/* Only a sign (the whole row is the button): 32px, its arrow drawn at a readable size. */}
+      <CircleButton icon={expandable ? 'down' : 'right'} open={open} size={32} tone={open ? 'cream' : 'white'} accessibilityLabel={title} />
     </>
   ) : (
     <>

@@ -92,7 +92,7 @@ export function KruQuestionBody({ question, testID = 'question', variant = 'lead
       ) : null}
       {question.passage ? (
         <View className="rounded-[18px] border border-cocoa-200 bg-white p-4">
-          <Text variant="body">{question.passage}</Text>
+          <Text variant={variant === 'question' ? 'choice' : 'body'}>{question.passage}</Text>
         </View>
       ) : null}
       {question.table ? (
@@ -137,18 +137,21 @@ export function ChoiceList({
   review,
   showExplanation = true,
   inline = false,
+  large = false,
 }: {
   question: Question;
   choice: number | null | undefined;
   onChoose?: (i: number) => void;
   review?: KruReviewItem;
   showExplanation?: boolean;
+  /** The exam page: choices in the big exam size, each row a full 52px target. */
+  large?: boolean;
   /** Choices side by side in a smaller size (the lesson's ลองทำ list in the design). */
   inline?: boolean;
 }) {
   return (
     <View className="gap-1">
-      <View className={inline ? 'flex-row flex-wrap gap-x-3 gap-y-1' : 'gap-1'} accessibilityRole="radiogroup" accessibilityLabel={question.prompt}>
+      <View className={inline ? 'flex-row flex-wrap gap-x-3 gap-y-1' : large ? 'gap-2' : 'gap-1'} accessibilityRole="radiogroup" accessibilityLabel={question.prompt}>
       {question.choices.map((c, i) => {
         const picked = choice === i;
         const right = review && review.answerIndex === i;
@@ -164,14 +167,14 @@ export function ChoiceList({
             onPress={() => onChoose?.(i)}
             {...spaceActivates(() => onChoose?.(i), !onChoose)}
             testID={`choice-${question.id}-${i}`}
-            className={`min-h-[44px] flex-row items-center rounded-[12px] px-2 active:bg-hive-200 ${inline ? 'max-w-full gap-1' : 'gap-4'}`}
+            className={`${large ? 'min-h-[52px]' : 'min-h-[44px]'} flex-row items-center rounded-[12px] px-2 active:bg-hive-200 ${inline ? 'max-w-full gap-1' : 'gap-4'}`}
           >
-            <Text variant={inline ? 'small' : 'body'} weight="bold" className={inline ? '' : 'w-6'}>
+            <Text variant={inline ? 'small' : large ? 'choice' : 'body'} weight="bold" className={inline ? '' : large ? 'w-7' : 'w-6'}>
               {inline ? `${CHOICE_LETTERS[i]}.` : CHOICE_LETTERS[i]}
             </Text>
             <ChoiceMotion pop={!review && picked} shake={!!wrongPick}>
               <View style={{ backgroundColor: bg }} className="flex-shrink rounded-[8px] px-2 py-0.5">
-                <Text variant={inline ? 'small' : 'lead'} weight={picked || right ? 'medium' : 'regular'} className={wrongPick ? 'line-through' : ''}>
+                <Text variant={inline ? 'small' : large ? 'choice' : 'lead'} weight={picked || right ? 'medium' : 'regular'} className={wrongPick ? 'line-through' : ''}>
                   {c}
                 </Text>
               </View>

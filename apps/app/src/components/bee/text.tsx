@@ -10,7 +10,7 @@ import { Text as RNText, type TextProps, View } from 'react-native';
  * Headings use Space Grotesk (Thai glyphs fall back to Sarabun); body text uses Sarabun. Thai needs
  * a tall line height (about 1.6 for body), so every variant carries its own.
  */
-export type TextVariant = 'display' | 'h1' | 'h2' | 'h3' | 'h4' | 'lead' | 'body' | 'small' | 'caption' | 'num';
+export type TextVariant = 'display' | 'h1' | 'h2' | 'h3' | 'h4' | 'lead' | 'body' | 'small' | 'caption' | 'num' | 'question' | 'choice';
 export type TextTone = 'ink' | 'muted' | 'white' | 'white70' | 'honey' | 'cocoa' | 'sky' | 'danger' | 'success' | 'warning';
 export type TextWeight = 'regular' | 'medium' | 'bold';
 
@@ -25,6 +25,9 @@ const VARIANT: Record<TextVariant, string> = {
   body: 'font-body text-[16px] leading-[26px]',
   small: 'font-body text-[14px] leading-[22px]',
   caption: 'font-body text-[12px] leading-[18px]',
+  // The exam page (L, 2026-12-21 "text way too small"): the question and its choices are the page's main content.
+  question: 'font-body text-[21px] leading-[34px] md:text-[24px] md:leading-[38px]',
+  choice: 'font-body text-[19px] leading-[30px] md:text-[21px] md:leading-[32px]',
 };
 
 const DEFAULT_WEIGHT: Record<TextVariant, TextWeight> = {
@@ -38,6 +41,8 @@ const DEFAULT_WEIGHT: Record<TextVariant, TextWeight> = {
   body: 'regular',
   small: 'regular',
   caption: 'regular',
+  question: 'medium',
+  choice: 'regular',
 };
 
 const TONE: Record<TextTone, string> = {

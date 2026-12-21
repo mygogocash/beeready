@@ -37,7 +37,7 @@ function streakCheer(streak: number): { title: string; line: string; sticker: 'b
 
 export default function PartPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { catalog, source: catalogSource } = useKruCatalog();
+  const { catalog } = useKruCatalog();
   const me = useKruMe();
   const part = kruPart(catalog, id ?? '');
   const analysis = useKruOwnedData((o) => kruApi.analysis(o));
@@ -64,7 +64,7 @@ export default function PartPage() {
     );
     return (
       <KruPage testID="kru-part">
-        <BackLink href="/kru" label="Back" />
+        <BackLink href="/kru" label="กลับ" />
         <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
         <Card tone="cream" size="card" className="gap-4" testID="part-c-portfolio-card">
           <Highlight size="small">แฟ้มสะสมงานและสัมภาษณ์</Highlight>
@@ -93,7 +93,7 @@ export default function PartPage() {
         <SectionTitle
           title="ฝึกสถานการณ์จำลอง (SJT)"
           sub="ชุดฝึกสมรรถนะวิชาชีพ คุณธรรม จริยธรรม และแนวสัมภาษณ์"
-          right={catalogSource === 'r2' && sjtSets.length > 0 ? <Pill tone="cream">{`${sjtSets.length} ชุด · คลังออนไลน์`}</Pill> : undefined}
+          right={sjtSets.length > 0 ? <Pill tone="cream">{`${sjtSets.length} ชุด`}</Pill> : undefined}
         />
         {sjtSets.length > 0 ? (
           <View className="flex-row flex-wrap gap-3" testID="part-c-sjt-sets">
@@ -101,7 +101,6 @@ export default function PartPage() {
               <Card key={x.id} tone="white" size="box" className="min-w-full flex-1 gap-3 sm:min-w-[260px]">
                 <View className="flex-row flex-wrap items-center justify-between gap-2">
                   <Pill tone="cream">{`${x.questionCount} ข้อ`}</Pill>
-                  {catalogSource === 'r2' ? <Pill tone="white">ออนไลน์</Pill> : null}
                 </View>
                 <Text variant="h4">{x.title}</Text>
                 <Button href={`/kru/set?id=${x.id}`} variant="dark" size="sm" label="เริ่มฝึกชุดนี้" testID={`sjt-set-${x.id}`} />
@@ -153,11 +152,6 @@ export default function PartPage() {
         <Text variant="small" weight="bold">
           {`ชุดฝึกทั้งหมด (${visibleSets.length} ชุด)`}
         </Text>
-        {catalogSource === 'r2' && visibleSets.length > 0 ? (
-          <Pill tone="cream">
-            <Text variant="caption" weight="bold">คลังข้อสอบออนไลน์</Text>
-          </Pill>
-        ) : null}
       </View>
       <View className="flex-row flex-wrap gap-2">
         {visibleSets.map((x) => {
