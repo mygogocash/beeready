@@ -21,6 +21,7 @@ import { BackLink, KruPage } from '@/components/kru/page';
 import { savePromptPayQr } from '@/components/kru/promptpay-qr-save';
 import { ApiError, api } from '@/lib/api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { copyText } from '@/lib/share';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 
 import { NativeCompanionNotice, PT } from './plans';
@@ -104,13 +105,14 @@ function lineWithDetails(text: string): string {
  * the screen, so a screenshot carries everything the team needs to find the account and the order.
  */
 function AmountGuide({ order }: { order: PromptPayOrder }) {
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
   const me = getKruMe();
   const username = me?.profile?.username || me?.profile?.nickname || '-';
   const how = SIGNIN_TEXT[me?.user.provider ?? ''] ?? 'อีเมล';
   const ref = orderRef(order.id);
   const hasEmail = !!me?.user.email && !PLACEHOLDER_EMAIL.test(me.user.email);
   const msg = `สวัสดีค่ะ โอนไม่ตรงยอด ขอให้ช่วยตรวจ\nชื่อผู้ใช้: ${username}\nเลขคำสั่งซื้อ: ${ref}\nเข้าสู่ระบบด้วย: ${how}${hasEmail ? ` (${me!.user.email})` : ''}\nยอดที่ต้องจ่าย: ${baht(order.amount)}${order.slipAmount != null ? ` · โอนมา ${baht(order.slipAmount)}` : ''}`;
-  const steps = ['แคปหน้านี้ไว้ (รวมกรอบข้อมูลด้านล่าง)', 'ทักไลน์ทีมงาน กดปุ่มด้านล่าง ข้อความจะพิมพ์ให้แล้ว', `ส่งสลิปกับภาพแคปให้เรา และบอกว่าเข้าสู่ระบบด้วย ${how}`];
+  const steps = ['แคปหน้านี้ไว้ (รวมกรอบข้อมูลด้านล่าง)', 'กดคัดลอกข้อความ แล้วเปิดไลน์ทีมงานและวาง (ข้อความอาจพิมพ์ให้เองแล้ว)', `ส่งสลิปกับภาพแคปให้เรา และบอกว่าเข้าสู่ระบบด้วย ${how}`];
   return (
     <View testID="checkout-pp-guide" className="mt-[18px] gap-3">
       <PT className="text-[15px] font-bold md:text-[16px]">ทำตามนี้ ทีมงานจะแก้ให้ภายใน 1 วันทำการ</PT>
@@ -136,7 +138,14 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
           </View>
         ))}
       </View>
-      <Btn className="mt-1" label="ทักไลน์ทีมงาน" onPress={() => Linking.openURL(lineWithDetails(msg)).catch(() => undefined)} testID="checkout-pp-line" />
+      <Btn
+        className="mt-1"
+        solid={false}
+        label={copied === 'ok' ? 'คัดลอกแล้ว ✓ ไปวางในไลน์ได้เลย' : copied === 'fail' ? 'คัดลอกไม่ได้ ลองแคปหน้านี้แทน' : 'คัดลอกข้อมูลนี้'}
+        onPress={() => void copyText(msg).then((ok) => setCopied(ok ? 'ok' : 'fail'))}
+        testID="checkout-pp-copy"
+      />
+      <Btn label="ทักไลน์ทีมงาน" onPress={() => Linking.openURL(lineWithDetails(msg)).catch(() => undefined)} testID="checkout-pp-line" />
     </View>
   );
 }
