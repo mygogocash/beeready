@@ -51,7 +51,8 @@ export function ToastView({ text, tone = 'info', onClose, testID = 'kru-toast' }
       style={hardShadow(4, color.ink)}
       className={`max-w-[560px] flex-row items-center gap-3 rounded-[18px] border border-cocoa-ink px-5 py-3 ${tone === 'error' ? 'bg-danger' : 'bg-cocoa-900'}`}
     >
-      <Text weight="medium" tone="white" className="flex-1">
+      {/* flex-shrink, not flex-1: in a toast sized by its text, flex-1 gave the text no width on iOS (an empty box with ×). */}
+      <Text weight="medium" tone="white" className="flex-shrink">
         {text}
       </Text>
       <Pressable accessibilityRole="button" accessibilityLabel="ปิดข้อความ" onPress={onClose} hitSlop={12} className="h-8 w-8 items-center justify-center rounded-full bg-white/20">

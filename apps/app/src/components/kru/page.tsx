@@ -88,7 +88,7 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
               <AvatarButton avatar={me.profile ? <AvatarBadge avatar={me.profile.avatar} size={34} /> : null} name={name} open={open} onPress={() => setOpen((o) => !o)} />
               {open && Platform.OS === 'web' ? (
                 <>
-                  <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
+                  <AccountMenu name={me.profile?.username || me.profile?.nickname || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
                   <MenuDismiss onClose={() => setOpen(false)} />
                 </>
               ) : null}
@@ -97,7 +97,7 @@ function Header({ auth }: { auth?: 'login' | 'register' | 'public' }) {
                   <Pressable accessibilityLabel="ปิดเมนู" onPress={() => setOpen(false)} style={{ flex: 1 }}>
                     <SafeAreaView edges={['top', 'right']} style={{ flex: 1 }}>
                       <View className="mx-4 pt-14" style={{ position: 'relative' }}>
-                        <AccountMenu name={me.profile?.fullName || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
+                        <AccountMenu name={me.profile?.username || me.profile?.nickname || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
                       </View>
                     </SafeAreaView>
                   </Pressable>
@@ -198,13 +198,13 @@ function Footer({ auth }: { auth?: 'login' | 'register' | 'public' }) {
 }
 
 /** The page's toast (lib/kru-toast): pinned to the top of the screen, above the content. */
-function KruToast() {
+function KruToast({ top = 0 }: { top?: number }) {
   const t = useKruToast();
   if (!t) return null;
   if (t.tone === 'done')
     return (
       // Top of the screen; on phones under the header, so its button stays tappable.
-      <View pointerEvents="box-none" style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute' } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
+      <View pointerEvents="box-none" style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute', marginTop: top } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
         <SlideUp key={t.id}>
           <NoticeToast title={t.text} line={t.line} />
         </SlideUp>
@@ -212,7 +212,7 @@ function KruToast() {
     );
   return (
     // Top of the screen like the done toast (L's toast rule), clear of the cookie banner at the bottom.
-    <View pointerEvents="box-none" style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute' } as object} className="inset-x-0 top-[88px] z-50 items-center px-4 md:top-4">
+    <View pointerEvents="box-none" style={{ position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute', marginTop: top } as object} className="inset-x-0 top-[88px] z-50 items-center px-4 md:top-4">
       <SlideUp key={t.id}>
         <ToastView text={t.text} tone={t.tone === 'error' ? 'error' : 'info'} onClose={hideToast} />
       </SlideUp>
@@ -266,7 +266,11 @@ export function KruPage({
         // No white band past the footer when the page is pulled at its end (L, 2026-12-21); native shows cocoa there.
         style={Platform.OS === 'web' ? ({ overscrollBehaviorY: 'none' } as object) : undefined}
         contentContainerClassName={PAGE_COLUMN}
-        contentContainerStyle={tabs ? { paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : undefined}
+        // Native: the page runs under the status bar (L, 2026-12-21: "content fill up all the way up"); the header starts below it.
+        contentContainerStyle={{
+          ...(Platform.OS === 'web' ? null : { paddingTop: insets.top }),
+          ...(tabs ? { paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : null),
+        }}
         scrollEventThrottle={200}
         onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
       >
@@ -293,14 +297,14 @@ export function KruPage({
         {tabs ? null : <Footer auth={auth} />}
       </ScrollView>
       {tabs ? <KruTabBar /> : null}
-      <KruToast />
+      <KruToast top={Platform.OS === 'web' ? 0 : insets.top} />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
       {mounted && auth === undefined ? <TrialEndedPopup /> : null}
     </View>
   );
   if (Platform.OS === 'web') return page;
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-white">
+    <SafeAreaView edges={['left', 'right']} className="flex-1 bg-white">
       {page}
     </SafeAreaView>
   );

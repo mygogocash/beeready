@@ -10,7 +10,7 @@ import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
 import { AvatarPopup, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
-import { showToast, toastError } from '@/lib/kru-toast';
+import { showDone, showToast, toastError } from '@/lib/kru-toast';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { saveFile } from '@/lib/save-file';
 import { deleteAccount, exportMyData } from '@/lib/store';
@@ -55,7 +55,8 @@ export default function Profile() {
         () => true,
         () => false,
       );
-      showToast(fresh ? 'บันทึกแล้ว' : 'บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด');
+      if (fresh) showDone('บันทึกแล้ว');
+      else showToast('บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด');
     } finally {
       setSaving(false);
     }
@@ -88,16 +89,17 @@ export default function Profile() {
           busy={saving}
           onClose={() => setEditAvatar(false)}
           onSave={async (a) => {
+            // บันทึก closes the popup at once (L, 2026-12-21); a failed save shows the error toast on the page.
+            setEditAvatar(false);
             try {
               if (JSON.stringify(a) !== JSON.stringify(p.avatar)) await save(me.user.id, { avatar: a });
-              setEditAvatar(false);
             } catch (e) {
-              showToast(formError(e) ?? 'บันทึกไม่สำเร็จ ลองอีกครั้ง');
+              showToast(formError(e) ?? 'บันทึกไม่สำเร็จ ลองอีกครั้ง', 'error');
             }
           }}
         />
         <View className="min-w-[160px] flex-1">
-          <Text variant="h1">{p.fullName || p.nickname}</Text>
+          <Text variant="h1">{p.username || p.nickname}</Text>
           <Text variant="small" tone="muted">
             {providerLabels ? `เข้าสู่ระบบด้วย ${providerLabels} · ` : ''}สมาชิกตั้งแต่ {formatThaiDate(bangkokDay(me.user.createdAt))}
           </Text>
@@ -185,7 +187,6 @@ export default function Profile() {
               <>
                 {(
                   [
-                    ['ชื่อ', p.fullName || '–'],
                     p.username ? ['ชื่อผู้ใช้', `@${p.username}`] : ['ชื่อเล่น', p.nickname],
                     ['วันเกิด', p.birthday ? formatThaiDate(p.birthday) : '–'],
                     ['วิชาเอก', p.majorId ? (kruMajor(p.majorId)?.title ?? p.majorId) : 'ยังไม่ระบุ'],
@@ -301,7 +302,6 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   // What the editor opened with: only fields changed from it are sent.
   const base = useRef(profile);
   const [username, setUsername] = useState(profile.username ?? '');
-  const [fullName, setFullName] = useState(profile.fullName);
   const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
   const [bd, setBd] = useState(() => {
     if (!profile.birthday) return { d: '', m: '', y: '' };
@@ -320,7 +320,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     if (any && !birthday) return setErrors({ birthday: 'วันเกิดไม่ถูกต้อง' });
     setBusy(true);
     try {
-      await onSave({ ...profile, username: normalizeUsername(username), fullName, birthday, majorId }, base.current);
+      await onSave({ ...profile, username: normalizeUsername(username), birthday, majorId }, base.current);
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
@@ -329,7 +329,6 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   };
   return (
     <View className="gap-3">
-      <Field label="ชื่อ" value={fullName} onChange={when(setFullName)} error={errors.fullName} />
       <Field label="ชื่อผู้ใช้ (username)" value={username} onChange={when((v: string) => setUsername(v.replace(/\s+/g, '').toLowerCase()))} placeholder="เช่น mind_kru" error={errors.username ?? errors.nickname} />
       <View className="gap-1.5">
         <Text variant="small" weight="medium">
