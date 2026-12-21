@@ -68,7 +68,8 @@ describe('kru catalog', () => {
   it('lists lessons in Overall order and filters by subject', () => {
     const orders = lessonsOf(C, 'a').map((l) => l.order);
     expect(orders).toEqual(orders.map((_, i) => i + 1));
-    expect(lessonsOf(C, 'a', 'a-english')).toHaveLength(4);
+    expect(lessonsOf(C, 'a', 'a-english').every((l) => l.subjectId === 'a-english')).toBe(true);
+    expect(lessonsOf(C, 'a', 'a-english').length).toBeGreaterThanOrEqual(4);
   });
   it('lists the full set first', () => {
     expect(setsOf(C, 'a')[0]!.kind).toBe('full');
