@@ -231,6 +231,9 @@ function blockHtml(b: LessonBlock, bee: { formula: boolean }, assets: PrintAsset
   switch (b.type) {
     case 'paragraph':
       return `<p class="p">${richText(b.text)}</p>`;
+    case 'diagram':
+      // Our own SVG from the lesson file (never user input), drawn in its wide layout.
+      return `<div class="dg" role="img" aria-label="${escapeHtml(b.alt)}">${b.svg.wide}</div>`;
     case 'formula': {
       const img = bee.formula ? `<img src="${escapeHtml(assets.bees.point)}" alt="">` : '';
       bee.formula = false;

@@ -41,6 +41,8 @@ export interface KruReviewItem {
   steps?: string[];
   /** คำนวณ lines, when the question has them. */
   calc?: string[];
+  /** แผนภาพ (maths): wide and phone SVG of the approved series diagram. */
+  diagram?: { wide: string; phone: string };
   refRule?: string;
   trapNote?: string;
   correct: boolean;

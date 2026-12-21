@@ -9,6 +9,7 @@ import { Fx, FxStyle, Sparks } from '@/components/free/motion';
 
 const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
 import { KruRichText, QuizRow } from '@/components/kru/choices';
+import { Diagram } from '@/components/kru/diagram';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
@@ -58,6 +59,12 @@ function Block({ block }: { block: LessonBlock }) {
         <View style={{ borderStyle: 'dashed' }} className="flex-row gap-3 rounded-[18px] border-[1.5px] border-warning bg-[#FFF4D6] p-4" testID="lesson-trap-block">
           <Highlight size="caption" tone="white">จุดระวัง</Highlight>
           <KruRichText text={block.text} variant="small" className="flex-1" />
+        </View>
+      );
+    case 'diagram':
+      return (
+        <View className="rounded-[18px] border border-cocoa-200 bg-white px-3 py-4 md:px-5" testID="lesson-diagram">
+          <Diagram svg={block.svg} alt={block.alt} />
         </View>
       );
     case 'list':

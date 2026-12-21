@@ -445,6 +445,7 @@ function reviewOf(answers: ScoredKruAnswer[], book: QuestionBook = kruQuestions)
       explanation: q.explanation,
       ...(q.steps?.length ? { steps: q.steps } : {}),
       ...(q.calc?.length ? { calc: q.calc } : {}),
+      ...(q.diagram ? { diagram: q.diagram } : {}),
       ...(q.refRule !== undefined ? { refRule: q.refRule } : {}),
       ...(q.trapNote !== undefined ? { trapNote: q.trapNote } : {}),
       correct: a.correct,
