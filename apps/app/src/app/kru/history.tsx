@@ -1,6 +1,6 @@
 import { type HistoryRow, type KruPartId, formatThaiDate, bangkokDay, kruPart } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
 import { Sticker, FilterBar, Button, Card, CircleButton, EmptyState, InView, LinkCard, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
@@ -32,6 +32,14 @@ export default function History() {
     ['below', `ต่ำกว่า ${catalog.passPct}%`],
     ['inProgress', 'ทำค้างไว้'],
   ];
+  // No tab in the link: open the first tab that has sets, not an empty "ผ่านแล้ว 0" (new learners).
+  const picked = useRef(!!params.tab);
+  useEffect(() => {
+    if (picked.current || !h.data) return;
+    picked.current = true;
+    const first = (['passed', 'below', 'inProgress'] as const).find((t) => h.data![t].length > 0);
+    if (first) setTab(first);
+  }, [h.data]);
   const rows: HistoryRow[] = h.data ? h.data[tab] : [];
   return (
     <KruPage testID="kru-history">
@@ -42,7 +50,7 @@ export default function History() {
         title="ดูผลและเฉลยย้อนหลัง"
         sub={`เกณฑ์ผ่าน ${catalog.passPct}%`}
       />
-      <FilterBar testID="history-tabs" items={tabs.map(([t, label]) => ({ id: t, label: h.data ? `${label} ${h.data[t].length}` : label }))} value={tab} onChange={setTab} />
+      <FilterBar testID="history-tabs" items={tabs.map(([t, label]) => ({ id: t, label: h.data ? `${label} ${h.data[t].length}` : label }))} value={tab} onChange={(t) => { picked.current = true; setTab(t); }} />
       {h.loading ? <Loading /> : h.error ? <ErrorState message={errorMessage(h.error, 'โหลดประวัติไม่สำเร็จ')} onRetry={h.reload} /> : null}
       {h.data && rows.length === 0 ? (
         <EmptyState

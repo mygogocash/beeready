@@ -1,7 +1,7 @@
-import { SUGGESTED_MINUTES_PER_QUESTION, kruMajor, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
+import { type KruPartId, SUGGESTED_MINUTES_PER_QUESTION, kruMajor, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { Button, Highlight, Loading, Pill, TimerRow, ErrorState, StickyNote, Text, TextLink } from '@/components/bee';
 
@@ -9,7 +9,7 @@ import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
-import { useKruCatalog, useKruMe } from '@/lib/kru-hooks';
+import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
 import { accountGone, clearKruUnsaved, kruWritesBlocked, onAccountDeleted } from '@/lib/store';
 
 /**
@@ -22,6 +22,10 @@ export default function SetIntro() {
   const set = kruSet(catalog, id ?? '');
   const me = useKruMe();
   const plan = set ? timerPlan(set) : null;
+  // "ต่อชุดเดิม" only when this set has an unfinished try (L, 2026-12-21): a learner with no try
+  // sees one start button. The part's history says which sets are open.
+  const history = useKruOwnedData((o) => kruApi.history((set?.partId ?? 'a') as KruPartId, o), [set?.partId], { toast: false });
+  const hasOpen = !!history.data?.inProgress.some((r) => r.setId === set?.id);
   const [timerOn, setTimerOn] = useState(true);
   const [minutesText, setMinutesText] = useState(plan?.mode === 'adjustable' ? String(plan.suggestedMinutes) : '');
   const [busy, setBusy] = useState<string | null>(null);
@@ -50,6 +54,7 @@ export default function SetIntro() {
   const topics = (subject ? subject.topics : part.subjects.flatMap((s) => s.topics)).filter((t) => set.kind === 'full' || set.topicIds.includes(t.id));
   const minutes = parseMinutes(minutesText);
   const notebook = me?.profile?.notebook;
+  const startOff = busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null);
 
   const start = async (restart = false) => {
     // Restart drops a try: only once the page knows whose account it shows, and only that one's.
@@ -167,14 +172,15 @@ export default function SetIntro() {
   return (
     <KruPage testID="kru-set-intro">
       <BackLink href={`/kru/part?id=${set.partId}`} label={`กลับ ${part.title}`} />
-      <View className="flex-row flex-wrap items-stretch gap-10">
-        <View className="min-w-full sm:min-w-[300px] flex-[1.4] gap-4">
+      {/* Phones: a plain column. A wrapped row of flex-1 columns left a tall empty band above the
+          sticky note in the iOS app and let the timer card cover it (L, 2026-12-21). */}
+      <View className="gap-8 sm:flex-row sm:flex-wrap sm:items-stretch sm:gap-10">
+        <View className="gap-4 sm:min-w-[300px] sm:flex-[1.4]">
           <View className="flex-row flex-wrap items-center gap-2">
             <Highlight size="small">
               {part.title} · {set.kind === 'full' ? 'สอบชุดเต็ม' : subject?.title}
             </Highlight>
             {major ? <Pill tone="cream">{major.shortTitle}</Pill> : null}
-            {catalogSource === 'r2' ? <Pill tone="white">คลังออนไลน์</Pill> : null}
           </View>
           <Text variant="h1">{set.title}</Text>
           <Text>
@@ -206,7 +212,7 @@ export default function SetIntro() {
             ))}
           </View>
         </View>
-        <View className="min-w-full sm:min-w-[260px] flex-1 items-center justify-center px-4 py-16 md:px-10">
+        <View className="items-center justify-center px-4 pb-4 pt-14 sm:min-w-[260px] sm:flex-1 sm:py-16 md:px-10">
           <StickyNote testID="sticky-note" size="lg" sticker={set.kind === 'full' ? 'bee-flex' : 'bee-hold-pencil'}>
             <Text variant="h4">คำกำลังใจของ{me?.profile?.nickname ?? 'คุณ'}</Text>
             <Text variant="h2" weight="bold">
@@ -236,10 +242,16 @@ export default function SetIntro() {
           ) : undefined
         }
         action={
-          <View className="flex-row flex-wrap items-center gap-3">
-            <Button variant="outline" label="ต่อชุดเดิม" onPress={() => start(false)} busy={busy === 'start'} disabled={busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null)} testID="set-start" />
-            <Button label="เริ่มชุดใหม่" onPress={() => start(true)} busy={busy === 'restart'} disabled={busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null)} testID="set-restart" />
-          </View>
+          hasOpen ? (
+            <View className="flex-row flex-wrap items-center gap-3">
+              <Button variant="outline" label="ต่อชุดเดิม" onPress={() => start(false)} busy={busy === 'start'} disabled={startOff} testID="set-start" />
+              <Button label="เริ่มชุดใหม่" onPress={() => start(true)} busy={busy === 'restart'} disabled={startOff} testID="set-restart" />
+            </View>
+          ) : (
+            // Nothing to continue: a plain start opens a new try (the server still resumes one if
+            // another device opened it meanwhile, so nothing is ever dropped from here).
+            <Button label="เริ่มชุดใหม่" onPress={() => start(false)} busy={busy === 'start'} disabled={startOff || history.loading} testID="set-start" />
+          )
         }
       />
       {error ? (
@@ -249,9 +261,11 @@ export default function SetIntro() {
             : errorMessage(error, 'เริ่มไม่สำเร็จ ลองอีกครั้ง')}
         </Text>
       ) : null}
-      <Text variant="caption" tone="muted">
-        ถ้ามีชุดนี้ที่ทำค้างไว้ "เริ่มชุดใหม่" จะทิ้งชุดนั้นแล้วเริ่มใหม่
-      </Text>
+      {hasOpen ? (
+        <Text variant="caption" tone="muted">
+          มีชุดนี้ที่ทำค้างไว้ "เริ่มชุดใหม่" จะทิ้งชุดนั้นแล้วเริ่มใหม่
+        </Text>
+      ) : null}
     </KruPage>
   );
 }
@@ -285,6 +299,9 @@ const RESTART_BLOCKED = Symbol('restart-blocked');
 
 /** sessionStorage takes a write here (blocked storage or a full quota refuses it). */
 function restartStorable(): boolean {
+  // The phone app has no sessionStorage (it threw, so "เริ่มชุดใหม่" always failed on iOS) and no
+  // tabs or reloads: this screen's memory copy is enough there.
+  if (Platform.OS !== 'web') return true;
   try {
     const k = 'bee.kru-restart.probe';
     sessionStorage.setItem(k, '1');
@@ -321,7 +338,7 @@ function writeRestart(key: string, v: PendingRestart | null): boolean {
     else sessionStorage.removeItem(restartKey(key));
     return true;
   } catch {
-    // storage blocked: the copy in memory still covers this page
-    return false;
+    // storage blocked: the copy in memory still covers this page (and is all the app needs)
+    return Platform.OS !== 'web';
   }
 }

@@ -343,6 +343,70 @@ describe("kru R2 content backend", () => {
     expect(afterMistakes.body.total).toBe(0);
   });
 
+  it("serves a set from its own track: whole track for the full set, one subject for a cut set", async () => {
+    const q = (n: number, subjectId: string) => ({
+      id: `a-v3-s02-q${String(n).padStart(3, "0")}`,
+      subjectId,
+      topicId: `${subjectId}-t`,
+      prompt: `ข้อ ${n}`,
+      choices: ["1", "2", "3", "4"],
+      answerIndex: n % 4,
+      explanation: `เฉลย ${n}`,
+    });
+    const own: KruR2TrackShard = {
+      version: "v3",
+      trackId: "a-v3-s02",
+      partId: "a",
+      subjectId: "a-full",
+      questions: [q(1, "a-analysis"), q(2, "a-analysis"), q(3, "a-english"), q(4, "a-teacher")],
+    };
+    const decoy: KruR2TrackShard = { ...SAMPLE_SHARD, trackId: "a-old", partId: "a", subjectId: "a-analysis", majorId: undefined };
+    const manifest: KruR2Manifest = {
+      ...SAMPLE_MANIFEST,
+      tracks: [
+        { id: "a-v3-s02", key: kruTrackKey("a-v3-s02"), partId: "a", subjectId: "a-full", questionCount: 4 },
+        { id: "a-old", key: kruTrackKey("a-old"), partId: "a", subjectId: "a-analysis", questionCount: 3, retired: true },
+      ],
+      sets: [
+        { id: "a-full-2", partId: "a", kind: "full", number: 2, title: "สอบชุดเต็ม ภาค ก. ชุดที่ 2", questionCount: 4, topicIds: [] },
+        { id: "a-analysis-2", partId: "a", kind: "subject", subjectId: "a-analysis", number: 2, title: "คิดวิเคราะห์ ชุดที่ 2", questionCount: 2, topicIds: [] },
+      ],
+      setTracks: { "a-full-2": "a-v3-s02", "a-analysis-2": "a-v3-s02" },
+    };
+    const bucket = env.KRU_CONTENT_R2!;
+    await bucket.put(KRU_R2_MANIFEST_KEY, JSON.stringify(manifest));
+    await bucket.put(kruTrackKey("a-v3-s02"), JSON.stringify(own));
+    await bucket.put(kruTrackKey("a-old"), JSON.stringify(decoy));
+    resetKruR2Cache();
+    try {
+      const { client } = await signUp();
+      const full = await client.get<{ questions: Question[] }>("/api/kru/sets/a-full-2");
+      expect(full.status).toBe(200);
+      expect(full.body.questions.map((x) => x.id)).toEqual(own.questions.map((x) => x.id));
+      const cut = await client.get<{ set: { questionCount: number }; questions: Question[] }>("/api/kru/sets/a-analysis-2");
+      expect(cut.body.questions.map((x) => x.id)).toEqual(["a-v3-s02-q001", "a-v3-s02-q002"]);
+      expect(cut.body.set.questionCount).toBe(2);
+      assertNoAnswerFields(cut.body);
+
+      // A cold isolate still grades by id: the id prefix leads to the set's track.
+      const start = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-analysis-2/start", { timerOn: false });
+      expect(start.status).toBe(201);
+      resetKruR2Cache();
+      const submit = await client.post<KruResultResponse>(`/api/kru/attempts/${start.body.attemptId}/submit`, {
+        answers: [
+          { questionId: "a-v3-s02-q001", choice: 1 },
+          { questionId: "a-v3-s02-q002", choice: 0 },
+        ],
+        epoch: start.body.pageEpoch,
+        base: { epoch: start.body.savedEpoch, seq: start.body.savedSeq },
+      });
+      expect(submit.status).toBe(200);
+      expect(submit.body.attempt.correct).toBe(1);
+    } finally {
+      await Promise.all([kruTrackKey("a-v3-s02"), kruTrackKey("a-old")].map((k) => bucket.delete(k)));
+    }
+  });
+
   it("filters flashcards by part, majorId, categoryId, limit and offset", async () => {
     await seedR2();
     const { client } = await signUp();

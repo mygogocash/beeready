@@ -20,6 +20,10 @@
     "typecheck": "bun run types && next typegen && tsc --noEmit",
     "build:worker": "bunx opennextjs-cloudflare build",
     "migrate:dev": "NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload migrate",
+    "migrate:prod": "CLOUDFLARE_ENV=prod NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload migrate",
+    "import:packs:prod": "CLOUDFLARE_ENV=prod NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/import-packs.ts",
+    "import:kru:prod": "CLOUDFLARE_ENV=prod NODE_ENV=production PAYLOAD_SECRET=ignore bunx payload run scripts/import-kru.ts",
+    "deploy:prod": "bun run migrate:prod && bunx opennextjs-cloudflare build && bunx wrangler deploy --config wrangler.jsonc --env prod",
     "smoke:admin": "bun run scripts/smoke-admin.ts",
     "smoke:first-user:local": "bun run scripts/smoke-first-user-local.ts"
   },

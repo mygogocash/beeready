@@ -462,6 +462,11 @@ function selectQuestionsForSet(
 }
 
 function matchingTracksForSet(manifest: KruR2Manifest, set: KruSetInfo): KruR2TrackSummary[] {
+  const live = { ...manifest, tracks: manifest.tracks.filter((t) => !t.retired) };
+  return matchingTracksIn(live, set);
+}
+
+function matchingTracksIn(manifest: KruR2Manifest, set: KruSetInfo): KruR2TrackSummary[] {
   if (set.kind === 'full') {
     return manifest.tracks.filter((t) => t.partId === set.partId);
   }
@@ -497,7 +502,21 @@ export async function resolveSetContent(env: Env, setId: string): Promise<Resolv
   const r2Set = manifest?.sets.find((s) => s.id === setId);
   const bundled = setContent(setId);
 
-  if (manifest && r2Set) {
+  // A set with its own track: the track holds exactly its questions, in order.
+  const ownTrackId = manifest && r2Set ? manifest.setTracks?.[setId] : undefined;
+  if (manifest && r2Set && ownTrackId) {
+    const summary = manifest.tracks.find((t) => t.id === ownTrackId);
+    const shard = summary ? await loadKruR2Track(env, summary.id, summary) : null;
+    if (shard) {
+      const questions =
+        r2Set.kind === 'full' ? shard.questions : shard.questions.filter((q) => !r2Set.subjectId || q.subjectId === r2Set.subjectId);
+      if (questions.length > 0) {
+        return { info: withSetting({ ...r2Set, questionCount: questions.length }), questions, source: 'r2' };
+      }
+    }
+  }
+
+  if (manifest && r2Set && !ownTrackId) {
     const tracks = matchingTracksForSet(manifest, r2Set);
     const loadedShards = (
       await Promise.all(tracks.map((t) => loadKruR2Track(env, t.id, t)))
@@ -624,12 +643,23 @@ export async function findKruQuestions(
       if (track) await tryTrack(track);
     }
 
-    // Next try tracks matching partId/subjectId hints.
     const unresolved = () => missing.filter((m) => !out.has(m.id));
+    const ownTracks = new Set(Object.values(manifest.setTracks ?? {}));
+
+    // Questions of a set's own track carry the track id as a prefix ("<trackId>-q012").
+    if (manifest.setTracks) {
+      for (const m of unresolved()) {
+        const track = manifest.tracks.find((t) => m.id.startsWith(`${t.id}-q`));
+        if (track) await tryTrack(track);
+      }
+    }
+
+    // Next try tracks matching partId/subjectId hints.
     if (unresolved().length > 0) {
       const candidateIds = new Set<string>();
       for (const m of unresolved()) {
         for (const t of manifest.tracks) {
+          if (ownTracks.has(t.id)) continue;
           if (m.subjectId && t.subjectId !== m.subjectId) continue;
           if (m.partId && t.partId !== m.partId) continue;
           candidateIds.add(t.id);
@@ -694,7 +724,7 @@ export async function loadDailyCandidateQuestions(
   const manifest = await loadKruR2Manifest(env);
   if (manifest && manifest.tracks.length > 0) {
     const rankOf = new Map(opts.subjectOrder.map((id, idx) => [id, idx]));
-    const orderedTracks = [...manifest.tracks].sort((a, b) => {
+    const orderedTracks = manifest.tracks.filter((t) => !t.retired).sort((a, b) => {
       const aMajor = opts.majorId && a.majorId === opts.majorId ? 0 : 1;
       const bMajor = opts.majorId && b.majorId === opts.majorId ? 0 : 1;
       if (aMajor !== bMajor) return aMajor - bMajor;
