@@ -42,6 +42,8 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  *   - REPORTS_READ_TOKEN: lets the admin reports inbox read GET /api/admin/reports.
  *   - SETTINGS_WRITE_TOKEN: separate token letting the admin push PUT /api/admin/kru-settings.
  *   - EMAIL_VERIFY_SINCE: epoch ms cutoff paired with RESEND_API_KEY for unverified-account cleanup.
+ *   - LINE_MESSAGING_TOKEN: optional; the OA's Messaging API channel access token. Turns on LINE
+ *     notifications (src/notices.ts); without it LINE sends are skipped (README, LINE MINI App setup).
  *
  * Maintenance mode: the MAINTENANCE secret ("true" = on) is deliberately not declared here, so it
  * is switched with `cf workers secrets update|delete` without a redeploy, and a deploy keeps it

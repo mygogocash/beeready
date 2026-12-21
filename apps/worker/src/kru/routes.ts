@@ -699,7 +699,8 @@ export function kruRoutes(deps: KruDeps) {
     ]);
     // The page shows the defaults switched on: opening it once keeps them, so the reminder it shows really comes.
     if (!saved) await savePrefs(env.DB, userId, prefs);
-    return { prefs, has: { line: !!line, email: !!mail && !PLACEHOLDER_EMAIL.test(mail) } };
+    // LINE shows only once the OA is connected (LINE_MESSAGING_TOKEN), so no switch does nothing.
+    return { prefs, has: { line: !!line && !!env.LINE_MESSAGING_TOKEN, email: !!mail && !PLACEHOLDER_EMAIL.test(mail) } };
   }
 
   app.get('/notices/prefs', async (c) => {
