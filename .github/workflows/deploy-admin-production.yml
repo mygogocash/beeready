@@ -1,0 +1,92 @@
+# Deploys the production admin (Worker beeready-admin-prod on admin.beeready.ing).
+# Actions > "Deploy admin (production)" > Run workflow (branch: main), then approve the
+# `production` environment. Safe to run again: migrations and content imports skip what exists.
+#
+# set_tokens (first run, or to rotate): makes new SETTINGS_WRITE_TOKEN and REPORTS_READ_TOKEN
+# and sets the same values on the admin Worker and on the app Worker beeready-prod, which is
+# how the admin reads learners/slips/stats and pushes settings. PAYLOAD_SECRET and
+# SETTINGS_PUSH_URL are set once by hand and kept by every deploy.
+name: Deploy admin (production)
+
+on:
+  workflow_dispatch:
+    inputs:
+      set_tokens:
+        description: Make new shared admin tokens and set them on both Workers
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-admin-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy admin to production
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://admin.beeready.ing/
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      CF_SEND_TELEMETRY: "false"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ENV: prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Worker types for the Next.js build
+        working-directory: apps/admin
+        run: bunx wrangler types --config wrangler.jsonc
+      # Build before touching the database so a broken build never changes it.
+      - name: Build (OpenNext)
+        working-directory: apps/admin
+        run: bunx opennextjs-cloudflare build
+      - name: Set the shared admin tokens on both Workers
+        if: inputs.set_tokens
+        working-directory: apps/admin
+        run: |
+          set -euo pipefail
+          t1=$(openssl rand -hex 32); t2=$(openssl rand -hex 32)
+          echo "::add-mask::$t1"; echo "::add-mask::$t2"
+          printf %s "$t1" | bunx wrangler secret put SETTINGS_WRITE_TOKEN --config wrangler.jsonc --env prod
+          printf %s "$t2" | bunx wrangler secret put REPORTS_READ_TOKEN --config wrangler.jsonc --env prod
+          # The app Worker is deployed with cf, not this config: name it directly.
+          # Run from an empty folder so no wrangler config applies.
+          w="$GITHUB_WORKSPACE/node_modules/.bin/wrangler"
+          (cd "$RUNNER_TEMP" && printf %s "$t1" | env -u CLOUDFLARE_ENV "$w" secret put SETTINGS_WRITE_TOKEN --name beeready-prod)
+          (cd "$RUNNER_TEMP" && printf %s "$t2" | env -u CLOUDFLARE_ENV "$w" secret put REPORTS_READ_TOKEN --name beeready-prod)
+          echo "T1=$t1" >> "$RUNNER_TEMP/tokens.env"
+      - name: Migrate the admin database
+        working-directory: apps/admin
+        run: bun run migrate:prod
+      - name: Import content (skips what exists)
+        working-directory: apps/admin
+        run: |
+          bun run import:packs:prod
+          bun run import:kru:prod
+      - name: Deploy beeready-admin-prod
+        working-directory: apps/admin
+        run: bunx wrangler deploy --config wrangler.jsonc --env prod
+      - name: Check
+        run: |
+          set -euo pipefail
+          sleep 20
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://admin.beeready.ing/)
+          echo "admin.beeready.ing: $code (302/403 = behind Cloudflare Access)"
+          [[ "$code" == 302 || "$code" == 403 ]]
+          if [[ -f "$RUNNER_TEMP/tokens.env" ]]; then
+            source "$RUNNER_TEMP/tokens.env"
+            sleep 10
+            api=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T1" https://beeready.ing/api/admin/overview)
+            echo "beeready.ing admin API with the new token: $api"
+            [[ "$api" == 200 ]]
+          fi
