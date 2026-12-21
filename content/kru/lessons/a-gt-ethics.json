@@ -1,0 +1,103 @@
+{
+ "id": "a-gt-ethics",
+ "version": 1,
+ "kicker": "ข้าราชการที่ดี · จรรยาบรรณครู",
+ "title": "จรรยาบรรณครู",
+ "subtitle": "จรรยาบรรณ 5 ด้านตามข้อบังคับคุรุสภา วิธีตอบข้อสอบสถานการณ์ และโทษเมื่อทำผิด",
+ "sections": [
+  {
+   "id": "what",
+   "title": "จรรยาบรรณของวิชาชีพคืออะไร",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "**จรรยาบรรณของวิชาชีพ** คือมาตรฐานการปฏิบัติตนที่ **คุรุสภา** กำหนดเป็นแบบแผนให้ครูทุกคนประพฤติตาม ครูที่มีใบอนุญาตประกอบวิชาชีพต้องปฏิบัติตาม ถ้าฝ่าฝืนอาจถูกลงโทษถึงขั้นเพิกถอนใบอนุญาต"
+    },
+    {
+     "type": "paragraph",
+     "text": "ข้อบังคับคุรุสภาว่าด้วยจรรยาบรรณของวิชาชีพ พ.ศ. 2556 แบ่งเป็น **5 ด้าน** ให้จำจากคนใกล้ตัวที่สุดออกไปไกลที่สุด คือ ตัวเรา งานของเรา ศิษย์ เพื่อนครู และสังคม"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 352\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"จรรยาบรรณ 5 ด้าน จากใกล้ไปไกล ต่อตนเอง ต่อวิชาชีพ ต่อผู้รับบริการ ต่อผู้ร่วมประกอบวิชาชีพ ต่อสังคม\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"180\" cy=\"176\" r=\"170.0\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><circle cx=\"180\" cy=\"176\" r=\"136.0\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><circle cx=\"180\" cy=\"176\" r=\"102.0\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><circle cx=\"180\" cy=\"176\" r=\"68.0\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><circle cx=\"180\" cy=\"176\" r=\"34.0\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"180.0\" y=\"181.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">1</text><text xml:space=\"preserve\" x=\"380.0\" y=\"34.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">1 ต่อตนเอง</text><text xml:space=\"preserve\" x=\"380.0\" y=\"58.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">มีวินัย พัฒนาตนเองเสมอ</text><text xml:space=\"preserve\" x=\"180.0\" y=\"130.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">2</text><text xml:space=\"preserve\" x=\"380.0\" y=\"100.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">2 ต่อวิชาชีพ</text><text xml:space=\"preserve\" x=\"380.0\" y=\"124.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">รัก ศรัทธา ซื่อสัตย์ต่อวิชาชีพ</text><text xml:space=\"preserve\" x=\"180.0\" y=\"96.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">3</text><text xml:space=\"preserve\" x=\"380.0\" y=\"166.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">3 ต่อผู้รับบริการ</text><text xml:space=\"preserve\" x=\"380.0\" y=\"190.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">รัก เมตตา เสมอภาค ไม่หาประโยชน์</text><text xml:space=\"preserve\" x=\"180.0\" y=\"62.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">4</text><text xml:space=\"preserve\" x=\"380.0\" y=\"232.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">4 ต่อผู้ร่วมประกอบวิชาชีพ</text><text xml:space=\"preserve\" x=\"380.0\" y=\"256.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ช่วยเหลือ เกื้อกูล สามัคคี</text><text xml:space=\"preserve\" x=\"180.0\" y=\"28.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">5</text><text xml:space=\"preserve\" x=\"380.0\" y=\"298.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">5 ต่อสังคม</text><text xml:space=\"preserve\" x=\"380.0\" y=\"322.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">เป็นผู้นำ อนุรักษ์ วัฒนธรรม</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 572\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"จรรยาบรรณ 5 ด้าน จากใกล้ไปไกล ต่อตนเอง ต่อวิชาชีพ ต่อผู้รับบริการ ต่อผู้ร่วมประกอบวิชาชีพ ต่อสังคม\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"160.0\" cy=\"156\" r=\"150.0\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><circle cx=\"160.0\" cy=\"156\" r=\"120.0\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><circle cx=\"160.0\" cy=\"156\" r=\"90.0\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><circle cx=\"160.0\" cy=\"156\" r=\"60.0\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><circle cx=\"160.0\" cy=\"156\" r=\"30.0\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"160.0\" y=\"161.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">1</text><text xml:space=\"preserve\" x=\"160.0\" y=\"116.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">2</text><text xml:space=\"preserve\" x=\"160.0\" y=\"86.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">3</text><text xml:space=\"preserve\" x=\"160.0\" y=\"56.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">4</text><text xml:space=\"preserve\" x=\"160.0\" y=\"26.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">5</text><text xml:space=\"preserve\" x=\"10.0\" y=\"330.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">1 ต่อตนเอง</text><text xml:space=\"preserve\" x=\"10.0\" y=\"351.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">มีวินัย พัฒนาตนเองเสมอ</text><text xml:space=\"preserve\" x=\"10.0\" y=\"380.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">2 ต่อวิชาชีพ</text><text xml:space=\"preserve\" x=\"10.0\" y=\"401.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">รัก ศรัทธา ซื่อสัตย์ต่อวิชาชีพ</text><text xml:space=\"preserve\" x=\"10.0\" y=\"430.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">3 ต่อผู้รับบริการ</text><text xml:space=\"preserve\" x=\"10.0\" y=\"451.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">รัก เมตตา เสมอภาค ไม่หาประโยชน์</text><text xml:space=\"preserve\" x=\"10.0\" y=\"480.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">4 ต่อผู้ร่วมประกอบวิชาชีพ</text><text xml:space=\"preserve\" x=\"10.0\" y=\"501.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">ช่วยเหลือ เกื้อกูล สามัคคี</text><text xml:space=\"preserve\" x=\"10.0\" y=\"530.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">5 ต่อสังคม</text><text xml:space=\"preserve\" x=\"10.0\" y=\"551.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">เป็นผู้นำ อนุรักษ์ วัฒนธรรม</text></svg>"
+     },
+     "alt": "จรรยาบรรณ 5 ด้าน จากใกล้ไปไกล ต่อตนเอง ต่อวิชาชีพ ต่อผู้รับบริการ ต่อผู้ร่วมประกอบวิชาชีพ ต่อสังคม"
+    }
+   ]
+  },
+  {
+   "id": "steps",
+   "title": "ตอบข้อสอบสถานการณ์ใน 3 ขั้น",
+   "blocks": [
+    {
+     "type": "list",
+     "items": [
+      "ถามว่าในสถานการณ์นี้ **ใครได้รับผล** ส่วนใหญ่คือศิษย์",
+      "ตัดข้อที่ **ลงโทษก่อนรู้สาเหตุ · ทำให้อับอาย · รับผลประโยชน์ · ไม่ยุติธรรม**",
+      "เลือกข้อที่ช่วยได้จริง และเคารพศักดิ์ศรีของทุกฝ่าย"
+     ]
+    },
+    {
+     "type": "formula",
+     "text": "ข้อที่ถูก = ช่วยศิษย์ได้จริง + ซื่อสัตย์ + ยุติธรรมกับทุกคน"
+    }
+   ]
+  },
+  {
+   "id": "gift",
+   "title": "ตัวอย่างทำให้ดู: ของขวัญจากผู้ปกครอง",
+   "blocks": [
+    {
+     "type": "example",
+     "label": "โจทย์",
+     "text": "ก่อนวันประกาศผลสอบ ผู้ปกครองนำกระเช้าราคาแพงมาให้ครูประจำชั้น ครูควรทำอย่างไร"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 232\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"กระเช้าราคาแพงก่อนประกาศผล ควรปฏิเสธอย่างสุภาพ ไม่รับไว้ ไม่ให้คะแนนเพิ่ม\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M360.0 10.0 L360.0 226.0\" stroke=\"#E6DCCF\" stroke-width=\"1\" fill=\"none\" stroke-dasharray=\"4 4\"/><rect x=\"6\" y=\"4\" width=\"346.0\" height=\"36\" rx=\"10\" fill=\"#E8F6EC\"/><text xml:space=\"preserve\" x=\"20.0\" y=\"28.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">✓ ทำ</text><circle cx=\"20\" cy=\"54\" r=\"4\" fill=\"#2E9E5B\"/><text xml:space=\"preserve\" x=\"34.0\" y=\"60.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">ปฏิเสธอย่างสุภาพ และขอบคุณ</text><text xml:space=\"preserve\" x=\"34.0\" y=\"83.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ไม่รับประโยชน์ · รักษาน้ำใจ</text><rect x=\"368.0\" y=\"4\" width=\"346.0\" height=\"36\" rx=\"10\" fill=\"#FBEAE8\"/><text xml:space=\"preserve\" x=\"382.0\" y=\"28.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">✗ ไม่ทำ</text><circle cx=\"382.0\" cy=\"54\" r=\"4\" fill=\"#C2453A\"/><text xml:space=\"preserve\" x=\"396.0\" y=\"60.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">รับไว้ เพราะเขาให้ด้วยใจ</text><text xml:space=\"preserve\" x=\"396.0\" y=\"83.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">ประโยชน์ผูกกับหน้าที่</text><circle cx=\"382.0\" cy=\"114\" r=\"4\" fill=\"#C2453A\"/><text xml:space=\"preserve\" x=\"396.0\" y=\"120.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">รับไว้ แล้วให้คะแนนเพิ่ม</text><text xml:space=\"preserve\" x=\"396.0\" y=\"143.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">ไม่ยุติธรรมกับคนอื่น</text><circle cx=\"382.0\" cy=\"174\" r=\"4\" fill=\"#C2453A\"/><text xml:space=\"preserve\" x=\"396.0\" y=\"180.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">รับไว้ แล้วแบ่งเพื่อนครู</text><text xml:space=\"preserve\" x=\"396.0\" y=\"203.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">ยังเป็นการรับประโยชน์</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 340\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"กระเช้าราคาแพงก่อนประกาศผล ควรปฏิเสธอย่างสุภาพ ไม่รับไว้ ไม่ให้คะแนนเพิ่ม\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6\" y=\"4\" width=\"308\" height=\"36\" rx=\"10\" fill=\"#E8F6EC\"/><text xml:space=\"preserve\" x=\"20.0\" y=\"28.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">✓ ทำ</text><circle cx=\"20\" cy=\"54\" r=\"4\" fill=\"#2E9E5B\"/><text xml:space=\"preserve\" x=\"34.0\" y=\"60.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#3B2416\">ปฏิเสธอย่างสุภาพ และขอบคุณ</text><text xml:space=\"preserve\" x=\"34.0\" y=\"81.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#2E9E5B\">ไม่รับประโยชน์ · รักษาน้ำใจ</text><rect x=\"6\" y=\"118\" width=\"308\" height=\"36\" rx=\"10\" fill=\"#FBEAE8\"/><text xml:space=\"preserve\" x=\"20.0\" y=\"142.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">✗ ไม่ทำ</text><circle cx=\"20\" cy=\"168\" r=\"4\" fill=\"#C2453A\"/><text xml:space=\"preserve\" x=\"34.0\" y=\"174.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#3B2416\">รับไว้ เพราะเขาให้ด้วยใจ</text><text xml:space=\"preserve\" x=\"34.0\" y=\"195.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#C2453A\">ประโยชน์ผูกกับหน้าที่</text><circle cx=\"20\" cy=\"226\" r=\"4\" fill=\"#C2453A\"/><text xml:space=\"preserve\" x=\"34.0\" y=\"232.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#3B2416\">รับไว้ แล้วให้คะแนนเพิ่ม</text><text xml:space=\"preserve\" x=\"34.0\" y=\"253.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#C2453A\">ไม่ยุติธรรมกับคนอื่น</text><circle cx=\"20\" cy=\"284\" r=\"4\" fill=\"#C2453A\"/><text xml:space=\"preserve\" x=\"34.0\" y=\"290.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#3B2416\">รับไว้ แล้วแบ่งเพื่อนครู</text><text xml:space=\"preserve\" x=\"34.0\" y=\"311.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#C2453A\">ยังเป็นการรับประโยชน์</text></svg>"
+     },
+     "alt": "กระเช้าราคาแพงก่อนประกาศผล ควรปฏิเสธอย่างสุภาพ ไม่รับไว้ ไม่ให้คะแนนเพิ่ม"
+    },
+    {
+     "type": "trap",
+     "text": "ข้อที่ดูมีน้ำใจ เช่น **รับไว้เพราะเขาให้ด้วยใจ** มักเป็นตัวหลอก ช่วงก่อนประกาศผลสอบ ของราคาแพงคือผลประโยชน์ที่ผูกกับหน้าที่ครู"
+    }
+   ]
+  },
+  {
+   "id": "penalty",
+   "title": "โทษเมื่อทำผิดจรรยาบรรณ",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "ตาม **พ.ร.บ.สภาครูและบุคลากรทางการศึกษา พ.ศ. 2546** เมื่อมีคนกล่าวหาว่าครูทำผิดจรรยาบรรณ คณะกรรมการจรรยาบรรณจะพิจารณาแล้ววินิจฉัยได้ 5 แบบ เรียงจากเบาไปหนัก"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 252\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"โทษเมื่อผิดจรรยาบรรณ จากเบาไปหนัก ยกข้อกล่าวหา ตักเตือน ภาคทัณฑ์ พักใช้ใบอนุญาตไม่เกิน 5 ปี เพิกถอนใบอนุญาต\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"134.0\" width=\"133.6\" height=\"70.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"72.8\" y=\"175.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2B7FC4\">ยกข้อกล่าวหา</text><rect x=\"149.6\" y=\"104.0\" width=\"133.6\" height=\"100.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"216.4\" y=\"160.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2B7FC4\">ตักเตือน</text><rect x=\"293.2\" y=\"74.0\" width=\"133.6\" height=\"130.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"360.0\" y=\"145.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2B7FC4\">ภาคทัณฑ์</text><rect x=\"436.8\" y=\"44.0\" width=\"133.6\" height=\"160.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"503.6\" y=\"119.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">พักใช้ใบอนุญาต </text><text xml:space=\"preserve\" x=\"503.6\" y=\"141.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ไม่เกิน 5 ปี</text><rect x=\"580.4\" y=\"14.0\" width=\"133.6\" height=\"190.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"647.2\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">เพิกถอน</text><text xml:space=\"preserve\" x=\"647.2\" y=\"126.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ใบอนุญาต</text><path d=\"M6 222 H708\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M700 216 L710 222 L700 228\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"6.0\" y=\"244.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">เบา</text><text xml:space=\"preserve\" x=\"714.0\" y=\"244.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">หนัก</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 232\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"โทษเมื่อผิดจรรยาบรรณ จากเบาไปหนัก ยกข้อกล่าวหา ตักเตือน ภาคทัณฑ์ พักใช้ใบอนุญาตไม่เกิน 5 ปี เพิกถอนใบอนุญาต\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"184.0\" y=\"4.0\" width=\"130.0\" height=\"40.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"249.0\" y=\"30.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">ยกข้อกล่าวหา</text><rect x=\"154.0\" y=\"50.0\" width=\"160.0\" height=\"40.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"234.0\" y=\"76.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">ตักเตือน</text><rect x=\"124.0\" y=\"96.0\" width=\"190.0\" height=\"40.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"219.0\" y=\"122.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">ภาคทัณฑ์</text><rect x=\"94.0\" y=\"142.0\" width=\"220.0\" height=\"40.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"204.0\" y=\"168.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">พักใช้ใบอนุญาต ไม่เกิน 5 ปี</text><rect x=\"64.0\" y=\"188.0\" width=\"250.0\" height=\"40.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"189.0\" y=\"214.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">เพิกถอนใบอนุญาต</text><path d=\"M20 8 V222\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M14 214 L20 224 L26 214\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"30.0\" y=\"22.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#7A5C48\">เบา</text><text xml:space=\"preserve\" x=\"30.0\" y=\"220.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#C2453A\">หนัก</text></svg>"
+     },
+     "alt": "ผลการพิจารณาจากเบาไปหนัก ยกข้อกล่าวหา ตักเตือน ภาคทัณฑ์ พักใช้ใบอนุญาตไม่เกิน 5 ปี และเพิกถอนใบอนุญาต"
+    },
+    {
+     "type": "tip",
+     "text": "ตัวเลขที่ออกบ่อยคือ **พักใช้ไม่เกิน 5 ปี** ส่วนยกข้อกล่าวหาแปลว่าไม่ผิด จึงไม่ใช่โทษ"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  "kru-gt-05",
+  "kru-gt-08",
+  "kru-gt-09",
+  "kru-gt-10",
+  "kru-qz-eth-1"
+ ],
+ "practiceSetId": "a-teacher-1",
+ "nextLessonId": "a-gt-rules"
+}

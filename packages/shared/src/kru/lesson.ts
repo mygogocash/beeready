@@ -20,7 +20,15 @@ export type LessonBlock =
   | { type: 'tip'; text: string }
   /** A warning/trap callout box ("จุดระวัง / ข้อสอบชอบหลอก"). */
   | { type: 'trap'; text: string }
-  | { type: 'list'; items: string[] };
+  | { type: 'list'; items: string[] }
+  /** A worked-example diagram (series arcs, difference pyramid) as SVG, wide and phone layouts, with its คำนวณ lines. */
+  | { type: 'diagram'; svg: DiagramSvg; alt: string; calc?: string[] };
+
+/** One diagram drawn twice: a 720px-wide layout and a 320px phone layout (approved BR diagram style). */
+export interface DiagramSvg {
+  wide: string;
+  phone: string;
+}
 
 export interface LessonSection {
   id: string;
@@ -47,7 +55,7 @@ export interface LessonDoc {
   nextLessonId?: string;
 }
 
-const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'trap', 'list']);
+const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'trap', 'list', 'diagram']);
 
 /** Problems in a lesson doc (empty when fine). */
 export function validateLesson(doc: LessonDoc): string[] {
@@ -95,6 +103,14 @@ export function validateLesson(doc: LessonDoc): string[] {
         if (!Array.isArray(b.items) || !b.items.length) errors.push(`section ${s.id}: empty list`);
         else if (b.items.some((item) => typeof item !== 'string' || !item.trim())) {
           errors.push(`section ${s.id}: list items must be non-empty strings`);
+        }
+      } else if (b.type === 'diagram') {
+        if (!b.svg || typeof b.svg.wide !== 'string' || typeof b.svg.phone !== 'string' || !b.svg.wide.startsWith('<svg') || !b.svg.phone.startsWith('<svg')) {
+          errors.push(`section ${s.id}: diagram needs wide and phone svg`);
+        }
+        if (typeof b.alt !== 'string' || !b.alt.trim()) errors.push(`section ${s.id}: diagram without alt text`);
+        if (b.calc !== undefined && (!Array.isArray(b.calc) || b.calc.some((l) => typeof l !== 'string' || !l.trim()))) {
+          errors.push(`section ${s.id}: diagram calc lines must be non-empty strings`);
         }
       } else if (typeof b.text !== 'string' || !b.text.trim()) {
         errors.push(`section ${s.id}: empty ${b.type}`);

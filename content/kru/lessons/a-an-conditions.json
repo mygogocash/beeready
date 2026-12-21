@@ -1,0 +1,118 @@
+{
+ "id": "a-an-conditions",
+ "version": 1,
+ "kicker": "คิดวิเคราะห์ · เงื่อนไขภาษา",
+ "title": "เงื่อนไขภาษา",
+ "subtitle": "วาดเงื่อนไขเป็นภาพ แล้วเลือกข้อที่ภาพบอกได้แน่นอน",
+ "sections": [
+  {
+   "id": "what",
+   "title": "เงื่อนไขภาษาคืออะไร",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "โจทย์เงื่อนไขภาษาให้ข้อความมา 2–3 ประโยค แล้วถามว่าข้อใด **สรุปได้** ให้เชื่อข้อความในโจทย์ทั้งหมด แม้ในชีวิตจริงจะไม่เป็นแบบนั้น และห้ามเติมความรู้ของเราเอง"
+    },
+    {
+     "type": "paragraph",
+     "text": "สังเกตคำสำคัญ: **ทุก · บาง · ไม่มี** บอกว่ากลุ่มซ้อนกันแบบไหน ส่วน **สูงกว่า · มากกว่า · ช้ากว่า** บอกลำดับ คำแต่ละแบบวาดเป็นวงกลมได้ตามภาพนี้"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 202\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"ภาพวงกลม 3 แบบ: ทุก บาง ไม่มี\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"120.0\" cy=\"80.0\" r=\"70.4\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"120.0\" y=\"31.6\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><circle cx=\"120.0\" cy=\"96.0\" r=\"38.4\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"120.0\" y=\"101.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">A</text><text xml:space=\"preserve\" x=\"120.0\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ทุก A เป็น B</text><circle cx=\"332.8\" cy=\"86.4\" r=\"51.2\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"316.5\" y=\"91.4\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">A</text><circle cx=\"387.2\" cy=\"86.4\" r=\"51.2\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"403.5\" y=\"91.4\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><text xml:space=\"preserve\" x=\"360.0\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">บาง A เป็น B</text><circle cx=\"558.4\" cy=\"86.4\" r=\"35.2\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"558.4\" y=\"91.4\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">A</text><circle cx=\"641.6\" cy=\"86.4\" r=\"35.2\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"641.6\" y=\"91.4\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><text xml:space=\"preserve\" x=\"600.0\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ไม่มี A ที่เป็น B</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 136\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"ภาพวงกลม 3 แบบ: ทุก บาง ไม่มี\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"53.3\" cy=\"62.0\" r=\"43.1\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"53.3\" y=\"32.9\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><circle cx=\"53.3\" cy=\"71.8\" r=\"23.5\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"53.3\" y=\"76.8\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#C98A00\">A</text><text xml:space=\"preserve\" x=\"53.3\" y=\"124.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#3B2416\">ทุก A เป็น B</text><circle cx=\"143.3\" cy=\"65.9\" r=\"31.4\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"133.3\" y=\"70.9\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#C98A00\">A</text><circle cx=\"176.7\" cy=\"65.9\" r=\"31.4\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"186.7\" y=\"70.9\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><text xml:space=\"preserve\" x=\"160.0\" y=\"124.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#3B2416\">บาง A เป็น B</text><circle cx=\"241.2\" cy=\"65.9\" r=\"21.6\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"241.2\" y=\"70.9\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#C98A00\">A</text><circle cx=\"292.1\" cy=\"65.9\" r=\"21.6\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"292.1\" y=\"70.9\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><text xml:space=\"preserve\" x=\"266.7\" y=\"124.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#3B2416\">ไม่มี A ที่เป็น B</text></svg>"
+     },
+     "alt": "ภาพวงกลม 3 แบบ: ทุก A เป็น B คือ A อยู่ในวง B ทั้งหมด บาง A เป็น B คือสองวงซ้อนกันบางส่วน ไม่มี A ที่เป็น B คือสองวงแยกกัน"
+    }
+   ]
+  },
+  {
+   "id": "steps",
+   "title": "สรุปให้ถูกใน 4 ขั้น",
+   "blocks": [
+    {
+     "type": "list",
+     "items": [
+      "วาดภาพ **ทีละเงื่อนไข** ตามคำ ทุก · บาง · ไม่มี หรือเรียงเป็นแถวเมื่อเป็นการเปรียบเทียบ",
+      "วางคนหรือสิ่งของที่โจทย์พูดถึงลงในภาพ",
+      "เลือกข้อที่ **จริงทุกแบบ** ที่วาดภาพได้",
+      "ระวังข้อที่สรุปย้อนกลับ เช่น ครูทุกคนอ่านหนังสือ ไม่ได้แปลว่าคนอ่านหนังสือทุกคนเป็นครู"
+     ]
+    },
+    {
+     "type": "formula",
+     "text": "สรุปได้ = จริงทุกแบบที่วาดได้ · มีแบบที่ไม่จริงแม้แบบเดียว = สรุปไม่ได้"
+    }
+   ]
+  },
+  {
+   "id": "some",
+   "title": "ตัวอย่างทำให้ดู: คำว่า บาง",
+   "blocks": [
+    {
+     "type": "example",
+     "label": "โจทย์",
+     "text": "ครูบางคนเป็นนักกีฬา และนักกีฬาทุกคนตื่นเช้า ข้อใดสรุปได้"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 368\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"ครูบางคนอยู่ในวงนักกีฬา ซึ่งอยู่ในวงตื่นเช้า\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"414.2\" cy=\"163.0\" r=\"142.6\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><circle cx=\"279.4\" cy=\"175.4\" r=\"96.1\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><circle cx=\"425.1\" cy=\"200.2\" r=\"71.3\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"414.2\" y=\"60.7\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"21.7\" font-weight=\"700\" fill=\"#2B7FC4\">ตื่นเช้า</text><text xml:space=\"preserve\" x=\"239.1\" y=\"181.6\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"21.7\" font-weight=\"700\" fill=\"#C98A00\">ครู</text><text xml:space=\"preserve\" x=\"425.1\" y=\"169.2\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"21.7\" font-weight=\"700\" fill=\"#2B7FC4\">นักกีฬา</text><circle cx=\"366.2\" cy=\"212.6\" r=\"7.8\" fill=\"#2E9E5B\"/><circle cx=\"366.2\" cy=\"212.6\" r=\"18.6\" fill=\"none\" stroke=\"#2E9E5B\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/><path d=\"M366.2 231.2 L366.2 327.3\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"3 3\"/><text xml:space=\"preserve\" x=\"366.2\" y=\"352.1\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"21.7\" font-weight=\"700\" fill=\"#2E9E5B\">ครูที่เป็นนักกีฬา</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 240\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"ครูบางคนอยู่ในวงนักกีฬา ซึ่งอยู่ในวงตื่นเช้า\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"195.0\" cy=\"108.0\" r=\"92.0\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><circle cx=\"108.0\" cy=\"116.0\" r=\"62.0\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><circle cx=\"202.0\" cy=\"132.0\" r=\"46.0\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"195.0\" y=\"42.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14.0\" font-weight=\"700\" fill=\"#2B7FC4\">ตื่นเช้า</text><text xml:space=\"preserve\" x=\"82.0\" y=\"120.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14.0\" font-weight=\"700\" fill=\"#C98A00\">ครู</text><text xml:space=\"preserve\" x=\"202.0\" y=\"112.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14.0\" font-weight=\"700\" fill=\"#2B7FC4\">นักกีฬา</text><circle cx=\"164.0\" cy=\"140.0\" r=\"5.0\" fill=\"#2E9E5B\"/><circle cx=\"164.0\" cy=\"140.0\" r=\"12.0\" fill=\"none\" stroke=\"#2E9E5B\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/><path d=\"M164.0 152.0 L164.0 214.0\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"3 3\"/><text xml:space=\"preserve\" x=\"164.0\" y=\"230.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14.0\" font-weight=\"700\" fill=\"#2E9E5B\">ครูที่เป็นนักกีฬา</text></svg>"
+     },
+     "alt": "วงนักกีฬาอยู่ในวงตื่นเช้า วงครูซ้อนกับวงนักกีฬาบางส่วน จุดสีเขียวคือครูที่เป็นนักกีฬา",
+     "calc": [
+      "นักกีฬาทุกคนตื่นเช้า → วงนักกีฬาอยู่ในวงตื่นเช้า",
+      "ครูบางคนเป็นนักกีฬา → วงครูซ้อนวงนักกีฬา",
+      "ครูที่เป็นนักกีฬาอยู่ในวงตื่นเช้าด้วย",
+      "สรุปได้: ครูบางคนตื่นเช้า ✓"
+     ]
+    },
+    {
+     "type": "trap",
+     "text": "ครูทุกคนตื่นเช้า **สรุปไม่ได้** เพราะส่วนของวงครูที่อยู่นอกวงตื่นเช้ายังมีที่ว่าง ครูกลุ่มนั้นอาจตื่นสายก็ได้"
+    }
+   ]
+  },
+  {
+   "id": "order",
+   "title": "ตัวอย่างทำให้ดู: เรียงลำดับ",
+   "blocks": [
+    {
+     "type": "example",
+     "label": "โจทย์",
+     "text": "ก วิ่งเร็วกว่า ข · ค วิ่งช้ากว่า ข · ง วิ่งเร็วกว่า ก ใครวิ่งช้าที่สุด"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 108\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"เรียงความเร็ว ง > ก > ข > ค\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M80.0 96.0 H632.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M626.0 90.0 L634.0 96.0 L626.0 102.0\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"80.0\" y=\"20.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">เร็วที่สุด</text><text xml:space=\"preserve\" x=\"640.0\" y=\"20.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">ช้าที่สุด</text><rect x=\"95.0\" y=\"34.0\" width=\"110.0\" height=\"44\" rx=\"10\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"150.0\" y=\"63.8\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#3B2416\">ง</text><text xml:space=\"preserve\" x=\"220.0\" y=\"62.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#2B7FC4\">></text><rect x=\"235.0\" y=\"34.0\" width=\"110.0\" height=\"44\" rx=\"10\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"290.0\" y=\"63.8\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#3B2416\">ก</text><text xml:space=\"preserve\" x=\"360.0\" y=\"62.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#2B7FC4\">></text><rect x=\"375.0\" y=\"34.0\" width=\"110.0\" height=\"44\" rx=\"10\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"430.0\" y=\"63.8\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#3B2416\">ข</text><text xml:space=\"preserve\" x=\"500.0\" y=\"62.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#2B7FC4\">></text><rect x=\"515.0\" y=\"34.0\" width=\"110.0\" height=\"44\" rx=\"10\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"570.0\" y=\"63.8\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#2E9E5B\">ค</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 93\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"เรียงความเร็ว ง > ก > ข > ค\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M18.0 81.0 H294.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M288.0 75.0 L296.0 81.0 L288.0 87.0\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"20.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#7A5C48\">เร็วที่สุด</text><text xml:space=\"preserve\" x=\"302.0\" y=\"20.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#7A5C48\">ช้าที่สุด</text><rect x=\"30.0\" y=\"29.0\" width=\"47.0\" height=\"34\" rx=\"10\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"53.5\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ง</text><text xml:space=\"preserve\" x=\"89.0\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2B7FC4\">></text><rect x=\"101.0\" y=\"29.0\" width=\"47.0\" height=\"34\" rx=\"10\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"124.5\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ก</text><text xml:space=\"preserve\" x=\"160.0\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2B7FC4\">></text><rect x=\"172.0\" y=\"29.0\" width=\"47.0\" height=\"34\" rx=\"10\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"195.5\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ข</text><text xml:space=\"preserve\" x=\"231.0\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2B7FC4\">></text><rect x=\"243.0\" y=\"29.0\" width=\"47.0\" height=\"34\" rx=\"10\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"266.5\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">ค</text></svg>"
+     },
+     "alt": "เรียงจากเร็วที่สุดไปช้าที่สุด ง ก ข ค และ ค คือคนที่ช้าที่สุด",
+     "calc": [
+      "ก เร็วกว่า ข → ก > ข",
+      "ค ช้ากว่า ข → ข > ค",
+      "ง เร็วกว่า ก → ง > ก",
+      "ต่อกันได้ ง > ก > ข > ค",
+      "คำตอบ: ค ช้าที่สุด"
+     ]
+    },
+    {
+     "type": "tip",
+     "text": "เปลี่ยนคำว่า ช้ากว่า · เตี้ยกว่า · น้อยกว่า ให้เป็น > ทิศเดียวกันก่อน แล้วค่อยต่อแถว จะไม่สลับข้าง"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  "kru-an-07",
+  "kru-an-08",
+  "kru-qz-cd-1",
+  "kru-qz-cd-2",
+  "kru-qz-cd-3"
+ ],
+ "practiceSetId": "a-analysis-1",
+ "nextLessonId": "a-an-ineq"
+}

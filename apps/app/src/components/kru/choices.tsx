@@ -6,6 +6,8 @@ import { Card, Highlight, Pop, Shake, StatusTag, Text, type TextVariant, color }
 import { spaceActivates } from '@/components/bee/keys';
 import { CHOICE_LETTERS } from '@/components/question';
 import { SaveButton } from '@/components/kru/save-button';
+import { Diagram } from '@/components/kru/diagram';
+import { keepEquations } from '@/components/kru/equation';
 
 /** Text with **key term** markup: the term is bold on a honey highlight (same size as the text). */
 export function KruRichText({ text, variant = 'body', className = '', testID }: { text: string; variant?: TextVariant; className?: string; testID?: string }) {
@@ -201,6 +203,9 @@ function ChoiceMotion({ pop, shake, children }: { pop: boolean; shake: boolean; 
 }
 
 function Explanation({ question, review }: { question: Question; review: KruReviewItem }) {
+  // Maths with worked steps (แผนภาพ, วิธีทำ, คำนวณ): the full เฉลย rows, as on the results page.
+  if (review.diagram || review.calc?.length)
+    return <ExplanationRows review={review} />;
   return (
     <View className="mt-3 gap-2 border-t border-cocoa-900 pt-3">
       <View className="flex-row gap-3">
@@ -279,6 +284,7 @@ function ReviewAnswer({ question, review }: { question: Question; review: KruRev
 
 function ExplanationRows({ review }: { review: KruReviewItem }) {
   const rows: [string, ReactNode][] = [['แนวคิด', <KruRichText key="c" variant="body" text={review.explanation} />]];
+  if (review.diagram) rows.push(['แผนภาพ', <Diagram key="d" svg={review.diagram} alt="แผนภาพเฉลย" testID="explanation-diagram" />]);
   if (review.steps?.length)
     rows.push([
       'วิธีทำ',
@@ -296,7 +302,7 @@ function ExplanationRows({ review }: { review: KruReviewItem }) {
       <View key="k" className="gap-1">
         {review.calc.map((t, i) => (
           <Text key={i} variant="body">
-            {t}
+            {keepEquations(t)}
           </Text>
         ))}
       </View>,
