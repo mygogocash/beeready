@@ -315,7 +315,7 @@ describe('calendar', () => {
   it('suggests a plan from ready lessons and sets', () => {
     const plan = suggestPlan(C, ['a'], '2026-12-13', '2027-01-24', { maxDays: 14 });
     const study = plan.filter((m) => m.type === 'study');
-    expect(study.map((m) => m.lessonId)).toEqual(['a-en-grammar', 'a-an-series', 'a-an-math', 'a-an-equation', 'a-an-fraction', 'a-an-conditions', 'a-an-summary', 'a-gt-law', 'a-gt-ethics']);
+    expect(study.map((m) => m.lessonId)).toEqual(['a-en-grammar', 'a-an-series', 'a-an-math', 'a-an-equation', 'a-an-fraction', 'a-an-conditions', 'a-an-summary', 'a-gt-law', 'a-gt-ethics', 'a-gt-rules']);
     expect(plan.find((m) => m.day === '2026-12-19' && m.setId)?.setId).toBe('a-full-1');
     expect(new Set(plan.map((m) => m.id)).size).toBe(plan.length);
     expect(plan.every((m) => m.source === 'plan' && m.day < '2026-12-27')).toBe(true);

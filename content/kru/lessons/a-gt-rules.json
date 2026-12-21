@@ -1,0 +1,124 @@
+{
+ "id": "a-gt-rules",
+ "version": 1,
+ "kicker": "ข้าราชการที่ดี · ระเบียบข้าราชการครู",
+ "title": "ระเบียบข้าราชการครู",
+ "subtitle": "พ.ร.บ.ระเบียบข้าราชการครูและบุคลากรทางการศึกษา พ.ศ. 2547: ครูผู้ช่วย วินัย โทษ 5 สถาน และสิทธิอุทธรณ์",
+ "sections": [
+  {
+   "id": "who",
+   "title": "ก.ค.ศ. และเส้นทางครูผู้ช่วย",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "**ก.ค.ศ.** คือ คณะกรรมการข้าราชการครูและบุคลากรทางการศึกษา ดูแลงานบุคคลของข้าราชการครู ตั้งแต่การบรรจุ แต่งตั้ง จนถึงวินัย"
+    },
+    {
+     "type": "paragraph",
+     "text": "คนที่สอบผ่านจะได้บรรจุเป็น **ครูผู้ช่วย** ก่อน ตาม **มาตรา 56** ต้องเตรียมความพร้อมและพัฒนาอย่างเข้ม **2 ปี** แล้วจึงแต่งตั้งเป็นตำแหน่งครู"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 154\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"บรรจุ แล้วเป็นครูผู้ช่วย 2 ปี เตรียมความพร้อมและพัฒนาอย่างเข้ม ผ่านการประเมินจึงแต่งตั้งเป็นครู\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"30.0\" width=\"200.0\" height=\"120.0\" rx=\"10\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"106.0\" y=\"97.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"700\" fill=\"#3B2416\">สอบผ่าน และบรรจุ</text><path d=\"M214.0 90.0 H250.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M243.0 84.0 L252.0 90.0 L243.0 96.0\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><rect x=\"260.0\" y=\"30.0\" width=\"200.0\" height=\"120.0\" rx=\"10\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"360.0\" y=\"75.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"700\" fill=\"#C98A00\">ครูผู้ช่วย</text><text xml:space=\"preserve\" x=\"360.0\" y=\"101.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"400\" fill=\"#3B2416\">เตรียมความพร้อม</text><text xml:space=\"preserve\" x=\"360.0\" y=\"123.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"400\" fill=\"#3B2416\">และพัฒนาอย่างเข้ม</text><path d=\"M468.0 90.0 H504.0\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><path d=\"M497.0 84.0 L506.0 90.0 L497.0 96.0\" fill=\"none\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><rect x=\"457.0\" y=\"4\" width=\"60\" height=\"28\" rx=\"14\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"487.0\" y=\"24.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">2 ปี</text><rect x=\"514.0\" y=\"30.0\" width=\"200.0\" height=\"120.0\" rx=\"10\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"614.0\" y=\"86.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"700\" fill=\"#2E9E5B\">ตำแหน่งครู</text><text xml:space=\"preserve\" x=\"614.0\" y=\"112.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"400\" fill=\"#3B2416\">เมื่อผ่านการประเมิน</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 264\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"บรรจุ แล้วเป็นครูผู้ช่วย 2 ปี เตรียมความพร้อมและพัฒนาอย่างเข้ม ผ่านการประเมินจึงแต่งตั้งเป็นครู\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"4.0\" width=\"308.0\" height=\"44.0\" rx=\"10\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"160.0\" y=\"32.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">สอบผ่าน และบรรจุ</text><path d=\"M160.0 52.0 V82.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M154.0 75.0 L160.0 84.0 L166.0 75.0\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><rect x=\"6.0\" y=\"88.0\" width=\"308.0\" height=\"66.0\" rx=\"10\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"160.0\" y=\"116.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">ครูผู้ช่วย</text><text xml:space=\"preserve\" x=\"160.0\" y=\"140.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">เตรียมความพร้อมและพัฒนาอย่างเข้ม</text><path d=\"M160.0 158.0 V188.0\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><path d=\"M154.0 181.0 L160.0 190.0 L166.0 181.0\" fill=\"none\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><rect x=\"174.0\" y=\"162\" width=\"56\" height=\"26\" rx=\"13\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"202.0\" y=\"180.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">2 ปี</text><rect x=\"6.0\" y=\"194.0\" width=\"308.0\" height=\"66.0\" rx=\"10\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"160.0\" y=\"222.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2E9E5B\">ตำแหน่งครู</text><text xml:space=\"preserve\" x=\"160.0\" y=\"246.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">เมื่อผ่านการประเมิน</text></svg>"
+     },
+     "alt": "สอบผ่านและบรรจุ เป็นครูผู้ช่วย เตรียมความพร้อมและพัฒนาอย่างเข้ม 2 ปี แล้วเป็นตำแหน่งครูเมื่อผ่านการประเมิน"
+    },
+    {
+     "type": "tip",
+     "text": "**ก.ค.ศ.** ดูแลงานบุคคลและวินัย ส่วน **คุรุสภา** ดูแลใบอนุญาตและจรรยาบรรณ ข้อสอบชอบสลับสองหน่วยงานนี้"
+    }
+   ]
+  },
+  {
+   "id": "discipline",
+   "title": "วินัยข้าราชการครู",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "**มาตรา 82** ข้าราชการครูต้องรักษาวินัยทั้งที่เป็นข้อห้ามและข้อปฏิบัติอย่างเคร่งครัด การกระทำที่กฎหมายเขียนไว้ว่าเป็น **ความผิดวินัยอย่างร้ายแรง** ที่ออกสอบบ่อย มีดังนี้"
+    },
+    {
+     "type": "list",
+     "items": [
+      "**มาตรา 84** ทุจริตต่อหน้าที่ราชการ",
+      "**มาตรา 87** ละทิ้งหน้าที่ราชการติดต่อกันเกิน 15 วัน โดยไม่มีเหตุผลอันสมควร",
+      "**มาตรา 91** ลอกผลงานวิชาการของผู้อื่น หรือจ้างคนอื่นทำ เพื่อขอเลื่อนวิทยฐานะ",
+      "**มาตรา 93** ซื้อสิทธิขายเสียงในการเลือกตั้ง",
+      "**มาตรา 94** เสพยาเสพติด เล่นการพนันเป็นอาจิณ หรือล่วงละเมิดทางเพศต่อผู้เรียน"
+     ]
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 121\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"ละทิ้งหน้าที่ราชการติดต่อกันเกิน 15 วันโดยไม่มีเหตุผลอันสมควร เป็นความผิดวินัยอย่างร้ายแรง\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"10\" y=\"40\" width=\"434.0\" height=\"34\" rx=\"8\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><rect x=\"444.0\" y=\"40\" width=\"266.0\" height=\"34\" rx=\"8\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"227.0\" y=\"62.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">วันที่ 1 ถึง 15</text><text xml:space=\"preserve\" x=\"577.0\" y=\"62.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">วันที่ 16 ขึ้นไป</text><path d=\"M444.0 26 V88\" stroke=\"#3B2416\" stroke-width=\"1.5\" stroke-dasharray=\"4 3\"/><text xml:space=\"preserve\" x=\"444.0\" y=\"20.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#3B2416\">เกิน 15 วัน</text><text xml:space=\"preserve\" x=\"227.0\" y=\"108.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ยังผิดวินัยร้ายแรงได้ ถ้าทำให้ราชการเสียหายร้ายแรง</text><text xml:space=\"preserve\" x=\"577.0\" y=\"108.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">ผิดวินัยอย่างร้ายแรง</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 142\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"ละทิ้งหน้าที่ราชการติดต่อกันเกิน 15 วันโดยไม่มีเหตุผลอันสมควร เป็นความผิดวินัยอย่างร้ายแรง\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"10\" y=\"40\" width=\"174.0\" height=\"34\" rx=\"8\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><rect x=\"184.0\" y=\"40\" width=\"126.0\" height=\"34\" rx=\"8\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"97.0\" y=\"62.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">วันที่ 1 ถึง 15</text><text xml:space=\"preserve\" x=\"247.0\" y=\"62.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">วันที่ 16 ขึ้นไป</text><path d=\"M184.0 26 V88\" stroke=\"#3B2416\" stroke-width=\"1.5\" stroke-dasharray=\"4 3\"/><text xml:space=\"preserve\" x=\"184.0\" y=\"20.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#3B2416\">เกิน 15 วัน</text><text xml:space=\"preserve\" x=\"97.0\" y=\"108.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">ยังผิดวินัยร้ายแรงได้ ถ้าทำให้</text><text xml:space=\"preserve\" x=\"97.0\" y=\"129.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">ราชการเสียหายร้ายแรง</text><text xml:space=\"preserve\" x=\"247.0\" y=\"108.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">ผิดวินัยอย่างร้ายแรง</text></svg>"
+     },
+     "alt": "ละทิ้งหน้าที่วันที่ 1 ถึง 15 ยังผิดวินัยร้ายแรงได้ถ้าทำให้ราชการเสียหายร้ายแรง วันที่ 16 ขึ้นไปผิดวินัยอย่างร้ายแรง"
+    },
+    {
+     "type": "trap",
+     "text": "ละทิ้งหน้าที่ไม่ถึง 15 วันไม่ได้แปลว่าปลอดภัย ถ้าทำให้ราชการ **เสียหายอย่างร้ายแรง** ก็เป็นความผิดวินัยอย่างร้ายแรงได้"
+    }
+   ]
+  },
+  {
+   "id": "penalty",
+   "title": "โทษทางวินัย 5 สถาน",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "**มาตรา 96** กำหนดโทษทางวินัยไว้ **5 สถาน** ผิดวินัยไม่ร้ายแรงลงโทษได้ 3 แบบแรก (มาตรา 100) ส่วนผิดวินัยอย่างร้ายแรงต้องปลดออกหรือไล่ออก และแม้มีเหตุลดหย่อน ก็ลดได้ไม่ต่ำกว่าปลดออก (มาตรา 99)"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 146\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"โทษทางวินัย 5 สถาน ไม่ร้ายแรง ภาคทัณฑ์ ตัดเงินเดือน ลดขั้นเงินเดือน ร้ายแรง ปลดออก ไล่ออก\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"34.0\" width=\"130.8\" height=\"64.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"71.4\" y=\"72.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ภาคทัณฑ์</text><rect x=\"146.8\" y=\"34.0\" width=\"130.8\" height=\"64.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"212.2\" y=\"72.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ตัดเงินเดือน</text><rect x=\"287.6\" y=\"34.0\" width=\"130.8\" height=\"64.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"353.0\" y=\"72.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ลดขั้นเงินเดือน</text><rect x=\"442.4\" y=\"34.0\" width=\"130.8\" height=\"64.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"507.8\" y=\"72.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ปลดออก</text><rect x=\"583.2\" y=\"34.0\" width=\"130.8\" height=\"64.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"648.6\" y=\"72.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ไล่ออก</text><path d=\"M6.0 28 V20 H418.4 V28\" fill=\"none\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><rect x=\"129.2\" y=\"4\" width=\"166.0\" height=\"24\" rx=\"12\" fill=\"#fff\"/><text xml:space=\"preserve\" x=\"212.2\" y=\"21.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">ไม่ร้ายแรง · มาตรา 100</text><path d=\"M442.4 28 V20 H714.0 V28\" fill=\"none\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><rect x=\"507.5\" y=\"4\" width=\"141.3\" height=\"24\" rx=\"12\" fill=\"#fff\"/><text xml:space=\"preserve\" x=\"578.2\" y=\"21.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">ร้ายแรง · มาตรา 99</text><path d=\"M6 116 H708\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M700 110 L710 116 L700 122\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"6.0\" y=\"138.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">เบา</text><text xml:space=\"preserve\" x=\"714.0\" y=\"138.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">หนัก</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 186\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"โทษทางวินัย 5 สถาน ไม่ร้ายแรง ภาคทัณฑ์ ตัดเงินเดือน ลดขั้นเงินเดือน ร้ายแรง ปลดออก ไล่ออก\" xmlns=\"http://www.w3.org/2000/svg\"><text xml:space=\"preserve\" x=\"6.0\" y=\"22.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ผิดวินัยไม่ร้ายแรง</text><text xml:space=\"preserve\" x=\"314.0\" y=\"22.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#7A5C48\">มาตรา 100</text><rect x=\"6.0\" y=\"32.0\" width=\"97.3\" height=\"54.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"54.7\" y=\"65.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ภาคทัณฑ์</text><rect x=\"111.3\" y=\"32.0\" width=\"97.3\" height=\"54.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"160.0\" y=\"65.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ตัดเงินเดือน</text><rect x=\"216.7\" y=\"32.0\" width=\"97.3\" height=\"54.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"265.3\" y=\"54.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ลดขั้น</text><text xml:space=\"preserve\" x=\"265.3\" y=\"76.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">เงินเดือน</text><text xml:space=\"preserve\" x=\"6.0\" y=\"118.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ผิดวินัยอย่างร้ายแรง</text><text xml:space=\"preserve\" x=\"314.0\" y=\"118.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#7A5C48\">มาตรา 99</text><rect x=\"6.0\" y=\"128.0\" width=\"150.0\" height=\"54.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"81.0\" y=\"161.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ปลดออก</text><rect x=\"164.0\" y=\"128.0\" width=\"150.0\" height=\"54.0\" rx=\"10\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"239.0\" y=\"161.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ไล่ออก</text></svg>"
+     },
+     "alt": "โทษ 5 สถานจากเบาไปหนัก ไม่ร้ายแรง ภาคทัณฑ์ ตัดเงินเดือน ลดขั้นเงินเดือน ร้ายแรง ปลดออก ไล่ออก"
+    },
+    {
+     "type": "trap",
+     "text": "**ว่ากล่าวตักเตือน** และ **ทำทัณฑ์บนเป็นหนังสือ** ไม่ใช่โทษ 5 สถาน แต่เป็นการงดโทษเมื่อผิดเล็กน้อยและมีเหตุอันควร"
+    },
+    {
+     "type": "tip",
+     "text": "ปลดออกกับไล่ออกต่างกันตรงเงิน คนที่ถูก **ปลดออก** ยังได้บำเหน็จบำนาญเหมือนลาออกเอง"
+    }
+   ]
+  },
+  {
+   "id": "appeal",
+   "title": "สิทธิอุทธรณ์",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "ครูที่ถูกลงโทษมีสิทธิ **อุทธรณ์** ภายใน **30 วัน** นับแต่วันที่ได้รับแจ้งคำสั่ง ยื่นต่อใครขึ้นกับโทษที่ได้รับ (มาตรา 121 และ 122)"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 184\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"อุทธรณ์ภายใน 30 วันนับแต่วันรับแจ้งคำสั่ง โทษไม่ร้ายแรงอุทธรณ์ต่อ อ.ก.ค.ศ. ปลดออกหรือไล่ออกอุทธรณ์ต่อ ก.ค.ศ. ซึ่งพิจารณาให้เสร็จใน 90 วัน\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"4.0\" width=\"708.0\" height=\"84.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"22.0\" y=\"41.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ภาคทัณฑ์ ตัดเงินเดือน </text><text xml:space=\"preserve\" x=\"22.0\" y=\"63.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ลดขั้นเงินเดือน</text><path d=\"M236.0 46.0 H260.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M253.0 40.0 L262.0 46.0 L253.0 52.0\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><rect x=\"270\" y=\"31.0\" width=\"140\" height=\"30\" rx=\"15\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"340.0\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ภายใน 30 วัน</text><path d=\"M416.0 46.0 H440.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M433.0 40.0 L442.0 46.0 L433.0 52.0\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"450.0\" y=\"40.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">อ.ก.ค.ศ. เขตพื้นที่การศึกษา </text><text xml:space=\"preserve\" x=\"450.0\" y=\"62.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">หรือ ก.ค.ศ.</text><rect x=\"6.0\" y=\"96.0\" width=\"708.0\" height=\"84.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"22.0\" y=\"144.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C2453A\">ปลดออก ไล่ออก หรือสั่งให้ออก</text><path d=\"M236.0 138.0 H260.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M253.0 132.0 L262.0 138.0 L253.0 144.0\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><rect x=\"270\" y=\"123.0\" width=\"140\" height=\"30\" rx=\"15\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"340.0\" y=\"144.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">ภายใน 30 วัน</text><path d=\"M416.0 138.0 H440.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><path d=\"M433.0 132.0 L442.0 138.0 L433.0 144.0\" fill=\"none\" stroke=\"#7A5C48\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"450.0\" y=\"133.5\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ก.ค.ศ.</text><text xml:space=\"preserve\" x=\"450.0\" y=\"155.5\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">พิจารณาให้เสร็จใน 90 วัน</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 263\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"อุทธรณ์ภายใน 30 วันนับแต่วันรับแจ้งคำสั่ง โทษไม่ร้ายแรงอุทธรณ์ต่อ อ.ก.ค.ศ. ปลดออกหรือไล่ออกอุทธรณ์ต่อ ก.ค.ศ. ซึ่งพิจารณาให้เสร็จใน 90 วัน\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"4.0\" width=\"308.0\" height=\"114.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"20.0\" y=\"30.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">ภาคทัณฑ์ ตัดเงินเดือน ลดขั้นเงินเดือน</text><rect x=\"20\" y=\"46\" width=\"132\" height=\"28\" rx=\"14\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"86.0\" y=\"65.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">ภายใน 30 วัน</text><text xml:space=\"preserve\" x=\"20.0\" y=\"96.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ยื่นต่อ อ.ก.ค.ศ. เขตพื้นที่การศึกษา หรือ ก.ค.ศ.</text><rect x=\"6.0\" y=\"126.0\" width=\"308.0\" height=\"133.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"20.0\" y=\"152.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">ปลดออก ไล่ออก หรือสั่งให้ออก</text><rect x=\"20\" y=\"168\" width=\"132\" height=\"28\" rx=\"14\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"86.0\" y=\"187.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">ภายใน 30 วัน</text><text xml:space=\"preserve\" x=\"20.0\" y=\"218.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ยื่นต่อ ก.ค.ศ.</text><text xml:space=\"preserve\" x=\"20.0\" y=\"240.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#7A5C48\">พิจารณาให้เสร็จใน 90 วัน</text></svg>"
+     },
+     "alt": "โทษไม่ร้ายแรงอุทธรณ์ภายใน 30 วันต่อ อ.ก.ค.ศ. เขตพื้นที่การศึกษาหรือ ก.ค.ศ. ปลดออก ไล่ออก หรือสั่งให้ออก อุทธรณ์ภายใน 30 วันต่อ ก.ค.ศ. ซึ่งพิจารณาให้เสร็จใน 90 วัน"
+    },
+    {
+     "type": "trap",
+     "text": "**90 วัน** ไม่ใช่เวลายื่นอุทธรณ์ แต่เป็นเวลาที่ ก.ค.ศ. ต้องพิจารณาให้เสร็จ ผู้ถูกลงโทษมีเวลายื่นเพียง 30 วัน"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  "kru-gt-06",
+  "kru-gt-07",
+  "kru-qz-rl-1",
+  "kru-qz-rl-2",
+  "kru-qz-rl-3"
+ ],
+ "practiceSetId": "a-teacher-1",
+ "nextLessonId": "a-gt-current"
+}
