@@ -1,13 +1,13 @@
 import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, type PaymentRow, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor, normalizeUsername } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
-import { Button, Card, Divider, Download, ErrorState, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Pill, Popup, ProgressLine, Text, TextField, TextLink } from '@/components/bee';
+import { Button, Card, Divider, Download, ErrorState, Highlight, Loading, Pencil, NotebookPaper, NumberBox, Pill, Popup, ProgressLine, Text, TextField, TextLink, webTransition } from '@/components/bee';
 
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
-import { AvatarPicker, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
+import { AvatarPopup, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { showToast, toastError } from '@/lib/kru-toast';
@@ -25,6 +25,7 @@ export default function Profile() {
   // Phones (L, 2026-12-20): ข้อมูลของฉัน, แผนของฉัน, then devices, then account data.
   const narrow = useWindowDimensions().width < 768;
   const [editNotebook, setEditNotebook] = useState(false);
+  const [editAvatar, setEditAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   // A sign-in as someone else (another tab) closes open editors, so one account's draft is never
   // shown to, or saved onto, the other.
@@ -32,6 +33,7 @@ export default function Profile() {
   useEffect(() => {
     setEditInfo(false);
     setEditNotebook(false);
+    setEditAvatar(false);
   }, [userId]);
   if (!me?.profile) return <KruPage><Loading /></KruPage>;
   const p = me.profile;
@@ -75,7 +77,25 @@ export default function Profile() {
     <KruPage testID="kru-profile">
       <BackLink href="/kru" label="กลับหน้าแรก" />
       <Card tone="cream" size="panel" outline={false} padded={false} className="flex-row flex-wrap items-center gap-6 p-6 md:px-[60px] md:py-11">
-        <AvatarBadge avatar={p.avatar} size={108} />
+        {/* Tap the picture (L, 2026-12-21): the avatar editor opens as a popup. */}
+        <Pressable testID="profile-avatar" accessibilityRole="button" accessibilityLabel="เปลี่ยนรูปโปรไฟล์" onPress={() => setEditAvatar(true)} style={webTransition('transform', 150)} className="rounded-full active:scale-95">
+          <AvatarBadge avatar={p.avatar} size={108} />
+        </Pressable>
+        <AvatarPopup
+          key={`${me.user.id}|${p.avatar.id}|${p.avatar.color}`}
+          visible={editAvatar}
+          value={p.avatar}
+          busy={saving}
+          onClose={() => setEditAvatar(false)}
+          onSave={async (a) => {
+            try {
+              if (JSON.stringify(a) !== JSON.stringify(p.avatar)) await save(me.user.id, { avatar: a });
+              setEditAvatar(false);
+            } catch (e) {
+              showToast(formError(e) ?? 'บันทึกไม่สำเร็จ ลองอีกครั้ง');
+            }
+          }}
+        />
         <View className="min-w-[160px] flex-1">
           <Text variant="h1">{p.fullName || p.nickname}</Text>
           <Text variant="small" tone="muted">
@@ -158,7 +178,6 @@ export default function Profile() {
                 if (n.fullName !== b.fullName) patch.fullName = n.fullName;
                 if (n.birthday !== b.birthday) patch.birthday = n.birthday;
                 if ((n.majorId ?? null) !== (b.majorId ?? null)) patch.majorId = n.majorId ?? null;
-                if (JSON.stringify(n.avatar) !== JSON.stringify(b.avatar)) patch.avatar = n.avatar;
                 if (Object.keys(patch).length) await save(me.user.id, patch);
                 setEditInfo(false);
               }} onCancel={() => setEditInfo(false)} />
@@ -194,7 +213,9 @@ export default function Profile() {
                   <Text variant="body" tone="muted" className="w-24 sm:w-36">
                     รูปโปรไฟล์
                   </Text>
-                  <AvatarBadge avatar={p.avatar} />
+                  <Pressable accessibilityRole="button" accessibilityLabel="เปลี่ยนรูปโปรไฟล์" onPress={() => setEditAvatar(true)} className="rounded-full active:scale-95">
+                    <AvatarBadge avatar={p.avatar} />
+                  </Pressable>
                 </View>
                 <Button variant="outline" size="sm" label="แก้ไขข้อมูล" onPress={() => setEditInfo(true)} testID="edit-info" />
               </>
@@ -282,7 +303,6 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   const [username, setUsername] = useState(profile.username ?? '');
   const [fullName, setFullName] = useState(profile.fullName);
   const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
-  const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
   const [bd, setBd] = useState(() => {
     if (!profile.birthday) return { d: '', m: '', y: '' };
     const [y, m, d] = profile.birthday.split('-').map(Number) as [number, number, number];
@@ -300,7 +320,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
     if (any && !birthday) return setErrors({ birthday: 'วันเกิดไม่ถูกต้อง' });
     setBusy(true);
     try {
-      await onSave({ ...profile, username: normalizeUsername(username), fullName, birthday, majorId, avatar }, base.current);
+      await onSave({ ...profile, username: normalizeUsername(username), fullName, birthday, majorId }, base.current);
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
     } finally {
@@ -332,10 +352,6 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
         </Text>
         <MajorPicker value={majorId} onChange={when(setMajorId)} error={errors.majorId} disabled={busy || disabled} />
       </View>
-      <Text variant="small" weight="medium">
-        รูปโปรไฟล์
-      </Text>
-      <AvatarPicker value={avatar} onChange={when(setAvatar)} />
       {errors.form ? (
         <Text variant="small" tone="danger" testID="info-form-error">
           {errors.form}

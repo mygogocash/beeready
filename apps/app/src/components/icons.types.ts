@@ -37,6 +37,9 @@ export type IconName =
   | 'mail'
   | 'home'
   | 'bookmark'
+  | 'home-arch'
+  | 'heart'
+  | 'calendar-check'
   | 'google'
   | 'line'
   | 'apple';

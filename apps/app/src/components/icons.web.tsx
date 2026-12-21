@@ -39,6 +39,9 @@ const PATHS: Record<Exclude<IconName, 'google' | 'line' | 'apple'>, string> = {
   plus: 'M12 5v14M5 12h14',
   home: 'M3.5 11L12 4l8.5 7M6 9.5V20h4.5v-5h3v5H18V9.5',
   bookmark: 'M6.5 3.5h11v17L12 16.5l-5.5 4z',
+  'home-arch': 'M4 10.2L12 4l8 6.2V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM9.5 20.5V15a2.5 2.5 0 0 1 5 0v5.5',
+  heart: 'M12 20s-8-4.6-8-10.2A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.8C20 15.4 12 20 12 20z',
+  'calendar-check': 'M5.5 5h13a2 2 0 0 1 2 2v11.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 3v4M16 3v4M3.5 10h17M9 15l2 2 4-4',
   mail: 'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM22 8l-10 6L2 8',
 };
 

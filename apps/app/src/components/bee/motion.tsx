@@ -112,6 +112,19 @@ export function SlideUp({ children, style }: { children: ReactNode; style?: Styl
   return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }]}>{children}</Animated.View>;
 }
 
+/** Grows from 94% and fades in on mount (a popup card opening over its faded backdrop). */
+export function ScaleIn({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const reduced = useReducedMotion();
+  const v = useRef(new Animated.Value(reduced ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduced) return v.setValue(1);
+    const a = Animated.spring(v, { toValue: 1, friction: 7, tension: 120, useNativeDriver: Platform.OS !== 'web' });
+    a.start();
+    return () => a.stop();
+  }, [v, reduced]);
+  return <Animated.View style={[style, { opacity: v.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1] }), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }]}>{children}</Animated.View>;
+}
+
 /* ------------------------------------------------------------------ in view (touch screens) */
 
 const SPRING_CSS = 'cubic-bezier(.34,1.56,.64,1)';

@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
-import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
+import { Art, Button, Highlight, SlideUp, Sticker, type StickerName, Text, TextField } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { Fx, Twinkles } from '@/components/free/motion';
 import { api } from '@/lib/api';
@@ -435,8 +435,9 @@ export function Field({
  * (log-in waves hello; register shows the free-trial sign). It replaced the old login art.
  * `motion` (log-in, L 2026-12-20): the lines rise in one by one and the bee pops in with
  * twinkling stars, the same motion as the landing page and the free exam.
+ * `art="banner"` (log-in, L 2026-12-21): art sheet graphic 99 (banner-a) instead of the bee.
  */
-export function AuthIntro({ sticker = 'bee-wave', pinned, motion }: { sticker?: StickerName; pinned?: boolean; motion?: boolean }) {
+export function AuthIntro({ sticker = 'bee-wave', pinned, motion, art }: { sticker?: StickerName; pinned?: boolean; motion?: boolean; art?: 'banner' }) {
   const lines = [
     <Highlight key="h" size="h2">BeeReady</Highlight>,
     <Text key="t" variant="h3">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว</Text>,
@@ -446,7 +447,9 @@ export function AuthIntro({ sticker = 'bee-wave', pinned, motion }: { sticker?: 
     <View className={`hidden min-w-full flex-1 gap-4 sm:flex sm:min-w-[280px] ${pinned ? 'md:sticky md:top-6 md:self-start' : 'justify-center'}`}>
       {lines}
       <View className="hidden items-center md:flex">
-        {motion ? (
+        {art === 'banner' ? (
+          <LoginArt width={500} />
+        ) : motion ? (
           <Fx kind="pop" delay={120} style={{ alignItems: 'center' }}>
             <Sticker name={sticker} size={380} float />
             <Twinkles spots={[[6, 12, 30], [88, 6, 22], [94, 58, 28], [2, 66, 20, '#7CCBF5'], [50, -2, 18]]} />
@@ -456,5 +459,27 @@ export function AuthIntro({ sticker = 'bee-wave', pinned, motion }: { sticker?: 
         )}
       </View>
     </View>
+  );
+}
+
+/**
+ * Log-in art (L, 2026-12-21: graphic 99 on phone and desktop). It pops in, then floats slowly with a
+ * few twinkling stars (web); native fades it up. Phones show it between the header and the card.
+ */
+export function LoginArt({ width }: { width: number }) {
+  if (Platform.OS !== 'web') {
+    return (
+      <SlideUp>
+        <Art name="banner-a" width={width} />
+      </SlideUp>
+    );
+  }
+  return (
+    <Fx kind="pop" delay={120} style={{ alignItems: 'center' }} testID="login-art">
+      <Fx kind="float">
+        <Art name="banner-a" width={width} />
+      </Fx>
+      <Twinkles spots={[[4, 10, width > 300 ? 28 : 16], [92, 4, width > 300 ? 22 : 14], [96, 62, width > 300 ? 26 : 14, '#7CCBF5']]} />
+    </Fx>
   );
 }

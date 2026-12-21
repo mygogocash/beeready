@@ -6,9 +6,38 @@ import { type KruMajorId, isKruMajorId } from './majors';
  * (the optional สมุดกำลังใจ notebook and the avatar), and the profile page that edits both.
  */
 
-/** Preset cartoon avatars (art comes later). The id is what is stored. */
-export const AVATAR_IDS = ['bee', 'owl', 'cat', 'bunny', 'bear', 'fox'] as const;
-export type AvatarId = (typeof AVATAR_IDS)[number];
+/**
+ * Preset avatars (L, 2026-12-21): the full mascot bee plus 17 kit stickers, in L's order (numbers 1,
+ * 4, 5, 7, 8, 10, 13, 20, 21, 23, 25, 28, 35, 47, 52, 59, 87, 89 of the art sheet). The id is what is
+ * stored; every id except 'bee' is a sticker name.
+ */
+export const AVATAR_IDS = [
+  'bee',
+  'bee-dizzy',
+  'bee-flex',
+  'bee-goodbye',
+  'bee-hold-pencil',
+  'bee-lightbulb',
+  'bee-read-book',
+  'bee-thumbs-up',
+  'bee-try-again',
+  'bee-write-notebook',
+  'flower-daisy',
+  'flower-sunflower',
+  'prop-apple',
+  'prop-graduation-cap',
+  'prop-honey-jar-closed',
+  'prop-lightbulb',
+  'reward-star',
+  'reward-trophy',
+] as const;
+/** The first placeholder set (letters only, never drawn). Still accepted, and shown as the bee. */
+export const LEGACY_AVATAR_IDS = ['owl', 'cat', 'bunny', 'bear', 'fox'] as const;
+export type AvatarId = (typeof AVATAR_IDS)[number] | (typeof LEGACY_AVATAR_IDS)[number];
+
+export function isPickableAvatarId(id: string): id is (typeof AVATAR_IDS)[number] {
+  return (AVATAR_IDS as readonly string[]).includes(id);
+}
 
 /** Background colours behind the avatar (the Honey & Cocoa art palette). */
 export const AVATAR_COLORS = ['#F6B23E', '#FBE3A1', '#F4B6C2', '#FFD3B0', '#CFE8C9', '#D8CCF0', '#BFE3F7'] as const;
@@ -20,6 +49,12 @@ export interface Avatar {
 }
 
 export const DEFAULT_AVATAR: Avatar = { id: 'bee', color: '#F6B23E' };
+
+/** A new learner's avatar (L, 2026-12-21): a random picture on a random colour; they can change it. */
+export function randomAvatar(rand: () => number = Math.random): Avatar {
+  const pickOne = <T,>(list: readonly T[]): T => list[Math.min(list.length - 1, Math.floor(rand() * list.length))]!;
+  return { id: pickOne(AVATAR_IDS), color: pickOne(AVATAR_COLORS) };
+}
 
 /** สมุดกำลังใจ: all optional, one short line each. */
 export interface Notebook {
@@ -142,7 +177,7 @@ export function parseKruProfile(
   }
 
   const a = (o.avatar ?? DEFAULT_AVATAR) as Partial<Avatar>;
-  const avatarOk = AVATAR_IDS.includes(a.id as AvatarId) && AVATAR_COLORS.includes(a.color as AvatarColor);
+  const avatarOk = ([...AVATAR_IDS, ...LEGACY_AVATAR_IDS] as readonly string[]).includes(a.id as string) && AVATAR_COLORS.includes(a.color as AvatarColor);
   if (!avatarOk) errors.avatar = 'เลือกรูปโปรไฟล์จากที่มีให้';
 
   const n = (o.notebook ?? {}) as Record<string, unknown>;

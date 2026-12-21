@@ -155,23 +155,20 @@ export function ArtPlaceholder({ label, width, height, tone = 'sky' }: { label: 
 }
 
 /**
- * Profile picture: a preset cartoon on a background colour (no photo uploads). Until the avatar
- * set is drawn, "bee" shows the mascot and the others show their first letters (placeholder).
+ * Profile picture (L, 2026-12-21): the WHOLE picture inside the circle on its background colour (no
+ * face crop, no photo uploads). 'bee' is the mascot; the other ids are kit stickers. Retired
+ * placeholder ids (owl, cat...) show the bee.
  */
 export function AvatarCircle({ id, bg, size = 40 }: { id: string; bg: string; size?: number }) {
+  const sticker = id !== 'bee' && id in STICKERS ? (id as StickerName) : null;
+  const art = size * 0.86;
   return (
     <View
-      accessibilityLabel={`รูปโปรไฟล์ ${id}`}
+      accessibilityLabel="รูปโปรไฟล์"
       style={{ width: size, height: size, backgroundColor: bg }}
       className="items-center justify-center overflow-hidden rounded-full border border-cocoa-900"
     >
-      {id === 'bee' ? (
-        <Sticker name="bee-ready" size={size * 1.08} />
-      ) : (
-        <Text variant={size > 56 ? 'h4' : 'caption'} weight="bold">
-          {id.slice(0, 2).toUpperCase()}
-        </Text>
-      )}
+      {sticker ? <Sticker name={sticker} size={art * 0.9} /> : <Bee width={art} />}
     </View>
   );
 }
