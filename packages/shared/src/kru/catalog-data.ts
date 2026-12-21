@@ -6,12 +6,15 @@ import { KRU_MAJORS } from './majors';
  *
  * Marks follow ก.ค.ศ. ว14/2566 (general round): ภาค ก 200 (คิดวิเคราะห์ 100, ภาษาอังกฤษ 50,
  * ความรู้และลักษณะการเป็นข้าราชการที่ดี 50), ภาค ข 200 (วิชาเอก 100, การจัดการเรียนการสอน 75,
- * กฎหมายและระเบียบที่เกี่ยวข้อง 25), ภาค ค 100 (interview, portfolio, teaching). Pass: 60% per part.
+ * กฎหมายและระเบียบที่เกี่ยวข้อง 25), ภาค ค 100 (interview, portfolio, teaching). All ภาค ก and ข papers are
+ * written multiple choice. Pass (ว14/2566 ข้อ 5): at least 60% in each part, so subjects inside a part offset each
+ * other; ภาค ก and ข must both reach 60% to be assessed on ภาค ค. There is no separate Thai subject: Thai is
+ * การคิดวิเคราะห์เชิงภาษา (Thai reading, main idea, summary, interpretation) inside คิดวิเคราะห์.
  *
  * Lesson titles are the 12 ภาค ก lessons in the approved design. Only lessons with ready: true have
  * text (content/kru/lessons). The full set follows the real ภาค ก: 100 questions at 2 marks (50 + 25 + 25),
  * three timed sittings of 150, 90 and 60 minutes. The bundled sample set below has only the 30 questions
- * in content/kru; the full-size sets come from the question bank. Pass: 60% of the ภาค ก total (120/200).
+ * in content/kru; the full-size sets come from the question bank. Pass: 60% of the ภาค ก total (120/200); question counts and times are not in ว14/2566, so unconfirmed.
  */
 export const KRU_CATALOG: KruCatalog = {
   version: 1,
@@ -166,7 +169,7 @@ export const KRU_CATALOG: KruCatalog = {
       questionCount: 30,
       topicIds: [],
       minutes: KRU_PART_A_FULL_MINUTES,
-      minutesConfirmed: true,
+      minutesConfirmed: false,
       sittings: KRU_PART_A_SITTINGS.map((x) => ({ ...x })),
     },
     { id: 'a-analysis-1', partId: 'a', kind: 'subject', subjectId: 'a-analysis', number: 1, title: 'ฝึกคิดวิเคราะห์ ชุดที่ 1', questionCount: 10, topicIds: ['a-analysis-series', 'a-analysis-math', 'a-analysis-conditions', 'a-analysis-summary'] },

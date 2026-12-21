@@ -796,7 +796,7 @@ export function buildDriveImportBundle(
         questionCount: mockSize,
         topicIds: [],
         minutes: KRU_PART_A_FULL_MINUTES,
-        minutesConfirmed: true,
+        minutesConfirmed: false, // ว14/2566 gives marks only; times come from the exam runner
         sittings: KRU_PART_A_SITTINGS.map((x) => ({ ...x })),
       });
       nextNum++;
