@@ -8,6 +8,10 @@
   "compatibility_flags": ["nodejs_compat", "disable_nodejs_console_module"],
   // No per-version Preview URLs: they are extra hostnames that Cloudflare Access may not cover.
   "preview_urls": false,
+  // Minified bundle: the unminified one (~23 MB) went over Cloudflare's startup CPU limit
+  // ("Script startup exceeded CPU time limit"). Local `wrangler check startup`: 470 ms -> 345 ms.
+  // wrangler keeps function names (keep_names defaults to true).
+  "minify": true,
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "none" },
   "d1_databases": [{ "binding": "D1", "database_name": "beeready-admin-dev", "database_id": "3e8063c7-33d0-4ed8-aec4-8dd67fc16252", "remote": true }],
   "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-dev" }],
