@@ -156,11 +156,12 @@ export const KRU_CATALOG: KruCatalog = {
     { id: 'a-an-fraction', partId: 'a', subjectId: 'a-analysis', order: 8, title: 'สมการเศษส่วน', description: 'คูณ ค.ร.น. ให้เศษส่วนหาย แล้วแก้ทีละบรรทัด', topicIds: ['a-analysis-math'], ready: true },
     { id: 'a-an-conditions', partId: 'a', subjectId: 'a-analysis', order: 9, title: 'เงื่อนไขภาษา', description: 'สรุปจากข้อความให้ไม่หลงเงื่อนไข', topicIds: ['a-analysis-conditions'], ready: true },
     { id: 'a-an-ineq', partId: 'a', subjectId: 'a-analysis', order: 10, title: 'เงื่อนไขสัญลักษณ์และอสมการ', description: 'ต่อเครื่องหมายเป็นห่วงโซ่ และแก้อสมการตัวเลข', topicIds: ['a-analysis-inequalities'], ready: true },
-    { id: 'a-an-summary', partId: 'a', subjectId: 'a-analysis', order: 11, title: 'สรุปความ', description: 'จับประเด็นหลักจากบทความสั้น', topicIds: ['a-analysis-summary'], ready: true },
-    { id: 'a-gt-law', partId: 'a', subjectId: 'a-teacher', order: 12, title: 'กฎหมายการศึกษา', description: 'พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ', topicIds: ['a-teacher-law'], ready: true },
-    { id: 'a-gt-ethics', partId: 'a', subjectId: 'a-teacher', order: 13, title: 'จรรยาบรรณครู', description: 'มาตรฐานวิชาชีพที่ครูต้องรู้', topicIds: ['a-teacher-ethics'], ready: true },
-    { id: 'a-gt-rules', partId: 'a', subjectId: 'a-teacher', order: 14, title: 'ระเบียบข้าราชการครู', description: 'ครูผู้ช่วย วินัย โทษ 5 สถาน และสิทธิอุทธรณ์', topicIds: ['a-teacher-rules'], ready: true },
-    { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 15, title: 'ความรู้รอบตัว', description: 'ผู้บริหาร ศธ. นโยบาย All-In และหน่วยงานใหม่', topicIds: ['a-teacher-current'], ready: true },
+    { id: 'a-an-tables', partId: 'a', subjectId: 'a-analysis', order: 11, title: 'การวิเคราะห์ตารางและกราฟ', description: 'อ่านตาราง กราฟแท่ง กราฟเส้น วงกลม และสูตรร้อยละ', topicIds: ['a-analysis-tables'], ready: true },
+    { id: 'a-an-summary', partId: 'a', subjectId: 'a-analysis', order: 12, title: 'สรุปความ', description: 'จับประเด็นหลักจากบทความสั้น', topicIds: ['a-analysis-summary'], ready: true },
+    { id: 'a-gt-law', partId: 'a', subjectId: 'a-teacher', order: 13, title: 'กฎหมายการศึกษา', description: 'พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ', topicIds: ['a-teacher-law'], ready: true },
+    { id: 'a-gt-ethics', partId: 'a', subjectId: 'a-teacher', order: 14, title: 'จรรยาบรรณครู', description: 'มาตรฐานวิชาชีพที่ครูต้องรู้', topicIds: ['a-teacher-ethics'], ready: true },
+    { id: 'a-gt-rules', partId: 'a', subjectId: 'a-teacher', order: 15, title: 'ระเบียบข้าราชการครู', description: 'ครูผู้ช่วย วินัย โทษ 5 สถาน และสิทธิอุทธรณ์', topicIds: ['a-teacher-rules'], ready: true },
+    { id: 'a-gt-current', partId: 'a', subjectId: 'a-teacher', order: 16, title: 'ความรู้รอบตัว', description: 'ผู้บริหาร ศธ. นโยบาย All-In และหน่วยงานใหม่', topicIds: ['a-teacher-current'], ready: true },
   ],
   sets: [
     {
