@@ -204,7 +204,7 @@ describe("kru lessons", () => {
 		expect(res.body.understanding).toBeNull();
 		noAnswers(res.body);
 
-		expect((await client.get("/api/kru/lessons/a-en-reading")).status).toBe(404); // not written yet
+		expect((await client.get("/api/kru/lessons/a-gt-current")).status).toBe(404); // not written yet
 
 		const reading = await client.put("/api/kru/lessons/a-en-grammar/reading", { seen: ["diff", "bogus"] });
 		expect(reading.body.seen).toEqual(["diff"]);
