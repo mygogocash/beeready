@@ -5,7 +5,7 @@ import { Platform, View } from 'react-native';
 
 import { AuthIntro, LoginArt, OrDivider, Field, PhoneLoginForm, SocialButtons, startNativeBrowserAuth } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
-import { FxStyle } from '@/components/free/motion';
+import { Fx, FxStyle } from '@/components/free/motion';
 import { Button, Card, Text, TextLink } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { ApiError, api } from '@/lib/api';
@@ -113,7 +113,7 @@ export default function Login() {
       <View className="flex-row flex-wrap items-center gap-6 md:gap-10 md:py-14">
         <AuthIntro motion art="banner" />
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
-          <View className="gap-3">
+          <Fx kind="rise" delay={200} style={{ gap: 12 }}>
             <Text variant="h4">เข้าสู่ระบบ</Text>
             {mounted && liffAutoState === 'pending' ? (
               <Card tone="cream" size="box" outline={false} testID="liff-autologin-banner">
@@ -144,13 +144,13 @@ export default function Login() {
                 />
               </View>
             </View>
-          </View>
+          </Fx>
           {mode === 'email' ? (
             <>
-              <View className="gap-3">
+              <Fx kind="rise" delay={300} style={{ gap: 12 }}>
                 <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
-              </View>
-              <View className="gap-3">
+              </Fx>
+              <Fx kind="rise" delay={400} style={{ gap: 12 }}>
                 <Field
                   label="รหัสผ่าน"
                   value={password}
@@ -159,7 +159,7 @@ export default function Login() {
                   testID="login-password"
                   labelRight={<TextLink href="/forgot-password" label="ลืมรหัสผ่าน?" testID="login-forgot" />}
                 />
-              </View>
+              </Fx>
               {error ? (
                 <View className="gap-2">
                   <Text variant="small" tone="danger">
@@ -182,7 +182,9 @@ export default function Login() {
                   ) : null}
                 </View>
               ) : null}
-              <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
+              <Fx kind="pop" delay={520}>
+                <Button block size="md" variant="honey" label="เข้าสู่ระบบ" onPress={submit} busy={busy} testID="login-submit" />
+              </Fx>
             </>
           ) : Platform.OS === 'web' ? (
             <PhoneLoginForm firebaseConfig={features?.firebase ?? null} enabled={features?.phone === true} />
@@ -204,13 +206,13 @@ export default function Login() {
               />
             </View>
           )}
-          <View className="gap-3">
+          <Fx kind="rise" delay={640} style={{ gap: 12 }}>
             <OrDivider />
             <SocialButtons verb="เข้าสู่ระบบ" />
             <View className="items-center">
               <TextLink href="/register" label={`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`} size="body" />
             </View>
-          </View>
+          </Fx>
         </Card>
       </View>
     </KruPage>
