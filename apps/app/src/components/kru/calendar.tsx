@@ -60,8 +60,9 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
   const shift = (d: number) => setYm(({ y, m }) => (m + d < 1 ? { y: y - 1, m: 12 } : m + d > 12 ? { y: y + 1, m: 1 } : { y, m: m + d }));
 
   return (
-    <View testID="calendar" className="mt-10 flex-row flex-wrap gap-8 rounded-[32px] bg-hive-200 p-4 md:mt-[70px] md:gap-10 md:rounded-[45px] md:p-[60px]">
-      <View className="min-w-full lg:min-w-[300px] flex-[1.6] gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6">
+    <View testID="calendar" className="mt-10 flex-col gap-8 rounded-[32px] bg-hive-200 p-4 md:mt-[70px] md:gap-10 md:rounded-[45px] md:p-[60px] lg:flex-row lg:flex-wrap">
+      {/* Phones and tablets stack (no 100% min-width: the iPhone app let it run past the cream box, L 2026-12-21). */}
+      <View className="gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6 lg:min-w-[300px] lg:flex-[1.6]">
         <View className="flex-row items-center justify-between">
           <Text variant="h3">
             {THAI_MONTHS[ym.m - 1]} {ym.y + 543}
@@ -90,7 +91,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
                   ))}
                 </DayCell>
               ) : (
-                <View key={j} className="h-12 min-w-0 flex-1 basis-0 md:h-[52px]" />
+                <View key={j} className="h-12 min-w-0 flex-1 basis-0 border border-transparent p-1 md:h-[52px] md:p-1.5" />
               ),
             )}
           </View>
@@ -159,7 +160,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
           ))}
         </View>
       </View>
-      <View className="min-w-full lg:min-w-[240px] flex-1 gap-4">
+      <View className="gap-4 lg:min-w-[240px] lg:flex-1">
         <Highlight size="small">นับถอยหลังวันสอบ</Highlight>
         {data.countdown ? (
           <View testID="countdown" className="gap-1">

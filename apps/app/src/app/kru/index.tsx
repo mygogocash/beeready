@@ -19,7 +19,6 @@ import {
   Highlight,
   Loading,
   ErrorState,
-  Sticker,
   Text,
   TextLink,
 } from "@/components/bee";
@@ -125,26 +124,21 @@ function HomeBody({ me }: { me: KruMeResponse }) {
 
   return (
     <KruPage testID="kru-home">
+      {/* One greeting, no bee beside it (L, 2026-12-21: the bee pulled the eye from the logo); the notebook line
+          sits under it, not on the same line. */}
       {g ? (
-        <View className="flex-row flex-wrap items-center gap-x-4 gap-y-2">
-          <Sticker name="bee-wave" size={64} />
-          <Text variant="lead" weight="medium">
-            {g.hello}
-          </Text>
-          {g.affirmation ? (
-            <View
-              style={{ backgroundColor: color.honey }}
-              className="rounded-[4px] px-1"
-            >
-              <Text variant="lead" weight="bold">
-                “{g.affirmation}”
-              </Text>
-            </View>
-          ) : null}
-          <TextLink
-            href="/kru/profile"
-            label={g.affirmation ? "แก้ไข" : "เขียนสมุดกำลังใจของคุณ"}
-          />
+        <View testID="home-greeting" className="gap-2">
+          <Text variant="h2">{g.hello}</Text>
+          <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
+            {g.affirmation ? (
+              <View style={{ backgroundColor: color.honey }} className="rounded-[4px] px-1">
+                <Text variant="lead" weight="bold">
+                  “{g.affirmation}”
+                </Text>
+              </View>
+            ) : null}
+            <TextLink href="/kru/profile" label={g.affirmation ? "แก้ไข" : "เขียนสมุดกำลังใจของคุณ"} />
+          </View>
         </View>
       ) : null}
 
@@ -157,13 +151,12 @@ function HomeBody({ me }: { me: KruMeResponse }) {
       ) : null}
       {a ? (
         <>
-          <Text variant="h1" testID="focus-headline">
-            {analysis.data!.empty
-              ? `ยินดีต้อนรับ ${me.profile?.nickname ?? ""}`
-              : focusPart
-                ? `ควรเน้น ${focusPart.title} ก่อน`
-                : "ภาพรวมการเตรียมสอบ"}
-          </Text>
+          {/* A new learner is already greeted above: no second "ยินดีต้อนรับ" headline. */}
+          {analysis.data!.empty ? null : (
+            <Text variant="h1" testID="focus-headline">
+              {focusPart ? `ควรเน้น ${focusPart.title} ก่อน` : "ภาพรวมการเตรียมสอบ"}
+            </Text>
+          )}
           <FocusChips items={a.focus} />
         </>
       ) : null}

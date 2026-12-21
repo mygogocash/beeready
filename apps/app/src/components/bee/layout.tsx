@@ -7,7 +7,7 @@ import { Art, type ArtName, BrandMark } from './art';
 import { ChevronDown } from './icons';
 import { spaceActivates } from './keys';
 import { Text } from './text';
-import { hardShadow, onDarkSurface } from './tokens';
+import { color, hardShadow, onDarkSurface } from './tokens';
 
 /**
  * Page-level pieces: header bar, avatar menu, footer, section heading, the ภาค banner, the lesson
@@ -160,6 +160,9 @@ export function FooterBar({
           {copyright}
         </Text>
       </View>
+      {/* Pulling past the end of the page (iOS bounce) shows more cocoa, not a white band under the footer
+          (L, 2026-12-21). Native only: on the web the page turns the bounce off instead (KruPage). */}
+      {Platform.OS === 'web' ? null : <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: '100%', height: 1200, backgroundColor: color.cocoa }} />}
     </View>
   );
 }
