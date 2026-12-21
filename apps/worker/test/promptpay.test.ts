@@ -97,16 +97,7 @@ async function member(tag: string) {
 	const email = `pp-${tag}-${crypto.randomUUID().slice(0, 8)}@example.com`;
 	const res = await client.post("/api/auth/sign-up/email", { email, password: "honey-pass-123", name: `PP ${tag}` });
 	expect(res.status, JSON.stringify(res.body)).toBe(200);
-	const id = (await client.me()).id;
-	await env.DB.prepare("INSERT INTO kru_username (handle, user_id, created_at) VALUES (?, ?, ?)").bind(`pp_${crypto.randomUUID().slice(0, 12)}`, id, Date.now()).run();
-	return { client, id, email };
-}
-
-async function memberNoUsername() {
-	const client = new Client();
-	const res = await client.post("/api/auth/sign-up/email", { email: `pp-nou-${crypto.randomUUID().slice(0, 8)}@example.com`, password: "honey-pass-123", name: "PP nou" });
-	expect(res.status, JSON.stringify(res.body)).toBe(200);
-	return client;
+	return { client, id: (await client.me()).id, email };
 }
 
 const slip = (client: Client, id: string) =>
@@ -132,14 +123,6 @@ describe("PromptPay payload", () => {
 });
 
 describe("PromptPay orders", () => {
-	it("refuses an order from an account with no username", async () => {
-		const client = await memberNoUsername();
-		const res = await client.post("/api/billing/promptpay", { plan: "month" });
-		expect(res.status).toBe(409);
-		expect(res.body).toEqual({ error: "username_required" });
-		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pp_order").first<{ n: number }>())!.n).toBe(0);
-	});
-
 	it("creates an order with a QR, then a matching slip grants the pass and records hashed used_slip", async () => {
 		const { client, id } = await member("ok");
 		const status = await client.get("/api/billing/status");

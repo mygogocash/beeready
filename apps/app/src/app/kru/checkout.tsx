@@ -219,10 +219,6 @@ function CardPay({ plan, price, userId, email, onPaid }: { plan: PassPlan; price
         el.on('ready', () => alive && setReady(true));
         stripeRef.current = { stripe, elements };
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'username_required') {
-          router.replace('/register?step=1');
-          return;
-        }
         if (alive) setError(e instanceof ApiError && (e.code === 'card_off' || e.code === 'billing_off') ? 'ชำระด้วยบัตรเปิดเร็ว ๆ นี้ ใช้พร้อมเพย์ได้เลย' : 'โหลดฟอร์มบัตรไม่สำเร็จ ลองอีกครั้ง');
       }
     })();
@@ -285,11 +281,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
       setOrder(o);
       setQr(o.qrSvg ?? null);
       setFile(null);
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'username_required') {
-        router.replace('/register?step=1');
-        return;
-      }
+    } catch {
       setError('สร้าง QR ไม่สำเร็จ ลองอีกครั้ง');
     }
   }, [plan]);

@@ -212,11 +212,6 @@ async function view(env: Env, row: OrderRow): Promise<PromptPayOrder> {
   };
 }
 
-/** A learner must have picked a username before paying, so the team can find their slip (LINE and phone sign-ins have no email). */
-export async function hasUsername(db: D1Database, userId: string): Promise<boolean> {
-  return !!(await db.prepare('SELECT 1 AS ok FROM kru_username WHERE user_id = ?1').bind(userId).first());
-}
-
 export function promptpayRoutes<E extends { Bindings: Env }>(
   app: Hono<E>,
   requireUser: (c: Context<E>, opts?: { fresh?: boolean }) => Promise<BillingUser | null>,
@@ -234,7 +229,6 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     if (!promptpayEnabled(c.env)) return off(c);
     const user = await signedIn(c);
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-    if (!(await hasUsername(c.env.DB, user.id))) return c.json({ error: 'username_required' }, 409, noStore);
     if (await limited(c, user.id)) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
     const parsed = await readJsonLimited<{ plan?: unknown }>(c.req.raw, 4096);
     const plan = parsed.ok ? parsed.data?.plan : null;

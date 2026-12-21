@@ -11,7 +11,7 @@ import Stripe from 'stripe';
 import type { Env } from './env';
 import { readJsonLimited, readTextLimited } from './http';
 import { activePricing, loadSettings } from './kru/settings';
-import { hasUsername, promptpayEnabled } from './promptpay';
+import { promptpayEnabled } from './promptpay';
 
 /**
  * Paid access is a one-time pass (no auto-renew), bought through Stripe Checkout in payment mode:
@@ -304,7 +304,6 @@ export function billingRoutes<E extends { Bindings: Env }>(
       if (typeof body.checkoutKey !== 'string' || !UUID_RE.test(body.checkoutKey)) return c.json({ error: 'invalid_checkout_key' }, 400, noStore);
       checkoutKey = body.checkoutKey;
     }
-    if (!user.isAnonymous && !(await hasUsername(c.env.DB, user.id))) return c.json({ error: 'username_required' }, 409, noStore);
     const result = await createCheckout(c.env, user, body.plan, { returnTo, checkoutKey });
     if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
     return c.json(result, 200, noStore);
@@ -328,7 +327,6 @@ export function billingRoutes<E extends { Bindings: Env }>(
     if (body?.plan !== 'month' && body?.plan !== 'year') return c.json({ error: 'invalid_plan' }, 400, noStore);
     if (typeof body.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     if (body.checkoutKey !== undefined && (typeof body.checkoutKey !== 'string' || !UUID_RE.test(body.checkoutKey))) return c.json({ error: 'invalid_checkout_key' }, 400, noStore);
-    if (!user.isAnonymous && !(await hasUsername(c.env.DB, user.id))) return c.json({ error: 'username_required' }, 409, noStore);
     const result = await createCardIntent(c.env, user, body.plan, body.checkoutKey as string | undefined);
     if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
     return c.json(result, 200, noStore);
