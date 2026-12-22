@@ -1261,8 +1261,8 @@ setTimeout(function(){els.forEach(function(e){e.classList.add('in')})},2500);
 <script>
 (function(){/* A ready question opens the LINE chat with it typed in. LINE for computers ignores that link, so a computer keeps the add-friend page. */
 if(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))[].forEach.call(document.querySelectorAll('a[data-q]'),function(e){e.href='https://line.me/R/oaMessage/@614mmwyf/?'+encodeURIComponent(e.getAttribute('data-q'))});
-/* The bee: after the first screen, and away while the cookie bar, the LINE section, the sign-up form or the footer is on screen. */
-var b=document.querySelector('.lnbee'),ln=[].slice.call(document.querySelectorAll('.lnpr,.s-ln,.s-reg,.footer')),q=0;
+/* The bee: after the first screen, and away while the cookie bar, the price cards, the LINE section, the sign-up form or the footer is on screen. */
+var b=document.querySelector('.lnbee'),ln=[].slice.call(document.querySelectorAll('.s-pr,.s-ln,.s-reg,.footer')),q=0;
 function chk(){q=0;var h=innerHeight;b.classList.toggle('off',scrollY<h*.6||!!document.querySelector('.ck')||ln.some(function(e){var r=e.getBoundingClientRect();return r.height>0&&r.top<h-20&&r.bottom>20}))}
 function go(){if(!q)q=requestAnimationFrame(chk)}
 addEventListener('scroll',go,{passive:true});addEventListener('resize',go);document.addEventListener('click',function(){setTimeout(go,60)});go()})();
