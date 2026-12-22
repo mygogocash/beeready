@@ -30,6 +30,19 @@ export interface DiagramSvg {
   phone: string;
 }
 
+/**
+ * A reference the lesson was written from (a law with its year and sections, an official page).
+ * Shown small and gray at the very end of the lesson. Lessons written fully in our own words have none.
+ */
+export interface LessonSource {
+  /** "พ.ร.บ.วิธีปฏิบัติราชการทางปกครอง พ.ศ. 2539" */
+  title: string;
+  /** What was used from it, e.g. "มาตรา 13, 30, 37, 40" */
+  note?: string;
+  /** An https link to the official text, when a stable one exists. */
+  url?: string;
+}
+
 export interface LessonSection {
   id: string;
   title: string;
@@ -53,6 +66,8 @@ export interface LessonDoc {
   practiceSetId?: string;
   /** The next lesson ("บทถัดไป: Tenses"). */
   nextLessonId?: string;
+  /** References credited at the bottom of the lesson ("แหล่งอ้างอิง"). */
+  sources?: LessonSource[];
 }
 
 const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'trap', 'list', 'diagram']);
@@ -116,6 +131,15 @@ export function validateLesson(doc: LessonDoc): string[] {
         errors.push(`section ${s.id}: empty ${b.type}`);
       }
     }
+  }
+  if (doc.sources !== undefined) {
+    if (!Array.isArray(doc.sources)) errors.push('sources must be a list');
+    else
+      for (const src of doc.sources) {
+        if (!src || typeof src.title !== 'string' || !src.title.trim()) errors.push('source without title');
+        else if (src.note !== undefined && (typeof src.note !== 'string' || !src.note.trim())) errors.push(`source ${src.title}: empty note`);
+        else if (src.url !== undefined && (typeof src.url !== 'string' || !/^https:\/\/[^\s]+$/.test(src.url))) errors.push(`source ${src.title}: url must be https`);
+      }
   }
   const quiz = Array.isArray(doc.quiz) ? doc.quiz : null;
   if (!quiz || quiz.length !== LESSON_QUIZ_SIZE) errors.push(`quiz must have ${LESSON_QUIZ_SIZE} questions, has ${quiz?.length ?? 0}`);

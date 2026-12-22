@@ -20,6 +20,32 @@
       "phone": "<svg viewBox=\"0 0 320 276\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"คำถาม Vocabulary 3 แบบ Synonym Opposite และเติมคำ\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"4.0\" width=\"308.0\" height=\"84.0\" rx=\"10\" fill=\"#fff\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"4.0\" width=\"308\" height=\"50\" rx=\"10\" fill=\"#D6EFFC\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"26.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2B7FC4\">Synonym</text><text xml:space=\"preserve\" x=\"18.0\" y=\"46.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#3B2416\">closest in meaning to</text><text xml:space=\"preserve\" x=\"18.0\" y=\"76.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">หาคำที่ความหมายเหมือนกัน</text><rect x=\"6.0\" y=\"96.0\" width=\"308.0\" height=\"84.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"96.0\" width=\"308\" height=\"50\" rx=\"10\" fill=\"#FFF1C7\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"118.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">Opposite</text><text xml:space=\"preserve\" x=\"18.0\" y=\"138.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#3B2416\">the opposite of</text><text xml:space=\"preserve\" x=\"18.0\" y=\"168.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">แปลเป็นไทยก่อน แล้วคิดคำตรงข้าม</text><rect x=\"6.0\" y=\"188.0\" width=\"308.0\" height=\"84.0\" rx=\"10\" fill=\"#fff\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"188.0\" width=\"308\" height=\"50\" rx=\"10\" fill=\"#E8F6EC\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"210.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">Fill in the blank</text><text xml:space=\"preserve\" x=\"18.0\" y=\"230.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"13\" font-weight=\"400\" fill=\"#3B2416\">___ ในประโยค</text><text xml:space=\"preserve\" x=\"18.0\" y=\"260.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">อ่านทั้งประโยค ดูว่าคำไหนไปด้วยกัน</text></svg>"
      },
      "alt": "คำถาม 3 แบบ Synonym หาคำความหมายเหมือน Opposite แปลก่อนแล้วคิดคำตรงข้าม Fill in the blank อ่านทั้งประโยคแล้วดูคำที่ไปด้วยกัน"
+    },
+    {
+     "type": "example",
+     "label": "ทำทีละขั้น",
+     "text": "Our teacher is very **patient**. Choose the word closest in meaning. (calm / angry / lazy / noisy)"
+    },
+    {
+     "type": "list",
+     "items": [
+      "แปลคำในโจทย์ก่อน: **patient** แปลว่า อดทน ใจเย็น",
+      "แปลตัวเลือกทุกคำ: calm ใจเย็น สงบ, angry โกรธ, lazy ขี้เกียจ, noisy เสียงดัง",
+      "เลือกคำที่ความหมายใกล้ที่สุด: **calm**"
+     ]
+    },
+    {
+     "type": "example",
+     "label": "ทำทีละขั้น",
+     "text": "Choose the word **opposite** in meaning to **responsible**. (careful / irresponsible / honest / helpful)"
+    },
+    {
+     "type": "list",
+     "items": [
+      "แปลก่อน: **responsible** แปลว่า รับผิดชอบ",
+      "คิดคำไทยที่ตรงข้าม: ไม่รับผิดชอบ",
+      "หาคำอังกฤษที่แปลว่าไม่รับผิดชอบ: **irresponsible** (ir- แปลว่าไม่)"
+     ]
     }
    ]
   },
@@ -38,6 +64,22 @@
       "phone": "<svg viewBox=\"0 0 320 480\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"ศัพท์ที่ออกบ่อย 3 กลุ่ม ในโรงเรียน ลักษณะครู งานราชการ\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"4.0\" width=\"308.0\" height=\"152.0\" rx=\"10\" fill=\"#fff\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"4\" width=\"308\" height=\"32\" rx=\"10\" fill=\"#D6EFFC\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"26.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2B7FC4\">ในโรงเรียน</text><text xml:space=\"preserve\" x=\"18.0\" y=\"60.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">curriculum</text><text xml:space=\"preserve\" x=\"302.0\" y=\"60.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">หลักสูตร</text><text xml:space=\"preserve\" x=\"18.0\" y=\"88.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">assessment</text><text xml:space=\"preserve\" x=\"302.0\" y=\"88.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">การประเมิน</text><text xml:space=\"preserve\" x=\"18.0\" y=\"116.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">principal</text><text xml:space=\"preserve\" x=\"302.0\" y=\"116.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ผู้อำนวยการ</text><text xml:space=\"preserve\" x=\"18.0\" y=\"144.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">attendance</text><text xml:space=\"preserve\" x=\"302.0\" y=\"144.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">การมาเรียน</text><rect x=\"6.0\" y=\"164.0\" width=\"308.0\" height=\"152.0\" rx=\"10\" fill=\"#fff\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"164\" width=\"308\" height=\"32\" rx=\"10\" fill=\"#E8F6EC\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"186.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">ลักษณะครู</text><text xml:space=\"preserve\" x=\"18.0\" y=\"220.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">punctual</text><text xml:space=\"preserve\" x=\"302.0\" y=\"220.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ตรงต่อเวลา</text><text xml:space=\"preserve\" x=\"18.0\" y=\"248.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">patient</text><text xml:space=\"preserve\" x=\"302.0\" y=\"248.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">อดทน</text><text xml:space=\"preserve\" x=\"18.0\" y=\"276.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">responsible</text><text xml:space=\"preserve\" x=\"302.0\" y=\"276.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">รับผิดชอบ</text><text xml:space=\"preserve\" x=\"18.0\" y=\"304.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">fair</text><text xml:space=\"preserve\" x=\"302.0\" y=\"304.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ยุติธรรม</text><rect x=\"6.0\" y=\"324.0\" width=\"308.0\" height=\"152.0\" rx=\"10\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"324\" width=\"308\" height=\"32\" rx=\"10\" fill=\"#FFF1C7\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"346.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#C98A00\">งานราชการ</text><text xml:space=\"preserve\" x=\"18.0\" y=\"380.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">implement</text><text xml:space=\"preserve\" x=\"302.0\" y=\"380.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">นำไปใช้</text><text xml:space=\"preserve\" x=\"18.0\" y=\"408.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">policy</text><text xml:space=\"preserve\" x=\"302.0\" y=\"408.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">นโยบาย</text><text xml:space=\"preserve\" x=\"18.0\" y=\"436.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">regulation</text><text xml:space=\"preserve\" x=\"302.0\" y=\"436.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ระเบียบ</text><text xml:space=\"preserve\" x=\"18.0\" y=\"464.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">announce</text><text xml:space=\"preserve\" x=\"302.0\" y=\"464.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#3B2416\">ประกาศ</text></svg>"
      },
      "alt": "ในโรงเรียน curriculum หลักสูตร assessment การประเมิน principal ผู้อำนวยการ attendance การมาเรียน ลักษณะครู punctual ตรงต่อเวลา patient อดทน responsible รับผิดชอบ fair ยุติธรรม งานราชการ implement นำไปใช้ policy นโยบาย regulation ระเบียบ announce ประกาศ"
+    },
+    {
+     "type": "paragraph",
+     "text": "คำเหล่านี้ก็ออกบ่อย ลองจำเป็นคู่ คำหนึ่งกับคำที่ใช้ด้วยกันหรือตรงข้ามกัน จะจำได้นานกว่า"
+    },
+    {
+     "type": "list",
+     "items": [
+      "**present / absent** : มาเรียน / ขาดเรียน",
+      "**praise / blame** : ชมเชย / ตำหนิ",
+      "**encourage** : ส่งเสริม ให้กำลังใจ เช่น encourage students to read",
+      "**objective** : จุดประสงค์ เช่น the objective of this lesson",
+      "**colleague** : เพื่อนร่วมงาน",
+      "**budget** : งบประมาณ",
+      "**deadline** : วันสุดท้ายที่ต้องส่งงาน"
+     ]
     }
    ]
   },
@@ -48,6 +90,19 @@
     {
      "type": "paragraph",
      "text": "ไม่รู้จักคำยาว ๆ ให้แยกคำเติมหน้าออกก่อน **un- dis- in- im-** แปลว่า **ไม่** ส่วน **re-** แปลว่า **อีกครั้ง** แล้วแปลคำที่เหลือ"
+    },
+    {
+     "type": "list",
+     "items": [
+      "**un- = ไม่** : unhappy ไม่มีความสุข · unable ทำไม่ได้",
+      "**dis- = ไม่** : dislike ไม่ชอบ · disobey ไม่เชื่อฟัง",
+      "**in- = ไม่** : incomplete ไม่ครบ · informal ไม่เป็นทางการ",
+      "**im- = ไม่ (หน้า p b m)** : impossible เป็นไปไม่ได้ · impolite ไม่สุภาพ",
+      "**il- = ไม่ (หน้า l)** : illegal ผิดกฎหมาย",
+      "**ir- = ไม่ (หน้า r)** : irregular ไม่สม่ำเสมอ · irresponsible ไม่รับผิดชอบ",
+      "**mis- = ผิด** : misunderstand เข้าใจผิด",
+      "**re- = อีกครั้ง** : review ทบทวน · rewrite เขียนใหม่"
+     ]
     },
     {
      "type": "diagram",
@@ -78,6 +133,23 @@
       "phone": "<svg viewBox=\"0 0 320 168\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"คำหน้าตาคล้ายกัน implement imply import impress\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"4.0\" width=\"150.0\" height=\"76.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"81.0\" y=\"34.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">implement</text><text xml:space=\"preserve\" x=\"81.0\" y=\"60.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">นำไปใช้ นำไปปฏิบัติ</text><rect x=\"164.0\" y=\"4.0\" width=\"150.0\" height=\"76.0\" rx=\"10\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"239.0\" y=\"34.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">imply</text><text xml:space=\"preserve\" x=\"239.0\" y=\"60.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">สื่อเป็นนัย</text><rect x=\"6.0\" y=\"88.0\" width=\"150.0\" height=\"76.0\" rx=\"10\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"81.0\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">import</text><text xml:space=\"preserve\" x=\"81.0\" y=\"144.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">นำเข้าสินค้า</text><rect x=\"164.0\" y=\"88.0\" width=\"150.0\" height=\"76.0\" rx=\"10\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"239.0\" y=\"118.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">impress</text><text xml:space=\"preserve\" x=\"239.0\" y=\"144.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#3B2416\">ทำให้ประทับใจ</text></svg>"
      },
      "alt": "implement นำไปใช้ imply สื่อเป็นนัย import นำเข้าสินค้า impress ทำให้ประทับใจ"
+    },
+    {
+     "type": "paragraph",
+     "text": "คู่ที่หลอกบ่อยอีกคู่คือ **affect** กับ **effect** ดูหน้าที่ในประโยคช่วยได้ affect เป็นกริยา แปลว่า ส่งผลต่อ ส่วน effect เป็นคำนาม แปลว่า ผล"
+    },
+    {
+     "type": "example",
+     "label": "ทำทีละขั้น",
+     "text": "Too little sleep can ___ students' memory. (affect / effect)"
+    },
+    {
+     "type": "list",
+     "items": [
+      "หน้าช่องว่างคือ **can** ซึ่งต้องตามด้วยกริยา",
+      "affect เป็นกริยา ส่วน effect เป็นคำนาม",
+      "เลือก **affect**: การนอนน้อยส่งผลต่อความจำของนักเรียน"
+     ]
     },
     {
      "type": "tip",

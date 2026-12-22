@@ -1,4 +1,4 @@
-import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf, readingProgress } from '@beeready/shared';
+import { type KruQuizResponse, type LessonBlock, type LessonSource, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf, readingProgress } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
@@ -444,10 +444,37 @@ function LessonView({ id }: { id: string }) {
               ) : null}
             </Card>
             </InView>
+            {doc.sources?.length ? <LessonSources sources={doc.sources} /> : null}
           </View>
         </View>
       </LessonInk>
     </KruPage>
+  );
+}
+
+/**
+ * References the lesson was written from: small and gray at the very end, there for whoever wants
+ * to check, out of the way for everyone else.
+ */
+function LessonSources({ sources }: { sources: LessonSource[] }) {
+  return (
+    <View className="gap-1 border-t border-cocoa-200 pt-4" testID="lesson-sources">
+      <Text variant="caption" weight="bold" tone="muted">
+        แหล่งอ้างอิง
+      </Text>
+      {sources.map((src, i) => {
+        const line = src.note ? `${src.title} · ${src.note}` : src.title;
+        return src.url && Platform.OS === 'web' ? (
+          <Text key={i} variant="caption" tone="muted" className="underline" accessibilityRole="link" {...({ href: src.url, hrefAttrs: { target: '_blank', rel: 'noopener' } } as object)}>
+            {line}
+          </Text>
+        ) : (
+          <Text key={i} variant="caption" tone="muted">
+            {line}
+          </Text>
+        );
+      })}
+    </View>
   );
 }
 
