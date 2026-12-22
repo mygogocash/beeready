@@ -282,7 +282,7 @@ export function KruPage({
   ssr = false,
   testID,
   onScroll,
-  focus = false,
+  noByline = false,
 }: {
   children: ReactNode;
   /**
@@ -294,8 +294,8 @@ export function KruPage({
   ssr?: boolean;
   testID?: string;
   onScroll?: (y: number, height: number) => void;
-  /** A test in progress: the phone app leaves out the maker's line. */
-  focus?: boolean;
+  /** Phone app: leave out the maker's line (a test in progress, or a page that places it itself). */
+  noByline?: boolean;
 }) {
   // Pages read the query string (?id=) and the session, which the static HTML cannot know: render
   // the content after mount only unless `ssr` is explicitly enabled for static-safe public pages.
@@ -352,7 +352,7 @@ export function KruPage({
               : null}
         </View>
         {/* The phone app has the tab bar only (L, 2026-12-21: "why 2 nav bars"): no web footer there. */}
-        {!tabs ? <Footer auth={auth} /> : focus ? null : <Byline className="mt-auto pt-10" />}
+        {!tabs ? <Footer auth={auth} /> : noByline ? null : <Byline className="mt-auto pt-10" />}
       </ScrollView>
       {tabs ? <TabBarWithCount /> : null}
       <KruToast top={Platform.OS === 'web' ? 0 : insets.top} />

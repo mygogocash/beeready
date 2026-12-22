@@ -508,7 +508,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     );
   }
   return (
-    <KruPage testID="kru-test" focus>
+    <KruPage testID="kru-test" noByline>
       <View className="flex-row flex-wrap items-start gap-10">
         <View className="min-w-full sm:min-w-[300px] flex-[2] gap-5">
           <View className="flex-row flex-wrap items-center gap-3">

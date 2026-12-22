@@ -5,7 +5,7 @@ import { Image, Linking, Platform, Pressable, ScrollView, useWindowDimensions, V
 
 import { Icon } from '@/components/bee/icons';
 import { SaveButton } from '@/components/kru/save-button';
-import { Button, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text, color } from '@/components/bee';
+import { Button, Byline, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text, color } from '@/components/bee';
 import { Fx, FxStyle, Sparks } from '@/components/free/motion';
 
 const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
@@ -14,6 +14,7 @@ import { Diagram } from '@/components/kru/diagram';
 import { keepEquations } from '@/components/kru/equation';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
+import { showTabBar } from '@/components/kru/tab-bar';
 import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
 import { useCaptureGuard } from '@/lib/capture-guard';
@@ -309,7 +310,7 @@ function LessonView({ id }: { id: string }) {
   };
 
   return (
-    <KruPage testID="kru-lesson" onScroll={onScroll}>
+    <KruPage testID="kru-lesson" onScroll={onScroll} noByline={!writing}>
       <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id} title={doc.title} writing={writing} onWritingChange={setWriting} exportLocked={me.trial.state !== 'paid'}>
         {writing ? (
           <WritingHeader tags={[part.title, doc.kicker ?? info.title]} title={doc.title} subtitle={doc.subtitle} />
@@ -445,7 +446,7 @@ function LessonView({ id }: { id: string }) {
               ) : null}
             </Card>
             </InView>
-            {!writing && doc.sources?.length ? <LessonSources sources={doc.sources} /> : null}
+            {writing ? null : <LessonEnd sources={doc.sources ?? []} />}
           </View>
         </View>
       </LessonInk>
@@ -483,27 +484,35 @@ function WritingHeader({ tags, title, subtitle }: { tags: string[]; title: strin
 }
 
 /**
- * Credit to the references behind the lesson (L, 2026-12-22): one small gray line, closed until tapped,
- * so it is there for whoever wants it and out of the way for everyone else.
+ * The lesson's last line (L, 2026-12-22): the credit to its references on the left, closed until tapped,
+ * and the maker on the right. The list drops under both at full width, so neither moves. On the
+ * website the footer already has the maker's line, so only the credit shows here.
  */
-function LessonSources({ sources }: { sources: readonly LessonSource[] }) {
+function LessonEnd({ sources }: { sources: readonly LessonSource[] }) {
   const [open, setOpen] = useState(false);
+  const maker = showTabBar();
+  if (!sources.length && !maker) return null;
   return (
     <View testID="lesson-sources" className="-mt-4">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((o) => !o)}
-        testID="lesson-sources-toggle"
-        className="min-h-[44px] flex-row items-center gap-1 self-start"
-      >
-        <Text variant="caption" tone="muted">
-          {`ที่มาของเนื้อหา (${sources.length})`}
-        </Text>
-        <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
-          <Icon name="chevron-down" size={14} color={color.muted} />
-        </View>
-      </Pressable>
+      <View className="min-h-[44px] flex-row flex-wrap items-center gap-x-3">
+        {sources.length ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={() => setOpen((o) => !o)}
+            testID="lesson-sources-toggle"
+            className="min-h-[44px] flex-row items-center gap-1"
+          >
+            <Text variant="caption" tone="muted">
+              {`ที่มาของเนื้อหา (${sources.length})`}
+            </Text>
+            <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+              <Icon name="chevron-down" size={14} color={color.muted} />
+            </View>
+          </Pressable>
+        ) : null}
+        {maker ? <Byline className="ml-auto" /> : null}
+      </View>
       {open ? (
         <View className="gap-1.5 pb-2" testID="lesson-sources-list">
           {sources.map((s, i) => (
