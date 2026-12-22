@@ -46,6 +46,8 @@ export function LessonForm(p: LessonFormProps) {
       quiz: lines(String(f.get('quiz') ?? '')),
       practiceSetId: String(f.get('practiceSetId') ?? '').trim() || undefined,
       nextLessonId: String(f.get('nextLessonId') ?? '').trim() || undefined,
+      // The form has no field for references yet: keep the ones the lesson already has.
+      sources: p.doc.sources,
     }
     return { doc }
   }
