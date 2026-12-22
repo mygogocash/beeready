@@ -7,6 +7,7 @@ import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { CookieConsent } from '@/components/cookie-consent';
+import { PageHead } from '@/components/page-head';
 import { useAppFonts } from '@/lib/fonts';
 import { startLiff } from '@/lib/liff';
 import { captureRef } from '@/lib/ref';
@@ -43,6 +44,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
+      <PageHead />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FBF7EF' } }} />
       {/* Every web page, the free daily exam included: shown once until the learner chooses. */}
       <CookieConsent />

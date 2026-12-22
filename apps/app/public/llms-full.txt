@@ -11,9 +11,7 @@ Category: EducationalApplication / Thai Civil Service Teacher Exam Preparation (
 BeeReady (บีเรดดี้) is an all-in-one online preparation platform for Thailand's **ครูผู้ช่วย (Assistant Teacher / Kru Phu Chuay)** competitive civil-service exam. It is built for busy university graduates and educators who prefer short, focused study sessions, realistic timed mock exams, detailed reasoning for every answer, and digital handwriting notes on iPad.
 
 **Supported Platforms:**
-- Web (Desktop, iPad, Mobile browser): https://beeready.ing/
-- iOS (iPhone & iPad with Apple Pencil scratchpad)
-- Android
+- Web (Desktop, iPad with Apple Pencil scratchpad, Mobile browser): https://beeready.ing/
 - LINE MINI App (`@614mmwyf`): automatic sign-in via LINE identity
 
 **Authentication:**
@@ -29,36 +27,45 @@ BeeReady (บีเรดดี้) is an all-in-one online preparation platform
 
 ## 2. Curriculum & Exam Coverage
 
-### ภาค ก — ความรู้ความสามารถทั่วไป (Part A: General Competency, 3 Subjects / 12 Lessons)
-1. **English (4 lessons):**
-   - 01 Grammar: Tense และ Passive ที่ออกสอบบ่อย
+### ภาค ก — ความรู้ความสามารถทั่วไป (Part A: General Competency, 3 Subjects / 22 Lessons) — LIVE
+1. **English (5 lessons):**
+   - 01 Grammar: Tense, Passive และจุดที่ออกสอบบ่อย
    - 02 Reading: อ่านจับใจความให้ทันใน 3 นาที
    - 03 Vocabulary: คำศัพท์ราชการและครูที่เจอบ่อย
-   - 04 Writing: เติมคำและเรียงประโยคให้ถูก
-2. **Analysis / ความสามารถในการวิเคราะห์ (4 lessons):**
+   - 04 Conversation: ตอบให้ตรงหน้าที่: ขอบคุณ ขอร้อง เสนอ ชวน และโทรศัพท์
+   - 05 Writing: เติมคำและเรียงประโยคให้ถูก
+2. **Analysis / ความสามารถในการวิเคราะห์ (9 lessons):**
    - 01 อนุกรมและตัวเลข: หาแพทเทิร์นของตัวเลขที่หายไป
    - 02 โจทย์คณิตพื้นฐาน: ร้อยละ อัตราส่วน และโจทย์ปัญหา
-   - 03 เงื่อนไขภาษา: สรุปจากข้อความให้ไม่หลงเงื่อนไข
-   - 04 สรุปความ: จับประเด็นหลักจากบทความสั้น
-3. **Good teacher / ข้าราชการที่ดี (4 lessons):**
+   - 03 สมการและโจทย์ปัญหา: ตั้งสมการจากโจทย์ แล้วแก้ทีละบรรทัด
+   - 04 สมการเศษส่วน: คูณ ค.ร.น. ให้เศษส่วนหาย แล้วแก้ทีละบรรทัด
+   - 05 เงื่อนไขภาษา: สรุปจากข้อความให้ไม่หลงเงื่อนไข
+   - 06 เงื่อนไขสัญลักษณ์และอสมการ: ต่อเครื่องหมายเป็นห่วงโซ่ และแก้อสมการตัวเลข
+   - 07 การวิเคราะห์ตารางและกราฟ: อ่านตาราง กราฟแท่ง กราฟเส้น วงกลม และสูตรร้อยละ
+   - 08 อุปมาอุปไมยและการสรุปเหตุผล: หาคำเชื่อมของคู่คำ และสรุปจาก ถ้า...แล้ว... ให้ถูก
+   - 09 สรุปความ: จับประเด็นหลักจากบทความสั้น
+3. **Good teacher / ความรู้และลักษณะการเป็นข้าราชการที่ดี (8 lessons):**
    - 01 กฎหมายการศึกษา: พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ
    - 02 จรรยาบรรณครู: มาตรฐานวิชาชีพที่ครูต้องรู้
-   - 03 ระเบียบข้าราชการครู: วินัย การลา และสิทธิที่ควรรู้
-   - 04 ความรู้รอบตัว: ข่าวการศึกษาและนโยบายล่าสุด
+   - 03 ระเบียบข้าราชการครู: ครูผู้ช่วย วินัย โทษ 5 สถาน และสิทธิอุทธรณ์
+   - 04 พ.ร.บ.ระเบียบบริหารราชการแผ่นดิน: ส่วนกลาง ภูมิภาค ท้องถิ่น นิติบุคคล และกฎหมายที่ใช้ตั้งหน่วยงาน
+   - 05 ธรรมาภิบาล: เป้าหมาย 7 ข้อ หลัก 6 ประการ ตอบหนังสือ 15 วัน และการเปิดเผยข้อมูล
+   - 06 วิธีปฏิบัติราชการทางปกครอง: ผู้พิจารณาที่เป็นกลาง เหตุผลในคำสั่ง อุทธรณ์ 15 วัน และความรับผิดทางละเมิด
+   - 07 มาตรฐานทางจริยธรรม: มาตรฐาน 7 ข้อ ประมวลจริยธรรม ก.ม.จ. และความต่างจากวินัยและจรรยาบรรณ
+   - 08 ความรู้รอบตัว: ผู้บริหาร ศธ. นโยบาย All-In และหน่วยงานใหม่
 
-### ภาค ข — มาตรฐานความรู้และประสบการณ์วิชาชีพ (Part B: Pedagogy & 14 Majors)
-- Learners can pick their target major in their profile across 14 majors (e.g., คณิตศาสตร์, ภาษาไทย, ภาษาอังกฤษ, วิทยาศาสตร์, คอมพิวเตอร์, สังคมศึกษา, and more).
+### ภาค ข — มาตรฐานความรู้และประสบการณ์วิชาชีพ (Part B) — COMING SOON
+- Not yet available. Content for Part B (pedagogy and major subjects) is being prepared.
 
-### ภาค ค — ความเหมาะสมกับตำแหน่ง วิชาชีพ และการปฏิบัติงานในสถานศึกษา (Part C)
-- Portfolio checklist (แฟ้มสะสมผลงาน)
-- Interview preparation guide and sample prompts (แนวคำถามสัมภาษณ์ครูผู้ช่วย)
+### ภาค ค — ความเหมาะสมกับตำแหน่ง วิชาชีพ และการปฏิบัติงานในสถานศึกษา (Part C) — COMING SOON
+- Not yet available. Portfolio and interview preparation are planned after Part A and Part B.
 
 ---
 
 ## 3. Key Features
 - **Detailed Step-by-Step Explanations:** Every question explains why the correct choice is right so learners understand concepts rather than memorizing keys.
 - **3 Question Variations per Concept:** Varied numbers, contexts, and phrasings to build genuine mastery.
-- **Daily Study Plan & Official Exam Calendar:** Guided daily reading plan synced with application and exam dates.
+- **Daily Study Plan & Calendar:** Guided daily study plan. Application and exam dates appear only after an official announcement.
 - **Weak-Topic Analytics:** Subject-by-subject readiness percentage compared against the 60% passing benchmark.
 - **Timed Full-Set Mock Exams:** Simulates real exam conditions with instant scoring.
 - **Ink-Saving Black & White Printing:** Printable A4 lessons and exams designed to save printer ink.
@@ -69,7 +76,7 @@ BeeReady (บีเรดดี้) is an all-in-one online preparation platform
 
 ## 4. Pricing (One-Time Payment, No Auto-Renewal)
 - **Free Daily Round (https://beeready.ing/free):** ฿0 — 10 questions/day, no sign-up required.
-- **30-Day Free Trial (https://beeready.ing/login):** ฿0 — Full access across Part A, B, and C, no credit card required.
+- **30-Day Free Trial (https://beeready.ing/login):** ฿0 — Full access to everything that is live (Part A), no credit card required.
 - **Monthly Pass (รายเดือน):** ฿45 for 30 days — One-time payment via card or PromptPay.
 - **Annual Pass (รายปี — Best Value):** ฿245 for 365 days (regular price ฿540) — Less than ฿1 per day, one-time payment via card or PromptPay.
 - **Per-Lesson Purchase (ซื้อเฉพาะบทเรียน):** Pay only for selected individual Part A lessons.
@@ -88,10 +95,10 @@ A: ได้ แพ็กเกจเป็นแบบจ่ายครั้�
 A: จ่ายด้วยบัตรหรือพร้อมเพย์ผ่านหน้าชำระเงินที่ปลอดภัย รายเดือน ฿45 (30 วัน) หรือรายปี ฿245 จากราคา ฿540 (365 วัน) จ่ายครั้งเดียว ไม่ต่ออายุเอง
 
 **Q: รองรับการใช้งานบนอุปกรณ์ไหนบ้าง (Which platforms are supported?)**
-A: ใช้งานได้ครบทุกช่องทาง ทั้งเว็บเบราว์เซอร์ แอป iOS (iPhone / iPad พร้อมเขียนทดบนจอ) แอป Android และ LINE MINI App เข้าสู่ระบบได้ด้วย LINE, Google, Apple, เบอร์โทรศัพท์ OTP และอีเมล
+A: ใช้งานได้บนเว็บเบราว์เซอร์ทั้ง iPad มือถือ และคอมพิวเตอร์ รวมถึง LINE MINI App บน iPad เขียนทดด้วย Apple Pencil ได้เหมือนกระดาษ
 
 **Q: ข้อสอบมาจากไหน อัปเดตบ่อยแค่ไหน (Where do questions come from?)**
-A: ข้อสอบเขียนขึ้นตามโครงสอบครูผู้ช่วย ภาค ก, ข และ ค พร้อมเฉลยพร้อมเหตุผลทุกข้อ เกณฑ์ผ่าน 60% และเพิ่มชุดฝึกใหม่อย่างต่อเนื่อง
+A: ข้อสอบเขียนขึ้นตามโครงสอบครูผู้ช่วย ภาค ก พร้อมเฉลยพร้อมเหตุผลทุกข้อ เกณฑ์ผ่าน 60% และเพิ่มชุดฝึกใหม่อย่างต่อเนื่อง ภาค ข และ ค กำลังจะเปิดตามมา
 
 **Q: ล็อกอินพร้อมกันได้กี่เครื่อง (How many devices can stay logged in?)**
 A: 1 บัญชีล็อกอินพร้อมกันได้ 2 เครื่อง เช่น iPad กับมือถือ ผลการฝึก โน้ตลายมือ และความคืบหน้าซิงก์ตามไปทุกเครื่องอัตโนมัติ

@@ -11,6 +11,7 @@ import {
   LINE_OA_URL,
   MAJOR_COUNT,
   PART_A_LESSON_COUNT,
+  SUBJECT_LESSON_COUNT,
   PART_A_SUBJECT_COUNT,
   PART_SUMMARY_CARDS,
   SAMPLE_CORRECT_CHOICE,
@@ -62,7 +63,6 @@ function getCountdownParts(targetIso: string, nowMs: number) {
 function LandingHead() {
   return (
     <>
-      <link rel="canonical" href={`${SITE_URL}/`} />
       <link rel="alternate" hrefLang="th" href={`${SITE_URL}/`} />
       <link rel="alternate" hrefLang="x-default" href={`${SITE_URL}/`} />
       <meta
@@ -264,36 +264,38 @@ export function LandingScreen() {
         </SemanticSection>
 
         {/* Schedule */}
-        <SemanticSection className="br-sec" ariaLabel="กำหนดการสมัครและสอบ">
-          <div className="br-inner">
-            <div className="br-sec-head">
-              <H2 className="br-label">กำหนดการสมัครและสอบ</H2>
-              <P className="br-muted">{allDatesConfirmed ? 'กำหนดการตามประกาศทางการล่าสุด' : 'วันที่ตัวอย่างจากปฏิทินในแอป (ร่าง รอเช็กกับประกาศทางการ)'}</P>
-            </div>
-            <div className="br-ag-list">
-              {scheduleItems.map((item) => (
-                <div key={item.title} className="br-ag-row">
-                  <div className="br-ag-date">
-                    <strong>{item.date}</strong>
-                    {item.time ? <span>{item.time}</span> : null}
+        {scheduleItems.length > 0 ? (
+          <SemanticSection className="br-sec" ariaLabel="กำหนดการสมัครและสอบ">
+            <div className="br-inner">
+              <div className="br-sec-head">
+                <H2 className="br-label">กำหนดการสมัครและสอบ</H2>
+                <P className="br-muted">{allDatesConfirmed ? 'กำหนดการตามประกาศทางการล่าสุด' : 'วันที่ตัวอย่างจากปฏิทินในแอป (ร่าง รอเช็กกับประกาศทางการ)'}</P>
+              </div>
+              <div className="br-ag-list">
+                {scheduleItems.map((item) => (
+                  <div key={item.title} className="br-ag-row">
+                    <div className="br-ag-date">
+                      <strong>{item.date}</strong>
+                      {item.time ? <span>{item.time}</span> : null}
+                    </div>
+                    <SemanticArticle className="br-ag-card">
+                      <div className="br-ag-icon" style={{ background: item.iconBg }}>
+                        <SemanticImg src={item.icon} alt="" width={50} height={50} />
+                      </div>
+                      <div>
+                        <H3>{item.title}</H3>
+                        <P>{item.desc}</P>
+                        <SemanticLink href={item.href} className="br-ag-link">
+                          {item.cta} ↗
+                        </SemanticLink>
+                      </div>
+                    </SemanticArticle>
                   </div>
-                  <SemanticArticle className="br-ag-card">
-                    <div className="br-ag-icon" style={{ background: item.iconBg }}>
-                      <SemanticImg src={item.icon} alt="" width={50} height={50} />
-                    </div>
-                    <div>
-                      <H3>{item.title}</H3>
-                      <P>{item.desc}</P>
-                      <SemanticLink href={item.href} className="br-ag-link">
-                        {item.cta} ↗
-                      </SemanticLink>
-                    </div>
-                  </SemanticArticle>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
-        </SemanticSection>
+          </SemanticSection>
+        ) : null}
 
         {/* iPad Note Band */}
         <SemanticSection className="br-wr-band" ariaLabel="เขียนทดบน iPad ได้เหมือนกระดาษจริง">
@@ -391,7 +393,7 @@ export function LandingScreen() {
                     <SemanticImg src={sub.icon} alt="" width={54} height={54} />
                     <div>
                       <strong>{sub.name}</strong>
-                      <span>{sub.lessons.length} บทเรียน</span>
+                      <span>{SUBJECT_LESSON_COUNT[sub.name] ?? sub.lessons.length} บทเรียน</span>
                     </div>
                   </div>
                   {sub.lessons.map((l) => (

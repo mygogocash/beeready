@@ -190,7 +190,15 @@ export const CURRICULUM_SUBJECTS = [
 ] as const;
 
 export const PART_A_SUBJECT_COUNT = CURRICULUM_SUBJECTS.length;
-export const PART_A_LESSON_COUNT = CURRICULUM_SUBJECTS.reduce((sum, s) => sum + s.lessons.length, 0);
+/** Lessons that are live in ภาค ก (from the catalog, so the page never goes stale when lessons are added). */
+const READY_A_LESSONS = KRU_CATALOG.lessons.filter((l) => l.partId === 'a' && l.ready);
+export const PART_A_LESSON_COUNT = READY_A_LESSONS.length;
+/** Live lesson count of one landing subject card (the card lists a few highlights). */
+export const SUBJECT_LESSON_COUNT: Record<string, number> = {
+  English: READY_A_LESSONS.filter((l) => l.subjectId === 'a-english').length,
+  Analysis: READY_A_LESSONS.filter((l) => l.subjectId === 'a-analysis').length,
+  'Good teacher': READY_A_LESSONS.filter((l) => l.subjectId === 'a-teacher').length,
+};
 export const MAJOR_COUNT = KRU_MAJORS.length;
 
 export const PART_SUMMARY_CARDS = [
@@ -224,11 +232,11 @@ export function buildFaqItems(cfg: PublicConfigResponse) {
     },
     {
       q: 'รองรับการใช้งานบนอุปกรณ์ไหนบ้าง',
-      a: 'ใช้งานได้ครบทุกช่องทาง ทั้งเว็บเบราว์เซอร์ แอป iOS (iPhone / iPad พร้อมเขียนทดบนจอ) แอป Android และ LINE MINI App เข้าสู่ระบบได้ด้วย LINE, Google, Apple, เบอร์โทรศัพท์ OTP และอีเมล',
+      a: 'ใช้งานได้บนเว็บเบราว์เซอร์ทั้ง iPad มือถือ และคอมพิวเตอร์ รวมถึง LINE MINI App บน iPad เขียนทดด้วย Apple Pencil ได้เหมือนกระดาษ',
     },
     {
       q: 'ข้อสอบมาจากไหน อัปเดตบ่อยแค่ไหน',
-      a: `ข้อสอบเขียนขึ้นตามโครงสอบครูผู้ช่วย ภาค ก, ข และ ค พร้อมเฉลยพร้อมเหตุผลทุกข้อ เกณฑ์ผ่าน ${cfg.passPct}% และเพิ่มชุดฝึกใหม่อย่างต่อเนื่อง`,
+      a: `ข้อสอบเขียนขึ้นตามโครงสอบครูผู้ช่วย ภาค ก พร้อมเฉลยพร้อมเหตุผลทุกข้อ เกณฑ์ผ่าน ${cfg.passPct}% และเพิ่มชุดฝึกใหม่อย่างต่อเนื่อง ภาค ข และ ค กำลังจะเปิดตามมา`,
     },
     {
       q: 'ล็อกอินพร้อมกันได้กี่เครื่อง',
@@ -269,7 +277,7 @@ export function buildLandingJsonLd(cfg: PublicConfigResponse) {
         url: `${SITE_URL}/`,
         name: `${SITE_CONFIG.name} · เตรียมสอบครูผู้ช่วย`,
         alternateName: [SITE_CONFIG.name, SITE_CONFIG.thaiName],
-        description: 'แพลตฟอร์มเตรียมสอบครูผู้ช่วยออนไลน์ ครบทั้งภาค ก ข และ ค พร้อมเฉลยละเอียด บทเรียนสั้น ข้อสอบจับเวลา และแฟ้มสะสมผลงาน',
+        description: 'แพลตฟอร์มเตรียมสอบครูผู้ช่วยออนไลน์ ภาค ก เปิดแล้ว พร้อมเฉลยละเอียด บทเรียนสั้น และข้อสอบจับเวลา ภาค ข และ ค เร็ว ๆ นี้',
         inLanguage: 'th-TH',
         publisher: { '@id': `${SITE_URL}/#organization` },
       },
@@ -282,7 +290,7 @@ export function buildLandingJsonLd(cfg: PublicConfigResponse) {
         about: { '@id': `${SITE_URL}/#course` },
         breadcrumb: { '@id': `${SITE_URL}/#breadcrumb` },
         inLanguage: 'th-TH',
-        description: `เรียนสั้น ๆ ทำข้อสอบ แล้วอ่านเฉลยพร้อมเหตุผล ครบทั้งภาค ก ข และ ค ในที่เดียว เริ่มต้นฟรี ${cfg.trialDays} วัน ไม่ต้องใช้บัตรเครดิต`,
+        description: `เรียนสั้น ๆ ทำข้อสอบ แล้วอ่านเฉลยพร้อมเหตุผล ภาค ก เปิดแล้ว ภาค ข และ ค เร็ว ๆ นี้ เริ่มต้นฟรี ${cfg.trialDays} วัน ไม่ต้องใช้บัตรเครดิต`,
         speakable: {
           '@type': 'SpeakableSpecification',
           cssSelector: ['.s-hero h1', '.s-hero p', '#faq'],
@@ -305,11 +313,11 @@ export function buildLandingJsonLd(cfg: PublicConfigResponse) {
         '@id': `${SITE_URL}/#app`,
         name: SITE_CONFIG.name,
         applicationCategory: 'EducationalApplication',
-        operatingSystem: 'Web, iOS, Android, LINE MINI App',
+        operatingSystem: 'Web, LINE MINI App',
         inLanguage: 'th',
         url: `${SITE_URL}/`,
         image: `${SITE_URL}/og-image.png`,
-        description: 'แอปเตรียมสอบครูผู้ช่วย ครบภาค ก ข ค มีข้อสอบจำลองจับเวลา เฉลยพร้อมเหตุผล แฟลชการ์ด และสมุดเขียนทดบน iPad',
+        description: 'เว็บเตรียมสอบครูผู้ช่วย ภาค ก มีข้อสอบจำลองจับเวลา เฉลยพร้อมเหตุผล แฟลชการ์ด และสมุดเขียนทดบน iPad',
         offers: [
           {
             '@type': 'Offer',
@@ -340,16 +348,13 @@ export function buildLandingJsonLd(cfg: PublicConfigResponse) {
       {
         '@type': 'Course',
         '@id': `${SITE_URL}/#course`,
-        name: `คอร์สเตรียมสอบครูผู้ช่วย ครบภาค ก ข และ ค — ${SITE_CONFIG.name}`,
-        description: `บทเรียนสั้นและคลังข้อสอบเสมือนจริงพร้อมเฉลยละเอียด ครบภาค ก (ความสามารถในการวิเคราะห์ ภาษาอังกฤษ ข้าราชการที่ดี) ภาค ข (วิชาการศึกษาและ ${MAJOR_COUNT} วิชาเอก) และภาค ค (แฟ้มผลงานและการสัมภาษณ์)`,
+        name: `คอร์สเตรียมสอบครูผู้ช่วย ภาค ก — ${SITE_CONFIG.name}`,
+        description: `บทเรียนสั้น ${PART_A_LESSON_COUNT} บทเรียน และคลังข้อสอบพร้อมเฉลยละเอียด ของภาค ก (ความสามารถในการวิเคราะห์ ภาษาอังกฤษ ความรู้และลักษณะการเป็นข้าราชการที่ดี) ภาค ข และ ค เร็ว ๆ นี้`,
         provider: { '@id': `${SITE_URL}/#organization` },
         inLanguage: 'th',
-        isAccessibleForFree: true,
         educationalLevel: 'ปริญญาตรี / ผู้เตรียมสอบบรรจุข้าราชการครู',
         teaches: [
-          'สอบครูผู้ช่วย ภาค ก: English, Analysis, Good teacher (กฎหมายและจรรยาบรรณครู)',
-          `สอบครูผู้ช่วย ภาค ข: วิชาการศึกษาและ ${MAJOR_COUNT} วิชาเอก`,
-          'สอบครูผู้ช่วย ภาค ค: แฟ้มสะสมผลงานและการสัมภาษณ์',
+          'สอบครูผู้ช่วย ภาค ก: ความสามารถในการวิเคราะห์ ภาษาอังกฤษ และความรู้และลักษณะการเป็นข้าราชการที่ดี',
         ],
         hasCourseInstance: {
           '@type': 'CourseInstance',
