@@ -17,7 +17,7 @@ export const SITE_URL = SITE_CONFIG.prodOrigin;
 export const LINE_OA_URL = SITE_CONFIG.lineOaUrl;
 
 export const DEFAULT_PUBLIC_CONFIG: PublicConfigResponse = {
-  officialDates: OFFICIAL_DATES,
+  officialDates: OFFICIAL_DATES.filter((d) => d.confirmed),
   pricing: DEFAULT_PRICING,
   trialDays: DEFAULT_PROMO.trialDays,
   maxDevices: DEFAULT_SESSIONS.maxDevices,

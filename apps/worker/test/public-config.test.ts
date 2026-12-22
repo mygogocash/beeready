@@ -4,7 +4,6 @@ import {
 	DEFAULT_SESSIONS,
 	FREE_ROUND_QUESTIONS,
 	KRU_CATALOG,
-	OFFICIAL_DATES,
 	type OfficialDate,
 	type PublicConfigResponse,
 } from "@beeready/shared";
@@ -40,7 +39,7 @@ describe("GET /api/public-config", () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
 		expect(res.body).toEqual({
-			officialDates: OFFICIAL_DATES,
+			officialDates: [],
 			pricing: DEFAULT_PRICING,
 			trialDays: DEFAULT_PROMO.trialDays,
 			maxDevices: DEFAULT_SESSIONS.maxDevices,

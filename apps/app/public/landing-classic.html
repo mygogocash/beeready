@@ -807,7 +807,7 @@ section.frm.ld{overflow:visible!important}.pg2{overflow-x:clip!important}
 .cdx.frx{background:linear-gradient(135deg,#FFF1D0,#FFF8E7)!important;margin-top:28px}.frx .flips{grid-template-columns:repeat(2,240px)!important}.frx .soon{background:#4A2C1C!important;color:#FFC93C!important}
 @media (max-width:700px){.frx .flips{grid-template-columns:repeat(2,1fr)!important}.cdx.frx{margin-top:16px}}
 
-.cdx.frx{display:none;margin-top:0!important}
+.cdx.frx{display:flex;margin-top:0!important}body:not(.has-dates) .cdx:not(.frx),body:not(.has-dates) .s-ag{display:none!important}body.has-dates .cdx.frx{display:none!important}
 /* v13 (2026-12-18): try-a-question + pricing, prefixed tq/pr */
 .s-tq{padding-top:72px;padding-bottom:0}.s-pr{padding-top:90px;padding-bottom:40px}
 .tqc{display:grid;grid-template-columns:420px 1fr;gap:48px;align-items:center;background:#fff;border:1px solid #4A2C1C;border-radius:32px;padding:40px;box-shadow:var(--soft)}
@@ -1166,10 +1166,11 @@ html,body{overflow-x:clip!important;max-width:100%!important}
 <div class="bot"><span>© 2026 BeeReady</span><a href="/privacy">นโยบายความเป็นส่วนตัว</a><a href="/terms">เงื่อนไขการใช้งาน</a></div></footer></div><script>
 document.querySelectorAll('#tqo button').forEach(b=>b.onclick=()=>{const ok=b.dataset.ok==='1';document.querySelectorAll('#tqo button').forEach(x=>{x.disabled=true;if(x.dataset.ok==='1')x.classList.add('ok')});if(!ok)b.classList.add('no');const r=document.getElementById('tqr');r.classList.add('on');r.querySelector('b').textContent=ok?'ถูกต้อง! เก่งมาก':'ใกล้แล้ว คำตอบที่ถูกคือ ข. 850 บาท'});
 document.querySelectorAll('.o5c .rw').forEach(r=>{r.setAttribute('role','button');r.setAttribute('tabindex','0');r.setAttribute('aria-expanded',r.classList.contains('on')?'true':'false');const toggle=()=>{const o=r.classList.contains('on');[...r.parentElement.children].forEach(x=>{x.classList.remove('on');x.setAttribute('aria-expanded','false')});if(!o){r.classList.add('on');r.setAttribute('aria-expanded','true')}};r.onclick=toggle;r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}}});
-const T=new Date('2026-12-22T09:00:00+07:00');const p=n=>String(n).padStart(2,'0');
+let T=new Date('2026-12-22T09:00:00+07:00');const p=n=>String(n).padStart(2,'0');
 function set(id,v){const e=document.getElementById(id);if(e.textContent!==v){e.textContent=v;e.classList.remove('flip');void e.offsetWidth;e.classList.add('flip')}}
 function tick(){let s=Math.max(0,Math.floor((T-new Date())/1000));set('d',p(Math.floor(s/86400)));set('h',p(Math.floor(s%86400/3600)));set('m',p(Math.floor(s%3600/60)));set('s',p(s%60))}
-const NODATE=/nodate/.test(location.search);if(NODATE){document.querySelector('.cdx:not(.frx)').style.display='none';document.querySelector('.s-ag').style.display='none';document.querySelector('.frx').style.display='flex'}else{tick();setInterval(tick,1000);}</script><script>
+/* Dates only from an official announcement (L, 2026-12-22): until the admin confirms one, the page shows the free-trial block (CSS above) instead of the countdown and the agenda. */
+fetch('/api/public-config').then(r=>r.ok?r.json():null).then(j=>{const up=((j&&j.officialDates)||[]).filter(d=>d.confirmed).map(d=>new Date(d.day+'T09:00:00+07:00')).filter(d=>d>new Date()).sort((a,b)=>a-b)[0];if(!up)return;T=up;document.body.classList.add('has-dates');tick();setInterval(tick,1000)}).catch(()=>{});</script><script>
 fetch('/api/billing/status',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(j=>{if(!j||!j.prices)return;const b=n=>'฿'+Number(n).toLocaleString('th-TH');
 for(const p of ['month','year']){const e=document.querySelector('[data-price="'+p+'"]');if(e&&j.prices[p])e.textContent=b(j.prices[p].price)}
 const l=document.querySelector('[data-list="year"]');if(l&&j.prices.year){if(j.prices.year.list>j.prices.year.price)l.textContent=b(j.prices.year.list);else l.remove()}}).catch(()=>{});

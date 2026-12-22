@@ -127,7 +127,12 @@ export const maxDevices = (): number => (sessions ?? DEFAULT_SESSIONS).maxDevice
 /** Daily practice size and per-subject pass thresholds set in the admin (built-in defaults until then). */
 export const activeLearning = (): LearningSetting => learning ?? DEFAULT_LEARNING;
 
-export const activeOfficialDates = (): OfficialDate[] => dates ?? OFFICIAL_DATES;
+/**
+ * Only dates the team has confirmed from an official announcement (L, 2026-12-22: "only launch based on
+ * the official announcement"). Draft or placeholder dates stay in the admin and never reach learners:
+ * the calendar, the countdown, the reminders and the landing page all read this.
+ */
+export const activeOfficialDates = (): OfficialDate[] => (dates ?? OFFICIAL_DATES).filter((d) => d.confirmed);
 
 /** A full set's time as set in the admin (the catalog's own for a set with no setting). */
 export function withSetting(info: KruSetInfo): KruSetInfo {
