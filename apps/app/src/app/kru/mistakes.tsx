@@ -1,4 +1,4 @@
-import { KRU_CATALOG, type KruPartId, bangkokDay, formatThaiDate, kruPart } from '@beeready/shared';
+import { KRU_CATALOG, type KruPartId, bangkokDay, formatThaiDate, kruPart, stripHighlights } from '@beeready/shared';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -123,7 +123,7 @@ export default function MistakesPage() {
         {items.map((item, idx) => (
           <Card key={item.questionId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8" testID={`mistake-item-${idx}`}>
             <View className="min-w-[200px] flex-1">
-              <Text variant="h4">{item.prompt || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`}</Text>
+              <Text variant="h4">{stripHighlights(item.prompt ?? '') || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`}</Text>
               <Text variant="small" tone="muted">
                 {subjectTitle(item.partId, item.subjectId)} · {formatThaiDate(bangkokDay(item.updatedAt))}
               </Text>

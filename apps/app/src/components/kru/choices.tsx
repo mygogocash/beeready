@@ -1,4 +1,4 @@
-import { type KruReviewItem, type Question, splitHighlights } from '@beeready/shared';
+import { type KruReviewItem, type Question, splitHighlights, stripHighlights } from '@beeready/shared';
 import type { ReactNode } from 'react';
 import { Text as RNText, Pressable, View } from 'react-native';
 
@@ -153,7 +153,7 @@ export function ChoiceList({
 }) {
   return (
     <View className="gap-1">
-      <View className={inline ? 'flex-row flex-wrap gap-x-3 gap-y-1' : large ? 'gap-2' : 'gap-1'} accessibilityRole="radiogroup" accessibilityLabel={question.prompt}>
+      <View className={inline ? 'flex-row flex-wrap gap-x-3 gap-y-1' : large ? 'gap-2' : 'gap-1'} accessibilityRole="radiogroup" accessibilityLabel={stripHighlights(question.prompt)}>
       {question.choices.map((c, i) => {
         const picked = choice === i;
         const right = review && review.answerIndex === i;
