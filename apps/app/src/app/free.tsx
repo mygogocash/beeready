@@ -60,6 +60,7 @@ export default function FreeRoundScreen() {
   const [skew, setSkew] = useState(0);
   const [left, setLeft] = useState(0);
   const [stage, setStage] = useState<Stage>('intro');
+  const [starting, setStarting] = useState(false);
   const [answers, setAnswers] = useState<(number | null)[]>([]);
   const [index, setIndex] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
@@ -115,6 +116,23 @@ export default function FreeRoundScreen() {
 
   const round = data?.current ?? null;
 
+  function start(r: FreeRound) {
+    setStarting(false);
+    setAnswers(r.questions.map(() => null));
+    setIndex(0);
+    const saved = savedFreeProfile();
+    if (saved) {
+      setProfile(saved);
+      setStartedAt(Date.now());
+      setStage('test');
+    } else setStage('pre');
+  }
+  // "เริ่มทำ" pressed before the round arrived: start as soon as it does.
+  useEffect(() => {
+    if (starting && round && stage === 'intro') start(round);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [starting, round]);
+
   return (
     <Screen testID="free-round-screen">
       <FxStyle />
@@ -122,22 +140,12 @@ export default function FreeRoundScreen() {
         <FreeHeader />
         {failed ? (
           <ErrorState message="โหลดข้อสอบไม่สำเร็จ" onRetry={load} />
+        ) : stage === 'intro' && !(starting && !round) ? (
+          // Shown before the round loads, so the page has its text in the exported HTML: search
+          // engines read that, and robots.txt keeps them away from /api.
+          <Intro left={round ? left : null} onStart={() => (round ? start(round) : setStarting(true))} />
         ) : !round ? (
           <Loading />
-        ) : stage === 'intro' ? (
-          <Intro
-            left={left}
-            onStart={() => {
-              setAnswers(round.questions.map(() => null));
-              setIndex(0);
-              const saved = savedFreeProfile();
-              if (saved) {
-                setProfile(saved);
-                setStartedAt(Date.now());
-                setStage('test');
-              } else setStage('pre');
-            }}
-          />
         ) : stage === 'pre' ? (
           <Prescreen
             onDone={(p) => {
@@ -162,7 +170,7 @@ export default function FreeRoundScreen() {
         ) : (
           <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile }} left={left} />
         )}
-        {round && stage !== 'pre' && stage !== 'test' ? <Byline className={stage === 'intro' ? 'pb-2' : 'pt-10'} /> : null}
+        {!failed && (round || (stage === 'intro' && !starting)) && stage !== 'pre' && stage !== 'test' ? <Byline className={stage === 'intro' ? 'pb-2' : 'pt-10'} /> : null}
       </View>
     </Screen>
   );
@@ -177,7 +185,7 @@ function Tile({ big, small }: { big: string; small: string }) {
   );
 }
 
-function Intro({ left, onStart }: { left: number; onStart: () => void }) {
+function Intro({ left, onStart }: { left: number | null; onStart: () => void }) {
   return (
     <View className="flex-1 items-center" testID="free-round-intro">
       <View className="mt-auto items-center">
@@ -193,7 +201,7 @@ function Intro({ left, onStart }: { left: number; onStart: () => void }) {
         </Fx>
         <Fx kind="rise" delay={380} style={{ alignItems: 'center' }}>
           <T className="mt-3 max-w-[560px] text-center text-base" style={{ color: C.cocoa }}>
-            ไม่ต้องสมัคร ไม่ต้องล็อกอิน ทำให้ครบทั้งชุด แล้วดูเฉลยตอนจบ
+            แนวข้อสอบครูผู้ช่วย ภาค ก พร้อมเฉลยตอนจบ{'\n'}ภาษาอังกฤษ คิดวิเคราะห์ ข้าราชการที่ดี
           </T>
         </Fx>
         <Fx kind="pop" delay={520}>
@@ -213,7 +221,7 @@ function Intro({ left, onStart }: { left: number; onStart: () => void }) {
         <Fx kind="rise" delay={980} style={{ width: '100%' }}>
           <FreeButton label="เริ่มทำ" onPress={onStart} testID="free-round-start" className="w-full" shine />
         </Fx>
-        <T className="text-sm" style={{ color: C.muted }} testID="free-round-countdown">⏱ ชุดใหม่เปิดใน {countdown(left)}</T>
+        <T className="text-sm" style={{ color: C.muted }} testID="free-round-countdown">⏱ ชุดใหม่เปิดใน {left === null ? '--:--:--' : countdown(left)}</T>
       </View>
     </View>
   );

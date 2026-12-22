@@ -14,13 +14,28 @@ export interface PageMeta {
   description: string;
   /** Path of the canonical URL when it is not the page itself. */
   canonical?: string;
+  /** What the page is, for search engines (schema.org). Only what the page really shows. */
+  jsonLd?: Record<string, unknown>;
 }
 
 const META: Record<string, PageMeta> = {
   '/landing': { title: SITE_TITLE, description: SITE_DESCRIPTION, canonical: '/' },
   '/free': {
-    title: 'ฝึกทำข้อสอบครูผู้ช่วย ภาค ก ฟรีวันละ 10 ข้อ ไม่ต้องสมัคร · BeeReady',
-    description: 'ลองทำข้อสอบครูผู้ช่วย ภาค ก ฟรีวันละ 10 ข้อ ไม่ต้องสมัคร ดูเฉลยพร้อมเหตุผลหลังทำครบชุด และดูว่าข้อไหนยังพลาดบ่อย · BeeReady by Formula L',
+    title: 'แนวข้อสอบครูผู้ช่วย ภาค ก พร้อมเฉลย ฟรีวันละ 10 ข้อ · BeeReady',
+    description: 'แนวข้อสอบครูผู้ช่วย ภาค ก ครบ 3 วิชา ภาษาอังกฤษ คิดวิเคราะห์ และข้าราชการที่ดี ฟรีวันละ 10 ข้อ ชุดใหม่ทุกวัน ไม่ต้องสมัคร ดูคำตอบที่ถูกเมื่อทำครบชุด · BeeReady by Formula L',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'LearningResource',
+      '@id': `${SITE_CONFIG.prodOrigin}/free`,
+      url: `${SITE_CONFIG.prodOrigin}/free`,
+      name: 'แนวข้อสอบครูผู้ช่วย ภาค ก พร้อมเฉลย วันละ 10 ข้อ',
+      description: 'ชุดข้อสอบครูผู้ช่วย ภาค ก วันละ 10 ข้อ เปลี่ยนชุดใหม่ทุกวัน แสดงคำตอบที่ถูกเมื่อทำครบชุด',
+      inLanguage: 'th',
+      learningResourceType: 'Practice problem',
+      isAccessibleForFree: true,
+      about: ['ภาษาอังกฤษ', 'คิดวิเคราะห์', 'ข้าราชการที่ดี'].map((name) => ({ '@type': 'Thing', name })),
+      provider: { '@type': 'Organization', name: 'BeeReady', url: `${SITE_CONFIG.prodOrigin}/` },
+    },
   },
   '/about': {
     title: 'เกี่ยวกับ BeeReady · เตรียมสอบครูผู้ช่วย',
