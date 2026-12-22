@@ -110,5 +110,11 @@
   "kru-qz-cd2-5"
  ],
  "practiceSetId": "a-teacher-1",
- "nextLessonId": "a-gt-current"
+ "nextLessonId": "a-gt-current",
+ "sources": [
+  {
+   "title": "พระราชบัญญัติมาตรฐานทางจริยธรรม พ.ศ. 2562",
+   "note": "มาตรา 5, 6, 8, 19, 20"
+  }
+ ]
 }
