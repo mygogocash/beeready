@@ -51,11 +51,15 @@ function PlanCard({
   disabled: boolean;
   username?: string | null;
 }) {
+  const go = () => (PAYMENTS_OPEN ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)));
   return (
-    <View
+    // The whole card is a tap target (L, 2026-12-22); the button inside stays the one control for keyboards and screen readers.
+    <Pressable
+      accessible={false}
+      onPress={disabled ? undefined : go}
       testID={`plan-card-${plan}`}
       className={`relative flex-1 rounded-[28px] border-[1.5px] border-cocoa-900 px-[22px] pb-[22px] pt-[26px] md:px-[28px] md:pb-[28px] md:pt-[30px] ${best ? 'bg-[#FFD24D]' : 'bg-white'}`}
-      style={{ boxShadow: '0 7px 0 #4A2C1C' } as object}
+      style={{ boxShadow: '0 7px 0 #4A2C1C', cursor: 'pointer' } as object}
     >
       {best ? (
         <View className="absolute right-6 top-[-16px] rounded-full bg-cocoa-900 px-[14px] py-1">
@@ -80,12 +84,12 @@ function PlanCard({
         testID={`plans-buy-${plan}`}
         accessibilityRole="button"
         disabled={disabled}
-        onPress={() => (PAYMENTS_OPEN ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)))}
+        onPress={go}
         className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
       >
         <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
       </Pressable>
-    </View>
+    </Pressable>
   );
 }
 
