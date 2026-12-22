@@ -1,0 +1,136 @@
+{
+ "id": "a-en-conversation",
+ "version": 1,
+ "kicker": "ภาษาอังกฤษ · Conversation",
+ "title": "บทสนทนา: ตอบให้ตรงหน้าที่ของประโยค",
+ "subtitle": "รู้ว่าคนพูดกำลังขอบคุณ ขอร้อง เสนอ หรือชวน ก็เลือกคำตอบที่คู่กันได้ โดยไม่ต้องแปลทุกคำ",
+ "sections": [
+  {
+   "id": "function",
+   "title": "ประโยคแรกบอกหน้าที่",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "ข้อสอบบทสนทนาให้ประโยคของ A มาหนึ่งประโยค แล้วให้เลือกสิ่งที่ B ควรพูดต่อ คำตอบที่ถูกไม่ได้ขึ้นกับไวยากรณ์อย่างเดียว แต่ต้อง **ตรงกับหน้าที่** ของประโยค A เช่น ขอบคุณ ขอโทษ ขอร้อง หรือเสนอให้"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 202\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"A ขอบคุณ B ตอบ You're welcome.\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"4.0\" y=\"6.0\" width=\"69.5\" height=\"26.0\" rx=\"13\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"38.7\" y=\"24.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">ขอบคุณ</text><text xml:space=\"preserve\" x=\"8.0\" y=\"54.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">A</text><rect x=\"26.0\" y=\"40.0\" width=\"403.2\" height=\"45.5\" rx=\"16\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><path d=\"M44 84.55 l-8 12 l14 -12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"40.0\" y=\"69.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"400\" fill=\"#3B2416\">Thank you for checking my homework.</text><text xml:space=\"preserve\" x=\"712.0\" y=\"121.5\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">B</text><rect x=\"290.8\" y=\"107.5\" width=\"403.2\" height=\"45.5\" rx=\"16\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><path d=\"M676.0 152.1 l8 12 l-14 -12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"680.0\" y=\"136.5\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"700\" fill=\"#2E9E5B\">You're welcome.</text><text xml:space=\"preserve\" x=\"360.0\" y=\"185.1\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">รู้ว่า A พูดเพื่ออะไร ก็เลือกคำตอบที่คู่กันได้ทันที</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 217\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"A ขอบคุณ B ตอบ You're welcome.\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"4.0\" y=\"6.0\" width=\"69.5\" height=\"26.0\" rx=\"13\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"38.7\" y=\"24.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">ขอบคุณ</text><text xml:space=\"preserve\" x=\"8.0\" y=\"54.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">A</text><rect x=\"26.0\" y=\"40.0\" width=\"256.0\" height=\"64.4\" rx=\"16\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><path d=\"M44 103.4 l-8 12 l14 -12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"40.0\" y=\"65.8\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"400\" fill=\"#3B2416\">Thank you for checking my</text><text xml:space=\"preserve\" x=\"40.0\" y=\"89.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"400\" fill=\"#3B2416\">homework.</text><text xml:space=\"preserve\" x=\"312.0\" y=\"140.4\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">B</text><rect x=\"38.0\" y=\"126.4\" width=\"256.0\" height=\"41.2\" rx=\"16\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><path d=\"M276.0 166.60000000000002 l8 12 l-14 -12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"280.0\" y=\"152.2\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">You're welcome.</text><text xml:space=\"preserve\" x=\"160.0\" y=\"199.6\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">รู้ว่า A พูดเพื่ออะไร ก็เลือกคำตอบที่คู่กันได้ทันที</text></svg>"
+     },
+     "alt": "A ขอบคุณ B ตอบ You're welcome."
+    },
+    {
+     "type": "table",
+     "header": [
+      "A พูดเพื่อ",
+      "B ตอบได้"
+     ],
+     "rows": [
+      [
+       "ขอบคุณ: Thank you.",
+       "You're welcome. / My pleasure."
+      ],
+      [
+       "ขอโทษ: I'm sorry.",
+       "Never mind. / That's all right."
+      ],
+      [
+       "ขอร้อง: Could you ...?",
+       "Sure. / Of course."
+      ],
+      [
+       "เสนอให้: Would you like ...?",
+       "Yes, please. / No, thank you."
+      ],
+      [
+       "ชวน: Shall we ...? / Let's ...",
+       "That sounds great. / Sorry, I can't."
+      ],
+      [
+       "ขออนุญาต: May I ...?",
+       "Go ahead. / Certainly."
+      ],
+      [
+       "แสดงความยินดี: Congratulations!",
+       "Thank you."
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "steps",
+   "title": "ทำข้อสอบใน 3 ขั้น",
+   "blocks": [
+    {
+     "type": "list",
+     "ordered": true,
+     "items": [
+      "อ่านประโยคของ A แล้วตั้งชื่อหน้าที่ของมันเป็นภาษาไทยหนึ่งคำ เช่น ขอร้อง",
+      "นึกคำตอบที่คู่กับหน้าที่นั้นจากตารางข้างบน ก่อนดูตัวเลือก",
+      "ตัดตัวเลือกที่ผิดไวยากรณ์ หรือถูกไวยากรณ์แต่ใช้ในสถานการณ์อื่น"
+     ]
+    },
+    {
+     "type": "formula",
+     "text": "หน้าที่ของ A ⁠+⁠ คำตอบที่คู่กัน = คำตอบของ B"
+    }
+   ]
+  },
+  {
+   "id": "example",
+   "title": "ตัวอย่าง: เสนอให้",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "A ถามว่า Would you like some more tea? นี่คือการ **เสนอให้** ไม่ใช่การถามความชอบ คำตอบรับจึงเป็น Yes, please. และคำปฏิเสธที่สุภาพคือ No, thank you."
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 259\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"A เสนอชา B ตอบ Yes, please. ส่วน Yes, I would like. ไม่ครบประโยค\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"4.0\" y=\"6.0\" width=\"67.5\" height=\"26.0\" rx=\"13\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"37.7\" y=\"24.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">เสนอให้</text><text xml:space=\"preserve\" x=\"8.0\" y=\"54.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">A</text><rect x=\"26.0\" y=\"40.0\" width=\"403.2\" height=\"45.5\" rx=\"16\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><path d=\"M44 84.55 l-8 12 l14 -12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"40.0\" y=\"69.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"400\" fill=\"#3B2416\">Would you like some more tea?</text><text xml:space=\"preserve\" x=\"712.0\" y=\"121.5\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">B</text><rect x=\"290.8\" y=\"107.5\" width=\"403.2\" height=\"45.5\" rx=\"16\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><path d=\"M676.0 152.1 l8 12 l-14 -12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"680.0\" y=\"136.5\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"700\" fill=\"#2E9E5B\">Yes, please.</text><rect x=\"290.8\" y=\"175.1\" width=\"403.2\" height=\"45.5\" rx=\"16\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><path d=\"M676.0 219.64999999999998 l8 12 l-14 -12\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"680.0\" y=\"204.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"400\" fill=\"#C2453A\">Yes, I would like.</text><path d=\"M543.6 198.0 L682.0 198.0\" stroke=\"#C2453A\" stroke-width=\"2\" fill=\"none\"/><text xml:space=\"preserve\" x=\"694.0\" y=\"240.6\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">ขาดสิ่งที่ต้องการ ต้องเป็น Yes, I'd like some.</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 246\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"A เสนอชา B ตอบ Yes, please. ส่วน Yes, I would like. ไม่ครบประโยค\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"4.0\" y=\"6.0\" width=\"67.5\" height=\"26.0\" rx=\"13\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"37.7\" y=\"24.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">เสนอให้</text><text xml:space=\"preserve\" x=\"8.0\" y=\"54.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">A</text><rect x=\"26.0\" y=\"40.0\" width=\"256.0\" height=\"41.2\" rx=\"16\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><path d=\"M44 80.2 l-8 12 l14 -12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"40.0\" y=\"65.8\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"400\" fill=\"#3B2416\">Would you like some more tea?</text><text xml:space=\"preserve\" x=\"312.0\" y=\"117.2\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">B</text><rect x=\"38.0\" y=\"103.2\" width=\"256.0\" height=\"41.2\" rx=\"16\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><path d=\"M276.0 143.4 l8 12 l-14 -12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"280.0\" y=\"129.0\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#2E9E5B\">Yes, please.</text><rect x=\"38.0\" y=\"166.4\" width=\"256.0\" height=\"41.2\" rx=\"16\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><path d=\"M276.0 206.60000000000002 l8 12 l-14 -12\" fill=\"#FBEAE8\" stroke=\"#C2453A\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"280.0\" y=\"192.2\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"400\" fill=\"#C2453A\">Yes, I would like.</text><path d=\"M164.8 187.1 L282.0 187.1\" stroke=\"#C2453A\" stroke-width=\"2\" fill=\"none\"/><text xml:space=\"preserve\" x=\"294.0\" y=\"227.6\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">ขาดสิ่งที่ต้องการ ต้องเป็น Yes, I'd like some.</text></svg>"
+     },
+     "alt": "A เสนอชา B ตอบ Yes, please. ส่วน Yes, I would like. ไม่ครบประโยค"
+    },
+    {
+     "type": "trap",
+     "text": "**Would you like ...?** กับ **Do you like ...?** ต่างกัน ประโยคแรกเสนอให้ ตอบ Yes, please. ประโยคหลังถามความชอบ ตอบ Yes, I do."
+    }
+   ]
+  },
+  {
+   "id": "polite",
+   "title": "ความสุภาพ 3 ระดับ",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "การขอร้องเปลี่ยนความสุภาพได้ตามคำขึ้นต้น ยิ่งสุภาพขึ้น คำตอบก็เปลี่ยนตาม ข้อสอบชอบถามระดับสุดท้าย เพราะคำตอบดูกลับด้าน"
+    },
+    {
+     "type": "diagram",
+     "svg": {
+      "wide": "<svg viewBox=\"0 0 720 246\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"ความสุภาพ 3 ระดับของการขอร้อง\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"6.0\" y=\"100.0\" width=\"222.0\" height=\"110.0\" rx=\"12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"117.0\" y=\"128.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">Can you help me?</text><text xml:space=\"preserve\" x=\"117.0\" y=\"170.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">ทั่วไป ใช้กับเพื่อน</text><text xml:space=\"preserve\" x=\"117.0\" y=\"194.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">ตอบรับ: Sure.</text><path d=\"M232 190 l17 0\" stroke=\"#7A5C48\" stroke-width=\"2\"/><path d=\"M247 184 l7 6 -7 6 Z\" fill=\"#7A5C48\"/><rect x=\"255.0\" y=\"66.0\" width=\"222.0\" height=\"144.0\" rx=\"12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"366.0\" y=\"94.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">Could you help me?</text><text xml:space=\"preserve\" x=\"366.0\" y=\"170.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">สุภาพ ใช้กับครูและคนทั่วไป</text><text xml:space=\"preserve\" x=\"366.0\" y=\"194.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">ตอบรับ: Of course.</text><path d=\"M481 190 l17 0\" stroke=\"#7A5C48\" stroke-width=\"2\"/><path d=\"M496 184 l7 6 -7 6 Z\" fill=\"#7A5C48\"/><rect x=\"504.0\" y=\"32.0\" width=\"222.0\" height=\"178.0\" rx=\"12\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"615.0\" y=\"60.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">Would you mind</text><text xml:space=\"preserve\" x=\"615.0\" y=\"82.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\"> helping me?</text><text xml:space=\"preserve\" x=\"615.0\" y=\"170.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">สุภาพมาก</text><text xml:space=\"preserve\" x=\"615.0\" y=\"194.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">ตอบรับ: Not at all.</text><text xml:space=\"preserve\" x=\"360.0\" y=\"236.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C2453A\">สุภาพขึ้นทีละขั้น · ระดับสุดท้ายตอบ Not at all แปลว่ายินดีช่วย</text></svg>",
+      "phone": "<svg viewBox=\"0 0 320 322\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"ความสุภาพ 3 ระดับของการขอร้อง\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"4.0\" y=\"6.0\" width=\"312.0\" height=\"88.0\" rx=\"12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"18.0\" y=\"32.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">Can you help me?</text><text xml:space=\"preserve\" x=\"18.0\" y=\"56.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">ทั่วไป ใช้กับเพื่อน</text><text xml:space=\"preserve\" x=\"18.0\" y=\"80.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ตอบรับ: Sure.</text><rect x=\"18.0\" y=\"104.0\" width=\"298.0\" height=\"88.0\" rx=\"12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"32.0\" y=\"130.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">Could you help me?</text><text xml:space=\"preserve\" x=\"32.0\" y=\"154.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">สุภาพ ใช้กับครูและคนทั่วไป</text><text xml:space=\"preserve\" x=\"32.0\" y=\"178.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ตอบรับ: Of course.</text><rect x=\"32.0\" y=\"202.0\" width=\"284.0\" height=\"88.0\" rx=\"12\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"46.0\" y=\"228.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">Would you mind helping me?</text><text xml:space=\"preserve\" x=\"46.0\" y=\"252.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">สุภาพมาก</text><text xml:space=\"preserve\" x=\"46.0\" y=\"276.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ตอบรับ: Not at all.</text><text xml:space=\"preserve\" x=\"160.0\" y=\"312.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">ระดับสุดท้าย ตอบ Not at all = ยินดีช่วย</text></svg>"
+     },
+     "alt": "Can you help me? ทั่วไป ตอบ Sure. Could you help me? สุภาพ ตอบ Of course. Would you mind helping me? สุภาพมาก ตอบ Not at all."
+    },
+    {
+     "type": "tip",
+     "text": "**Would you mind ...?** แปลตรงตัวว่า รังเกียจไหม ถ้าจะ ... คนที่ยินดีช่วยจึงตอบ **Not at all.** หรือ **No, of course not.** ส่วนคำตอบ Yes แปลว่าไม่ยอม"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  "kru-en-07",
+  "kru-en-08",
+  "kru-qz-cv-1",
+  "kru-qz-cv-2",
+  "kru-qz-cv-3"
+ ],
+ "practiceSetId": "a-english-1",
+ "nextLessonId": "a-en-writing"
+}
