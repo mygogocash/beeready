@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
 import {
+  LineAsk,
   ArrowUpRight,
   Art,
   type ArtName,
@@ -268,6 +269,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
           onRetry={calendar.reload}
         />
       ) : null}
+
+      <LineAsk questions={["เจอเฉลยที่ไม่แน่ใจ", "โอนแล้วยังไม่เปิดสิทธิ์", "เปลี่ยนเครื่องแล้วเข้าไม่ได้"]} />
     </KruPage>
   );
 }

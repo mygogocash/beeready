@@ -13,10 +13,11 @@ import {
   type PromoResponse,
 } from '@beeready/shared';
 import { Link } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Animated, useWindowDimensions, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Platform, useWindowDimensions, View } from 'react-native';
 
 import { Byline } from '@/components/bee/layout';
+import { LineAsk, LineAskBar, LineBee } from '@/components/bee/line-ask';
 import { useGrow } from '@/components/bee/motion';
 import { Burst, Fx, FxStyle, Sparks, Twinkles, useCountUp } from '@/components/free/motion';
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
@@ -27,6 +28,7 @@ import { CHOICE_LETTERS, QuestionBody } from '@/components/question';
 import { ErrorState, Loading, Screen } from '@/components/ui';
 import { T } from '@/components/free/text';
 import { api } from '@/lib/api';
+import { useConsent } from '@/lib/consent';
 import { findSubject, getExam } from '@/lib/content';
 import { useKruFonts } from '@/lib/fonts';
 import { freePlayerId, saveFreeProfile, savedFreeProfile } from '@/lib/free-player';
@@ -112,9 +114,24 @@ export default function FreeRoundScreen() {
   }, [endsAt, skew]);
 
   const round = data?.current ?? null;
+  // The floating LINE bee: only while the answer list is on screen, never over a test's own buttons,
+  // the podium, or the ask bar and sign-up box after the list.
+  const [atAnswers, setAtAnswers] = useState(false);
+  const answersAt = useRef({ from: Infinity, to: 0 });
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const edge = e.nativeEvent.contentOffset.y + e.nativeEvent.layoutMeasurement.height;
+    setAtAnswers(edge > answersAt.current.from + 240 && edge < answersAt.current.to);
+  };
+  const onAnswersLayout = (e: LayoutChangeEvent) => {
+    const { y, height } = e.nativeEvent.layout;
+    // Measured inside the result, which starts right under the header (about 80px).
+    answersAt.current = { from: y + 80, to: y + height + 80 };
+  };
+  const consent = useConsent();
+  const showBee = !!round && (stage === 'result' || stage === 'return') && atAnswers && (Platform.OS !== 'web' || !!consent);
 
   return (
-    <Screen testID="free-round-screen">
+    <Screen testID="free-round-screen" scrollProps={{ onScroll, scrollEventThrottle: 100 }} bottom={showBee ? <LineBee /> : null}>
       <FxStyle />
       <View className="mx-auto w-full max-w-[1040px] flex-1">
         <FreeHeader />
@@ -156,9 +173,9 @@ export default function FreeRoundScreen() {
             onSubmit={() => setStage('result')}
           />
         ) : stage === 'return' && rank?.me ? (
-          <Result round={round} answers={rank.me.answers} rank={rank} returning left={left} />
+          <Result round={round} answers={rank.me.answers} rank={rank} returning left={left} onAnswersLayout={onAnswersLayout} />
         ) : (
-          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile }} left={left} />
+          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile }} left={left} onAnswersLayout={onAnswersLayout} />
         )}
         {round && stage !== 'pre' && stage !== 'test' ? <Byline className={stage === 'intro' ? 'pb-2' : 'pt-10'} /> : null}
       </View>
@@ -281,6 +298,7 @@ function Result({
   rank: given,
   returning,
   left,
+  onAnswersLayout,
 }: {
   round: FreeRound;
   answers: (number | null)[];
@@ -290,6 +308,8 @@ function Result({
   /** Same-day return: the ranking first, then this result. */
   returning?: boolean;
   left: number;
+  /** Where the answer list sits, for the floating LINE bee. */
+  onAnswersLayout?: (e: LayoutChangeEvent) => void;
 }) {
   const [graded, setGraded] = useState<FreeRoundGradeResponse | null>(null);
   const [failed, setFailed] = useState(false);
@@ -387,7 +407,7 @@ function Result({
       {returning ? null : ranking}
 
       <View className="mt-9"><Tag className="px-3 py-1">เฉลยคำตอบ</Tag></View>
-      <View className="mt-3 border-t-[1.5px]" style={{ borderColor: C.cocoa }}>
+      <View className="mt-3 border-t-[1.5px]" style={{ borderColor: C.cocoa }} onLayout={onAnswersLayout}>
         {round.questions.map((q, i) => {
           const r = results[i]!;
           const mine = answers[i];
@@ -406,8 +426,15 @@ function Result({
         })}
       </View>
 
+      <View className="mb-6 mt-6 md:mb-0">
+        <LineAskBar text="ข้อนี้เฉลยไม่ตรงกับที่คิด" testID="free-line-bar" />
+      </View>
+
       <SignupBox title={text.title} sub={text.sub} button={text.button} />
       <Plans promo={promo} prices={prices} />
+      <View className="mt-12">
+        <LineAsk questions={['อยากฝึกต่อ เริ่มตรงไหน', 'ข้อนี้เฉลยไม่ตรงกับที่คิด', 'สมัครแล้วเข้าไม่ได้']} stacked testID="free-line-ask" />
+      </View>
     </View>
   );
 }

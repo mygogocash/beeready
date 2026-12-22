@@ -13,6 +13,7 @@ import {
   Card,
   FooterBar,
   HeaderBar,
+  LineBee,
   MenuPanel,
   NoticePopup,
   NoticeToast,
@@ -25,9 +26,11 @@ import {
   Text,
   ToastView,
   TrialPill,
+  useLineBee,
 } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { KruTabBar, TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
+import { useConsent } from '@/lib/consent';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { openLineOa } from '@/lib/support';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
@@ -276,6 +279,12 @@ function blocks(children: ReactNode, prefix = ''): { key: string; node: ReactNod
   });
 }
 
+/**
+ * Pages with the floating LINE bee: browsing pages only. Never a lesson, a test or its answers (their
+ * own buttons sit at the bottom), nor plans, checkout and profile (they have the ask bar or a guide).
+ */
+const BEE_PAGES = ['/kru', '/kru/part', '/kru/lessons', '/kru/history', '/kru/mistakes', '/kru/saved'];
+
 export function KruPage({
   children,
   auth,
@@ -304,10 +313,15 @@ export function KruPage({
   // Phone app: the bottom tab bar on signed-in pages (header menu stays for web and LINE).
   const tabs = mounted && auth === undefined && showTabBar();
   const insets = useSafeAreaInsets();
+  const path = usePathname();
+  // Website pages end with the footer (it has its own LINE button); home ends with the question section too.
+  const bee = useLineBee((path === '/kru' ? 520 : 0) + (tabs ? 160 : 420));
+  const consent = useConsent();
+  const showBee = mounted && auth === undefined && BEE_PAGES.includes(path) && !bee.hidden && (Platform.OS !== 'web' || !!consent);
   // A step or lesson that swaps content on the same screen (register step 1 -> 2, ?id= changes) must open at the top,
   // not at the old scroll offset.
   const scroller = useRef<ScrollViewInstance>(null);
-  const where = `${usePathname()}?${JSON.stringify(useGlobalSearchParams())}`;
+  const where = `${path}?${JSON.stringify(useGlobalSearchParams())}`;
   useEffect(() => {
     scroller.current?.scrollTo({ y: 0, animated: false });
   }, [where]);
@@ -330,7 +344,10 @@ export function KruPage({
           ...(tabs ? { flexGrow: 1, paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : null),
         }}
         scrollEventThrottle={200}
-        onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
+        onScroll={(e) => {
+          bee.onScroll(e);
+          onScroll?.(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height);
+        }}
       >
         <Header auth={auth} tabs={tabs} />
         {mounted && auth === undefined ? <MeRetry /> : null}
@@ -354,6 +371,7 @@ export function KruPage({
         {/* The phone app has the tab bar only (L, 2026-12-21: "why 2 nav bars"): no web footer there. */}
         {!tabs ? <Footer auth={auth} /> : noByline ? null : <Byline className="mt-auto pt-10" />}
       </ScrollView>
+      {showBee ? <LineBee bottom={tabs ? TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 12 : 16} /> : null}
       {tabs ? <TabBarWithCount /> : null}
       <KruToast top={Platform.OS === 'web' ? 0 : insets.top} />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}

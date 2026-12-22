@@ -21,7 +21,7 @@ export default function Contact() {
           <Text variant="h2">LINE {LEGAL_CONTACT.line}</Text>
           <Text>แอดไลน์แล้วพิมพ์คำถามได้เลย</Text>
           <View className="mt-1 flex-row">
-            <Button label="เปิด LINE ทักทีมงาน" onPress={openLineOa} testID="contact-line" />
+            <Button label="เปิด LINE ทักทีมงาน" onPress={() => openLineOa()} testID="contact-line" />
           </View>
         </Card>
         <Card tone="white" size="card" className="gap-3 md:flex-1">

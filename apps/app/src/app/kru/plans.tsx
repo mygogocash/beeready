@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text as RNText, View, useWindowDimensions } from 'react-native';
 
-import { Loading, NoticePopup, Sticker, SupportLink } from '@/components/bee';
+import { LineAskBar, Loading, NoticePopup, Sticker } from '@/components/bee';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
@@ -242,8 +242,9 @@ export default function PlansPage() {
         ))}
         <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
       </View>
-      <View className="mt-4 md:mt-5">
-        <SupportLink lead="มีคำถามเรื่องการชำระเงิน?" testID="plans-support" />
+      <View className="mt-7 gap-2 md:mt-9">
+        <PT className="text-center text-[16px]">มีคำถามเรื่องการชำระเงิน?</PT>
+        <LineAskBar testID="plans-support" />
       </View>
       </View>
 
