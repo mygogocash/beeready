@@ -20,6 +20,8 @@ import englishJson from "../../../content/kru/questions/a-english.json";
 import teacherJson from "../../../content/kru/questions/a-teacher.json";
 import { validateKruContent } from "../src/kru/content";
 import { quizRevisionOf } from "../src/kru/routes";
+import { forgetSettings, saveSetting } from "../src/kru/settings";
+import type { Env } from "../src/env";
 
 /** The grammar lesson's quiz revision, as its page sends it with every check. */
 const REV = quizRevisionOf("a-en-grammar")!;
@@ -669,12 +671,20 @@ describe("kru rate limit", () => {
 });
 
 describe("kru calendar", () => {
-	it("pre-fills official dates and a plan, and adds, edits and deletes the learner's marks", async () => {
+	it("shows no sample exam dates until the admin confirms an official one, then pre-fills it and a plan", async () => {
 		const { client } = await signUp();
 		const cal = await client.get<KruCalendarResponse>("/api/kru/calendar");
 		expect(cal.status).toBe(200);
-		expect(cal.body.marks.some((m) => m.source === "official" && m.type === "exam")).toBe(true);
-		expect(cal.body.officialConfirmed).toBe(false);
+		expect(cal.body.marks.some((m) => m.source === "official")).toBe(false);
+		expect(cal.body.countdown).toBeNull();
+		await saveSetting((env as unknown as Env).DB, "official-dates", [
+			{ id: "t-exam", type: "exam", day: "2099-03-15", note: "วันสอบจริง", confirmed: true },
+			{ id: "t-draft", type: "apply", day: "2099-01-05", note: "ร่าง", confirmed: false },
+		]);
+		const cal2 = await client.get<KruCalendarResponse>("/api/kru/calendar");
+		expect(cal2.body.marks.filter((m) => m.source === "official").map((m) => m.id)).toEqual(["t-exam"]);
+		expect(cal2.body.officialConfirmed).toBe(true);
+		forgetSettings();
 
 		const bad = await client.post("/api/kru/calendar", { day: "2027-01-02", type: "study", lessonId: "nope" });
 		expect(bad.status).toBe(400);

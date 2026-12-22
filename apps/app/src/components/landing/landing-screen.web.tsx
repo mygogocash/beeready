@@ -103,7 +103,7 @@ export function LandingScreen() {
       .then((json: Partial<PublicConfigResponse> | null) => {
         if (!alive || !json) return;
         setPubCfg({
-          officialDates: Array.isArray(json.officialDates) && json.officialDates.length > 0 ? json.officialDates : DEFAULT_PUBLIC_CONFIG.officialDates,
+          officialDates: Array.isArray(json.officialDates) ? json.officialDates.filter((d) => d.confirmed) : DEFAULT_PUBLIC_CONFIG.officialDates,
           pricing: json.pricing ?? DEFAULT_PUBLIC_CONFIG.pricing,
           trialDays: typeof json.trialDays === 'number' ? json.trialDays : DEFAULT_PUBLIC_CONFIG.trialDays,
           maxDevices: typeof json.maxDevices === 'number' ? json.maxDevices : DEFAULT_PUBLIC_CONFIG.maxDevices,
