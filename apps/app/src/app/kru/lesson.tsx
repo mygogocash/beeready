@@ -1,4 +1,4 @@
-import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, readingProgress } from '@beeready/shared';
+import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf, readingProgress } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
@@ -207,7 +207,8 @@ function LessonView({ id }: { id: string }) {
   const part = catalog.parts.find((p) => p.id === info.partId)!;
   const outline = lessonOutline(doc);
   const progress = readingProgress(doc, seen);
-  const practice = doc.practiceSetId ? kruSet(catalog, doc.practiceSetId) : undefined;
+  const drills = lessonSetsOf(catalog, info.id);
+  const practice = (doc.practiceSetId ? kruSet(catalog, doc.practiceSetId) : undefined) ?? drills[0];
   const next = doc.nextLessonId ? kruLesson(catalog, doc.nextLessonId) : undefined;
 
   const sendReading = () => {
@@ -431,6 +432,16 @@ function LessonView({ id }: { id: string }) {
                 {practice ? <Button href={`/kru/set?id=${practice.id}`} variant="dark" label="ฝึกทำข้อสอบบทนี้เพิ่ม" className="flex-[1.3] !px-3" /> : null}
                 {next ? <Button href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} variant="outline" label="เรียนบทถัดไป" className="flex-1 !px-3" /> : null}
               </View>
+              {drills.length > 1 ? (
+                <View className="mt-4 gap-2" testID="lesson-sets">
+                  <Text variant="small" weight="bold">{`ชุดฝึกบทนี้ (${drills.length} ชุด ชุดละ ${drills[0].questionCount} ข้อ)`}</Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {drills.map((x) => (
+                      <Button key={x.id} href={`/kru/set?id=${x.id}`} variant="outline" size="sm" label={`ชุดที่ ${x.number}`} testID={`lesson-set-${x.id}`} />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
             </Card>
             </InView>
           </View>

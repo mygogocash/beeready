@@ -71,7 +71,9 @@ async function signedInUser(tag: string): Promise<{ client: Client; id: string }
 	const token = await signGoogleIdToken(google, { sub: `4000${tag}`, email: `bill-${tag}@example.com`, name: `Bill ${tag}` });
 	const res = await client.post("/api/auth/sign-in/social", { provider: "google", idToken: { token } });
 	expect(res.status, JSON.stringify(res.body)).toBe(200);
-	return { client, id: (await client.me()).id };
+	const id = (await client.me()).id;
+	await env.DB.prepare("INSERT OR IGNORE INTO kru_username (handle, user_id, created_at) VALUES (?, ?, ?)").bind(`bill_${tag}`, id, Date.now()).run();
+	return { client, id };
 }
 
 async function passes(id: string) {
@@ -92,6 +94,18 @@ describe("pass prices", () => {
 });
 
 describe("checkout", () => {
+	it("refuses card checkout and intent for an account with no username", async () => {
+		const client = new Client();
+		const token = await signGoogleIdToken(google, { sub: "4000nou", email: "bill-nou@example.com", name: "Bill nou" });
+		expect((await client.post("/api/auth/sign-in/social", { provider: "google", idToken: { token } })).status).toBe(200);
+		for (const path of ["/api/billing/checkout", "/api/billing/intent"]) {
+			const res = await client.post(path, { plan: "month" });
+			expect(res.status, path).toBe(409);
+			expect(res.body).toEqual({ error: "username_required" });
+		}
+		expect(state.checkoutParams).toHaveLength(0);
+	});
+
 	it("starts a one-time payment at the price now, with no payment_method_types", async () => {
 		const { client, id } = await signedInUser("co1");
 		const res = await client.post("/api/billing/checkout", { plan: "year", userId: id });

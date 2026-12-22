@@ -407,6 +407,50 @@ describe("kru R2 content backend", () => {
     }
   });
 
+  it("serves a lesson set and a 60-question subject set whole from their own tracks", async () => {
+    const q = (track: string, n: number, subjectId: string) => ({
+      id: `${track}-q${String(n).padStart(3, "0")}`,
+      subjectId,
+      topicId: `${subjectId}-series`,
+      prompt: `ข้อ ${n}`,
+      choices: ["1", "2", "3", "4"],
+      answerIndex: n % 4,
+      explanation: `เฉลย ${n}`,
+    });
+    const les: KruR2TrackShard = { version: "v3b", trackId: "a-v3-an-series-001", partId: "a", subjectId: "a-analysis", questions: [1, 2, 3].map((n) => q("a-v3-an-series-001", n, "a-analysis")) };
+    const sub: KruR2TrackShard = { version: "v3b", trackId: "a-v3-analysis-002", partId: "a", subjectId: "a-analysis", questions: [1, 2].map((n) => q("a-v3-analysis-002", n, "a-analysis")) };
+    const manifest: KruR2Manifest = {
+      ...SAMPLE_MANIFEST,
+      tracks: [
+        { id: les.trackId, key: kruTrackKey(les.trackId), partId: "a", subjectId: "a-analysis", questionCount: 3 },
+        { id: sub.trackId, key: kruTrackKey(sub.trackId), partId: "a", subjectId: "a-analysis", questionCount: 2 },
+      ],
+      sets: [
+        { id: "a-an-series-set-1", partId: "a", kind: "lesson", subjectId: "a-analysis", lessonId: "a-an-series", number: 1, title: "ฝึกบท อนุกรม ชุดที่ 1", questionCount: 3, topicIds: ["a-analysis-series"] },
+        { id: "a-analysis-60-2", partId: "a", kind: "subject", subjectId: "a-analysis", number: 2, title: "ฝึกคิดวิเคราะห์ ชุดที่ 2", questionCount: 2, topicIds: [] },
+      ],
+      setTracks: { "a-an-series-set-1": les.trackId, "a-analysis-60-2": sub.trackId },
+    };
+    const bucket = env.KRU_CONTENT_R2!;
+    await bucket.put(KRU_R2_MANIFEST_KEY, JSON.stringify(manifest));
+    await bucket.put(kruTrackKey(les.trackId), JSON.stringify(les));
+    await bucket.put(kruTrackKey(sub.trackId), JSON.stringify(sub));
+    resetKruR2Cache();
+    try {
+      const { client } = await signUp();
+      const lesson = await client.get<{ set: { kind: string; lessonId?: string }; questions: Question[] }>("/api/kru/sets/a-an-series-set-1");
+      expect(lesson.status).toBe(200);
+      expect(lesson.body.set.kind).toBe("lesson");
+      expect(lesson.body.set.lessonId).toBe("a-an-series");
+      expect(lesson.body.questions.map((x) => x.id)).toEqual(les.questions.map((x) => x.id));
+      assertNoAnswerFields(lesson.body);
+      const subject = await client.get<{ questions: Question[] }>("/api/kru/sets/a-analysis-60-2");
+      expect(subject.body.questions.map((x) => x.id)).toEqual(sub.questions.map((x) => x.id));
+    } finally {
+      await Promise.all([les.trackId, sub.trackId].map((k) => bucket.delete(kruTrackKey(k))));
+    }
+  });
+
   it("filters flashcards by part, majorId, categoryId, limit and offset", async () => {
     await seedR2();
     const { client } = await signUp();

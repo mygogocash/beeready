@@ -1,4 +1,5 @@
 'use client'
+import { orderRef } from '@beeready/shared'
 import Link from 'next/link.js'
 import { useRouter } from 'next/navigation.js'
 import { type ReactNode, useEffect, useState, useTransition } from 'react'
@@ -171,7 +172,7 @@ export function SlipPanel({ id, closeHref }: { id: string; closeHref: string }) 
             </div>
             {d && (
               <div className="text-[13px] text-fu-muted">
-                ส่งสลิป {formatDate(d.checkedAt ?? d.createdAt)} · คำสั่งซื้อ <span className="font-fu-mono">{d.id.slice(0, 11)}</span> · {plan}
+                ส่งสลิป {formatDate(d.checkedAt ?? d.createdAt)} · คำสั่งซื้อ <span className="font-fu-mono">{orderRef(d.id)}</span> · {plan}
               </div>
             )}
           </div>

@@ -8,18 +8,21 @@ import {
   SLIP_MAX_BYTES,
   bangkokDay,
   formatThaiDate,
+  orderRef,
 } from '@beeready/shared';
 import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, View } from 'react-native';
 
-import { Loading, NoticePopup, Sticker } from '@/components/bee';
+import { Loading, NoticePopup, Sticker, SupportLink } from '@/components/bee';
+import { Icon } from '@/components/icons';
 import { LiffBrowserFallback } from '@/components/kru/liff-browser-fallback';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { savePromptPayQr } from '@/components/kru/promptpay-qr-save';
 import { ApiError, api } from '@/lib/api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { copyText } from '@/lib/share';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 
 import { NativeCompanionNotice, PT } from './plans';
@@ -91,6 +94,100 @@ const REASON: Record<string, [string, (o: PromptPayOrder) => string]> = {
   refunded: ['คืนเงินแล้ว', (o) => `ทีมงานโอนคืน ${baht(o.slipAmount ?? o.amount)} ให้แล้ว`],
 };
 
+const SIGNIN_TEXT: Record<string, string> = { email: 'อีเมล', line: 'LINE', google: 'Google', phone: 'เบอร์โทรศัพท์', apple: 'Apple' };
+
+/** Opens the LINE OA chat with the order details already typed in (LINE's oaMessage link). */
+function lineWithDetails(text: string): string {
+  return `https://line.me/R/oaMessage/${SITE_CONFIG.lineOaHandle}/?${encodeURIComponent(text)}`;
+}
+
+function CopyIcon({ color }: { color: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={20} height={20} fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }} aria-hidden>
+      <rect x={9} y={9} width={12} height={12} rx={2.5} />
+      <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+    </svg>
+  );
+}
+
+/**
+ * Wrong amount (L's pick C, 2026-12-21): 4 short steps, a preview of the exact message that the copy
+ * button puts on the clipboard, then copy and LINE side by side. One copy carries everything the team
+ * needs: username, order reference, sign-in method and both amounts.
+ */
+function AmountGuide({ order }: { order: PromptPayOrder }) {
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
+  const me = getKruMe();
+  const username = me?.profile?.username || me?.profile?.nickname || '-';
+  const how = SIGNIN_TEXT[me?.user.provider ?? ''] ?? 'อีเมล';
+  const ref = orderRef(order.id);
+  const hasEmail = !!me?.user.email && !PLACEHOLDER_EMAIL.test(me.user.email);
+  const signIn = hasEmail ? `${how} · ${me!.user.email}` : how;
+  const paid = order.slipAmount != null ? ` · โอนมา ${baht(order.slipAmount)}` : '';
+  const lines: [string, string][] = [
+    ['ชื่อผู้ใช้', username],
+    ['เลขคำสั่งซื้อ', ref],
+    ['เข้าสู่ระบบด้วย', signIn],
+    ['ยอดที่ต้องจ่าย', `${baht(order.amount)}${paid}`],
+  ];
+  const greet = 'สวัสดีค่ะ โอนไม่ตรงยอด ขอให้ช่วยตรวจ';
+  const msg = [greet, ...lines.map(([k, v]) => `${k}: ${v}`)].join('\n');
+  const steps = ['กดปุ่ม “คัดลอก”', 'ทักไลน์หาเรา', 'วางแล้วกดส่ง', 'ทีมงานจัดการให้ภายใน 1 วัน'];
+  return (
+    <View testID="checkout-pp-guide" className="mt-[18px]">
+      <PT className="text-[16px] font-bold">ทำตามนี้ได้เลย</PT>
+      <View className="mt-3 flex-row flex-wrap gap-2 md:flex-nowrap md:gap-0">
+        {steps.map((t, i) => (
+          <View
+            key={t}
+            className="min-w-[40%] flex-1 flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-[10px] py-2 md:min-w-0 md:flex-col md:gap-[6px] md:border-0 md:bg-transparent md:px-1 md:py-0"
+          >
+            <View className={`h-7 w-7 items-center justify-center rounded-full ${i === 3 ? 'border-[1.5px] border-cocoa-900 bg-[#D6EFFC]' : 'bg-cocoa-900'}`}>
+              <PT className={`text-[14px] font-bold ${i === 3 ? '' : 'text-white'}`}>{String(i + 1)}</PT>
+            </View>
+            <PT className="min-w-0 flex-1 text-[14px] leading-[18px] md:text-center">{t}</PT>
+          </View>
+        ))}
+      </View>
+      <View testID="checkout-pp-ref" className="mt-[18px] rounded-[20px] border-[1.5px] border-cocoa-900 bg-[#EEF3F8] px-4 pb-4 pt-[14px]">
+        <View className="mb-[10px] flex-row items-center gap-2">
+          <Icon name="line" size={20} />
+          <PT className="text-[13px] text-[#6A5646]">ข้อความที่จะวางในไลน์</PT>
+        </View>
+        <View className="rounded-[16px] rounded-br-[4px] border-[1.5px] border-cocoa-900 bg-white px-[14px] py-3 md:ml-6">
+          <PT className="text-[14px] leading-[22px] md:text-[15px] md:leading-[23px]">{greet}</PT>
+          {lines.map(([k, v]) => (
+            <PT key={k} className="text-[14px] leading-[22px] md:text-[15px] md:leading-[23px]">
+              <PT className="text-[#6A5646]">{`${k}: `}</PT>
+              <PT className="font-bold">{v}</PT>
+            </PT>
+          ))}
+        </View>
+      </View>
+      <View className="mt-[14px] flex-row gap-[10px]">
+        <Pressable
+          testID="checkout-pp-copy"
+          accessibilityRole="button"
+          onPress={() => void copyText(msg).then((ok) => setCopied(ok ? 'ok' : 'fail'))}
+          className="min-h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-cocoa-900 px-2"
+        >
+          {copied ? null : <CopyIcon color="#fff" />}
+          <PT className="text-[16px] font-bold text-white">{copied === 'ok' ? 'คัดลอกแล้ว ✓' : copied === 'fail' ? 'คัดลอกไม่ได้' : 'คัดลอก'}</PT>
+        </Pressable>
+        <Pressable
+          testID="checkout-pp-line"
+          accessibilityRole="button"
+          onPress={() => Linking.openURL(lineWithDetails(msg)).catch(() => undefined)}
+          className="min-h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-[#06C755] px-2"
+        >
+          <Icon name="line" size={22} />
+          <PT className="text-[16px] font-bold text-white">ทักไลน์</PT>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 /** Shrinks a big photo to a JPEG under the 2 MB slip limit (web). */
 async function fitSlip(file: File): Promise<Blob> {
   if (file.size <= SLIP_MAX_BYTES && /^image\/(jpeg|png|webp|heic)$/.test(file.type)) return file;
@@ -160,6 +257,10 @@ function CardPay({ plan, price, userId, email, onPaid }: { plan: PassPlan; price
         el.on('ready', () => alive && setReady(true));
         stripeRef.current = { stripe, elements };
       } catch (e) {
+        if (e instanceof ApiError && e.code === 'username_required') {
+          router.replace('/register?step=1');
+          return;
+        }
         if (alive) setError(e instanceof ApiError && (e.code === 'card_off' || e.code === 'billing_off') ? 'ชำระด้วยบัตรเปิดเร็ว ๆ นี้ ใช้พร้อมเพย์ได้เลย' : 'โหลดฟอร์มบัตรไม่สำเร็จ ลองอีกครั้ง');
       }
     })();
@@ -222,7 +323,11 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
       setOrder(o);
       setQr(o.qrSvg ?? null);
       setFile(null);
-    } catch {
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'username_required') {
+        router.replace('/register?step=1');
+        return;
+      }
       setError('สร้าง QR ไม่สำเร็จ ลองอีกครั้ง');
     }
   }, [plan]);
@@ -375,7 +480,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
             <BadIcon />
           </SlipBox>
           {order.reason === 'amount' ? (
-            <Btn className="mt-[22px]" label="ทักไลน์ทีมงาน" onPress={() => Linking.openURL(SITE_CONFIG.lineOaUrl).catch(() => setError(`เปิด LINE ไม่ได้ ค้นหา ${SITE_CONFIG.lineOaUrl} ด้วยตัวเอง`))} testID="checkout-pp-line" />
+            <AmountGuide order={order} />
           ) : order.reason === 'refunded' ? null : (
             <>
               <Btn className="mt-[22px]" label="ส่งสลิปใหม่" onPress={choose} testID="checkout-pp-retry" />
@@ -636,6 +741,9 @@ export default function CheckoutPage() {
           {tab === 'card' ? <CardPay plan={plan} price={price} userId={me.user.id} email={realEmail} onPaid={() => paid()} /> : null}
           {tab === 'pp' ? <PromptPayPay plan={plan} onPaid={(o) => paid(o)} onReview={() => setPopup('wait')} /> : null}
           <PT className="mt-3 text-center text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
+          <View className="mt-3">
+            <SupportLink lead="ชำระเงินไม่ได้หรือโอนแล้วไม่เปิดสิทธิ์?" testID="checkout-support" />
+          </View>
           <View className="mt-2">
             <LiffBrowserFallback path={`/kru/checkout?plan=${plan}`} />
           </View>

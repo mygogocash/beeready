@@ -235,7 +235,8 @@ test('a profile edit is saved even while a finished set cannot be sent', async (
   );
   await skipPlacement(page);
   expect((await saved).ok()).toBe(true);
-  expect(failed).toBeGreaterThan(0);
+  // The set is sent after the profile save, on the next sync: wait for that refused send.
+  await expect.poll(() => failed, { timeout: 15_000 }).toBeGreaterThan(0);
   const pending = await page.evaluate(() => JSON.parse(localStorage.getItem('bee.store.v1') ?? '{}').pending?.length ?? 0);
   expect(pending).toBe(1);
 });
