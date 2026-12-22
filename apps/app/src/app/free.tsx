@@ -202,7 +202,7 @@ function Intro({ left, onStart }: { left: number; onStart: () => void }) {
         </Fx>
       </View>
       <View className="mt-6 w-full max-w-[520px] flex-row gap-2.5">
-        {([[String(FREE_ROUND_QUESTIONS), 'ข้อ / วัน'], ['4', 'วิชา'], [`${KRU_CATALOG.passPct}%`, 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
+        {([[String(FREE_ROUND_QUESTIONS), 'ข้อ / วัน'], ['3', 'วิชา'], [`${KRU_CATALOG.passPct}%`, 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
           <Fx key={big} kind="pop" delay={640 + i * 110} style={{ flex: 1 }}>
             <Tile big={big} small={small} />
           </Fx>
