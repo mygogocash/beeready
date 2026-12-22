@@ -15,6 +15,7 @@ import { keepEquations } from '@/components/kru/equation';
 import { LessonInk } from '@/components/kru/ink';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { showTabBar } from '@/components/kru/tab-bar';
+import { VOCAB_TOTAL } from '@/lib/vocab-count';
 import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
 import { useCaptureGuard } from '@/lib/capture-guard';
@@ -70,7 +71,7 @@ function Block({ block }: { block: LessonBlock }) {
           <Diagram svg={block.svg} alt={block.alt} />
           {block.alt.startsWith('ศัพท์ที่ออกบ่อย') ? (
             <View className="mt-4 border-t border-dashed border-cocoa-200 pt-4">
-              <Button href="/kru/vocab" variant="outline" label="ดูคำศัพท์ทั้งหมด 120 คำ" icon={<ArrowRight size={16} color="#3B2416" />} testID="vocab-hub-link" />
+              <Button href="/kru/vocab" variant="outline" label={`ดูคำศัพท์ทั้งหมด ${VOCAB_TOTAL.toLocaleString('en-US')} คำ`} icon={<ArrowRight size={16} color="#3B2416" />} testID="vocab-hub-link" />
             </View>
           ) : null}
           {block.calc?.length ? (
