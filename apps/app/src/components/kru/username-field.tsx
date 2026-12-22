@@ -35,16 +35,15 @@ export function useUsernameCheck(raw: string, current = ''): UsernameCheck {
 }
 
 /**
- * The sign-up name as a first username, or '' when it can't be one. A name with no letter is left out:
- * it may be the learner's phone number, and usernames are public.
+ * The sign-up name as a first username, or '' when it can't be one (a phone number has no letter).
  */
 export function suggestedUsername(name: string): string {
   const u = normalizeUsername(name);
-  return /[a-z]/.test(u) && !usernameError(u) ? u : '';
+  return usernameError(u) ? '' : u;
 }
 
 /** The username's rules, one short dot line each (L, 2026-12-22). */
-const GUIDE = ['อังกฤษ ตัวเลข จุด หรือขีดล่าง', `ยาว ${USERNAME_MIN}-${USERNAME_MAX} ตัว`, 'พิมพ์ตัวใหญ่ได้ เราเปลี่ยนเป็นตัวเล็กให้เอง'];
+const GUIDE = ['อังกฤษ ตัวเลข จุด หรือขีดล่าง', `ยาว ${USERNAME_MIN}-${USERNAME_MAX} ตัว`, 'มีตัวอักษรอังกฤษอย่างน้อย 1 ตัว', 'พิมพ์ตัวใหญ่ได้ เราเปลี่ยนเป็นตัวเล็กให้เอง'];
 
 /**
  * The username box (register step 1 and the profile editor). Capitals turn into lower case while

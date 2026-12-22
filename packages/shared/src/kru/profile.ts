@@ -73,7 +73,7 @@ export const FULL_NAME_MAX = 60;
 /**
  * Username (L, 2026-12-20): one per learner and unique across BeeReady, so with many users people
  * are told apart by a name they chose, never by the internal user id. 3-20 characters: a-z, 0-9,
- * _ and ., with at least one letter or number. Capitals may be typed: they turn into lower case, which
+ * _ and ., with at least one letter (so a phone number can't become a public name). Capitals may be typed: they turn into lower case, which
  * is what is stored and compared ("Mind" and "mind" are one).
  */
 export const USERNAME_MIN = 3;
@@ -92,7 +92,7 @@ export function usernameError(u: string): string | null {
   if (!u) return 'ตั้งชื่อผู้ใช้';
   if (u.length < USERNAME_MIN || u.length > USERNAME_MAX) return `ชื่อผู้ใช้ยาว ${USERNAME_MIN}-${USERNAME_MAX} ตัว`;
   if (!USERNAME_RE.test(u)) return 'ใช้ได้เฉพาะ a-z, 0-9, _ และ .';
-  if (!/[a-z0-9]/.test(u)) return 'ต้องมีตัวอักษรหรือตัวเลขอย่างน้อย 1 ตัว';
+  if (!/[a-z]/.test(u)) return 'ต้องมีตัวอักษรอังกฤษอย่างน้อย 1 ตัว';
   // "_admin" and ".support" read as the official name too.
   if (USERNAME_RESERVED.has(u.replace(/^[_.]+/, ''))) return 'ชื่อนี้ใช้ไม่ได้ ลองชื่ออื่น';
   return null;

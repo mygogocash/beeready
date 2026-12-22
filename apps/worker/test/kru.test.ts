@@ -131,7 +131,7 @@ describe("kru accounts", () => {
 		expect((await a.client.get(`/api/kru/username?u=${name}`)).body).toEqual({ username: name, available: true });
 		// A number may come first; capitals are the same name in lower case.
 		expect((await a.client.get("/api/kru/username?u=1Abc")).body).toEqual({ username: "1abc", available: true });
-		for (const bad of ["...", "_._", "ab", "a".repeat(21), "มายด์", "a-b", "_admin"]) {
+		for (const bad of ["...", "_._", "0812345678", "88_1", "ab", "a".repeat(21), "มายด์", "a-b", "_admin"]) {
 			expect((await a.client.get(`/api/kru/username?u=${encodeURIComponent(bad)}`)).body).toMatchObject({ available: false, error: expect.any(String) });
 		}
 		expect((await a.client.get("/api/kru/username?u=admin")).body).toMatchObject({ available: false });
