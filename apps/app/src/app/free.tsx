@@ -11,6 +11,7 @@ import {
   KRU_CATALOG,
   PASS_DAYS,
   type PromoResponse,
+  kruSubject,
 } from '@beeready/shared';
 import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -202,7 +203,7 @@ function Intro({ left, onStart }: { left: number; onStart: () => void }) {
         </Fx>
       </View>
       <View className="mt-6 w-full max-w-[520px] flex-row gap-2.5">
-        {([[String(FREE_ROUND_QUESTIONS), 'ข้อ / วัน'], ['4', 'วิชา'], [`${KRU_CATALOG.passPct}%`, 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
+        {([[String(FREE_ROUND_QUESTIONS), 'ข้อ / วัน'], ['3', 'วิชา'], [`${KRU_CATALOG.passPct}%`, 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
           <Fx key={big} kind="pop" delay={640 + i * 110} style={{ flex: 1 }}>
             <Tile big={big} small={small} />
           </Fx>
@@ -327,7 +328,7 @@ function Result({
     bySubject.set(q.subjectId, s);
   });
   const need = Math.max(0, Math.ceil(results.length * 0.6) - right);
-  const subjects = [...bySubject].map(([id, v]) => ({ name: findSubject(exam, id)?.shortTitle ?? id, ...v }));
+  const subjects = [...bySubject].map(([id, v]) => ({ name: (kruSubject(KRU_CATALOG, id) ?? findSubject(exam, id))?.shortTitle ?? id, ...v }));
 
   const ranking = rank ? (
     <View className={returning ? 'pt-1' : 'mt-9'} testID="free-rank-section">
