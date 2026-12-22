@@ -11,6 +11,7 @@ import {
   KRU_CATALOG,
   PASS_DAYS,
   type PromoResponse,
+  kruSubject,
 } from '@beeready/shared';
 import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -326,7 +327,7 @@ function Result({
     bySubject.set(q.subjectId, s);
   });
   const need = Math.max(0, Math.ceil(results.length * 0.6) - right);
-  const subjects = [...bySubject].map(([id, v]) => ({ name: findSubject(exam, id)?.shortTitle ?? id, ...v }));
+  const subjects = [...bySubject].map(([id, v]) => ({ name: (kruSubject(KRU_CATALOG, id) ?? findSubject(exam, id))?.shortTitle ?? id, ...v }));
 
   const ranking = rank ? (
     <View className={returning ? 'pt-1' : 'mt-9'} testID="free-rank-section">

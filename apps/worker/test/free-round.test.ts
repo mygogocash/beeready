@@ -2,23 +2,50 @@ import type { FreeRankAllResponse, FreeRankResponse, FreeRoundGradeResponse, Fre
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
-import { ROUND_EPOCH, ROUND_MS, roundAt, roundIds } from "../src/free-round";
-import { Client, question } from "./helpers";
+import { KRU_ROUND_BASE, ROUND_EPOCH, ROUND_MS, roundAt, roundIds } from "../src/free-round";
+import { kruQuestions } from "../src/kru/content";
+import { Client, question as oldQuestion } from "./helpers";
+
+const question = (id: string) => kruQuestions.get(id) ?? oldQuestion(id);
 
 describe("free round", () => {
 	it("renews every day from the epoch", () => {
-		expect(roundAt(ROUND_EPOCH - 1)).toBe(0);
-		expect(roundAt(ROUND_EPOCH)).toBe(0);
-		expect(roundAt(ROUND_EPOCH + ROUND_MS - 1)).toBe(0);
-		expect(roundAt(ROUND_EPOCH + ROUND_MS)).toBe(1);
-		expect(roundAt(ROUND_EPOCH + 10 * ROUND_MS + 5)).toBe(10);
+		expect(roundAt(ROUND_EPOCH - 1)).toBe(KRU_ROUND_BASE);
+		expect(roundAt(ROUND_EPOCH)).toBe(KRU_ROUND_BASE);
+		expect(roundAt(ROUND_EPOCH + ROUND_MS - 1)).toBe(KRU_ROUND_BASE);
+		expect(roundAt(ROUND_EPOCH + ROUND_MS)).toBe(KRU_ROUND_BASE + 1);
+		expect(roundAt(ROUND_EPOCH + 10 * ROUND_MS + 5)).toBe(KRU_ROUND_BASE + 10);
 	});
 
 	it("picks the same ten questions for a round every time, and different ones across rounds", () => {
-		expect(roundIds(3)).toHaveLength(10);
-		expect(roundIds(3)).toEqual(roundIds(3));
-		expect(new Set(roundIds(3)).size).toBe(10);
-		expect(roundIds(3)).not.toEqual(roundIds(4));
+		expect(roundIds(1003)).toHaveLength(10);
+		expect(roundIds(1003)).toEqual(roundIds(1003));
+		expect(new Set(roundIds(1003)).size).toBe(10);
+		expect(roundIds(1003)).not.toEqual(roundIds(1004));
+	});
+
+	it("draws ครูผู้ช่วย questions from all three ภาค ก subjects, never the news topic", () => {
+		for (let r = KRU_ROUND_BASE; r < KRU_ROUND_BASE + 200; r++) {
+			const ids = roundIds(r);
+			// Nobody who comes back meets a question again within a week.
+			for (let ago = 1; ago < 8; ago++) expect(roundIds(r + ago).filter((id) => ids.includes(id))).toEqual([]);
+			expect(new Set(ids).size).toBe(10);
+			const count = (s: string) => ids.filter((id) => kruQuestions.get(id)?.subjectId === s).length;
+			expect(count("a-analysis")).toBe(5);
+			expect([count("a-english"), count("a-teacher")].sort()).toEqual([2, 3]);
+			expect(ids.some((id) => kruQuestions.get(id)?.topicId === "a-teacher-current")).toBe(false);
+		}
+	});
+
+	it("still grades a set opened before the switch against its own old questions, outside the new ranking", async () => {
+		const client = new Client();
+		const { current } = (await client.get<FreeRoundResponse>("/api/free-round")).body;
+		const old = current.round - KRU_ROUND_BASE;
+		const answers = roundIds(old).map((id) => oldQuestion(id).answerIndex);
+		const res = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: old, answers, player: "player-old-01", durationMs: 1000 });
+		expect(res.status).toBe(200);
+		expect(res.body.results.every((r) => r.correct)).toBe(true);
+		expect(res.body.rank).toBeUndefined();
 	});
 
 	it("serves the current round with a countdown and no answers, signed out", async () => {

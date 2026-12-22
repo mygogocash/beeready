@@ -21,22 +21,44 @@ import type { Hono } from 'hono';
 import { checkableQuestion, practicePool } from './content';
 import type { Env } from './env';
 import { readJsonLimited } from './http';
+import { kruQuestions } from './kru/content';
 
 /**
  * The free round: one permanent public link / QR, no sign-in. Ten practice questions a day. The
  * visitor answers the whole set, then it is graded here (the browser never gets the answers before
  * that) and shows the right answers WITHOUT the reasons: the reasons are what signing up unlocks.
  * The round renews every day (Bangkok midnight); the page shows a countdown to the next one. The ten
- * questions of a round are a fixed shuffle of the practice pool seeded by the round number, so
- * everyone sees the same ones and a round never changes.
+ * questions of a round are ครูผู้ช่วย ภาค ก questions picked by the round number alone, so everyone
+ * sees the same ones and a round never changes.
  */
 export const ROUND_QUESTIONS = FREE_ROUND_QUESTIONS;
 export const ROUND_MS = 86_400_000;
 /** 2026-12-14 00:00 in Bangkok (UTC+7): round 0 starts here. */
 export const ROUND_EPOCH = Date.UTC(2026, 11, 13, 17, 0, 0);
 
+/**
+ * Rounds that draw ครูผู้ช่วย ภาค ก questions are numbered day + KRU_ROUND_BASE. The plain day numbers
+ * are the old ก.พ. rounds: a page opened before the switch can still submit its set and gets it
+ * graded against the questions it showed, and its plays never mix with the new ranking.
+ */
+export const KRU_ROUND_BASE = 1000;
+const dayOf = (round: number) => (round >= KRU_ROUND_BASE ? round - KRU_ROUND_BASE : round);
+/**
+ * Each subject is one fixed shuffled deck dealt in order, about 10 days without a repeat. The split
+ * stays close to the exam's 50/25/25: 5 คิดวิเคราะห์, then 3 + 2 of the others, swapping every day.
+ * `dealt` is how many of the deck went out before that day.
+ */
+const DECKS: { subjectId: string; dealt: (day: number) => number }[] = [
+  { subjectId: 'a-analysis', dealt: (d) => 5 * d },
+  { subjectId: 'a-english', dealt: (d) => 2 * d + Math.ceil(d / 2) },
+  { subjectId: 'a-teacher', dealt: (d) => 2 * d + Math.floor(d / 2) },
+];
+/** The news topic (ความรู้รอบตัว) is left out: its answers change with the news. */
+const deckOf = (subjectId: string) =>
+  [...kruQuestions.values()].filter((q) => q.subjectId === subjectId && q.topicId !== 'a-teacher-current').map((q) => q.id).sort();
+
 export function roundAt(now: number): number {
-  return Math.max(0, Math.floor((now - ROUND_EPOCH) / ROUND_MS));
+  return KRU_ROUND_BASE + Math.max(0, Math.floor((now - ROUND_EPOCH) / ROUND_MS));
 }
 
 /** Small seeded generator (mulberry32): the same seed always gives the same sequence. */
@@ -51,18 +73,32 @@ function rng(seed: number): () => number {
   };
 }
 
-export function roundIds(round: number, pool: string[] = practicePool()): string[] {
+function shuffled(seed: number, pool: string[]): string[] {
   const ids = [...pool];
-  const next = rng(round * 7919 + 17);
+  const next = rng(seed * 7919 + 17);
   for (let i = ids.length - 1; i > 0; i--) {
     const j = Math.floor(next() * (i + 1));
     [ids[i], ids[j]] = [ids[j]!, ids[i]!];
   }
-  return ids.slice(0, ROUND_QUESTIONS);
+  return ids;
+}
+
+export function roundIds(round: number): string[] {
+  if (round < KRU_ROUND_BASE) return shuffled(round, practicePool()).slice(0, ROUND_QUESTIONS);
+  const day = dayOf(round);
+  const ids = DECKS.flatMap(({ subjectId, dealt }, i) => {
+    const deck = shuffled(i, deckOf(subjectId));
+    return Array.from({ length: dealt(day + 1) - dealt(day) }, (_, k) => deck[(dealt(day) + k) % deck.length]!);
+  });
+  return shuffled(round, ids);
+}
+
+function roundQuestion(id: string) {
+  return kruQuestions.get(id) ?? checkableQuestion(id);
 }
 
 function publicQuestion(id: string): Question {
-  const q = checkableQuestion(id) as unknown as Record<string, unknown>;
+  const q = roundQuestion(id) as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of PUBLIC_QUESTION_FIELDS) if (q[k] !== undefined) out[k] = q[k];
   return out as unknown as Question;
@@ -71,8 +107,8 @@ function publicQuestion(id: string): Question {
 function roundOf(round: number): FreeRound {
   return {
     round,
-    startsAt: ROUND_EPOCH + round * ROUND_MS,
-    endsAt: ROUND_EPOCH + (round + 1) * ROUND_MS,
+    startsAt: ROUND_EPOCH + dayOf(round) * ROUND_MS,
+    endsAt: ROUND_EPOCH + (dayOf(round) + 1) * ROUND_MS,
     questions: roundIds(round).map(publicQuestion),
   };
 }
@@ -81,7 +117,7 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
   app.get('/free-round', (c) => {
     const now = Date.now();
     const r = roundAt(now);
-    const body: FreeRoundResponse = { current: roundOf(r), previous: r > 0 ? roundOf(r - 1) : null, now };
+    const body: FreeRoundResponse = { current: roundOf(r), previous: r > KRU_ROUND_BASE ? roundOf(r - 1) : null, now };
     // Same for everyone for a while: a short public cache keeps a QR-scan crowd off the Worker.
     return c.json(body, 200, { 'Cache-Control': 'public, max-age=30' });
   });
@@ -97,7 +133,7 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     }
     const body = parsed.data;
     const r = roundAt(Date.now());
-    if (typeof body?.round !== 'number' || !Number.isInteger(body.round) || body.round < 0 || (body.round !== r && body.round !== r - 1)) {
+    if (typeof body?.round !== 'number' || !Number.isInteger(body.round) || body.round < 0 || ![r, r - 1].some((x) => body.round === x || body.round === dayOf(x))) {
       return c.json({ error: 'round_over' }, 404);
     }
     const ids = roundIds(body.round);
@@ -105,7 +141,7 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     if (!Array.isArray(answers) || answers.length !== ids.length) return c.json({ error: 'invalid_answers' }, 400);
     const results: FreeRoundGradeResponse['results'] = [];
     for (let i = 0; i < ids.length; i++) {
-      const q = checkableQuestion(ids[i]!)!;
+      const q = roundQuestion(ids[i]!)!;
       const choice = answers[i];
       if (choice !== null && (typeof choice !== 'number' || !Number.isInteger(choice) || choice < 0 || choice >= q.choices.length)) {
         return c.json({ error: 'invalid_choice' }, 400);
