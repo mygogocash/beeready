@@ -14,6 +14,10 @@
      "text": "ข้อสอบบทสนทนาให้ประโยคของ A มาหนึ่งประโยค แล้วให้เลือกสิ่งที่ B ควรพูดต่อ คำตอบที่ถูกไม่ได้ขึ้นกับไวยากรณ์อย่างเดียว แต่ต้อง **ตรงกับหน้าที่** ของประโยค A เช่น ขอบคุณ ขอโทษ ขอร้อง หรือเสนอให้"
     },
     {
+     "type": "paragraph",
+     "text": "**หน้าที่ของประโยค** คือสิ่งที่ผู้พูดอยากให้เกิด เช่น อยากขอบคุณ หรืออยากให้ช่วย แปลประโยคของ A แล้วถามตัวเองว่า A พูดเพื่ออะไร"
+    },
+    {
      "type": "diagram",
      "svg": {
       "wide": "<svg viewBox=\"0 0 720 202\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"A ขอบคุณ B ตอบ You're welcome.\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"4.0\" y=\"6.0\" width=\"69.5\" height=\"26.0\" rx=\"13\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"38.7\" y=\"24.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">ขอบคุณ</text><text xml:space=\"preserve\" x=\"8.0\" y=\"54.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">A</text><rect x=\"26.0\" y=\"40.0\" width=\"403.2\" height=\"45.5\" rx=\"16\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><path d=\"M44 84.55 l-8 12 l14 -12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"40.0\" y=\"69.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"400\" fill=\"#3B2416\">Thank you for checking my homework.</text><text xml:space=\"preserve\" x=\"712.0\" y=\"121.5\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">B</text><rect x=\"290.8\" y=\"107.5\" width=\"403.2\" height=\"45.5\" rx=\"16\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><path d=\"M676.0 152.1 l8 12 l-14 -12\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/><text xml:space=\"preserve\" x=\"680.0\" y=\"136.5\" text-anchor=\"end\" font-family=\"Sarabun, sans-serif\" font-size=\"19\" font-weight=\"700\" fill=\"#2E9E5B\">You're welcome.</text><text xml:space=\"preserve\" x=\"360.0\" y=\"185.1\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">รู้ว่า A พูดเพื่ออะไร ก็เลือกคำตอบที่คู่กันได้ทันที</text></svg>",
@@ -22,40 +26,15 @@
      "alt": "A ขอบคุณ B ตอบ You're welcome."
     },
     {
-     "type": "table",
-     "header": [
-      "A พูดเพื่อ",
-      "B ตอบได้"
-     ],
-     "rows": [
-      [
-       "ขอบคุณ: Thank you.",
-       "You're welcome. / My pleasure."
-      ],
-      [
-       "ขอโทษ: I'm sorry.",
-       "Never mind. / That's all right."
-      ],
-      [
-       "ขอร้อง: Could you ...?",
-       "Sure. / Of course."
-      ],
-      [
-       "เสนอให้: Would you like ...?",
-       "Yes, please. / No, thank you."
-      ],
-      [
-       "ชวน: Shall we ...? / Let's ...",
-       "That sounds great. / Sorry, I can't."
-      ],
-      [
-       "ขออนุญาต: May I ...?",
-       "Go ahead. / Certainly."
-      ],
-      [
-       "แสดงความยินดี: Congratulations!",
-       "Thank you."
-      ]
+     "type": "list",
+     "items": [
+      "**ขอบคุณ: Thank you.** : You're welcome. / My pleasure.",
+      "**ขอโทษ: I'm sorry.** : Never mind. / That's all right.",
+      "**ขอร้อง: Could you ...?** : Sure. / Of course.",
+      "**เสนอให้: Would you like ...?** : Yes, please. / No, thank you.",
+      "**ชวน: Shall we ...? / Let's ...** : That sounds great. / Sorry, I can't.",
+      "**ขออนุญาต: May I ...?** : Go ahead. / Certainly.",
+      "**แสดงความยินดี: Congratulations!** : Thank you."
      ]
     }
    ]
@@ -69,13 +48,26 @@
      "ordered": true,
      "items": [
       "อ่านประโยคของ A แล้วตั้งชื่อหน้าที่ของมันเป็นภาษาไทยหนึ่งคำ เช่น ขอร้อง",
-      "นึกคำตอบที่คู่กับหน้าที่นั้นจากตารางข้างบน ก่อนดูตัวเลือก",
+      "นึกคำตอบที่คู่กับหน้าที่นั้นจากรายการข้างบน ก่อนดูตัวเลือก",
       "ตัดตัวเลือกที่ผิดไวยากรณ์ หรือถูกไวยากรณ์แต่ใช้ในสถานการณ์อื่น"
      ]
     },
     {
      "type": "formula",
      "text": "หน้าที่ของ A ⁠+⁠ คำตอบที่คู่กัน = คำตอบของ B"
+    },
+    {
+     "type": "example",
+     "label": "ทำทีละขั้น",
+     "text": "A: \"I passed the exam!\"  B: \"___\""
+    },
+    {
+     "type": "list",
+     "items": [
+      "แปล: ฉันสอบผ่านแล้ว! A กำลังบอกข่าวดี",
+      "ข่าวดีคู่กับการ **แสดงความยินดี**",
+      "คำตอบคือ **Congratulations!** ส่วน Thank you. ใช้ตอบคนที่ยินดีกับเรา ไม่ใช่ตอบข่าวดีของคนอื่น"
+     ]
     }
    ]
   },
@@ -108,6 +100,10 @@
     {
      "type": "paragraph",
      "text": "การขอร้องเปลี่ยนความสุภาพได้ตามคำขึ้นต้น ยิ่งสุภาพขึ้น คำตอบก็เปลี่ยนตาม ข้อสอบชอบถามระดับสุดท้าย เพราะคำตอบดูกลับด้าน"
+    },
+    {
+     "type": "paragraph",
+     "text": "ทำไมแต่ละแบบสุภาพไม่เท่ากัน: **Can** ถามตรง ๆ ว่าทำได้ไหม **Could** เป็นรูปอดีตของ can ฟังอ้อมกว่าจึงสุภาพกว่า ส่วน **Would you mind** แปลว่า จะรังเกียจไหม และกริยาที่ตามหลัง mind ต้องเติม ing เสมอ"
     },
     {
      "type": "diagram",

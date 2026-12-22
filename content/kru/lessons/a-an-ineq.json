@@ -23,6 +23,10 @@
     },
     {
      "type": "paragraph",
+     "text": "**แรงกว่า** หมายถึงบอกได้แน่นอนกว่า เช่น A > B และ B ≥ C แม้ B อาจเท่ากับ C แต่ A มากกว่า B อยู่แล้ว จึงสรุปได้ว่า A > C เครื่องหมาย > จึงชนะ ≥ ส่วน = อ่อนที่สุด เพราะไม่เปลี่ยนอะไร"
+    },
+    {
+     "type": "paragraph",
      "text": "เมื่อสองเครื่องหมายต่อกันในทิศเดียวกัน ผลรวมดูได้จากตารางนี้ ตัวที่ \"แรง\" กว่าชนะเสมอ"
     },
     {
@@ -50,6 +54,19 @@
     {
      "type": "formula",
      "text": "ทิศเดียวกันทั้งสาย = สรุปได้ · มีจุดสวนทาง = ไม่แน่ชัด"
+    },
+    {
+     "type": "example",
+     "label": "ทำทีละขั้น",
+     "text": "กำหนด X < Y ≤ Z · ข้อสรุป: Z > X"
+    },
+    {
+     "type": "list",
+     "items": [
+      "ข้อสรุปเริ่มที่ Z จึงเขียนเงื่อนไขกลับด้าน: Z ≥ Y > X",
+      "ทุกเครื่องหมายชี้ทางเดียวกัน (จากมากไปน้อย)",
+      "ในสายมี > อยู่ ผลรวมจึงเป็น Z > X ข้อสรุปนี้ **ถูก**"
+     ]
     }
    ]
   },
@@ -91,6 +108,10 @@
      "text": "อสมการแก้เหมือนสมการ คือย้ายข้างทีละขั้นจนเหลือ x ตัวเดียว คำตอบไม่ใช่ตัวเลขเดียว แต่เป็น **ช่วงของจำนวน** วาดบนเส้นจำนวนได้"
     },
     {
+     "type": "paragraph",
+     "text": "**อสมการ** คือประโยคที่ใช้ > < ≥ ≤ แทน = เช่น x > 3 แปลว่า x เป็นเลขใดก็ได้ที่มากกว่า 3 เช่น 4, 5 หรือ 10 บนเส้นจำนวน **จุดโปร่ง** แปลว่าไม่รวมเลขนั้น (ใช้กับ > <) ส่วน **จุดทึบ** แปลว่ารวมด้วย (ใช้กับ ≥ ≤)"
+    },
+    {
      "type": "diagram",
      "svg": {
       "wide": "<svg viewBox=\"0 0 720 232\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"เส้นจำนวน x &lt; 7 จุดโปร่งที่ 7 ลูกศรไปทางซ้าย และ x ≥ 3 จุดทึบที่ 3 ลูกศรไปทางขวา\" xmlns=\"http://www.w3.org/2000/svg\"><text xml:space=\"preserve\" x=\"360.0\" y=\"26.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#3B2416\">2x + 6 &lt; 20  →  x &lt; 7</text><path d=\"M14.0 78.0 L706.0 78.0\" stroke=\"#7A5C48\" stroke-width=\"2\" fill=\"none\"/><path d=\"M24.0 72.0 L24.0 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"24.0\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">0</text><path d=\"M91.2 72.0 L91.2 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"91.2\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">1</text><path d=\"M158.4 72.0 L158.4 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"158.4\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">2</text><path d=\"M225.6 72.0 L225.6 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"225.6\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">3</text><path d=\"M292.8 72.0 L292.8 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"292.8\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">4</text><path d=\"M360.0 72.0 L360.0 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"360.0\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">5</text><path d=\"M427.2 72.0 L427.2 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"427.2\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">6</text><path d=\"M494.4 72.0 L494.4 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"494.4\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">7</text><path d=\"M561.6 72.0 L561.6 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"561.6\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">8</text><path d=\"M628.8 72.0 L628.8 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"628.8\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">9</text><path d=\"M696.0 72.0 L696.0 84.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"696.0\" y=\"104.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">10</text><path d=\"M494.4 78 L18.0 78\" stroke=\"#2B7FC4\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M8.0 78 L18.0 69 L18.0 87 Z\" fill=\"#2B7FC4\"/><circle cx=\"494.4\" cy=\"78\" r=\"9\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"3\"/><text xml:space=\"preserve\" x=\"494.4\" y=\"58.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">จุดโปร่ง = ไม่รวม 7</text><text xml:space=\"preserve\" x=\"360.0\" y=\"142.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"20\" font-weight=\"700\" fill=\"#3B2416\">4x − 2 ≥ 10  →  x ≥ 3</text><path d=\"M14.0 194.0 L706.0 194.0\" stroke=\"#7A5C48\" stroke-width=\"2\" fill=\"none\"/><path d=\"M24.0 188.0 L24.0 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"24.0\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">0</text><path d=\"M91.2 188.0 L91.2 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"91.2\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">1</text><path d=\"M158.4 188.0 L158.4 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"158.4\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">2</text><path d=\"M225.6 188.0 L225.6 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"225.6\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">3</text><path d=\"M292.8 188.0 L292.8 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"292.8\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">4</text><path d=\"M360.0 188.0 L360.0 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"360.0\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">5</text><path d=\"M427.2 188.0 L427.2 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"427.2\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">6</text><path d=\"M494.4 188.0 L494.4 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"494.4\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">7</text><path d=\"M561.6 188.0 L561.6 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"561.6\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">8</text><path d=\"M628.8 188.0 L628.8 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"628.8\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">9</text><path d=\"M696.0 188.0 L696.0 200.0\" stroke=\"#7A5C48\" stroke-width=\"1.5\" fill=\"none\"/><text xml:space=\"preserve\" x=\"696.0\" y=\"220.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">10</text><path d=\"M225.6 194 L702.0 194\" stroke=\"#2B7FC4\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M712.0 194 L702.0 185 L702.0 203 Z\" fill=\"#2B7FC4\"/><circle cx=\"225.6\" cy=\"194\" r=\"9\" fill=\"#C98A00\" stroke=\"#C98A00\" stroke-width=\"3\"/><text xml:space=\"preserve\" x=\"225.6\" y=\"174.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">จุดทึบ = รวม 3</text></svg>",
@@ -109,6 +130,10 @@
     {
      "type": "paragraph",
      "text": "ข้อเดียวที่ต่างจากสมการ: เมื่อ **คูณหรือหารด้วยจำนวนลบ** ต้องกลับทิศเครื่องหมาย"
+    },
+    {
+     "type": "paragraph",
+     "text": "ทำไมต้องกลับทิศ: 2 < 5 เป็นจริง แต่คูณ −1 ทั้งสองข้างได้ −2 กับ −5 ซึ่ง −2 มากกว่า −5 ทิศของเครื่องหมายจึงกลับ"
     },
     {
      "type": "diagram",

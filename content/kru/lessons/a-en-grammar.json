@@ -14,6 +14,10 @@
      "text": "ดูที่ **ประธาน** ของประโยค ถ้าประธานเป็น **ผู้ทำ** เรียกว่า Active ถ้าประธานเป็น **ผู้ถูกทำ** เรียกว่า Passive"
     },
     {
+     "type": "paragraph",
+     "text": "**ประธาน** คือคำที่อยู่หน้ากริยา **กรรม** คือสิ่งที่ถูกกระทำ ตามหลังกริยา เช่น The teacher checks the homework ประธานคือ The teacher กรรมคือ the homework"
+    },
+    {
      "type": "example",
      "label": "Active",
      "text": "The teacher checks the homework.",
@@ -42,6 +46,24 @@
     {
      "type": "paragraph",
      "text": "กริยาหลักต้องเป็น V.3 เสมอ ส่วน be จะเปลี่ยนรูปตาม tense และตามประธาน (เอกพจน์ หรือ พหูพจน์)"
+    },
+    {
+     "type": "paragraph",
+     "text": "**V.3** คือกริยาช่อง 3 เช่น check → checked, write → written, build → built กริยาปกติเติม ed ส่วนกริยาพิเศษต้องจำ **be** คือ is, am, are, was, were, be, been"
+    },
+    {
+     "type": "example",
+     "label": "ทำทีละขั้น",
+     "text": "เปลี่ยนเป็น Passive: Somchai writes a report every week."
+    },
+    {
+     "type": "list",
+     "items": [
+      "หากรรม: **a report** แล้วย้ายมาเป็นประธาน",
+      "ประธานใหม่มีอันเดียว และเป็นเรื่องที่ทำประจำ (every week) จึงใช้ **is**",
+      "write เป็น V.3 = **written**",
+      "ได้: A report **is written** by Somchai every week."
+     ]
     }
    ]
   },
@@ -50,44 +72,19 @@
    "title": "be ตาม tense",
    "blocks": [
     {
-     "type": "table",
-     "header": [
-      "Tense",
-      "Active",
-      "Passive"
-     ],
-     "rows": [
-      [
-       "Present Simple",
-       "clean / cleans",
-       "is / are + cleaned"
-      ],
-      [
-       "Present Continuous",
-       "is / are cleaning",
-       "is / are + being + cleaned"
-      ],
-      [
-       "Present Perfect",
-       "has / have cleaned",
-       "has / have + been + cleaned"
-      ],
-      [
-       "Past Simple",
-       "cleaned",
-       "was / were + cleaned"
-      ],
-      [
-       "Past Continuous",
-       "was / were cleaning",
-       "was / were + being + cleaned"
-      ],
-      [
-       "Future (will)",
-       "will clean",
-       "will + be + cleaned"
-      ]
+     "type": "list",
+     "items": [
+      "**Present Simple** : clean / cleans → is / are + cleaned",
+      "**Present Continuous** : is / are cleaning → is / are + being + cleaned",
+      "**Present Perfect** : has / have cleaned → has / have + been + cleaned",
+      "**Past Simple** : cleaned → was / were + cleaned",
+      "**Past Continuous** : was / were cleaning → was / were + being + cleaned",
+      "**Future (will)** : will clean → will + be + cleaned"
      ]
+    },
+    {
+     "type": "paragraph",
+     "text": "อ่านทีละบรรทัด: ดู Active ก่อนว่าเป็น tense ไหน แล้วใช้ be ของ tense เดียวกัน เช่น Active เป็น cleaned (อดีต) Passive จึงใช้ was / were เพราะ be ในอดีตคือ was / were"
     },
     {
      "type": "tip",
@@ -106,6 +103,10 @@
       "เห็น by + คน มักเป็น Passive ให้หาช้อยส์ที่มี be + V.3",
       "กริยาที่ไม่มีกรรม เช่น happen, arrive, die ทำเป็น Passive ไม่ได้ (ห้ามตอบ was happened)"
      ]
+    },
+    {
+     "type": "paragraph",
+     "text": "ทำไม happen ทำเป็น Passive ไม่ได้: Passive ต้องมีสิ่งที่ถูกกระทำ แต่ happen ไม่มีกรรม ไม่มีใครไป happen ใส่อะไร จึงไม่มีสิ่งที่ถูกทำมาเป็นประธาน"
     }
    ]
   }

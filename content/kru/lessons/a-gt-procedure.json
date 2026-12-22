@@ -14,6 +14,10 @@
      "text": "คำสั่งทางปกครอง เช่น คำสั่งย้าย คำสั่งลงโทษ หรือคำสั่งไม่อนุญาต ต้องมาจากผู้พิจารณาที่เป็นกลาง มาตรา 13 ห้ามเจ้าหน้าที่ต่อไปนี้พิจารณาเรื่องทางปกครอง"
     },
     {
+     "type": "paragraph",
+     "text": "**คำสั่งทางปกครอง** คือคำสั่งของเจ้าหน้าที่รัฐที่มีผลต่อสิทธิของคนใดคนหนึ่ง **คู่กรณี** คือคนที่ได้รับผลจากคำสั่งนั้นโดยตรง **บุพการี** คือพ่อแม่ ปู่ย่าตายายขึ้นไป **ผู้สืบสันดาน** คือลูก หลาน เหลน ลงไป"
+    },
+    {
      "type": "list",
      "items": [
       "เป็น **คู่กรณี** เอง",
@@ -95,6 +99,10 @@
      "text": "พ.ร.บ.ความรับผิดทางละเมิดของเจ้าหน้าที่ แยกตามว่าเจ้าหน้าที่ทำ **ในหน้าที่** หรือไม่ ถ้าในหน้าที่ ผู้เสียหายฟ้องหน่วยงานของรัฐ (ม.5) ถ้าไม่ใช่งานในหน้าที่ เจ้าหน้าที่รับผิดเอง (ม.6)"
     },
     {
+     "type": "paragraph",
+     "text": "**ละเมิด** คือทำให้คนอื่นเสียหายโดยผิดกฎหมาย **ไล่เบี้ย** คือหน่วยงานเรียกเงินที่จ่ายไปแล้วคืนจากเจ้าหน้าที่ **ประมาทเลินเล่ออย่างร้ายแรง** คือไม่ระวังเลยในเรื่องที่คนทั่วไปก็ต้องระวัง"
+    },
+    {
      "type": "diagram",
      "svg": {
       "wide": "<svg viewBox=\"0 0 720 224\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"ละเมิดในการปฏิบัติหน้าที่ ผู้เสียหายฟ้องหน่วยงานของรัฐ ฟ้องเจ้าหน้าที่ไม่ได้ ละเมิดที่ไม่ใช่การปฏิบัติหน้าที่ เจ้าหน้าที่รับผิดเป็นการเฉพาะตัว ฟ้องเจ้าหน้าที่ได้ ฟ้องหน่วยงานไม่ได้\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"4.0\" y=\"4.0\" width=\"350.0\" height=\"216.0\" rx=\"12\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"179.0\" y=\"32.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#3B2416\">ทำในหน้าที่ (ม.5)</text><text xml:space=\"preserve\" x=\"179.0\" y=\"64.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#7A5C48\">ครูขับรถโรงเรียนพานักเรียน</text><text xml:space=\"preserve\" x=\"179.0\" y=\"86.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#7A5C48\">ไปแข่งขัน แล้วชนรถผู้อื่น</text><path d=\"M179.0 100.0 L179.0 120.0\" stroke=\"#2B7FC4\" stroke-width=\"2\" fill=\"none\"/><path d=\"M173.0 117 L179.0 126 L185.0 117 Z\" fill=\"#2B7FC4\"/><rect x=\"18.0\" y=\"130.0\" width=\"322.0\" height=\"40.0\" rx=\"20\" fill=\"#fff\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"179.0\" y=\"156.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ฟ้อง: หน่วยงานของรัฐ</text><text xml:space=\"preserve\" x=\"179.0\" y=\"200.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">✗ ฟ้องเจ้าหน้าที่โดยตรงไม่ได้</text><rect x=\"366.0\" y=\"4.0\" width=\"350.0\" height=\"216.0\" rx=\"12\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"541.0\" y=\"32.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">ไม่ใช่งานในหน้าที่ (ม.6)</text><text xml:space=\"preserve\" x=\"541.0\" y=\"64.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#7A5C48\">ครูขับรถส่วนตัว</text><text xml:space=\"preserve\" x=\"541.0\" y=\"86.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#7A5C48\">ไปเที่ยววันหยุด แล้วชนรถผู้อื่น</text><path d=\"M541.0 100.0 L541.0 120.0\" stroke=\"#C98A00\" stroke-width=\"2\" fill=\"none\"/><path d=\"M535.0 117 L541.0 126 L547.0 117 Z\" fill=\"#C98A00\"/><rect x=\"380.0\" y=\"130.0\" width=\"322.0\" height=\"40.0\" rx=\"20\" fill=\"#fff\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"541.0\" y=\"156.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ฟ้อง: ตัวเจ้าหน้าที่</text><text xml:space=\"preserve\" x=\"541.0\" y=\"200.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C2453A\">✗ ฟ้องหน่วยงานไม่ได้</text></svg>",
@@ -115,24 +123,11 @@
      "alt": "มาตรวัด ประมาทธรรมดา หน่วยงานรับไปเอง ประมาทร้ายแรงหรือจงใจ ไล่เบี้ยเจ้าหน้าที่ได้"
     },
     {
-     "type": "table",
-     "header": [
-      "เรื่อง",
-      "กำหนดเวลา"
-     ],
-     "rows": [
-      [
-       "หน่วยงานไล่เบี้ยเจ้าหน้าที่ (ม.9)",
-       "1 ปี"
-      ],
-      [
-       "ผู้เสียหายยื่นคำขอต่อหน่วยงาน หน่วยงานวินิจฉัย (ม.11)",
-       "180 วัน"
-      ],
-      [
-       "ไม่พอใจผลวินิจฉัย ร้องทุกข์ (ม.11)",
-       "90 วัน"
-      ]
+     "type": "list",
+     "items": [
+      "**หน่วยงานไล่เบี้ยเจ้าหน้าที่ (ม.9)** : 1 ปี",
+      "**ผู้เสียหายยื่นคำขอต่อหน่วยงาน หน่วยงานวินิจฉัย (ม.11)** : 180 วัน",
+      "**ไม่พอใจผลวินิจฉัย ร้องทุกข์ (ม.11)** : 90 วัน"
      ]
     }
    ]
