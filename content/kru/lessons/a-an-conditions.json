@@ -18,6 +18,14 @@
      "text": "สังเกตคำสำคัญ: **ทุก · บาง · ไม่มี** บอกว่ากลุ่มซ้อนกันแบบไหน ส่วน **สูงกว่า · มากกว่า · ช้ากว่า** บอกลำดับ คำแต่ละแบบวาดเป็นวงกลมได้ตามภาพนี้"
     },
     {
+     "type": "list",
+     "items": [
+      "**ทุก A เป็น B** : ไม่มี A ตัวไหนอยู่นอก B เช่น แมวทุกตัวเป็นสัตว์",
+      "**บาง A เป็น B** : มีอย่างน้อยหนึ่งตัวที่เป็นทั้ง A และ B ส่วนตัวอื่นไม่รู้",
+      "**ไม่มี A ที่เป็น B** : A กับ B ไม่มีสมาชิกร่วมกันเลย"
+     ]
+    },
+    {
      "type": "diagram",
      "svg": {
       "wide": "<svg viewBox=\"0 0 720 202\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"ภาพวงกลม 3 แบบ: ทุก บาง ไม่มี\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"120.0\" cy=\"80.0\" r=\"70.4\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"120.0\" y=\"31.6\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><circle cx=\"120.0\" cy=\"96.0\" r=\"38.4\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"120.0\" y=\"101.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">A</text><text xml:space=\"preserve\" x=\"120.0\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ทุก A เป็น B</text><circle cx=\"332.8\" cy=\"86.4\" r=\"51.2\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"316.5\" y=\"91.4\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">A</text><circle cx=\"387.2\" cy=\"86.4\" r=\"51.2\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"403.5\" y=\"91.4\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><text xml:space=\"preserve\" x=\"360.0\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">บาง A เป็น B</text><circle cx=\"558.4\" cy=\"86.4\" r=\"35.2\" fill=\"#FFF1C7\" fill-opacity=\"0.5\" stroke=\"#C98A00\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"558.4\" y=\"91.4\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">A</text><circle cx=\"641.6\" cy=\"86.4\" r=\"35.2\" fill=\"#D6EFFC\" fill-opacity=\"0.5\" stroke=\"#2B7FC4\" stroke-width=\"1.8\"/><text xml:space=\"preserve\" x=\"641.6\" y=\"91.4\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">B</text><text xml:space=\"preserve\" x=\"600.0\" y=\"184.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">ไม่มี A ที่เป็น B</text></svg>",
@@ -43,6 +51,10 @@
     {
      "type": "formula",
      "text": "สรุปได้ = จริงทุกแบบที่วาดได้ · มีแบบที่ไม่จริงแม้แบบเดียว = สรุปไม่ได้"
+    },
+    {
+     "type": "paragraph",
+     "text": "ทำไมต้องจริงทุกแบบ: คำว่า บาง ทำให้วาดภาพได้หลายแบบ ถ้าข้อสรุปผิดแม้ในภาพเดียว แปลว่าโจทย์ไม่ได้รับรองข้อนั้น จึงตอบว่าสรุปไม่ได้"
     }
    ]
   },
@@ -102,6 +114,19 @@
     {
      "type": "tip",
      "text": "เปลี่ยนคำว่า ช้ากว่า · เตี้ยกว่า · น้อยกว่า ให้เป็น > ทิศเดียวกันก่อน แล้วค่อยต่อแถว จะไม่สลับข้าง"
+    },
+    {
+     "type": "example",
+     "label": "ทำทีละขั้น",
+     "text": "สมใจเตี้ยกว่าแก้ว · แก้วเตี้ยกว่าน้ำ · ใครสูงที่สุด"
+    },
+    {
+     "type": "list",
+     "items": [
+      "เปลี่ยนเตี้ยกว่าเป็นสูงกว่าให้ทิศเดียวกัน: แก้ว > สมใจ และ น้ำ > แก้ว",
+      "ต่อแถวตรงคนที่ซ้ำ (แก้ว): น้ำ > แก้ว > สมใจ",
+      "สูงที่สุดคือ **น้ำ**"
+     ]
     }
    ]
   }

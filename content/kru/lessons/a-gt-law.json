@@ -15,6 +15,10 @@
     },
     {
      "type": "paragraph",
+     "text": "**พ.ร.บ.** ย่อมาจาก พระราชบัญญัติ คือกฎหมายที่ผ่านรัฐสภา ส่วน **มาตรา** คือข้อย่อยแต่ละข้อในกฎหมาย มีเลขกำกับ ข้อสอบชอบถามเลขมาตราคู่กับเนื้อหาของมาตรานั้น"
+    },
+    {
+     "type": "paragraph",
      "text": "หัวใจของกฎหมายนี้อยู่ที่ **มาตรา 22** ผู้เรียนทุกคนเรียนรู้และพัฒนาตนเองได้ และถือว่า **ผู้เรียนสำคัญที่สุด** ครูจึงต้องจัดการเรียนรู้ให้ผู้เรียนพัฒนาได้เต็มศักยภาพ"
     },
     {
@@ -34,6 +38,14 @@
     {
      "type": "paragraph",
      "text": "**มาตรา 15** แบ่งการจัดการศึกษาเป็น **3 รูปแบบ** ส่วน **มาตรา 16** แบ่งการศึกษาในระบบเป็น **2 ระดับ** คือ ขั้นพื้นฐาน และอุดมศึกษา"
+    },
+    {
+     "type": "list",
+     "items": [
+      "**ในระบบ** : กำหนดจุดมุ่งหมาย หลักสูตร ระยะเวลา และการวัดผลไว้แน่นอน เช่น เรียนในโรงเรียนตั้งแต่ ป.1 ถึง ม.6",
+      "**นอกระบบ** : ยืดหยุ่นเรื่องรูปแบบ เวลา และวิธีวัดผล ให้เหมาะกับผู้เรียนแต่ละกลุ่ม เช่น ผู้ใหญ่ที่ทำงานแล้วกลับมาเรียน",
+      "**ตามอัธยาศัย** : เรียนรู้ด้วยตนเองตามความสนใจ จากคน ประสบการณ์ สื่อ หรือแหล่งความรู้ เช่น ห้องสมุดประชาชนหรือพิพิธภัณฑ์"
+     ]
     },
     {
      "type": "diagram",
@@ -59,6 +71,10 @@
       "**มาตรา 10** ขั้นพื้นฐาน: รัฐจัดให้ไม่น้อยกว่า 12 ปี ไม่เก็บค่าใช้จ่าย",
       "**มาตรา 17** ภาคบังคับ 9 ปี: เด็กอายุย่างเข้าปีที่ 7 จนอายุย่างเข้าปีที่ 16 เว้นแต่เรียนจบชั้นปีที่ 9 แล้ว"
      ]
+    },
+    {
+     "type": "paragraph",
+     "text": "**ย่างเข้าปีที่ 7** หมายถึงอายุครบ 6 ปีแล้ว กำลังเข้าสู่ปีที่ 7 ของชีวิต ซึ่งเป็นวัยเข้า ป.1 และเมื่อย่างเข้าปีที่ 16 คืออายุครบ 15 ปี ก็พ้นภาคบังคับ"
     },
     {
      "type": "diagram",
@@ -93,6 +109,10 @@
       "phone": "<svg viewBox=\"0 0 320 182\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"ประกันคุณภาพภายใน สถานศึกษาประเมินตนเองและส่งรายงานทุกปี สมศ. ประเมินภายนอกอย่างน้อย 1 ครั้งในทุก 5 ปี\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M16.0 70.0 L300.0 70.0\" stroke=\"#3B2416\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M295 64 L304 70 L295 76 Z\" fill=\"#3B2416\"/><circle cx=\"112.0\" cy=\"70\" r=\"3.5\" fill=\"#2B7FC4\"/><circle cx=\"136.0\" cy=\"70\" r=\"3.5\" fill=\"#2B7FC4\"/><circle cx=\"160.0\" cy=\"70\" r=\"3.5\" fill=\"#2B7FC4\"/><circle cx=\"184.0\" cy=\"70\" r=\"3.5\" fill=\"#2B7FC4\"/><circle cx=\"208.0\" cy=\"70\" r=\"3.5\" fill=\"#2B7FC4\"/><circle cx=\"88.0\" cy=\"70\" r=\"7\" fill=\"#2B7FC4\" stroke=\"#fff\" stroke-width=\"2\"/><text xml:space=\"preserve\" x=\"88.0\" y=\"32.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">ทุกปี</text><text xml:space=\"preserve\" x=\"88.0\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"12\" font-weight=\"400\" fill=\"#7A5C48\">ภายใน</text><rect x=\"33.3\" y=\"88.0\" width=\"109.3\" height=\"50.0\" rx=\"14\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"88.0\" y=\"107.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#3B2416\">ประเมินตนเอง </text><text xml:space=\"preserve\" x=\"88.0\" y=\"125.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#3B2416\">ส่งรายงาน</text><circle cx=\"232.0\" cy=\"70\" r=\"7\" fill=\"#C98A00\" stroke=\"#fff\" stroke-width=\"2\"/><text xml:space=\"preserve\" x=\"232.0\" y=\"32.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">ปีที่ 5</text><text xml:space=\"preserve\" x=\"232.0\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"12\" font-weight=\"400\" fill=\"#7A5C48\">ภายนอก</text><rect x=\"173.1\" y=\"88.0\" width=\"117.7\" height=\"32.0\" rx=\"14\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"232.0\" y=\"107.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#3B2416\">สมศ. มาประเมิน</text><text xml:space=\"preserve\" x=\"160.0\" y=\"164.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">ภายนอกอย่างน้อย 1 ครั้งในทุก 5 ปี</text></svg>"
      },
      "alt": "ประกันคุณภาพภายใน สถานศึกษาประเมินตนเองและส่งรายงานทุกปี สมศ. ประเมินภายนอกอย่างน้อย 1 ครั้งในทุก 5 ปี"
+    },
+    {
+     "type": "paragraph",
+     "text": "**ประกันคุณภาพ** คือการตรวจว่าโรงเรียนจัดการศึกษาได้ตามมาตรฐาน แบบ **ภายใน** โรงเรียนตรวจตัวเอง แบบ **ภายนอก** มีหน่วยงานนอกโรงเรียนคือ สมศ. มาประเมิน ผลจึงเป็นกลาง"
     }
    ]
   }
@@ -105,5 +125,11 @@
   "kru-qz-law-1"
  ],
  "practiceSetId": "a-teacher-1",
- "nextLessonId": "a-gt-ethics"
+ "nextLessonId": "a-gt-ethics",
+ "sources": [
+  {
+   "title": "พระราชบัญญัติการศึกษาแห่งชาติ พ.ศ. 2542",
+   "note": "มาตรา 10, 15, 16, 17, 22, 49"
+  }
+ ]
 }

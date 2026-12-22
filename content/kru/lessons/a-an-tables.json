@@ -28,6 +28,10 @@
       "ดู **หัวคอลัมน์** และ **หัวแถว** ว่าแต่ละแกนคืออะไร",
       "อ่านคำถามแล้ววงคำว่า **รวม · เพิ่ม · ลด · เฉลี่ย · ร้อยละ** เพื่อเลือกสูตร"
      ]
+    },
+    {
+     "type": "paragraph",
+     "text": "ตัวอย่างหน่วย: ถ้าหัวตารางเขียนว่า (พันบาท) เลข 25 ในตารางคือ 25,000 บาท ถ้าลืมดูหน่วย จะตอบผิดไปพันเท่า"
     }
    ]
   },
@@ -42,6 +46,14 @@
       "phone": "<svg viewBox=\"0 0 320 316\" width=\"100%\" style=\"max-width:320px;display:block\" role=\"img\" aria-label=\"สูตร 3 แบบที่ใช้กับตารางและกราฟ\" xmlns=\"http://www.w3.org/2000/svg\"><text xml:space=\"preserve\" x=\"6.0\" y=\"22.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#C98A00\">ร้อยละของทั้งหมด</text><rect x=\"6.0\" y=\"32.0\" width=\"48.8\" height=\"36.0\" rx=\"8\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"30.4\" y=\"56.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">ส่วน</text><text xml:space=\"preserve\" x=\"64.8\" y=\"56.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#7A5C48\">÷</text><rect x=\"74.8\" y=\"32.0\" width=\"67.7\" height=\"36.0\" rx=\"8\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"108.6\" y=\"56.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#C98A00\">ทั้งหมด</text><text xml:space=\"preserve\" x=\"152.5\" y=\"56.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#7A5C48\">×</text><rect x=\"162.5\" y=\"32.0\" width=\"47.4\" height=\"36.0\" rx=\"8\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"186.2\" y=\"56.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#3B2416\">100</text><text xml:space=\"preserve\" x=\"6.0\" y=\"92.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">นิยาย เม.ย. 180 ÷ 500 × 100 = 36%</text><text xml:space=\"preserve\" x=\"6.0\" y=\"128.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2B7FC4\">เปลี่ยนแปลงร้อยละ</text><rect x=\"6.0\" y=\"138.0\" width=\"85.2\" height=\"36.0\" rx=\"8\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"48.6\" y=\"162.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">ใหม่ − เก่า</text><text xml:space=\"preserve\" x=\"101.2\" y=\"162.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#7A5C48\">÷</text><rect x=\"111.2\" y=\"138.0\" width=\"43.5\" height=\"36.0\" rx=\"8\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"133.0\" y=\"162.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2B7FC4\">เก่า</text><text xml:space=\"preserve\" x=\"164.8\" y=\"162.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#7A5C48\">×</text><rect x=\"174.8\" y=\"138.0\" width=\"47.4\" height=\"36.0\" rx=\"8\" fill=\"#fff\" stroke=\"#3B2416\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"198.5\" y=\"162.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#3B2416\">100</text><text xml:space=\"preserve\" x=\"6.0\" y=\"198.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">ตัวหารคือค่าเก่าเสมอ</text><text xml:space=\"preserve\" x=\"6.0\" y=\"234.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"700\" fill=\"#2E9E5B\">ค่าเฉลี่ย</text><rect x=\"6.0\" y=\"244.0\" width=\"65.7\" height=\"36.0\" rx=\"8\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"38.8\" y=\"268.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">ผลรวม</text><text xml:space=\"preserve\" x=\"81.7\" y=\"268.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#7A5C48\">÷</text><rect x=\"91.7\" y=\"244.0\" width=\"82.8\" height=\"36.0\" rx=\"8\" fill=\"#E8F6EC\" stroke=\"#2E9E5B\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"133.1\" y=\"268.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#2E9E5B\">จำนวนค่า</text><text xml:space=\"preserve\" x=\"6.0\" y=\"304.0\" text-anchor=\"start\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">ตำรา 4 เดือน 345 ÷ 4 = 86.25 เล่ม</text></svg>"
      },
      "alt": "สูตร 3 แบบที่ใช้กับตารางและกราฟ"
+    },
+    {
+     "type": "list",
+     "items": [
+      "**ร้อยละของทั้งหมด** : เทียบส่วนหนึ่งกับทั้งหมดให้เป็นส่วนใน 100 ส่วน",
+      "**เปลี่ยนแปลงร้อยละ** : ดูว่าโตขึ้นหรือลดลงเท่าไร เมื่อเทียบกับจุดเริ่มต้น จึงหารด้วยค่าเก่าเสมอ",
+      "**ค่าเฉลี่ย** : ถ้าแบ่งให้ทุกตัวเท่ากัน จะได้ตัวละเท่าไร เช่น 4, 6, 8 รวม 18 แบ่ง 3 ตัว ได้ 18 ÷ 3 = 6"
+     ]
     },
     {
      "type": "paragraph",
@@ -110,7 +122,7 @@
     },
     {
      "type": "tip",
-     "text": "ประมาณคำตอบก่อนคิดละเอียด เช่น 20% คือหนึ่งในห้า ถ้าตัวเลือกห่างกันมาก ตัดได้เลยโดยไม่ต้องคูณครบ"
+     "text": "ประมาณคำตอบก่อนคิดละเอียด เช่น 20% คือหนึ่งในห้า (100 ÷ 20 = 5) ถ้าตัวเลือกห่างกันมาก ตัดได้เลยโดยไม่ต้องคูณครบ"
     }
    ]
   }
