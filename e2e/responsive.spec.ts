@@ -97,7 +97,8 @@ for (const vp of [
       .toBeGreaterThanOrEqual(300);
 
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-    await page.locator('a[href="#lessons"]').first().click();
+    // The single-lesson card (and its link to #lessons) is gone; the lessons section itself must still be reachable.
+    await page.evaluate(() => document.getElementById('lessons')?.scrollIntoView({ behavior: 'instant', block: 'start' }));
     await expect
       .poll(() => page.evaluate(() => window.scrollY), { timeout: 5000 })
       .toBeGreaterThan(1000);

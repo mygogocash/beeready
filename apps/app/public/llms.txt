@@ -9,7 +9,7 @@
 - Made by: Formula L (บริษัท ฟอร์มูลา แอล จำกัด)
 - Free Trial: 30 days full access, no credit card required
 - Free Daily Exam: 10 questions/day at https://beeready.ing/free (no sign-up needed)
-- Pricing: ฿45 / 30 days (monthly) or ฿245 / 365 days (annual, list ฿540) — one-time payment, ordered through the LINE Official Account @614mmwyf, no auto-renewal
+- Pricing: ฿45 / 30 days (monthly) or ฿245 / 365 days (annual, list ฿540) — one-time payment via PromptPay or card, no auto-renewal
 - Passing Threshold Tracked: 60% per subject
 - Sign-In Methods: LINE (with LINE MINI App auto-login), Google, Apple, Thai Phone OTP, and Email
 - Devices: Up to 2 concurrent signed-in devices per account with synced progress and notes

@@ -239,21 +239,15 @@ export default function PlansPage() {
         />
       </View>
 
-      {PAYMENTS_OPEN ? (
-        <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
-          <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ชำระด้วย</PT>
-          {['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'].map((c) => (
-            <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
-              <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
-            </View>
-          ))}
-          <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
-        </View>
-      ) : (
-        <View className="mt-7 items-center md:mt-9">
-          <PT className="text-center text-[14px] text-[#6A5646] md:text-[16px]">กดเลือกแพ็กเกจเพื่อสั่งซื้อผ่านไลน์ ทีมงานแจ้งวิธีชำระเงินและเปิดสิทธิ์ให้ภายใน 1 วันทำการ</PT>
-        </View>
-      )}
+      <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
+        <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ชำระด้วย</PT>
+        {['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'].map((c) => (
+          <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
+            <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
+          </View>
+        ))}
+        <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
+      </View>
       <View className="mt-7 gap-2 md:mt-9">
         <PT className="text-center text-[16px]">มีคำถามเรื่องการชำระเงิน?</PT>
         <LineAskBar testID="plans-support" />

@@ -447,7 +447,7 @@ export function LandingScreen() {
           <div className="br-inner">
             <div className="br-sec-head">
               <H2 className="br-label">เตรียมสอบง่ายๆ สบายกระเป๋า</H2>
-              <P className="br-muted">จ่ายครั้งเดียว ไม่ต่ออายุเอง สั่งซื้อผ่านไลน์ ทีมงานดูแลให้ภายใน 1 วันทำการ</P>
+              <P className="br-muted">จ่ายครั้งเดียว ไม่ต่ออายุเอง ชำระด้วยบัตรหรือพร้อมเพย์</P>
             </div>
             <div className="br-pr-grid">
               <SemanticArticle className="br-prc">

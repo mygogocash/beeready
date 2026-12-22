@@ -77,8 +77,8 @@ BeeReady (บีเรดดี้) is an all-in-one online preparation platform
 ## 4. Pricing (One-Time Payment, No Auto-Renewal)
 - **Free Daily Round (https://beeready.ing/free):** ฿0 — 10 questions/day, no sign-up required.
 - **30-Day Free Trial (https://beeready.ing/login):** ฿0 — Full access to everything that is live (Part A), no credit card required.
-- **Monthly Pass (รายเดือน):** ฿45 for 30 days — One-time payment, ordered through the LINE Official Account @614mmwyf.
-- **Annual Pass (รายปี — Best Value):** ฿245 for 365 days (regular price ฿540) — Less than ฿1 per day, one-time payment, ordered through the LINE Official Account @614mmwyf.
+- **Monthly Pass (รายเดือน):** ฿45 for 30 days — One-time payment via card or PromptPay.
+- **Annual Pass (รายปี — Best Value):** ฿245 for 365 days (regular price ฿540) — Less than ฿1 per day, one-time payment via card or PromptPay.
 
 ---
 
@@ -91,7 +91,7 @@ A: ไม่ต้อง ทดลองใช้ฟรี 30 วัน ใช�
 A: ได้ แพ็กเกจเป็นแบบจ่ายครั้งเดียวไม่ต่ออายุเอง หากพักการใช้งาน ผลการฝึกและโน้ตของคุณยังอยู่ครบ กลับมาใช้ต่อได้เมื่อพร้อม
 
 **Q: จ่ายทางไหน ราคาเท่าไร (How do I pay and how much is it?)**
-A: สั่งซื้อผ่านไลน์ @614mmwyf ทีมงานแจ้งวิธีชำระเงินและเปิดสิทธิ์ให้ภายใน 1 วันทำการ รายเดือน ฿45 (30 วัน) หรือรายปี ฿245 จากราคา ฿540 (365 วัน) จ่ายครั้งเดียว ไม่ต่ออายุเอง
+A: จ่ายด้วยบัตรหรือพร้อมเพย์ผ่านหน้าชำระเงินที่ปลอดภัย รายเดือน ฿45 (30 วัน) หรือรายปี ฿245 จากราคา ฿540 (365 วัน) จ่ายครั้งเดียว ไม่ต่ออายุเอง
 
 **Q: รองรับการใช้งานบนอุปกรณ์ไหนบ้าง (Which platforms are supported?)**
 A: ใช้งานได้บนเว็บเบราว์เซอร์ทั้ง iPad มือถือ และคอมพิวเตอร์ รวมถึง LINE MINI App บน iPad เขียนทดด้วย Apple Pencil ได้เหมือนกระดาษ

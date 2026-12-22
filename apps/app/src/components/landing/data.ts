@@ -228,7 +228,7 @@ export function buildFaqItems(cfg: PublicConfigResponse) {
     },
     {
       q: 'จ่ายทางไหน ราคาเท่าไร',
-      a: `สั่งซื้อผ่านไลน์ @614mmwyf ทีมงานแจ้งวิธีชำระเงินและเปิดสิทธิ์ให้ภายใน 1 วันทำการ รายเดือน ฿${cfg.pricing.month} (${PASS_DAYS.month} วัน) หรือรายปี ฿${cfg.pricing.year} จากราคา ฿${cfg.pricing.yearList} (${PASS_DAYS.year} วัน) จ่ายครั้งเดียว ไม่ต่ออายุเอง`,
+      a: `จ่ายด้วยบัตรหรือพร้อมเพย์ผ่านหน้าชำระเงินที่ปลอดภัย รายเดือน ฿${cfg.pricing.month} (${PASS_DAYS.month} วัน) หรือรายปี ฿${cfg.pricing.year} จากราคา ฿${cfg.pricing.yearList} (${PASS_DAYS.year} วัน) จ่ายครั้งเดียว ไม่ต่ออายุเอง`,
     },
     {
       q: 'รองรับการใช้งานบนอุปกรณ์ไหนบ้าง',
