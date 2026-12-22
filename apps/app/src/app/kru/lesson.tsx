@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
-import { Icon } from '@/components/bee/icons';
+import { ArrowRight, Icon } from '@/components/bee/icons';
 import { SaveButton } from '@/components/kru/save-button';
 import { Button, Byline, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text, color } from '@/components/bee';
 import { Fx, FxStyle, Sparks } from '@/components/free/motion';
@@ -68,6 +68,11 @@ function Block({ block }: { block: LessonBlock }) {
       return (
         <View className="rounded-[18px] border border-cocoa-200 bg-white px-3 py-4 md:px-5" testID="lesson-diagram">
           <Diagram svg={block.svg} alt={block.alt} />
+          {block.alt.startsWith('ศัพท์ที่ออกบ่อย') ? (
+            <View className="mt-4 border-t border-dashed border-cocoa-200 pt-4">
+              <Button href="/kru/vocab" variant="outline" label="ดูคำศัพท์ทั้งหมด 120 คำ" icon={<ArrowRight size={16} color="#3B2416" />} testID="vocab-hub-link" />
+            </View>
+          ) : null}
           {block.calc?.length ? (
             <View className="mt-3 gap-1 border-t border-dashed border-cocoa-200 pt-3 md:flex-row md:gap-4" testID="lesson-diagram-calc">
               <Text variant="body" weight="bold" className="md:w-24">
