@@ -55,23 +55,16 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#FFF7E0" />
         <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
-        <title>BeeReady · เตรียมสอบครูผู้ช่วย</title>
-        <meta name="description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค · BeeReady by Formula L" />
         <link rel="icon" href="/favicon.ico" />
         <link rel="alternate" type="text/markdown" href={`${SITE_CONFIG.prodOrigin}/llms.txt`} title={`${SITE_CONFIG.name} AI & LLM Discovery Guide`} />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content={SITE_CONFIG.name} />
         <meta property="og:locale" content="th_TH" />
-        <meta property="og:title" content={`${SITE_CONFIG.name} · เตรียมสอบครูผู้ช่วย`} />
-        <meta property="og:description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค · BeeReady by Formula L" />
-        <meta property="og:url" content={`${SITE_CONFIG.prodOrigin}/`} />
         <meta property="og:image" content={`${SITE_CONFIG.prodOrigin}/og-image.png`} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
         <meta property="og:image:alt" content={`${SITE_CONFIG.name} — เตรียมสอบครูผู้ช่วย เรียนง่าย ฝึกแม่น รู้จุดที่ต้องเน้น`} />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content={`${SITE_CONFIG.name} · เตรียมสอบครูผู้ช่วย`} />
-        <meta name="twitter:description" content="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว บทเรียนสั้น ๆ ชุดฝึกพร้อมเฉลย และสรุปคะแนนเทียบเกณฑ์ 60% ครบทุกภาค · BeeReady by Formula L" />
         <meta name="twitter:image" content={`${SITE_CONFIG.prodOrigin}/og-image.png`} />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
