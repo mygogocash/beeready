@@ -61,7 +61,7 @@ export async function deleteSlipObject(r2: R2Bucket | undefined, key: string | n
 }
 
 export function promptpayEnabled(env: Env): boolean {
-  return !!env.PROMPTPAY_ID && /^\d{10}$|^\d{13}$/.test(env.PROMPTPAY_ID.replace(/\D/g, ''));
+  return env.PAYMENTS_OPEN === 'yes' && !!env.PROMPTPAY_ID && /^\d{10}$|^\d{13}$/.test(env.PROMPTPAY_ID.replace(/\D/g, ''));
 }
 
 // ---------- EMVCo PromptPay payload ----------

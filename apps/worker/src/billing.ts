@@ -29,7 +29,7 @@ import { hasUsername, promptpayEnabled } from './promptpay';
  */
 
 export function billingEnabled(env: Env): boolean {
-  return !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
+  return env.PAYMENTS_OPEN === 'yes' && !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
 }
 
 /** Overridable in tests (the Workers test runtime cannot reach api.stripe.com). */

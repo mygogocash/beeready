@@ -8,6 +8,8 @@ import { BackLink, KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 import { COMPANION_SITE_LABEL, isNativeCompanionMode, startCheckout } from '@/lib/native-checkout';
+import { PAYMENTS_OPEN, planInterestMessage } from '@/lib/payments';
+import { openLineOa } from '@/lib/support';
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH')}`;
 
@@ -36,6 +38,7 @@ function PlanCard({
   points,
   cta,
   disabled,
+  username,
 }: {
   plan: PassPlan;
   best?: boolean;
@@ -46,6 +49,7 @@ function PlanCard({
   points: string[];
   cta: string;
   disabled: boolean;
+  username?: string | null;
 }) {
   return (
     <View
@@ -76,7 +80,7 @@ function PlanCard({
         testID={`plans-buy-${plan}`}
         accessibilityRole="button"
         disabled={disabled}
-        onPress={() => startCheckout(plan, (href) => router.push(href as never))}
+        onPress={() => (PAYMENTS_OPEN ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)))}
         className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
       >
         <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
@@ -220,7 +224,8 @@ export default function PlansPage() {
           hook="ไม่ถึงวันละบาท"
           points={['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์']}
           cta="เลือกรายปี"
-          disabled={!!status && !canPay}
+          disabled={PAYMENTS_OPEN && !!status && !canPay}
+          username={me.profile?.username}
         />
         <PlanCard
           plan="month"
@@ -229,19 +234,26 @@ export default function PlansPage() {
           hook="จ่ายครั้งเดียว ไม่ต่ออายุเอง"
           points={['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก']}
           cta="เริ่มด้วยรายเดือน"
-          disabled={!!status && !canPay}
+          disabled={PAYMENTS_OPEN && !!status && !canPay}
+          username={me.profile?.username}
         />
       </View>
 
-      <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
-        <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ชำระด้วย</PT>
-        {['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'].map((c) => (
-          <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
-            <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
-          </View>
-        ))}
-        <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
-      </View>
+      {PAYMENTS_OPEN ? (
+        <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
+          <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ชำระด้วย</PT>
+          {['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'].map((c) => (
+            <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
+              <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
+            </View>
+          ))}
+          <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
+        </View>
+      ) : (
+        <View className="mt-7 items-center md:mt-9">
+          <PT className="text-center text-[14px] text-[#6A5646] md:text-[16px]">กดเลือกแพ็กเกจเพื่อสั่งซื้อผ่านไลน์ ทีมงานแจ้งวิธีชำระเงินและเปิดสิทธิ์ให้ภายใน 1 วันทำการ</PT>
+        </View>
+      )}
       <View className="mt-7 gap-2 md:mt-9">
         <PT className="text-center text-[16px]">มีคำถามเรื่องการชำระเงิน?</PT>
         <LineAskBar testID="plans-support" />

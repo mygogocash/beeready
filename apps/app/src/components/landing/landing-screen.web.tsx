@@ -447,7 +447,7 @@ export function LandingScreen() {
           <div className="br-inner">
             <div className="br-sec-head">
               <H2 className="br-label">เตรียมสอบง่ายๆ สบายกระเป๋า</H2>
-              <P className="br-muted">จ่ายครั้งเดียว ไม่ต่ออายุเอง ชำระด้วยบัตรหรือพร้อมเพย์</P>
+              <P className="br-muted">จ่ายครั้งเดียว ไม่ต่ออายุเอง สั่งซื้อผ่านไลน์ ทีมงานดูแลให้ภายใน 1 วันทำการ</P>
             </div>
             <div className="br-pr-grid">
               <SemanticArticle className="br-prc">
@@ -462,8 +462,8 @@ export function LandingScreen() {
                   <li>✓ เฉลยพร้อมเหตุผลทุกข้อ</li>
                   <li>✓ เขียนบน iPad ได้</li>
                 </ul>
-                <SemanticLink href="/register" className="br-btn br-btn-outline">
-                  สมัครก่อน แล้วเลือกรายเดือน
+                <SemanticLink href={LINE_OA_URL} className="br-btn br-btn-outline">
+                  เริ่มด้วยรายเดือน
                 </SemanticLink>
               </SemanticArticle>
 
@@ -481,25 +481,8 @@ export function LandingScreen() {
                   <li>✓ ประหยัดกว่าจ่ายรายเดือนเกือบครึ่ง</li>
                   <li>✓ ใช้ได้ยาวถึงวันสอบ</li>
                 </ul>
-                <SemanticLink href="/register" className="br-btn br-btn-dark">
-                  สมัครก่อน แล้วเลือกรายปี
-                </SemanticLink>
-              </SemanticArticle>
-
-              <SemanticArticle className="br-prc">
-                <H3>ซื้อเฉพาะบทเรียน</H3>
-                <div className="br-prp">
-                  <b>เลือกเอง</b>
-                  <span>ทีละบท</span>
-                </div>
-                <P className="br-muted">จ่ายเฉพาะบทที่อยากเรียน</P>
-                <ul>
-                  <li>✓ เลือกจากบทเรียนทั้ง {PART_A_LESSON_COUNT} บทของภาค ก</li>
-                  <li>✓ เฉลยพร้อมเหตุผลทุกข้อในบทที่ซื้อ</li>
-                  <li>✓ ดูราคาแต่ละบทก่อนซื้อ</li>
-                </ul>
-                <SemanticLink href="#lessons" className="br-btn br-btn-outline">
-                  ดูบทเรียนเพื่อเลือก
+                <SemanticLink href={LINE_OA_URL} className="br-btn br-btn-dark">
+                  เลือกรายปี
                 </SemanticLink>
               </SemanticArticle>
             </div>

@@ -11,7 +11,7 @@ import {
   orderRef,
 } from '@beeready/shared';
 import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, View } from 'react-native';
 
@@ -27,6 +27,7 @@ import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { lineOaMessageUrl } from '@/lib/support';
 
 import { NativeCompanionNotice, PT } from './plans';
+import { PAYMENTS_OPEN } from '@/lib/payments';
 
 const baht = (n: number) => `฿${Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const DAY = 86_400_000;
@@ -572,7 +573,13 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
 }
 
 /** In-app checkout (approved design B): order summary left, card / PromptPay right. */
+/** Payments are off (src/lib/payments.ts): a direct link to the checkout goes back to the plans, whose buttons open LINE. */
 export default function CheckoutPage() {
+  if (!PAYMENTS_OPEN) return <Redirect href="/kru/plans" />;
+  return <CheckoutPageOpen />;
+}
+
+function CheckoutPageOpen() {
   const me = useKruMe();
   const params = useLocalSearchParams<{ plan?: string; paid?: string; redirect_status?: string }>();
   const plan: PassPlan = params.plan === 'month' ? 'month' : 'year';

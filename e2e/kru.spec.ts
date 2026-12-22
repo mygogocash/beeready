@@ -205,6 +205,16 @@ test('the site root is the landing page, and a signed-in member goes straight in
   await expect(page).toHaveURL(/\/kru\/?$/);
 });
 
+test('landing plan buttons open the LINE OA (payments are off) and there is no single-lesson card', async ({ page }) => {
+  await page.goto('/');
+  for (const name of ['เริ่มด้วยรายเดือน', 'เลือกรายปี']) {
+    await expect(page.getByRole('link', { name })).toHaveAttribute('href', /line\.me\/R\/(ti\/p|oaMessage)\/@614mmwyf/);
+  }
+  await expect(page.getByText('ซื้อเฉพาะบทเรียน')).toHaveCount(0);
+  await page.goto('/kru/checkout?plan=year');
+  await expect(page).toHaveURL(/\/(login|kru\/plans)/);
+});
+
 test('landing sign-up buttons go to /register, and BeeReady logo returns home properly', async ({ page, baseURL }) => {
   // The approved landing page (static, with its motion): sign-up CTAs open the register page.
   await page.goto('/');
