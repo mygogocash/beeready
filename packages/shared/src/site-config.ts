@@ -13,7 +13,9 @@ export const SITE_CONFIG = {
   wwwHost: 'www.beeready.ing',
   prodOrigin: 'https://beeready.ing',
   supportEmail: 'info@formulal.cc',
-  defaultMailFrom: 'BeeReady <noreply@formulal.cc>',
+  /** The maker's line (L, 2026-12-22): small, never in the logo or a headline. */
+  byline: 'BeeReady by Formula L',
+  defaultMailFrom: 'BeeReady by Formula L <noreply@formulal.cc>',
   companyNameTh: 'บริษัท ฟอร์มูลา แอล จำกัด',
   companyLegalName: 'บริษัท ฟอร์มูลา แอล จำกัด (FORMULA L CO., LTD.)',
   companyRegistration: '0325569001601',
@@ -27,7 +29,7 @@ export const SITE_CONFIG = {
 export const FREE_ROUND_QUESTIONS = 10;
 
 export function copyrightLine(year = new Date().getFullYear()): string {
-  return `© ${Math.max(SITE_CONFIG.copyrightStartYear, year)} ${SITE_CONFIG.name}`;
+  return `© ${Math.max(SITE_CONFIG.copyrightStartYear, year)} ${SITE_CONFIG.byline}`;
 }
 
 /** Public runtime configuration returned by `GET /api/public-config`. */

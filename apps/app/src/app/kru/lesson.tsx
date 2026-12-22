@@ -1,10 +1,11 @@
-import { type KruQuizResponse, type LessonBlock, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf, readingProgress } from '@beeready/shared';
+import { type KruQuizResponse, type LessonBlock, type LessonSource, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf, readingProgress } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Platform, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { Image, Linking, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
+import { Icon } from '@/components/bee/icons';
 import { SaveButton } from '@/components/kru/save-button';
-import { Button, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text } from '@/components/bee';
+import { Button, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text, color } from '@/components/bee';
 import { Fx, FxStyle, Sparks } from '@/components/free/motion';
 
 const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
@@ -444,6 +445,7 @@ function LessonView({ id }: { id: string }) {
               ) : null}
             </Card>
             </InView>
+            {!writing && doc.sources?.length ? <LessonSources sources={doc.sources} /> : null}
           </View>
         </View>
       </LessonInk>
@@ -476,6 +478,48 @@ function WritingHeader({ tags, title, subtitle }: { tags: string[]; title: strin
         ) : null}
       </View>
       <Image source={STICKERS['bee-hold-pencil'].src} style={{ width: 120, height: 120 }} resizeMode="contain" accessibilityIgnoresInvertColors />
+    </View>
+  );
+}
+
+/**
+ * Credit to the references behind the lesson (L, 2026-12-22): one small gray line, closed until tapped,
+ * so it is there for whoever wants it and out of the way for everyone else.
+ */
+function LessonSources({ sources }: { sources: readonly LessonSource[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View testID="lesson-sources" className="-mt-4">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((o) => !o)}
+        testID="lesson-sources-toggle"
+        className="min-h-[44px] flex-row items-center gap-1 self-start"
+      >
+        <Text variant="caption" tone="muted">
+          {`ที่มาของเนื้อหา (${sources.length})`}
+        </Text>
+        <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+          <Icon name="chevron-down" size={14} color={color.muted} />
+        </View>
+      </Pressable>
+      {open ? (
+        <View className="gap-1.5 pb-2" testID="lesson-sources-list">
+          {sources.map((s, i) => (
+            <Text
+              key={`${i}-${s.title}`}
+              variant="caption"
+              tone="muted"
+              className={s.url ? 'underline' : ''}
+              accessibilityRole={s.url ? 'link' : undefined}
+              onPress={s.url ? () => void Linking.openURL(s.url!).catch(() => undefined) : undefined}
+            >
+              {s.note ? `${s.title} · ${s.note}` : s.title}
+            </Text>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
+import { Byline } from '@/components/bee/layout';
 import { FreeHeader, Tag } from '@/components/free/parts';
 import { RankRow } from '@/components/free/ranking';
 import { T } from '@/components/free/text';
@@ -134,6 +135,7 @@ export default function FreeRankAll() {
             ) : null}
           </View>
         )}
+        <Byline className="pt-10" />
       </View>
       {Platform.OS === 'web' ? pinnedMe : null}
     </Screen>

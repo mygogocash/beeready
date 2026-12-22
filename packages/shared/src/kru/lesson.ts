@@ -36,6 +36,15 @@ export interface LessonSection {
   blocks: LessonBlock[];
 }
 
+/** One reference: a law, an official page or a book. */
+export interface LessonSource {
+  title: string;
+  /** The sections used, e.g. "มาตรา 6, 8". */
+  note?: string;
+  /** Official page (https), only when a stable one exists. */
+  url?: string;
+}
+
 export interface LessonDoc {
   /** Same id as the catalog's KruLessonInfo. */
   id: string;
@@ -53,6 +62,8 @@ export interface LessonDoc {
   practiceSetId?: string;
   /** The next lesson ("บทถัดไป: Tenses"). */
   nextLessonId?: string;
+  /** Where the lesson's facts come from, shown closed and small at the very bottom of the page. */
+  sources?: LessonSource[];
 }
 
 const BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'trap', 'list', 'diagram']);

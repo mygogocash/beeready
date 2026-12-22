@@ -15,6 +15,7 @@ import { View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
+import { UsernameField, suggestedUsername, useUsernameCheck } from '@/components/kru/username-field';
 import { AvatarSection, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
@@ -85,7 +86,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
   const trialDays = useTrialDays();
   const signedIn = signedInAs !== null;
   // Username (unique): starts from the sign-up name only when that is already a valid one.
-  const [nickname, setNickname] = useState(usernameError(normalizeUsername(defaultName)) ? '' : normalizeUsername(defaultName));
+  const [nickname, setNickname] = useState(suggestedUsername(defaultName));
   const uname = useUsernameCheck(nickname);
   const [day, setDay] = useState('');
   const [month, setMonth] = useState('');
@@ -103,8 +104,8 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
   const [resendBusy, setResendBusy] = useState(false);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   useEffect(() => {
-    const d = normalizeUsername(defaultName);
-    if (d && !nickname && !usernameError(d)) setNickname(d);
+    const d = suggestedUsername(defaultName);
+    if (d && !nickname) setNickname(d);
   }, [defaultName, nickname]);
 
   const submit = async () => {
@@ -233,21 +234,17 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
         <Text variant="small" tone="muted">
           {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${trialDays} วัน`}
         </Text>
-        <View className="gap-1.5">
-          <Field
-            label="ชื่อผู้ใช้ (username)"
-            value={nickname}
-            onChange={(v) => setNickname(v.replace(/\s+/g, '').toLowerCase())}
-            placeholder="เช่น mind_kru"
-            error={errors.username ?? errors.nickname}
-            testID="reg-username"
-          />
-          {errors.username || errors.nickname ? null : (
-            <Text variant="caption" tone={uname.state === 'taken' || uname.state === 'bad' ? 'danger' : uname.state === 'ok' ? 'success' : 'muted'} testID="reg-username-hint">
-              {uname.state === 'ok' ? `✓ @${normalizeUsername(nickname)} ใช้ได้` : uname.state === 'taken' ? 'มีคนใช้ชื่อนี้แล้ว ลองชื่ออื่น' : uname.state === 'bad' ? uname.msg : uname.state === 'checking' ? 'กำลังตรวจชื่อ…' : 'a-z, 0-9, _ หรือ . ยาว 3-20 ตัว ห้ามซ้ำกับคนอื่น'}
-            </Text>
-          )}
-        </View>
+        <UsernameField
+          value={nickname}
+          onChange={(v) => {
+            setNickname(v);
+            // The message was about the name before this change.
+            if (errors.username || errors.nickname) setErrors(({ username: _u, nickname: _n, ...rest }) => rest);
+          }}
+          check={uname}
+          error={errors.username ?? errors.nickname}
+          testID="reg-username"
+        />
         <View className="gap-1.5">
           <Text variant="small" weight="medium">
             วันเกิด
@@ -387,32 +384,6 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
       </View>
     </View>
   );
-}
-
-/** Checks the typed username against the server (debounced) while the learner types. */
-function useUsernameCheck(raw: string): { state: 'idle' | 'checking' | 'ok' | 'taken' | 'bad'; msg?: string } {
-  const [res, setRes] = useState<{ state: 'idle' | 'checking' | 'ok' | 'taken' | 'bad'; msg?: string }>({ state: 'idle' });
-  useEffect(() => {
-    const u = normalizeUsername(raw);
-    if (!u) return setRes({ state: 'idle' });
-    // Too short is still being typed: no red until it could be valid.
-    const bad = u.length < 3 ? null : usernameError(u);
-    if (bad) return setRes({ state: 'bad', msg: bad });
-    if (u.length < 3) return setRes({ state: 'idle' });
-    setRes({ state: 'checking' });
-    let live = true;
-    const t = setTimeout(() => {
-      kruApi.usernameAvailable(u).then(
-        (r) => live && setRes(r.available ? { state: 'ok' } : r.error ? { state: 'bad', msg: r.error } : { state: 'taken' }),
-        () => live && setRes({ state: 'idle' }),
-      );
-    }, 400);
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [raw]);
-  return res;
 }
 
 /** Whether someone born on `birthday` (YYYY-MM-DD) is under 20 today (Thai age of majority). */

@@ -130,7 +130,8 @@ export function FooterBar({
   copyright?: string;
 }) {
   return (
-    <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
+    // Phones and iPad: room under the last line for the cookie button, which floats at the bottom left.
+    <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-[72px] pt-10 md:mt-[140px] lg:pb-10 md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
       <View className="flex-row flex-wrap items-center justify-between gap-6">
         <View className="min-w-0 flex-shrink flex-row flex-wrap items-center gap-x-8 gap-y-3">
           {homeHref ? (
@@ -158,7 +159,7 @@ export function FooterBar({
         {tagline}
       </Text>
       <View className="border-t border-white/40 pt-6">
-        <Text variant="small" tone="white">
+        <Text variant="caption" style={{ color: '#D3C5BA' }} testID="byline">
           {copyright}
         </Text>
       </View>
@@ -166,6 +167,18 @@ export function FooterBar({
           (L, 2026-12-21). Native only: on the web the page turns the bounce off instead (KruPage). */}
       {Platform.OS === 'web' ? null : <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: '100%', height: 1200, backgroundColor: color.cocoa }} />}
     </View>
+  );
+}
+
+/**
+ * The maker's line, small and gray, at the end of pages without the footer (the phone app, the LINE
+ * mini app, the free round). A page with the footer has the line there: never both.
+ */
+export function Byline({ className = '' }: { className?: string }) {
+  return (
+    <Text variant="caption" tone="muted" className={`text-center ${className}`} testID="byline">
+      {SITE_CONFIG.byline}
+    </Text>
   );
 }
 

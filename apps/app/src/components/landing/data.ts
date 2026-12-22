@@ -247,6 +247,7 @@ export function buildLandingJsonLd(cfg: PublicConfigResponse) {
         '@id': `${SITE_URL}/#organization`,
         name: SITE_CONFIG.name,
         alternateName: SITE_CONFIG.thaiName,
+        legalName: SITE_CONFIG.companyLegalName,
         url: `${SITE_URL}/`,
         logo: {
           '@type': 'ImageObject',
