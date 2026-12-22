@@ -8,6 +8,8 @@ import { BackLink, KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 import { COMPANION_SITE_LABEL, isNativeCompanionMode, startCheckout } from '@/lib/native-checkout';
+import { PAYMENTS_OPEN, planInterestMessage } from '@/lib/payments';
+import { openLineOa } from '@/lib/support';
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH')}`;
 
@@ -36,6 +38,7 @@ function PlanCard({
   points,
   cta,
   disabled,
+  username,
 }: {
   plan: PassPlan;
   best?: boolean;
@@ -46,6 +49,7 @@ function PlanCard({
   points: string[];
   cta: string;
   disabled: boolean;
+  username?: string | null;
 }) {
   return (
     <View
@@ -76,7 +80,7 @@ function PlanCard({
         testID={`plans-buy-${plan}`}
         accessibilityRole="button"
         disabled={disabled}
-        onPress={() => startCheckout(plan, (href) => router.push(href as never))}
+        onPress={() => (PAYMENTS_OPEN ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)))}
         className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
       >
         <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
@@ -220,7 +224,8 @@ export default function PlansPage() {
           hook="ไม่ถึงวันละบาท"
           points={['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์']}
           cta="เลือกรายปี"
-          disabled={!!status && !canPay}
+          disabled={PAYMENTS_OPEN && !!status && !canPay}
+          username={me.profile?.username}
         />
         <PlanCard
           plan="month"
@@ -229,7 +234,8 @@ export default function PlansPage() {
           hook="จ่ายครั้งเดียว ไม่ต่ออายุเอง"
           points={['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก']}
           cta="เริ่มด้วยรายเดือน"
-          disabled={!!status && !canPay}
+          disabled={PAYMENTS_OPEN && !!status && !canPay}
+          username={me.profile?.username}
         />
       </View>
 

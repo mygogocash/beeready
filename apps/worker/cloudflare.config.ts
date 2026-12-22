@@ -293,6 +293,8 @@ export default defineConfig((ctx) => {
 					GUEST_CLEANUP_DRY_RUN: bindings.text("false"),
 					PROMO_SPOTS: bindings.text("3"),
 					PROMO_DAYS: bindings.text("60"),
+					// Payments are off unless this is "yes" (src/env.ts); the billing tests need them on.
+					PAYMENTS_OPEN: bindings.text("yes"),
 					// Fixed fake Stripe values; the tests replace the Stripe client (test/billing.test.ts).
 					STRIPE_SECRET_KEY: bindings.text("sk_test_beeready_fake"),
 					STRIPE_WEBHOOK_SECRET: bindings.text("whsec_beeready_test"),

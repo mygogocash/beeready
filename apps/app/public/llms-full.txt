@@ -79,7 +79,6 @@ BeeReady (บีเรดดี้) is an all-in-one online preparation platform
 - **30-Day Free Trial (https://beeready.ing/login):** ฿0 — Full access to everything that is live (Part A), no credit card required.
 - **Monthly Pass (รายเดือน):** ฿45 for 30 days — One-time payment via card or PromptPay.
 - **Annual Pass (รายปี — Best Value):** ฿245 for 365 days (regular price ฿540) — Less than ฿1 per day, one-time payment via card or PromptPay.
-- **Per-Lesson Purchase (ซื้อเฉพาะบทเรียน):** Pay only for selected individual Part A lessons.
 
 ---
 

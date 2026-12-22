@@ -79,6 +79,11 @@ export interface Env {
    * deploy needs none of them; without both, buying is off and /api/billing/* answers 503.
    * Set with `cf workers secrets update`. Use a restricted key (rk_...), not a full-access one.
    */
+  /**
+   * Payments are OFF unless this is exactly "yes" (L, 2026-12-22: no money moves through the site; plan
+   * buttons go to the LINE OA instead). A key added by mistake cannot switch them on. The payment code stays.
+   */
+  PAYMENTS_OPEN?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   /** Stripe publishable key (pk_..., not secret): turns on the in-app card form (Payment Element). */

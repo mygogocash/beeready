@@ -148,7 +148,7 @@ body #root div:has(.br-land){position:relative;top:auto;right:auto;bottom:auto;l
 .br-quote small{display:block;font-size:16px;font-weight:500;color:#4A2C1C;margin-top:6px}
 
 /* Pricing */
-.br-pr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.br-pr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;max-width:880px;margin:0 auto}
 .br-prc{position:relative;background:#FFFFFF;border:1.5px solid #2B1A10;border-radius:28px;box-shadow:0 4px 0 #2B1A10;padding:26px 24px;display:flex;flex-direction:column;gap:12px}
 .br-prc-best{background:#FFD24D}
 .br-prb{position:absolute;top:-14px;right:22px;background:#2B1A10;color:#FFD24D;font-size:14px;font-weight:700;padding:4px 14px;border-radius:999px}
