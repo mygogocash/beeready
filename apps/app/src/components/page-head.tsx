@@ -22,6 +22,7 @@ export function PageHead() {
       <meta property="og:url" content={url} />
       <meta name="twitter:title" content={meta.title} />
       <meta name="twitter:description" content={meta.description} />
+      {meta.jsonLd ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c') }} /> : null}
     </>
   );
 }

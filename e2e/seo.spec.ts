@@ -39,6 +39,15 @@ test('the home page carries structured data in its source', async ({ request }) 
   expect(html).toContain('application/ld+json');
 });
 
+test('the free exam page has its text in its source, without waiting for the API', async ({ request }) => {
+  const source = await (await request.get('/free')).text();
+  expect(source).toContain('"@type":"LearningResource"');
+  const html = source.replace(/<(script|style)[\s\S]*?<\/\1>/g, '');
+  expect(html).toContain('ข้อสอบครู ฟรี 10 ข้อ');
+  expect(html).toContain('แนวข้อสอบครูผู้ช่วย ภาค ก พร้อมเฉลยตอนจบ');
+  expect(html).toContain('เริ่มทำ');
+});
+
 test('a public route is either in the sitemap or disallowed in robots.txt', async ({ request }) => {
   const xml = await (await request.get('/sitemap.xml')).text();
   const robots = await (await request.get('/robots.txt')).text();
