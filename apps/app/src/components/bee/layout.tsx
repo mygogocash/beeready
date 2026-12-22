@@ -151,7 +151,7 @@ export function FooterBar({
             </Link>
           ))}
         </View>
-        <Pressable accessibilityRole="link" accessibilityLabel={lineLabel} onPress={openLineOa} testID="footer-line" className="min-h-[44px] justify-center rounded-full bg-hive-500 px-5 py-2.5 active:bg-hive-700">
+        <Pressable accessibilityRole="link" accessibilityLabel={lineLabel} onPress={() => openLineOa()} testID="footer-line" className="min-h-[44px] justify-center rounded-full bg-hive-500 px-5 py-2.5 active:bg-hive-700">
           <Text weight="medium">{lineLabel}</Text>
         </Pressable>
       </View>

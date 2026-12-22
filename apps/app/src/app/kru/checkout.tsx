@@ -24,6 +24,7 @@ import { ApiError, api } from '@/lib/api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 import { copyText } from '@/lib/share';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
+import { lineOaMessageUrl } from '@/lib/support';
 
 import { NativeCompanionNotice, PT } from './plans';
 
@@ -95,11 +96,6 @@ const REASON: Record<string, [string, (o: PromptPayOrder) => string]> = {
 };
 
 const SIGNIN_TEXT: Record<string, string> = { email: 'อีเมล', line: 'LINE', google: 'Google', phone: 'เบอร์โทรศัพท์', apple: 'Apple' };
-
-/** Opens the LINE OA chat with the order details already typed in (LINE's oaMessage link). */
-function lineWithDetails(text: string): string {
-  return `https://line.me/R/oaMessage/${SITE_CONFIG.lineOaHandle}/?${encodeURIComponent(text)}`;
-}
 
 function CopyIcon({ color }: { color: string }) {
   return (
@@ -177,7 +173,7 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
         <Pressable
           testID="checkout-pp-line"
           accessibilityRole="button"
-          onPress={() => Linking.openURL(lineWithDetails(msg)).catch(() => undefined)}
+          onPress={() => Linking.openURL(lineOaMessageUrl(msg)).catch(() => undefined)}
           className="min-h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-[#06C755] px-2"
         >
           <Icon name="line" size={22} />

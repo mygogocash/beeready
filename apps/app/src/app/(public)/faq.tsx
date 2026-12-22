@@ -41,7 +41,7 @@ export default function Faq() {
       </View>
       <DarkStrip title="ไม่เจอคำตอบที่ต้องการ?" action={
           <View className="flex-row flex-wrap gap-3">
-            <Button onPress={openLineOa} variant="honey" size="lg" label="ทักไลน์ทีมงาน" testID="faq-line" />
+            <Button onPress={() => openLineOa()} variant="honey" size="lg" label="ทักไลน์ทีมงาน" testID="faq-line" />
             <Button href="/contact" variant="light" size="lg" label="ช่องทางอื่น" />
           </View>
         } />

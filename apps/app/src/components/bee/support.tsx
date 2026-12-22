@@ -14,7 +14,7 @@ export function SupportLink({ lead = 'ต้องการความช่ว
       <Text variant="small" tone={tone}>
         {lead}
       </Text>
-      <Pressable accessibilityRole="link" accessibilityLabel={`ทักไลน์ทีมงาน ${LINE_OA_HANDLE}`} onPress={openLineOa} hitSlop={8} className="min-h-[32px] justify-center">
+      <Pressable accessibilityRole="link" accessibilityLabel={`ทักไลน์ทีมงาน ${LINE_OA_HANDLE}`} onPress={() => openLineOa()} hitSlop={8} className="min-h-[32px] justify-center">
         <Text variant="small" tone={tone === 'white' ? 'white' : 'ink'} weight="medium" className="underline">
           {`ทักไลน์ทีมงาน ${LINE_OA_HANDLE}`}
         </Text>

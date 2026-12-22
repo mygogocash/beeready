@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Animated, useWindowDimensions, View } from 'react-native';
 
 import { Byline } from '@/components/bee/layout';
+import { LineAsk, LineAskBar } from '@/components/bee/line-ask';
 import { useGrow } from '@/components/bee/motion';
 import { Burst, Fx, FxStyle, Sparks, Twinkles, useCountUp } from '@/components/free/motion';
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
@@ -415,8 +416,15 @@ function Result({
         })}
       </View>
 
+      <View className="mb-6 mt-6 md:mb-0">
+        <LineAskBar text="ข้อนี้เฉลยไม่ตรงกับที่คิด" testID="free-line-bar" />
+      </View>
+
       <SignupBox title={text.title} sub={text.sub} button={text.button} />
       <Plans promo={promo} prices={prices} />
+      <View className="mt-12">
+        <LineAsk questions={['อยากฝึกต่อ เริ่มตรงไหน', 'ข้อนี้เฉลยไม่ตรงกับที่คิด', 'สมัครแล้วเข้าไม่ได้']} stacked testID="free-line-ask" />
+      </View>
     </View>
   );
 }
