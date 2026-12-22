@@ -9,6 +9,7 @@ import {
   AvatarCircle,
   BackButton,
   Button,
+  Byline,
   Card,
   FooterBar,
   HeaderBar,
@@ -281,6 +282,7 @@ export function KruPage({
   ssr = false,
   testID,
   onScroll,
+  noByline = false,
 }: {
   children: ReactNode;
   /**
@@ -292,6 +294,8 @@ export function KruPage({
   ssr?: boolean;
   testID?: string;
   onScroll?: (y: number, height: number) => void;
+  /** Phone app: leave out the maker's line (a test in progress, or a page that places it itself). */
+  noByline?: boolean;
 }) {
   // Pages read the query string (?id=) and the session, which the static HTML cannot know: render
   // the content after mount only unless `ssr` is explicitly enabled for static-safe public pages.
@@ -323,7 +327,7 @@ export function KruPage({
         // Native: the page runs under the status bar (L, 2026-12-21: "content fill up all the way up"); the header starts below it.
         contentContainerStyle={{
           ...(Platform.OS === 'web' ? null : { paddingTop: insets.top }),
-          ...(tabs ? { paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : null),
+          ...(tabs ? { flexGrow: 1, paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : null),
         }}
         scrollEventThrottle={200}
         onScroll={onScroll ? (e) => onScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height) : undefined}
@@ -348,7 +352,7 @@ export function KruPage({
               : null}
         </View>
         {/* The phone app has the tab bar only (L, 2026-12-21: "why 2 nav bars"): no web footer there. */}
-        {tabs ? null : <Footer auth={auth} />}
+        {!tabs ? <Footer auth={auth} /> : noByline ? null : <Byline className="mt-auto pt-10" />}
       </ScrollView>
       {tabs ? <TabBarWithCount /> : null}
       <KruToast top={Platform.OS === 'web' ? 0 : insets.top} />

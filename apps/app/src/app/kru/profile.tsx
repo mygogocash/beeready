@@ -7,6 +7,7 @@ import { Button, Card, Divider, SupportLink, Download, ErrorState, Highlight, Lo
 
 import { Field } from '@/components/kru/auth';
 import { AvatarBadge, BackLink, KruPage } from '@/components/kru/page';
+import { UsernameField, useUsernameCheck } from '@/components/kru/username-field';
 import { AvatarPopup, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
@@ -303,6 +304,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   // What the editor opened with: only fields changed from it are sent.
   const base = useRef(profile);
   const [username, setUsername] = useState(profile.username ?? '');
+  const uname = useUsernameCheck(username, profile.username ?? '');
   const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
   const [bd, setBd] = useState(() => {
     if (!profile.birthday) return { d: '', m: '', y: '' };
@@ -330,7 +332,16 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   };
   return (
     <View className="gap-3">
-      <Field label="ชื่อผู้ใช้ (username)" value={username} onChange={when((v: string) => setUsername(v.replace(/\s+/g, '').toLowerCase()))} placeholder="เช่น mind_kru" error={errors.username ?? errors.nickname} />
+      <UsernameField
+        value={username}
+        onChange={when((v: string) => {
+          setUsername(v);
+          if (errors.username || errors.nickname) setErrors(({ username: _u, nickname: _n, ...rest }) => rest);
+        })}
+        check={uname}
+        error={errors.username ?? errors.nickname}
+        testID="info-username"
+      />
       <View className="gap-1.5">
         <Text variant="small" weight="medium">
           วันเกิด (วัน เดือน ปี พ.ศ.)

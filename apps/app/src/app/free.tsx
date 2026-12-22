@@ -16,6 +16,7 @@ import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, useWindowDimensions, View } from 'react-native';
 
+import { Byline } from '@/components/bee/layout';
 import { useGrow } from '@/components/bee/motion';
 import { Burst, Fx, FxStyle, Sparks, Twinkles, useCountUp } from '@/components/free/motion';
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
@@ -159,6 +160,7 @@ export default function FreeRoundScreen() {
         ) : (
           <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile }} left={left} />
         )}
+        {round && stage !== 'pre' && stage !== 'test' ? <Byline className={stage === 'intro' ? 'pb-2' : 'pt-10'} /> : null}
       </View>
     </Screen>
   );
