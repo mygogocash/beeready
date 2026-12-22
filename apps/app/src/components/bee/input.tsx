@@ -23,11 +23,14 @@ export function TextField({
   className = '',
   inputClassName = '',
   labelRight,
+  inside,
   ...input
 }: Omit<TextInputProps, 'onChange' | 'value'> & {
   label?: string;
   /** Something on the label's line, at its right end (e.g. log-in's "ลืมรหัสผ่าน?"). */
   labelRight?: ReactNode;
+  /** A short state at the right end inside the box (e.g. a free username); the text keeps clear of it. Not with `secure`. */
+  inside?: ReactNode;
   value: string;
   onChange: (v: string) => void;
   hint?: string;
@@ -67,7 +70,7 @@ export function TextField({
           autoCapitalize="none"
           aria-invalid={!!error}
           aria-describedby={describedBy}
-          className={`${FIELD} ${error ? 'border-danger' : 'border-cocoa-900'} focus:border-sky-700 ${secure ? 'pr-20' : ''} ${inputClassName}`}
+          className={`${FIELD} ${error ? 'border-danger' : 'border-cocoa-900'} focus:border-sky-700 ${secure || inside !== undefined ? 'pr-20' : ''} ${inputClassName}`}
         />
         {secure ? (
           <Pressable
@@ -83,6 +86,10 @@ export function TextField({
               {shown ? 'ซ่อน' : 'แสดง'}
             </Text>
           </Pressable>
+        ) : inside ? (
+          <View pointerEvents="none" className="absolute bottom-0 right-3.5 top-0 justify-center">
+            {inside}
+          </View>
         ) : null}
       </View>
       {error ? (

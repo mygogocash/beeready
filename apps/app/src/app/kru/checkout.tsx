@@ -741,6 +741,7 @@ export default function CheckoutPage() {
           {tab === 'card' ? <CardPay plan={plan} price={price} userId={me.user.id} email={realEmail} onPaid={() => paid()} /> : null}
           {tab === 'pp' ? <PromptPayPay plan={plan} onPaid={(o) => paid(o)} onReview={() => setPopup('wait')} /> : null}
           <PT className="mt-3 text-center text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
+          <PT className="mt-1 text-center text-[14px] text-[#8A7767]" testID="checkout-company">{`ผู้ให้บริการ ${SITE_CONFIG.companyNameTh}`}</PT>
           <View className="mt-3">
             <SupportLink lead="ชำระเงินไม่ได้หรือโอนแล้วไม่เปิดสิทธิ์?" testID="checkout-support" />
           </View>

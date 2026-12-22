@@ -1,4 +1,4 @@
-import { KRU_CATALOG } from '@beeready/shared';
+import { KRU_CATALOG, SITE_CONFIG } from '@beeready/shared';
 import { View } from 'react-native';
 
 import { Button, Card, DarkStrip, Highlight, InfoHero, Text } from '@/components/bee';
@@ -26,6 +26,14 @@ export default function About() {
             <Text variant="lead">{text}</Text>
           </Card>
         ))}
+      </View>
+      <View testID="about-maker" className="items-center gap-1 px-2">
+        <Text variant="h4" className="text-center">
+          {SITE_CONFIG.byline}
+        </Text>
+        <Text tone="muted" className="max-w-[560px] text-center">
+          ดูแลโดย {SITE_CONFIG.companyNameTh}
+        </Text>
       </View>
       <DarkStrip title="พร้อมเริ่มเตรียมสอบแล้วหรือยัง" action={<Button href="/register" variant="honey" size="lg" label={`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`} />} />
     </KruPage>

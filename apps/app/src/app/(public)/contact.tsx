@@ -1,3 +1,4 @@
+import { SITE_CONFIG } from '@beeready/shared';
 import { View } from 'react-native';
 
 import { Button, Card, Highlight, InfoHero, Text, TextLink } from '@/components/bee';
@@ -31,6 +32,14 @@ export default function Contact() {
           </View>
           <Text variant="lead">เวลาทำการ จ.–ศ. 9:00–17:00</Text>
         </Card>
+      </View>
+      <View testID="contact-company" className="gap-0.5 px-2">
+        <Text variant="small" tone="muted">
+          {SITE_CONFIG.companyNameTh}
+        </Text>
+        <Text variant="small" tone="muted">
+          {SITE_CONFIG.companyAddress}
+        </Text>
       </View>
     </KruPage>
   );

@@ -171,6 +171,7 @@ body #root div:has(.br-land){position:relative;top:auto;right:auto;bottom:auto;l
 .br-ft-line{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:999px;background:#FFD24D;color:#2B1A10;font-weight:700;font-size:16px;white-space:nowrap}
 .br-ft-tag{margin-top:24px;font-size:17px;line-height:1.6;color:#FFF1D0;max-width:480px}
 .br-ft-bot{margin-top:24px;padding-top:20px;border-top:1px solid rgba(255,255,255,.28);display:flex;flex-wrap:wrap;gap:10px 24px;font-size:15px;color:#FFFFFF}
+.br-ft-bot span{font-size:12px;color:#D3C5BA}
 .br-ft-bot a{display:inline-flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:4px;color:#FFFFFF}
 
 /* Responsive */

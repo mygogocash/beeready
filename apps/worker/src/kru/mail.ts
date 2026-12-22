@@ -15,7 +15,7 @@ async function sendResend(env: Env, to: string, subject: string, text: string, h
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_FROM || DEFAULT_FROM, to: [to], subject, text, html }),
+    body: JSON.stringify({ from: env.MAIL_FROM || DEFAULT_FROM, to: [to], subject, text: `${text}\n\n${SITE_CONFIG.byline}`, html }),
     signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
   });
   await res.body?.cancel().catch(() => {});
@@ -57,7 +57,7 @@ function mailHtml(env: Env, o: { bee: string; title: string; line: string; butto
     `</td></tr></table>` +
     `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#8A7767">${esc(o.note)}</p>` +
     `</td></tr>` +
-    `<tr><td align="center" style="padding:18px 24px;border-top:1px solid #EADBBE;font-size:12px;line-height:1.6;color:#8A7767">${esc(SITE_CONFIG.companyNameTh)} · ${esc(SITE_CONFIG.supportEmail)} · LINE ${esc(SITE_CONFIG.lineOaHandle)}<br>คุณได้รับอีเมลนี้เพราะมีการใช้อีเมลนี้ที่ ${esc(SITE_CONFIG.name)}</td></tr>` +
+    `<tr><td align="center" style="padding:18px 24px;border-top:1px solid #EADBBE;font-size:12px;line-height:1.6;color:#8A7767">${esc(SITE_CONFIG.byline)}<br>${esc(SITE_CONFIG.supportEmail)} · LINE ${esc(SITE_CONFIG.lineOaHandle)}<br>คุณได้รับอีเมลนี้เพราะมีการใช้อีเมลนี้ที่ ${esc(SITE_CONFIG.name)}</td></tr>` +
     `</table></td></tr></table></body></html>`
   );
 }

@@ -163,6 +163,8 @@ export function InView({ kind = 'rise', children, className, style, onShow }: { 
   const onShowRef = useRef(onShow);
   onShowRef.current = onShow;
   useIsoLayoutEffect(() => {
+    // The setting can arrive after the first pass has hidden the block, so show it again.
+    if (reduced) setPhase('off');
     if (Platform.OS !== 'web' || reduced || typeof window === 'undefined' || !('IntersectionObserver' in window)) return;
     if (!window.matchMedia('(hover: none)').matches) return;
     const el = ref.current as unknown as HTMLElement | null;

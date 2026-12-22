@@ -66,7 +66,7 @@ export interface LessonDoc {
   practiceSetId?: string;
   /** The next lesson ("บทถัดไป: Tenses"). */
   nextLessonId?: string;
-  /** References credited at the bottom of the lesson ("แหล่งอ้างอิง"). */
+  /** Where the lesson's facts come from, shown closed and small at the very bottom of the page. */
   sources?: LessonSource[];
 }
 
