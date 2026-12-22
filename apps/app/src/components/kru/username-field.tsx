@@ -2,8 +2,8 @@ import { USERNAME_MAX, USERNAME_MIN, normalizeUsername, usernameError } from '@b
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { Text } from '@/components/bee';
-import { Field } from '@/components/kru/auth';
+import { Text, TextField } from '@/components/bee';
+import { Icon } from '@/components/bee/icons';
 import { kruApi } from '@/lib/kru-api';
 
 export type UsernameCheck = { state: 'idle' | 'checking' | 'ok' | 'taken' | 'bad'; msg?: string };
@@ -43,33 +43,64 @@ export function suggestedUsername(name: string): string {
   return /[a-z]/.test(u) && !usernameError(u) ? u : '';
 }
 
+/** The username's rules, one short dot line each (L, 2026-12-22). */
+const GUIDE = ['อังกฤษ ตัวเลข จุด หรือขีดล่าง', `ยาว ${USERNAME_MIN}-${USERNAME_MAX} ตัว`, 'พิมพ์ตัวใหญ่ได้ เราเปลี่ยนเป็นตัวเล็กให้เอง'];
+
 /**
  * The username box (register step 1 and the profile editor). Capitals turn into lower case while
- * typing. Under the box: whether the name is free, then a guide that always stays (L, 2026-12-22).
+ * typing. Whether the name is free shows inside the box, at its right end (L, 2026-12-22); why a
+ * name can't be used shows under it, then the guide, which always stays.
  */
 export function UsernameField({ value, onChange, check, error, testID }: { value: string; onChange: (v: string) => void; check: UsernameCheck; error?: string; testID: string }) {
-  const status = error
-    ? null
-    : check.state === 'ok'
-      ? { tone: 'success' as const, text: `✓ @${normalizeUsername(value)} ใช้ได้` }
-      : check.state === 'taken'
-        ? { tone: 'danger' as const, text: 'มีคนใช้ชื่อนี้แล้ว ลองชื่ออื่น' }
-        : check.state === 'bad'
-          ? { tone: 'danger' as const, text: check.msg ?? '' }
-          : check.state === 'checking'
-            ? { tone: 'muted' as const, text: 'กำลังตรวจชื่อ…' }
-            : null;
+  const state = error ? 'bad' : check.state;
+  const reason = error ? null : state === 'taken' ? 'มีคนใช้ชื่อนี้แล้ว ลองชื่ออื่น' : state === 'bad' ? check.msg : null;
   return (
     <View className="gap-1.5">
-      <Field label="ชื่อผู้ใช้ (username)" value={value} onChange={(v) => onChange(v.replace(/\s+/g, '').toLowerCase())} placeholder="เช่น mind_kru" error={error} testID={testID} />
-      {status ? (
-        <Text variant="small" weight="medium" tone={status.tone} testID={`${testID}-status`}>
-          {status.text}
+      <TextField
+        label="ชื่อผู้ใช้ (username)"
+        value={value}
+        onChange={(v) => onChange(v.replace(/\s+/g, '').toLowerCase())}
+        placeholder="เช่น mind_kru"
+        error={error}
+        testID={testID}
+        inside={
+          state === 'idle' ? null : (
+            <View className="flex-row items-center gap-1" accessibilityLiveRegion="polite" testID={`${testID}-status`}>
+              {state === 'ok' ? (
+                <>
+                  <Icon name="check" size={16} color="#2E7D32" />
+                  <Text variant="small" weight="medium" tone="success">
+                    ใช้ได้
+                  </Text>
+                </>
+              ) : state === 'checking' ? (
+                <Text variant="caption" tone="muted">
+                  กำลังตรวจ
+                </Text>
+              ) : (
+                <Icon name="close" size={16} color="#B42318" />
+              )}
+            </View>
+          )
+        }
+      />
+      {reason ? (
+        <Text variant="small" weight="medium" tone="danger" testID={`${testID}-reason`}>
+          {reason}
         </Text>
       ) : null}
-      <Text variant="caption" tone="muted" testID={`${testID}-guide`}>
-        {`อังกฤษ ตัวเลข จุด หรือขีดล่าง ยาว ${USERNAME_MIN}-${USERNAME_MAX} ตัว\nพิมพ์ตัวใหญ่ได้ เราเปลี่ยนเป็นตัวเล็กให้เอง`}
-      </Text>
+      <View testID={`${testID}-guide`}>
+        {GUIDE.map((line) => (
+          <View key={line} className="flex-row gap-1.5">
+            <Text variant="caption" tone="muted">
+              •
+            </Text>
+            <Text variant="caption" tone="muted" className="flex-1">
+              {line}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
