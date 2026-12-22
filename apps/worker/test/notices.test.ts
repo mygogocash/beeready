@@ -2,6 +2,7 @@ import { DEFAULT_NOTICE_PREFS, OFFICIAL_DATES, addDays, studyNotice, type KruNot
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
+import { saveSetting } from "../src/kru/settings";
 import { notify, runNoticeJob, savePrefs } from "../src/notices";
 import type { UserProgress } from "../src/progress-do";
 import { Client } from "./helpers";
@@ -82,7 +83,8 @@ describe("notifications", () => {
 
 	it("job: official dates 7 days before, from 08:00, once", async () => {
 		const { userId } = await signUp();
-		const apply = OFFICIAL_DATES.find((d) => d.type === "apply")!;
+		const apply = { ...OFFICIAL_DATES.find((d) => d.type === "apply")!, confirmed: true };
+		await saveSetting(env.DB, "official-dates", [apply]);
 		const day = addDays(apply.day, -7);
 		await runNoticeJob(env, ns, bkk(day, "07:45"));
 		expect((await inbox(userId)).filter((x) => x.kind === "dates")).toHaveLength(0);
