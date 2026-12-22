@@ -14,6 +14,20 @@
      "text": "ข้อสอบเติมคำมักมีตัวเลือกเป็นกริยาคำเดียวกันหลายรูป เช่น go goes going gone อย่าเพิ่งแปลทั้งประโยค ให้มองหา **ประธาน** **คำบอกเวลา** และ **คำเชื่อม** ก่อน 3 จุดนี้บอกได้ว่าต้องใช้รูปไหน"
     },
     {
+     "type": "paragraph",
+     "text": "ถ้าเพิ่งเริ่มเรียน รู้จัก 5 คำนี้ก่อน บทนี้ใช้ทุกคำ"
+    },
+    {
+     "type": "list",
+     "items": [
+      "**ประธาน** : ผู้ทำ อยู่หน้าประโยค เช่น Tom, She, The boys",
+      "**กริยา** : คำบอกการกระทำ เช่น go, eat, watch",
+      "**กริยาช่อง 1 · 2 · 3** : กริยาคำเดียวมี 3 รูป เช่น go went gone และ eat ate eaten ช่อง 1 ใช้กับเรื่องปัจจุบัน ช่อง 2 ใช้กับอดีต ช่อง 3 ใช้หลัง has have had",
+      "**V.ing** : กริยาเติม ing เช่น going บอกว่ากำลังทำอยู่",
+      "**กรรม** : สิ่งที่ถูกกระทำ ตามหลังกริยา เช่น her dog ใน Mina walks her dog"
+     ]
+    },
+    {
      "type": "diagram",
      "svg": {
       "wide": "<svg viewBox=\"0 0 720 162\" width=\"100%\" style=\"max-width:720px;display:block\" role=\"img\" aria-label=\"เส้นเวลา yesterday went every day goes tomorrow will go\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M16.0 70.0 L700.0 70.0\" stroke=\"#3B2416\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M695 64 L704 70 L695 76 Z\" fill=\"#3B2416\"/><circle cx=\"130.7\" cy=\"70\" r=\"7\" fill=\"#C98A00\" stroke=\"#fff\" stroke-width=\"2\"/><text xml:space=\"preserve\" x=\"130.7\" y=\"32.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">yesterday</text><text xml:space=\"preserve\" x=\"130.7\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">อดีต</text><rect x=\"100.8\" y=\"88.0\" width=\"59.7\" height=\"34.0\" rx=\"17\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"130.7\" y=\"111.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">went</text><circle cx=\"270.0\" cy=\"70\" r=\"4\" fill=\"#2B7FC4\"/><circle cx=\"300.0\" cy=\"70\" r=\"4\" fill=\"#2B7FC4\"/><circle cx=\"330.0\" cy=\"70\" r=\"4\" fill=\"#2B7FC4\"/><circle cx=\"360.0\" cy=\"70\" r=\"4\" fill=\"#2B7FC4\"/><circle cx=\"390.0\" cy=\"70\" r=\"4\" fill=\"#2B7FC4\"/><circle cx=\"420.0\" cy=\"70\" r=\"4\" fill=\"#2B7FC4\"/><circle cx=\"450.0\" cy=\"70\" r=\"4\" fill=\"#2B7FC4\"/><text xml:space=\"preserve\" x=\"360.0\" y=\"32.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#2B7FC4\">every day</text><text xml:space=\"preserve\" x=\"360.0\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">ทุกวัน</text><rect x=\"330.9\" y=\"88.0\" width=\"58.2\" height=\"34.0\" rx=\"17\" fill=\"#D6EFFC\" stroke=\"#2B7FC4\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"360.0\" y=\"111.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">goes</text><circle cx=\"589.3\" cy=\"70\" r=\"7\" fill=\"#C98A00\" stroke=\"#fff\" stroke-width=\"2\"/><text xml:space=\"preserve\" x=\"589.3\" y=\"32.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#C98A00\">tomorrow</text><text xml:space=\"preserve\" x=\"589.3\" y=\"52.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"14\" font-weight=\"400\" fill=\"#7A5C48\">อนาคต</text><rect x=\"553.7\" y=\"88.0\" width=\"71.2\" height=\"34.0\" rx=\"17\" fill=\"#FFF1C7\" stroke=\"#C98A00\" stroke-width=\"1.5\"/><text xml:space=\"preserve\" x=\"589.3\" y=\"111.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#3B2416\">will go</text><text xml:space=\"preserve\" x=\"360.0\" y=\"152.0\" text-anchor=\"middle\" font-family=\"Sarabun, sans-serif\" font-size=\"15\" font-weight=\"400\" fill=\"#7A5C48\">เห็นคำบอกเวลา ก็รู้ทันทีว่ากริยาต้องเป็นรูปไหน</text></svg>",
@@ -45,7 +59,7 @@
      "items": [
       "หาประธาน: **Tom** มีคนเดียว",
       "หาคำบอกเวลา: **every evening** คือทำเป็นประจำ ใช้กริยาช่อง 1",
-      "ประธานคนเดียว กับกริยาช่อง 1 ต้องเติม s หรือ es กริยาที่ลงท้าย ch sh s x o เติม es: watch เป็น **watches**"
+      "ประธานคนเดียว กับกริยาช่อง 1 ต้องเติม s ถ้ากริยาลงท้าย ch sh s x o ให้เติม es เพื่อออกเสียงได้ (watchs อ่านไม่ได้) watch จึงเป็น **watches**"
      ]
     }
    ]
@@ -63,7 +77,7 @@
      "items": [
       "**He · She · It · ชื่อคนเดียว เช่น Somchai** : เติม s หรือ es เช่น works, goes, has, is",
       "**I · You · We · They · คนหลายคน เช่น The boys** : ไม่เติม เช่น work, go, have, are",
-      "**Every / Each + คำนาม เช่น Every student** : นับเป็นหนึ่ง: has, is",
+      "**Every / Each + คำนาม เช่น Every student** : พูดถึงทีละคน จึงนับเป็นหนึ่ง: has, is",
       "**A and B เช่น Tom and Ann** : นับเป็นสอง: have, are"
      ]
     },
@@ -77,7 +91,7 @@
     },
     {
      "type": "trap",
-     "text": "**Neither A nor B** และ **Either A or B** ให้กริยาผันตาม **B** ซึ่งอยู่ใกล้กริยาที่สุด"
+     "text": "**Neither A nor B** และ **Either A or B** ให้กริยาผันตาม **B** ซึ่งอยู่ใกล้กริยาที่สุด เช่น Either the students or the teacher **has** the key เพราะ B คือ the teacher มีคนเดียว"
     },
     {
      "type": "example",
