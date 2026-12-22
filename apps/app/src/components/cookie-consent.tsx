@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { NoticeToast, Sticker, Text } from '@/components/bee';
+import { TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
 import { setConsent, useConsent } from '@/lib/consent';
 
 /**
@@ -203,6 +204,8 @@ export function CookieConsent() {
   // The free exam's buttons and the full ranking's own row sit at the bottom: no chip over them.
   const path = usePathname();
   const noChip = path === '/free-rank' || path === '/free' || path === '/kru/receipt' || path === '/kru/lesson';
+  // Signed-in pages in LINE have the bottom tab bar: the chip sits above it, never over its first tab.
+  const overTabs = /^\/kru(\/|$)/.test(path) && path !== '/kru/privacy' && path !== '/kru/terms' && showTabBar();
   const ours = /^\/(kru|free|login|register|forgot-password|reset-password|phone-auth|about|faq|contact)(\/|$)/.test(path);
   const shared = useConsent();
   const [ready, setReady] = useState(false);
@@ -293,7 +296,7 @@ export function CookieConsent() {
           accessibilityRole="button"
           accessibilityLabel="ตั้งค่าคุกกี้"
           onPress={() => setPrefs(true)}
-          style={[{ position: 'fixed', boxShadow: '0 4px 0 rgba(74,44,28,.9)' } as object]}
+          style={[{ position: 'fixed', boxShadow: '0 4px 0 rgba(74,44,28,.9)', ...(overTabs ? { bottom: `calc(${TAB_BAR_HEIGHT + TAB_BAR_GAP}px + max(12px, env(safe-area-inset-bottom)))` } : null) } as object]}
           className="bottom-3 left-3 z-30 min-h-[40px] flex-row items-center gap-2 rounded-full border-[1.5px] border-cocoa-900 bg-white px-4 md:bottom-6 md:left-6"
         >
           <Text weight="bold" className="text-[15px]">
