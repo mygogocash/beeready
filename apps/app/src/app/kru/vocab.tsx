@@ -8,7 +8,7 @@ import { BackLink, KruPage } from '@/components/kru/page';
 import { VOCAB_GROUPS, type VocabWord } from '@/lib/vocab-hub';
 
 /**
- * DESIGN DRAFT (vocab hub, L 2026-12-22): every English word set in one place. The lesson shows the
+ * Vocab hub (L, 2026-12-22): every English word set in one place. The lesson shows the
  * first 20 of each group; this page has the full set, a search box and a hide-meaning switch to self-test.
  */
 export default function VocabHubPage() {
@@ -19,14 +19,20 @@ export default function VocabHubPage() {
   const total = VOCAB_GROUPS.reduce((n, g) => n + g.words.length, 0);
   const words: VocabWord[] = useMemo(() => {
     const t = q.trim().toLowerCase();
-    if (t) return VOCAB_GROUPS.flatMap((g) => g.words).filter((w) => w.en.toLowerCase().includes(t) || w.th.includes(t));
+    if (t) {
+      // Exact word first, then words that start with it, then the rest (a search for "rest" shows rest before interest).
+      const rank = (w: VocabWord) => (w.en.toLowerCase() === t ? 0 : w.en.toLowerCase().startsWith(t) ? 1 : 2);
+      return VOCAB_GROUPS.flatMap((g) => g.words)
+        .filter((w) => w.en.toLowerCase().includes(t) || w.th.includes(t))
+        .sort((a, b) => rank(a) - rank(b));
+    }
     return VOCAB_GROUPS.find((g) => g.id === group)?.words ?? [];
   }, [group, q]);
 
   return (
     <KruPage testID="kru-vocab">
       <BackLink href="/kru/lesson?id=a-en-vocab" label="กลับไปบทเรียน" />
-      <ListHeader tag="ภาษาอังกฤษ" count={`${total} คำ`} title="คลังคำศัพท์" sub="ศัพท์ครูและงานราชการที่ออกสอบ แยกเป็นกลุ่ม ค้นหาได้ทั้งอังกฤษและไทย" />
+      <ListHeader tag="ภาษาอังกฤษ" count={`${total.toLocaleString('en-US')} คำ`} title="คลังคำศัพท์" sub="ศัพท์ที่ออกสอบครูผู้ช่วย แยกเป็นกลุ่ม ค้นหาได้ทั้งอังกฤษและไทย" />
       <TextField value={q} onChange={setQ} placeholder="ค้นหาคำศัพท์ เช่น policy หรือ นโยบาย" testID="vocab-search" />
       {q.trim() ? null : (
         <Tabs testID="vocab-groups" items={VOCAB_GROUPS.map((g) => ({ id: g.id, label: g.title, count: g.words.length }))} value={group} onChange={setGroup} />
