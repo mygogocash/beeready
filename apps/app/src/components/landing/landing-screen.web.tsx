@@ -171,7 +171,7 @@ export function LandingScreen() {
                 </P>
                 <div className="br-ctas">
                   <SemanticLink href="/free" className="br-btn br-btn-dark">
-                    ลองทำข้อสอบฟรี 1 ชุดเต็ม
+                    ลองทำข้อสอบฟรี 10 ข้อ
                   </SemanticLink>
                   <SemanticLink href="/login" className="br-btn br-btn-outline">
                     ลงทะเบียน
