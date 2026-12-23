@@ -4,6 +4,8 @@ import { type Context, Hono } from 'hono';
 import type { BillingUser } from './billing';
 import type { Env } from './env';
 import { loadSettings, savedPromo } from './kru/settings';
+import { isChoosing, signupPick } from './signup-plan';
+import { passUntil } from './billing';
 
 /**
  * Launch promo: the first PROMO_SPOTS sign-ups get full access free for PROMO_DAYS days (no card),
@@ -72,6 +74,8 @@ export async function hasClaim(env: Env, userId: string): Promise<boolean> {
 export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<void> {
   // Fast path: returning users already have a claim row, avoiding 2 D1 writes and the COUNT scan.
   if (await hasClaim(env, userId)) return;
+  // Someone who picked a paid package while payment is open has no free period until they choose it.
+  if (isChoosing(env, await signupPick(env, userId), ((await passUntil(env, userId)) ?? 0) > now)) return;
   await loadSettings(env.DB);
   const { spots, days, trialDays, promoId } = promoConfig(env, now);
   const promo = await env.DB.prepare(

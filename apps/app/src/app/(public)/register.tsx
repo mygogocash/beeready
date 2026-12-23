@@ -22,7 +22,8 @@ import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
 import { cancelLiffAutoLogin } from '@/lib/liff-auto-login';
-import { checkoutHref, getPlanIntent, usePlanIntent } from '@/lib/plan-intent';
+import { getPlanIntent, usePlanIntent } from '@/lib/plan-intent';
+import { payForPick } from '@/lib/plan-pick';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -41,7 +42,8 @@ export default function Register() {
     if (!done) return;
     // Picked a paid plan on /plans (LINE mini app): on to paying for it.
     const plan = getPlanIntent();
-    router.replace(plan ? checkoutHref(plan) : '/kru');
+    if (plan) void payForPick(plan);
+    else router.replace('/kru');
   }, [done]);
   // Signed in without a profile (social sign-up), or the email sign-up just done: step 1 or 2.
   return (
@@ -183,7 +185,8 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
         return;
       }
       const plan = getPlanIntent();
-      router.replace(plan ? checkoutHref(plan) : '/register?step=2');
+      if (plan) await payForPick(plan);
+      else router.replace('/register?step=2');
     } catch (err) {
       setErrors({ form: formError(err) ?? '', ...fieldErrors(err) });
     } finally {

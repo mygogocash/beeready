@@ -1,9 +1,9 @@
-import { type BillingStatus, DEFAULT_PRICING, KRU_CATALOG, type PassPlan } from '@beeready/shared';
+import { type BillingStatus, DEFAULT_PRICING, type PassPlan } from '@beeready/shared';
 import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
-import { PT, PayMethods, PlanCard } from '@/app/kru/plans';
+import { PLAN_POINTS as POINTS, PT, PayMethods, PlanCard } from '@/app/kru/plans';
 import { Button, EdgeRow, Sticker } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { KruPage } from '@/components/kru/page';
@@ -16,9 +16,6 @@ import { checkoutHref, clearPlanIntent, savePlanIntent } from '@/lib/plan-intent
 import { openLineOa } from '@/lib/support';
 import { useTrialDays } from '@/lib/trial-days';
 
-const LESSONS_A = KRU_CATALOG.lessons.filter((l) => l.partId === 'a').length;
-/** Every card opens the same things; only the days and price differ. */
-const POINTS = ['ข้อสอบบุฟเฟต์ ฝึกได้ทุกวัน', 'เฉลยพร้อมเหตุผลทุกข้อ', `${LESSONS_A} บทเรียน ภาค ก`, 'รู้ทันทีว่าควรเน้นตรงไหน'];
 
 /**
  * /plans (L, 2026-12-23): the package page the LINE cards open, in the LINE mini app only; any other browser gets the

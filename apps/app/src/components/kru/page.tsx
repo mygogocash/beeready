@@ -407,7 +407,7 @@ function TrialEndedPopup() {
     if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(LOCK_SEEN, '1');
     setSeen(true);
   };
-  const show = !!me && me.trial.state === 'expired' && !seen && !NO_LOCK.includes(path);
+  const show = !!me && me.trial.state === 'expired' && !me.trial.choosingPlan && !seen && !NO_LOCK.includes(path);
   return (
     <NoticePopup
       visible={show}
@@ -482,11 +482,13 @@ export function BackLink({ href, label = 'กลับ' }: { href: Href; label?:
 /** Shown instead of a lesson or set after the free trial ends. */
 export function TrialGate() {
   const trialDays = useTrialDays();
+  const me = useKruMe({ redirect: false, requireProfile: false });
+  const choosing = !!me?.trial.choosingPlan;
   return (
     <Card testID="trial-gate" tone="cream" size="panel" className="items-center gap-4">
       <Sticker name="state-lock" size={104} />
       <Text variant="h3" className="text-center">
-        {`ทดลองใช้ฟรีครบ ${trialDays} วันแล้ว`}
+        {choosing ? 'เลือกแพ็กเกจเพื่อเริ่มเรียน' : `ทดลองใช้ฟรีครบ ${trialDays} วันแล้ว`}
       </Text>
       <Text className="max-w-[520px] text-center">
         {isNativeCompanionMode()

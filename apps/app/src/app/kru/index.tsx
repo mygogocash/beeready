@@ -38,7 +38,8 @@ import {
   useKruData,
   useKruMe,
 } from "@/lib/kru-hooks";
-import { checkoutHref, usePlanIntent } from "@/lib/plan-intent";
+import { usePlanIntent } from "@/lib/plan-intent";
+import { payForPick } from "@/lib/plan-pick";
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art and Thai subtitle. */
 const PART_LOOK: Record<
@@ -73,7 +74,7 @@ export default function KruHome() {
   const buying = usePlanIntent();
   const toCheckout = !!me?.profile && buying !== null;
   useEffect(() => {
-    if (toCheckout && buying) router.replace(checkoutHref(buying));
+    if (toCheckout && buying) void payForPick(buying);
   }, [toCheckout, buying]);
   // The learner's data loads for the learner shown, and only once known: another learner signing in
   // (another tab) remounts the page, so nothing of the one before stays on screen (an open

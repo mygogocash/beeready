@@ -78,6 +78,7 @@ import { type Context, Hono } from 'hono';
 
 import type { Env } from '../env';
 import { PLACEHOLDER_EMAIL, passUntil } from '../billing';
+import { isChoosing, signupPick } from '../signup-plan';
 import { deletePushToken, listNotices, loadPrefs, markRead, savePrefs, savePushToken, validPushToken } from '../notices';
 import { kruObjectName, type UserProgress } from '../progress-do';
 import { promoConfig } from '../promo';
@@ -541,19 +542,26 @@ export function kruRoutes(deps: KruDeps) {
     // The trial counts from joining ครูผู้ช่วย (the first profile save), not from when the account
     // was made: an older BeeReady account that joins now still gets the full trial.
     const now = Date.now();
-    const [enrolledAt, rawPass, claim] = await Promise.all([
+    const [enrolledAt, rawPass, claim, pick] = await Promise.all([
       store.enrolledAt(),
       passUntil(c.env, user.id),
       c.env.DB.prepare(`SELECT kind, expires_at FROM promo_claim WHERE user_id = ?`).bind(user.id).first<{ kind: string; expires_at: number }>(),
+      signupPick(c.env, user.id),
     ]);
     // Lessons and practice need the profile first (register step 1): it starts the trial clock.
     if (opts.needAccess && enrolledAt === null) return { error: Response.json({ error: 'profile_required' }, { status: 403, headers: noStore }) };
     const validPass = rawPass && rawPass > now ? rawPass : null;
     const paid = validPass !== null;
-    const baseTrial = trialStatus(enrolledAt ?? now, now, paid, promoConfig(c.env).trialDays);
-    const promoActive = !paid && claim?.kind === 'promo' && claim.expires_at > now;
+    // An account that picked a free trial after first picking a paid package counts its trial from that choice.
+    const trialStart = pick?.freeAt != null ? Math.max(enrolledAt ?? now, pick.freeAt) : (enrolledAt ?? now);
+    const baseTrial = trialStatus(trialStart, now, paid, promoConfig(c.env).trialDays);
+    const choosing = isChoosing(c.env, pick, paid);
+    const promoActive = !paid && !choosing && claim?.kind === 'promo' && claim.expires_at > now;
     let trial: TrialStatus;
-    if (promoActive) {
+    if (choosing) {
+      // Payment is open and a paid package was picked: no free days until it is paid or the free trial is chosen.
+      trial = { ...baseTrial, state: 'expired', daysLeft: 0, hasAccess: false, passUntil: null, planSource: 'expired', choosingPlan: pick.plan };
+    } else if (promoActive) {
       const promoLastDay = bangkokDay(claim.expires_at);
       const promoDaysLeft = Math.max(1, daysBetween(bangkokDay(now), promoLastDay) + 1);
       const longer = promoLastDay > baseTrial.lastDay;

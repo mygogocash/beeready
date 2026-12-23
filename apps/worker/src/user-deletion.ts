@@ -43,6 +43,8 @@ const DAY_MS = 86_400_000;
 export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
   { table: 'pass', column: 'user_id' },
   { table: 'promo_claim', column: 'user_id' },
+  // The plan picked on a package card before sign-up (signup-plan.ts).
+  { table: 'signup_plan', column: 'user_id' },
   // PromptPay orders (promptpay.ts). Slip objects in SLIP_R2 are deleted in deleteAccount; `used_slip` is never deleted.
   { table: 'pp_order', column: 'user_id' },
   // Unique usernames (kru/routes.ts): freed when the account goes.

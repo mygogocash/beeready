@@ -186,6 +186,8 @@ export const api = {
     return request<AccessResponse>('GET', `/api/access?${q}`);
   },
   billingStatus: () => request<BillingStatus>('GET', '/api/billing/status'),
+  /** The package picked before sign-up ('free' = choose the free trial instead); the server ignores it while payment is off. */
+  signupPlan: (plan: PassPlan | 'free') => request<{ ok: boolean; active: boolean }>('POST', '/api/billing/signup-plan', { plan }),
   /** Stripe Checkout URL for a one-time pass: the app sends the browser there. */
   billingCheckout: (plan: PassPlan, userId: string, opts?: { returnTo?: '/kru/plans' | '/account'; checkoutKey?: string }) =>
     request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId, ...opts }),

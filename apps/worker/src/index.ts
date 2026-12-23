@@ -61,6 +61,7 @@ import { adminBankRoutes } from './admin-bank';
 import { adminStatsRoutes } from './admin-stats';
 import { readJsonLimited } from './http';
 import { promoConfig, promoRoutes } from './promo';
+import { signupPlanRoutes } from './signup-plan';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
 import { countingD1 } from './counting-d1';
 import { type Env, appleEnabled, appleWebEnabled, emailVerificationOn, firebaseWebConfig, googleEnabled, lineEnabled, phoneEnabled } from './env';
@@ -220,6 +221,7 @@ promptpayRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: st
 passSlipRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
 
 promoRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
+signupPlanRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
 
 accessRoutes(
   app,

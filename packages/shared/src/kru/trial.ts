@@ -24,6 +24,8 @@ export interface TrialStatus {
   passUntil?: number | null;
   /** Source of the learner's current plan state. */
   planSource?: 'pass' | 'promo' | 'trial' | 'expired';
+  /** Set while payment is open and the account picked a paid package but has not paid: it has no free period, and the app sends it to pay for this plan. */
+  choosingPlan?: 'month' | 'year' | null;
 }
 
 export function trialStatus(signedUpAtMs: number, nowMs: number, paid = false, trialDays = TRIAL_DAYS): TrialStatus {
@@ -36,7 +38,7 @@ export function trialStatus(signedUpAtMs: number, nowMs: number, paid = false, t
 
 /** The header pill: "ทดลองฟรี เหลือ 5 วัน", "ทดลองฟรีหมดแล้ว", or nothing for paid plans. */
 export function trialPillText(status: TrialStatus): string | null {
-  if (status.state === 'paid') return null;
+  if (status.state === 'paid' || status.choosingPlan) return null;
   if (status.state === 'expired') return 'ทดลองฟรีหมดแล้ว';
   return `ทดลองฟรี เหลือ ${status.daysLeft} วัน`;
 }
