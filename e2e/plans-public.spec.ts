@@ -18,6 +18,7 @@ test.describe('in the LINE mini app', () => {
     await page.getByTestId('plans-buy-month').click();
 
     await expect(page).toHaveURL(/\/register/);
+    await expect(page.getByText('สมัครแพ็กเกจรายเดือน 30 วัน')).toBeVisible();
     const name = `buy${Date.now().toString().slice(-9)}`;
     await page.getByTestId('reg-username').fill(name);
     await page.getByTestId('reg-email').fill(`${name}@example.com`);
@@ -39,6 +40,7 @@ test.describe('in the LINE mini app', () => {
     await page.goto('/plans');
     await page.getByTestId('plans-buy-year').click();
     await expect(page).toHaveURL(/\/register/);
+    await expect(page.getByText('สมัครแพ็กเกจรายปี 365 วัน')).toBeVisible();
     await page.goto('/plans');
     await page.getByTestId('plans-buy-free').click();
     await expect(page).toHaveURL(/\/register/);

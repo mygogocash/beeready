@@ -22,7 +22,7 @@ import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
 import { cancelLiffAutoLogin } from '@/lib/liff-auto-login';
-import { checkoutHref, getPlanIntent } from '@/lib/plan-intent';
+import { checkoutHref, getPlanIntent, usePlanIntent } from '@/lib/plan-intent';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -88,6 +88,9 @@ function StepOneFor({ signedInAs, defaultName, defaultEmail }: { signedInAs: str
 
 function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedInAs: string | null; defaultName: string; defaultEmail: string; onCreated: (userId: string) => void }) {
   const trialDays = useTrialDays();
+  // The line follows the card picked on /plans (L, 2026-12-23); without a paid plan it is the free trial.
+  const plan = usePlanIntent();
+  const pack = plan && { year: { name: 'รายปี', days: 365 }, month: { name: 'รายเดือน', days: 30 } }[plan];
   const signedIn = signedInAs !== null;
   // Username (unique): starts from the sign-up name only when that is already a valid one.
   const [nickname, setNickname] = useState(suggestedUsername(defaultName));
@@ -235,9 +238,9 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
       <AuthIntro sticker="bee-free-trial" pinned />
       <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
         <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
-        <Text variant="h3">{`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`}</Text>
+        <Text variant="h3">{pack ? `สมัครแพ็กเกจ${pack.name} ${pack.days} วัน` : `สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`}</Text>
         <Text variant="small" tone="muted">
-          {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${trialDays} วัน`}
+          {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${pack?.days ?? trialDays} วัน`}
         </Text>
         <UsernameField
           value={nickname}
