@@ -64,6 +64,13 @@ export default function FreeRoundScreen() {
   const [answers, setAnswers] = useState<(number | null)[]>([]);
   const [index, setIndex] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
+  // The Worker's start token: with it the play is ranked on the Worker's clock (a play without one is graded only).
+  const [token, setToken] = useState<string | undefined>(undefined);
+  const begin = () => {
+    setStartedAt(Date.now());
+    setToken(undefined);
+    api.freeRoundStart().then((t) => setToken(t.token), () => undefined);
+  };
   const [profile, setProfile] = useState<FreePlayerProfile>({});
   const [rank, setRank] = useState<FreeRankResponse | null>(null);
   const player = useMemo(() => (typeof window !== 'undefined' ? freePlayerId() : ''), []);
@@ -123,7 +130,7 @@ export default function FreeRoundScreen() {
     const saved = savedFreeProfile();
     if (saved) {
       setProfile(saved);
-      setStartedAt(Date.now());
+      begin();
       setStage('test');
     } else setStage('pre');
   }
@@ -151,7 +158,7 @@ export default function FreeRoundScreen() {
             onDone={(p) => {
               saveFreeProfile(p);
               setProfile(p);
-              setStartedAt(Date.now());
+              begin();
               setStage('test');
             }}
           />
@@ -168,7 +175,7 @@ export default function FreeRoundScreen() {
         ) : stage === 'return' && rank?.me ? (
           <Result round={round} answers={rank.me.answers} rank={rank} returning left={left} />
         ) : (
-          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile }} left={left} />
+          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile, token }} left={left} />
         )}
         {!failed && (round || (stage === 'intro' && !starting)) && stage !== 'pre' && stage !== 'test' ? <Byline className={stage === 'intro' ? 'pb-2' : 'pt-10'} /> : null}
       </View>
@@ -295,7 +302,7 @@ function Result({
   round: FreeRound;
   answers: (number | null)[];
   /** A new play: counted in today's ranking. */
-  play?: { player: string; durationMs: number; profile: FreePlayerProfile };
+  play?: { player: string; durationMs: number; profile: FreePlayerProfile; token?: string };
   rank?: FreeRankResponse;
   /** Same-day return: the ranking first, then this result. */
   returning?: boolean;

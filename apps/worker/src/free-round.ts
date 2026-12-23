@@ -113,6 +113,40 @@ function roundOf(round: number): FreeRound {
   };
 }
 
+
+/**
+ * The ranking time is the Worker's own clock, never the browser's. "เริ่มทำ" asks for a start token
+ * (the round and the moment, signed with the Worker's secret); the grade request sends it back, and
+ * the time taken is now minus that moment. A set cannot be sent faster than a person can read it
+ * (MIN_MS_PER_QUESTION each), and a play without a valid token is graded but never ranked.
+ */
+export const MIN_MS_PER_QUESTION = 1500;
+
+async function hmacHex(secret: string, text: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(`free-round:${secret}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function freeStartToken(secret: string, round: number, startedAt: number): Promise<string> {
+  const body = `${round}.${startedAt}`;
+  return `${body}.${await hmacHex(secret, body)}`;
+}
+
+/** The moment a valid token for this round was issued, or null. */
+export async function freeStartedAt(secret: string, round: number, token: unknown): Promise<number | null> {
+  if (typeof token !== 'string' || token.length > 100) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [r, at, mac] = parts as [string, string, string];
+  if (Number(r) !== round || !/^\d{10,16}$/.test(at)) return null;
+  const want = await hmacHex(secret, `${r}.${at}`);
+  if (want.length !== mac.length) return null;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ mac.charCodeAt(i);
+  return diff === 0 ? Number(at) : null;
+}
+
 export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
   app.get('/free-round', (c) => {
     const now = Date.now();
@@ -120,6 +154,16 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const body: FreeRoundResponse = { current: roundOf(r), previous: r > KRU_ROUND_BASE ? roundOf(r - 1) : null, now };
     // Same for everyone for a while: a short public cache keeps a QR-scan crowd off the Worker.
     return c.json(body, 200, { 'Cache-Control': 'public, max-age=30' });
+  });
+
+  app.post('/free-round/start', async (c) => {
+    const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+    if (!(await c.env.ANSWER_CHECK_LIMIT.limit({ key: `free-start:${ip}` })).success) {
+      return c.json({ error: 'too_many_checks' }, 429, { 'Retry-After': '60' });
+    }
+    const now = Date.now();
+    const round = roundAt(now);
+    return c.json({ round, token: await freeStartToken(c.env.BETTER_AUTH_SECRET, round, now) }, 200, { 'Cache-Control': 'no-store' });
   });
 
   app.post('/free-round/grade', async (c) => {
@@ -139,6 +183,11 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const ids = roundIds(body.round);
     const answers = body.answers;
     if (!Array.isArray(answers) || answers.length !== ids.length) return c.json({ error: 'invalid_answers' }, 400);
+    // With a valid start token the time is the Worker's own, and a set sent faster than a person
+    // can read it is refused (no answers given back). Without one it is only graded, never ranked.
+    const startedAt = await freeStartedAt(c.env.BETTER_AUTH_SECRET, body.round, body.token);
+    const takenMs = startedAt === null ? null : Date.now() - startedAt;
+    if (takenMs !== null && takenMs < MIN_MS_PER_QUESTION * ids.length) return c.json({ error: 'too_fast' }, 400);
     const results: FreeRoundGradeResponse['results'] = [];
     for (let i = 0; i < ids.length; i++) {
       const q = roundQuestion(ids[i]!)!;
@@ -151,9 +200,9 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const out: FreeRoundGradeResponse = { results };
     // The daily ranking: the first play of today's set by this visitor counts (a retake doesn't).
     const player = cleanPlayer(body.player);
-    if (player && body.round === r) {
+    if (player && body.round === r && takenMs !== null) {
       const score = results.filter((x) => x.correct).length;
-      const ms = Math.min(Math.max(0, Math.floor(Number(body.durationMs) || 0)), 6 * 3_600_000);
+      const ms = Math.min(takenMs, 6 * 3_600_000);
       const p = cleanProfile(body.profile);
       await c.env.DB.prepare(
         `INSERT OR IGNORE INTO free_play (round, player, nickname, education, major, attempt, score, ms, answers, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
