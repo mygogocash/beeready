@@ -282,7 +282,7 @@ export default function PartPage() {
               <NumberedRow
                 art={<Sticker name="prop-checklist" size={72} />}
                 title="ทำแล้ว"
-                meta={`${h.passed.length + h.below.length + h.inProgress.length} ชุด`}
+                meta={`${h.passed.length + h.below.length} ชุด${h.inProgress.length ? ` · ค้างอยู่ ${h.inProgress.length} ชุด` : ''}`}
                 href={`/kru/history?part=${part.id}&tab=${h.passed.length ? 'passed' : h.below.length ? 'below' : h.inProgress.length ? 'inProgress' : 'passed'}`}
                 testID="part-done-row"
               />
