@@ -24,7 +24,7 @@ import { ApiError, api } from '@/lib/api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 import { copyText } from '@/lib/share';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
-import { hasLineApp, lineOaMessageUrl, openLineOa } from '@/lib/support';
+import { lineOaMessageUrl } from '@/lib/support';
 
 import { NativeCompanionNotice, PT } from './plans';
 import { usePaymentsOpen } from '@/lib/payments-open';
@@ -185,88 +185,6 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
   );
 }
 
-/**
- * After a Stripe PromptPay payment (L, 2026-12-23): the plan is already open, and the slip can be sent
- * to the LINE OA as a financial record. Nothing waits for it. Phones open LINE with the message typed
- * in; a computer cannot do that, so it shows the message to copy. Card payers have no slip and never see it.
- */
-function SlipToLine({ paymentId }: { paymentId: string }) {
-  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
-  const [receiptNo, setReceiptNo] = useState<string | null>(null);
-  const me = getKruMe();
-  const phone = hasLineApp();
-
-  // The receipt number is what the team sees in the admin; the webhook may write it a moment after Stripe answers.
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      for (let i = 0; i < 5 && alive; i++) {
-        if (i > 0) await new Promise((r) => setTimeout(r, 1500));
-        const rows = await api.billingHistory().then((h) => h.rows).catch(() => []);
-        const row = rows.find((x) => x.id === paymentId);
-        if (row) {
-          if (alive) setReceiptNo(row.receiptNo);
-          return;
-        }
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [paymentId]);
-
-  const greet = 'สวัสดีค่ะ ส่งสลิปไว้เป็นหลักฐาน';
-  const lines: [string, string][] = [
-    ['ชื่อผู้ใช้', me?.profile?.username || me?.profile?.nickname || '-'],
-    receiptNo ? ['เลขที่ใบเสร็จ', receiptNo] : ['เลขคำสั่งซื้อ', orderRef(paymentId)],
-  ];
-  const msg = [greet, ...lines.map(([k, v]) => `${k}: ${v}`)].join('\n');
-  return (
-    <View testID="checkout-slip-line" className="mt-3 w-full gap-3 rounded-[18px] border-[1.5px] border-[#EADBBE] bg-[#FFFCF5] p-3 md:p-4">
-      <View className="flex-row items-center gap-3">
-        <SlipImage size={48} />
-        <View className="flex-1">
-          <PT className="text-[16px] font-bold">ฝากสลิปไว้ในไลน์ได้นะ</PT>
-          <PT className="text-[14px] leading-[22px] text-[#6A5646]">เก็บเป็นหลักฐาน ไม่ส่งก็เรียนได้เลย</PT>
-        </View>
-      </View>
-      {phone ? null : (
-        <View testID="checkout-slip-message" className="rounded-[16px] rounded-br-[4px] border-[1.5px] border-cocoa-900 bg-white px-[14px] py-[10px]">
-          <PT className="text-[14px] leading-[22px]">{greet}</PT>
-          {lines.map(([k, v]) => (
-            <PT key={k} className="text-[14px] leading-[22px]">
-              <PT className="text-[#6A5646]">{`${k}: `}</PT>
-              <PT className="font-bold">{v}</PT>
-            </PT>
-          ))}
-        </View>
-      )}
-      <View className="flex-row gap-[10px]">
-        {phone ? null : (
-          <Pressable
-            testID="checkout-slip-copy"
-            accessibilityRole="button"
-            onPress={() => void copyText(msg).then((ok) => setCopied(ok ? 'ok' : 'fail'))}
-            className="min-h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-2"
-          >
-            {copied ? null : <CopyIcon color={COCOA} />}
-            <PT className="text-[16px] font-bold">{copied === 'ok' ? 'คัดลอกแล้ว ✓' : copied === 'fail' ? 'คัดลอกไม่ได้' : 'คัดลอก'}</PT>
-          </Pressable>
-        )}
-        <Pressable
-          testID="checkout-slip-open-line"
-          accessibilityRole="link"
-          onPress={() => openLineOa(msg)}
-          className="min-h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-[#06C755] px-2"
-        >
-          <Icon name="line" size={22} />
-          <PT className="text-[17px] font-bold text-white">{phone ? 'ส่งสลิปทางไลน์' : 'เปิดไลน์'}</PT>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 /** Shrinks a big photo to a JPEG under the 2 MB slip limit (web). */
 async function fitSlip(file: File): Promise<Blob> {
   if (file.size <= SLIP_MAX_BYTES && /^image\/(jpeg|png|webp|heic)$/.test(file.type)) return file;
@@ -291,7 +209,75 @@ function SlipBox({ children, tone }: { children: ReactNode; tone: 'empty' | 'fil
   return <View className={`mt-[18px] flex-row items-center gap-[10px] rounded-[18px] border-[1.5px] p-3 md:gap-[14px] md:p-4 ${cls}`}>{children}</View>;
 }
 
-function CardPay({ plan, price, userId, email, onPaid }: { plan: PassPlan; price: number; userId: string; email?: string; onPaid: (promptpayId?: string) => void }) {
+/**
+ * After a Stripe PromptPay payment (L, 2026-12-23): the plan is already open, and the slip can be
+ * attached as a record for the team. Nothing waits for it. Card payers have no slip and never see it.
+ */
+function SlipRecord({ paymentId }: { paymentId: string }) {
+  const [state, setState] = useState<'empty' | 'sending' | 'sent' | 'failed'>('empty');
+
+  const send = async (file: File) => {
+    setState('sending');
+    try {
+      const image = await fitSlip(file);
+      for (let i = 0; ; i++) {
+        try {
+          await api.passSlip(paymentId, image);
+          break;
+        } catch (e) {
+          // The webhook may write the pass a moment after Stripe answers the page.
+          if (i >= 4 || !(e instanceof ApiError) || e.status !== 404) throw e;
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+      setState('sent');
+    } catch {
+      setState('failed');
+    }
+  };
+
+  const choose = () => {
+    if (typeof document === 'undefined') return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (f) void send(f);
+    };
+    input.click();
+  };
+
+  const [title, line] = {
+    empty: ['แนบสลิปเก็บไว้ได้นะ', 'ไม่แนบก็เรียนได้เลย'],
+    sending: ['กำลังส่งสลิป', 'รอแป๊บเดียว'],
+    sent: ['ได้สลิปแล้ว ขอบคุณนะ', 'เก็บเป็นหลักฐานให้แล้ว'],
+    failed: ['ส่งสลิปไม่สำเร็จ', 'แตะเพื่อลองอีกครั้ง'],
+  }[state] as [string, string];
+  return (
+    <Pressable
+      onPress={choose}
+      disabled={state === 'sending' || state === 'sent'}
+      accessibilityRole="button"
+      accessibilityLabel={`${title} ${line}`}
+      testID="checkout-slip-record"
+      className="w-full"
+    >
+      <SlipBox tone={state === 'sent' ? 'ok' : state === 'failed' ? 'bad' : 'empty'}>
+        <View className="h-[52px] w-[52px] items-center justify-center rounded-[14px] bg-[#FFF1CC]">
+          <SlipImage size={44} />
+        </View>
+        <View className="flex-1" testID={`checkout-slip-${state}`}>
+          <PT className="text-[16px] font-bold md:text-[17px]">{title}</PT>
+          <PT className="text-[14px] text-[#6A5646]">{line}</PT>
+        </View>
+        {state === 'sending' ? <ActivityIndicator color={COCOA} /> : state === 'sent' ? <OkIcon /> : state === 'failed' ? <BadIcon /> : null}
+      </SlipBox>
+    </Pressable>
+  );
+}
+
+function CardPay({ plan, price, userId, email, onPaid, onWait }: { plan: PassPlan; price: number; userId: string; email?: string; onPaid: (promptpayId?: string) => void; onWait: () => void }) {
   const host = useRef<View | null>(null);
   const stripeRef = useRef<{ stripe: Stripe; elements: StripeElements } | null>(null);
   const method = useRef('');
@@ -373,7 +359,9 @@ function CardPay({ plan, price, userId, email, onPaid }: { plan: PassPlan; price
     });
     setBusy(false);
     if (err) setError(err.message ?? 'ชำระไม่สำเร็จ ลองอีกครั้ง');
-    else if (paymentIntent?.status === 'succeeded' || paymentIntent?.status === 'processing') onPaid(promptpay && paymentIntent.status === 'succeeded' ? paymentIntent.id : undefined);
+    else if (paymentIntent?.status === 'succeeded') onPaid(promptpay ? paymentIntent.id : undefined);
+    // Not paid yet: the webhook opens the plan once Stripe confirms.
+    else if (paymentIntent?.status === 'processing') onWait();
   };
 
   return (
@@ -688,7 +676,7 @@ function CheckoutPageOpen() {
     isReturnFail ? 'ชำระเงินไม่สำเร็จ ลองอีกครั้งหรือใช้พร้อมเพย์' : null,
   );
   const [until, setUntil] = useState<number | null>(null);
-  // Set only when a Stripe PromptPay payment went through: the slip can then be sent on LINE.
+  // Set only when a Stripe PromptPay payment went through: the slip can then be attached.
   const [promptpayId, setPromptpayId] = useState<string | null>(null);
   const handledReturn = useRef<string | null>(null);
   const meLoaded = Boolean(me);
@@ -838,7 +826,7 @@ function CheckoutPageOpen() {
           {tab === 'card' ? <CardPay plan={plan} price={price} userId={me.user.id} email={realEmail} onPaid={(id) => {
             if (id) setPromptpayId(id);
             paid();
-          }} /> : null}
+          }} onWait={() => setPopup('wait')} /> : null}
           {tab === 'pp' ? <PromptPayPay plan={plan} onPaid={(o) => paid(o)} onReview={() => setPopup('wait')} /> : null}
           <PT className="mt-3 text-center text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
           <PT className="mt-1 text-center text-[14px] text-[#8A7767]" testID="checkout-company">{`ผู้ให้บริการ ${SITE_CONFIG.companyNameTh}`}</PT>
@@ -860,13 +848,13 @@ function CheckoutPageOpen() {
         action={{ label: 'เริ่มเรียนเลย', onPress: () => router.replace('/kru'), testID: 'checkout-paid-start' }}
         testID="checkout-paid"
       >
-        {promptpayId ? <SlipToLine paymentId={promptpayId} /> : null}
+        {promptpayId ? <SlipRecord paymentId={promptpayId} /> : null}
       </NoticePopup>
       <NoticePopup
         visible={popup === 'wait'}
         onClose={() => setPopup(null)}
         sticker="bee-hourglass"
-        title={isCardWait ? 'รอยืนยันการชำระเงิน' : 'รอยืนยันพร้อมเพย์'}
+        title={isCardWait || tab === 'card' ? 'รอยืนยันการชำระเงิน' : 'รอยืนยันพร้อมเพย์'}
         line="เปิดสิทธิ์ให้อัตโนมัติภายในไม่กี่นาที"
         action={{ label: 'กลับหน้าแรก', onPress: () => router.replace('/kru'), testID: 'checkout-wait-home' }}
         testID="checkout-wait"

@@ -20,6 +20,9 @@ export const pass = sqliteTable(
     paymentIntentId: text('payment_intent_id'),
     /** Unix ms when a refunded/disputed pass was revoked, or null while valid. */
     revokedAt: integer('revoked_at'),
+    /** The transfer slip kept as a record (pass-slips.ts): its SLIP_R2 key and when it was sent. */
+    slipKey: text('slip_key'),
+    slipAt: integer('slip_at'),
   },
   (t) => [
     index('pass_user_id_idx').on(t.userId),

@@ -2,6 +2,7 @@ import { orderRef } from '@beeready/shared'
 import Link from 'next/link.js'
 
 import { isSlipQueue, isSlipTab, SLIP_REASON_TH, slipGap, type SlipQueue, type SlipRow, type SlipTab } from '@/lib/slips'
+import { isPassSlipList } from '@/lib/pass-slips'
 import { workerAdmin } from '@/lib/worker-admin'
 import { requireStaff } from '@/studio/server'
 import { Card, Notice, PageHeader, StatCard, Table } from '@/studio/components/page'
@@ -49,12 +50,18 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   await requireStaff('admin')
   const raw = await searchParams
   const sp: SP = { tab: one(raw.tab), days: one(raw.days), plan: one(raw.plan), reason: one(raw.reason), q: one(raw.q).trim(), open: one(raw.open) }
+  const saved = sp.tab === 'saved'
   const tab: SlipTab = isSlipTab(sp.tab) ? sp.tab : 'review'
   const days = ['7', '30', '90', 'all'].includes(sp.days) ? sp.days : '30'
-  const res = await workerAdmin<SlipQueue>(process.env as Record<string, string | undefined>, `slips?tab=${tab}&days=${days}`, isSlipQueue)
+  const env = process.env as Record<string, string | undefined>
+  const [res, kept] = await Promise.all([
+    workerAdmin<SlipQueue>(env, `slips?tab=${tab}&days=${days}`, isSlipQueue),
+    workerAdmin(env, `pass-slips?days=${days}`, isPassSlipList),
+  ])
+  const keptData = kept.state === 'ok' ? kept.data : null
   const data = res.state === 'ok' ? res.data : null
   const href = (patch: Partial<SP>) => {
-    const next = { ...sp, tab: tab === 'review' ? '' : tab, days: days === '30' ? '' : days, ...patch }
+    const next = { ...sp, tab: saved ? 'saved' : tab === 'review' ? '' : tab, days: days === '30' ? '' : days, ...patch }
     const p = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][])
     const s = p.toString()
     return s ? `/payments?${s}` : '/payments'
@@ -66,6 +73,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       (!sp.reason || r.reason === sp.reason) &&
       (!q || [r.id, r.username, r.email, r.userId].some((v) => v?.toLowerCase().includes(q))),
   )
+  const keptRows = (keptData?.rows ?? []).filter(
+    (r) => (!sp.plan || r.plan === sp.plan) && (!q || [r.id, r.receiptNo, r.username, r.email, r.userId].some((v) => v?.toLowerCase().includes(q))),
+  )
   const reasons = [...new Set((data?.rows ?? []).map((r) => r.reason).filter((x): x is string => !!x))]
   const m = data?.month
   const wait = data?.oldestWaitingAt ? waited(Date.now() - data.oldestWaitingAt) : null
@@ -75,6 +85,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader icon="receipt" title="ตรวจสลิป" description="ระบบตรวจสลิปพร้อมเพย์ให้ก่อน ยอดไม่ตรงหรือสลิปที่ตรวจเองไม่ได้จะรอคุณที่นี่" />
       {res.state === 'off' && <div className="mb-4"><Notice tone="warning">ยังไม่ได้เชื่อมแอดมินกับแอป ตั้งค่า SETTINGS_PUSH_URL และ SETTINGS_WRITE_TOKEN</Notice></div>}
+      {saved && kept.state === 'error' && <div className="mb-4"><Notice tone="negative">โหลดสลิปที่เก็บไว้ไม่ได้: {kept.message}</Notice></div>}
       {res.state === 'error' && <div className="mb-4"><Notice tone="negative">โหลดสลิปไม่ได้: {res.message}</Notice></div>}
 
       <div className="grid gap-3 md:grid-cols-2">
@@ -101,18 +112,21 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {(Object.keys(TAB) as SlipTab[]).map((t) => (
           <Link key={t} href={href({ tab: t === 'review' ? '' : t, plan: '', reason: '', q: '', open: '' })} className="br-press block rounded-fu-xl">
-            <StatCard label={TAB[t].label} value={data?.counts[t] ?? '–'} unit="รายการ" note={OPEN_TABS.includes(t) ? TAB[t].note : days === 'all' ? 'ทั้งหมด' : `${days} วัน`} tone={TAB[t].tone} on={tab === t} />
+            <StatCard label={TAB[t].label} value={data?.counts[t] ?? '–'} unit="รายการ" note={OPEN_TABS.includes(t) ? TAB[t].note : days === 'all' ? 'ทั้งหมด' : `${days} วัน`} tone={TAB[t].tone} on={!saved && tab === t} />
           </Link>
         ))}
+        <Link href={href({ tab: 'saved', plan: '', reason: '', q: '', open: '' })} className="br-press block rounded-fu-xl">
+          <StatCard label="สลิปที่เก็บไว้" value={keptData?.count ?? '–'} unit="รายการ" note={days === 'all' ? 'ทั้งหมด' : `${days} วัน`} tone="neutral" on={saved} />
+        </Link>
       </div>
 
-      <Card title={meta.label} count={data ? `${rows.length} จาก ${data.counts[tab]}` : undefined} description={meta.rule} className="mt-4" flush>
+      <Card title={saved ? 'สลิปที่เก็บไว้' : meta.label} count={saved ? (keptData ? `${keptRows.length} จาก ${keptData.count}` : undefined) : data ? `${rows.length} จาก ${data.counts[tab]}` : undefined} description={saved ? 'Stripe ยืนยันเงินแล้ว ลูกค้าแนบสลิปไว้เป็นหลักฐาน ไม่ต้องตรวจ' : meta.rule} className="mt-4" flush>
         <form method="get" className="flex flex-wrap items-center gap-2 px-5 pb-4">
-          {tab !== 'review' && <input type="hidden" name="tab" value={tab} />}
-          {!OPEN_TABS.includes(tab) && (
+          {(saved || tab !== 'review') && <input type="hidden" name="tab" value={saved ? 'saved' : tab} />}
+          {(saved || !OPEN_TABS.includes(tab)) && (
             <div className="flex h-9 overflow-hidden rounded-fu-md border border-fu-line-strong text-[14px]" role="group" aria-label="ช่วงเวลา">
               {(['7', '30', '90', 'all'] as const).map((d) => (
                 <Link key={d} href={href({ days: d === '30' ? '' : d, open: '' })} className={`flex items-center px-3 ${d !== '7' ? 'border-l border-fu-line-strong' : ''} ${days === d ? 'bg-fu-selected font-medium text-fu-ink' : 'text-fu-muted hover:bg-fu-hover'}`}>
@@ -128,7 +142,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               <option key={k} value={k}>{v}</option>
             ))}
           </select>
-          {(tab === 'review' || tab === 'closed') && reasons.length > 1 && (
+          {!saved && (tab === 'review' || tab === 'closed') && reasons.length > 1 && (
             <select name="reason" defaultValue={sp.reason} aria-label="เหตุผล" className="h-9 rounded-fu-md border border-fu-line-strong bg-fu-surface px-2.5 text-[14px] text-fu-ink">
               <option value="">เหตุผล: ทั้งหมด</option>
               {reasons.map((k) => (
@@ -138,10 +152,49 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           )}
           <label className="flex h-9 min-w-64 flex-1 items-center gap-2 rounded-fu-md border border-fu-line-strong bg-fu-surface px-2.5 focus-within:border-fu-series-2">
             <Icon name="search" size={16} className="text-fu-muted" />
-            <input name="q" defaultValue={sp.q} placeholder="ค้นหา username อีเมล หรือเลขคำสั่งซื้อ" aria-label="ค้นหา" className="w-full bg-transparent text-[14px] text-fu-ink outline-none placeholder:text-fu-faint" />
+            <input name="q" defaultValue={sp.q} placeholder={saved ? 'ค้นหา username อีเมล หรือเลขที่ใบเสร็จ' : 'ค้นหา username อีเมล หรือเลขคำสั่งซื้อ'} aria-label="ค้นหา" className="w-full bg-transparent text-[14px] text-fu-ink outline-none placeholder:text-fu-faint" />
           </label>
           <button className="br-press h-9 rounded-fu-md border border-fu-line-strong bg-fu-surface px-4 text-[14px] font-medium text-fu-ink hover:bg-fu-hover">ค้นหา</button>
         </form>
+        {saved ? (
+          <Table
+            bare
+            head={['ส่งเมื่อ', 'ผู้เรียน', 'เลขที่ใบเสร็จ', 'แผน', 'ยอดที่จ่าย', '']}
+            empty={keptData && !keptRows.length ? <p className="border-t border-fu-line px-5 py-8 text-center text-[14px] text-fu-muted">ไม่มีรายการ</p> : undefined}
+          >
+            {keptRows.map((r) => {
+              const [day, time] = formatDate(r.sentAt).split(' · ')
+              return (
+                <tr key={r.id}>
+                  <td className="tabular-nums leading-5">
+                    <div>{day}</div>
+                    <div className="text-[12px] text-fu-muted">{time}</div>
+                  </td>
+                  <td className="leading-5">
+                    <div className="font-medium text-fu-ink">{r.username ?? <span className="text-fu-muted">ยังไม่ตั้ง username</span>}</div>
+                    <div className="truncate text-[12px] text-fu-muted">{r.email ?? '–'}</div>
+                  </td>
+                  <td className="font-fu-mono text-[13px]">{r.receiptNo}</td>
+                  <td>{PLAN_TH[r.plan] ?? r.plan}</td>
+                  <td className="tabular-nums">
+                    {formatTHB(r.amount)}
+                    {r.refunded && <div className="text-[12px] text-fu-muted">คืนเงินแล้ว</div>}
+                  </td>
+                  <td>
+                    <div className="flex justify-end gap-2">
+                      <a href={`/api/pass-slip/${r.id}`} target="_blank" rel="noreferrer" className="br-press inline-flex h-8 items-center rounded-fu-md border border-fu-line-strong px-3 text-[14px] font-medium text-fu-ink hover:bg-fu-hover">
+                        ดูสลิป
+                      </a>
+                      <a href={`/api/pass-slip/${r.id}?name=${r.receiptNo}`} className="br-press inline-flex h-8 items-center rounded-fu-md border border-fu-line-strong px-3 text-[14px] font-medium text-fu-ink hover:bg-fu-hover">
+                        ดาวน์โหลด
+                      </a>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </Table>
+        ) : (
         <Table
           bare
           head={['ส่งเมื่อ', 'ผู้เรียน', 'คำสั่งซื้อ', 'แผน', 'ต้องจ่าย', 'ในสลิป', LAST_HEAD[tab], '']}
@@ -173,6 +226,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             )
           })}
         </Table>
+        )}
       </Card>
       {sp.open && <SlipPanel key={sp.open} id={sp.open} closeHref={href({ open: '' })} />}
     </>

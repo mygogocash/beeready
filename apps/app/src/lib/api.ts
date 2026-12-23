@@ -209,6 +209,16 @@ export const api = {
     if (!res.ok) throw errorOf(res, data);
     return data as PromptPayOrder;
   },
+  /** After a Stripe PromptPay payment: the slip, kept as a record for the team. */
+  passSlip: async (passId: string, image: Blob): Promise<void> => {
+    const res = await fetch(`${getApiOrigin()}/api/billing/passes/${encodeURIComponent(passId)}/slip`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': image.type || 'image/jpeg' },
+      body: image,
+    });
+    if (!res.ok) throw errorOf(res, parse(await res.text()));
+  },
   /** The public free round: no sign-in. */
   freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
   freeRoundGrade: (round: number, answers: (number | null)[], play?: { player: string; durationMs: number; profile: FreePlayerProfile }) =>

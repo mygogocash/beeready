@@ -12,7 +12,7 @@ export function lineOaMessageUrl(text: string): string {
 }
 
 /** LINE for computers ignores the oaMessage link: a computer gets the add-friend page (with its QR) instead. */
-export function hasLineApp(): boolean {
+function hasLineApp(): boolean {
   if (Platform.OS !== 'web') return true;
   if (typeof navigator === 'undefined') return false;
   // iPadOS Safari says it is a Mac: the touch points tell them apart.

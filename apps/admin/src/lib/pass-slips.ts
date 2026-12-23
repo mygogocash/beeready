@@ -1,0 +1,60 @@
+/**
+ * Slips learners attached after a Stripe PromptPay payment, kept as a financial record (L, 2026-12-23).
+ * Talks to the Worker's /api/admin/pass-slips routes (pass-slips.ts). Nothing here needs a decision.
+ */
+import { workerAdminUrl } from './worker-admin'
+
+export type PassSlip = {
+  id: string
+  userId: string
+  username: string | null
+  email: string | null
+  receiptNo: string
+  plan: string
+  amount: number
+  paidAt: number
+  sentAt: number
+  refunded: boolean
+}
+export type PassSlipList = { count: number; rows: PassSlip[] }
+
+/** A Stripe PaymentIntent id, which is also the pass id. */
+export const isPassSlipId = (id: string): boolean => /^pi_[A-Za-z0-9_]{1,80}$/.test(id)
+
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const strOrNull = (v: unknown) => v === null || typeof v === 'string'
+
+export function isPassSlipList(v: unknown): v is PassSlipList {
+  if (!v || typeof v !== 'object') return false
+  const o = v as Record<string, unknown>
+  return (
+    num(o.count) &&
+    Array.isArray(o.rows) &&
+    o.rows.every((r: Record<string, unknown> | null) =>
+      !!r && typeof r.id === 'string' && isPassSlipId(r.id) && typeof r.userId === 'string' && strOrNull(r.username) && strOrNull(r.email) &&
+      typeof r.receiptNo === 'string' && typeof r.plan === 'string' && num(r.amount) && num(r.paidAt) && num(r.sentAt) && typeof r.refunded === 'boolean')
+  )
+}
+
+const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic' }
+
+/** One stored slip image, with the file extension of its type. */
+export async function fetchPassSlip(
+  env: Record<string, string | undefined>,
+  id: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: true; bytes: ArrayBuffer; type: string; ext: string } | { ok: false; status: number }> {
+  const token = env.SETTINGS_WRITE_TOKEN?.trim()
+  const url = isPassSlipId(id) ? workerAdminUrl(env, `pass-slips/${id}/file`) : null
+  if (!token || !url) return { ok: false, status: 503 }
+  try {
+    const res = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+    if (!res.ok) return { ok: false, status: res.status === 404 ? 404 : 502 }
+    const type = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
+    const ext = TYPES[type]
+    if (!ext) return { ok: false, status: 502 }
+    return { ok: true, bytes: await res.arrayBuffer(), type, ext }
+  } catch {
+    return { ok: false, status: 502 }
+  }
+}
