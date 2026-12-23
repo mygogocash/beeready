@@ -557,7 +557,7 @@ function Slip({ d, pass }: { d: LearnerDetail; pass: LearnerPass }) {
               </div>
             </div>
             <p className="mt-3 text-fu-muted">
-              บริษัท ฟอร์มูลา แอล จำกัด (FORMULA L CO., LTD.)
+              บริษัท ฟอร์มูล่า แอล จำกัด (FORMULA L CO., LTD.)
               <br />
               88 หมู่ 7 ถ.สุรินทร์-ช่องจอม ต.กังแอน อ.ปราสาท จ.สุรินทร์ 32140
               <br />

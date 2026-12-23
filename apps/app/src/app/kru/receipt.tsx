@@ -93,7 +93,7 @@ export default function ReceiptPage() {
             </View>
           </View>
           <PT className="mt-5 text-[14px] leading-[22px] text-[#5a4636]">
-            {'บริษัท ฟอร์มูลา แอล จำกัด (FORMULA L CO., LTD.)\n88 หมู่ 7 ถ.สุรินทร์-ช่องจอม ต.กังแอน อ.ปราสาท จ.สุรินทร์ 32140\nเลขประจำตัวผู้เสียภาษี 0325569001601'}
+            {'บริษัท ฟอร์มูล่า แอล จำกัด (FORMULA L CO., LTD.)\n88 หมู่ 7 ถ.สุรินทร์-ช่องจอม ต.กังแอน อ.ปราสาท จ.สุรินทร์ 32140\nเลขประจำตัวผู้เสียภาษี 0325569001601'}
           </PT>
           <View className="mt-7 border-b border-t-[1.5px] border-b-[#EADBBE] border-t-cocoa-900 py-[18px] md:flex-row md:gap-6">
             <View className="md:flex-1">
