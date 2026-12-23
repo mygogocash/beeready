@@ -24,6 +24,9 @@ function installFakeStripe() {
 			},
 		},
 	};
+	loose.charges = {
+		retrieve: async (id: string) => ({ id, payment_method_details: { type: id === "ch_pp" ? "promptpay" : "card" } }),
+	};
 	loose.paymentIntents = {
 		create: async (p: unknown) => {
 			state.checkoutParams.push(p);
@@ -311,11 +314,14 @@ describe("in-app Payment Element", () => {
 			currency: "thb",
 			amount_received: res.body.price * 100,
 			payment_method_types: ["promptpay"],
+			latest_charge: "ch_pp",
 			metadata: { user_id: id, plan: "year", source: "element" },
 		};
 		expect((await sendEvent(client, "payment_intent.succeeded", pi)).status).toBe(200);
 		expect((await sendEvent(client, "payment_intent.succeeded", pi)).status).toBe(200);
 		expect(await passes(id)).toHaveLength(1);
+		const hist = await client.request("GET", "/api/billing/history");
+		expect(hist.body.rows[0].method).toBe("promptpay");
 		// Checkout-session intents carry no source: they are granted by the session event, not here.
 		await sendEvent(client, "payment_intent.succeeded", { ...pi, id: "pi_card_2", metadata: { user_id: id, plan: "year" } });
 		expect(await passes(id)).toHaveLength(1);

@@ -4,12 +4,14 @@ Payment is off in production. Plan cards and buttons open the LINE OA, and the t
 
 `enabled` is true only when **all** of these exist on the production Worker (`beeready-prod`):
 
-| Name | What | Where it comes from |
+| Exact name | What | Where to get it |
 | --- | --- | --- |
-| `STRIPE_SECRET_KEY` | Restricted key `rk_live_...`: write on Payment Intents and Checkout Sessions, nothing else | Stripe Dashboard → Developers → API keys |
-| `STRIPE_PUBLISHABLE_KEY` | `pk_live_...` (needed for the card form) | same page |
-| `STRIPE_WEBHOOK_SECRET` | `whsec_...` of the endpoint below | Stripe Dashboard → Developers → Webhooks |
-| `PAYMENTS_OPEN` | the text `yes` | set by hand, the last step |
+| `STRIPE_SECRET_KEY` | A **restricted key** `rk_live_...` is enough (below) | https://dashboard.stripe.com/apikeys → Create restricted key |
+| `STRIPE_PUBLISHABLE_KEY` | `pk_live_...`, the "Publishable key" at the top of the same page | https://dashboard.stripe.com/apikeys |
+| `STRIPE_WEBHOOK_SECRET` | `whsec_...`, "Signing secret" of the endpoint below | https://dashboard.stripe.com/webhooks → the endpoint → Reveal |
+| `PAYMENTS_OPEN` | the text `yes` (not a secret, a plain variable) | typed by hand, the last step |
+
+**Restricted key permissions** (everything else "None"): PaymentIntents = Write, Charges = Read (the receipt reads which method paid), Checkout Sessions = Write. A full secret key `sk_live_...` also works but gives more power than needed, so use the restricted one.
 
 Webhook endpoint: `https://beeready.ing/api/billing/webhook`, with these events: `payment_intent.succeeded`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created`.
 
