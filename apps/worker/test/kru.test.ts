@@ -193,10 +193,10 @@ describe("kru accounts", () => {
 	it("signs in again with the password", async () => {
 		const client = new Client();
 		const email = `again-${Date.now()}@example.com`;
-		expect((await client.post("/api/auth/sign-up/email", { name: "a", email, password: "12345678" })).status).toBe(200);
+		expect((await client.post("/api/auth/sign-up/email", { name: "a", email, password: "honey-pass-12" })).status).toBe(200);
 		const other = new Client();
 		expect((await other.post("/api/auth/sign-in/email", { email, password: "nope-nope" })).status).toBe(401);
-		expect((await other.post("/api/auth/sign-in/email", { email, password: "12345678" })).status).toBe(200);
+		expect((await other.post("/api/auth/sign-in/email", { email, password: "honey-pass-12" })).status).toBe(200);
 		expect((await other.get("/api/kru/me")).status).toBe(200);
 	});
 });

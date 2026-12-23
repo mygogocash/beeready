@@ -156,6 +156,14 @@ describe("origin check", () => {
 		expect(cross.status).toBe(403);
 	});
 
+	it("refuses a guessable password on sign-up, and accepts a normal one", async () => {
+		const weak = await new Client().post("/api/auth/sign-up/email", { name: "w", email: `weak-${Date.now()}@example.com`, password: "password123" });
+		expect(weak.status).toBe(400);
+		expect(weak.body.code).toBe("PASSWORD_TOO_WEAK");
+		const ok = await new Client().post("/api/auth/sign-up/email", { name: "w", email: `ok-${Date.now()}@example.com`, password: "honey-pass-123" });
+		expect(ok.status).toBe(200);
+	});
+
 	it("does not check GET requests", async () => {
 		const guest = await signInGuest();
 		const res = await guest.request<ProgressSummary>("GET", "/api/progress", undefined, { origin: "https://evil.example" });

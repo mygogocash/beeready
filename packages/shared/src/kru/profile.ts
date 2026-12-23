@@ -127,6 +127,8 @@ export function beToGregorian(beYear: number): number {
 /** Day key from the 3 birthday fields (day, month 1-12, year in พ.ศ.), or null when invalid. */
 export function birthdayFromThai(day: number, month: number, beYear: number): string | null {
   const y = beToGregorian(beYear);
+  // A typed year is real only inside the life of a learner (not พ.ศ. 1997 = 1454, nor a future year).
+  if (!Number.isInteger(y) || y < 1900 || y > new Date().getUTCFullYear()) return null;
   const key = `${String(y).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   return isDayKey(key) ? key : null;
 }

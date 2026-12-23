@@ -1,4 +1,4 @@
-import type { KruSessionItem } from '@beeready/shared';
+import { isWeakPassword, WEAK_PASSWORD_MESSAGE, type KruSessionItem } from '@beeready/shared';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -327,6 +327,14 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
     // replaceUnverifiedByEmail): the person who proves the inbox is the one who last chose a password.
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // A guessable password is refused wherever one is chosen (length is Better Auth's own rule).
+        if (ctx.path === '/sign-up/email' || ctx.path === '/reset-password' || ctx.path === '/change-password') {
+          const body = ctx.body as { password?: unknown; newPassword?: unknown } | undefined;
+          const chosen = ctx.path === '/sign-up/email' ? body?.password : body?.newPassword;
+          if (typeof chosen === 'string' && chosen.length >= 8 && isWeakPassword(chosen)) {
+            throw new APIError('BAD_REQUEST', { message: 'Password is too easy to guess', code: 'PASSWORD_TOO_WEAK' });
+          }
+        }
         if (!verify || ctx.path !== '/sign-up/email') return;
         const b = ctx.body as { email?: unknown; password?: unknown; name?: unknown; callbackURL?: unknown } | undefined;
         if (b?.callbackURL !== undefined && b?.callbackURL !== null && !isValidCallbackURL(b.callbackURL, env.BETTER_AUTH_URL)) {
