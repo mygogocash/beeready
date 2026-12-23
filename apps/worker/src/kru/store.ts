@@ -278,6 +278,11 @@ export class KruStore {
     if (!this.meta('plan_start')) this.setMeta('plan_start', today);
   }
 
+  /** The profile and the joining date in one call (GET /me needs both: one trip to the store, not two). */
+  profileAndEnrolled(): { profile: KruProfile | null; enrolledAt: number | null } {
+    return { profile: this.getProfile(), enrolledAt: this.enrolledAt() };
+  }
+
   /** When the learner joined (first profile save), or null before that. */
   enrolledAt(): number | null {
     const v = this.meta('enrolled_at');
@@ -817,6 +822,7 @@ export const KRU_OPS = [
   'putProfile',
   'patchProfile',
   'enrolledAt',
+  'profileAndEnrolled',
   'planStart',
   'listMarks',
   'addMark',
