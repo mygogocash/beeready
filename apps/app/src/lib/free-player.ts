@@ -1,4 +1,5 @@
 import type { FreePlayerProfile } from '@beeready/shared';
+import { randomHex } from './random-hex';
 
 /**
  * The free daily exam's visitor: a random id kept in this browser (the ranking counts one play per
@@ -19,9 +20,7 @@ export function freePlayerId(): string {
   const s = store();
   const old = s?.getItem(ID_KEY);
   if (old && /^[A-Za-z0-9_-]{8,64}$/.test(old)) return old;
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  const id = 'fp_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const id = 'fp_' + randomHex(16);
   s?.setItem(ID_KEY, id);
   return id;
 }
