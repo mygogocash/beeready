@@ -31,7 +31,8 @@ import { T } from '@/components/free/text';
 import { api } from '@/lib/api';
 import { findSubject, getExam } from '@/lib/content';
 import { useKruFonts } from '@/lib/fonts';
-import { freePlayerId, saveFreeProfile, savedFreeProfile } from '@/lib/free-player';
+import { useKruMe } from '@/lib/kru-hooks';
+import { clearFreeRoundProgress, freePlayerId, saveFreeProfile, saveFreeRoundProgress, savedFreeProfile, savedFreeRoundProgress } from '@/lib/free-player';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { captureRef } from '@/lib/ref';
 import { useTrialDays, withDays } from '@/lib/trial-days';
@@ -64,6 +65,13 @@ export default function FreeRoundScreen() {
   const [answers, setAnswers] = useState<(number | null)[]>([]);
   const [index, setIndex] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
+  // The Worker's start token: with it the play is ranked on the Worker's clock (a play without one is graded only).
+  const [token, setToken] = useState<string | undefined>(undefined);
+  const begin = () => {
+    setStartedAt(Date.now());
+    setToken(undefined);
+    api.freeRoundStart().then((t) => setToken(t.token), () => undefined);
+  };
   const [profile, setProfile] = useState<FreePlayerProfile>({});
   const [rank, setRank] = useState<FreeRankResponse | null>(null);
   const player = useMemo(() => (typeof window !== 'undefined' ? freePlayerId() : ''), []);
@@ -80,6 +88,17 @@ export default function FreeRoundScreen() {
         setData(d);
         setSkew(d.now - Date.now());
         setAnswers(d.current.questions.map(() => null));
+        // A refresh in the middle of a round: pick up where the player was (the answers were kept).
+        const kept = savedFreeRoundProgress(d.current.round, d.current.questions.length);
+        const profileKept = savedFreeProfile();
+        if (kept && profileKept) {
+          setAnswers(kept.answers);
+          setIndex(kept.index);
+          setStartedAt(kept.startedAt);
+          setProfile(profileKept);
+          api.freeRoundStart().then((t) => setToken(t.token), () => undefined);
+          setStage((s) => (s === 'intro' ? 'test' : s));
+        }
       })
       .catch(() => setFailed(true));
     // Played today already: a same-day return opens straight on the ranking.
@@ -87,12 +106,14 @@ export default function FreeRoundScreen() {
       api.freeRank(player).then(
         (r) => {
           setRank(r);
-          if (r.me) setStage('return');
+          // Only from the intro: a rank answer arriving late must not throw out a player who already started.
+          if (r.me) setStage((s) => (s === 'intro' ? 'return' : s));
         },
         () => undefined,
       );
   }
   useEffect(load, []);
+
 
   // Countdown to the end of the open round; at zero the next round is fetched and the visitor starts over.
   const endsAt = data?.current.endsAt ?? 0;
@@ -116,6 +137,12 @@ export default function FreeRoundScreen() {
 
   const round = data?.current ?? null;
 
+  // Keep the round while it is played; drop it once it is sent.
+  useEffect(() => {
+    if (stage === 'test' && round) saveFreeRoundProgress({ round: round.round, answers, index, startedAt });
+    else if (stage === 'result') clearFreeRoundProgress();
+  }, [stage, answers, index, startedAt, round]);
+
   function start(r: FreeRound) {
     setStarting(false);
     setAnswers(r.questions.map(() => null));
@@ -123,7 +150,7 @@ export default function FreeRoundScreen() {
     const saved = savedFreeProfile();
     if (saved) {
       setProfile(saved);
-      setStartedAt(Date.now());
+      begin();
       setStage('test');
     } else setStage('pre');
   }
@@ -151,7 +178,7 @@ export default function FreeRoundScreen() {
             onDone={(p) => {
               saveFreeProfile(p);
               setProfile(p);
-              setStartedAt(Date.now());
+              begin();
               setStage('test');
             }}
           />
@@ -168,7 +195,7 @@ export default function FreeRoundScreen() {
         ) : stage === 'return' && rank?.me ? (
           <Result round={round} answers={rank.me.answers} rank={rank} returning left={left} />
         ) : (
-          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile }} left={left} />
+          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile, token }} left={left} />
         )}
         {!failed && (round || (stage === 'intro' && !starting)) && stage !== 'pre' && stage !== 'test' ? <Byline className={stage === 'intro' ? 'pb-2' : 'pt-10'} /> : null}
       </View>
@@ -254,7 +281,7 @@ function Test({
         <Tag>ลองฟรี</Tag>
         <Fx key={index} kind="boom"><T className="text-xl font-bold" style={{ color: C.cocoa }} testID="free-round-count">ข้อ {index + 1} / {total}</T></Fx>
       </View>
-      <View className="mt-2.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: '#E6D8B8' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: index + 1 }}>
+      <View className="mt-2.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: '#E6D8B8' }} accessibilityRole="progressbar" accessibilityLabel="ความคืบหน้า" accessibilityValue={{ min: 0, max: total, now: index + 1 }}>
         <View className="h-full rounded-full" style={{ backgroundColor: C.cocoa, width: `${((index + 1) / total) * 100}%`, ...BAR_MOTION }} />
       </View>
       <Fx key={index} kind="slide" style={{ marginTop: 28, gap: 16 }}>
@@ -295,12 +322,13 @@ function Result({
   round: FreeRound;
   answers: (number | null)[];
   /** A new play: counted in today's ranking. */
-  play?: { player: string; durationMs: number; profile: FreePlayerProfile };
+  play?: { player: string; durationMs: number; profile: FreePlayerProfile; token?: string };
   rank?: FreeRankResponse;
   /** Same-day return: the ranking first, then this result. */
   returning?: boolean;
   left: number;
 }) {
+  const signedIn = !!useKruMe({ redirect: false, requireProfile: false });
   const [graded, setGraded] = useState<FreeRoundGradeResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [promo, setPromo] = useState<PromoResponse | null>(null);
@@ -420,8 +448,15 @@ function Result({
         <LineAskBar text="ข้อนี้เฉลยไม่ตรงกับที่คิด" testID="free-line-bar" />
       </View>
 
-      <SignupBox title={text.title} sub={text.sub} button={text.button} />
-      <Plans promo={promo} prices={prices} />
+      {signedIn ? (
+        // A signed-in learner already has an account: no sign-up box and no plans, a way back instead.
+        <SignupBox title="กลับไปเรียนต่อ" sub="ดูผลการฝึกและฝึกต่อได้ในบัญชีของคุณ" button="ไปหน้าหลัก" href="/kru" />
+      ) : (
+        <>
+          <SignupBox title={text.title} sub={text.sub} button={text.button} />
+          <Plans promo={promo} prices={prices} />
+        </>
+      )}
       <View className="mt-12">
         <LineAsk questions={['อยากฝึกต่อ เริ่มตรงไหน', 'ข้อนี้เฉลยไม่ตรงกับที่คิด', 'สมัครแล้วเข้าไม่ได้']} stacked testID="free-line-ask" />
       </View>
@@ -430,7 +465,7 @@ function Result({
 }
 
 /** The sign-up bar: one white card (landing card style) with the bee and a honey button. */
-function SignupBox({ title, sub, button }: { title: string; sub: string; button: string }) {
+function SignupBox({ title, sub, button, href = '/register' }: { title: string; sub: string; button: string; href?: '/register' | '/kru' }) {
   const narrow = useWindowDimensions().width < 700;
   return (
     <View style={{ borderColor: C.cocoa, boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }} className="mt-7 gap-3 rounded-[28px] border bg-white p-5 md:flex-row md:items-center md:gap-5 md:px-6" testID="free-round-signup-box">
@@ -439,7 +474,7 @@ function SignupBox({ title, sub, button }: { title: string; sub: string; button:
         <T className="text-xl font-bold" style={{ color: C.cocoa }}>{title}</T>
         <T className="text-sm" style={{ color: '#6a5646' }}>{sub}</T>
       </View>
-      <Link href="/register" asChild>
+      <Link href={href} asChild>
         <FreeButton label={button} variant="honey" testID="free-round-signup" className="md:min-w-[160px]" />
       </Link>
     </View>

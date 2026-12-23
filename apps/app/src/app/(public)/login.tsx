@@ -1,6 +1,6 @@
 import type { FeaturesResponse } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, PhoneLoginForm, SocialButtons, startNativeBrowserAuth } from '@/components/kru/auth';
@@ -10,7 +10,7 @@ import { Art, Button, Card, Text, TextLink } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
+import { getKruMe, kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 import { cancelLiffAutoLogin, useLiffAutoLoginState } from '@/lib/liff-auto-login';
 import { useTrialDays } from '@/lib/trial-days';
@@ -18,7 +18,7 @@ import { useTrialDays } from '@/lib/trial-days';
 export default function Login() {
   const trialDays = useTrialDays();
   const liffAutoState = useLiffAutoLoginState();
-  const { signin, deleted, verified } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string }>();
+  const { signin, deleted, verified, error: linkError } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string; error?: string }>();
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
   const [mode, setMode] = useState<'email' | 'phone'>('email');
   const [nativePhoneBusy, setNativePhoneBusy] = useState(false);
@@ -28,17 +28,39 @@ export default function Login() {
   const [error, setError] = useState('');
   const [unverified, setUnverified] = useState(false);
   const [resendBusy, setResendBusy] = useState(false);
+  const resendUntil = useRef(0);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setMounted(true);
-    api.features().then(setFeatures, () => setFeatures(null));
+    // One retry: a failed features call used to leave LINE, Google and Apple as "เร็ว ๆ นี้" for good.
+    api.features().then(setFeatures, () => {
+      setFeatures(null);
+      setTimeout(() => api.features().then(setFeatures, () => undefined), 3000);
+    });
+    // Already signed in (an old bookmark, the back button): go home instead of showing the form.
+    // A visit that carries a notice (just verified, just deleted, sign-in error) stays.
+    if (!signin && !deleted && !verified) {
+      void refreshKruMe().then(
+        () => {
+          if (getKruMe()?.profile) router.replace('/kru');
+        },
+        () => undefined,
+      );
+    }
   }, []);
 
   useEffect(() => {
     if (signin === 'error') setError((prev) => prev || 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง');
   }, [signin]);
+  // An invalid or expired verification link comes back as ?verified=1&error=...: say so, never "verified".
+  useEffect(() => {
+    if (linkError && verified === '1') {
+      setUnverified(true);
+      setError((prev) => prev || 'ลิงก์ยืนยันอีเมลไม่ถูกต้องหรือหมดอายุแล้ว กรอกอีเมลแล้วกดส่งอีเมลยืนยันอีกครั้ง');
+    }
+  }, [linkError, verified]);
 
   const launchNativePhone = async () => {
     setNativePhoneBusy(true);
@@ -79,7 +101,8 @@ export default function Login() {
   };
   const resend = async () => {
     const addr = email.trim();
-    if (!addr || resendBusy) return;
+    if (!addr || resendBusy || Date.now() < resendUntil.current) return;
+    resendUntil.current = Date.now() + 30_000; // one link at a time: wait 30 s before the next one
     setResendBusy(true);
     setResendMsg(null);
     try {
@@ -91,7 +114,7 @@ export default function Login() {
       setResendBusy(false);
     }
   };
-  const notice = !mounted ? null : verified === '1' ? 'verified' : deleted === '1' ? 'deleted' : null;
+  const notice = !mounted ? null : verified === '1' && !linkError ? 'verified' : deleted === '1' ? 'deleted' : null;
   return (
     <KruPage auth="login" ssr testID="kru-login">
       <FxStyle />

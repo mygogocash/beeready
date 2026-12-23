@@ -113,6 +113,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
   // The address a verification link was sent to (email sign-up with verification on).
   const [mailedTo, setMailedTo] = useState<string | null>(null);
   const [resendBusy, setResendBusy] = useState(false);
+  const resendUntil = useRef(0);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   useEffect(() => {
     const d = suggestedUsername(defaultName);
@@ -199,7 +200,8 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
 
   if (mailedTo) {
     const resend = async () => {
-      if (resendBusy) return;
+      if (resendBusy || Date.now() < resendUntil.current) return;
+      resendUntil.current = Date.now() + 30_000; // one link at a time: wait 30 s before the next one
       setResendBusy(true);
       setResendMsg(null);
       try {

@@ -223,7 +223,9 @@ export const api = {
   },
   /** The public free round: no sign-in. */
   freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
-  freeRoundGrade: (round: number, answers: (number | null)[], play?: { player: string; durationMs: number; profile: FreePlayerProfile }) =>
+  /** Asks the Worker to note when a play begins: its time, not the browser's, ranks the play. */
+  freeRoundStart: () => request<{ round: number; token: string }>('POST', '/api/free-round/start', {}),
+  freeRoundGrade: (round: number, answers: (number | null)[], play?: { player: string; durationMs: number; profile: FreePlayerProfile; token?: string }) =>
     request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers, ...play }),
   /** Today's ranking for this browser's player id (and whether it is open yet). */
   freeRank: (player: string) => request<FreeRankResponse>('GET', `/api/free-round/rank?player=${encodeURIComponent(player)}`),

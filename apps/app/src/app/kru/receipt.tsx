@@ -57,12 +57,12 @@ export default function ReceiptPage() {
     <ScrollView className="flex-1 bg-[#F3EFE9]" contentContainerClassName="py-4 pb-10 md:py-10 md:pb-[60px]">
       {web ? <style>{PRINT_CSS}</style> : null}
       <View {...({ dataSet: { noprint: '' } } as object)} className="mx-3 mb-4 flex-row items-center justify-between md:mx-auto md:w-[794px]">
-        <Pressable onPress={() => router.back()} accessibilityRole="button" className={`${web ? 'hidden md:flex' : 'flex'} flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 py-3`}>
+        <Pressable onPress={() => router.back()} accessibilityRole="button" className={`${web && row !== null ? 'hidden md:flex' : 'flex'} flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 py-3`}>
           <ArrowLeft size={18} color="#4A2C1C" />
           <PT className="text-[15px]">กลับ</PT>
         </Pressable>
         <View className="ml-auto flex-row gap-2.5">
-          {web ? (
+          {web && row ? (
             <>
               <Pressable onPress={print} testID="receipt-print" accessibilityRole="button" className="min-h-[44px] justify-center rounded-[16px] border-[1.5px] border-cocoa-900 bg-white px-[14px] md:min-h-[48px] md:px-[22px]">
                 <PT className="text-[15px] font-bold md:text-[17px]">พิมพ์</PT>

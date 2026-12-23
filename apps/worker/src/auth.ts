@@ -179,6 +179,9 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
       transaction: false,
     }),
     socialProviders,
+    // A failed or stale sign-in callback lands on the login page's Thai message, not Better Auth's
+    // English error page (the error code is added to the address as ?error=).
+    onAPIError: { errorURL: '/login?signin=error' },
     // The ครูผู้ช่วย register page: email and password. PBKDF2 through WebCrypto instead of the
     // default scrypt (src/kru/password.ts). With a mail sender (RESEND_API_KEY), the address must be
     // verified before signing in: nobody can hold an address they don't own, and sign-up answers a
@@ -264,7 +267,13 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
               }
               // The email names the trial length the admin set.
               await loadSettings(env.DB).catch(() => undefined);
-              await verificationMail(env, user, url, promoConfig(env).trialDays);
+              // A mail provider failure must not turn "send again" into a 500 (sign-up, which sends in the
+              // background, already behaves this way): log it (no address) and answer as sent.
+              try {
+                await verificationMail(env, user, url, promoConfig(env).trialDays);
+              } catch (e) {
+                console.error(JSON.stringify({ event: 'verification_mail_failed', error: e instanceof Error ? e.message : 'unknown' }));
+              }
             },
           },
         }

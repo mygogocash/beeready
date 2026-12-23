@@ -1,6 +1,7 @@
 import { KRU_CATALOG, type KruCatalog, type KruMeResponse } from '@beeready/shared';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 
 import { ApiError } from './api';
 import { isSessionEvicted, kruApi, needsSignIn, onKruSessionEvicted, setKruExpectedUser, setSessionsEvictedNotifier, trialEnded } from './kru-api';
@@ -169,6 +170,31 @@ if (
   window.addEventListener('focus', revalidate);
 }
 
+// A failed load of the learner tries again by itself (4 s, 8 s ... at most 30 s apart) until it works:
+// the phone app has no 'online' event, so without this a spinner could stay for ever after the
+// network came back.
+let meRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let meRetryCount = 0;
+function scheduleMeRetry() {
+  if (meRetryTimer) return;
+  const wait = Math.min(30_000, 4_000 * 2 ** meRetryCount);
+  meRetryCount += 1;
+  meRetryTimer = setTimeout(() => {
+    meRetryTimer = null;
+    if (meFailed && !meLoading) refreshKruMe().catch(() => undefined);
+  }, wait);
+}
+
+// The phone app coming back to the front (hours later, or after the network returned): load the
+// learner again when the last load failed, or refresh the one shown, as a browser tab does.
+if (typeof AppState?.addEventListener === 'function') {
+  AppState.addEventListener('change', (state) => {
+    if (state !== 'active') return;
+    if ((meFailed || me) && !meLoading) refreshKruMe().catch(() => undefined);
+    if (catalogState.failed && !catalogLoading) void refreshKruCatalog();
+  });
+}
+
 export function refreshKruMe(): Promise<void> {
   const gen = ++meGen;
   const loading: Promise<void> = kruApi
@@ -178,6 +204,7 @@ export function refreshKruMe(): Promise<void> {
         // An older load answering late (say the header's, after a sign-in's newer one) changes nothing.
         if (gen !== meGen) return;
         meFailed = false;
+        meRetryCount = 0;
         meSignedOut = false;
         meSessionEvicted = false;
         applyKruMe(value);
@@ -199,6 +226,7 @@ export function refreshKruMe(): Promise<void> {
         } else {
           meFailed = true;
           emit();
+          scheduleMeRetry();
         }
         throw e;
       },

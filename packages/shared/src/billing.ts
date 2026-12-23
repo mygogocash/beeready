@@ -317,8 +317,10 @@ export interface FreeRoundGradeRequest {
   answers: (number | null)[];
   /** The visitor's random id (kept in this browser): the daily ranking counts one play per id. */
   player?: string;
-  /** Time taken on the set, ms (ties in the ranking go to the faster one). */
+  /** Time taken on the set, ms. Kept for old pages: the ranking time is the Worker's own (token). */
   durationMs?: number;
+  /** From POST /api/free-round/start when the set began: without it the play is not ranked. */
+  token?: string;
   /** The prescreen answers (each one may be skipped). */
   profile?: FreePlayerProfile;
 }

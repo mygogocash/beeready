@@ -8,7 +8,7 @@
     "web": "expo start --web",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "export:web": "bun ../../scripts/build-packs.ts && expo export --platform web --clear && cp dist/+not-found.html dist/404.html && rm -rf dist/_sitemap.html 'dist/(tabs)' dist/kru/ui-kit.html dist/kru/ui-kit",
+    "export:web": "bun ../../scripts/build-packs.ts && expo export --platform web --clear && cp dist/+not-found.html dist/404.html && bun ../../scripts/rename-plus-chunks.ts dist && rm -rf dist/_sitemap.html 'dist/(tabs)' dist/kru/ui-kit.html dist/kru/ui-kit",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint"
   },

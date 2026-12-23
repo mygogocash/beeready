@@ -115,9 +115,9 @@ function Block({ block }: { block: LessonBlock }) {
             {block.rows.map((r, i) => (
               <View key={i} className="flex-row border-b border-cocoa-200">
                 {r.map((cell, j) => (
-                  <Text key={j} variant="small" weight={j === r.length - 1 ? 'medium' : 'regular'} className="min-w-[96px] flex-1 p-2.5">
-                    {cell}
-                  </Text>
+                  <View key={j} className="min-w-[96px] flex-1 p-2.5">
+                    <KruRichText text={cell} variant="small" />
+                  </View>
                 ))}
               </View>
             ))}

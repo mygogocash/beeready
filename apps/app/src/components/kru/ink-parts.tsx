@@ -345,6 +345,9 @@ export function WriteToolbar(p: ToolbarProps) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
+        // Narrow tablet (iPad portrait, 820 px): the file actions and exit drop to a second row
+        // instead of running off the screen, where they could not be reached.
+        flexWrap: 'wrap',
         gap: 10,
         whiteSpace: 'nowrap',
         background: '#fff',

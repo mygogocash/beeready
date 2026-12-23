@@ -28,6 +28,7 @@ import { beginGoogleLink, completeGoogleLink, forgetAnalyticsIdentity, refreshAn
 import { ApiError, api } from './api';
 import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
 import { REF_KEY } from './ref';
+import { randomHex } from './random-hex';
 
 /**
  * Client state: one small external store (useSyncExternalStore), persisted to localStorage.
@@ -1531,11 +1532,6 @@ function fingerprint(value: string): string {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-}
-
-/** `bytes` random bytes as hex (crypto.getRandomValues works outside secure contexts too). */
-function randomHex(bytes: number): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**
