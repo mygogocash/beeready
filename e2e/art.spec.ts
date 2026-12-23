@@ -107,7 +107,7 @@ test.describe('art files', () => {
   });
 });
 
-for (const url of ['/', '/login', '/register', '/free', '/about', '/faq', '/contact', '/no-such-page']) {
+for (const url of ['/', '/login', '/register', '/free', '/about', '/plans', '/faq', '/contact', '/no-such-page']) {
   test(`pictures are whole and sharp on ${url}`, async ({ page }) => {
     await page.goto(url);
     await page.waitForLoadState('load');

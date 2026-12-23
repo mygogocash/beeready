@@ -22,6 +22,7 @@ import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
 import { cancelLiffAutoLogin } from '@/lib/liff-auto-login';
+import { checkoutHref, getPlanIntent, usePlanIntent } from '@/lib/plan-intent';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -37,7 +38,9 @@ export default function Register() {
   // Someone who already joined never sees step 1 again: it would replace their saved profile.
   const done = !!me?.profile && step !== '2';
   useEffect(() => {
-    if (done) router.replace('/kru');
+    if (!done) return;
+    const plan = getPlanIntent();
+    router.replace(plan ? checkoutHref(plan) : '/kru');
   }, [done]);
   // Signed in without a profile (social sign-up), or the email sign-up just done: step 1 or 2.
   return (
@@ -84,6 +87,8 @@ function StepOneFor({ signedInAs, defaultName, defaultEmail }: { signedInAs: str
 
 function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedInAs: string | null; defaultName: string; defaultEmail: string; onCreated: (userId: string) => void }) {
   const trialDays = useTrialDays();
+  // Came from /plans: ready to pay, so no word about the free trial here (L, 2026-12-23).
+  const buying = usePlanIntent();
   const signedIn = signedInAs !== null;
   // Username (unique): starts from the sign-up name only when that is already a valid one.
   const [nickname, setNickname] = useState(suggestedUsername(defaultName));
@@ -175,7 +180,9 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
         setErrors({ form: 'บันทึกแล้ว แต่โหลดข้อมูลบัญชีไม่สำเร็จ กด "ถัดไป" อีกครั้ง' });
         return;
       }
-      router.replace('/register?step=2');
+      // A buyer goes straight to paying; the optional notebook and avatar stay in the profile page.
+      const plan = getPlanIntent();
+      router.replace(plan ? checkoutHref(plan) : '/register?step=2');
     } catch (err) {
       setErrors({ form: formError(err) ?? '', ...fieldErrors(err) });
     } finally {
@@ -227,12 +234,12 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
 
   return (
     <View className="flex-row flex-wrap items-start gap-6 md:gap-10 md:py-10">
-      <AuthIntro sticker="bee-free-trial" pinned />
+      <AuthIntro sticker={buying ? 'bee-thumbs-up' : 'bee-free-trial'} pinned />
       <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
-        <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
-        <Text variant="h3">{`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`}</Text>
+        <Pill>{buying ? 'ขั้นที่ 1 จาก 2 · สมัครสมาชิก' : 'ขั้นที่ 1 จาก 2 · บัญชี'}</Pill>
+        <Text variant="h3">{buying ? `สมัครสมาชิก แพ็กเกจ${buying === 'year' ? 'รายปี' : 'รายเดือน'}` : `สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`}</Text>
         <Text variant="small" tone="muted">
-          {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${trialDays} วัน`}
+          {buying ? 'ขั้นต่อไปคือชำระเงิน แล้วเริ่มเรียนได้เลย' : `ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${trialDays} วัน`}
         </Text>
         <UsernameField
           value={nickname}

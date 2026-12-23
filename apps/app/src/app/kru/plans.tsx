@@ -28,7 +28,7 @@ function Tick({ children }: { children: string }) {
   return <PT className="text-[16px] leading-[26px]">{`✓  ${children}`}</PT>;
 }
 
-function PlanCard({
+export function PlanCard({
   plan,
   best,
   price,
@@ -37,9 +37,10 @@ function PlanCard({
   hook,
   points,
   cta,
-  disabled,
-  open,
+  disabled = false,
+  open = false,
   username,
+  onPick,
 }: {
   plan: PassPlan;
   best?: boolean;
@@ -49,18 +50,20 @@ function PlanCard({
   hook: string;
   points: string[];
   cta: string;
-  disabled: boolean;
-  open: boolean;
+  disabled?: boolean;
+  open?: boolean;
   username?: string | null;
+  /** The public /plans page: what picking this plan does there, instead of the checkout or LINE. */
+  onPick?: () => void;
 }) {
-  const go = () => (open ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)));
+  const go = () => (onPick ? onPick() : open ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)));
   return (
     // The whole card is a tap target (L, 2026-12-22); the button inside stays the one control for keyboards and screen readers.
     <Pressable
       accessible={false}
       onPress={disabled ? undefined : go}
       testID={`plan-card-${plan}`}
-      className={`relative flex-1 rounded-[28px] border-[1.5px] border-cocoa-900 px-[22px] pb-[22px] pt-[26px] md:px-[28px] md:pb-[28px] md:pt-[30px] ${best ? 'bg-[#FFD24D]' : 'bg-white'}`}
+      className={`relative rounded-[28px] md:flex-1 border-[1.5px] border-cocoa-900 px-[22px] pb-[22px] pt-[26px] md:px-[28px] md:pb-[28px] md:pt-[30px] ${best ? 'bg-[#FFD24D]' : 'bg-white'}`}
       style={{ boxShadow: '0 7px 0 #4A2C1C', cursor: 'pointer' } as object}
     >
       {best ? (
@@ -92,6 +95,21 @@ function PlanCard({
         <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
       </Pressable>
     </Pressable>
+  );
+}
+
+/** "ชำระด้วย ..." row under the plan cards. */
+export function PayMethods() {
+  return (
+    <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
+      <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ชำระด้วย</PT>
+      {['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'].map((c) => (
+        <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
+          <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
+        </View>
+      ))}
+      <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
+    </View>
   );
 }
 
@@ -248,15 +266,7 @@ export default function PlansPage() {
         />
       </View>
 
-      <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
-        <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ชำระด้วย</PT>
-        {['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'].map((c) => (
-          <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
-            <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
-          </View>
-        ))}
-        <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ปลอดภัยผ่าน Stripe</PT>
-      </View>
+      <PayMethods />
       <View className="mt-7 gap-2 md:mt-9">
         <PT className="text-center text-[16px]">มีคำถามเรื่องการชำระเงิน?</PT>
         <LineAskBar testID="plans-support" />

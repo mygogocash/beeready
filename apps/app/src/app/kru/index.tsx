@@ -3,7 +3,7 @@ import {
   type KruPartId,
   greeting,
 } from "@beeready/shared";
-import { Link, useFocusEffect } from "expo-router";
+import { Link, router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
@@ -38,6 +38,7 @@ import {
   useKruData,
   useKruMe,
 } from "@/lib/kru-hooks";
+import { checkoutHref, usePlanIntent } from "@/lib/plan-intent";
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art and Thai subtitle. */
 const PART_LOOK: Record<
@@ -68,10 +69,16 @@ function SoonBadge({ dark, testID }: { dark: boolean; testID?: string }) {
 
 export default function KruHome() {
   const me = useKruMe();
+  // Signed in after picking a plan on /plans (every sign-in lands here): on to paying for it.
+  const buying = usePlanIntent();
+  const toCheckout = !!me?.profile && buying !== null;
+  useEffect(() => {
+    if (toCheckout && buying) router.replace(checkoutHref(buying));
+  }, [toCheckout, buying]);
   // The learner's data loads for the learner shown, and only once known: another learner signing in
   // (another tab) remounts the page, so nothing of the one before stays on screen (an open
   // calendar popup closes with it).
-  if (!me)
+  if (!me || toCheckout)
     return (
       <KruPage testID="kru-home">
         <Loading />

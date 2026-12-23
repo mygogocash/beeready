@@ -28,6 +28,7 @@ import { lineOaMessageUrl } from '@/lib/support';
 
 import { NativeCompanionNotice, PT } from './plans';
 import { usePaymentsOpen } from '@/lib/payments-open';
+import { clearPlanIntent } from '@/lib/plan-intent';
 
 const baht = (n: number) => `฿${Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const DAY = 86_400_000;
@@ -653,6 +654,8 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
 /** While payments are off (src/lib/payments.ts) a direct link to the checkout goes back to the plans, whose buttons open LINE. */
 export default function CheckoutPage() {
   const open = usePaymentsOpen();
+  // Reached: the plan picked on /plans has done its job.
+  useEffect(() => clearPlanIntent(), []);
   if (open === null) return null;
   if (!open) return <Redirect href="/kru/plans" />;
   return <CheckoutPageOpen />;
