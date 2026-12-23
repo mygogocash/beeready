@@ -29,7 +29,7 @@ import {
   useLineBee,
 } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
-import { KruTabBar, TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
+import { TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
 import { useConsent } from '@/lib/consent';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { openLineOa } from '@/lib/support';
@@ -40,6 +40,7 @@ import { usePushRouting } from '@/lib/push';
 import { markLiffSignedOut } from '@/lib/liff-auto-login';
 import { useMaxDevices } from '@/lib/max-devices';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
+import { isTabPage } from '@/lib/tab-layout';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -310,7 +311,7 @@ export function KruPage({
   // the content after mount only unless `ssr` is explicitly enabled for static-safe public pages.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  // Phone app: the bottom tab bar on signed-in pages (header menu stays for web and LINE).
+  // Phone app: signed-in pages leave room for the bottom tab bar, which app/kru/_layout.tsx draws above the page stack.
   const tabs = mounted && auth === undefined && showTabBar();
   const insets = useSafeAreaInsets();
   const path = usePathname();
@@ -361,7 +362,7 @@ export function KruPage({
                   isValidElement(c) && c.type === Popup ? (
                     <Fragment key={key}>{c}</Fragment>
                   ) : (
-                    <Reveal key={key} index={i}>
+                    <Reveal key={key} index={i} quick={tabs && isTabPage(path)}>
                       {c}
                     </Reveal>
                   ),
@@ -372,7 +373,6 @@ export function KruPage({
         {!tabs ? <Footer auth={auth} /> : noByline ? null : <Byline className="mt-auto pt-10" />}
       </ScrollView>
       {showBee ? <LineBee bottom={tabs ? TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 12 : 16} /> : null}
-      {tabs ? <TabBarWithCount /> : null}
       <KruToast top={Platform.OS === 'web' ? 0 : insets.top} />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
       {mounted && auth === undefined ? <TrialEndedPopup /> : null}
@@ -384,13 +384,6 @@ export function KruPage({
       {page}
     </SafeAreaView>
   );
-}
-
-/** The tab bar with the inbox's unread count on แจ้งเตือน. */
-function TabBarWithCount() {
-  const me = useKruMe({ redirect: false, requireProfile: false });
-  const notices = useNotices(me?.user.id);
-  return <KruTabBar unread={notices.unread} />;
 }
 
 /** Shown when any /api/kru/* call fails with 401 session_evicted (#50): the approved signed-out popup. */

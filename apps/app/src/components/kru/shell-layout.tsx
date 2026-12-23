@@ -2,10 +2,12 @@ import { Stack, router } from 'expo-router';
 import { useEffect } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 
+import { useReducedMotion } from '@/components/bee';
 import { useKruFonts } from '@/lib/fonts';
 import { getKruMe, refreshKruMe } from '@/lib/kru-hooks';
 import { useLiffAutoLogin } from '@/lib/liff-auto-login';
 import { parseBeeReadyReturnUrl } from '@/lib/native-checkout';
+import { isTabPage } from '@/lib/tab-layout';
 
 /**
  * Shared layout shell for the ครูผู้ช่วย routes (`/kru/*`) and clean root auth/public routes
@@ -16,6 +18,7 @@ import { parseBeeReadyReturnUrl } from '@/lib/native-checkout';
 export function KruShellLayout() {
   useKruFonts();
   useLiffAutoLogin();
+  const reduced = useReducedMotion();
   // global.css scopes the kit's focus ring, hover and press styles to body.kru (web only).
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -39,5 +42,14 @@ export function KruShellLayout() {
       linking.remove();
     };
   }, []);
-  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FFFFFF' } }} />;
+  return (
+    <Stack
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        contentStyle: { backgroundColor: '#FFFFFF' },
+        // The four pages of the tab bar fade in under the bar (L, 2026-12-23); every other page slides in as usual.
+        ...(isTabPage(route.name === 'index' ? '/kru' : `/kru/${route.name}`) ? { animation: reduced ? ('none' as const) : ('fade' as const), animationDuration: 225 } : null),
+      })}
+    />
+  );
 }
