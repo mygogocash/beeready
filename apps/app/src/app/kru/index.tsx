@@ -91,7 +91,7 @@ export default function KruHome() {
 function HomeBody({ me }: { me: KruMeResponse }) {
   const narrow = useWindowDimensions().width < 700;
   const owner = me.user.id;
-  const { catalog, source: catalogSource } = useKruCatalog();
+  const { catalog, source: catalogSource, failed: catalogFailed, reload: reloadCatalog } = useKruCatalog();
   const analysis = useKruData(() => kruApi.analysis(owner), [], {
     toast: false,
   });
@@ -173,6 +173,14 @@ function HomeBody({ me }: { me: KruMeResponse }) {
       {/* New learners: the parts follow the greeting closely (L, 2026-12-21: "too big space"). */}
       <SectionTitle title="ภาคสอบ" sub="ทุกคนสอบครบทุกภาค เลือกภาคที่จะเรียนหรือฝึก" tight={!a || analysis.data!.empty} />
       {/* Phones: the 3 ภาค cards slide sideways (L, 2026-12-20); tablets stack, desktop sits in one row. */}
+      {catalogFailed ? (
+        <View className="flex-row flex-wrap items-center gap-2" accessibilityRole="alert" testID="catalog-failed">
+          <Text variant="small" tone="muted">
+            โหลดรายการภาคไม่สำเร็จ จำนวนชุดและสถานะอาจไม่ครบ
+          </Text>
+          <TextLink size="caption" label="ลองอีกครั้ง" onPress={reloadCatalog} />
+        </View>
+      ) : null}
       <PartRow narrow={narrow}>
         {catalog.parts.map((p) => {
           const look = PART_LOOK[p.id];
