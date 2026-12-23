@@ -4,6 +4,7 @@ import type { Context, Hono } from 'hono';
 import { type BillingUser, passUntil } from './billing';
 import type { Env } from './env';
 import { cleanRef, ensureClaim, hasClaim } from './promo';
+import { isChoosing, signupPick } from './signup-plan';
 
 /**
  * What a learner may do. Full access comes from a pass, or from the free period (launch promo or
@@ -41,7 +42,7 @@ export async function accessOf({ env, user, now, usedToday }: AccessInput): Prom
     const pass = await passUntil(env, user.id);
     if (pass && pass > now) return { ...base, entitled: true, source: 'pass', until: pass, mocksLocked: false, analysisLocked: false };
     const claim = await env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(user.id).first<{ kind: 'promo' | 'trial'; expires_at: number }>();
-    if (claim && claim.expires_at > now) return { ...base, entitled: true, source: claim.kind, until: claim.expires_at, mocksLocked: false, analysisLocked: false };
+    if (claim && claim.expires_at > now && !isChoosing(env, await signupPick(env, user.id), false)) return { ...base, entitled: true, source: claim.kind, until: claim.expires_at, mocksLocked: false, analysisLocked: false };
   }
   return { ...base, entitled: false, source: 'free', until: null, mocksLocked: true, analysisLocked: true };
 }

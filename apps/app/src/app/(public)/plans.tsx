@@ -1,10 +1,10 @@
-import { type BillingStatus, DEFAULT_PRICING, KRU_CATALOG, type PassPlan } from '@beeready/shared';
+import { type BillingStatus, DEFAULT_PRICING, type PassPlan } from '@beeready/shared';
 import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
-import { PT, PayMethods, PlanCard } from '@/app/kru/plans';
-import { Button, EdgeRow, Sticker } from '@/components/bee';
+import { PLAN_POINTS as POINTS, PT, PayMethods, PlanCard, PlanTrio } from '@/app/kru/plans';
+import { Button, Sticker } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
@@ -16,9 +16,6 @@ import { checkoutHref, clearPlanIntent, savePlanIntent } from '@/lib/plan-intent
 import { openLineOa } from '@/lib/support';
 import { useTrialDays } from '@/lib/trial-days';
 
-const LESSONS_A = KRU_CATALOG.lessons.filter((l) => l.partId === 'a').length;
-/** Every card opens the same things; only the days and price differ. */
-const POINTS = ['ข้อสอบบุฟเฟต์ ฝึกได้ทุกวัน', 'เฉลยพร้อมเหตุผลทุกข้อ', `${LESSONS_A} บทเรียน ภาค ก`, 'รู้ทันทีว่าควรเน้นตรงไหน'];
 
 /**
  * /plans (L, 2026-12-23): the package page the LINE cards open, in the LINE mini app only; any other browser gets the
@@ -85,23 +82,7 @@ function Packages() {
           </PT>
           <PT className="mt-2 text-center text-[15px] md:text-[16px]">จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ</PT>
         </View>
-        {phone ? (
-          // Phones: narrow cards that slide sideways, the next one peeking in (L, 2026-12-23).
-          <View className="mt-4">
-            <EdgeRow testID="public-plans-row">
-              {[year, month, trial].map((card) => (card ? <View key={card.key} className="w-[272px] grow pt-5">{card}</View> : null))}
-            </EdgeRow>
-          </View>
-        ) : (
-          // Tablet: the paid plans side by side, the trial below. Computer: three in a row.
-          <View className={`mt-9 w-full gap-6 self-center ${trial ? 'max-w-[1080px] lg:flex-row' : 'max-w-[780px]'}`}>
-            <View className={`flex-row gap-6 ${trial ? 'lg:flex-1' : ''}`}>
-              {year}
-              {month}
-            </View>
-            {trial ? <View className="flex-row lg:w-[31.8%]">{trial}</View> : null}
-          </View>
-        )}
+        <PlanTrio phone={phone} year={year} month={month} trial={trial} />
         {status?.enabled ? <PayMethods promptPayFirst /> : null}
         <View className="mt-7 w-full max-w-[780px] gap-3 self-center md:mt-9 md:flex-row">
           <View className="md:flex-1">

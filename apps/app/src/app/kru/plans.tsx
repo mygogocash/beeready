@@ -1,13 +1,15 @@
-import { type BillingStatus, DEFAULT_PRICING, type PassPlan, bangkokDay, formatThaiDate } from '@beeready/shared';
+import { type BillingStatus, DEFAULT_PRICING, KRU_CATALOG, type PassPlan, bangkokDay, formatThaiDate } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text as RNText, View, useWindowDimensions } from 'react-native';
 
-import { LineAskBar, Loading, NoticePopup, Sticker } from '@/components/bee';
+import { EdgeRow, LineAskBar, Loading, NoticePopup, Sticker } from '@/components/bee';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { useTrialDays } from '@/lib/trial-days';
 import { COMPANION_SITE_LABEL, isNativeCompanionMode, startCheckout } from '@/lib/native-checkout';
+import { chooseFreeTrial } from '@/lib/plan-pick';
 import { planInterestMessage } from '@/lib/payments';
 import { openLineOa } from '@/lib/support';
 
@@ -27,6 +29,10 @@ export function PT({ className = '', children, testID }: { className?: string; c
 function Tick({ children }: { children: string }) {
   return <PT className="text-[16px] leading-[26px]">{`✓  ${children}`}</PT>;
 }
+
+const LESSONS_A = KRU_CATALOG.lessons.filter((l) => l.partId === 'a').length;
+/** What every package page card lists (the public /plans page and the free-trial card here). */
+export const PLAN_POINTS = ['ข้อสอบบุฟเฟต์ ฝึกได้ทุกวัน', 'เฉลยพร้อมเหตุผลทุกข้อ', `${LESSONS_A} บทเรียน ภาค ก`, 'รู้ทันทีว่าควรเน้นตรงไหน'];
 
 const PLAN_NAMES = { year: 'รายปี', month: 'รายเดือน', free: 'ทดลองใช้ฟรี' } as const;
 
@@ -103,6 +109,32 @@ export function PlanCard({
         <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
       </Pressable>
     </Pressable>
+  );
+}
+
+/**
+ * The three package cards of the package page (L, 2026-12-23): one row on a computer, the paid plans side by side with the
+ * trial below on a tablet, narrow cards that slide sideways on a phone. Shared by the public /plans page and the plans page of
+ * someone who picked a paid package and did not pay.
+ */
+export function PlanTrio({ year, month, trial, phone }: { year: ReactNode; month: ReactNode; trial: ReactNode | null; phone: boolean }) {
+  if (phone) {
+    return (
+      <View className="mt-4">
+        <EdgeRow testID="public-plans-row">
+          {[year, month, trial].map((card, i) => (card ? <View key={i} className="w-[272px] grow pt-5">{card}</View> : null))}
+        </EdgeRow>
+      </View>
+    );
+  }
+  return (
+    <View className={`mt-9 w-full gap-6 self-center ${trial ? 'max-w-[1080px] lg:flex-row' : 'max-w-[780px]'}`}>
+      <View className={`flex-row gap-6 ${trial ? 'lg:flex-1' : ''}`}>
+        {year}
+        {month}
+      </View>
+      {trial ? <View className="flex-row lg:w-[31.8%]">{trial}</View> : null}
+    </View>
   );
 }
 
@@ -204,6 +236,7 @@ export default function PlansPage() {
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [cancelled, setCancelled] = useState(checkout === 'cancel');
   const narrow = useWindowDimensions().width < 700;
+  const trialDays = useTrialDays();
 
   const native = isNativeCompanionMode();
 
@@ -227,6 +260,7 @@ export default function PlansPage() {
     year: { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year },
   };
   const open = status?.enabled === true;
+  const choosing = open && !!me.trial.choosingPlan;
   const canPay = !!status && (status.card === true || status.promptpay === true);
   const passUntil = me.passUntil ?? me.trial.passUntil ?? status?.passUntil ?? null;
   const hasPass = typeof passUntil === 'number' && passUntil > Date.now();
@@ -248,6 +282,17 @@ export default function PlansPage() {
         ) : null}
       </View>
 
+      {choosing ? (
+        // Picked a paid package and did not pay: the same three package cards as the package page, the free trial last.
+        <View testID="plans-free-choice">
+          <PlanTrio
+            phone={narrow}
+            year={<PlanCard key="year" plan="year" best price={prices.year.price} list={prices.year.list} days={365} hook="ไม่ถึงวันละบาท" points={PLAN_POINTS} cta="เลือกรายปี" open={open} disabled={!!status && !canPay} username={me.profile?.username} />}
+            month={<PlanCard key="month" plan="month" price={prices.month.price} days={30} hook="จ่ายครั้งเดียว ไม่ต่ออายุเอง" points={PLAN_POINTS} cta="เลือกรายเดือน" open={open} disabled={!!status && !canPay} username={me.profile?.username} />}
+            trial={<PlanCard key="free" plan="free" price={0} days={trialDays} hook="ไม่ต้องให้ข้อมูลจ่ายเงิน" points={PLAN_POINTS} cta="เริ่มใช้ฟรี" onPick={() => void chooseFreeTrial().then(() => router.replace('/kru'))} />}
+          />
+        </View>
+      ) : (
       <View className="mt-8 w-full max-w-[780px] gap-7 self-center md:mt-9 md:flex-row md:gap-6">
         <PlanCard
           plan="year"
@@ -274,8 +319,9 @@ export default function PlansPage() {
           username={me.profile?.username}
         />
       </View>
+      )}
 
-      <PayMethods />
+      <PayMethods promptPayFirst />
       <View className="mt-7 gap-2 md:mt-9">
         <PT className="text-center text-[16px]">มีคำถามเรื่องการชำระเงิน?</PT>
         <LineAskBar testID="plans-support" />
