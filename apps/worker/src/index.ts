@@ -954,9 +954,6 @@ const LEGACY_KRU_PUBLIC_REDIRECTS: Record<string, string> = {
   '/kru/about': '/about',
   '/kru/faq': '/faq',
   '/kru/contact': '/contact',
-  // The old ก.พ. legal pages: one current text, whichever address a store listing or a link uses.
-  '/privacy': '/kru/privacy',
-  '/terms': '/kru/terms',
 };
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
