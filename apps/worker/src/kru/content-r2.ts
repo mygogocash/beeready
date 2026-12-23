@@ -412,7 +412,7 @@ export async function resolveSetInfo(env: Env, setId: string): Promise<KruSetInf
   return found ? withSetting(found) : undefined;
 }
 
-function selectQuestionsForSet(
+export function selectQuestionsForSet(
   set: KruSetInfo,
   pools: KeyedQuestion[][],
 ): KeyedQuestion[] {
@@ -420,21 +420,32 @@ function selectQuestionsForSet(
   if (count === 0) return [];
 
   if (set.kind === 'full') {
-    // Round-robin across subject pools so a full set stays balanced across subjects.
+    // A full set with no track of its own is drawn from the subject pools. Each numbered set starts
+    // at its own place in every pool (it used to start at the first question every time, so sets
+    // 2, 3, 4 ... were the same exam), and a question whose wording was already picked is skipped
+    // (the same stem with its choices shuffled is the same question).
+    const per = Math.max(1, Math.ceil(count / Math.max(1, pools.length)));
+    const rotated = pools.map((pool) => {
+      if (pool.length === 0) return pool;
+      const start = (Math.max(0, set.number - 1) * per) % pool.length;
+      return [...pool.slice(start), ...pool.slice(0, start)];
+    });
     const seen = new Set<string>();
+    const seenPrompts = new Set<string>();
     const picked: KeyedQuestion[] = [];
     let round = 0;
-    while (picked.length < count) {
-      let added = false;
-      for (const pool of pools) {
+    const longest = Math.max(0, ...rotated.map((p) => p.length));
+    while (picked.length < count && round < longest) {
+      for (const pool of rotated) {
         const q = pool[round];
         if (!q || seen.has(q.id)) continue;
+        const wording = q.prompt.replace(/\s+/g, ' ').trim();
+        if (seenPrompts.has(wording)) continue;
         seen.add(q.id);
+        seenPrompts.add(wording);
         picked.push(q);
-        added = true;
         if (picked.length >= count) break;
       }
-      if (!added) break;
       round += 1;
     }
     return picked;
