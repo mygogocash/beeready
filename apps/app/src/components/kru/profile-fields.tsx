@@ -26,14 +26,14 @@ export function AvatarEditor({ initial, onSave, onCancel, busy, testID = 'avatar
         </Pop>
       </View>
       <View className="flex-row flex-wrap" style={{ rowGap: 12 }} accessibilityRole="radiogroup" accessibilityLabel="รูปโปรไฟล์">
-        {AVATAR_IDS.map((id) => {
+        {AVATAR_IDS.map((id, n) => {
           const on = draft.id === id;
           return (
             <View key={id} style={{ width: `${100 / 6}%` }} className="items-center">
               <Pressable
                 testID={`avatar-${id}`}
                 accessibilityRole="radio"
-                accessibilityLabel={`รูป ${id}`}
+                accessibilityLabel={`ตัวละครที่ ${n + 1}`}
                 accessibilityState={{ checked: on }}
                 aria-checked={on}
                 onPress={() => set({ ...draft, id })}

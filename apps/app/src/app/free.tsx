@@ -254,7 +254,7 @@ function Test({
         <Tag>ลองฟรี</Tag>
         <Fx key={index} kind="boom"><T className="text-xl font-bold" style={{ color: C.cocoa }} testID="free-round-count">ข้อ {index + 1} / {total}</T></Fx>
       </View>
-      <View className="mt-2.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: '#E6D8B8' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: index + 1 }}>
+      <View className="mt-2.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: '#E6D8B8' }} accessibilityRole="progressbar" accessibilityLabel="ความคืบหน้า" accessibilityValue={{ min: 0, max: total, now: index + 1 }}>
         <View className="h-full rounded-full" style={{ backgroundColor: C.cocoa, width: `${((index + 1) / total) * 100}%`, ...BAR_MOTION }} />
       </View>
       <Fx key={index} kind="slide" style={{ marginTop: 28, gap: 16 }}>
