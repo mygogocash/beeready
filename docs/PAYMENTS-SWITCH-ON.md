@@ -27,3 +27,7 @@ PromptPay by slip is separate: it needs `PROMPTPAY_ID` (10-digit phone or 13-dig
 To turn payment off again, delete `PAYMENTS_OPEN` (or set it to anything but `yes`): the buttons return to LINE at once. Passes already bought keep working.
 
 Never use another company's Stripe account. Seller details on the receipt, terms and privacy pages are already Formula L Co., Ltd. (`packages/shared/src/site-config.ts`).
+
+## PromptPay first, cards second
+
+The checkout is Stripe's own payment form. It lists PromptPay first and cards second, and PromptPay opens selected. PromptPay through Stripe needs the method turned on for the account (Stripe Dashboard → Settings → Payment methods → PromptPay, and Stripe must approve it). The money lands in the Stripe account and the pass is granted by the webhook, with no slip. Until Stripe approves PromptPay the form shows the card only; nothing else breaks. Leave `PROMPTPAY_ID` unset, because it switches on the older own-QR and slip flow, which needs a receiving PromptPay account.

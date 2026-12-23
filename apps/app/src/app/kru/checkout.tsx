@@ -242,6 +242,8 @@ function CardPay({ plan, price, userId, email, onPaid }: { plan: PassPlan; price
         });
         const paymentEl = elements.create('payment', {
           layout: 'tabs',
+          // PromptPay first, cards second (L, 2026-12-23): the fixed card fee is a big share of a 45 baht plan. A method Stripe has not approved yet simply does not appear.
+          paymentMethodOrder: ['promptpay', 'card'],
           fields: { billingDetails: { name: 'auto' } },
           ...(email ? { defaultValues: { billingDetails: { email } } } : {}),
         });
