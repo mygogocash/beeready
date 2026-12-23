@@ -27,7 +27,6 @@ import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { lineOaMessageUrl } from '@/lib/support';
 
 import { NativeCompanionNotice, PT } from './plans';
-import { showToast } from '@/lib/kru-toast';
 import { usePaymentsOpen } from '@/lib/payments-open';
 import { clearPlanIntent } from '@/lib/plan-intent';
 
@@ -657,10 +656,6 @@ export default function CheckoutPage() {
   const open = usePaymentsOpen();
   // Reached: the plan picked on /plans has done its job.
   useEffect(() => clearPlanIntent(), []);
-  // Payments are off: say why the learner lands on the plans page instead of leaving them guessing.
-  useEffect(() => {
-    if (open === false) showToast('ตอนนี้ยังชำระเงินในแอปไม่ได้ เลือกแพ็กเกจแล้วทักทีมงานทาง LINE ได้เลย', 'info');
-  }, [open]);
   if (open === null) return null;
   if (!open) return <Redirect href="/kru/plans" />;
   return <CheckoutPageOpen />;

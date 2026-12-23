@@ -240,9 +240,11 @@ export default function SetIntro() {
                 แนะนำ {plan.suggestedMinutes} นาที ({SUGGESTED_MINUTES_PER_QUESTION} นาทีต่อข้อ)
               </Text>
               {timerOn && minutes === null ? (
-                <Text variant="caption" tone="danger" testID="set-minutes-error">
-                  ใส่จำนวนนาทีเป็นเลขเต็ม 1 ถึง {MAX_SET_MINUTES}
-                </Text>
+                <View className="w-full">
+                  <Text variant="caption" tone="danger" testID="set-minutes-error">
+                    ใส่จำนวนนาทีเป็นเลขเต็ม 1 ถึง {MAX_SET_MINUTES}
+                  </Text>
+                </View>
               ) : null}
               {minutesText !== String(plan.suggestedMinutes) ? <TextLink size="caption" label="ใช้เวลาแนะนำ" onPress={() => setMinutesText(String(plan.suggestedMinutes))} /> : null}
             </View>
