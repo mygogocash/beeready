@@ -264,7 +264,13 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
               }
               // The email names the trial length the admin set.
               await loadSettings(env.DB).catch(() => undefined);
-              await verificationMail(env, user, url, promoConfig(env).trialDays);
+              // A mail provider failure must not turn "send again" into a 500 (sign-up, which sends in the
+              // background, already behaves this way): log it (no address) and answer as sent.
+              try {
+                await verificationMail(env, user, url, promoConfig(env).trialDays);
+              } catch (e) {
+                console.error(JSON.stringify({ event: 'verification_mail_failed', error: e instanceof Error ? e.message : 'unknown' }));
+              }
             },
           },
         }

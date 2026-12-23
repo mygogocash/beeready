@@ -1,6 +1,6 @@
 import type { FeaturesResponse } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, PhoneLoginForm, SocialButtons, startNativeBrowserAuth } from '@/components/kru/auth';
@@ -18,7 +18,7 @@ import { useTrialDays } from '@/lib/trial-days';
 export default function Login() {
   const trialDays = useTrialDays();
   const liffAutoState = useLiffAutoLoginState();
-  const { signin, deleted, verified } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string }>();
+  const { signin, deleted, verified, error: linkError } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string; error?: string }>();
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
   const [mode, setMode] = useState<'email' | 'phone'>('email');
   const [nativePhoneBusy, setNativePhoneBusy] = useState(false);
@@ -28,6 +28,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const [unverified, setUnverified] = useState(false);
   const [resendBusy, setResendBusy] = useState(false);
+  const resendUntil = useRef(0);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -49,6 +50,13 @@ export default function Login() {
   useEffect(() => {
     if (signin === 'error') setError((prev) => prev || 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง');
   }, [signin]);
+  // An invalid or expired verification link comes back as ?verified=1&error=...: say so, never "verified".
+  useEffect(() => {
+    if (linkError) {
+      setUnverified(true);
+      setError((prev) => prev || 'ลิงก์ยืนยันอีเมลไม่ถูกต้องหรือหมดอายุแล้ว กรอกอีเมลแล้วกดส่งอีเมลยืนยันอีกครั้ง');
+    }
+  }, [linkError]);
 
   const launchNativePhone = async () => {
     setNativePhoneBusy(true);
@@ -89,7 +97,8 @@ export default function Login() {
   };
   const resend = async () => {
     const addr = email.trim();
-    if (!addr || resendBusy) return;
+    if (!addr || resendBusy || Date.now() < resendUntil.current) return;
+    resendUntil.current = Date.now() + 30_000; // one link at a time: wait 30 s before the next one
     setResendBusy(true);
     setResendMsg(null);
     try {
@@ -101,7 +110,7 @@ export default function Login() {
       setResendBusy(false);
     }
   };
-  const notice = !mounted ? null : verified === '1' ? 'verified' : deleted === '1' ? 'deleted' : null;
+  const notice = !mounted ? null : verified === '1' && !linkError ? 'verified' : deleted === '1' ? 'deleted' : null;
   return (
     <KruPage auth="login" ssr testID="kru-login">
       <FxStyle />
