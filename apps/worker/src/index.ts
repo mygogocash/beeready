@@ -56,6 +56,7 @@ import { freeRoundRoutes } from './free-round';
 import { promptpayRoutes } from './promptpay';
 import { adminLearnerRoutes } from './admin-learners';
 import { adminSlipRoutes } from './admin-slips';
+import { passSlipRoutes } from './pass-slips';
 import { adminBankRoutes } from './admin-bank';
 import { adminStatsRoutes } from './admin-stats';
 import { readJsonLimited } from './http';
@@ -216,6 +217,7 @@ billingRoutes(app, async (c, opts) => {
 });
 
 promptpayRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
+passSlipRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
 
 promoRoutes(app, async (c, opts) => (await requireUser(c, opts)) as { id: string; email: string; isAnonymous?: boolean | null } | null);
 

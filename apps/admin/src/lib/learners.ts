@@ -24,7 +24,7 @@ export type LearnerList = {
   maxDevices: number
 }
 
-export type LearnerPass = { id: string; receiptNo: string | null; plan: string; amount: number; createdAt: number; startsAt: number; expiresAt: number; refunded: boolean }
+export type LearnerPass = { id: string; receiptNo: string | null; plan: string; amount: number; createdAt: number; startsAt: number; expiresAt: number; refunded: boolean; hasSlip?: boolean }
 export type LearnerOrder = { id: string; plan: string; amount: number; status: string; reason: string | null; slipAmount: number | null; hasSlip: boolean; createdAt: number; paidAt: number | null; checkedAt: number | null }
 export type LearnerDevice = { device: string; city: string | null; firstAt: number; lastAt: number | null; active: boolean; endedBy: string | null }
 export type LearnerNote = { id: string; author: string; body: string; created_at: number }

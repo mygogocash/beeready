@@ -258,6 +258,11 @@ export async function createCardIntent(
   }
 }
 
+/** The number printed on the receipt: Buddhist year and the sale's running number. */
+export function receiptNo(createdAt: number, seq: number | null): string {
+  return `BR-${new Date(createdAt + 7 * 3_600_000).getUTCFullYear() + 543}-${String(seq ?? 0).padStart(6, '0')}`;
+}
+
 export async function paymentHistory(env: Env, userId: string): Promise<PaymentRow[]> {
   const { results } = await env.DB.prepare(
     `SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, p.method, s.rowid AS seq
@@ -267,7 +272,7 @@ export async function paymentHistory(env: Env, userId: string): Promise<PaymentR
     .all<{ id: string; plan: PassPlan; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; method: string | null; seq: number | null }>();
   return results.map((r) => ({
     id: r.id,
-    receiptNo: `BR-${new Date(r.created_at + 7 * 3_600_000).getUTCFullYear() + 543}-${String(r.seq ?? 0).padStart(6, '0')}`,
+    receiptNo: receiptNo(r.created_at, r.seq),
     plan: r.plan,
     amount: r.amount_thb,
     method: r.method === 'promptpay' || r.id.startsWith('pp_') ? 'promptpay' : 'card',

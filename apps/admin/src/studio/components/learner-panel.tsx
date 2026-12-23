@@ -302,7 +302,7 @@ function Main({
     <span key="a" className="tabular-nums">{formatTHB(p.amount)}</span>,
     p.plan !== 'grant' ? (
       <Button key="b" size="sm" variant="secondary" onClick={() => onSlip(p)}>
-        {p.id.startsWith('pp_') ? 'ดูสลิป' : 'ใบเสร็จ'}
+        {p.id.startsWith('pp_') || p.hasSlip ? 'ดูสลิป' : 'ใบเสร็จ'}
       </Button>
     ) : (
       <span key="b" />
@@ -533,14 +533,15 @@ function Days({ d, pending, onCancel, onSave }: { d: LearnerDetail; pending: boo
 function Slip({ d, pass }: { d: LearnerDetail; pass: LearnerPass }) {
   const order = d.orders.find((o) => o.id === pass.id)
   const pp = pass.id.startsWith('pp_')
+  const src = pp ? (order?.hasSlip ? `/api/promptpay-slip/${pass.id}` : null) : pass.hasSlip ? `/api/pass-slip/${pass.id}` : null
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        {pp && (
+        {(pp || src) && (
           <Section title="สลิป">
-            {order?.hasSlip ? (
+            {src ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={`/api/promptpay-slip/${pass.id}`} alt="สลิปการโอน" className="w-full rounded-fu-lg border border-fu-line" />
+              <img src={src} alt="สลิปการโอน" className="w-full rounded-fu-lg border border-fu-line" />
             ) : (
               <Box className="p-4 text-[14px] text-fu-muted">ลบรูปสลิปแล้วหลังตรวจผ่าน ตามนโยบายข้อมูลส่วนบุคคล</Box>
             )}

@@ -492,6 +492,13 @@ describe("the request to Claude", () => {
 });
 
 describe("burst limits", () => {
+	// The local rate limiter counts per clock minute, so a burst that crosses into the next minute starts again at 0.
+	// Start each burst with enough of the minute left for it to finish.
+	beforeEach(async () => {
+		const left = 60_000 - (Date.now() % 60_000);
+		if (left < 15_000) await new Promise((r) => setTimeout(r, left + 100));
+	}, 30_000);
+
 	it("allows 20 requests a minute per user, then 429", async () => {
 		const ip = newIp();
 		const guest = await guestWhoChecked("ana-009");
