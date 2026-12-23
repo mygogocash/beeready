@@ -91,6 +91,24 @@ const bubble = (name: string, x: number, y: number, w: number, delay: number): L
   return { file: 'bubble', motion: 'float', delay, loop: 4200, origin: [x + w * 0.3, y + +vh! * k], body: `<g transform="translate(${x} ${y}) scale(${+k.toFixed(4)})">${inner}</g>` };
 };
 
+/**
+ * The ภาค ก, ข and ค pictures. L wants these kept as they were (2026-12-23: "i didn't tell you to change graphic
+ * here"): the drawings of 2026-12-13 in scripts/art/part-*.svg (520 x 380) plus the logo bee, from its clean drawing
+ * instead of the old cut-out picture. `k`, x and y place the drawing in the box; the bee is given by its middle and width.
+ */
+const part = (name: string, k: number, x: number, y: number, bee: { x: number; y: number; w: number; tilt?: number; flip?: boolean }, blob?: string): Layer[] => {
+  const inner = (file: string) => readFileSync(join(APP, file), 'utf8').replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
+  const at = `translate(${x} ${y}) scale(${k})`;
+  const drawing = inner(`scripts/art/${name}.svg`);
+  const size = +(bee.w / 892).toFixed(5);
+  const rays = '<path d="M850 215L890 150M925 265L1000 205M960 330L1035 312" stroke="#FFC93C" stroke-width="26" stroke-linecap="round" fill="none"/>';
+  return [
+    { file: 'drawing', motion: 'grow', delay: 100, body: `<g transform="${at}">${blob ? drawing.replace('fill="#D9ECFC"', `fill="${blob}"`) : drawing}</g>` },
+    // bee.svg: viewBox 66 140 892 744, so its middle is 512 512.
+    { file: 'bee', motion: 'float', delay: 500, loop: 3800, body: `<g transform="${at} translate(${bee.x} ${bee.y}) rotate(${bee.tilt ?? 0}) scale(${bee.flip ? -size : size} ${size}) translate(-512 -512)">${inner('assets/kru/bee.svg')}${blob ? '' : rays}</g>` },
+  ];
+};
+
 const SCENES: Record<string, Layer[]> = {
   login: [
     oval,
@@ -103,32 +121,10 @@ const SCENES: Record<string, Layer[]> = {
     { file: 'apple', motion: 'hop', delay: 1150, loop: 4400, origin: [184, DESK - 185], body: kit('prop-apple', 112, DESK - 317, 144) },
     { file: 'jar', motion: 'stand', delay: 870, origin: [800, DESK], body: kit('prop-honey-jar-open', 688, DESK - 222, 232) },
   ],
-  'part-a': [
-    oval,
-    star(1, 300, 165, 40, 1200),
-    star(2, 760, 190, 46, 900),
-    behind('bee-read-book', 212, 62, 590),
-    desk,
-    stand('clock', 'prop-alarm-clock', 205, 210, 0.94, 750),
-    stand('cup', 'reward-trophy', 800, 220, 0.94, 870),
-  ],
-  'part-b': [
-    oval,
-    star(1, 215, 235, 36, 1200),
-    star(2, 520, 130, 36, 900),
-    stand('board', 'prop-chalkboard', 700, 400, 0.875, 750),
-    behind('bee-present-star', 85, 70, 625),
-    desk,
-    stand('apple', 'prop-apple', 190, 150, 0.95, 870),
-  ],
-  'part-c': [
-    oval,
-    behind('bee-wave', 105, 95, 590),
-    bubble('bubble-hello', 540, 86, 290, 900),
-    desk,
-    stand('folder', 'prop-portfolio', 735, 280, 0.865, 750),
-    stand('list', 'prop-checklist', 180, 185, 0.96, 870),
-  ],
+  'part-a': part('part-a', 2, -36, 4, { x: 250, y: 104, w: 186 }),
+  'banner-a': part('part-a', 2, -36, 4, { x: 250, y: 104, w: 186 }, '#FFC93C'),
+  'part-b': part('part-b', 1.82, -14, 66, { x: 432, y: 46, w: 157, tilt: 10 }),
+  'part-c': part('part-c', 1.94, 18, 20, { x: 82, y: 246, w: 157, tilt: -8, flip: true }),
   about: [
     oval,
     star(1, 300, 165, 40, 1200),
@@ -192,7 +188,7 @@ const crop = (body: string) =>
             t = Math.min(t, j);
             b = Math.max(b, j);
           }
-      if (l < 1 || t < 1 || r > w0 - 2 || b > h0 - 2) throw new Error('a piece runs out of the scene box');
+      if (l < 1 || t < 1 || r > w0 - 2 || b > h0 - 2) throw new Error(`a piece runs out of the scene box (${[l, t, r, b]})`);
       const at = { x: x0 + l - 2, y: y0 + t - 2, w: r - l + 5, h: b - t + 5 };
       const out = await draw(at.x, at.y, at.w, at.h);
       return { ...at, svg: out.svg, webp: out.canvas.toDataURL('image/webp', 0.92).split(',')[1]! };

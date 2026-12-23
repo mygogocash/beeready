@@ -3,7 +3,7 @@ import {
   type KruPartId,
   greeting,
 } from "@beeready/shared";
-import { Link, useFocusEffect } from "expo-router";
+import { Link, router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
@@ -38,6 +38,7 @@ import {
   useKruData,
   useKruMe,
 } from "@/lib/kru-hooks";
+import { checkoutHref, usePlanIntent } from "@/lib/plan-intent";
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art and Thai subtitle. */
 const PART_LOOK: Record<
@@ -51,15 +52,15 @@ const PART_LOOK: Record<
 
 /** Home: greeting, focus analysis (all parts vs 60%), the Parts cards and the calendar. Same page on every device. */
 /** "เร็ว ๆ นี้" sticker in the top-right corner of a part card whose content is not ready (L picked 5B). */
-function SoonBadge({ dark, testID }: { dark: boolean; testID?: string }) {
+function SoonBadge({ dark, narrow, testID }: { dark: boolean; narrow: boolean; testID?: string }) {
   return (
     <View
       testID={testID}
       pointerEvents="none"
       style={[{ transform: [{ rotate: "8deg" }] }, hardShadow(4, color.ink)]}
-      className={`absolute right-6 top-6 rounded-[14px] border-[1.5px] border-cocoa-900 px-4 py-2 md:right-8 md:top-8 ${dark ? "bg-hive-500" : "bg-white"}`}
+      className={`absolute border-[1.5px] border-cocoa-900 ${narrow ? "right-4 top-4 rounded-[12px] px-3 py-1" : "right-8 top-8 rounded-[14px] px-4 py-2"} ${dark ? "bg-hive-500" : "bg-white"}`}
     >
-      <Text variant="h4" weight="bold">
+      <Text variant={narrow ? "small" : "h4"} weight="bold">
         เร็ว ๆ นี้
       </Text>
     </View>
@@ -68,10 +69,16 @@ function SoonBadge({ dark, testID }: { dark: boolean; testID?: string }) {
 
 export default function KruHome() {
   const me = useKruMe();
+  // Signed in after picking a plan on /plans (every sign-in lands here): on to paying for it.
+  const buying = usePlanIntent();
+  const toCheckout = !!me?.profile && buying !== null;
+  useEffect(() => {
+    if (toCheckout && buying) router.replace(checkoutHref(buying));
+  }, [toCheckout, buying]);
   // The learner's data loads for the learner shown, and only once known: another learner signing in
   // (another tab) remounts the page, so nothing of the one before stays on screen (an open
   // calendar popup closes with it).
-  if (!me)
+  if (!me || toCheckout)
     return (
       <KruPage testID="kru-home">
         <Loading />
@@ -172,8 +179,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
           const partSetCount = catalog.sets.filter(
             (s) => s.partId === p.id,
           ).length;
-          const isReady =
-            p.contentReady || partSetCount > 0 || p.format === "portfolio";
+          // ภาค ข and ค: always shown, with the pill and no tap, until their content is in (L, 2026-12-23).
+          const isReady = p.contentReady || partSetCount > 0;
           const card = (
             <Card
               tone={look.tone}
@@ -219,7 +226,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
                 </Text>
               </View>
               {isReady ? null : (
-                <SoonBadge dark={dark} testID={`part-soon-${p.id}`} />
+                <SoonBadge dark={dark} narrow={narrow} testID={`part-soon-${p.id}`} />
               )}
             </Card>
           );

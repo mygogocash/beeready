@@ -37,6 +37,7 @@ Disallow: /reset-password
 Disallow: /forgot-password
 Disallow: /kru/forgot-password
 Disallow: /phone-auth
+Disallow: /plans
 Disallow: /kru/reset-password
 Disallow: /kru/phone-auth
 

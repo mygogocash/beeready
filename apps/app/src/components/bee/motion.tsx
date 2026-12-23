@@ -145,7 +145,8 @@ function nextDelay() {
 type InViewKind = 'rise' | 'slide' | 'pop';
 const HIDDEN: Record<InViewKind, string> = {
   rise: 'translateY(34px) scale(.96)',
-  slide: 'translateX(56px)',
+  // Short, so the next card's edge is on screen while it is still hidden: that edge is what brings it in.
+  slide: 'translateX(24px)',
   pop: 'scale(.82)',
 };
 
@@ -178,11 +179,11 @@ export function InView({ kind = 'rise', children, className, style, onShow }: { 
         requestAnimationFrame(() => setPhase('shown'));
         onShowRef.current?.();
       },
-      { rootMargin: '0px 0px -6% 0px', threshold: 0.15 },
+      { rootMargin: '0px 0px -6% 0px', threshold: kind === 'slide' ? 0.01 : 0.15 },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [reduced]);
+  }, [reduced, kind]);
   const motion =
     phase === 'hidden'
       ? ({ opacity: 0, transform: HIDDEN[kind] } as unknown as ViewStyle)
