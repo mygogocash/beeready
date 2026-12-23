@@ -34,9 +34,26 @@ import { useTrialDays } from '@/lib/trial-days';
  *    Google sign-up comes back here signed in and fills in the nickname and birthday only.
  * 2. สมุดกำลังใจ (optional) and the preset avatar with its background colour.
  */
+function takeLandingCarry(): { name?: string; email?: string } {
+  try {
+    const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('br-landing-reg') : null;
+    if (!raw) return {};
+    sessionStorage.removeItem('br-landing-reg');
+    const v = JSON.parse(raw) as { name?: unknown; email?: unknown };
+    return { name: typeof v.name === 'string' ? v.name : undefined, email: typeof v.email === 'string' ? v.email : undefined };
+  } catch {
+    return {};
+  }
+}
+
 export default function Register() {
   // name / email: carried from the landing page's sign-up card (/landing).
-  const { step, name, email } = useLocalSearchParams<{ step?: string; name?: string; email?: string }>();
+  const { step, name: nameParam, email: emailParam } = useLocalSearchParams<{ step?: string; name?: string; email?: string }>();
+  // The landing card hands name and email over in the browser's session storage, not in the URL
+  // (an address in a URL lands in history and logs). Old links with ?name=&email= still work.
+  const [carried] = useState(takeLandingCarry);
+  const name = nameParam ?? carried.name;
+  const email = emailParam ?? carried.email;
   const me = useKruMe({ redirect: false, requireProfile: false });
   // Someone who already joined never sees step 1 again: it would replace their saved profile.
   const done = !!me?.profile && step !== '2';
