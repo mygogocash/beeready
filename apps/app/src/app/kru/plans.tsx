@@ -8,7 +8,7 @@ import { BackLink, KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 import { COMPANION_SITE_LABEL, isNativeCompanionMode, startCheckout } from '@/lib/native-checkout';
-import { PAYMENTS_OPEN, planInterestMessage } from '@/lib/payments';
+import { planInterestMessage } from '@/lib/payments';
 import { openLineOa } from '@/lib/support';
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH')}`;
@@ -38,6 +38,7 @@ function PlanCard({
   points,
   cta,
   disabled,
+  open,
   username,
 }: {
   plan: PassPlan;
@@ -49,9 +50,10 @@ function PlanCard({
   points: string[];
   cta: string;
   disabled: boolean;
+  open: boolean;
   username?: string | null;
 }) {
-  const go = () => (PAYMENTS_OPEN ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)));
+  const go = () => (open ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)));
   return (
     // The whole card is a tap target (L, 2026-12-22); the button inside stays the one control for keyboards and screen readers.
     <Pressable
@@ -197,6 +199,7 @@ export default function PlansPage() {
     month: { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month },
     year: { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year },
   };
+  const open = status?.enabled === true;
   const canPay = !!status && (status.card === true || status.promptpay === true);
   const passUntil = me.passUntil ?? me.trial.passUntil ?? status?.passUntil ?? null;
   const hasPass = typeof passUntil === 'number' && passUntil > Date.now();
@@ -228,7 +231,8 @@ export default function PlansPage() {
           hook="ไม่ถึงวันละบาท"
           points={['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์']}
           cta="เลือกรายปี"
-          disabled={PAYMENTS_OPEN && !!status && !canPay}
+          disabled={open && !!status && !canPay}
+          open={open}
           username={me.profile?.username}
         />
         <PlanCard
@@ -238,7 +242,8 @@ export default function PlansPage() {
           hook="จ่ายครั้งเดียว ไม่ต่ออายุเอง"
           points={['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก']}
           cta="เริ่มด้วยรายเดือน"
-          disabled={PAYMENTS_OPEN && !!status && !canPay}
+          disabled={open && !!status && !canPay}
+          open={open}
           username={me.profile?.username}
         />
       </View>
