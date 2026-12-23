@@ -162,6 +162,7 @@ describe("origin check", () => {
 		expect(weak.body.code).toBe("PASSWORD_TOO_WEAK");
 		const ok = await new Client().post("/api/auth/sign-up/email", { name: "w", email: `ok-${Date.now()}@example.com`, password: "honey-pass-123" });
 		expect(ok.status).toBe(200);
+	});
 
 	it("limits password-reset mails per address, whatever the IP", async () => {
 		const email = `limit-${Date.now()}@example.com`;
