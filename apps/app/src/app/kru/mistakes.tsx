@@ -11,6 +11,9 @@ import { holdStarted } from '@/lib/kru-handoff';
 import { useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 
+/** How many questions one redo round holds (the Worker's default). */
+const REDO_BATCH = 20;
+
 function subjectTitle(partId: KruPartId, subjectId: string): string {
   const part = kruPart(KRU_CATALOG, partId);
   return part?.subjects.find((s) => s.id === subjectId)?.shortTitle ?? subjectId;
@@ -88,7 +91,7 @@ export default function MistakesPage() {
         tag={`สมุดข้อผิด · ${kruPart(KRU_CATALOG, partId)?.title ?? ''}`}
         count={list.data ? `${total} ข้อ` : undefined}
         title="ทบทวนข้อที่เคยพลาด"
-        sub="ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง"
+        sub={total > REDO_BATCH ? `ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง · ฝึกครั้งละ ${REDO_BATCH} ข้อ ทำจบแล้วกดฝึกต่อได้` : 'ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง'}
         action={
           items.length > 0 ? (
             <Button variant="honey" size="lg" label="ฝึกทั้งหมด" busy={starting} onPress={() => void startPractice()} testID="mistakes-start-btn" />

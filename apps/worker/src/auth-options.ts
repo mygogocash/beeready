@@ -76,4 +76,7 @@ export const sharedOptions = {
     accountLinking: { enabled: false },
   },
   telemetry: { enabled: false },
+  // One query for a session and its user (a join) instead of two in a row: one database round trip
+  // less on every signed-in request.
+  advanced: { database: { joins: true } },
 } satisfies Partial<BetterAuthOptions>;

@@ -2,7 +2,7 @@ import '../../global.css';
 
 import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -13,15 +13,24 @@ import { startLiff } from '@/lib/liff';
 import { captureRef } from '@/lib/ref';
 import { hydrate, settleKruDeletions, startSync } from '@/lib/store';
 import { useAnalytics } from '@/lib/use-analytics';
+import { installNativeStorage } from '@/lib/native-storage';
 
 // Start LIFF before React mounts or Expo Router mutates history (no-op on native and non-LINE browsers).
 startLiff();
 
+// Native: load what the phone saved before the first screen reads it (a no-op on web).
+const storageReady = Platform.OS === 'web' ? Promise.resolve() : installNativeStorage();
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
+  const [storageLoaded, setStorageLoaded] = useState(Platform.OS === 'web');
+  useEffect(() => {
+    if (!storageLoaded) void storageReady.then(() => setStorageLoaded(true));
+  }, [storageLoaded]);
   // PostHog follows the learner's PDPA choice (nothing loads without "ยอมรับทั้งหมด").
   useAnalytics();
   useEffect(() => {
+    if (!storageLoaded) return; // native: what the phone saved is read first
     // First effect after hydration: React is attached and taps work. Used for TTI measurements.
     if (Platform.OS === 'web') performance.mark('bee:hydrated');
     // Read localStorage, then make sure there is a session (a guest if needed) and sync progress.
@@ -31,15 +40,15 @@ export default function RootLayout() {
     const isLanding =
       Platform.OS === 'web' &&
       ((pathname === '/' && !/[?&]app=gp(?:&|$)/.test(window.location.search)) || /^\/landing(\/|$)/.test(pathname));
-    const isKruOrPublic = /^\/(kru|login|register|forgot-password|reset-password|phone-auth|about|faq|contact)(\/|$)/.test(pathname);
+    const isKruOrPublic = /^\/(kru|login|register|forgot-password|reset-password|phone-auth|about|faq|contact|free|free-rank)(\/|$)/.test(pathname);
     if (Platform.OS === 'web' && !isKruOrPublic && !isLanding) startSync();
     else {
       if (Platform.OS !== 'web') hydrate();
       settleKruDeletions();
     }
-  }, []);
+  }, [storageLoaded]);
   // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.
-  if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;
+  if (Platform.OS !== 'web' && ((!fontsLoaded && !fontError) || !storageLoaded)) return null;
 
   return (
     <SafeAreaProvider>
