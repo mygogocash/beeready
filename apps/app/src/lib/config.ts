@@ -1,5 +1,4 @@
 import { SITE_CONFIG } from '@beeready/shared';
-import { Platform } from 'react-native';
 
 /**
  * LIFF IDs are public identifiers (they appear in https://liff.line.me/<id> links), so they live in
@@ -48,5 +47,7 @@ export function getApiOrigin(): string {
  * Worker never grants, so the browser CSRF check stays as strict as before.
  */
 export function nativeClientHeaders(): Record<string, string> {
-  return Platform.OS === 'web' ? {} : { 'X-BR-Native': '1' };
+  // React Native sets navigator.product; no import of react-native, so node-run tests can load this file.
+  const native = typeof navigator !== 'undefined' && (navigator as { product?: string }).product === 'ReactNative';
+  return native ? { 'X-BR-Native': '1' } : {};
 }
