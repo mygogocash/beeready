@@ -42,3 +42,44 @@ export function saveFreeProfile(p: FreePlayerProfile) {
     // Private mode: asked again next time.
   }
 }
+
+/** A round in progress, kept so a refresh mid-round does not lose the answers. */
+const ROUND_KEY = 'bee-free-round';
+export interface FreeRoundProgress {
+  round: number;
+  answers: (number | null)[];
+  index: number;
+  startedAt: number;
+}
+
+export function saveFreeRoundProgress(p: FreeRoundProgress): void {
+  try {
+    store()?.setItem(ROUND_KEY, JSON.stringify(p));
+  } catch {
+    // storage full or blocked: the round just is not kept
+  }
+}
+
+/** The saved progress of this round, or null (another round, nothing saved, or damaged data). */
+export function savedFreeRoundProgress(round: number, questions: number): FreeRoundProgress | null {
+  try {
+    const raw = store()?.getItem(ROUND_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as FreeRoundProgress;
+    const ok =
+      p && p.round === round && Array.isArray(p.answers) && p.answers.length === questions &&
+      p.answers.every((a) => a === null || (Number.isInteger(a) && a >= 0 && a < 10)) &&
+      Number.isInteger(p.index) && p.index >= 0 && p.index < questions && Number.isFinite(p.startedAt);
+    return ok ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearFreeRoundProgress(): void {
+  try {
+    store()?.removeItem(ROUND_KEY);
+  } catch {
+    // nothing to clear
+  }
+}
