@@ -162,6 +162,16 @@ describe("origin check", () => {
 		expect(weak.body.code).toBe("PASSWORD_TOO_WEAK");
 		const ok = await new Client().post("/api/auth/sign-up/email", { name: "w", email: `ok-${Date.now()}@example.com`, password: "honey-pass-123" });
 		expect(ok.status).toBe(200);
+
+	it("limits password-reset mails per address, whatever the IP", async () => {
+		const email = `limit-${Date.now()}@example.com`;
+		const codes: number[] = [];
+		for (let i = 0; i < 6; i++) {
+			const res = await new Client().post("/api/auth/request-password-reset", { email, redirectTo: "/kru/reset-password" }, { headers: { "cf-connecting-ip": `203.0.113.${i + 1}` } });
+			codes.push(res.status);
+		}
+		expect(codes).toContain(429);
+		expect(codes[0]).not.toBe(429);
 	});
 
 	it("does not check GET requests", async () => {

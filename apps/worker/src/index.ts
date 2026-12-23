@@ -256,6 +256,14 @@ adminBankRoutes(app);
 adminLearnerRoutes(app, progressNs);
 adminSlipRoutes(app);
 
+async function mailAddressAllowed(c: Context<AppEnv>, kind: string): Promise<boolean> {
+  const peek = await readJsonLimited<{ email?: unknown }>(c.req.raw.clone(), JSON_MAX_BYTES);
+  if (!peek.ok || typeof peek.data?.email !== 'string') return true; // Better Auth refuses it on its own
+  const email = peek.data.email.trim().toLowerCase();
+  if (email.length === 0 || email.length > 254) return true;
+  return (await c.env.EXPORT_LIMIT.limit({ key: `${kind}-addr:${email}` })).success;
+}
+
 // Email sign-up and sign-in (the ครูผู้ช่วย register page): each sign-up creates a D1 user and each
 // sign-in costs a password hash, so both share the per-IP limit of guest sign-up.
 app.post('/auth/sign-up/email', async (c, next) => {
@@ -279,11 +287,17 @@ app.post('/auth/sign-in/email', async (c, next) => {
 app.post('/auth/send-verification-email', async (c, next) => {
   const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `verify:${c.req.header('cf-connecting-ip') ?? 'local'}` });
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  // One address gets at most 3 of these mails a minute, from any number of IPs: the wait shown on
+  // the page is only the browser's, and a script could otherwise fill someone's inbox.
+  if (!(await mailAddressAllowed(c, 'verify'))) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
 });
 app.post('/auth/request-password-reset', async (c, next) => {
   const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwreset:${c.req.header('cf-connecting-ip') ?? 'local'}` });
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  // One address gets at most 3 of these mails a minute, from any number of IPs: the wait shown on
+  // the page is only the browser's, and a script could otherwise fill someone's inbox.
+  if (!(await mailAddressAllowed(c, 'pwreset'))) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
 });
 app.post('/auth/reset-password', async (c, next) => {
