@@ -2,7 +2,7 @@
 
 **BeeReady** is a phone- and iPad-friendly web app that helps people prepare for Thai government exams. Learners study a topic, try questions on it, then read the answer explanations (เฉลย), and a dashboard tracks their progress. Practice also works on its own, for people who have already learned the material. The UI is in Thai.
 
-BeeReady is made by Formula L (บริษัท ฟอร์มูลา แอล จำกัด / FORMULA L CO., LTD.). It is proprietary; see [License](#license).
+BeeReady is made by Formula L (บริษัท ฟอร์มูล่า แอล จำกัด / FORMULA L CO., LTD.). It is proprietary; see [License](#license).
 
 ## Status (2026-12-19)
 
