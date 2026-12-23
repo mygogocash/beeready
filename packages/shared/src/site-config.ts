@@ -16,8 +16,8 @@ export const SITE_CONFIG = {
   /** The maker's line (L, 2026-12-22): small, never in the logo or a headline. */
   byline: 'BeeReady by Formula L',
   defaultMailFrom: 'BeeReady by Formula L <noreply@formulal.cc>',
-  companyNameTh: 'บริษัท ฟอร์มูลา แอล จำกัด',
-  companyLegalName: 'บริษัท ฟอร์มูลา แอล จำกัด (FORMULA L CO., LTD.)',
+  companyNameTh: 'บริษัท ฟอร์มูล่า แอล จำกัด',
+  companyLegalName: 'บริษัท ฟอร์มูล่า แอล จำกัด (FORMULA L CO., LTD.)',
   companyRegistration: '0325569001601',
   companyAddress: '88 หมู่ 7 ถนนสุรินทร์-ช่องจอม ตำบลกังแอน อำเภอปราสาท จังหวัดสุรินทร์ 32140',
   lineOaHandle: '@614mmwyf',

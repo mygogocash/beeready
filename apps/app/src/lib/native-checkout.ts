@@ -94,7 +94,7 @@ export function formatReceiptShareText(row: PaymentRow, customerName: string): s
     `ช่องทางชำระ: ${row.method === 'promptpay' ? 'พร้อมเพย์' : 'บัตร'}`,
     `สถานะ: ${row.refunded ? 'คืนเงินแล้ว' : 'ชำระแล้ว'}`,
     '',
-    'บริษัท ฟอร์มูลา แอล จำกัด (FORMULA L CO., LTD.)',
+    'บริษัท ฟอร์มูล่า แอล จำกัด (FORMULA L CO., LTD.)',
     'เลขประจำตัวผู้เสียภาษี 0325569001601',
   ].join('\n');
 }
