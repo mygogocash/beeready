@@ -4,10 +4,9 @@ import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, PhoneLoginForm, SocialButtons, startNativeBrowserAuth } from '@/components/kru/auth';
-import { LoginArt } from '@/components/kru/login-art';
 import { KruPage } from '@/components/kru/page';
 import { Fx, FxStyle } from '@/components/free/motion';
-import { Button, Card, Text, TextLink } from '@/components/bee';
+import { Art, Button, Card, Text, TextLink } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
@@ -110,7 +109,7 @@ export default function Login() {
       ) : null}
       {/* Phones (AuthIntro is hidden there): the log-in art between the header and the card. */}
       <View className="items-center sm:hidden">
-        <LoginArt width={210} />
+        <Art name="banner-a" width={210} motion testID="login-art" />
       </View>
       {/* Desktop: starts right under the header (L, 2026-12-23: "way too low"), or under a notice card. */}
       <View className={`flex-row flex-wrap items-start gap-6 md:gap-10 md:pb-14 ${notice ? '' : 'md:-mt-8'}`}>

@@ -5,10 +5,9 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { useInAppGate } from '@/components/account/me-account-section';
-import { Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
+import { Art, Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { Fx, Twinkles } from '@/components/free/motion';
-import { LoginArt } from '@/components/kru/login-art';
 import { api } from '@/lib/api';
 import { getApiOrigin } from '@/lib/config';
 import {
@@ -436,7 +435,7 @@ export function Field({
  * (log-in waves hello; register shows the free-trial sign). It replaced the old login art.
  * `motion` (log-in, L 2026-12-20): the lines rise in one by one and the bee pops in with
  * twinkling stars, the same motion as the landing page and the free exam.
- * `art="banner"` (log-in, L 2026-12-21): art sheet graphic 99 (LoginArt) instead of the bee, and the
+ * `art="banner"` (log-in, L 2026-12-21): art sheet graphic 99 (Art "banner-a") instead of the bee, and the
  * column starts level with the top of the card.
  */
 export function AuthIntro({ sticker = 'bee-wave', pinned, motion, art }: { sticker?: StickerName; pinned?: boolean; motion?: boolean; art?: 'banner' }) {
@@ -450,7 +449,7 @@ export function AuthIntro({ sticker = 'bee-wave', pinned, motion, art }: { stick
       {lines}
       <View className="hidden items-center md:flex">
         {art === 'banner' ? (
-          <LoginArt width={540} />
+          <Art name="banner-a" width={540} motion testID="login-art" />
         ) : motion ? (
           <Fx kind="pop" delay={120} style={{ alignItems: 'center' }}>
             <Sticker name={sticker} size={380} float />
