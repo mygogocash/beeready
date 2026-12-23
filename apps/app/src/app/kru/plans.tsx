@@ -71,7 +71,7 @@ export function PlanCard({
       accessible={false}
       onPress={disabled ? undefined : go}
       testID={`plan-card-${plan}`}
-      className={`relative rounded-[28px] md:flex-1 border-[1.5px] border-cocoa-900 px-[22px] pb-[22px] pt-[26px] md:px-[28px] md:pb-[28px] md:pt-[30px] ${best ? 'bg-[#FFD24D]' : 'bg-white'}`}
+      className={`relative grow rounded-[28px] md:flex-1 border-[1.5px] border-cocoa-900 px-[22px] pb-[22px] pt-[26px] md:px-[28px] md:pb-[28px] md:pt-[30px] ${best ? 'bg-[#FFD24D]' : 'bg-white'}`}
       style={{ boxShadow: '0 7px 0 #4A2C1C', cursor: 'pointer' } as object}
     >
       {best ? (
@@ -107,11 +107,12 @@ export function PlanCard({
 }
 
 /** "ชำระด้วย ..." row under the plan cards. */
-export function PayMethods() {
+export function PayMethods({ promptPayFirst = false }: { promptPayFirst?: boolean }) {
+  const ways = ['💳 บัตรเครดิต / เดบิต', '📱 พร้อมเพย์'];
   return (
     <View className="mt-7 flex-row flex-wrap items-center justify-center gap-2 md:mt-9 md:gap-3">
       <PT className="text-[14px] text-[#6A5646] md:text-[16px]">ชำระด้วย</PT>
-      {['📱 พร้อมเพย์', '💳 บัตรเครดิต / เดบิต'].map((c) => (
+      {(promptPayFirst ? ways.reverse() : ways).map((c) => (
         <View key={c} className="rounded-full border-[1.5px] border-[#EADBBE] bg-white px-[14px] py-[6px]">
           <PT className="text-[14px] font-bold md:text-[16px]">{c}</PT>
         </View>

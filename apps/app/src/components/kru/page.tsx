@@ -40,7 +40,6 @@ import { usePushRouting } from '@/lib/push';
 import { markLiffSignedOut } from '@/lib/liff-auto-login';
 import { useMaxDevices } from '@/lib/max-devices';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
-import { usePlanIntent } from '@/lib/plan-intent';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -90,7 +89,6 @@ function BellButton({ unread }: { unread: number }) {
 
 function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?: boolean }) {
   const trialDays = useTrialDays();
-  const buying = usePlanIntent();
   const me = useKruMe(auth ? { redirect: false, requireProfile: false, enabled: auth !== 'login' } : undefined);
   const [open, setOpen] = useState(false);
   const narrow = useNarrowWeb();
@@ -98,9 +96,7 @@ function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?:
   const bell = !!me && !tabs && Platform.OS === 'web';
   const notices = useNotices(bell ? me.user.id : null);
   usePushRouting(me?.user.id);
-  // Paying: no word about the free trial (L, 2026-12-23).
-  const paying = usePathname() === '/kru/checkout';
-  const pill = me ? paidPill(me) ?? (paying ? null : trialPillText(me.trial)) : null;
+  const pill = me ? paidPill(me) ?? trialPillText(me.trial) : null;
   const name = me?.profile?.nickname ?? me?.user.name ?? '';
   const toLanding = Platform.OS === 'web' && !me;
   return (
@@ -114,7 +110,7 @@ function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?:
             <Text variant="small" tone="muted" className="hidden md:flex">
               ยังไม่มีบัญชี?
             </Text>
-            <Button href="/register" variant="honey" size="sm" label={buying ? 'สมัครสมาชิก' : `สมัครฟรี ${trialDays} วัน`} />
+            <Button href="/register" variant="honey" size="sm" label={`สมัครฟรี ${trialDays} วัน`} />
           </>
         ) : auth === 'register' ? (
           <>

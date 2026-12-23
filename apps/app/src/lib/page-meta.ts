@@ -37,10 +37,6 @@ const META: Record<string, PageMeta> = {
       provider: { '@type': 'Organization', name: 'BeeReady', url: `${SITE_CONFIG.prodOrigin}/` },
     },
   },
-  '/plans': {
-    title: 'แพ็กเกจและราคา · BeeReady เตรียมสอบครูผู้ช่วย',
-    description: 'แพ็กเกจ BeeReady รายปีและรายเดือน ข้อสอบครูผู้ช่วย ภาค ก พร้อมเฉลยและเหตุผลทุกข้อ จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ',
-  },
   '/about': {
     title: 'เกี่ยวกับ BeeReady · เตรียมสอบครูผู้ช่วย',
     description: 'BeeReady คือเว็บเตรียมสอบครูผู้ช่วย เรียนสั้น ๆ ฝึกทำข้อสอบจับเวลา อ่านเฉลยพร้อมเหตุผล และเขียนทดบน iPad ได้เหมือนกระดาษ · โดย Formula L',

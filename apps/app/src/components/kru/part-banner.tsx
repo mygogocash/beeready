@@ -5,7 +5,7 @@ import { type ArtName, PartBannerCard, PassBar, Pill, StatusTag, Sticker, Text }
 import { hardShadow } from '@/components/bee/tokens';
 import { useKruCatalog } from '@/lib/kru-hooks';
 
-const BANNER_ART: Record<KruPartId, ArtName> = { a: 'part-a', b: 'part-b', c: 'part-c' };
+const BANNER_ART: Record<KruPartId, ArtName> = { a: 'banner-a', b: 'part-b', c: 'part-c' };
 
 /** The ภาค banner (shared by the ภาค page, All lessons and Practice history): สอบชุดเต็ม % vs the 60% line. */
 export function PartBanner({ partId, latestPct }: { partId: KruPartId; latestPct: number | null }) {

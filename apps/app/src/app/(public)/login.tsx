@@ -13,12 +13,10 @@ import { errorMessage, kruApi } from '@/lib/kru-api';
 import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 import { cancelLiffAutoLogin, useLiffAutoLoginState } from '@/lib/liff-auto-login';
-import { usePlanIntent } from '@/lib/plan-intent';
 import { useTrialDays } from '@/lib/trial-days';
 
 export default function Login() {
   const trialDays = useTrialDays();
-  const buying = usePlanIntent();
   const liffAutoState = useLiffAutoLoginState();
   const { signin, deleted, verified } = useLocalSearchParams<{ signin?: string; deleted?: string; verified?: string }>();
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
@@ -214,7 +212,7 @@ export default function Login() {
             <OrDivider />
             <SocialButtons verb="เข้าสู่ระบบ" />
             <View className="items-center">
-              <TextLink href="/register" label={buying ? 'สมัครสมาชิก' : `สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`} size="body" />
+              <TextLink href="/register" label={`สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`} size="body" />
             </View>
           </Fx>
         </Card>
