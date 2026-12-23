@@ -102,17 +102,38 @@ async function requestWithHeaders<T>(
   const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
   let res: Response;
   let text: string;
+  // The deadline must not rest on abort() alone: a stack that ignores it would leave the page
+  // loading forever. A second timer rejects the wait itself, a moment after the abort.
+  let hardTimer: ReturnType<typeof setTimeout> | null = null;
   try {
-    res = await fetch(getApiOrigin() + path, {
-      method,
-      credentials: 'include',
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: ctl?.signal,
-    });
-    text = await res.text();
+    const exchange = (async () => {
+      const r = await fetch(getApiOrigin() + path, {
+        method,
+        credentials: 'include',
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: ctl?.signal,
+      });
+      return { r, t: await r.text() };
+    })();
+    const got = timeoutMs
+      ? await Promise.race([
+          exchange,
+          new Promise<never>((_, reject) => {
+            hardTimer = setTimeout(() => {
+              exchange.catch(() => undefined);
+              const err = new Error(`${method} ${path} timed out`);
+              err.name = 'AbortError';
+              reject(err);
+            }, timeoutMs + 1_000);
+          }),
+        ])
+      : await exchange;
+    res = got.r;
+    text = got.t;
   } finally {
     if (timer) clearTimeout(timer);
+    if (hardTimer) clearTimeout(hardTimer);
   }
   let data: unknown = null;
   try {

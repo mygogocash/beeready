@@ -10,6 +10,9 @@ import { isLiffAutoLoginPending, markLiffSignedOut, useLiffAutoLoginPending } fr
 
 setSessionsEvictedNotifier((msg) => showToast(msg));
 
+/** Longest a page block may stay loading, whatever the network does (a little over the longest read deadline). */
+export const LOAD_WATCHDOG_MS = 25_000;
+
 /** Loads `load()` once (and on reload()), sending signed-out visitors to the log-in page. */
 /**
  * Loads page data. A failure the page has no place for (a block of the page, not the whole page)
@@ -22,10 +25,27 @@ export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts
   useEffect(() => {
     let alive = true;
     setState((s) => ({ ...s, loading: true, error: null }));
+    // A block never spins forever: whatever the request does (hangs, never settles), the load ends
+    // as a failed one after LOAD_WATCHDOG_MS and the page shows its retry.
+    let settled = false;
+    const watchdog = setTimeout(() => {
+      if (!alive || settled) return;
+      settled = true;
+      const err = new Error('load timed out');
+      err.name = 'AbortError';
+      setState((s) => ({ data: s.data, error: err, loading: false }));
+    }, LOAD_WATCHDOG_MS);
     load().then(
-      (data) => alive && setState({ data, error: null, loading: false }),
+      (data) => {
+        clearTimeout(watchdog);
+        if (!alive || settled) return;
+        settled = true;
+        setState({ data, error: null, loading: false });
+      },
       (error) => {
-        if (!alive) return;
+        clearTimeout(watchdog);
+        if (!alive || settled) return;
+        settled = true;
         const dropData =
           needsSignIn(error) ||
           isSessionEvicted(error) ||
@@ -44,6 +64,7 @@ export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts
     );
     return () => {
       alive = false;
+      clearTimeout(watchdog);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick, ...deps]);
