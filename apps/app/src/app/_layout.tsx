@@ -40,7 +40,7 @@ export default function RootLayout() {
     const isLanding =
       Platform.OS === 'web' &&
       ((pathname === '/' && !/[?&]app=gp(?:&|$)/.test(window.location.search)) || /^\/landing(\/|$)/.test(pathname));
-    const isKruOrPublic = /^\/(kru|login|register|forgot-password|reset-password|phone-auth|about|faq|contact)(\/|$)/.test(pathname);
+    const isKruOrPublic = /^\/(kru|login|register|forgot-password|reset-password|phone-auth|about|faq|contact|free|free-rank)(\/|$)/.test(pathname);
     if (Platform.OS === 'web' && !isKruOrPublic && !isLanding) startSync();
     else {
       if (Platform.OS !== 'web') hydrate();
