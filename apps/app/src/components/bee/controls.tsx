@@ -492,7 +492,7 @@ export function ErrorState({ message, onRetry, backTo }: { message: string; onRe
       ) : null}
       {backTo ? (
         <Link href={backTo} asChild>
-          <Pressable accessibilityRole="link" className="min-h-[44px] justify-center px-6">
+          <Pressable accessibilityRole="link" className="min-h-[44px] justify-center rounded-[12px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
             <Text weight="medium">กลับหน้าหลัก</Text>
           </Pressable>
         </Link>

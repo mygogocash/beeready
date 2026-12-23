@@ -792,11 +792,6 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
           <Text tone="white">
             ถูก {a.correct} จาก {a.total} ข้อ · {result.passed ? 'ผ่าน' : 'ยังไม่ผ่าน'}เกณฑ์ {result.passPct}%
           </Text>
-          {result.set.kind === 'full' ? (
-            <Text variant="small" tone="white70" testID="result-weighted-note">
-              ชุดเต็มคิดเป็นเปอร์เซ็นต์ตามคะแนนเต็มของแต่ละวิชา จึงไม่เท่ากับจำนวนข้อที่ถูกหารจำนวนข้อทั้งหมด
-            </Text>
-          ) : null}
           <Text variant="small" tone="white70">
             ใช้เวลา {formatClock(a.usedSec)}
             {a.limitSec ? ` จาก ${formatClock(a.limitSec)}` : ''}
