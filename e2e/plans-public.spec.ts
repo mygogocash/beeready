@@ -12,12 +12,12 @@ test('a plan picked on /plans is still picked after registering', async ({ page 
   await expect(page.getByTestId('plans-month-price')).toContainText('45');
   await expect(page.getByTestId('public-plans-landing')).toBeVisible();
   await expect(page.getByTestId('public-plans-line')).toBeVisible();
-  await expect(page.locator('body')).not.toContainText('ฟรี');
   await page.getByTestId('plans-buy-month').click();
 
   await expect(page).toHaveURL(/\/register/);
   await expect(page.getByText('สมัครสมาชิก แพ็กเกจรายเดือน')).toBeVisible();
-  await expect(page.locator('body')).not.toContainText('ฟรี');
+  // What the buyer sees: /plans, with its trial card, stays in the DOM hidden behind this screen.
+  expect(await page.locator('body').innerText()).not.toContain('ฟรี');
   const name = `buy${Date.now().toString().slice(-9)}`;
   await page.getByTestId('reg-username').fill(name);
   await page.getByTestId('reg-email').fill(`${name}@example.com`);
@@ -33,4 +33,14 @@ test('a plan picked on /plans is still picked after registering', async ({ page 
   await expect(page.getByTestId('kru-home')).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(page).toHaveURL(/\/kru\/?$/);
+});
+
+test('the free trial card leads to the usual trial sign-up, even after picking a paid plan', async ({ page }) => {
+  await page.goto('/plans');
+  await page.getByTestId('plans-buy-year').click();
+  await expect(page.getByText('สมัครสมาชิก แพ็กเกจรายปี')).toBeVisible();
+  await page.goto('/plans');
+  await page.getByTestId('plans-buy-free').click();
+  await expect(page).toHaveURL(/\/register/);
+  await expect(page.getByText(/สมัครเพื่อทดลองใช้ฟรี \d+ วัน/)).toBeVisible();
 });

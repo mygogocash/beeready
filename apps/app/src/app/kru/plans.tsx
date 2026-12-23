@@ -28,6 +28,8 @@ function Tick({ children }: { children: string }) {
   return <PT className="text-[16px] leading-[26px]">{`✓  ${children}`}</PT>;
 }
 
+const PLAN_NAMES = { year: 'รายปี', month: 'รายเดือน', free: 'ทดลองใช้ฟรี' } as const;
+
 export function PlanCard({
   plan,
   best,
@@ -42,7 +44,8 @@ export function PlanCard({
   username,
   onPick,
 }: {
-  plan: PassPlan;
+  /** 'free' is the trial card on the public /plans page; it always comes with onPick. */
+  plan: PassPlan | 'free';
   best?: boolean;
   price: number;
   list?: number;
@@ -56,7 +59,12 @@ export function PlanCard({
   /** The public /plans page: what picking this plan does there, instead of the checkout or LINE. */
   onPick?: () => void;
 }) {
-  const go = () => (onPick ? onPick() : open ? startCheckout(plan, (href) => router.push(href as never)) : openLineOa(planInterestMessage(plan, price, username)));
+  const go = () => {
+    if (onPick) onPick();
+    else if (plan === 'free') router.push('/register');
+    else if (open) startCheckout(plan, (href) => router.push(href as never));
+    else openLineOa(planInterestMessage(plan, price, username));
+  };
   return (
     // The whole card is a tap target (L, 2026-12-22); the button inside stays the one control for keyboards and screen readers.
     <Pressable
@@ -71,10 +79,10 @@ export function PlanCard({
           <PT className="text-[16px] font-bold text-[#FFD24D]">คุ้มสุด</PT>
         </View>
       ) : null}
-      <PT className="text-[16px] font-bold">{plan === 'year' ? 'รายปี' : 'รายเดือน'}</PT>
+      <PT className="text-[16px] font-bold">{PLAN_NAMES[plan]}</PT>
       <View className="mt-[18px] flex-row flex-wrap items-baseline gap-[10px]">
         <PT testID={`plans-${plan}-price`} className="font-head text-[30px] font-bold leading-[38px] md:text-[34px] md:leading-[42px]">
-          {baht(price)}
+          {plan === 'free' ? 'ฟรี' : baht(price)}
         </PT>
         {list && list > price ? <PT className="text-[15px] text-[#5D441B] line-through">{baht(list)}</PT> : null}
         <PT className="text-[16px]">{`/ ${days} วัน`}</PT>
