@@ -9,7 +9,7 @@ test('tab bar: one bar, equal pill, home stays picked on ภาค ก', async (
   await page.goto('/login');
   const headers = { origin: baseURL! };
   const id = `${Date.now()}${Math.floor(Math.random() * 1e4)}`;
-  const signUp = await page.request.post('/api/auth/sign-up/email', { headers, data: { name: 'nav', email: `tab-bar-${id}@example.com`, password: 'password123' } });
+  const signUp = await page.request.post('/api/auth/sign-up/email', { headers, data: { name: 'nav', email: `tab-bar-${id}@example.com`, password: 'honey-pass-123' } });
   const { user } = (await signUp.json()) as { user: { id: string } };
   const profile = { expectUserId: user.id, nickname: `nav${id.slice(-9)}`, fullName: 'นิด ใจดี', birthday: null, avatar: { id: 'bee', color: '#F6B23E' }, notebook: { goal: '', why: '', affirmation: '' } };
   expect((await page.request.put('/api/kru/profile', { headers, data: profile })).status()).toBe(200);

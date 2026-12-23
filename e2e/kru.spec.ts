@@ -27,7 +27,7 @@ async function signUp(page: import('@playwright/test').Page, baseURL: string) {
   const headers = { origin: new URL(baseURL).origin };
   const res = await page.request.post('/api/auth/sign-up/email', {
     headers,
-    data: { name: 'e2e', email: `kru-e2e-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`, password: 'password123' },
+    data: { name: 'e2e', email: `kru-e2e-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`, password: 'honey-pass-123' },
   });
   expect(res.status(), await res.text()).toBe(200);
   const body = (await res.json()) as { token: string | null; user: { id: string } };

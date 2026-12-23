@@ -22,7 +22,7 @@ test.describe('in the LINE mini app', () => {
     const name = `buy${Date.now().toString().slice(-9)}`;
     await page.getByTestId('reg-username').fill(name);
     await page.getByTestId('reg-email').fill(`${name}@example.com`);
-    await page.getByTestId('reg-password').fill('password123');
+    await page.getByTestId('reg-password').fill('honey-pass-123');
     await page.getByTestId('reg-consent').click();
     await page.getByTestId('reg-guardian').click();
     await page.getByTestId('reg-next').click();
@@ -66,7 +66,7 @@ test('home shows all three ภาค; ข and ค have the pill and no link', as
   const name = `part${Date.now().toString().slice(-9)}`;
   await page.getByTestId('reg-username').fill(name);
   await page.getByTestId('reg-email').fill(`${name}@example.com`);
-  await page.getByTestId('reg-password').fill('password123');
+  await page.getByTestId('reg-password').fill('honey-pass-123');
   await page.getByTestId('reg-consent').click();
   await page.getByTestId('reg-guardian').click();
   await page.getByTestId('reg-next').click();

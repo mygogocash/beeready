@@ -5,7 +5,9 @@ import {
   type KruMajorId,
   type KruProfile,
   type Notebook,
+  WEAK_PASSWORD_MESSAGE,
   birthdayFromThai,
+  isWeakPassword,
   normalizeUsername,
   usernameError,
 } from '@beeready/shared';
@@ -128,6 +130,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
     if (!signedIn) {
       if (!/^\S+@\S+\.\S+$/.test(email.trim())) e.email = 'อีเมลไม่ถูกต้อง';
       if (password.length < 8) e.password = 'รหัสผ่านอย่างน้อย 8 ตัว';
+      else if (isWeakPassword(password)) e.password = WEAK_PASSWORD_MESSAGE;
     }
     if (!consent) e.consent = 'กรุณายอมรับเงื่อนไขการใช้งานและรับทราบนโยบายความเป็นส่วนตัว';
     // PDPA section 20: under 20, the person with parental power consents too.

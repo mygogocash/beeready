@@ -1,3 +1,4 @@
+import { WEAK_PASSWORD_MESSAGE, isWeakPassword } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -25,6 +26,10 @@ export default function ResetPassword() {
     }
     if (password.length < 8) {
       setError('รหัสผ่านอย่างน้อย 8 ตัว');
+      return;
+    }
+    if (isWeakPassword(password)) {
+      setError(WEAK_PASSWORD_MESSAGE);
       return;
     }
     if (password !== confirm) {

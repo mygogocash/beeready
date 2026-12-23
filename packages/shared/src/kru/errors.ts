@@ -35,6 +35,7 @@ const BY_CODE: Record<string, string> = {
   INVALID_EMAIL: 'อีเมลไม่ถูกต้อง',
   PASSWORD_TOO_SHORT: 'รหัสผ่านอย่างน้อย 8 ตัว',
   PASSWORD_TOO_LONG: 'รหัสผ่านยาวเกินไป',
+  PASSWORD_TOO_WEAK: 'รหัสผ่านเดาง่ายเกินไป ลองผสมตัวอักษรกับตัวเลขหรือใช้ประโยคสั้น ๆ',
 };
 
 export const KRU_ERROR_OFFLINE = 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง';

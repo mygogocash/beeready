@@ -77,8 +77,8 @@ import {
 import { type Context, Hono } from 'hono';
 
 import type { Env } from '../env';
-import { PLACEHOLDER_EMAIL, passUntil } from '../billing';
-import { isChoosing, signupPick } from '../signup-plan';
+import { PLACEHOLDER_EMAIL } from '../billing';
+import { isChoosing, type SignupPick } from '../signup-plan';
 import { deletePushToken, listNotices, loadPrefs, markRead, savePrefs, savePushToken, validPushToken } from '../notices';
 import { kruObjectName, type UserProgress } from '../progress-do';
 import { promoConfig } from '../promo';
@@ -542,12 +542,19 @@ export function kruRoutes(deps: KruDeps) {
     // The trial counts from joining ครูผู้ช่วย (the first profile save), not from when the account
     // was made: an older BeeReady account that joins now still gets the full trial.
     const now = Date.now();
-    const [enrolledAt, rawPass, claim, pick] = await Promise.all([
+    // The three D1 reads go out as ONE batch (one round trip, not three), beside the learner's store.
+    const [enrolledAt, rows] = await Promise.all([
       store.enrolledAt(),
-      passUntil(c.env, user.id),
-      c.env.DB.prepare(`SELECT kind, expires_at FROM promo_claim WHERE user_id = ?`).bind(user.id).first<{ kind: string; expires_at: number }>(),
-      signupPick(c.env, user.id),
+      c.env.DB.batch([
+        c.env.DB.prepare('SELECT MAX(expires_at) AS e FROM pass WHERE user_id = ? AND revoked_at IS NULL').bind(user.id),
+        c.env.DB.prepare(`SELECT kind, expires_at FROM promo_claim WHERE user_id = ?`).bind(user.id),
+        c.env.DB.prepare('SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?').bind(user.id),
+      ]),
     ]);
+    const rawPass = (rows[0]!.results[0] as { e: number | null } | undefined)?.e ?? null;
+    const claim = (rows[1]!.results[0] as { kind: string; expires_at: number } | undefined) ?? null;
+    const pickRow = rows[2]!.results[0] as { plan: SignupPick['plan']; created_at: number; free_at: number | null } | undefined;
+    const pick: SignupPick | null = pickRow ? { plan: pickRow.plan, createdAt: pickRow.created_at, freeAt: pickRow.free_at } : null;
     // Lessons and practice need the profile first (register step 1): it starts the trial clock.
     if (opts.needAccess && enrolledAt === null) return { error: Response.json({ error: 'profile_required' }, { status: 403, headers: noStore }) };
     const validPass = rawPass && rawPass > now ? rawPass : null;
