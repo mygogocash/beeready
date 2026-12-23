@@ -219,10 +219,14 @@ function mapProvider(p: string | undefined): SignInProvider | null {
       : null;
 }
 
+const PROVIDERS_SQL = `SELECT provider_id FROM account WHERE user_id = ? ORDER BY created_at`;
 async function providersOf(db: D1Database, userId: string): Promise<SignInProvider[]> {
-  const rows = await db.prepare(`SELECT provider_id FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId).all<{ provider_id: string }>();
+  const rows = await db.prepare(PROVIDERS_SQL).bind(userId).all<{ provider_id: string }>();
+  return providersFrom(rows.results);
+}
+function providersFrom(results: { provider_id: string }[]): SignInProvider[] {
   const seen = new Set<SignInProvider>();
-  for (const r of rows.results) {
+  for (const r of results) {
     const mapped = mapProvider(r.provider_id);
     if (mapped) seen.add(mapped);
   }
@@ -548,7 +552,7 @@ export function kruRoutes(deps: KruDeps) {
    * cookie cache), reads included: ครูผู้ช่วย data holds birthdays, notebooks and calendars, which a
    * revoked session must not read, and some reads write (attempt open, plan anchor).
    */
-  async function who(c: Parameters<KruDeps['user']>[0], opts: { needAccess?: boolean } = {}) {
+  async function who(c: Parameters<KruDeps['user']>[0], opts: { needAccess?: boolean; withProviders?: boolean; withProfile?: boolean } = {}) {
     let user: SessionUser | null = null;
     let sessionId: string | null = null;
     const early = earlySession.get(c.req.raw);
@@ -580,14 +584,17 @@ export function kruRoutes(deps: KruDeps) {
     // was made: an older BeeReady account that joins now still gets the full trial.
     const now = Date.now();
     // The three D1 reads go out as ONE batch (one round trip, not three), beside the learner's store.
-    const [enrolledAt, rows] = await Promise.all([
-      store.enrolledAt(),
+    const [stored, rows] = await Promise.all([
+      opts.withProfile ? store.profileAndEnrolled() : store.enrolledAt().then((enrolledAt) => ({ enrolledAt, profile: undefined })),
       c.env.DB.batch([
         c.env.DB.prepare('SELECT MAX(expires_at) AS e FROM pass WHERE user_id = ? AND revoked_at IS NULL').bind(user.id),
         c.env.DB.prepare(`SELECT kind, expires_at FROM promo_claim WHERE user_id = ?`).bind(user.id),
         c.env.DB.prepare('SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?').bind(user.id),
+        // /me also lists the sign-in providers: one more statement in the same trip.
+        ...(opts.withProviders ? [c.env.DB.prepare(PROVIDERS_SQL).bind(user.id)] : []),
       ]),
     ]);
+    const enrolledAt = stored.enrolledAt;
     mark(c.req.raw, 'data');
     const rawPass = (rows[0]!.results[0] as { e: number | null } | undefined)?.e ?? null;
     const claim = (rows[1]!.results[0] as { kind: string; expires_at: number } | undefined) ?? null;
@@ -624,7 +631,8 @@ export function kruRoutes(deps: KruDeps) {
       trial = { ...baseTrial, passUntil: validPass, planSource };
     }
     if (opts.needAccess && !trial.hasAccess) return { error: Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore }) };
-    return { user, sessionId, enrolledAt, trial, store };
+    const providers = opts.withProviders ? providersFrom((rows[3]?.results ?? []) as { provider_id: string }[]) : null;
+    return { user, sessionId, enrolledAt, trial, store, providers, profile: stored.profile };
   }
 
   /** An unfinished test is practice too: it can't be opened, saved or sent once the trial ended. */
@@ -632,9 +640,11 @@ export function kruRoutes(deps: KruDeps) {
     w.trial.hasAccess ? null : Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore });
 
   app.get('/me', async (c) => {
-    const w = await who(c);
+    // Everything /me needs comes in the one trip who() already makes (database batch + the store).
+    const w = await who(c, { withProviders: true, withProfile: true });
     if ('error' in w) return w.error;
-    const [profile, providers] = await Promise.all([w.store.getProfile(), providersOf(c.env.DB, w.user.id)]);
+    const profile = w.profile ?? null;
+    const providers = w.providers ?? [];
     const isPlaceholder = /\.invalid$/.test(w.user.email);
     const body: KruMeResponse = {
       user: {
