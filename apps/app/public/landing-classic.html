@@ -1212,7 +1212,8 @@ const ds=j.officialDates.filter(d=>d.confirmed),ap=ds.find(d=>d.type==='apply'),
 nd.forEach((n,i)=>{const b=n.querySelector('.dt b');if(vals[i]){b.textContent=fmt(vals[i])}else{n.style.display='none'}})}).catch(()=>{});</script><script>
 fetch('/api/billing/status',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(j=>{if(!j||!j.prices)return;const b=n=>'฿'+Number(n).toLocaleString('th-TH');
 for(const p of ['month','year']){const e=document.querySelector('[data-price="'+p+'"]');if(e&&j.prices[p])e.textContent=b(j.prices[p].price)}
-const l=document.querySelector('[data-list="year"]');if(l&&j.prices.year){if(j.prices.year.list>j.prices.year.price)l.textContent=b(j.prices.year.list);else l.remove()}}).catch(()=>{});
+const l=document.querySelector('[data-list="year"]');if(l&&j.prices.year){if(j.prices.year.list>j.prices.year.price)l.textContent=b(j.prices.year.list);else l.remove()}/* Payment on (the server says so): plan buttons go back to sign-up first, then the plans page. Off: they stay on LINE. */
+if(j.enabled===true)document.querySelectorAll('a.plan-line').forEach(function(a){a.href='/register';a.removeAttribute('target');a.removeAttribute('rel')})}).catch(()=>{});
 </script><script>
 (function(){var K='bee-cookie-consent',P='bee.consent.v1';
 function read(){try{return JSON.parse(localStorage.getItem(K)||'null')}catch(e){return null}}

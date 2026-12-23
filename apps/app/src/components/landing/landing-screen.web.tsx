@@ -85,6 +85,14 @@ export function LandingScreen() {
   const [openFaq, setOpenFaq] = useState<number>(0);
   const [countdown, setCountdown] = useState<{ d: string; h: string; m: string; s: string } | null>(null);
   const [pubCfg, setPubCfg] = useState<PublicConfigResponse>(DEFAULT_PUBLIC_CONFIG);
+  // Plan buttons open LINE while the server says payment is off, and go to sign-up once it is on.
+  const [payOpen, setPayOpen] = useState(false);
+  useEffect(() => {
+    fetch('/api/billing/status', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { enabled?: boolean } | null) => setPayOpen(j?.enabled === true))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const tick = () => {
@@ -462,7 +470,7 @@ export function LandingScreen() {
                   <li>✓ เฉลยพร้อมเหตุผลทุกข้อ</li>
                   <li>✓ เขียนบน iPad ได้</li>
                 </ul>
-                <SemanticLink href={LINE_OA_URL} className="br-btn br-btn-outline">
+                <SemanticLink href={payOpen ? '/register' : LINE_OA_URL} className="br-btn br-btn-outline">
                   เริ่มด้วยรายเดือน
                 </SemanticLink>
               </SemanticArticle>
@@ -481,7 +489,7 @@ export function LandingScreen() {
                   <li>✓ ประหยัดกว่าจ่ายรายเดือนเกือบครึ่ง</li>
                   <li>✓ ใช้ได้ยาวถึงวันสอบ</li>
                 </ul>
-                <SemanticLink href={LINE_OA_URL} className="br-btn br-btn-dark">
+                <SemanticLink href={payOpen ? '/register' : LINE_OA_URL} className="br-btn br-btn-dark">
                   เลือกรายปี
                 </SemanticLink>
               </SemanticArticle>

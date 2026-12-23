@@ -27,7 +27,7 @@ import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { lineOaMessageUrl } from '@/lib/support';
 
 import { NativeCompanionNotice, PT } from './plans';
-import { PAYMENTS_OPEN } from '@/lib/payments';
+import { usePaymentsOpen } from '@/lib/payments-open';
 
 const baht = (n: number) => `฿${Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const DAY = 86_400_000;
@@ -242,6 +242,8 @@ function CardPay({ plan, price, userId, email, onPaid }: { plan: PassPlan; price
         });
         const paymentEl = elements.create('payment', {
           layout: 'tabs',
+          // PromptPay first, cards second (L, 2026-12-23): the fixed card fee is a big share of a 45 baht plan. A method Stripe has not approved yet simply does not appear.
+          paymentMethodOrder: ['promptpay', 'card'],
           fields: { billingDetails: { name: 'auto' } },
           ...(email ? { defaultValues: { billingDetails: { email } } } : {}),
         });
@@ -573,9 +575,11 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
 }
 
 /** In-app checkout (approved design B): order summary left, card / PromptPay right. */
-/** Payments are off (src/lib/payments.ts): a direct link to the checkout goes back to the plans, whose buttons open LINE. */
+/** While payments are off (src/lib/payments.ts) a direct link to the checkout goes back to the plans, whose buttons open LINE. */
 export default function CheckoutPage() {
-  if (!PAYMENTS_OPEN) return <Redirect href="/kru/plans" />;
+  const open = usePaymentsOpen();
+  if (open === null) return null;
+  if (!open) return <Redirect href="/kru/plans" />;
   return <CheckoutPageOpen />;
 }
 

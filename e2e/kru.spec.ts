@@ -205,14 +205,17 @@ test('the site root is the landing page, and a signed-in member goes straight in
   await expect(page).toHaveURL(/\/kru\/?$/);
 });
 
-test('landing plan buttons open the LINE OA (payments are off) and there is no single-lesson card', async ({ page }) => {
+test('landing plan buttons follow the server: LINE while payment is off, sign-up once it is on; no single-lesson card', async ({ page, request }) => {
+  const { enabled } = await (await request.get('/api/billing/status')).json();
   await page.goto('/');
   for (const name of ['เริ่มด้วยรายเดือน', 'เลือกรายปี']) {
-    await expect(page.getByRole('link', { name })).toHaveAttribute('href', /line\.me\/R\/(ti\/p|oaMessage)\/@614mmwyf/);
+    const link = page.getByRole('link', { name });
+    if (enabled) await expect(link).toHaveAttribute('href', '/register');
+    else await expect(link).toHaveAttribute('href', /line\.me\/R\/(ti\/p|oaMessage)\/@614mmwyf/);
   }
   await expect(page.getByText('ซื้อเฉพาะบทเรียน')).toHaveCount(0);
   await page.goto('/kru/checkout?plan=year');
-  await expect(page).toHaveURL(/\/(login|kru\/plans)/);
+  await expect(page).toHaveURL(/\/(login|kru\/plans|kru\/checkout)/);
 });
 
 test('landing sign-up buttons go to /register, and BeeReady logo returns home properly', async ({ page, baseURL }) => {
