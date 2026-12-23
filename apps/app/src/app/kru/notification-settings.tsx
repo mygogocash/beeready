@@ -33,17 +33,27 @@ export default function NotificationSettingsPage() {
     if (pushSupported) void pushPermission().then(setPush);
   }, []);
 
+  // Quick taps: each change is applied on screen at once and sent one after another, so the server
+  // never merges two at the same time (the later one used to overwrite the earlier), and an older
+  // answer never replaces what is on screen while newer changes are still on their way.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inFlight = useRef(0);
   const save = (patch: Partial<NoticePrefs>) => {
-    if (!data) return;
-    const before = data;
-    setData({ ...data, prefs: { ...data.prefs, ...patch } });
-    kruApi
-      .saveNoticePrefs(patch)
-      .then(setData)
-      .catch((e: unknown) => {
-        setData(before);
-        showToast(errorMessage(e, 'บันทึกไม่สำเร็จ ลองอีกครั้ง'), 'error');
-      });
+    setData((d) => (d ? { ...d, prefs: { ...d.prefs, ...patch } } : d));
+    inFlight.current += 1;
+    queue.current = queue.current.then(() =>
+      kruApi
+        .saveNoticePrefs(patch)
+        .then((fresh) => {
+          inFlight.current -= 1;
+          if (inFlight.current === 0) setData(fresh);
+        })
+        .catch((e: unknown) => {
+          inFlight.current -= 1;
+          showToast(errorMessage(e, 'บันทึกไม่สำเร็จ ลองอีกครั้ง'), 'error');
+          if (inFlight.current === 0) load();
+        }),
+    );
   };
   const togglePush = async (on: boolean) => {
     if (on && pushSupported && push !== 'granted') {
