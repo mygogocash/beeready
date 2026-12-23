@@ -27,7 +27,7 @@ import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { lineOaMessageUrl } from '@/lib/support';
 
 import { NativeCompanionNotice, PT } from './plans';
-import { usePaymentsOpen } from '@/lib/payments';
+import { usePaymentsOpen } from '@/lib/payments-open';
 
 const baht = (n: number) => `฿${Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const DAY = 86_400_000;
