@@ -477,7 +477,7 @@ export function Loading({ label = 'กำลังโหลด…' }: { label?: 
 }
 
 /** What went wrong, with a retry button. */
-export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+export function ErrorState({ message, onRetry, backTo }: { message: string; onRetry?: () => void; backTo?: Href }) {
   return (
     <View className="items-center gap-4 py-16">
       <Sticker name="state-error-cloud" size={96} />
@@ -489,6 +489,13 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
         <Pressable accessibilityRole="button" onPress={onRetry} className="min-h-[44px] justify-center rounded-[12px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
           <Text weight="medium">ลองอีกครั้ง</Text>
         </Pressable>
+      ) : null}
+      {backTo ? (
+        <Link href={backTo} asChild>
+          <Pressable accessibilityRole="link" className="min-h-[44px] justify-center px-6">
+            <Text weight="medium">กลับหน้าหลัก</Text>
+          </Pressable>
+        </Link>
       ) : null}
       <SupportLink lead="ยังไม่หาย?" />
     </View>

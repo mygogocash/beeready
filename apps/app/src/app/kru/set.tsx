@@ -1,4 +1,4 @@
-import { type KruPartId, SUGGESTED_MINUTES_PER_QUESTION, kruMajor, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
+import { MAX_SET_MINUTES, type KruPartId, SUGGESTED_MINUTES_PER_QUESTION, kruMajor, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -47,13 +47,15 @@ export default function SetIntro() {
   }, []);
 
   if (!set && (catalogLoading || !catalogLoaded)) return <KruPage><Loading /></KruPage>;
-  if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
+  if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" backTo="/kru" /></KruPage>;
   const part = kruPart(catalog, set.partId)!;
   const subject = set.subjectId ? kruSubject(catalog, set.subjectId) : undefined;
   const major = set.majorId ? kruMajor(set.majorId) : undefined;
   const topics = (subject ? subject.topics : part.subjects.flatMap((s) => s.topics)).filter((t) => set.kind === 'full' || set.topicIds.includes(t.id));
   const minutes = parseMinutes(minutesText);
   const notebook = me?.profile?.notebook;
+  // Continuing an unfinished try keeps that try's own time, so the typed minutes do not matter to it.
+  const continueOff = busy !== null || !me?.user.id;
   const startOff = busy !== null || !me?.user.id || (timerOn && plan.mode === 'adjustable' && minutes === null);
 
   const start = async (restart = false) => {
@@ -61,7 +63,7 @@ export default function SetIntro() {
     const owner = me?.user.id;
     if (!owner) return;
     // The same timer check for both buttons: no request with minutes the page shows as invalid.
-    if (timerOn && plan?.mode === 'adjustable' && minutes === null) return;
+    if (timerOn && plan?.mode === 'adjustable' && minutes === null && (restart || !hasOpen)) return;
     if (inFlight.current) return;
     // A restart must remember on this tab which try it drops (sessionStorage), so a reload after a
     // lost answer never drops the wrong one. Where that can't be kept, it is not offered.
@@ -237,6 +239,11 @@ export default function SetIntro() {
               <Text variant="caption" tone="muted">
                 แนะนำ {plan.suggestedMinutes} นาที ({SUGGESTED_MINUTES_PER_QUESTION} นาทีต่อข้อ)
               </Text>
+              {timerOn && minutes === null ? (
+                <Text variant="caption" tone="danger" testID="set-minutes-error">
+                  ใส่จำนวนนาทีเป็นเลขเต็ม 1 ถึง {MAX_SET_MINUTES}
+                </Text>
+              ) : null}
               {minutesText !== String(plan.suggestedMinutes) ? <TextLink size="caption" label="ใช้เวลาแนะนำ" onPress={() => setMinutesText(String(plan.suggestedMinutes))} /> : null}
             </View>
           ) : undefined
@@ -244,7 +251,7 @@ export default function SetIntro() {
         action={
           hasOpen ? (
             <View className="flex-row flex-wrap items-center gap-3">
-              <Button variant="outline" label="ต่อชุดเดิม" onPress={() => start(false)} busy={busy === 'start'} disabled={startOff} testID="set-start" />
+              <Button variant="outline" label="ต่อชุดเดิม" onPress={() => start(false)} busy={busy === 'start'} disabled={continueOff} testID="set-start" />
               <Button label="เริ่มชุดใหม่" onPress={() => start(true)} busy={busy === 'restart'} disabled={startOff} testID="set-restart" />
             </View>
           ) : (
@@ -263,7 +270,7 @@ export default function SetIntro() {
       ) : null}
       {hasOpen ? (
         <Text variant="caption" tone="muted">
-          มีชุดนี้ที่ทำค้างไว้ "เริ่มชุดใหม่" จะทิ้งชุดนั้นแล้วเริ่มใหม่
+          มีชุดนี้ที่ทำค้างไว้ "ต่อชุดเดิม" ใช้เวลาเดิมของชุดนั้น ส่วน "เริ่มชุดใหม่" จะทิ้งชุดนั้นแล้วเริ่มใหม่ตามเวลาที่ตั้งไว้
         </Text>
       ) : null}
     </KruPage>

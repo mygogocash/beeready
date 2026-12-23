@@ -10,7 +10,7 @@ import { Art, Button, Card, Text, TextLink } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
+import { getKruMe, kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 import { cancelLiffAutoLogin, useLiffAutoLoginState } from '@/lib/liff-auto-login';
 import { useTrialDays } from '@/lib/trial-days';
@@ -34,6 +34,16 @@ export default function Login() {
   useEffect(() => {
     setMounted(true);
     api.features().then(setFeatures, () => setFeatures(null));
+    // Already signed in (an old bookmark, the back button): go home instead of showing the form.
+    // A visit that carries a notice (just verified, just deleted, sign-in error) stays.
+    if (!signin && !deleted && !verified) {
+      void refreshKruMe().then(
+        () => {
+          if (getKruMe()?.profile) router.replace('/kru');
+        },
+        () => undefined,
+      );
+    }
   }, []);
 
   useEffect(() => {

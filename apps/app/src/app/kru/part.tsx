@@ -48,7 +48,7 @@ export default function PartPage() {
   const mistakes = useKruOwnedData((o) => kruApi.mistakes(undefined, o), [], { toast: false });
   const [filter, setFilter] = useState<string>('overall');
 
-  if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" /></KruPage>;
+  if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" backTo="/kru" /></KruPage>;
   const learnerMajorId = me?.profile?.majorId ?? null;
   const learnerMajor = learnerMajorId ? kruMajor(learnerMajorId) : undefined;
   const partSets = catalog.sets.filter((x) => x.partId === part.id);

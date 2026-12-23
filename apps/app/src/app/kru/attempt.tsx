@@ -87,7 +87,7 @@ export default function AttemptPage() {
       attempt.error instanceof ApiError && attempt.error.code === 'account_changed'
         ? void refreshKruMe().then(attempt.reload, attempt.reload)
         : attempt.reload();
-    return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={retry} /></KruPage>;
+    return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={retry} backTo="/kru" /></KruPage>;
   }
   // Scores and answers are private: shown only while the learner they belong to is signed in here
   // (signed out, or another learner, and they are gone, also after going Back to this screen).
