@@ -505,12 +505,29 @@ function resultResponse(a: StoredAttempt, set: KruSetInfo, all: KruAttempt[], bo
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const timing = new WeakMap<Request, { t0: number; last: number; marks: [string, number][] }>();
+function mark(req: Request, name: string) {
+  const t = timing.get(req);
+  if (!t) return;
+  const now = Date.now();
+  t.marks.push([name, now - t.last]);
+  t.last = now;
+}
+
 export function kruRoutes(deps: KruDeps) {
   const app = new Hono<AppEnv>();
   // Official dates and full-set times from the admin (cached 30 s per isolate).
   app.use('*', async (c, next) => {
+    // Server-Timing: where the time of each request goes (settings, session, data), visible in the
+    // browser's network panel. It only reports durations; it carries no user data.
+    const t0 = Date.now();
+    const marks: [string, number][] = [];
+    timing.set(c.req.raw, { t0, last: t0, marks });
     await loadSettings(c.env.DB);
+    mark(c.req.raw, 'settings');
     await next();
+    marks.push(['total', Date.now() - t0]);
+    c.res.headers.set('Server-Timing', marks.map(([n, d]) => `${n};dur=${d}`).join(', '));
   });
 
   /**
@@ -528,6 +545,7 @@ export function kruRoutes(deps: KruDeps) {
     } else {
       user = await deps.user(c, { fresh: true });
     }
+    mark(c.req.raw, 'session');
     if (!user) {
       const evicted = deps.isSessionEvicted ? await deps.isSessionEvicted(c.env.DB, c.req.raw.headers) : false;
       return { error: Response.json({ error: evicted ? 'session_evicted' : 'unauthorized' }, { status: 401, headers: noStore }) };
@@ -551,6 +569,7 @@ export function kruRoutes(deps: KruDeps) {
         c.env.DB.prepare('SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?').bind(user.id),
       ]),
     ]);
+    mark(c.req.raw, 'data');
     const rawPass = (rows[0]!.results[0] as { e: number | null } | undefined)?.e ?? null;
     const claim = (rows[1]!.results[0] as { kind: string; expires_at: number } | undefined) ?? null;
     const pickRow = rows[2]!.results[0] as { plan: SignupPick['plan']; created_at: number; free_at: number | null } | undefined;
