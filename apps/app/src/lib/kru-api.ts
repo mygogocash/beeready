@@ -291,14 +291,24 @@ export const kruApi = {
   revokeSession: (id: string, owner?: string) =>
     request<null>('DELETE', `${K}/sessions/${encodeURIComponent(id)}`, undefined, owner, WRITE_DEADLINE_MS),
   catalog: () => request<KruCatalogResponse>('GET', `${K}/catalog`, undefined, undefined, READ_DEADLINE_MS),
-  flashcards: (params?: { subjectId?: string; topicId?: string; majorId?: KruMajorId; partId?: KruPartId }) => {
-    const q = new URLSearchParams();
-    if (params?.partId) q.set('partId', params.partId);
-    if (params?.subjectId) q.set('subjectId', params.subjectId);
-    if (params?.topicId) q.set('topicId', params.topicId);
-    if (params?.majorId) q.set('majorId', params.majorId);
-    const qs = q.toString();
-    return request<KruFlashcardsResponse>('GET', `${K}/flashcards${qs ? `?${qs}` : ''}`, undefined, undefined, READ_DEADLINE_MS);
+  flashcards: async (params?: { subjectId?: string; topicId?: string; majorId?: KruMajorId; partId?: KruPartId }) => {
+    const PAGE = 200; // the most the Worker returns in one answer
+    const page = (offset: number) => {
+      const q = new URLSearchParams();
+      if (params?.partId) q.set('part', params.partId);
+      if (params?.subjectId) q.set('subjectId', params.subjectId);
+      if (params?.topicId) q.set('topicId', params.topicId);
+      if (params?.majorId) q.set('majorId', params.majorId);
+      q.set('limit', String(PAGE));
+      if (offset > 0) q.set('offset', String(offset));
+      return request<KruFlashcardsResponse>('GET', `${K}/flashcards?${q.toString()}`, undefined, undefined, READ_DEADLINE_MS);
+    };
+    // Every card, not just the first page: the count shown is the whole deck, so all of it must open.
+    const first = await page(0);
+    const more: Promise<KruFlashcardsResponse>[] = [];
+    for (let offset = first.cards.length; offset > 0 && offset < first.total; offset += PAGE) more.push(page(offset));
+    const rest = await Promise.all(more);
+    return { ...first, cards: [...first.cards, ...rest.flatMap((r) => r.cards)] };
   },
   billingCheckoutKru: (plan: PassPlan, userId: string, checkoutKey?: string) =>
     api.billingCheckout(plan, userId, { returnTo: '/kru/plans', checkoutKey }),
