@@ -30,6 +30,8 @@ describe("Legacy /kru/* auth and public route 301 redirects", () => {
 		["/kru/about", "/about"],
 		["/kru/faq/", "/faq"],
 		["/kru/contact", "/contact"],
+		["/privacy", "/kru/privacy"],
+		["/terms/", "/kru/terms"],
 	])("redirects %s to %s with 301", async (from, expected) => {
 		const res = await fetchPath(from);
 		expect(res.status).toBe(301);
