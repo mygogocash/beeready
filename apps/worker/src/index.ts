@@ -994,7 +994,16 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // "/" is the front door: landing page, or the app for a signed-in member (site.get('/') above).
   if (env.ASSETS && url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD') && url.searchParams.get('app') !== 'gp') return site.fetch(request, env, ctx);
   // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
-  if (env.ASSETS && url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+  if (env.ASSETS && url.pathname !== '/api' && !url.pathname.startsWith('/api/')) {
+    const page = await env.ASSETS.fetch(request);
+    // The daily ranking page is mostly empty and changes every day: keep it out of search results.
+    if (url.pathname.replace(/\/+$/, '') === '/free-rank') {
+      const out = new Response(page.body, page);
+      out.headers.set('X-Robots-Tag', 'noindex');
+      return out;
+    }
+    return page;
+  }
   return app.fetch(request, env, ctx);
 }
 

@@ -34,7 +34,11 @@ export default function Login() {
 
   useEffect(() => {
     setMounted(true);
-    api.features().then(setFeatures, () => setFeatures(null));
+    // One retry: a failed features call used to leave LINE, Google and Apple as "เร็ว ๆ นี้" for good.
+    api.features().then(setFeatures, () => {
+      setFeatures(null);
+      setTimeout(() => api.features().then(setFeatures, () => undefined), 3000);
+    });
     // Already signed in (an old bookmark, the back button): go home instead of showing the form.
     // A visit that carries a notice (just verified, just deleted, sign-in error) stays.
     if (!signin && !deleted && !verified) {
@@ -52,11 +56,11 @@ export default function Login() {
   }, [signin]);
   // An invalid or expired verification link comes back as ?verified=1&error=...: say so, never "verified".
   useEffect(() => {
-    if (linkError) {
+    if (linkError && verified === '1') {
       setUnverified(true);
       setError((prev) => prev || 'ลิงก์ยืนยันอีเมลไม่ถูกต้องหรือหมดอายุแล้ว กรอกอีเมลแล้วกดส่งอีเมลยืนยันอีกครั้ง');
     }
-  }, [linkError]);
+  }, [linkError, verified]);
 
   const launchNativePhone = async () => {
     setNativePhoneBusy(true);
