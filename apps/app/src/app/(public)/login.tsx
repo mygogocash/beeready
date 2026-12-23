@@ -3,10 +3,10 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
-import { AuthIntro, LoginArt, OrDivider, Field, PhoneLoginForm, SocialButtons, startNativeBrowserAuth } from '@/components/kru/auth';
+import { AuthIntro, OrDivider, Field, PhoneLoginForm, SocialButtons, startNativeBrowserAuth } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { Fx, FxStyle } from '@/components/free/motion';
-import { Button, Card, Text, TextLink } from '@/components/bee';
+import { Art, Button, Card, Text, TextLink } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { ApiError, api } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
@@ -91,16 +91,17 @@ export default function Login() {
       setResendBusy(false);
     }
   };
+  const notice = !mounted ? null : verified === '1' ? 'verified' : deleted === '1' ? 'deleted' : null;
   return (
     <KruPage auth="login" ssr testID="kru-login">
       <FxStyle />
-      {mounted && verified === '1' ? (
+      {notice === 'verified' ? (
         <Card testID="email-verified" tone="cream" size="box" outline={false} className="gap-1" accessibilityRole="alert">
           <Text variant="h4">ยืนยันอีเมลแล้ว</Text>
           <Text variant="small">เข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ตั้งไว้ แล้วเราจะพาไปทำขั้นต่อไป</Text>
         </Card>
       ) : null}
-      {mounted && deleted === '1' ? (
+      {notice === 'deleted' ? (
         <Card testID="account-deleted" tone="cream" size="box" outline={false} className="gap-1" accessibilityRole="alert">
           <Text variant="h4">ลบบัญชีและข้อมูลแล้ว</Text>
           <Text variant="small">ข้อมูลของคุณถูกลบออกจาก BeeReady และจากเครื่องนี้แล้ว ส่วนที่ค้างในระบบ ระบบจะลองลบซ้ำทุกชั่วโมงจนกว่าจะลบเสร็จ ขอบคุณที่เตรียมสอบกับเรา</Text>
@@ -108,9 +109,10 @@ export default function Login() {
       ) : null}
       {/* Phones (AuthIntro is hidden there): the log-in art between the header and the card. */}
       <View className="items-center sm:hidden">
-        <LoginArt width={210} />
+        <Art name="login" width={210} motion testID="login-art" />
       </View>
-      <View className="flex-row flex-wrap items-center gap-6 md:gap-10 md:py-14">
+      {/* Desktop: starts right under the header (L, 2026-12-23: "way too low"), or under a notice card. */}
+      <View className={`flex-row flex-wrap items-start gap-6 md:gap-10 md:pb-14 ${notice ? '' : 'md:-mt-8'}`}>
         <AuthIntro motion art="banner" />
         <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-3 md:max-w-[480px] md:p-8">
           <Fx kind="rise" delay={200} style={{ gap: 12 }}>

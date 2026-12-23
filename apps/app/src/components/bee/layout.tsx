@@ -202,7 +202,7 @@ export function SectionHeading({ title, sub, right, testID, tight }: { title: st
 }
 
 /** The ภาค banner (grey storybook card in the designs, cream here): kicker, title, line, extras, art. */
-export function PartBannerCard({ kicker, title, subtitle, children, art = 'banner-a', testID }: { kicker: string; title: string; subtitle: string; children?: ReactNode; art?: ArtName; testID?: string }) {
+export function PartBannerCard({ kicker, title, subtitle, children, art = 'part-a', testID }: { kicker: string; title: string; subtitle: string; children?: ReactNode; art?: ArtName; testID?: string }) {
   return (
     <View testID={testID} style={hardShadow(5)} className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] border border-cocoa-900 bg-hive-200 px-6 py-6 md:rounded-[45px] md:px-[60px] md:py-8">
       <View className="min-w-full sm:min-w-[260px] flex-1 gap-2">

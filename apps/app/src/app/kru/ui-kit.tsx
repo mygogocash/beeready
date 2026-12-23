@@ -3,11 +3,11 @@ import { type ReactNode, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import {
-  ART,
   Art,
   type ArtName,
   ArrowLink,
   ArtPlaceholder,
+  SCENES,
   AvatarButton,
   AvatarCircle,
   BackButton,
@@ -417,7 +417,7 @@ export default function UiKit() {
 
       <Section title="Art" note="เส้นโกโก้ วงกลมฟ้าบนการ์ดอ่อน ขาวบนการ์ดน้ำผึ้ง ดอกไม้ชมพู หัวใจฟ้า ผึ้งไม่เปลี่ยน">
         <View className="flex-row flex-wrap items-end gap-6">
-          {(Object.keys(ART) as ArtName[]).map((n) => (
+          {(Object.keys(SCENES) as ArtName[]).map((n) => (
             <View key={n} className="items-center gap-1">
               <View className={`rounded-[24px] p-3 ${n === 'lesson' || n === 'part-c' ? 'bg-cocoa-900' : n === 'part-b' ? 'bg-hive-500' : 'bg-hive-200'}`}>
                 <Art name={n} width={200} />

@@ -7,49 +7,15 @@ import { STICKERS, type StickerName } from './stickers';
 import { Text } from './text';
 import { color, hardShadow } from './tokens';
 
+export { Art, type ArtName, SCENES } from './scene';
 export { STICKERS, type StickerName } from './stickers';
 
 /**
- * Illustrations and the mascot, exported from the approved Final art (cocoa lines, pale sky blob on
- * light cards, white blob on honey cards, honey blob on cocoa, pink flowers, sky hearts). The bee
- * PNG is unchanged from the brand board. Files: assets/kru/*.webp.
- *
- * Small pictures (bee reactions, props, rewards, states) come from the GPT sticker set: <Sticker>.
- * Slots still waiting for real art use <ArtPlaceholder> so the layout is final already: avatars
- * (GPT will draw them).
+ * The mascot, stickers and brand marks. Page illustrations are scenes made of these drawings:
+ * <Art> in scene.tsx. Small pictures (bee reactions, props, rewards, states) come from the GPT
+ * sticker set: <Sticker>. Slots still waiting for real art use <ArtPlaceholder>.
  */
-export const ART = {
-  'part-a': { src: require('../../../assets/kru/part-a.webp'), w: 628, h: 483 },
-  'part-b': { src: require('../../../assets/kru/part-b.webp'), w: 662, h: 527 },
-  'part-c': { src: require('../../../assets/kru/part-c.webp'), w: 694, h: 483 },
-  'banner-a': { src: require('../../../assets/kru/banner-a.webp'), w: 858, h: 653 },
-  login: { src: require('../../../assets/kru/login-art.webp'), w: 1139, h: 720 },
-  about: { src: require('../../../assets/kru/about-art.webp'), w: 813, h: 615 },
-  faq: { src: require('../../../assets/kru/faq-art.webp'), w: 823, h: 615 },
-  contact: { src: require('../../../assets/kru/contact-art.webp'), w: 813, h: 615 },
-  lesson: { src: require('../../../assets/kru/lesson-art.webp'), w: 949, h: 689 },
-} as const satisfies Record<string, { src: ImageSourcePropType; w: number; h: number }>;
-export type ArtName = keyof typeof ART;
-
 const BEE = { src: pick(require('../../../assets/kru/bee.svg'), require('../../../assets/kru/bee.webp')), w: 446, h: 372 };
-
-/** A named illustration at a given width (height keeps the aspect ratio). Decorative. */
-export function Art({ name, width, className = '' }: { name: ArtName; width: number; className?: string }) {
-  const a = ART[name];
-  return (
-    <Image
-      source={a.src}
-      accessibilityElementsHidden
-      importantForAccessibility="no"
-      alt=""
-      resizeMode="contain"
-      // Never wider than its column (foldable cover screens): the box may narrow, and the picture
-      // scales down inside it ("contain"), keeping its shape.
-      style={{ width, height: (width * a.h) / a.w, maxWidth: '100%' }}
-      className={className}
-    />
-  );
-}
 
 /**
  * A picture from the sticker set, square. Decorative unless `label` is given (then it is announced).
