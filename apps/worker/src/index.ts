@@ -182,6 +182,26 @@ const rankingCache = {
   final: { 'Cache-Control': 'private, max-age=300', Vary: 'Cookie' },
 };
 
+// The native app (React Native fetch) sends no Origin, and Better Auth refuses a cookie-bearing
+// auth POST without one (sign-out and account switch always failed with 403). The app marks its
+// requests with X-BR-Native; for those alone the Worker supplies the Origin it would have had.
+// A browser page of another site cannot add a custom header without a CORS preflight (never
+// granted), and a browser always sends its own Origin, so this does not loosen the browser check.
+app.use('/auth/*', async (c, next) => {
+  if (
+    c.req.method !== 'GET' &&
+    c.req.method !== 'HEAD' &&
+    !c.req.header('origin') &&
+    c.req.header('x-br-native') === '1' &&
+    c.req.header('sec-fetch-site') === undefined
+  ) {
+    const headers = new Headers(c.req.raw.headers);
+    headers.set('origin', new URL(c.env.BETTER_AUTH_URL).origin);
+    c.req.raw = new Request(c.req.raw, { headers });
+  }
+  await next();
+});
+
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
 app.use('*', async (c, next) => {

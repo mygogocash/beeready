@@ -1,4 +1,5 @@
 import { SITE_CONFIG } from '@beeready/shared';
+import { Platform } from 'react-native';
 
 /**
  * LIFF IDs are public identifiers (they appear in https://liff.line.me/<id> links), so they live in
@@ -38,4 +39,14 @@ export function getLiffId(): string | undefined {
 export function getApiOrigin(): string {
   if (typeof window !== 'undefined' && window.location?.origin) return window.location.origin;
   return process.env.EXPO_PUBLIC_API_ORIGIN ?? 'http://localhost:8787';
+}
+
+/**
+ * Native fetch sends no Origin header, and Better Auth refuses a cookie-bearing POST without one
+ * (sign-out, sign-in, password reset...). This marker lets the Worker vouch for the request: a
+ * browser page of another site cannot add a custom header without a CORS preflight, which the
+ * Worker never grants, so the browser CSRF check stays as strict as before.
+ */
+export function nativeClientHeaders(): Record<string, string> {
+  return Platform.OS === 'web' ? {} : { 'X-BR-Native': '1' };
 }

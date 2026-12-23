@@ -140,6 +140,22 @@ describe("origin check", () => {
 		expect(res.status).toBe(201);
 	});
 
+	it("native sign-out (cookie, no Origin) works only with the native marker", async () => {
+		const guest = await signInGuest();
+		const bare = await guest.post("/api/auth/sign-out", {}, { origin: null });
+		expect(bare.status).toBe(403);
+		const native = await guest.post("/api/auth/sign-out", {}, { origin: null, headers: { "x-br-native": "1" } });
+		expect(native.status).toBe(200);
+	});
+
+	it("the native marker never lets a foreign origin through", async () => {
+		const guest = await signInGuest();
+		const res = await guest.post("/api/auth/sign-out", {}, { origin: "https://evil.example", headers: { "x-br-native": "1" } });
+		expect(res.status).toBe(403);
+		const cross = await guest.post("/api/auth/sign-out", {}, { origin: null, headers: { "x-br-native": "1", "sec-fetch-site": "cross-site" } });
+		expect(cross.status).toBe(403);
+	});
+
 	it("does not check GET requests", async () => {
 		const guest = await signInGuest();
 		const res = await guest.request<ProgressSummary>("GET", "/api/progress", undefined, { origin: "https://evil.example" });

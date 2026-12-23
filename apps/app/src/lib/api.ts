@@ -31,7 +31,7 @@ import type {
 } from '@beeready/shared';
 import { AUTH_BASE_PATH } from '@beeready/shared';
 
-import { getApiOrigin } from './config';
+import { getApiOrigin, nativeClientHeaders } from './config';
 
 /**
  * Tiny fetch client for the Worker API and Better Auth's endpoints (no better-auth client
@@ -86,7 +86,7 @@ async function request<T>(
     res = await fetch(getApiOrigin() + path, {
       method,
       credentials: 'include',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: { ...nativeClientHeaders(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctl?.signal,
       ...(cache ? { cache } : {}),
@@ -105,7 +105,7 @@ async function request<T>(
 
 /** GET /api/account/export: the learner's data as a file (the body is kept as it came). */
 async function download(path: string): Promise<{ blob: Blob; fileName: string }> {
-  const res = await fetch(getApiOrigin() + path, { credentials: 'include' });
+  const res = await fetch(getApiOrigin() + path, { credentials: 'include', headers: nativeClientHeaders() });
   if (!res.ok) throw errorOf(res, parse(await res.text()));
   const fileName = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'beeready-data.json';
   return { blob: await res.blob(), fileName };

@@ -37,7 +37,7 @@ import type {
 import { AUTH_BASE_PATH, kruErrorMessage } from '@beeready/shared';
 
 import { ApiError, api } from './api';
-import { getApiOrigin } from './config';
+import { getApiOrigin, nativeClientHeaders } from './config';
 
 /**
  * Client for /api/kru/* (the ครูผู้ช่วย app) and the email sign-up/sign-in of Better Auth.
@@ -89,7 +89,7 @@ async function requestWithHeaders<T>(
   asUser?: string,
   timeoutMs?: number,
 ): Promise<{ data: T; headers: Headers }> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...nativeClientHeaders() };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // A write made from this tab's view of one learner is refused (409 account_changed) if another
   // tab has since signed in as someone else: a draft never lands in the other account.
