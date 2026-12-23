@@ -505,6 +505,7 @@ function resultResponse(a: StoredAttempt, set: KruSetInfo, all: KruAttempt[], bo
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const earlySession = new WeakMap<Request, Promise<{ user: SessionUser; sessionId: string | null } | null>>();
 const timing = new WeakMap<Request, { t0: number; last: number; marks: [string, number][] }>();
 function mark(req: Request, name: string) {
   const t = timing.get(req);
@@ -523,8 +524,17 @@ export function kruRoutes(deps: KruDeps) {
     const t0 = Date.now();
     const marks: [string, number][] = [];
     timing.set(c.req.raw, { t0, last: t0, marks });
-    await loadSettings(c.env.DB);
-    mark(c.req.raw, 'settings');
+    // The session check starts at once, beside the settings read, so the two database trips run
+    // side by side instead of one after the other. who() takes this answer (same fresh check).
+    const early = c.req.raw.headers.get('cookie')
+      ? Promise.resolve().then(() => (deps.userSession ? deps.userSession(c, { fresh: true }) : deps.user(c, { fresh: true }).then((user) => (user ? { user, sessionId: null } : null))))
+      : null;
+    if (early) {
+      early.catch(() => {});
+      earlySession.set(c.req.raw, early as Promise<{ user: SessionUser; sessionId: string | null } | null>);
+    }
+    await Promise.all([loadSettings(c.env.DB), early?.catch(() => null)]);
+    mark(c.req.raw, 'settings+session');
     await next();
     marks.push(['total', Date.now() - t0]);
     c.res.headers.set('Server-Timing', marks.map(([n, d]) => `${n};dur=${d}`).join(', '));
@@ -538,7 +548,13 @@ export function kruRoutes(deps: KruDeps) {
   async function who(c: Parameters<KruDeps['user']>[0], opts: { needAccess?: boolean } = {}) {
     let user: SessionUser | null = null;
     let sessionId: string | null = null;
-    if (deps.userSession) {
+    const early = earlySession.get(c.req.raw);
+    earlySession.delete(c.req.raw); // only the first check of a request is shared
+    if (early) {
+      const sess = await early;
+      user = sess?.user ?? null;
+      sessionId = sess?.sessionId ?? null;
+    } else if (deps.userSession) {
       const sess = await deps.userSession(c, { fresh: true });
       user = sess?.user ?? null;
       sessionId = sess?.sessionId ?? null;
