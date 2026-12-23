@@ -109,7 +109,7 @@ export default function Login() {
       ) : null}
       {/* Phones (AuthIntro is hidden there): the log-in art between the header and the card. */}
       <View className="items-center sm:hidden">
-        <Art name="banner-a" width={210} motion testID="login-art" />
+        <Art name="login" width={210} motion testID="login-art" />
       </View>
       {/* Desktop: starts right under the header (L, 2026-12-23: "way too low"), or under a notice card. */}
       <View className={`flex-row flex-wrap items-start gap-6 md:gap-10 md:pb-14 ${notice ? '' : 'md:-mt-8'}`}>

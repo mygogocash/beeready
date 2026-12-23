@@ -435,7 +435,7 @@ export function Field({
  * (log-in waves hello; register shows the free-trial sign). It replaced the old login art.
  * `motion` (log-in, L 2026-12-20): the lines rise in one by one and the bee pops in with
  * twinkling stars, the same motion as the landing page and the free exam.
- * `art="banner"` (log-in, L 2026-12-21): art sheet graphic 99 (Art "banner-a") instead of the bee, and the
+ * `art="banner"` (log-in, L 2026-12-21): the desk picture (Art "login") instead of the bee, and the
  * column starts level with the top of the card.
  */
 export function AuthIntro({ sticker = 'bee-wave', pinned, motion, art }: { sticker?: StickerName; pinned?: boolean; motion?: boolean; art?: 'banner' }) {
@@ -449,7 +449,7 @@ export function AuthIntro({ sticker = 'bee-wave', pinned, motion, art }: { stick
       {lines}
       <View className="hidden items-center md:flex">
         {art === 'banner' ? (
-          <Art name="banner-a" width={540} motion testID="login-art" />
+          <Art name="login" width={540} motion testID="login-art" />
         ) : motion ? (
           <Fx kind="pop" delay={120} style={{ alignItems: 'center' }}>
             <Sticker name={sticker} size={380} float />

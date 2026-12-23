@@ -13,7 +13,7 @@ import { expect, test } from '@playwright/test';
  * - every picture on the public pages loads, is not stretched, and is not blown up past its size.
  */
 const APP = path.join(__dirname, '../apps/app');
-const DIRS = ['assets/kru', 'assets/kru/stickers', 'public/landing-img', 'public/landing-img/s', 'public/brand'];
+const DIRS = ['assets/kru', 'assets/kru/stickers', 'assets/kru/scene', 'public/landing-img', 'public/landing-img/s', 'public/brand'];
 /** L's receipt picture: no drawing exists. Shown at 128 px at most from a 256 px file. */
 const RASTER_ONLY = new Set(['assets/kru/slip.webp']);
 /** Patterns that run to the edge on purpose (they are tiled or hang from an edge). */
