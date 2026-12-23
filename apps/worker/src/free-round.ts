@@ -268,7 +268,7 @@ function cleanPlayer(v: unknown): string | null {
 }
 
 /** The prescreen answers, kept only when they are one of the offered choices. */
-function cleanProfile(p: unknown): { nickname: string; education: string | null; major: string | null; attempt: string | null } {
+export function cleanProfile(p: unknown): { nickname: string; education: string | null; major: string | null; attempt: string | null } {
   const o = (p && typeof p === 'object' ? p : {}) as FreePlayerProfile;
   const pick = (v: unknown, list: readonly string[]) => (typeof v === 'string' && list.includes(v) ? v : null);
   // No control or bidi characters; at most 20 characters; a skipped name shows as ว่าที่ครู.
@@ -276,7 +276,10 @@ function cleanProfile(p: unknown): { nickname: string; education: string | null;
     typeof o.nickname === 'string'
       ? [...o.nickname.replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, FREE_NICKNAME_MAX).join('')
       : '';
-  return { nickname: name || 'ว่าที่ครู', education: pick(o.education, FREE_EDUCATION), major: pick(o.major, FREE_MAJORS), attempt: pick(o.attempt, FREE_ATTEMPTS) };
+  // A name must hold at least one letter or digit (a Thai consonant, a Latin letter or a digit):
+  // only vowel or tone marks, or only symbols, shows as ว่าที่ครู.
+  const readable = /[\u0E01-\u0E2E\p{Script=Latin}\p{N}]/u.test(name);
+  return { nickname: name && readable ? name : 'ว่าที่ครู', education: pick(o.education, FREE_EDUCATION), major: pick(o.major, FREE_MAJORS), attempt: pick(o.attempt, FREE_ATTEMPTS) };
 }
 
 /** The ranking as one visitor sees it: their place, how many they beat, and the top 7 once open. */

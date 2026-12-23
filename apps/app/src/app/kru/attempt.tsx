@@ -490,6 +490,27 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     }
     update({ ...state, current });
   };
+  // Keyboard (web): arrows move between questions, 1-4 or A-D pick a choice. Ignored while typing
+  // in a field and with Ctrl/Alt/Cmd held, so the browser's own shortcuts keep working.
+  const keys = useRef({ go, update, state, q, locked: false });
+  keys.current = { go, update, state, q, locked: busy || gone || left === 0 };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const k = keys.current;
+      if (e.key === 'ArrowRight') k.go(k.state.current + 1);
+      else if (e.key === 'ArrowLeft') k.go(k.state.current - 1);
+      else {
+        const n = /^[1-9]$/.test(e.key) ? Number(e.key) - 1 : 'abcd'.indexOf(e.key.toLowerCase());
+        if (n >= 0 && n < k.q.choices.length && !k.locked) k.update({ ...k.state, answers: { ...k.state.answers, [k.q.id]: n } });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const flagged = state.flagged.includes(q.id);
 
   if (trialOver) return <KruPage><TrialGate /></KruPage>;
