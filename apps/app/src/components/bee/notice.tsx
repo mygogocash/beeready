@@ -20,6 +20,7 @@ export function NoticePopup({
   line,
   action,
   secondary,
+  children,
   testID,
 }: {
   visible: boolean;
@@ -31,6 +32,8 @@ export function NoticePopup({
   line?: string;
   action: { label: string; onPress?: () => void; href?: string; variant?: ButtonVariant; busy?: boolean; testID?: string };
   secondary?: { label: string; onPress?: () => void; href?: string; testID?: string };
+  /** An optional extra under the buttons. A popup that has one scrolls inside itself on a short screen. */
+  children?: ReactNode;
   testID?: string;
 }) {
   return (
@@ -41,7 +44,7 @@ export function NoticePopup({
           testID={testID}
           accessibilityViewIsModal
           aria-label={title}
-          style={[{ maxWidth: 520 }, hardShadow(7)]}
+          style={[{ maxWidth: 520 }, hardShadow(7), children ? ({ maxHeight: '100%', overflowY: 'auto' } as object) : null]}
           className="w-full items-center gap-2.5 rounded-[32px] border-[1.5px] border-cocoa-900 bg-white px-5 pb-5 pt-7 md:px-8 md:pb-6 md:pt-9"
         >
           {art ?? (sticker ? <Sticker name={sticker} size={128} /> : null)}
@@ -53,6 +56,7 @@ export function NoticePopup({
             <Button block size="lg" variant={action.variant ?? 'dark'} label={action.label} onPress={action.onPress} href={action.href as never} busy={action.busy} testID={action.testID} />
             {secondary ? <Button block size="md" variant="light" label={secondary.label} onPress={secondary.onPress} href={secondary.href as never} testID={secondary.testID} /> : null}
           </View>
+          {children}
         </View>
       </View>
     </Modal>
