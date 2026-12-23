@@ -526,12 +526,15 @@ export function kruRoutes(deps: KruDeps) {
     timing.set(c.req.raw, { t0, last: t0, marks });
     // The session check starts at once, beside the settings read, so the two database trips run
     // side by side instead of one after the other. who() takes this answer (same fresh check).
-    const early = c.req.raw.headers.get('cookie')
-      ? Promise.resolve().then(() => (deps.userSession ? deps.userSession(c, { fresh: true }) : deps.user(c, { fresh: true }).then((user) => (user ? { user, sessionId: null } : null))))
-      : null;
+    const checkSession = async (): Promise<{ user: SessionUser; sessionId: string | null } | null> => {
+      if (deps.userSession) return deps.userSession(c, { fresh: true });
+      const user = await deps.user(c, { fresh: true });
+      return user ? { user, sessionId: null } : null;
+    };
+    const early = c.req.raw.headers.get('cookie') ? checkSession() : null;
     if (early) {
       early.catch(() => {});
-      earlySession.set(c.req.raw, early as Promise<{ user: SessionUser; sessionId: string | null } | null>);
+      earlySession.set(c.req.raw, early);
     }
     await Promise.all([loadSettings(c.env.DB), early?.catch(() => null)]);
     mark(c.req.raw, 'settings+session');
