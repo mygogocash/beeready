@@ -34,19 +34,20 @@ export function webTransition(props: string, ms = 300): ViewStyle {
 
 /**
  * Fades a block up into place when the page opens; `index` staggers blocks top to bottom.
+ * `quick`: the four pages of the phone's tab bar, which come in with a fade: the whole change takes about 0.5 s.
  * After it lands the wrapper drops its transform, so sticky children and fixed layers still work.
  */
-export function Reveal({ index = 0, children, style }: { index?: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
+export function Reveal({ index = 0, quick = false, children, style }: { index?: number; quick?: boolean; children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const reduced = useReducedMotion();
   const v = useRef(new Animated.Value(0)).current;
   const [done, setDone] = useState(false);
   useEffect(() => {
-    const a = Animated.timing(v, { toValue: 1, duration: 520, delay: Math.min(index, 6) * 70, easing: EASE, useNativeDriver: Platform.OS !== 'web' });
+    const a = Animated.timing(v, { toValue: 1, duration: quick ? 350 : 520, delay: quick ? (Platform.OS === 'web' ? 0 : 150) + Math.min(index, 3) * 40 : Math.min(index, 6) * 70, easing: EASE, useNativeDriver: Platform.OS !== 'web' });
     a.start(({ finished }) => finished && setDone(true));
     return () => a.stop();
-  }, [v, index]);
+  }, [v, index, quick]);
   if (reduced || done) return <Animated.View style={style}>{children}</Animated.View>;
-  return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]}>{children}</Animated.View>;
+  return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [quick ? 14 : 18, 0] }) }] }]}>{children}</Animated.View>;
 }
 
 /** Grows from 0 to its value once (score columns). Returns an Animated 0..1. */

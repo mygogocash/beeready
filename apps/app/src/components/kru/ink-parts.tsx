@@ -9,6 +9,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { Image } from 'react-native';
 
 import { STICKERS, type StickerName } from '@/components/bee/stickers';
+import { TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
 
 export const C = { cocoa: '#4A2C1C', sky: '#D6EFFC', honey: '#FFC93C', line: '#E6D8CC', ink: '#2B1A10', paper: '#FAF7F2' };
 
@@ -530,7 +531,8 @@ export function WriteButton({ onPress }: { onPress: () => void }) {
       style={{
         position: 'fixed',
         right: 28,
-        bottom: 28,
+        // LINE mini app on a tablet: above the tab bar, which would cover it.
+        bottom: showTabBar() ? TAB_BAR_HEIGHT + TAB_BAR_GAP + 16 : 28,
         zIndex: 30,
         display: 'inline-flex',
         alignItems: 'center',
