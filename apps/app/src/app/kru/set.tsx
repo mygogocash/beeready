@@ -230,7 +230,7 @@ export default function SetIntro() {
         minutes={plan.mode === 'locked' ? String(plan.minutes) : minutesText}
         onMinutes={setMinutesText}
         invalid={minutes === null}
-        lockedNote={plan.mode === 'locked' ? `เวลาเท่าสอบจริง ปรับไม่ได้${plan.confirmed ? '' : ' · ตัวเลขสมมติ ใส่ตามประกาศสอบจริง'}` : undefined}
+        lockedNote={plan.mode === 'locked' ? 'เวลาเท่าสอบจริง ปรับไม่ได้' : undefined}
         hint={
           plan.mode === 'adjustable' ? (
             <View className="flex-row flex-wrap items-center gap-2">
