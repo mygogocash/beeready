@@ -170,13 +170,25 @@ export async function grantPass(env: Env, session: Stripe.Checkout.Session, now 
 
 export type GrantOutcome = 'granted' | 'ignored' | 'duplicate' | 'no_user';
 
+/** The payment method that actually paid ('card', 'promptpay'), read from the charge. Null if it cannot be read: the grant never waits on it. */
+async function paidMethod(env: Env, pi: Stripe.PaymentIntent): Promise<string | null> {
+  const charge = stripeObjectId(pi.latest_charge as string | { id?: string } | null | undefined);
+  if (!charge) return null;
+  try {
+    const c = await stripeFor(env).charges.retrieve(charge);
+    return typeof c.payment_method_details?.type === 'string' ? c.payment_method_details.type : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A paid in-app payment (Payment Element: card, Stripe PromptPay, etc.) becomes a pass; only intents made by createCardIntent count. */
 export async function grantPassFromIntent(env: Env, pi: Stripe.PaymentIntent, now = Date.now()): Promise<GrantOutcome> {
   if (pi.status !== 'succeeded' || pi.metadata?.source !== 'element') return 'ignored';
   const userId = pi.metadata?.user_id;
   const plan = pi.metadata?.plan;
   if (!userId || !plan || !PLANS.includes(plan) || pi.currency !== 'thb' || (pi.amount_received ?? 0) <= 0) return 'ignored';
-  return grantPassRecord(env, { id: pi.id, userId, plan: plan as PassPlan, amount: Math.round(pi.amount_received / 100), paymentIntentId: pi.id }, now);
+  return grantPassRecord(env, { id: pi.id, userId, plan: plan as PassPlan, amount: Math.round(pi.amount_received / 100), paymentIntentId: pi.id, method: await paidMethod(env, pi) }, now);
 }
 
 export interface PassGrant {
@@ -186,6 +198,8 @@ export interface PassGrant {
   plan: PassPlan;
   amount: number;
   paymentIntentId: string | null;
+  /** Stripe payment method type, when known. */
+  method?: string | null;
 }
 
 /**
@@ -197,14 +211,14 @@ export async function grantPassRecord(env: Env, g: PassGrant, now = Date.now()):
   const [sale, res] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO pass_sale (id, plan, amount_thb, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`).bind(g.id, g.plan, g.amount, now),
     env.DB.prepare(
-      `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id)
+      `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id, method)
        SELECT ?1, ?2, ?3, ?4, ?5,
          MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)),
          MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)) + ?6,
-         ?7
+         ?7, ?8
        WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
        ON CONFLICT (id) DO NOTHING`,
-    ).bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId),
+    ).bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId, g.method ?? null),
   ]);
   if ((sale!.meta.changes ?? 0) === 0) return 'duplicate'; // a repeat of a payment already handled
   return (res!.meta.changes ?? 0) === 1 ? 'granted' : 'no_user';
@@ -251,17 +265,17 @@ export function receiptNo(createdAt: number, seq: number | null): string {
 
 export async function paymentHistory(env: Env, userId: string): Promise<PaymentRow[]> {
   const { results } = await env.DB.prepare(
-    `SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, s.rowid AS seq
+    `SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, p.method, s.rowid AS seq
      FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? AND p.plan != 'grant' ORDER BY p.created_at DESC LIMIT 100`,
   )
     .bind(userId)
-    .all<{ id: string; plan: PassPlan; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; seq: number | null }>();
+    .all<{ id: string; plan: PassPlan; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; method: string | null; seq: number | null }>();
   return results.map((r) => ({
     id: r.id,
     receiptNo: receiptNo(r.created_at, r.seq),
     plan: r.plan,
     amount: r.amount_thb,
-    method: r.id.startsWith('pp_') ? 'promptpay' : 'card',
+    method: r.method === 'promptpay' || r.id.startsWith('pp_') ? 'promptpay' : 'card',
     paidAt: r.created_at,
     startsAt: r.starts_at,
     expiresAt: r.expires_at,

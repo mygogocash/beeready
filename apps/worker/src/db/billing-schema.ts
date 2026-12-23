@@ -18,6 +18,8 @@ export const pass = sqliteTable(
     expiresAt: integer('expires_at').notNull(),
     /** Stripe PaymentIntent ID when paid, used for refund/dispute lookups. */
     paymentIntentId: text('payment_intent_id'),
+    /** Stripe payment method type that paid ('card', 'promptpay'); null on older rows. */
+    method: text('method'),
     /** Unix ms when a refunded/disputed pass was revoked, or null while valid. */
     revokedAt: integer('revoked_at'),
     /** The transfer slip kept as a record (pass-slips.ts): its SLIP_R2 key and when it was sent. */
