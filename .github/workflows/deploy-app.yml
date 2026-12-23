@@ -126,7 +126,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: bunx cf deploy --mode "$MODE"
+        # --force: the repo config is the truth. Without it the deploy stops whenever someone saves a
+        # secret in the Cloudflare dashboard (the dashboard re-saves the config in another order and
+        # cf deploy reads that as a conflict). Secrets are not part of the config and stay.
+        run: bunx cf deploy --mode "$MODE" --force
 
       - name: Smoke check (HTTP)
         if: env.DEPLOY == 'true'
