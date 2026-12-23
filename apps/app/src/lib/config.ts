@@ -39,3 +39,15 @@ export function getApiOrigin(): string {
   if (typeof window !== 'undefined' && window.location?.origin) return window.location.origin;
   return process.env.EXPO_PUBLIC_API_ORIGIN ?? 'http://localhost:8787';
 }
+
+/**
+ * Native fetch sends no Origin header, and Better Auth refuses a cookie-bearing POST without one
+ * (sign-out, sign-in, password reset...). This marker lets the Worker vouch for the request: a
+ * browser page of another site cannot add a custom header without a CORS preflight, which the
+ * Worker never grants, so the browser CSRF check stays as strict as before.
+ */
+export function nativeClientHeaders(): Record<string, string> {
+  // React Native sets navigator.product; no import of react-native, so node-run tests can load this file.
+  const native = typeof navigator !== 'undefined' && (navigator as { product?: string }).product === 'ReactNative';
+  return native ? { 'X-BR-Native': '1' } : {};
+}
