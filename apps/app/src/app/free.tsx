@@ -1,32 +1,28 @@
 import { funnel } from '@/lib/funnel';
 import {
-  type BillingStatus,
   type FreePlayerProfile,
   type FreeRankResponse,
   type FreeRound,
   type FreeRoundGradeResponse,
   type FreeRoundResponse,
-  DEFAULT_PRICING,
-  DEFAULT_PROMO,
   FREE_ROUND_QUESTIONS,
   KRU_CATALOG,
-  PASS_DAYS,
   type PromoResponse,
   kruSubject,
 } from '@beeready/shared';
-import { Link } from 'expo-router';
+import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Byline } from '@/components/bee/layout';
-import { LineAsk, LineAskBar } from '@/components/bee/line-ask';
+import { LineAsk } from '@/components/bee/line-ask';
 import { useGrow } from '@/components/bee/motion';
 import { Burst, Fx, FxStyle, Sparks, Twinkles, useCountUp } from '@/components/free/motion';
 import { mathText } from '@/components/math-text';
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
 import { Prescreen } from '@/components/free/prescreen';
 import { RankBoard, RankHead, RankLock } from '@/components/free/ranking';
-import { C, SIGNUP_TEXTS } from '@/components/free/tokens';
+import { C, SIGNUP_TEXT } from '@/components/free/tokens';
 import { CHOICE_LETTERS, QuestionBody } from '@/components/question';
 import { ErrorState, Loading, Screen } from '@/components/ui';
 import { T } from '@/components/free/text';
@@ -36,7 +32,7 @@ import { findSubject, getExam } from '@/lib/content';
 import { useKruFonts } from '@/lib/fonts';
 import { useKruMe } from '@/lib/kru-hooks';
 import { clearFreeRoundProgress, freePlayerId, saveFreeProfile, saveFreeRoundProgress, savedFreeProfile, savedFreeRoundProgress } from '@/lib/free-player';
-import { isNativeCompanionMode } from '@/lib/native-checkout';
+import { clearPlanIntent } from '@/lib/plan-intent';
 import { captureRef } from '@/lib/ref';
 import { useTrialDays, withDays } from '@/lib/trial-days';
 
@@ -54,7 +50,7 @@ type Stage = 'intro' | 'pre' | 'test' | 'result' | 'return';
 /**
  * รอบฟรี (/free): the public free round. One permanent link or QR code, no sign-in: 10 questions a
  * day, intro → test → result. The whole set is graded on the server at the end and shows the right
- * answers but not the reasons: "อยากรู้เหตุผล? ลงทะเบียนใช้ฟรีเลย" leads to sign-up and the paid plans.
+ * answers but not the reasons. One next step: start a full set for free. No prices on this page.
  */
 export default function FreeRoundScreen() {
   // Same fonts as the kru app (Sarabun + Space Grotesk), so /free reads like the rest of BeeReady.
@@ -354,10 +350,7 @@ function Result({
   const [graded, setGraded] = useState<FreeRoundGradeResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [promo, setPromo] = useState<PromoResponse | null>(null);
-  const [prices, setPrices] = useState<BillingStatus['prices'] | null>(null);
   const trialDays = useTrialDays();
-  const rawText = useMemo(() => SIGNUP_TEXTS[Math.floor(Math.random() * SIGNUP_TEXTS.length)]!, []);
-  const text = { ...rawText, sub: withDays(rawText.sub, trialDays) };
 
   function grade() {
     setFailed(false);
@@ -368,7 +361,6 @@ function Result({
   const rank = given ?? graded?.rank ?? null;
   useEffect(() => {
     api.promo(null).then(setPromo).catch(() => setPromo(null));
-    if (!isNativeCompanionMode()) api.billingStatus().then((b) => setPrices(b.prices)).catch(() => setPrices(null));
   }, []);
 
   if (failed) return <ErrorState message="ตรวจคำตอบไม่สำเร็จ" onRetry={grade} />;
@@ -387,6 +379,14 @@ function Result({
   });
   const need = Math.max(0, Math.ceil(results.length * 0.6) - right);
   const subjects = [...bySubject].map(([id, v]) => ({ name: (kruSubject(KRU_CATALOG, id) ?? findSubject(exam, id))?.shortTitle ?? id, ...v }));
+
+  const spots = promo && promo.left > 0 ? promo : null;
+  // Right under the score, where the learner decides what to do next.
+  const next = signedIn ? (
+    <NextStep title="กลับไปเรียนต่อ" sub="ดูผลการฝึกและฝึกต่อได้ในบัญชีของคุณ" button="ไปหน้าหลัก" href="/kru" />
+  ) : (
+    <NextStep title={SIGNUP_TEXT.title} sub={withDays(SIGNUP_TEXT.sub, spots?.days ?? trialDays)} button={SIGNUP_TEXT.button} safe={SIGNUP_TEXT.safe} spots={spots} href="/register" />
+  );
 
   const ranking = rank ? (
     <View className={returning ? 'pt-1' : 'mt-9'} testID="free-rank-section">
@@ -444,6 +444,8 @@ function Result({
       </View>
       </Fx>
 
+      {next}
+
       {returning ? null : ranking}
 
       <View className="mt-9"><Tag className="px-3 py-1">เฉลยคำตอบ</Tag></View>
@@ -472,101 +474,56 @@ function Result({
         })}
       </View>
 
-      <View className="mb-6 mt-6 md:mb-0">
-        <LineAskBar text="ข้อนี้เฉลยไม่ตรงกับที่คิด" testID="free-line-bar" />
-      </View>
-
-      {signedIn ? (
-        // A signed-in learner already has an account: no sign-up box and no plans, a way back instead.
-        <SignupBox title="กลับไปเรียนต่อ" sub="ดูผลการฝึกและฝึกต่อได้ในบัญชีของคุณ" button="ไปหน้าหลัก" href="/kru" />
-      ) : (
-        <>
-          <SignupBox title={text.title} sub={text.sub} button={text.button} />
-          <Plans promo={promo} prices={prices} />
-        </>
-      )}
       <View className="mt-12">
         <LineAsk questions={['อยากฝึกต่อ เริ่มตรงไหน', 'ข้อนี้เฉลยไม่ตรงกับที่คิด', 'สมัครแล้วเข้าไม่ได้']} stacked testID="free-line-ask" />
       </View>
+      {signedIn ? null : <AboutLink />}
     </View>
   );
 }
 
-/** The sign-up bar: one white card (landing card style) with the bee and a honey button. */
-function SignupBox({ title, sub, button, href = '/register' }: { title: string; sub: string; button: string; href?: '/register' | '/kru' }) {
+/** The one next step: a white card (landing card style) with the bee and a honey button. */
+function NextStep({ title, sub, button, safe, spots, href }: { title: string; sub: string; button: string; /** Under the button: takes away the worry about paying. */ safe?: string; spots?: PromoResponse | null; href: '/register' | '/kru' }) {
   const narrow = useWindowDimensions().width < 700;
   return (
-    <View style={{ borderColor: C.cocoa, boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }} className="mt-7 gap-3 rounded-[28px] border-[1.5px] bg-white p-5 md:flex-row md:items-center md:gap-5 md:px-6" testID="free-round-signup-box">
-      <View className="absolute right-4 top-[-34px] md:static md:-my-4"><Bee size={84} /></View>
-      <View className="flex-1 gap-1 pr-16 md:pr-0">
-        <T className="text-xl font-bold" style={{ color: C.cocoa }}>{title}</T>
-        <T className="text-sm" style={{ color: '#6a5646' }}>{sub}</T>
+    <View style={{ borderColor: C.cocoa, boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }} className="mt-14 gap-4 rounded-[28px] border-[1.5px] bg-white p-5 md:mt-9 md:flex-row md:items-center md:gap-6 md:px-7" testID="free-round-signup-box">
+      <View className="absolute right-4 top-[-34px] md:static"><Bee size={narrow ? 84 : 132} /></View>
+      <View className="gap-4 md:flex-1">
+        <View className="gap-1">
+          {spots ? (
+            <View style={{ backgroundColor: C.cocoa }} className="mb-1 self-start rounded-full px-3.5 py-1">
+              <T className="text-sm font-bold" style={{ color: C.honey }} testID="free-round-spots">เหลือสิทธิ์ {spots.left.toLocaleString('th-TH')} จาก {spots.spots.toLocaleString('th-TH')} ที่นั่งแรก</T>
+            </View>
+          ) : null}
+          <T className="pr-16 text-xl font-bold md:pr-0" style={{ color: C.cocoa }}>{title}</T>
+          <T className="text-sm md:text-base" style={{ color: '#6a5646' }}>{sub}</T>
+        </View>
+        <View className="gap-2 md:flex-row md:items-center md:gap-4">
+          <FreeButton
+            label={button}
+            variant="honey"
+            onPress={() => {
+              // The free start: a package looked at earlier must not send them to the checkout after signing up.
+              clearPlanIntent();
+              router.push(href);
+            }}
+            testID="free-round-signup"
+            className="md:min-w-[220px]"
+          />
+          {safe ? <T className="mt-1.5 text-center text-sm font-bold md:mt-0" style={{ color: C.cocoa }} testID="free-round-safe">✓ {safe}</T> : null}
+        </View>
       </View>
-      <Link href={href} asChild>
-        <FreeButton label={button} variant="honey" testID="free-round-signup" className="md:min-w-[160px]" />
-      </Link>
     </View>
   );
 }
 
-/**
- * Plans (L's pick 2, fitted to the content column): the free trial as a centred block (bee,
- * heading, line; no button, L removed it), then the two paid passes as landing-page price cards side by side.
- */
-function Plans({ promo, prices }: { promo: PromoResponse | null; prices: BillingStatus['prices'] | null }) {
-  const narrow = useWindowDimensions().width < 700;
-  const native = isNativeCompanionMode(); // Option A: no paid prices or buy buttons on iOS/Android
-  const year = prices?.year ?? { list: DEFAULT_PRICING.yearList, price: DEFAULT_PRICING.year };
-  const month = prices?.month ?? { list: DEFAULT_PRICING.month, price: DEFAULT_PRICING.month };
-  const days = promo && promo.left > 0 ? promo.days : (promo?.trialDays ?? DEFAULT_PROMO.trialDays);
-  const cards = [
-    { key: 'year', name: 'รายปี', price: `฿${year.price}`, list: year.list > year.price ? `฿${year.list}` : null, per: `/ ${PASS_DAYS.year} วัน`, note: year.price < PASS_DAYS.year ? 'ไม่ถึงวันละบาท' : 'จ่ายครั้งเดียว', perks: ['ทุกอย่างในรายเดือน', 'แฟ้มสะสมงาน + สัมภาษณ์'], button: 'เลือกรายปี', best: true },
-    { key: 'month', name: 'รายเดือน', price: `฿${month.price}`, list: null, per: `/ ${PASS_DAYS.month} วัน`, note: 'จ่ายครั้งเดียว ไม่ต่ออายุเอง', perks: ['ฝึกไม่จำกัด ทุกภาค', 'ไม่ต้องยกเลิก'], button: 'เริ่มด้วยรายเดือน', best: false },
-  ];
+/** A quiet way to the landing page, for a visitor who came straight here from a shared link. The prices are there. */
+function AboutLink() {
+  if (Platform.OS !== 'web') return null;
   return (
-    <View className="mt-12 gap-8" testID="free-round-plans">
-      <View className="items-center gap-2">
-        <Bee size={120} />
-        {promo && promo.left > 0 ? (
-          <View style={{ backgroundColor: C.cocoa }} className="rounded-full px-3.5 py-1">
-            <T className="text-sm font-bold" style={{ color: C.honey }} testID="free-round-spots">เหลือสิทธิ์ {promo.left.toLocaleString('th-TH')} จาก {promo.spots.toLocaleString('th-TH')} ที่นั่งแรก</T>
-          </View>
-        ) : null}
-        <T className="text-center text-2xl font-bold md:text-3xl" style={{ color: C.cocoa }}>ฝึกต่อได้ไม่จำกัด ฟรี {days} วันแรก</T>
-        <T className="text-center" style={{ color: C.cocoa }}>สมัครวันนี้ รับสิทธิ์ใช้ครบทุกภาค ก ข ค ไม่ต้องใส่บัตร</T>
-      </View>
-      {native ? null : (
-      <View className="gap-6 md:flex-row md:gap-5">
-        {cards.map((p) => (
-          <View
-            key={p.key}
-            testID={`free-plan-${p.key}`}
-            style={{ borderColor: C.cocoa, backgroundColor: p.best ? '#FFD24D' : '#fff', boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }}
-            className="gap-3 rounded-[28px] border-[1.5px] p-6 md:flex-1"
-          >
-            {p.best ? (
-              <View style={{ backgroundColor: C.cocoa }} className="absolute right-6 top-[-14px] rounded-full px-3.5 py-1">
-                <T className="text-sm font-bold" style={{ color: '#FFD24D' }}>คุ้มสุด</T>
-              </View>
-            ) : null}
-            <T className="text-xl font-bold" style={{ color: C.cocoa }}>{p.name}</T>
-            <View className="flex-row flex-wrap items-baseline gap-x-2">
-              <T className="text-3xl font-bold" style={{ color: C.cocoa, whiteSpace: 'nowrap' } as object}>{p.price}</T>
-              {p.list ? <T className="line-through" style={{ color: C.cocoa, opacity: 0.6 }}>{p.list}</T> : null}
-              <T className="text-sm" style={{ color: C.cocoa }}>{p.per}</T>
-            </View>
-            <T className="font-bold" style={{ color: C.cocoa }}>{p.note}</T>
-            <View className="flex-1 gap-1">
-              {p.perks.map((x) => <T key={x} className="text-sm" style={{ color: C.cocoa }}>✓  {x}</T>)}
-            </View>
-            <Link href="/register" asChild>
-              <FreeButton label={p.button} variant={p.best ? 'solid' : 'ghost'} testID={`free-plan-${p.key}-button`} className="mt-1" />
-            </Link>
-          </View>
-        ))}
-      </View>
-      )}
-    </View>
+    <a href="/" data-testid="free-about-link" style={{ display: 'flex', minHeight: 44, marginTop: 28, alignItems: 'center', justifyContent: 'center', color: C.cocoa }}>
+      <T className="text-base underline" style={{ color: C.cocoa }}>รู้จัก BeeReady เพิ่มเติม</T>
+    </a>
   );
 }
 
