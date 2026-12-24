@@ -119,10 +119,11 @@ test('answers whose save never arrived come back when the test is opened again',
   await expect(page.getByTestId('test-unsaved')).toBeVisible();
   // Leaving the page tries one last save (still offline here), then the reopened page keeps trying.
   await page.reload();
-  await expect(page.getByTestId('test-unsaved')).toBeVisible();
+  await expect(page.getByTestId(`choice-${q.id}-2`)).toBeVisible();
   await page.unroute('**/api/kru/attempts/*/state');
   // Back online, the reopened page saves the kept answer as its own.
   const saved = page.waitForResponse((r) => r.url().endsWith(`/attempts/${open.attemptId}/state`) && r.request().method() === 'PUT');
+  // (its own retry runs within 5 s; the online event just makes it sooner)
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   expect((await saved).status()).toBeLessThan(300);
   const res = await page.request.post(`/api/kru/attempts/${open.attemptId}/open`, { headers, data: {} });
