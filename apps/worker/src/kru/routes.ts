@@ -82,7 +82,7 @@ import { type Context, Hono } from 'hono';
 import type { Env } from '../env';
 import { PLACEHOLDER_EMAIL } from '../billing';
 import { isChoosing, type SignupPick } from '../signup-plan';
-import { deletePushToken, listNotices, loadPrefs, markRead, savePrefs, savePushToken, validPushToken } from '../notices';
+import { deletePushToken, listNotices, loadPrefs, markRead, patchPrefs, savePrefs, savePushToken, validPushToken } from '../notices';
 import { kruObjectName, type UserProgress } from '../progress-do';
 import { promoConfig } from '../promo';
 import { activeLearning, activeOfficialDates, loadSettings, maxDevices } from './settings';
@@ -795,9 +795,14 @@ export function kruRoutes(deps: KruDeps) {
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
     const current = (await loadPrefs(c.env.DB, w.user.id)).prefs;
-    const parsed = parseNoticePrefs(await readJson(c.req.raw), current);
+    const sent = await readJson<Record<string, unknown>>(c.req.raw);
+    const parsed = parseNoticePrefs(sent, current);
     if (!parsed.ok) return c.json({ error: 'invalid_prefs', field: parsed.field }, 400, noStore);
-    await savePrefs(c.env.DB, w.user.id, parsed.prefs);
+    // Only the switches this request names are written, merged in the database, so quick taps on
+    // several switches (separate requests at once) all stay.
+    const patch: Record<string, unknown> = {};
+    for (const k of Object.keys(parsed.prefs) as (keyof typeof parsed.prefs)[]) if (sent && k in sent) patch[k] = parsed.prefs[k];
+    await patchPrefs(c.env.DB, w.user.id, parsed.prefs, patch as Partial<typeof parsed.prefs>);
     return c.json(await noticeSettings(c.env, w.user.id), 200, noStore);
   });
 

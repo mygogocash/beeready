@@ -42,6 +42,17 @@ describe("notifications", () => {
 		expect(((await client.get("/api/kru/notices")).body as KruNoticesResponse).unread).toBe(0);
 	});
 
+	it("quick changes to several switches at once all stay", async () => {
+		const { client } = await signUp();
+		await client.get("/api/kru/notices/prefs");
+		const keys = ["dates", "trial", "team", "nudge", "push"] as const;
+		const res = await Promise.all(keys.map((k) => client.put("/api/kru/notices/prefs", { [k]: false })));
+		for (const r of res) expect(r.status).toBe(200);
+		const after = (await client.get("/api/kru/notices/prefs")).body.prefs;
+		for (const k of keys) expect(after[k]).toBe(false);
+		expect(after.study).toBe(DEFAULT_NOTICE_PREFS.study);
+	});
+
 	it("settings: opening keeps the defaults, changes are checked, push tokens are kept per user", async () => {
 		const { client, userId } = await signUp();
 		const first = await client.get("/api/kru/notices/prefs");

@@ -121,6 +121,25 @@ export async function savePrefs(db: D1Database, userId: string, prefs: NoticePre
     .run();
 }
 
+/**
+ * Saves only the switches in `patch` on top of what is stored, in one statement, so two quick
+ * changes (two requests at once) never overwrite each other. `full` is the whole preferences
+ * object the patch gives on top of the old ones (used when nothing is stored yet).
+ */
+export async function patchPrefs(db: D1Database, userId: string, full: NoticePrefs, patch: Partial<NoticePrefs>, now = Date.now()): Promise<void> {
+  const study = 'study' in patch ? (patch.study ? 1 : 0) : null;
+  const studyMin = 'studyAt' in patch ? (minutesOf(patch.studyAt as string) ?? 0) : null;
+  await db
+    .prepare(
+      `INSERT INTO notice_pref (user_id, prefs, study_on, study_min, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1)
+       ON CONFLICT (user_id) DO UPDATE SET prefs = json_patch(notice_pref.prefs, ?6),
+         study_on = COALESCE(?7, notice_pref.study_on), study_min = COALESCE(?8, notice_pref.study_min), updated_at = ?5`,
+    )
+    .bind(userId, JSON.stringify(full), full.study ? 1 : 0, minutesOf(full.studyAt) ?? 0, now, JSON.stringify(patch), study, studyMin)
+    .run();
+}
+
 const EXPO_TOKEN = /^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]{10,200}\]$/;
 
 export function validPushToken(t: unknown): t is string {
