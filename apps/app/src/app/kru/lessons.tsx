@@ -1,14 +1,14 @@
-import { type KruLessonInfo, type KruLessonTier, type KruPartId, attemptPct, kruPart, lessonsOf } from '@beeready/shared';
+import { type KruLessonInfo, type KruLessonTier, type KruPartId, kruPart, lessonsOf } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text, TextField, TextLink, webTransition } from '@/components/bee';
+import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Text, TextField, TextLink } from '@/components/bee';
 
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
-import { PartBanner } from '@/components/kru/part-banner';
 import { LessonSettings } from '@/components/kru/print-row';
+import { StudyFilter } from '@/components/kru/study-filter';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
 
@@ -41,11 +41,7 @@ interface FilterState {
   onlyMyMajor: boolean;
 }
 
-/** Sticks the chip bar to the top of the scrolling page (web); plain on native. */
-const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
-
 export default function AllLessons() {
-  const narrow = useWindowDimensions().width < 768;
   const { part: partParam } = useLocalSearchParams<{ part?: string }>();
   const { catalog, failed: catalogFailed, reload: reloadCatalog } = useKruCatalog();
   const me = useKruMe({ redirect: false, requireProfile: false });
@@ -58,7 +54,6 @@ export default function AllLessons() {
   const [query, setQuery] = useState('');
   const [popup, setPopup] = useState<FilterState | null>(null);
   const lessons = useKruOwnedData((o) => kruApi.lessons(o), [], { toast: false });
-  const analysis = useKruOwnedData((o) => kruApi.analysis(o));
 
   const isMyMajor = (l: KruLessonInfo) =>
     !!learnerMajorId && (l.majorId === learnerMajorId || l.topicIds.includes(`b-${learnerMajorId}`));
@@ -74,7 +69,6 @@ export default function AllLessons() {
 
   const availableTiers = new Set(all.map((l) => l.tier).filter((t): t is KruLessonTier => !!t));
   const showTierBar = availableTiers.size > 1;
-  const latest = analysis.data?.latestFull[part.id] ?? null;
   const understanding = (id: string) => lessons.data?.understanding[id] ?? null;
 
   const matches = (l: KruLessonInfo, f: FilterState) => {
@@ -112,60 +106,12 @@ export default function AllLessons() {
 
   return (
     <KruPage testID="kru-lessons">
-      <BackLink href={`/kru/part?id=${part.id}`} label="กลับ" />
-      <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
-      <SectionTitle title="บทเรียนทั้งหมด" sub={`${part.title} มี ${all.length} บท`} />
-      <PrintAllRow partId={part.id} />
+      <BackLink href={`/kru/part?id=${part.id}`} label={`กลับ${part.title}`} />
+      <SectionTitle tight title="บทเรียน" sub={`${part.title} มี ${all.length} บท`} />
       {/* One block, so the sticky bar has the whole list to stick across. */}
       <View className="gap-5">
-        <TextField value={query} onChange={setQuery} placeholder="ค้นหาชื่อบท หรือคำสำคัญ" accessibilityLabel="ค้นหาบทเรียน" testID="lesson-search" className="max-w-[520px]" />
-        {showTierBar ? (
-          <View testID="lesson-tier-bar">
-            <ChoiceChips
-              groupLabel="ประเภทบทเรียน"
-              options={TIERS.filter((t) => t === 'all' || availableTiers.has(t))}
-              value={tier}
-              label={(t) => TIER_TEXT[t]}
-              onChange={setTier}
-              testIDPrefix="lesson-tier-chip"
-            />
-          </View>
-        ) : null}
-        {narrow ? (
-          // Phones (L pick 3A without the filter button): one row of subject chips with counts, scrolls sideways.
-          <View style={STICKY} className="-mx-4 bg-white py-2">
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="lesson-tabs" accessibilityRole="tablist" contentContainerClassName="gap-2 px-4">
-              {subjects.map((s) => {
-                const on = s.id === subject;
-                const n = count(s.id);
-                return (
-                  <Pressable
-                    key={s.id}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                    aria-selected={on}
-                    onPress={() => setSubject(s.id)}
-                    style={webTransition('transform, background-color', 160)}
-                    className={`min-h-[40px] flex-row items-center gap-1.5 rounded-full border-[1.5px] border-cocoa-900 px-3.5 active:scale-95 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}
-                  >
-                    <Text variant="small" weight="bold" tone={on ? 'white' : 'ink'} className="whitespace-nowrap">
-                      {s.label}
-                    </Text>
-                    {n !== undefined ? (
-                      <Text variant="caption" tone={on ? 'white70' : 'muted'}>
-                        {n}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        ) : (
-          <View style={STICKY} className="-mx-1 flex-row flex-wrap items-center gap-3 bg-white px-1 py-2">
-            <View className="min-w-0 flex-1">
-              <Tabs testID="lesson-tabs" items={subjects.map((s) => ({ ...s, count: count(s.id) }))} value={subject} onChange={setSubject} />
-            </View>
+        <View className="flex-row items-center gap-3">
+          <TextField value={query} onChange={setQuery} placeholder="ค้นหาชื่อบท หรือคำสำคัญ" accessibilityLabel="ค้นหาบทเรียน" testID="lesson-search" className="min-w-0 flex-1" />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`ตัวกรอง${extra ? ` ใช้อยู่ ${extra}` : ''}`}
@@ -184,8 +130,8 @@ export default function AllLessons() {
                 </View>
               ) : null}
             </Pressable>
-          </View>
-        )}
+        </View>
+        <StudyFilter label="วิชา" testID="lesson-tabs" items={subjects.map((x) => ({ ...x, count: count(x.id) }))} picked={[subject]} onPick={setSubject} />
         {/* Understanding is unknown until the lessons load: a status filter waits for it, and a
             failed load offers a retry instead of showing every lesson as unrated. */}
         {lessons.error ? (
@@ -231,6 +177,7 @@ export default function AllLessons() {
           />
         )}
       </View>
+      <PrintAllRow partId={part.id} />
       <Popup visible={!!popup} onClose={() => setPopup(null)} title="ตัวกรอง" testID="lesson-filter-popup">
         {popup ? (
           <View className="gap-6">

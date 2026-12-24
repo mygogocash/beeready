@@ -296,7 +296,7 @@ export const kruApi = {
   revokeSession: (id: string, owner?: string) =>
     request<null>('DELETE', `${K}/sessions/${encodeURIComponent(id)}`, undefined, owner, WRITE_DEADLINE_MS),
   catalog: () => request<KruCatalogResponse>('GET', `${K}/catalog`, undefined, undefined, READ_DEADLINE_MS),
-  flashcards: async (params?: { subjectId?: string; topicId?: string; majorId?: KruMajorId; partId?: KruPartId }) => {
+  flashcards: async (params?: { subjectId?: string; topicId?: string; majorId?: KruMajorId; partId?: KruPartId; lessonId?: string }) => {
     const PAGE = 200; // the most the Worker returns in one answer
     const page = (offset: number) => {
       const q = new URLSearchParams();
@@ -304,6 +304,7 @@ export const kruApi = {
       if (params?.subjectId) q.set('subjectId', params.subjectId);
       if (params?.topicId) q.set('topicId', params.topicId);
       if (params?.majorId) q.set('majorId', params.majorId);
+      if (params?.lessonId) q.set('categoryId', `lesson:${params.lessonId}`);
       q.set('limit', String(PAGE));
       if (offset > 0) q.set('offset', String(offset));
       return request<KruFlashcardsResponse>('GET', `${K}/flashcards?${q.toString()}`, undefined, undefined, READ_DEADLINE_MS);

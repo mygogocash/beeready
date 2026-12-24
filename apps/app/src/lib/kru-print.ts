@@ -13,6 +13,7 @@ import { PRINT_BEES, type PrintAssets, type PrintBee, type PrintMode, type Print
 import { ApiError } from './api';
 import { kruApi, loadErrorMessage } from './kru-api';
 import { isLikelyLiffClient } from './liff-client-detect';
+import { type PrintTable, renderTableHtml } from './table-print';
 
 /** Static files served from apps/app/public/print/ (fonts, colour logo, bee stickers). */
 export function printAssets(origin: string = window.location.origin): PrintAssets {
@@ -38,10 +39,13 @@ function writeDoc(w: Window, html: string) {
 
 export type PrintTarget =
   /** `highlight: false` prints the plain version of the lesson pages. */
-  { lessonId: string; highlight?: boolean } | { all: true; part?: 'a' | 'b' | 'c'; highlight?: boolean } | { setId: string; parts: PrintSetParts };
+  { lessonId: string; highlight?: boolean } | { all: true; part?: 'a' | 'b' | 'c'; highlight?: boolean } | { setId: string; parts: PrintSetParts }
+  /** A word list or flashcard table that is already on screen. */
+  | { table: PrintTable; userName: string };
 
 /** Fetches what `target` needs and returns how to draw it (kept apart, so each failure has its own message). */
 async function loadPrint(target: PrintTarget, mode: PrintMode, owner?: string): Promise<() => string> {
+  if ('table' in target) return () => renderTableHtml(target.table, mode, printAssets(), target.userName);
   if ('setId' in target) {
     const data = await kruApi.printSet(target.setId, owner);
     const setUrl = `${window.location.host}/kru/set?id=${encodeURIComponent(target.setId)}`;

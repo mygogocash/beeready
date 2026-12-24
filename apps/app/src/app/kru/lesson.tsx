@@ -24,7 +24,7 @@ import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '
 import { useCaptureGuard } from '@/lib/capture-guard';
 import { toastError } from '@/lib/kru-toast';
 import { LessonMarks, useReadMode } from '@/lib/read-mode';
-import { refreshKruMe, useKruCatalog, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
+import { refreshKruMe, useKruCatalog, useKruData, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
 
 /** "3. หัวข้อ" -> "หัวข้อ": the round badge beside it already counts. */
 const noNumber = (t: string) => t.replace(/^\s*\d{1,2}[.)]\s+/, '');
@@ -498,6 +498,7 @@ function LessonView({ id }: { id: string }) {
                 {practice ? <Button href={`/kru/set?id=${practice.id}`} variant="dark" label="ฝึกทำข้อสอบบทนี้เพิ่ม" className="flex-[1.3] !px-3" /> : null}
                 {next ? <Button href={next.ready ? `/kru/lesson?id=${next.id}` : `/kru/lessons?part=${next.partId}`} variant="outline" label="เรียนบทถัดไป" className="flex-1 !px-3" /> : null}
               </View>
+              <LessonCards lessonId={info.id} partId={info.partId} />
               {drills.length > 1 ? (
                 <View className="mt-4 gap-2" testID="lesson-sets">
                   <Text variant="small" weight="bold">{`ชุดฝึกบทนี้ (${drills.length} ชุด ชุดละ ${drills[0].questionCount} ข้อ)`}</Text>
@@ -517,6 +518,14 @@ function LessonView({ id }: { id: string }) {
     </KruPage>
     </LessonMarks.Provider>
   );
+}
+
+/** The way from a lesson to its own flashcards; nothing when the lesson has none. */
+function LessonCards({ lessonId, partId }: { lessonId: string; partId: string }) {
+  const feed = useKruData(() => kruApi.flashcards({ lessonId }), [lessonId], { toast: false });
+  const n = feed.data?.cards.length ?? 0;
+  if (!n) return null;
+  return <Button href={`/kru/flashcards?part=${partId}&lesson=${lessonId}&from=lesson`} variant="outline" block label={`อ่านสรุปบทนี้ แล้วฝึกด้วยการ์ด ${n} ใบ`} className="mt-2" testID="lesson-flashcards" />;
 }
 
 /**
