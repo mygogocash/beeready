@@ -1,7 +1,7 @@
 import { APIError, type Access, type CollectionConfig, type PayloadRequest, addDataAndFileToRequest, headersWithCors, registerFirstUserOperation } from 'payload'
 
 import { ROLES, adminField, adminOnly, hasRole, roleOf } from '../access'
-import { fenceWrite, releaseFenced } from '../lib/record-lock'
+import { fenceWrite, lockRecord, releaseFenced, unlockRecord } from '../lib/record-lock'
 
 /** Admins: every user. Editors and reviewers: only themselves. */
 const selfOrAdmin: Access = ({ req: { user } }) => {
@@ -12,6 +12,14 @@ const selfOrAdmin: Access = ({ req: { user } }) => {
 
 const countAdmins = async (req: PayloadRequest) =>
   (await req.payload.count({ collection: 'users', where: { role: { equals: 'admin' } }, req })).totalDocs
+
+function parseUserId(id: unknown): number {
+  const numId = typeof id === 'number' ? id : typeof id === 'string' && id.trim() !== '' ? Number(id) : NaN
+  if (!Number.isInteger(numId) || numId <= 0) {
+    throw new APIError('Invalid user id.', 400, null, true)
+  }
+  return numId
+}
 
 export const Users: CollectionConfig = {
   slug: 'users',
@@ -50,11 +58,15 @@ export const Users: CollectionConfig = {
     ],
     beforeChange: [
       async ({ data, operation, originalDoc, req, context }) => {
+        // Canonical lock order: always acquire sentinel lock ('users', 0) before ('users', id).
         // The very first user is always an admin, whatever the first-run form sends.
-        if (operation === 'create' && (await req.payload.count({ collection: 'users', req })).totalDocs === 0) {
-          return { ...data, role: 'admin' }
+        if (operation === 'create') {
+          await fenceWrite(req.payload, context, 'users', 0)
+          if ((await req.payload.count({ collection: 'users', req })).totalDocs === 0) {
+            return { ...data, role: 'admin' }
+          }
         }
-        // Never leave the panel without an admin: serialize demotions under sentinel lock (users, 0).
+        // Never leave the panel without an admin: serialize demotions under sentinel lock ('users', 0).
         if (operation === 'update' && originalDoc?.role === 'admin' && data.role !== undefined && data.role !== 'admin') {
           await fenceWrite(req.payload, context, 'users', 0)
           if ((await countAdmins(req)) <= 1) {
@@ -63,16 +75,16 @@ export const Users: CollectionConfig = {
         }
         return data
       },
-      // Last, after the checks above: an account change waits for (or is fenced by) the account's
-      // lock, so it cannot land between a studio action's account check and its write.
+      // Last, after sentinel ('users', 0) if needed: an account change waits for (or is fenced by)
+      // the account's lock, so it cannot land between a studio action's account check and its write.
       async ({ data, operation, originalDoc, req, context }) => {
-        if (operation === 'update' && originalDoc?.id != null) await fenceWrite(req.payload, context, 'users', Number(originalDoc.id))
+        if (operation === 'update' && originalDoc?.id != null) await fenceWrite(req.payload, context, 'users', parseUserId(originalDoc.id))
         return data
       },
     ],
     afterChange: [
-      async ({ doc, operation, req, context }) => {
-        if (operation === 'update') await releaseFenced(req.payload, context, 'users')
+      async ({ doc, req, context }) => {
+        await releaseFenced(req.payload, context, 'users')
         return doc
       },
     ],
@@ -85,7 +97,7 @@ export const Users: CollectionConfig = {
         }
       },
       async ({ id, req, context }) => {
-        await fenceWrite(req.payload, context, 'users', Number(id))
+        await fenceWrite(req.payload, context, 'users', parseUserId(id))
       },
     ],
     afterDelete: [
@@ -124,37 +136,43 @@ export const Users: CollectionConfig = {
         const data = (req.data ?? {}) as Record<string, unknown>
         const email = typeof data.email === 'string' ? data.email : ''
         const password = typeof data.password === 'string' ? data.password : ''
-        req.context = { ...(req.context ?? {}), __captureFirstRegisterToken: true }
-        const result = await registerFirstUserOperation({
-          collection,
-          data: { ...data, email, password },
-          req,
-        })
-        const token = result.token ?? (typeof req.context.__capturedLoginToken === 'string' ? req.context.__capturedLoginToken : undefined)
-        delete req.context.__captureFirstRegisterToken
-        delete req.context.__capturedLoginToken
-        const authConfig = collection.config.auth
-        const cookieName = `${req.payload.config.cookiePrefix}-token`
-        const parts = [`${cookieName}=${token ?? ''}`]
-        if (result.exp) parts.push(`Expires=${new Date(result.exp * 1000).toUTCString()}`)
-        parts.push('Path=/')
-        if (authConfig.cookies?.secure) parts.push('Secure')
-        parts.push('HttpOnly')
-        if (authConfig.cookies?.sameSite) parts.push(`SameSite=${authConfig.cookies.sameSite}`)
-        return Response.json(
-          {
-            exp: result.exp,
-            message: req.t('authentication:successfullyRegisteredFirstUser'),
-            user: result.user,
-          },
-          {
-            headers: headersWithCors({
-              headers: new Headers({ 'Set-Cookie': parts.join('; ') }),
-              req,
-            }),
-            status: 200,
-          },
-        )
+        const lockCtx = { ...(req.context ?? {}) }
+        await lockRecord(req.payload, lockCtx, 'users', 0)
+        try {
+          req.context = { ...lockCtx, __captureFirstRegisterToken: true }
+          const result = await registerFirstUserOperation({
+            collection,
+            data: { ...data, email, password },
+            req,
+          })
+          const token = result.token ?? (typeof req.context.__capturedLoginToken === 'string' ? req.context.__capturedLoginToken : undefined)
+          delete req.context.__captureFirstRegisterToken
+          delete req.context.__capturedLoginToken
+          const authConfig = collection.config.auth
+          const cookieName = `${req.payload.config.cookiePrefix}-token`
+          const parts = [`${cookieName}=${token ?? ''}`]
+          if (result.exp) parts.push(`Expires=${new Date(result.exp * 1000).toUTCString()}`)
+          parts.push('Path=/')
+          if (authConfig.cookies?.secure) parts.push('Secure')
+          parts.push('HttpOnly')
+          if (authConfig.cookies?.sameSite) parts.push(`SameSite=${authConfig.cookies.sameSite}`)
+          return Response.json(
+            {
+              exp: result.exp,
+              message: req.t('authentication:successfullyRegisteredFirstUser'),
+              user: result.user,
+            },
+            {
+              headers: headersWithCors({
+                headers: new Headers({ 'Set-Cookie': parts.join('; ') }),
+                req,
+              }),
+              status: 200,
+            },
+          )
+        } finally {
+          await unlockRecord(req.payload, lockCtx, 'users', 0)
+        }
       },
     },
   ],

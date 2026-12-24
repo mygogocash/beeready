@@ -26,6 +26,14 @@ describe('question pack conversion', () => {
     expect(validateQuestions([{ ...question, explanation: '', choices: [] }])).toHaveLength(3)
   })
 
+  it('validates table JSON shape (header, rows, optional caption)', () => {
+    expect(validateQuestions([{ ...question, table: { caption: 'ตาราง', header: ['A', 'B'], rows: [['1', '2']] } }])).toEqual([])
+    expect(validateQuestions([{ ...question, table: { headers: ['A'], rows: [['1']] } }])[0]).toMatch(/table header/)
+    expect(validateQuestions([{ ...question, table: { header: ['A', 'B'], rows: [['only-one']] } }])[0]).toMatch(/matching header length/)
+    expect(validateQuestions([{ ...question, table: { caption: 123, header: ['A'], rows: [['1']] } }])[0]).toMatch(/caption/)
+    expect(validateQuestions([{ ...question, table: 'bad' }])[0]).toMatch(/table must be an object/)
+  })
+
   it('exports a KeyedPack with the field order of content/packs', () => {
     const pack = toKeyedPack({ id: 'test', version: 1, examId: 'exam', title: 'test', kind: 'subject', subjectId: 'math' }, [question])
     const current = source(exam.subjects![0]!.pack)

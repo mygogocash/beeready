@@ -97,9 +97,25 @@ describe('practice sets', () => {
 
     await expect(payload.create({ collection: 'practice-sets', data: { setId: 's-0', title: 'x', status: 'draft', questionIds: [] }, ...as })).rejects.toThrow(/at least one/)
     await expect(payload.create({ collection: 'practice-sets', data: { setId: 's-0', title: 'x', status: 'draft', questionIds: [ids[0], ids[0]] }, ...as })).rejects.toThrow(/twice/)
-    await expect(payload.create({ collection: 'practice-sets', data: { setId: 's-1', title: 'x', status: 'published', questionIds: [ids[0], 'no-such-question'] }, ...as })).rejects.toThrow(/not published: no-such-question/)
-    const ok = await payload.create({ collection: 'practice-sets', data: { setId: 's-2', title: 'ชุด 1', status: 'published', questionIds: ids }, ...as })
+    await expect(payload.create({ collection: 'practice-sets', data: { setId: 's-1', title: 'x', status: 'published', questionIds: [ids[0], 'no-such-question'] }, ...as })).rejects.toThrow(/starts as a draft/)
+    const badDraft = await payload.create({ collection: 'practice-sets', data: { setId: 's-1', title: 'x', status: 'draft', questionIds: [ids[0], 'no-such-question'] }, ...as })
+    const reviewer = (await payload.find({ collection: 'users', where: { role: { equals: 'reviewer' } }, limit: 1 })).docs[0]
+    await expect(payload.update({ collection: 'practice-sets', id: badDraft.id, data: { status: 'published' }, user: reviewer, overrideAccess: false })).rejects.toThrow(/not published: no-such-question/)
+    const okDraft = await payload.create({ collection: 'practice-sets', data: { setId: 's-2', title: 'ชุด 1', status: 'draft', questionIds: ids }, ...as })
+    const ok = await payload.update({ collection: 'practice-sets', id: okDraft.id, data: { status: 'published' }, user: reviewer, overrideAccess: false })
     expect(ok.status).toBe('published')
+  })
+
+  it('enforces strict four-eyes draft-only create and IMPORT_KRU_CONTEXT guards on lessons, sets, and settings', async () => {
+    const { IMPORT_KRU_CONTEXT } = await import('../src/lib/kru-flags')
+    const { payload } = local
+    const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
+    const published = await payload.find({ collection: 'questions', where: { status: { equals: 'published' } }, limit: 1, depth: 0, overrideAccess: true })
+    const ids = published.docs.map((q) => q.questionId)
+
+    // Admin cannot bypass draft-only create even with IMPORT_KRU_CONTEXT.
+    await expect(payload.create({ collection: 'lessons', data: { lessonId: 'l-direct-pub', status: 'published', doc: lessonDoc('l-direct-pub') }, user: admin, overrideAccess: false, context: { [IMPORT_KRU_CONTEXT]: true } })).rejects.toThrow(/starts as a draft/)
+    await expect(payload.create({ collection: 'practice-sets', data: { setId: 's-direct-pub', title: 'x', status: 'published', questionIds: ids }, user: admin, overrideAccess: false, context: { [IMPORT_KRU_CONTEXT]: true } })).rejects.toThrow(/starts as a draft/)
   })
 
   it('enforces slug validation, anti-self-approval, reviewer content lock, and admin-only unpublish on practice sets', async () => {
@@ -126,6 +142,7 @@ describe('content/kru import and export', () => {
   it('copies the app questions, lessons and sets once, and previews them back as the same files', async () => {
     const { importKruContent } = await import('../src/lib/kru-import')
     const { kruExportPreview } = await import('../src/lib/kru-content')
+    const { exportPreview } = await import('../src/lib/export-preview')
     const { payload } = local
     const { readdirSync } = await import('node:fs')
     const { REPO_ROOT: root } = await import('../src/lib/pack-files')
@@ -142,6 +159,12 @@ describe('content/kru import and export', () => {
     expect(kruQ.docs).toHaveLength(1)
 
     const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
+    const reviewer = (await payload.find({ collection: 'users', where: { role: { equals: 'reviewer' } }, limit: 1 })).docs[0]
+    // import:kru questions must not break catalog pack exportPreview (filtered to catalog.v1.json exam IDs).
+    const packPreview = await exportPreview(payload, admin)
+    expect(packPreview.published).toBe(100)
+    expect(packPreview.packs).toEqual([])
+
     const preview = await kruExportPreview(payload, admin)
     const { readFileSync } = await import('node:fs')
     const { REPO_ROOT } = await import('../src/lib/pack-files')
@@ -152,12 +175,54 @@ describe('content/kru import and export', () => {
     // Other tests in this file published a set of their own: every set of the app's file is there, unchanged.
     const file = JSON.parse(readFileSync(`${REPO_ROOT}/${preview.sets.path}`, 'utf8')) as { sets: Record<string, string[]> }
     for (const [id, ids] of Object.entries(file.sets)) expect(preview.sets.file.sets[id]).toEqual(ids)
+
+    // Publish a practice set referencing >100 published questions via chunked D1 lookups.
+    const allPublished = await payload.find({ collection: 'questions', where: { status: { equals: 'published' } }, limit: 120, depth: 0, select: { questionId: true }, overrideAccess: true })
+    expect(allPublished.docs.length).toBeGreaterThan(100)
+    const bigDraft = await payload.create({ collection: 'practice-sets', data: { setId: 's-chunked', title: 'ชุดใหญ่', status: 'draft', questionIds: allPublished.docs.map((q) => q.questionId) }, user: admin, overrideAccess: false })
+    const bigPub = await payload.update({ collection: 'practice-sets', id: bigDraft.id, data: { status: 'published' }, user: reviewer, overrideAccess: false })
+    expect(bigPub.status).toBe('published')
+  })
+})
+
+describe('questions Wave 2 hardening', () => {
+  it('validates table shape, rejects explanation: null on review, and stores stemHash for duplicate detection', async () => {
+    const { payload } = local
+    const { promptToStem } = await import('../src/lib/packs')
+    const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
+    const topic = (await payload.find({ collection: 'topics', depth: 1, limit: 1 })).docs[0]!
+    const subject = topic.subject as { id: number; exam: number | { id: number } }
+    const exam = typeof subject.exam === 'object' ? subject.exam.id : subject.exam
+    const base = {
+      stem: promptToStem('คำถามทดสอบแฮชเฉพาะ') as never,
+      choices: [{ text: 'ก', correct: true }, { text: 'ข', correct: false }],
+      explanation: 'คำอธิบาย',
+      difficulty: 'medium' as const,
+      exam,
+      subject: subject.id,
+      topic: topic.id,
+      status: 'draft' as const,
+    }
+    await expect(
+      payload.create({ collection: 'questions', data: { ...base, questionId: 'q-bad-table', table: { headers: ['A'], rows: [['1']] } }, user: admin, overrideAccess: false }),
+    ).rejects.toThrow(/Invalid table/)
+
+    const q = await payload.create({ collection: 'questions', data: { ...base, questionId: 'q-hash-1', table: { header: ['A', 'B'], rows: [['1', '2']] } }, user: admin, overrideAccess: false })
+    expect(q.stemHash).toMatch(/^[0-9a-f]{64}$/)
+
+    await expect(
+      payload.update({ collection: 'questions', id: q.id, data: { status: 'in-review', explanation: null }, user: admin, overrideAccess: false }),
+    ).rejects.toThrow(/explanation is required/)
+
+    const qDup = await payload.create({ collection: 'questions', data: { ...base, questionId: 'q-hash-2', stem: promptToStem('  คำถามทดสอบแฮชเฉพาะ  ') as never }, user: admin, overrideAccess: false })
+    expect(qDup.stemHash).toBe(q.stemHash)
   })
 })
 
 describe('exam settings', () => {
   it('lets only an admin save checked official dates and full-set times, and previews them as settings.json', async () => {
     const { payload } = local
+    const { IMPORT_KRU_CONTEXT } = await import('../src/lib/kru-flags')
     const admin = (await payload.find({ collection: 'users', where: { role: { equals: 'admin' } }, limit: 1 })).docs[0]
     const editor = (await payload.find({ collection: 'users', where: { role: { equals: 'editor' } }, limit: 1 })).docs[0]
     const as = (user: typeof admin) => ({ user, overrideAccess: false as const })
@@ -167,8 +232,11 @@ describe('exam settings', () => {
     await expect(payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: [{ ...good[0], day: '2027-02-31' }] }, ...as(admin) })).rejects.toThrow(/real date/)
     await expect(payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: [{ ...good[0], until: '2027-01-01' }] }, ...as(admin) })).rejects.toThrow(/until is before/)
     await expect(payload.create({ collection: 'kru-settings', data: { key: 'full-sets', value: [{ setId: 'a-full-1', minutes: 0, confirmed: true }] }, ...as(admin) })).rejects.toThrow(/whole number from 1 to/)
+    await expect(payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: [{ ...good[0], source: 'javascript:alert(1)' }] }, ...as(admin), context: { [IMPORT_KRU_CONTEXT]: true } })).rejects.toThrow(/https URL/)
 
-    await payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: good }, ...as(admin) })
+    const saved = await payload.create({ collection: 'kru-settings', data: { key: 'official-dates', value: good }, ...as(admin) })
+    const renamed = await payload.update({ collection: 'kru-settings', id: saved.id, data: { key: 'full-sets' }, ...as(admin) })
+    expect(renamed.key).toBe('official-dates')
     await payload.create({ collection: 'kru-settings', data: { key: 'full-sets', value: [{ setId: 'a-full-1', minutes: 150, confirmed: true }] }, ...as(admin) })
 
     const { kruExportPreview } = await import('../src/lib/kru-content')

@@ -40,4 +40,12 @@ describe('kru settings validation', () => {
     expect(settingProblems('full-sets', [null])[0]).toMatch(/object/)
     expect(settingProblems('full-sets', Array.from({ length: 101 }, () => ({})))[0]).toMatch(/At most 100/)
   })
+  it('validates OfficialDate.source strictly with isSafeHttpsUrl', () => {
+    const base = { id: 'd1', type: 'exam', day: '2027-01-05', note: 'ประกาศ', confirmed: true }
+    expect(settingProblems('official-dates', [{ ...base, source: 'https://www.moe.go.th/news' }])).toEqual([])
+    expect(settingProblems('official-dates', [{ ...base, source: '' }])).toEqual([])
+    expect(settingProblems('official-dates', [{ ...base, source: 'http://www.moe.go.th/news' }])[0]).toMatch(/https URL/)
+    expect(settingProblems('official-dates', [{ ...base, source: 'javascript:alert(1)' }])[0]).toMatch(/https URL/)
+    expect(settingProblems('official-dates', [{ ...base, source: 'https://evil.test/a b' }])[0]).toMatch(/https URL/)
+  })
 })

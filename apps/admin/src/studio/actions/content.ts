@@ -1,4 +1,6 @@
 'use server'
+import { isDeepStrictEqual } from 'node:util'
+
 import { revalidatePath } from 'next/cache.js'
 import type { RequestContext } from 'payload'
 
@@ -8,6 +10,9 @@ import { type PushResult, pushSetting } from '@/lib/settings-push'
 import { act, as } from '@/studio/server'
 
 const CHANGED = 'This was changed by someone else after you opened it. Reload the page to see the latest version.'
+const DRAFT_FIRST = 'ต้องบันทึกเป็นฉบับร่างก่อน แล้วให้ผู้ตรวจหรือแอดมินคนอื่นเผยแพร่'
+const UNPUBLISH_LESSON_FIRST = 'บทนี้เผยแพร่อยู่ ต้องเลิกเผยแพร่ก่อนจึงจะแก้ไขเนื้อหาได้'
+const UNPUBLISH_SET_FIRST = 'ชุดนี้เผยแพร่อยู่ ต้องเลิกเผยแพร่ก่อนจึงจะแก้ไขชื่อหรือรายการข้อสอบได้'
 
 type Status = 'draft' | 'published'
 const isStatus = (s: string): s is Status => s === 'draft' || s === 'published'
@@ -20,7 +25,8 @@ export async function saveLesson(input: LessonInput) {
   const result = await act(async (staff) => {
     if (!isStatus(input.status)) throw new Error('ไม่รู้จักสถานะนี้')
     if (input.id == null) {
-      const created = await staff.payload.create({ collection: 'lessons', data: { lessonId: input.lessonId.trim(), status: input.status, doc: input.doc as never }, ...as(staff) })
+      if (input.status === 'published') throw new Error(DRAFT_FIRST)
+      const created = await staff.payload.create({ collection: 'lessons', data: { lessonId: input.lessonId.trim(), status: 'draft', doc: input.doc as never }, ...as(staff) })
       return { id: created.id, version: created.updatedAt }
     }
     let out: { id: number; version: string } | undefined
@@ -32,17 +38,25 @@ export async function saveLesson(input: LessonInput) {
         const stored = await staff.payload.findByID({ collection: 'lessons', id: input.id!, depth: 0, disableErrors: true, ...as(staff) })
         if (!stored) throw new Error('บทเรียนนี้ถูกลบไปแล้ว')
         if (stored.updatedAt !== input.version) throw new Error(CHANGED)
+        if (stored.status !== 'draft' && input.doc !== undefined && !isDeepStrictEqual(input.doc, stored.doc)) {
+          throw new Error(UNPUBLISH_LESSON_FIRST)
+        }
         return stored
       },
-      async (context) => {
+      async (context, stored) => {
         // The lesson id never changes: it is how the app finds the lesson.
-        const updated = await staff.payload.update({ collection: 'lessons', id: input.id!, data: { status: input.status as Status, doc: input.doc as never }, context, ...as(staff) })
+        const data =
+          stored.status !== 'draft'
+            ? { status: input.status as Status }
+            : { status: input.status as Status, doc: input.doc as never }
+        const updated = await staff.payload.update({ collection: 'lessons', id: input.id!, data, context, ...as(staff) })
         out = { id: updated.id, version: updated.updatedAt }
       },
     )
     return out!
   }, 'admin', 'editor', 'reviewer')
   revalidatePath('/lessons')
+  if (input.id != null) revalidatePath(`/lessons/${input.id}`)
   return result
 }
 
@@ -71,9 +85,11 @@ export type SetInput = { id: number | null; version: string | null; setId: strin
 export async function saveSet(input: SetInput) {
   const result = await act(async (staff) => {
     if (!isStatus(input.status)) throw new Error('ไม่รู้จักสถานะนี้')
-    const data = { title: input.title.trim(), status: input.status, questionIds: input.questionIds }
+    const title = input.title.trim()
+    const data = { title, status: input.status, questionIds: input.questionIds }
     if (input.id == null) {
-      const created = await staff.payload.create({ collection: 'practice-sets', data: { ...data, setId: input.setId.trim() }, ...as(staff) })
+      if (input.status === 'published') throw new Error(DRAFT_FIRST)
+      const created = await staff.payload.create({ collection: 'practice-sets', data: { ...data, status: 'draft', setId: input.setId.trim() }, ...as(staff) })
       return { id: created.id, version: created.updatedAt }
     }
     let out: { id: number; version: string } | undefined
@@ -85,16 +101,21 @@ export async function saveSet(input: SetInput) {
         const stored = await staff.payload.findByID({ collection: 'practice-sets', id: input.id!, depth: 0, disableErrors: true, ...as(staff) })
         if (!stored) throw new Error('ชุดนี้ถูกลบไปแล้ว')
         if (stored.updatedAt !== input.version) throw new Error(CHANGED)
+        if (stored.status !== 'draft' && (title !== stored.title || !isDeepStrictEqual(input.questionIds, stored.questionIds))) {
+          throw new Error(UNPUBLISH_SET_FIRST)
+        }
         return stored
       },
-      async (context) => {
-        const updated = await staff.payload.update({ collection: 'practice-sets', id: input.id!, data, context, ...as(staff) })
+      async (context, stored) => {
+        const updateData = stored.status !== 'draft' ? { status: input.status as Status } : data
+        const updated = await staff.payload.update({ collection: 'practice-sets', id: input.id!, data: updateData, context, ...as(staff) })
         out = { id: updated.id, version: updated.updatedAt }
       },
     )
     return out!
   }, 'admin', 'editor', 'reviewer')
   revalidatePath('/sets')
+  if (input.id != null) revalidatePath(`/sets/${input.id}`)
   return result
 }
 

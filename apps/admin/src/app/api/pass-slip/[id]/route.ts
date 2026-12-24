@@ -3,8 +3,13 @@ import { getPayload } from 'payload'
 
 import { hasRole } from '@/access'
 import { fetchPassSlip, isPassSlipId } from '@/lib/pass-slips'
+import { isHeicMime } from '@/lib/slip-bytes'
 
-const NO_STORE = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
+const NO_STORE = {
+  'Cache-Control': 'private, no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "sandbox; default-src 'none'",
+}
 
 /** A slip kept as a financial record, for admins only. `?name=BR-2569-000012` downloads it under the receipt number. */
 export const GET = async (request: Request, context: { params: Promise<{ id: string }> }) => {
@@ -19,6 +24,6 @@ export const GET = async (request: Request, context: { params: Promise<{ id: str
   const asked = new URL(request.url).searchParams.get('name') ?? ''
   const name = /^BR-\d{4}-\d{6,}$/.test(asked) ? asked : null
   const headers: Record<string, string> = { 'Content-Type': r.type, ...NO_STORE }
-  if (name || r.ext === 'heic') headers['Content-Disposition'] = `attachment; filename="${name ?? id}.${r.ext}"`
+  if (name || r.ext === 'heic' || isHeicMime(r.type)) headers['Content-Disposition'] = `attachment; filename="${name ?? id}.${r.ext}"`
   return new Response(r.bytes, { status: 200, headers })
 }

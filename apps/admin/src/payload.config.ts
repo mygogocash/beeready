@@ -20,6 +20,9 @@ const realpath = (value: string) => (fs.existsSync(value) ? fs.realpathSync(valu
 const isCLI = process.argv.some((value) => realpath(value)?.endsWith(path.join('payload', 'bin.js')))
 const isProduction = process.env.NODE_ENV === 'production'
 const isBuild = process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD
+if (isProduction && !isBuild && !isCLI && (typeof process.env.PAYLOAD_SECRET !== 'string' || process.env.PAYLOAD_SECRET.trim().length < 32)) {
+  throw new Error('PAYLOAD_SECRET must be set to at least 32 characters in production.')
+}
 
 const createLog =
   (level: string, fn: typeof console.log) => (objOrMsg: object | string, msg?: string) => {

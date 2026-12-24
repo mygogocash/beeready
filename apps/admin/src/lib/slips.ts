@@ -3,60 +3,47 @@
  * amount does not match. Talks to the Worker's /api/admin/slips routes (admin-slips.ts).
  */
 import { isValidOrderId } from './promptpay-queue'
+import { readBoundedSlipImage } from './slip-bytes'
+import {
+  RESOLVE_ACTIONS,
+  SLIP_FILE_KINDS,
+  SLIP_FILE_TYPES,
+  SLIP_MAX_BYTES,
+  SLIP_PERIODS,
+  SLIP_REASON_TH,
+  SLIP_TABS,
+  SLIP_TYPES,
+  isSlipTab,
+  slipGap,
+  type ResolveAction,
+  type SlipDetail,
+  type SlipFileKind,
+  type SlipNote,
+  type SlipQueue,
+  type SlipRow,
+  type SlipTab,
+} from './slips-labels'
 import { workerAdminUrl } from './worker-admin'
 
-export const SLIP_TABS = ['review', 'mismatch', 'auto', 'team', 'closed'] as const
-export type SlipTab = (typeof SLIP_TABS)[number]
-export const isSlipTab = (v: string): v is SlipTab => (SLIP_TABS as readonly string[]).includes(v)
-export const SLIP_PERIODS = ['7', '30', '90', 'all'] as const
-
-export const RESOLVE_ACTIONS = ['topup', 'refund', 'grant', 'refund_excess'] as const
-export type ResolveAction = (typeof RESOLVE_ACTIONS)[number]
-
-/** Why the slip check sent the order to the team, or why it closed. */
-export const SLIP_REASON_TH: Record<string, string> = {
-  unreadable: 'ระบบตรวจขัดข้อง',
-  amount: 'ยอดไม่ตรง',
-  receiver: 'โอนไปบัญชีอื่น',
-  too_old: 'สลิปเก่ากว่าคำสั่งซื้อ',
-  duplicate: 'สลิปถูกใช้แล้ว',
-  not_slip: 'ไม่ใช่รูปสลิป',
-  incomplete: 'ชำระไม่สำเร็จ',
-  refunded: 'คืนเงินแล้ว',
+export {
+  RESOLVE_ACTIONS,
+  SLIP_FILE_KINDS,
+  SLIP_FILE_TYPES,
+  SLIP_MAX_BYTES,
+  SLIP_PERIODS,
+  SLIP_REASON_TH,
+  SLIP_TABS,
+  SLIP_TYPES,
+  isSlipTab,
+  slipGap,
+  type ResolveAction,
+  type SlipDetail,
+  type SlipFileKind,
+  type SlipNote,
+  type SlipQueue,
+  type SlipRow,
+  type SlipTab,
 }
-
-export type SlipRow = {
-  id: string
-  userId: string
-  username: string | null
-  email: string | null
-  plan: string
-  amount: number
-  status: 'open' | 'review' | 'paid' | 'rejected'
-  reason: string | null
-  slipAmount: number | null
-  hasSlip: boolean
-  hasExtra: boolean
-  hasRefund: boolean
-  extraThb: number | null
-  refundThb: number | null
-  createdAt: number
-  checkedAt: number | null
-  paidAt: number | null
-  decidedBy: string | null
-  decidedAt: number | null
-  transRef: string | null
-}
-export type SlipQueue = {
-  tab: SlipTab
-  days: number | null
-  counts: Record<SlipTab, number>
-  month: { total: number; orders: number; auto: number; team: number; closed: number }
-  oldestWaitingAt: number | null
-  rows: SlipRow[]
-}
-export type SlipNote = { id: string; author: string; body: string; created_at: number }
-export type SlipDetail = SlipRow & { notes: SlipNote[] }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const numOrNull = (v: unknown) => v === null || num(v)
@@ -118,13 +105,6 @@ export function isSlipDetail(v: unknown): v is SlipDetail {
   )
 }
 
-/** Baht the slip is off by: negative = paid less, positive = paid more. */
-export const slipGap = (r: Pick<SlipRow, 'amount' | 'slipAmount'>) => (r.slipAmount == null ? 0 : Math.round((r.slipAmount - r.amount) * 100) / 100)
-
-const SLIP_FILE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'])
-export const SLIP_FILE_KINDS = ['slip', 'extra', 'refund'] as const
-export type SlipFileKind = (typeof SLIP_FILE_KINDS)[number]
-
 const tokenOf = (env: Record<string, string | undefined>) => env.SETTINGS_WRITE_TOKEN?.trim() || null
 
 /** Sends one of the team's actions with its slip image (multipart) to the Worker. */
@@ -136,6 +116,9 @@ export async function resolveSlipOrder(
   file: File | null,
   fetcher: typeof fetch = fetch,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!isValidOrderId(id)) return { ok: false, message: 'รหัสคำสั่งซื้อไม่ถูกต้อง' }
+  if (!(RESOLVE_ACTIONS as readonly string[]).includes(action)) return { ok: false, message: 'ไม่รู้จักคำสั่งนี้' }
+  if (file && file.size > SLIP_MAX_BYTES) return { ok: false, message: 'รูปใหญ่เกิน 2 MB' }
   const token = tokenOf(env)
   const url = workerAdminUrl(env, `slips/${id}/resolve`)
   if (!token || !url) return { ok: false, message: 'ยังไม่ได้เชื่อมแอดมินกับแอป' }
@@ -163,15 +146,21 @@ export async function fetchSlipFile(
   kind: SlipFileKind,
   fetcher: typeof fetch = fetch,
 ): Promise<{ ok: true; bytes: ArrayBuffer; type: string } | { ok: false; status: number }> {
+  if (!isValidOrderId(id) || !(SLIP_FILE_KINDS as readonly string[]).includes(kind)) return { ok: false, status: 400 }
   const token = tokenOf(env)
   const url = workerAdminUrl(env, `slips/${id}/file/${kind}`)
   if (!token || !url) return { ok: false, status: 503 }
   try {
     const res = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10_000) })
     if (!res.ok) return { ok: false, status: res.status === 404 ? 404 : 502 }
-    const type = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
-    if (!SLIP_FILE_TYPES.has(type)) return { ok: false, status: 502 }
-    return { ok: true, bytes: await res.arrayBuffer(), type }
+    const headerType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
+    if (!SLIP_FILE_TYPES.has(headerType) && headerType !== 'image/heif') {
+      await res.body?.cancel().catch(() => {})
+      return { ok: false, status: 502 }
+    }
+    const read = await readBoundedSlipImage(res, SLIP_MAX_BYTES, SLIP_FILE_TYPES)
+    if (read.ok === false) return { ok: false, status: read.reason === 'too_large' ? 413 : 502 }
+    return { ok: true, bytes: read.bytes, type: read.contentType }
   } catch {
     return { ok: false, status: 502 }
   }

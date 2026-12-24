@@ -21,19 +21,40 @@ describe('reports feed', () => {
 
   it('is off without a URL and a token, and sends the token as a bearer with manual redirect and timeout', async () => {
     expect(await fetchReports({})).toEqual({ state: 'off' })
-    expect(await fetchReports({ REPORTS_FEED_URL: 'https://x.test/feed' })).toEqual({ state: 'off' })
+    expect(await fetchReports({ REPORTS_FEED_URL: 'https://x.test/api/admin/reports' })).toEqual({ state: 'off' })
     let seen: { url: string; auth: string | null; redirect?: RequestRedirect; hasSignal: boolean } | null = null
     const fake = (async (url: string, init: RequestInit) => {
       seen = { url, auth: new Headers(init.headers).get('authorization'), redirect: init.redirect, hasSignal: Boolean(init.signal) }
       return new Response(JSON.stringify({ reports: [r('1', 'q-a', 'typo', null, 1)] }))
     }) as unknown as typeof fetch
-    const out = await fetchReports({ REPORTS_FEED_URL: 'https://x.test/feed', REPORTS_READ_TOKEN: 'tok' }, fake)
+    const out = await fetchReports({ REPORTS_FEED_URL: 'https://x.test/api/admin/reports', REPORTS_READ_TOKEN: 'tok' }, fake)
     expect(out).toEqual({ state: 'ok', reports: [r('1', 'q-a', 'typo', null, 1)] })
-    expect(seen).toEqual({ url: 'https://x.test/feed', auth: 'Bearer tok', redirect: 'manual', hasSignal: true })
+    expect(seen).toEqual({ url: 'https://x.test/api/admin/reports', auth: 'Bearer tok', redirect: 'manual', hasSignal: true })
+  })
+
+  it('rejects non-https URLs, credentials, and unexpected pathnames before fetching', async () => {
+    let called = false
+    const fake = (async () => {
+      called = true
+      return new Response('{}')
+    }) as unknown as typeof fetch
+    for (const url of [
+      'http://x.test/api/admin/reports',
+      'https://x.test/feed',
+      'https://x.test/api/admin/reports/extra',
+      'https://user:pass@x.test/api/admin/reports',
+      'not-a-url',
+    ]) {
+      expect(await fetchReports({ REPORTS_FEED_URL: url, REPORTS_READ_TOKEN: 'tok' }, fake), url).toEqual({
+        state: 'error',
+        message: 'The reports feed URL is invalid.',
+      })
+    }
+    expect(called).toBe(false)
   })
 
   it('reports an error instead of throwing', async () => {
-    const env = { REPORTS_FEED_URL: 'https://x.test/feed', REPORTS_READ_TOKEN: 'tok' }
+    const env = { REPORTS_FEED_URL: 'https://x.test/api/admin/reports', REPORTS_READ_TOKEN: 'tok' }
     expect(await fetchReports(env, (async () => new Response('no', { status: 401 })) as unknown as typeof fetch)).toEqual({ state: 'error', message: 'The app answered 401.' })
     expect(await fetchReports(env, (async () => { throw new Error('down') }) as unknown as typeof fetch)).toMatchObject({ state: 'error' })
   })

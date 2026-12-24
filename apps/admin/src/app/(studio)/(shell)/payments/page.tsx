@@ -1,7 +1,8 @@
 import { orderRef } from '@beeready/shared'
 import Link from 'next/link.js'
 
-import { isSlipQueue, isSlipTab, SLIP_REASON_TH, slipGap, type SlipQueue, type SlipRow, type SlipTab } from '@/lib/slips'
+import { isSlipQueue } from '@/lib/slips'
+import { isSlipTab, SLIP_REASON_TH, slipGap, type SlipQueue, type SlipRow, type SlipTab } from '@/lib/slips-labels'
 import { isPassSlipList } from '@/lib/pass-slips'
 import { workerAdmin } from '@/lib/worker-admin'
 import { requireStaff } from '@/studio/server'
@@ -78,7 +79,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   )
   const reasons = [...new Set((data?.rows ?? []).map((r) => r.reason).filter((x): x is string => !!x))]
   const m = data?.month
-  const wait = data?.oldestWaitingAt ? waited(Date.now() - data.oldestWaitingAt) : null
+  const waitMs = data?.oldestWaitingAt ? Math.max(0, Date.now() - data.oldestWaitingAt) : 0
+  const wait = data?.oldestWaitingAt ? waited(waitMs) : null
   const meta = TAB[tab]
 
   return (
@@ -105,7 +107,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <div className="rounded-fu-xl border border-fu-line bg-fu-surface px-5 py-4">
           <div className="text-[14px] text-fu-muted">รอนานสุด</div>
           <div className="flex items-baseline gap-1.5">
-            <b className={`text-[28px] font-bold leading-9 tabular-nums ${wait && Date.now() - (data?.oldestWaitingAt ?? 0) > 12 * HOUR ? 'text-fu-negative-text' : 'text-fu-ink'}`}>{wait ? wait.value : 0}</b>
+            <b className={`text-[28px] font-bold leading-9 tabular-nums ${wait && waitMs > 12 * HOUR ? 'text-fu-negative-text' : 'text-fu-ink'}`}>{wait ? wait.value : 0}</b>
             <span className="text-fu-muted">{wait ? wait.unit : 'ไม่มีรายการรอ'}</span>
           </div>
           <div className="mt-1 text-[13px] text-fu-muted">{data?.oldestWaitingAt ? `ส่งเมื่อ ${formatDate(data.oldestWaitingAt)} · ควรจัดการภายใน 12 ชม.` : 'ควรจัดการภายใน 12 ชม.'}</div>

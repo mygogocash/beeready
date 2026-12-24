@@ -13,7 +13,7 @@
  */
 import { getPayload } from 'payload'
 
-import { buildPublicPacks, exportPacks, previewPacks, publicAnswerFields } from '../src/lib/pack-files'
+import { buildPublicPacks, exportPacks, previewPacks, publicAnswerFields, readCatalog } from '../src/lib/pack-files'
 import { type CmsQuestion, ExportError } from '../src/lib/packs'
 import config from '../src/payload.config'
 
@@ -21,7 +21,27 @@ import config from '../src/payload.config'
 const preview = process.argv.slice(2).some((arg) => arg === '--preview' || arg === 'preview')
 const payload = await getPayload({ config })
 try {
-  const found = await payload.find({ collection: 'questions', where: { status: { equals: 'published' } }, pagination: false, depth: 2, sort: 'id' })
+  const catalogExamIds = readCatalog().exams.map((exam) => exam.id)
+  const found = await payload.find({
+    collection: 'questions',
+    where: { status: { equals: 'published' }, 'exam.examId': { in: catalogExamIds } },
+    pagination: false,
+    depth: 1,
+    sort: 'id',
+    select: {
+      questionId: true,
+      stem: true,
+      passage: true,
+      table: true,
+      choices: true,
+      explanation: true,
+      hint: true,
+      exam: true,
+      subject: true,
+      topic: true,
+      mock: true,
+    },
+  })
   const questions = found.docs as unknown as CmsQuestion[]
   if (preview) {
     console.log(`${questions.length} published questions`)

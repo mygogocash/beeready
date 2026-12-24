@@ -5,7 +5,7 @@ import { ROLES, type Role } from '@/access'
 import type { RequestContext } from 'payload'
 
 import { provePassword } from '@/lib/password-proof'
-import { withRecordLock } from '@/lib/record-lock'
+import { lockRecord, unlockRecord, withRecordLock } from '@/lib/record-lock'
 import { act, as, type Staff } from '@/studio/server'
 
 const isRole = (r: string): r is Role => (ROLES as readonly string[]).includes(r)
@@ -27,28 +27,52 @@ const CHANGED = 'This account has changed. Reload the page and try again.'
  * Runs `write` on the account (id, email, creation time) with the account's lock held: the account
  * is checked under the lock, and every other change or delete of it (studio, /admin or REST) waits
  * for the lock (Users hooks), so the write by id reaches exactly the account that was checked.
+ * When `lockAdminSentinel` is true, takes ('users', 0) before ('users', id) to match Users.ts hooks.
  */
-function onAccount(staff: Staff, id: number, email: string, createdAt: string, changed: string, write: (context: RequestContext, account: { email: string }) => Promise<void>) {
-  return withRecordLock(
-    staff.payload,
-    'users',
-    id,
-    async () => {
-      const user = await staff.payload.findByID({ collection: 'users', id, depth: 0, disableErrors: true, ...as(staff) })
-      if (!user || user.email.toLowerCase() !== email.trim().toLowerCase() || user.createdAt !== createdAt) throw new Error(changed)
-      return { email: user.email }
-    },
-    write,
-  )
+async function onAccount(
+  staff: Staff,
+  id: number,
+  email: string,
+  createdAt: string,
+  changed: string,
+  write: (context: RequestContext, account: { email: string }) => Promise<void>,
+  lockAdminSentinel = false,
+) {
+  const check = async () => {
+    const user = await staff.payload.findByID({ collection: 'users', id, depth: 0, disableErrors: true, ...as(staff) })
+    if (!user || user.email.toLowerCase() !== email.trim().toLowerCase() || user.createdAt !== createdAt) throw new Error(changed)
+    return { email: user.email }
+  }
+  if (!lockAdminSentinel) return withRecordLock(staff.payload, 'users', id, check, write)
+  const context: RequestContext = {}
+  await lockRecord(staff.payload, context, 'users', 0)
+  try {
+    await lockRecord(staff.payload, context, 'users', id)
+    try {
+      await write(context, await check())
+    } finally {
+      await unlockRecord(staff.payload, context, 'users', id)
+    }
+  } finally {
+    await unlockRecord(staff.payload, context, 'users', 0)
+  }
 }
 
 export async function setStaffRole(id: number, email: string, createdAt: string, role: string) {
   const result = await act(async (staff) => {
     if (!isRole(role)) throw new Error('ไม่รู้จักบทบาทนี้')
     if (id === staff.user.id) throw new Error('เปลี่ยนบทบาทของตัวเองไม่ได้')
-    await onAccount(staff, id, email, createdAt, CHANGED, async (context) => {
-      await staff.payload.update({ collection: 'users', id, data: { role }, context, ...as(staff) })
-    })
+    await onAccount(
+      staff,
+      id,
+      email,
+      createdAt,
+      CHANGED,
+      async (context) => {
+        await staff.payload.update({ collection: 'users', id, data: { role }, context, ...as(staff) })
+      },
+      role !== 'admin',
+    )
   }, 'admin')
   revalidatePath('/users')
   return result
@@ -57,9 +81,17 @@ export async function setStaffRole(id: number, email: string, createdAt: string,
 export async function removeStaff(id: number, email: string, createdAt: string) {
   const result = await act(async (staff) => {
     if (id === staff.user.id) throw new Error('ลบบัญชีของตัวเองจากที่นี่ไม่ได้')
-    await onAccount(staff, id, email, createdAt, CHANGED, async (context) => {
-      await staff.payload.delete({ collection: 'users', id, context, ...as(staff) })
-    })
+    await onAccount(
+      staff,
+      id,
+      email,
+      createdAt,
+      CHANGED,
+      async (context) => {
+        await staff.payload.delete({ collection: 'users', id, context, ...as(staff) })
+      },
+      true,
+    )
   }, 'admin')
   revalidatePath('/users')
   return result

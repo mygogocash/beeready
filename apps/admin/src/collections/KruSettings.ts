@@ -16,8 +16,8 @@ export const KruSettings: CollectionConfig = {
   access: { read: anyRole, create: adminOnly, update: adminOnly, delete: adminOnly },
   hooks: {
     beforeChange: [
-      ({ data, originalDoc, context }) => {
-        if (context[IMPORT_KRU_CONTEXT] === true) return data
+      ({ data, originalDoc, operation, req, context }) => {
+        if (operation === 'create' && !req.user && context[IMPORT_KRU_CONTEXT] === true) return data
         const next = { ...originalDoc, ...data }
         const problems = settingProblems(next.key, next.value)
         if (problems.length) throw new APIError(`${problems.join('; ')}.`, 400, null, true)
@@ -59,7 +59,7 @@ export const KruSettings: CollectionConfig = {
     ],
   },
   fields: [
-    { name: 'key', type: 'select', required: true, unique: true, options: [...SETTING_KEYS] },
+    { name: 'key', type: 'select', required: true, unique: true, options: [...SETTING_KEYS], access: { update: () => false } },
     { name: 'value', type: 'json', required: true },
   ],
   versions: false,

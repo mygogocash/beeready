@@ -6,6 +6,7 @@ import * as migration_20261213_160000_write_locks from './20261213_160000_write_
 import * as migration_20261216_040000_lessons_sets from './20261216_040000_lessons_sets';
 import * as migration_20261216_050000_kru_settings from './20261216_050000_kru_settings';
 import * as migration_20261219_000000_sprint1_hardening from './20261219_000000_sprint1_hardening';
+import * as migration_20261224_000000_questions_stem_hash from './20261224_000000_questions_stem_hash';
 
 export const migrations = [
   {
@@ -47,5 +48,10 @@ export const migrations = [
     up: migration_20261219_000000_sprint1_hardening.up,
     down: migration_20261219_000000_sprint1_hardening.down,
     name: '20261219_000000_sprint1_hardening',
+  },
+  {
+    up: migration_20261224_000000_questions_stem_hash.up,
+    down: migration_20261224_000000_questions_stem_hash.down,
+    name: '20261224_000000_questions_stem_hash',
   },
 ];

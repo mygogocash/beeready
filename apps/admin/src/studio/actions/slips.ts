@@ -3,7 +3,8 @@ import { revalidatePath } from 'next/cache.js'
 
 import { isOk } from '@/lib/learners'
 import { decidePromptPayReview, isRejectReason, isValidOrderId } from '@/lib/promptpay-queue'
-import { isSlipDetail, resolveSlipOrder, RESOLVE_ACTIONS, type ResolveAction } from '@/lib/slips'
+import { isSlipDetail, resolveSlipOrder } from '@/lib/slips'
+import { RESOLVE_ACTIONS, SLIP_MAX_BYTES, type ResolveAction } from '@/lib/slips-labels'
 import { workerAdmin } from '@/lib/worker-admin'
 import { act } from '@/studio/server'
 
@@ -54,6 +55,7 @@ export async function resolveSlip(form: FormData) {
     const file = form.get('file')
     const f = file instanceof File && file.size ? file : null
     if (action !== 'grant' && !f) throw new Error('แนบสลิปก่อน')
+    if (f && f.size > SLIP_MAX_BYTES) throw new Error('รูปใหญ่เกิน 2 MB')
     const res = await resolveSlipOrder(env(), id, action, authorOf(staff), f)
     if (res.ok === false) throw new Error(res.message)
     return { ok: true }

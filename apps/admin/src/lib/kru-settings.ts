@@ -17,6 +17,7 @@ import {
   isLearningSetting,
   isPricing,
   isPromoSetting,
+  isSafeHttpsUrl,
   isSessionSetting,
 } from '@beeready/shared'
 
@@ -58,6 +59,9 @@ export function officialDateProblems(value: unknown): string[] {
     }
     if (typeof d.note !== 'string' || !d.note.trim()) problems.push(`${at}: missing note`)
     if (typeof d.confirmed !== 'boolean') problems.push(`${at}: confirmed must be yes or no`)
+    if (d.source !== undefined && d.source !== '' && !isSafeHttpsUrl(d.source)) {
+      problems.push(`${at}: source must be an https URL`)
+    }
   }
   return problems
 }

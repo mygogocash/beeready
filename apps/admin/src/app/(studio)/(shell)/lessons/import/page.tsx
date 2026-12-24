@@ -9,7 +9,7 @@ export const metadata = { title: 'นำเข้าบทเรียน' }
 /** Imports a whole lesson written elsewhere as one JSON file (the lesson guide's format). */
 export default async function ImportLessonPage() {
   const staff = await requireStaff('admin', 'editor')
-  const found = await staff.payload.find({ collection: 'lessons', pagination: false, depth: 0, ...as(staff) })
+  const found = await staff.payload.find({ collection: 'lessons', pagination: false, depth: 0, select: { lessonId: true, status: true, updatedAt: true, doc: true }, ...as(staff) })
   const stored: StoredLesson[] = found.docs.map((l) => ({
     id: l.id,
     version: l.updatedAt,

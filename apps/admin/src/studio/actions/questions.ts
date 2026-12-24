@@ -87,7 +87,11 @@ export async function saveQuestion(id: number | null, input: QuestionInput, chan
       await releaseQuestionLock(staff.payload, context)
     }
   }, 'admin', 'editor')
-  revalidatePath('/', 'layout')
+  const targetId = result.ok && result.data?.id != null ? result.data.id : id
+  revalidatePath('/')
+  revalidatePath('/questions')
+  revalidatePath('/review')
+  if (targetId != null) revalidatePath(`/questions/${targetId}`)
   return result
 }
 
@@ -107,7 +111,10 @@ export async function moveQuestion(id: number, to: Status, version: string) {
       await releaseQuestionLock(staff.payload, context)
     }
   })
-  revalidatePath('/', 'layout')
+  revalidatePath('/')
+  revalidatePath('/questions')
+  revalidatePath('/review')
+  revalidatePath(`/questions/${id}`)
   return result
 }
 
@@ -125,6 +132,9 @@ export async function deleteQuestion(id: number, questionId: string, version: st
       await releaseQuestionLock(staff.payload, context)
     }
   }, 'admin')
-  revalidatePath('/', 'layout')
+  revalidatePath('/')
+  revalidatePath('/questions')
+  revalidatePath('/review')
+  revalidatePath(`/questions/${id}`)
   return result
 }

@@ -30,3 +30,37 @@ export async function accessRefusal(url: URL, headers: Headers, env: Record<stri
     headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
   })
 }
+
+export const ACCESS_VERIFIED_HEADER = 'x-beeready-access-verified'
+const VERIFIED_TOKEN_KEY = Symbol.for('beeready.admin.accessVerifiedToken')
+
+function getOrCreateVerifiedToken(): string {
+  const g = globalThis as Record<symbol, unknown>
+  if (typeof g[VERIFIED_TOKEN_KEY] === 'string') return g[VERIFIED_TOKEN_KEY]
+  const bytes = new Uint8Array(32)
+  crypto.getRandomValues(bytes)
+  const token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  g[VERIFIED_TOKEN_KEY] = token
+  return token
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+/** Stamps an internal per-isolate random token after worker.mjs verifies Cloudflare Access. */
+export function stampAccessVerified(headers: Headers): void {
+  headers.set(ACCESS_VERIFIED_HEADER, getOrCreateVerifiedToken())
+}
+
+/** True only when headers carry the exact per-isolate token minted by worker.mjs. */
+export function isAccessVerifiedByWorker(headers: Headers): boolean {
+  const expected = (globalThis as Record<symbol, unknown>)[VERIFIED_TOKEN_KEY]
+  const provided = headers.get(ACCESS_VERIFIED_HEADER)
+  if (typeof expected !== 'string' || !provided) return false
+  return timingSafeEqualStr(provided, expected)
+}
+

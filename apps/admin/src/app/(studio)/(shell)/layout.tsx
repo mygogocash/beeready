@@ -11,7 +11,8 @@ export default async function ShellLayout({ children }: { children: ReactNode })
   const { payload, user, role } = staff
   const count = (status: string, extra: object = {}) =>
     payload.count({ collection: 'questions', where: { status: { equals: status }, ...extra }, user, overrideAccess: false }).then((r) => r.totalDocs)
-  const [inReview, myDrafts] = await Promise.all([count('in-review'), count('draft', { createdBy: { equals: user.id } })])
+  const inReview = role !== 'editor' ? await count('in-review') : undefined
+  const myDrafts = role === 'editor' ? await count('draft', { createdBy: { equals: user.id } }) : undefined
 
   const isAdmin = role === 'admin'
   const groups: NavGroup[] = [

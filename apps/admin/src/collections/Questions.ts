@@ -6,7 +6,12 @@ import { APIError, type Access, type CollectionConfig, type Field, type FieldAcc
 
 import catalogJson from '../../../app/public/packs/catalog.v1.json'
 import { adminField, anyRole, hasRole, roleOf } from '../access'
-import { lexicalText } from '../lib/packs'
+import { lexicalText, questionTableProblem } from '../lib/packs'
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+}
 
 type Status = 'draft' | 'in-review' | 'published'
 
@@ -177,23 +182,39 @@ export const Questions: CollectionConfig = {
           }
         }
         if (next === 'in-review' || next === 'published') {
-          if (!(data.explanation ?? originalDoc?.explanation)?.trim()) throw new APIError('An explanation is required before review.', 400, null, true)
-          const answers = (data.choices ?? originalDoc?.choices ?? []).filter((c: { correct?: boolean | null }) => c.correct)
+          const nextExplanation = 'explanation' in data && data.explanation !== undefined ? data.explanation : originalDoc?.explanation
+          if (typeof nextExplanation !== 'string' || !nextExplanation.trim()) {
+            throw new APIError('An explanation is required before review.', 400, null, true)
+          }
+          const nextChoices = 'choices' in data && data.choices !== undefined ? data.choices : originalDoc?.choices
+          const answers = (Array.isArray(nextChoices) ? nextChoices : []).filter((c: { correct?: boolean | null }) => c.correct)
           if (answers.length !== 1) throw new APIError('Exactly one choice must be correct.', 400, null, true)
         }
+        const nextTable = 'table' in data && data.table !== undefined ? data.table : originalDoc?.table
+        const tableProblem = questionTableProblem(nextTable)
+        if (tableProblem) throw new APIError(`Invalid table: ${tableProblem}.`, 400, null, true)
 
-        const stem = stemKey(data.stem ?? originalDoc?.stem)
-        if (stem) {
-          const existing = await req.payload.find({
-            collection: 'questions',
-            depth: 0,
-            limit: 500,
-            where: originalDoc?.id != null ? { id: { not_equals: originalDoc.id } } : undefined,
-            select: { id: true, stem: true },
-            req,
-          })
-          if (existing.docs.some((q) => q.id !== originalDoc?.id && stemKey(q.stem) === stem)) {
-            req.payload.logger.warn({ questionId: data.questionId ?? originalDoc?.questionId }, 'Duplicate question stem detected')
+        let stemHash: string | null | undefined
+        if (operation === 'create' || data.stem !== undefined) {
+          const stem = stemKey(data.stem ?? originalDoc?.stem)
+          if (stem) {
+            stemHash = await sha256Hex(stem)
+            const existing = await req.payload.find({
+              collection: 'questions',
+              depth: 0,
+              limit: 1,
+              where: {
+                stemHash: { equals: stemHash },
+                ...(originalDoc?.id != null ? { id: { not_equals: originalDoc.id } } : {}),
+              },
+              select: { questionId: true },
+              req,
+            })
+            if (existing.docs.length > 0) {
+              req.payload.logger.warn({ questionId: data.questionId ?? originalDoc?.questionId }, 'Duplicate question stem detected')
+            }
+          } else {
+            stemHash = null
           }
         }
         // Last, after every check that can refuse the write: lock the question and confirm, under
@@ -202,13 +223,20 @@ export const Questions: CollectionConfig = {
         if (operation === 'update' && typeof expected === 'string') {
           await claimQuestionLock(req, context, Number(originalDoc.id), expected, context[REQUIRE_DRAFT_CONTEXT] === true)
         }
-        return { ...data, source: 'original' }
+        return { ...data, ...(stemHash !== undefined ? { stemHash } : {}), source: 'original' }
       },
     ],
   },
   fields: [
     content({ name: 'questionId', type: 'text', required: true, unique: true }),
     content({ name: 'stem', type: 'richText', required: true }),
+    {
+      name: 'stemHash',
+      type: 'text',
+      index: true,
+      access: { create: () => false, update: () => false },
+      admin: { hidden: true, readOnly: true },
+    },
     content({ name: 'passage', type: 'textarea' }),
     content({ name: 'table', type: 'json' }),
     content({
@@ -243,6 +271,7 @@ export const Questions: CollectionConfig = {
       required: true,
       defaultValue: 'draft',
       options: ['draft', 'in-review', 'published'],
+      index: true,
       admin: {
         position: 'sidebar',
         description: 'Editors send drafts for review. Reviewers and admins publish or send back; nobody publishes a question they wrote. Only admins unpublish.',

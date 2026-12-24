@@ -122,3 +122,29 @@ describe('stems with literal ** stay locked', () => {
     expect(stemIsPlain(stemFromText('Compute **this**'))).toBe(true)
   })
 })
+
+describe('studio exam set labels and date formatting', () => {
+  it('validates setId slugs and rejects invalid IDs in loadLiveSet', async () => {
+    const { isValidSetId, SUBJECTS } = await import('../src/studio/exam-sets-labels')
+    const { loadLiveSet } = await import('../src/studio/exam-sets')
+    expect(SUBJECTS.length).toBeGreaterThan(0)
+    expect(isValidSetId('a-full-1')).toBe(true)
+    expect(isValidSetId('B-English-2')).toBe(true)
+    expect(isValidSetId('../secret')).toBe(false)
+    expect(isValidSetId('a/b')).toBe(false)
+    expect(isValidSetId('a b')).toBe(false)
+    expect(isValidSetId('-leading-dash')).toBe(false)
+    expect(isValidSetId('')).toBe(false)
+    expect(isValidSetId('a'.repeat(82))).toBe(false)
+    const bad = await loadLiveSet('../secret')
+    expect(bad).toEqual({ state: 'error', message: 'รหัสชุดข้อสอบไม่ถูกต้อง' })
+  })
+
+  it('formats Bangkok timestamps with the hoisted formatter and handles invalid dates', async () => {
+    const { formatDate } = await import('../src/studio/questions')
+    expect(formatDate('2026-12-24T06:05:00.000Z')).toBe('24/12/2026 · 13:05')
+    expect(formatDate('')).toBe('')
+    expect(formatDate(null)).toBe('')
+    expect(formatDate('not-a-date')).toBe('')
+  })
+})

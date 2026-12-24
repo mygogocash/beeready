@@ -151,8 +151,11 @@ describe('promptpay queue client', () => {
     expect(JSON.stringify(net)).not.toContain(SECRET)
   })
 
-  it('fetches slip image bytes and rejects non-raster content types', async () => {
-    const imgBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+  it('fetches slip image bytes and rejects non-raster content types, spoofed bytes, and oversized bodies', async () => {
+    const imgBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64',
+    )
     let seenUrl = ''
     let seenAuth: string | null = null
     let seenRedirect: RequestRedirect | undefined
@@ -169,7 +172,7 @@ describe('promptpay queue client', () => {
     expect(res.state).toBe('ok')
     if (res.state === 'ok') {
       expect(res.contentType).toBe('image/png')
-      expect(new Uint8Array(res.bytes)).toEqual(imgBytes)
+      expect(new Uint8Array(res.bytes)).toEqual(new Uint8Array(imgBytes))
     }
 
     expect(
@@ -180,7 +183,52 @@ describe('promptpay queue client', () => {
       ),
     ).toEqual({ state: 'error', status: 502, message: 'The app sent an unexpected image type.' })
 
-    const heicBytes = new Uint8Array([0x00, 0x00, 0x00, 0x18])
+    // Spoofed MIME header with HTML/SVG body must fail magic-byte sniffing.
+    expect(
+      await fetchPromptPaySlip(
+        envFromSettings,
+        VALID_ID,
+        (async () => new Response('<svg onload=alert(1)></svg>', { headers: { 'content-type': 'image/png' } })) as unknown as typeof fetch,
+      ),
+    ).toEqual({ state: 'error', status: 502, message: 'The app sent an unexpected image type.' })
+
+    // Oversized body declared via Content-Length is rejected before buffering.
+    expect(
+      await fetchPromptPaySlip(
+        envFromSettings,
+        VALID_ID,
+        (async () =>
+          new Response(new Uint8Array([1, 2, 3]), {
+            headers: { 'content-type': 'image/png', 'content-length': String(2 * 1024 * 1024 + 1) },
+          })) as unknown as typeof fetch,
+      ),
+    ).toEqual({ state: 'error', status: 413, message: 'The slip image exceeds the maximum allowed size.' })
+
+    // Oversized streaming body without Content-Length is aborted mid-stream.
+    let pulled = 0
+    const oversizeStream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled++
+          controller.enqueue(new Uint8Array(1024 * 1024))
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    expect(
+      await fetchPromptPaySlip(
+        envFromSettings,
+        VALID_ID,
+        (async () => new Response(oversizeStream, { headers: { 'content-type': 'image/png' } })) as unknown as typeof fetch,
+      ),
+    ).toEqual({ state: 'error', status: 413, message: 'The slip image exceeds the maximum allowed size.' })
+    expect(pulled).toBeLessThanOrEqual(3)
+
+    // Real ISOBMFF HEIC ftyp box.
+    const heicBytes = new Uint8Array([
+      0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
+      0, 0, 0, 0, 0x6d, 0x69, 0x66, 0x31, 0x68, 0x65, 0x69, 0x63,
+    ])
     const heic = await fetchPromptPaySlip(
       envFromSettings,
       VALID_ID,
@@ -191,6 +239,30 @@ describe('promptpay queue client', () => {
       expect(heic.contentType).toBe('image/heic')
       expect(new Uint8Array(heic.bytes)).toEqual(heicBytes)
     }
+
+    // slips.ts and pass-slips.ts enforce order/kind validation and magic-byte sniffing too.
+    const { fetchSlipFile, resolveSlipOrder } = await import('../src/lib/slips')
+    const { fetchPassSlip } = await import('../src/lib/pass-slips')
+    let called = false
+    const noopFetch = (async () => {
+      called = true
+      return new Response('<svg/>', { headers: { 'content-type': 'image/png' } })
+    }) as unknown as typeof fetch
+    expect(await fetchSlipFile(envFromSettings, '../bad', 'slip', noopFetch)).toEqual({ ok: false, status: 400 })
+    expect(await fetchSlipFile(envFromSettings, VALID_ID, 'bad' as never, noopFetch)).toEqual({ ok: false, status: 400 })
+    expect((await resolveSlipOrder(envFromSettings, '../bad', 'grant', 'a', null, noopFetch)).ok).toBe(false)
+    expect(called).toBe(false)
+    expect(await fetchSlipFile(envFromSettings, VALID_ID, 'slip', noopFetch)).toEqual({ ok: false, status: 502 })
+    expect(await fetchPassSlip(envFromSettings, 'pi_valid_123', noopFetch)).toEqual({ ok: false, status: 502 })
+
+    const okSlip = await fetchSlipFile(
+      envFromSettings,
+      VALID_ID,
+      'slip',
+      (async () => new Response(imgBytes, { headers: { 'content-type': 'image/jpeg' } })) as unknown as typeof fetch,
+    )
+    expect(okSlip.ok).toBe(true)
+    if (okSlip.ok) expect(okSlip.type).toBe('image/png')
 
     expect(
       await fetchPromptPaySlip(

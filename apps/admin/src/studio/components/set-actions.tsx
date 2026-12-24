@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link.js'
 import { useRouter } from 'next/navigation.js'
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 
 import { saveSet } from '@/studio/actions/content'
 import { Notice } from '@/studio/components/page'
@@ -24,7 +24,7 @@ export function SetActions({
   canRetire,
 }: {
   /** The admin's copy of the set; null = a set from the app's bank only (view, no edits here). */
-  setDoc: { id: number; version: string } | null
+  setDoc: { id: number; version: string; status?: 'draft' | 'published'; questionIds?: string[] } | null
   setId: string
   title: string
   ids: string[]
@@ -40,12 +40,23 @@ export function SetActions({
   const [swap, setSwap] = useState(false)
   const [choice, setChoice] = useState<string | null>(null)
   const [retire, setRetire] = useState(false)
+  const [version, setVersion] = useState<string | null>(setDoc?.version ?? null)
+  useEffect(() => {
+    if (setDoc?.version) setVersion((cur) => (!cur || setDoc.version > cur ? setDoc.version : cur))
+  }, [setDoc?.version])
+  const isPublished = setDoc?.status === 'published'
 
   const save = (questionIds: string[], status: 'published' | 'draft', done: string, then?: () => void) =>
     start(async () => {
       if (!setDoc) return
-      const r = await saveSet({ id: setDoc.id, version: setDoc.version, setId, title, status, questionIds })
+      let r
+      try {
+        r = await saveSet({ id: setDoc.id, version: version ?? setDoc.version, setId, title, status, questionIds })
+      } catch {
+        r = { ok: false as const, error: 'ส่งไม่ถึงระบบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง', data: undefined }
+      }
       if (!r.ok) return setMsg({ tone: 'negative', text: r.error ?? 'บันทึกไม่ได้' })
+      if (r.data?.version) setVersion(r.data.version)
       setMsg({ tone: 'positive', text: done })
       then?.()
       router.refresh()
@@ -86,7 +97,8 @@ export function SetActions({
         )}
         {setDoc ? (
           <>
-            <Button variant="secondary" disabled={!picked || !canWrite || pending} onClick={() => (setChoice(null), setSwap(true))}>สลับข้อนี้</Button>
+            <Button variant="secondary" disabled={!picked || !canWrite || isPublished || pending} onClick={() => (setChoice(null), setSwap(true))}>สลับข้อนี้</Button>
+            {isPublished && canWrite && <p className="text-[12px] text-fu-muted">ชุดนี้เผยแพร่อยู่ ต้องปลดชุดนี้ก่อนจึงจะสลับข้อได้</p>}
             <Button variant="danger" disabled={!canRetire || pending} onClick={() => setRetire(true)}>ปลดชุดนี้</Button>
           </>
         ) : (
@@ -105,8 +117,11 @@ export function SetActions({
             <Button variant="secondary" onClick={() => setSwap(false)}>ยกเลิก</Button>
             <Button
               variant="accent"
-              disabled={!choice || pending}
-              onClick={() => picked && choice && save(ids.map((x) => (x === picked.id ? choice : x)), 'published', `สลับข้อ ${picked.id} เป็น ${choice} แล้ว`, () => (setSwap(false), router.push(`/questions/sets/${setId}?pick=${choice}#q-${choice}`)))}
+              disabled={!choice || isPublished || pending}
+              onClick={() => {
+                if (isPublished) return setMsg({ tone: 'negative', text: 'ชุดนี้เผยแพร่อยู่ ต้องปลดชุดนี้ก่อนจึงจะสลับข้อได้' })
+                if (picked && choice) save(ids.map((x) => (x === picked.id ? choice : x)), 'draft', `สลับข้อ ${picked.id} เป็น ${choice} แล้ว`, () => (setSwap(false), router.push(`/questions/sets/${setId}?pick=${choice}#q-${choice}`)))
+              }}
             >
               สลับข้อ
             </Button>
@@ -140,7 +155,7 @@ export function SetActions({
         footer={
           <>
             <Button variant="secondary" onClick={() => setRetire(false)}>ยกเลิก</Button>
-            <Button variant="danger" disabled={pending} onClick={() => save(ids, 'draft', 'ปลดชุดแล้ว', () => (setRetire(false), router.push('/questions')))}>ปลดชุด</Button>
+            <Button variant="danger" disabled={pending} onClick={() => save(setDoc?.questionIds ?? ids, 'draft', 'ปลดชุดแล้ว', () => (setRetire(false), router.push('/questions')))}>ปลดชุด</Button>
           </>
         }
       >
