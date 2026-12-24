@@ -71,8 +71,9 @@ test('fractions are stacked in a lesson and its quiz, and nothing floats a readi
   const lesson = page.getByTestId('kru-lesson');
   const quarter = lesson.getByRole('img', { name: 'เศษ 1 ส่วน 4', exact: true }).first();
   await expect(quarter).toBeVisible();
-  const [top, bottom] = await Promise.all([quarter.getByText('1', { exact: true }).boundingBox(), quarter.getByText('4', { exact: true }).boundingBox()]);
-  expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height - 1);
+  // Both numbers in one measurement: the page may still be sliding in.
+  const gap = await quarter.evaluate((el) => el.children[1]!.getBoundingClientRect().top - el.children[0]!.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(-1);
   await expect(page.getByTestId('lesson-quiz').getByTestId('fraction').first()).toBeVisible();
   expect(await lesson.innerText()).not.toMatch(/\d\/\d+ ของ|x\/\d|อ่านไปแล้ว/);
 });
