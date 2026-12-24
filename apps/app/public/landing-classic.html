@@ -1126,6 +1126,14 @@ html,body{overflow-x:clip!important;max-width:100%!important}
 @media (max-width:700px){
   .reg,.reg .fcard{width:100%!important;min-width:0!important}
 }
+/* Free 30 days card: two equal columns on iPad and desktop, bee and words left, the two boxes filling the right (L, 2026-12-24) */
+@media (min-width:701px){
+  .cdx.frx{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:center!important;text-align:left;gap:32px!important}
+  .frx .cdh{flex-direction:row!important;justify-content:flex-start!important;gap:clamp(8px,1.6vw,20px)!important}
+  .frx .cdh .stk{flex:none;width:clamp(80px,11vw,130px)!important}
+  .frx .cdh h2{white-space:nowrap;font-size:clamp(20px,2.9vw,26px)}
+  .cdx.frx .flips{grid-template-columns:repeat(2,minmax(0,1fr))!important;width:100%!important;gap:16px!important}
+}
 </style><style id="round-1246">
 /* L 2026-12-20 12:46 */
 /* register card: perks make the reason to sign up clear; button matches the 44px inputs; fine print centred */
