@@ -4,7 +4,7 @@ import {
   greeting,
 } from "@beeready/shared";
 import { Link, router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
 import {
@@ -34,10 +34,12 @@ import {
 import { ApiError } from "@/lib/api";
 import {
   refreshKruMe,
+  rememberedOwner,
   useKruCatalog,
   useKruData,
   useKruMe,
 } from "@/lib/kru-hooks";
+import { startEarly, takeEarly } from "@/lib/early-calls";
 import { usePlanIntent } from "@/lib/plan-intent";
 import { payForPick } from "@/lib/plan-pick";
 
@@ -70,6 +72,17 @@ function SoonBadge({ dark, narrow, testID }: { dark: boolean; narrow: boolean; t
 
 export default function KruHome() {
   const me = useKruMe();
+  // While /me loads, the first calls start for the learner this device showed last (each names its
+  // owner, so another account's session is refused and HomeBody asks again for the right one).
+  useKruCatalog();
+  useState(() => {
+    const guess = me ? null : rememberedOwner();
+    if (guess) {
+      startEarly('analysis', guess, () => kruApi.analysis(guess));
+      startEarly('calendar', guess, () => kruApi.calendar(guess));
+    }
+    return null;
+  });
   // Signed in after picking a plan on /plans (every sign-in lands here): on to paying for it.
   const buying = usePlanIntent();
   const toCheckout = !!me?.profile && buying !== null;
@@ -94,7 +107,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
   const slide = width < 1024;
   const owner = me.user.id;
   const { catalog, source: catalogSource, failed: catalogFailed, loaded: catalogLoaded, reload: reloadCatalog } = useKruCatalog();
-  const analysis = useKruData(() => kruApi.analysis(owner), [], {
+  const analysis = useKruData(() => takeEarly('analysis', owner, () => kruApi.analysis(owner)), [], {
     toast: false,
   });
   // Home stays mounted under the screens opened from it: coming back (a set finished meanwhile)
@@ -109,7 +122,7 @@ function HomeBody({ me }: { me: KruMeResponse }) {
       seen.current = true;
     }, [reloadAnalysis]),
   );
-  const calendar = useKruData(() => kruApi.calendar(owner), [], {
+  const calendar = useKruData(() => takeEarly('calendar', owner, () => kruApi.calendar(owner)), [], {
     toast: false,
   });
   // A failed reload (after a save) keeps the calendar shown, with an open popup and its draft; the

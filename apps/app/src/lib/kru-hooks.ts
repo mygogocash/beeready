@@ -133,6 +133,7 @@ function applyKruMe(value: KruMeResponse | null) {
 }
 
 const OWNER_KEY = 'br-last-owner';
+
 /** The learner this device showed last, kept so a page can start its own calls while `me` loads. */
 function rememberOwner(id: string | null) {
   try {
@@ -143,7 +144,7 @@ function rememberOwner(id: string | null) {
     /* storage blocked: no head start, nothing else */
   }
 }
-function rememberedOwner(): string | null {
+export function rememberedOwner(): string | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage.getItem(OWNER_KEY);
   } catch {

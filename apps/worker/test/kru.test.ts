@@ -625,6 +625,21 @@ describe("kru practice", () => {
 });
 
 describe("kru account guard", () => {
+	it("refuses a read sent for another learner or with no session: Home's early calls never show someone else's data", async () => {
+		const { client, userId } = await signUp();
+		for (const path of ["/api/kru/analysis", "/api/kru/calendar"]) {
+			// A device that last showed another learner starts the call for them: refused, no data.
+			const other = await client.get(path, { headers: { "x-kru-user": "someone-else" } });
+			expect(other.status, path).toBe(409);
+			expect(other.body).toEqual({ error: "account_changed" });
+			// The right learner is served.
+			expect((await client.get(path, { headers: { "x-kru-user": userId } })).status, path).toBe(200);
+			// Signed out: nothing, whoever the device remembers.
+			const out = await new Client().get(path, { headers: { "x-kru-user": userId } });
+			expect(out.status, path).toBe(401);
+		}
+	});
+
 	it("refuses a write sent for another learner (X-Kru-User)", async () => {
 		const { client, userId } = await signUp();
 		const mark = { day: "2027-01-02", type: "todo", note: "x", repeat: "none" };
