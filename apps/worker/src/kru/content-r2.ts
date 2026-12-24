@@ -508,6 +508,30 @@ function bundledQuestionsOf(ids: string[]): KeyedQuestion[] {
  * Resolves a practice set's metadata and full keyed questions asynchronously.
  * Checks R2 manifest & track shards first, falling back seamlessly to bundled content.
  */
+/**
+ * The own track of a retired full set id (a-full-N from the team pack: track a-v3-sNNN), taken from
+ * the manifest's `setTracks` when it still lists the id, else from the pack's naming.
+ */
+export function retiredFullSet(manifest: KruR2Manifest, setId: string): { info: KruSetInfo; track: KruR2TrackSummary } | null {
+  const m = /^a-full-(\d{1,3})$/.exec(setId);
+  if (!m) return null;
+  const number = Number(m[1]);
+  if (number < 2 || number > 101) return null;
+  const trackId = manifest.setTracks?.[setId] ?? `a-v3-s${String(number).padStart(3, '0')}`;
+  const track = manifest.tracks.find((t) => t.id === trackId);
+  if (!track) return null;
+  const info: KruSetInfo = {
+    id: setId,
+    partId: 'a',
+    kind: 'full',
+    number,
+    title: `สอบชุดเต็ม ภาค ก. ชุดที่ ${number}`,
+    questionCount: track.questionCount ?? 0,
+    topicIds: [],
+  } as KruSetInfo;
+  return { info, track };
+}
+
 export async function resolveSetContent(env: Env, setId: string): Promise<ResolvedSetContent | undefined> {
   const manifest = await loadKruR2Manifest(env);
   const r2Set = manifest?.sets.find((s) => s.id === setId);
@@ -568,6 +592,19 @@ export async function resolveSetContent(env: Env, setId: string): Promise<Resolv
       questions: bundledQuestionsOf(bundled.questionIds),
       source: 'bundled',
     };
+  }
+
+  // A full set taken off the list (the first team sets, a-full-2..101) still opens by its id, so old
+  // bookmarks, "ทำต่อ" links and shared links do not dead-end. It is not in the lists (it is not in
+  // manifest.sets); it is served from the track it always had, if the manifest still holds it.
+  if (manifest && !r2Set) {
+    const retired = retiredFullSet(manifest, setId);
+    if (retired) {
+      const shard = await loadKruR2Track(env, retired.track.id, retired.track);
+      if (shard && shard.questions.length > 0) {
+        return { info: withSetting({ ...retired.info, questionCount: shard.questions.length }), questions: shard.questions, source: 'r2' };
+      }
+    }
   }
 
   return undefined;
