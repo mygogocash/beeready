@@ -9,7 +9,7 @@ import { spaceActivates } from './keys';
 import { Sticker } from './art';
 import { Text } from './text';
 import { InView, Pop, webTransition } from './motion';
-import { color, hardShadow, onDarkSurface } from './tokens';
+import { color, hardShadow, onDarkSurface, useHardShadow } from './tokens';
 
 /** Taps answer with a quick press-in (touch screens have no hover), colour changes fade. */
 const PRESS = webTransition('transform, background-color, opacity', 160);
@@ -30,7 +30,7 @@ export function Switch({ value, onChange, accessibilityLabel, disabled, testID }
       testID={testID}
       hitSlop={6}
       style={webTransition('background-color', 250)}
-      className={`h-9 w-16 justify-center rounded-full border border-cocoa-900 ${value ? 'bg-sky-100' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
+      className={`h-9 w-16 justify-center rounded-full border-[1.5px] border-cocoa-900 ${value ? 'bg-sky-100' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
     >
       {/* the knob slides with a small overshoot at the end (Framer-style spring) */}
       <View style={[{ transform: [{ translateX: value ? 30 : 4 }] }, webTransition('transform', 320), SPRING_EASE]} className="h-[26px] w-[26px] rounded-full bg-cocoa-900" />
@@ -44,13 +44,14 @@ const SPRING_EASE = { transitionTimingFunction: 'cubic-bezier(.3,1.6,.5,1)' } as
 
 /** The toast pill (bottom of the screen): cocoa for info, red for errors, with a close button. */
 export function ToastView({ text, tone = 'info', onClose, testID = 'kru-toast' }: { text: string; tone?: 'info' | 'error'; onClose: () => void; testID?: string }) {
+  const drop = useHardShadow();
   return (
     <View
       testID={testID}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={hardShadow(4, color.ink)}
-      className={`max-w-[560px] flex-row items-center gap-3 rounded-[18px] border border-cocoa-ink px-5 py-3 ${tone === 'error' ? 'bg-danger' : 'bg-cocoa-900'}`}
+      style={drop(4, color.ink)}
+      className={`max-w-[560px] flex-row items-center gap-3 rounded-[18px] border-[1.5px] border-cocoa-ink px-5 py-3 ${tone === 'error' ? 'bg-danger' : 'bg-cocoa-900'}`}
     >
       {/* flex-shrink, not flex-1: in a toast sized by its text, flex-1 gave the text no width on iOS (an empty box with ×). */}
       <Text weight="medium" tone="white" className="flex-shrink">
@@ -175,7 +176,7 @@ export function Tabs<V extends string>({ items, value, onChange, testID }: { ite
             aria-selected={on}
             onPress={() => onChange(it.id)}
             {...spaceActivates(() => onChange(it.id))}
-            className={`min-h-[44px] flex-row items-center gap-2 rounded-full border border-cocoa-900 px-4 ${on ? 'bg-sky-100' : 'bg-white active:bg-hive-200'}`}
+            className={`min-h-[44px] flex-row items-center gap-2 rounded-full border-[1.5px] border-cocoa-900 px-4 ${on ? 'bg-sky-100' : 'bg-white active:bg-hive-200'}`}
           >
             <Text variant="small" weight="medium">
               {it.label}
@@ -249,7 +250,7 @@ export function NumberedRow({
       <CircleButton icon={expandable ? 'down' : 'right'} open={open} size={52} tone={open ? 'cream' : 'white'} accessibilityLabel={title} />
     </>
   );
-  const box = `rounded-[22px] border border-cocoa-900 px-4 py-3 md:rounded-[45px] md:px-[60px] md:py-[34px] ${open ? 'bg-sky-100' : 'bg-hive-200'}`;
+  const box = `rounded-[22px] border-[1.5px] border-cocoa-900 px-4 py-3 md:rounded-[45px] md:px-[60px] md:py-[34px] ${open ? 'bg-sky-100' : 'bg-hive-200'}`;
   const shadow = hardShadow(narrow ? 3 : 5);
   if (href) {
     return (
@@ -280,7 +281,7 @@ export function FaqItem({ q, a, open, onPress }: { q: string; a: string; open: b
   const narrow = useWindowDimensions().width < 768;
   return (
     <InView>
-    <View style={hardShadow(narrow ? 3 : 5)} className={`rounded-[30px] border border-cocoa-900 px-5 md:px-10 ${open ? 'bg-hive-200' : 'bg-white'}`}>
+    <View style={hardShadow(narrow ? 3 : 5)} className={`rounded-[30px] border-[1.5px] border-cocoa-900 px-5 md:px-10 ${open ? 'bg-hive-200' : 'bg-white'}`}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} className="flex-row items-center justify-between gap-4 py-5 md:py-7">
         <Text variant="h4" className="flex-1">
           {q}
@@ -304,6 +305,7 @@ export function FaqItem({ q, a, open, onPress }: { q: string; a: string; open: b
  * faded black backdrop covering the whole page. Backdrop tap and the close button call onClose.
  */
 export function Popup({ visible, onClose, title, children, testID, width = 560 }: { visible: boolean; onClose: () => void; title: string; children: ReactNode; testID?: string; width?: number }) {
+  const drop = useHardShadow();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} accessibilityLabel={title}>
       <View className="flex-1 items-center justify-center p-4">
@@ -312,8 +314,8 @@ export function Popup({ visible, onClose, title, children, testID, width = 560 }
           testID={testID}
           accessibilityViewIsModal
           aria-label={title}
-          style={[{ maxWidth: width }, hardShadow(6)]}
-          className="max-h-[92%] w-full rounded-[30px] border border-cocoa-900 bg-white"
+          style={[{ maxWidth: width }, drop(6)]}
+          className="max-h-[92%] w-full rounded-[30px] border-[1.5px] border-cocoa-900 bg-white"
         >
           <ScrollView contentContainerClassName="gap-5 p-6 md:p-8">
             <View className="flex-row items-center justify-between gap-4">
@@ -397,13 +399,14 @@ export function TimerRow({
  * pale sky; "ใช่เลย!" likes it (+1 pops in), "อีกอัน" shows the next one.
  */
 export function QuoteSlider({ quotes, testID }: { quotes: readonly (readonly [string, string])[]; testID?: string }) {
+  const drop = useHardShadow();
   const [i, setI] = useState(0);
   const [likes, setLikes] = useState(0);
   const [liked, setLiked] = useState<number | null>(null);
   const [text] = quotes[i]!;
   const pill = 'min-h-[40px] flex-row items-center justify-center rounded-full border-[1.5px] border-cocoa-900 px-6';
   return (
-    <View testID={testID} style={{ backgroundColor: color.sky100 }} className="gap-6 rounded-[32px] border border-cocoa-900 px-5 py-8 md:flex-row md:items-center md:gap-10 md:rounded-[45px] md:px-16 md:py-14">
+    <View testID={testID} style={{ backgroundColor: color.sky100 }} className="gap-6 rounded-[32px] border-[1.5px] border-cocoa-900 px-5 py-8 md:flex-row md:items-center md:gap-10 md:rounded-[45px] md:px-16 md:py-14">
       <View className="items-center md:w-[220px]" accessibilityElementsHidden importantForAccessibility="no">
         <View pointerEvents="none" style={{ position: 'absolute', right: 6, top: -14 }}>
           <Sticker name="prop-hearts" size={72} tilt={-8} />
@@ -411,7 +414,7 @@ export function QuoteSlider({ quotes, testID }: { quotes: readonly (readonly [st
         <Sticker name="bee-thumbs-up" size={200} float />
       </View>
       <View className="flex-1 gap-5">
-        <View style={hardShadow(6, color.ink)} className="gap-2 rounded-[32px] border-[1.5px] border-cocoa-900 bg-white px-6 py-7 md:px-11 md:py-9">
+        <View style={drop(6, color.ink)} className="gap-2 rounded-[32px] border-[1.5px] border-cocoa-900 bg-white px-6 py-7 md:px-11 md:py-9">
           <Text variant="small" weight="bold">
             น้องผึ้งบอกว่า…
           </Text>
@@ -486,13 +489,13 @@ export function ErrorState({ message, onRetry, backTo }: { message: string; onRe
         {message}
       </Text>
       {onRetry ? (
-        <Pressable accessibilityRole="button" onPress={onRetry} className="min-h-[44px] justify-center rounded-[12px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
+        <Pressable accessibilityRole="button" onPress={onRetry} className="min-h-[44px] justify-center rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 active:bg-hive-200">
           <Text weight="medium">ลองอีกครั้ง</Text>
         </Pressable>
       ) : null}
       {backTo ? (
         <Link href={backTo} asChild>
-          <Pressable accessibilityRole="link" className="min-h-[44px] justify-center rounded-[12px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
+          <Pressable accessibilityRole="link" className="min-h-[44px] justify-center rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 active:bg-hive-200">
             <Text weight="medium">กลับหน้าหลัก</Text>
           </Pressable>
         </Link>

@@ -210,7 +210,7 @@ function TimeBox({ value, onSave, label, testID }: { value: string; onSave: (t: 
       maxLength={5}
       accessibilityLabel={label}
       style={{ width: 76, flexShrink: 0 }}
-      className="h-[44px] rounded-[12px] border border-cocoa-900 bg-white text-center font-head text-[16px] text-cocoa-ink"
+      className="h-[44px] rounded-[12px] border-[1.5px] border-cocoa-900 bg-white text-center font-head text-[16px] text-cocoa-ink"
     />
   );
 }

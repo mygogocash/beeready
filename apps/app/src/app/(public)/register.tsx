@@ -1,10 +1,7 @@
 import {
   randomAvatar,
-  type Avatar,
   EMPTY_NOTEBOOK,
-  type KruMajorId,
   type KruProfile,
-  type Notebook,
   WEAK_PASSWORD_MESSAGE,
   birthdayFromThai,
   isWeakPassword,
@@ -18,8 +15,7 @@ import { View } from 'react-native';
 import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
 import { UsernameField, suggestedUsername, useUsernameCheck } from '@/components/kru/username-field';
-import { AvatarSection, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
-import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
+import { Button, Card, Checkbox, NumberBox, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
@@ -29,10 +25,10 @@ import { payForPick } from '@/lib/plan-pick';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
- * Register, 2 steps:
- * 1. account: LINE / Google, or nickname + birthday (พ.ศ.) + email + password + consent. A LINE or
- *    Google sign-up comes back here signed in and fills in the nickname and birthday only.
- * 2. สมุดกำลังใจ (optional) and the preset avatar with its background colour.
+ * Register, one page (L, 2026-12-24: "no extra step"): LINE / Google, or username + birthday (พ.ศ.) + email +
+ * password + consent, then straight into the app, or to paying for the package picked before. A LINE or Google
+ * sign-up comes back here signed in and fills in the username and birthday only. The notebook, the avatar and the
+ * major are in the profile.
  */
 function takeLandingCarry(): { name?: string; email?: string } {
   try {
@@ -48,42 +44,39 @@ function takeLandingCarry(): { name?: string; email?: string } {
 
 export default function Register() {
   // name / email: carried from the landing page's sign-up card (/landing).
-  const { step, name: nameParam, email: emailParam } = useLocalSearchParams<{ step?: string; name?: string; email?: string }>();
+  const { name: nameParam, email: emailParam } = useLocalSearchParams<{ name?: string; email?: string }>();
   // The landing card hands name and email over in the browser's session storage, not in the URL
   // (an address in a URL lands in history and logs). Old links with ?name=&email= still work.
   const [carried] = useState(takeLandingCarry);
   const name = nameParam ?? carried.name;
   const email = emailParam ?? carried.email;
   const me = useKruMe({ redirect: false, requireProfile: false });
-  // Someone who already joined never sees step 1 again: it would replace their saved profile.
-  const done = !!me?.profile && step !== '2';
+  // Someone who already joined never sees the form again: it would replace their saved profile.
+  const done = !!me?.profile;
   useEffect(() => {
     if (!done) return;
-    // Picked a paid plan on /plans (LINE mini app): on to paying for it.
+    // Picked a paid package before signing up: on to paying for it.
     const plan = getPlanIntent();
     if (plan) void payForPick(plan);
     else router.replace('/kru');
   }, [done]);
-  // Signed in without a profile (social sign-up), or the email sign-up just done: step 1 or 2.
   return (
     <KruPage auth="register" testID="kru-register">
       {/* Keyed by learner: another learner signing in (another tab) gets a fresh form, never the
-          draft typed for the one before. Step 1 keeps its draft while it makes its own account. */}
-      {done ? null : step === '2' && me?.profile ? (
-        <StepTwo key={me.user.id} userId={me.user.id} profile={me.profile} />
-      ) : (
-        <StepOneFor signedInAs={me?.user.id ?? null} defaultName={me?.user.name || (name ?? '').slice(0, 40)} defaultEmail={(email ?? '').slice(0, 200)} />
+          draft typed for the one before. It keeps its draft while it makes its own account. */}
+      {done ? null : (
+        <RegisterFormFor signedInAs={me?.user.id ?? null} defaultName={me?.user.name || (name ?? '').slice(0, 40)} defaultEmail={(email ?? '').slice(0, 200)} />
       )}
     </KruPage>
   );
 }
 
 /**
- * Step 1, remounted (a fresh form) when the learner changes, except once: the change to the account
+ * The form, remounted (a fresh form) when the learner changes, except once: the change to the account
  * this form itself just made. Any other change (another learner, or back to the new account later)
  * gives a fresh form, and the exception is gone with the form it was made for.
  */
-function StepOneFor({ signedInAs, defaultName, defaultEmail }: { signedInAs: string | null; defaultName: string; defaultEmail: string }) {
+function RegisterFormFor({ signedInAs, defaultName, defaultEmail }: { signedInAs: string | null; defaultName: string; defaultEmail: string }) {
   const own = useRef<string | null>(null);
   const [formKey, setFormKey] = useState(signedInAs ?? 'visitor');
   const shownFor = useRef(signedInAs);
@@ -95,7 +88,7 @@ function StepOneFor({ signedInAs, defaultName, defaultEmail }: { signedInAs: str
     if (!mine) setFormKey(signedInAs ?? `visitor-${Date.now()}`);
   }, [signedInAs]);
   return (
-    <StepOne
+    <RegisterForm
       key={formKey}
       signedInAs={signedInAs}
       defaultName={defaultName}
@@ -107,7 +100,7 @@ function StepOneFor({ signedInAs, defaultName, defaultEmail }: { signedInAs: str
   );
 }
 
-function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedInAs: string | null; defaultName: string; defaultEmail: string; onCreated: (userId: string) => void }) {
+function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { signedInAs: string | null; defaultName: string; defaultEmail: string; onCreated: (userId: string) => void }) {
   const trialDays = useTrialDays();
   // The line follows the card picked on /plans (L, 2026-12-23); without a paid plan it is the free trial.
   const plan = usePlanIntent();
@@ -127,11 +120,6 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
   const [busy, setBusy] = useState(false);
   // The account this form made: a retry after a failed profile save skips sign-up (the email is taken by then).
   const [createdUserId, setCreatedUserId] = useState<string | null>(null);
-  // The address a verification link was sent to (email sign-up with verification on).
-  const [mailedTo, setMailedTo] = useState<string | null>(null);
-  const [resendBusy, setResendBusy] = useState(false);
-  const resendUntil = useRef(0);
-  const [resendMsg, setResendMsg] = useState<string | null>(null);
   useEffect(() => {
     const d = suggestedUsername(defaultName);
     if (d && !nickname) setNickname(d);
@@ -171,10 +159,9 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
             return;
           }
           const made = await kruApi.signUpEmail({ name: handle, email: email.trim(), password, callbackURL: '/login?verified=1' });
-          // The address must be verified first: the mailed link only verifies it (it signs nobody in);
-          // the learner then signs in, and the missing-profile step resumes registration.
+          // Only when verifying is switched on again in the worker (EMAIL_VERIFICATION): no session until the link is opened.
           if (made.token === null) {
-            setMailedTo(email.trim());
+            setErrors({ form: 'เราส่งลิงก์ยืนยันไปที่อีเมลแล้ว กดลิงก์ในอีเมลแล้วเข้าสู่ระบบได้เลย' });
             return;
           }
           userId = made.user.id;
@@ -196,18 +183,16 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
         () => true,
         () => false,
       );
-      // Step 2 needs the account with its profile. If it couldn't be loaded, the learner known here
+      // The app needs the account with its profile. If it couldn't be loaded, the learner known here
       // (the same account) takes the saved profile; with no learner loaded at all, the form says so
-      // and "ถัดไป" tries again (the profile is only created once, so nothing is saved twice).
+      // and "สมัครเลย" tries again (the profile is only created once, so nothing is saved twice).
       const cur = getKruMe();
       if (!loaded && cur && cur.user.id === userId && saved) setKruMe({ ...cur, profile: saved });
       if (!getKruMe()?.profile) {
-        setErrors({ form: 'บันทึกแล้ว แต่โหลดข้อมูลบัญชีไม่สำเร็จ กด "ถัดไป" อีกครั้ง' });
+        setErrors({ form: 'บันทึกแล้ว แต่โหลดข้อมูลบัญชีไม่สำเร็จ กด "สมัครเลย" อีกครั้ง' });
         return;
       }
-      const plan = getPlanIntent();
-      if (plan) await payForPick(plan);
-      else router.replace('/register?step=2');
+      // The page itself moves on once the profile is there (the effect in Register).
     } catch (err) {
       setErrors({ form: formError(err) ?? '', ...fieldErrors(err) });
     } finally {
@@ -215,54 +200,10 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
     }
   };
 
-  if (mailedTo) {
-    const resend = async () => {
-      if (resendBusy || Date.now() < resendUntil.current) return;
-      resendUntil.current = Date.now() + 30_000; // one link at a time: wait 30 s before the next one
-      setResendBusy(true);
-      setResendMsg(null);
-      try {
-        await kruApi.resendVerification(mailedTo, '/login?verified=1');
-        setResendMsg(`ส่งลิงก์ยืนยันไปที่ ${mailedTo} อีกครั้งแล้ว กรุณาตรวจกล่องข้อความและโฟลเดอร์สแปม`);
-      } catch (e) {
-        setResendMsg(errorMessage(e, 'ส่งอีเมลยืนยันไม่สำเร็จ ลองอีกครั้ง'));
-      } finally {
-        setResendBusy(false);
-      }
-    };
-    return (
-      <View className="flex-row flex-wrap items-center gap-6 md:gap-10 md:py-10">
-        <AuthIntro />
-        <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12" testID="reg-check-mail">
-          <Pill>ขั้นที่ 1 จาก 2 · ยืนยันอีเมล</Pill>
-          <Text variant="h3">ตรวจอีเมลของคุณ</Text>
-          {/* The same words whether or not the address already had an account (no enumeration). */}
-          <Text>
-            ถ้าอีเมล {mailedTo} ยังไม่มีบัญชี เราส่งลิงก์ยืนยันไปให้แล้ว กดลิงก์ในอีเมลภายใน 24 ชั่วโมง ลิงก์จะยืนยันอีเมลของคุณ แล้วให้เข้าสู่ระบบด้วยรหัสผ่านที่ตั้งไว้เพื่อทำต่อ
-          </Text>
-          <Text variant="small" tone="muted">
-            ไม่เห็นอีเมล ลองดูในโฟลเดอร์สแปม ถ้ามีบัญชีอยู่แล้ว เข้าสู่ระบบได้เลย
-          </Text>
-          {resendMsg ? (
-            <Text variant="small" tone="muted" testID="reg-resend-msg">
-              {resendMsg}
-            </Text>
-          ) : null}
-          <View className="flex-row flex-wrap gap-3">
-            <Button href="/login" label="ไปหน้าเข้าสู่ระบบ" />
-            <Button variant="outline" label="ส่งอีเมลยืนยันอีกครั้ง" busy={resendBusy} onPress={() => void resend()} testID="reg-resend-verify" />
-            <Button variant="outline" label="แก้อีเมล" onPress={() => { setMailedTo(null); setResendMsg(null); }} />
-          </View>
-        </Card>
-      </View>
-    );
-  }
-
   return (
     <View className="flex-row flex-wrap items-start gap-6 md:gap-10 md:py-10">
       <AuthIntro sticker="bee-free-trial" pinned />
       <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
-        <Pill>ขั้นที่ 1 จาก 2 · บัญชี</Pill>
         <Text variant="h3">{pack ? `สมัครแพ็กเกจ${pack.name} ${pack.days} วัน` : `สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`}</Text>
         <Text variant="small" tone="muted">
           {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${pack?.days ?? trialDays} วัน`}
@@ -301,7 +242,7 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
         )}
         <Checkbox checked={consent} onChange={setConsent} label="ฉันยอมรับเงื่อนไขการใช้งาน และรับทราบนโยบายความเป็นส่วนตัว" testID="reg-consent" />
         {/* New tab, so the form keeps what was typed. */}
-        <View className="-mt-2 flex-row flex-wrap gap-x-4 gap-y-1 pl-9">
+        <View className="-my-3 flex-row flex-wrap gap-x-4 pl-9">
           <LegalLink href="/kru/terms" label="อ่านเงื่อนไขการใช้งาน" />
           <LegalLink href="/kru/privacy" label="อ่านนโยบายความเป็นส่วนตัว" />
         </View>
@@ -326,95 +267,20 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
             {errors.form}
           </Text>
         ) : null}
-        <Button block size="lg" variant="honey" label="ถัดไป" onPress={submit} busy={busy} testID="reg-next" />
+        <Button block size="lg" variant="honey" label="สมัครเลย" onPress={submit} busy={busy} testID="reg-next" />
         {signedIn ? null : (
           <>
             <OrDivider />
             <SocialButtons verb="สมัคร" showPhone />
           </>
         )}
-        <View className="flex-row items-center justify-center gap-1">
-          <Text variant="small">มีบัญชีแล้ว?</Text>
-          <TextLink href="/login" label="เข้าสู่ระบบ" />
-        </View>
+        {signedIn ? null : (
+          <View className="flex-row items-center justify-center gap-1">
+            <Text variant="small">มีบัญชีแล้ว?</Text>
+            <TextLink href="/login" label="เข้าสู่ระบบ" />
+          </View>
+        )}
       </Card>
-    </View>
-  );
-}
-
-function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
-  const trialDays = useTrialDays();
-  const base = useRef(profile);
-  const [notebook, setNotebook] = useState<Notebook>(profile.notebook);
-  const [avatar, setAvatar] = useState<Avatar>(profile.avatar);
-  const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const save = async (withNotebook: boolean) => {
-    setBusy(true);
-    cancelLiffAutoLogin();
-    try {
-      // Only the fields of this step: a name or birthday changed in another tab meanwhile stays.
-      // Only what changed from the values it opened with (another tab's newer ones stay); none: no request.
-      const patch: Partial<KruProfile> = {};
-      if (JSON.stringify(avatar) !== JSON.stringify(base.current.avatar)) patch.avatar = avatar;
-      if (withNotebook) {
-        const nb: Partial<Notebook> = {};
-        for (const k of ['goal', 'why', 'affirmation'] as const) if (notebook[k] !== base.current.notebook[k]) nb[k] = notebook[k];
-        if (Object.keys(nb).length) patch.notebook = nb as Notebook;
-        if ((majorId ?? null) !== (base.current.majorId ?? null)) patch.majorId = majorId;
-      }
-      if (Object.keys(patch).length) await kruApi.patchProfile(userId, patch);
-      // Saved: Home loads the account again itself (and offers a retry) if this reload fails.
-      await refreshKruMe().catch(() => undefined);
-      router.replace('/kru');
-    } catch (e) {
-      setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <View className="mx-auto w-full max-w-[1100px] gap-8 py-4 md:py-10">
-      <View className="flex-row items-center gap-4">
-        <View className="flex-1 gap-2">
-          <Pill>ขั้นที่ 2 จาก 2 · สมุดกำลังใจ</Pill>
-          <Text variant="h2">เกือบเสร็จแล้ว {profile.nickname}!</Text>
-          <Text tone="muted">เขียนเป้าหมายและคำกำลังใจไว้ เราจะนำไปแสดงก่อนเริ่มฝึกทุกครั้ง</Text>
-        </View>
-        <View className="hidden sm:flex">
-          <Sticker name="bee-write-notebook" size={132} />
-        </View>
-      </View>
-      <View className="flex-row flex-wrap items-start gap-10">
-        <View className="min-w-full sm:min-w-[300px] flex-[1.15]">
-          <NotebookPaper>
-            <Text variant="h3" weight="bold">
-              สมุดกำลังใจ
-            </Text>
-            <Text variant="small" tone="muted" className="mb-3">
-              ไม่บังคับ · เขียนสั้น ๆ บรรทัดเดียวก็พอ แล้วเราจะนำคำของคุณไปแสดงก่อนเริ่มฝึกทุกครั้ง
-            </Text>
-            <NotebookFields value={notebook} onChange={(n) => { if (!busy) setNotebook(n); }} errors={errors} />
-          </NotebookPaper>
-        </View>
-        <View className="min-w-full sm:min-w-[300px] flex-1">
-          <AvatarSection value={avatar} onChange={(a) => { if (!busy) setAvatar(a); }} />
-        </View>
-      </View>
-      <Card tone="cream" size="card" className="gap-4">
-        <Highlight size="small">วิชาเอกเป้าหมาย (ไม่บังคับ)</Highlight>
-        <MajorPicker value={majorId} onChange={(m) => { if (!busy) setMajorId(m); }} error={errors.majorId} disabled={busy} />
-      </Card>
-      {errors.form ? (
-        <Text variant="small" tone="danger" testID="reg-form-error">
-          {errors.form}
-        </Text>
-      ) : null}
-      <View className="flex-row flex-wrap items-center justify-end gap-3">
-        <Button variant="outline" label="ข้ามไปก่อน" onPress={() => save(false)} disabled={busy} testID="reg-skip" />
-        <Button label={`เริ่มทดลองใช้ฟรี ${trialDays} วัน`} onPress={() => save(true)} busy={busy} testID="reg-finish" />
-      </View>
     </View>
   );
 }
@@ -431,7 +297,7 @@ function isUnder20(birthday: string): boolean {
 /** A link to a legal page that opens in a new tab on web. */
 function LegalLink({ href, label }: { href: string; label: string }) {
   return (
-    <Text variant="small" weight="medium" className="underline" accessibilityRole="link" {...({ href, hrefAttrs: { target: '_blank', rel: 'noopener' } } as object)}>
+    <Text variant="small" weight="medium" className="underline" style={{ paddingVertical: 11 }} accessibilityRole="link" {...({ href, hrefAttrs: { target: '_blank', rel: 'noopener' } } as object)}>
       {label}
     </Text>
   );

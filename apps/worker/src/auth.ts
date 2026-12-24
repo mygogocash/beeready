@@ -183,10 +183,9 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
     // English error page (the error code is added to the address as ?error=).
     onAPIError: { errorURL: '/login?signin=error' },
     // The ครูผู้ช่วย register page: email and password. PBKDF2 through WebCrypto instead of the
-    // default scrypt (src/kru/password.ts). With a mail sender (RESEND_API_KEY), the address must be
-    // verified before signing in: nobody can hold an address they don't own, and sign-up answers a
-    // taken address like a new one (Better Auth's generic answer), so it no longer tells which
-    // addresses have accounts. Without one (local runs, tests), sign-up signs in at once.
+    // default scrypt (src/kru/password.ts). Sign-up signs in at once. With verification switched on
+    // (env.ts emailVerificationOn), the address must be verified before signing in, and sign-up
+    // answers a taken address like a new one (Better Auth's generic answer).
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
@@ -196,7 +195,7 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
       resetPasswordTokenExpiresIn: 3600,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
-        if (!verify) {
+        if (!env.RESEND_API_KEY) {
           console.warn(JSON.stringify({ event: 'reset_password_mail_skipped', reason: 'resend_unconfigured' }));
           return;
         }

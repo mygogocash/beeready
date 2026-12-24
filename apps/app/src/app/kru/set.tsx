@@ -48,7 +48,7 @@ export default function SetIntro() {
   }, []);
 
   if (!set && (catalogLoading || !catalogLoaded)) return <KruPage><Loading /></KruPage>;
-  if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" backTo="/kru" /></KruPage>;
+  if (!set || !plan) return <KruPage><BackLink href="/kru" label="กลับหน้าแรก" /><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
   const part = kruPart(catalog, set.partId)!;
   const subject = set.subjectId ? kruSubject(catalog, set.subjectId) : undefined;
   const major = set.majorId ? kruMajor(set.majorId) : undefined;
@@ -235,7 +235,11 @@ export default function SetIntro() {
         invalid={minutes === null}
         lockedNote={plan.mode === 'locked' ? 'เวลาเท่าสอบจริง ปรับไม่ได้' : undefined}
         hint={
-          plan.mode === 'adjustable' ? (
+          plan.mode === 'adjustable' && timerOn && minutes === null ? (
+            <Text variant="small" weight="medium" tone="danger" testID="timer-error" accessibilityRole="alert">
+              ใส่เวลา 1 ถึง 300 นาที
+            </Text>
+          ) : plan.mode === 'adjustable' ? (
             <View className="flex-row flex-wrap items-center gap-2">
               <Text variant="caption" tone="muted">
                 แนะนำ {plan.suggestedMinutes} นาที ({SUGGESTED_MINUTES_PER_QUESTION} นาทีต่อข้อ)

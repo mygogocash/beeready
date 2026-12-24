@@ -5,7 +5,7 @@ import { useReducedMotion } from './motion';
 import { pick } from './pick';
 import { STICKERS, type StickerName } from './stickers';
 import { Text } from './text';
-import { color, hardShadow } from './tokens';
+import { color, hardShadow, useHardShadow } from './tokens';
 
 export { Art, type ArtName, SCENES } from './scene';
 export { STICKERS, type StickerName } from './stickers';
@@ -132,7 +132,7 @@ export function AvatarCircle({ id, bg, size = 40 }: { id: string; bg: string; si
     <View
       accessibilityLabel="รูปโปรไฟล์"
       style={{ width: size, height: size, backgroundColor: bg }}
-      className="items-center justify-center overflow-hidden rounded-full border border-cocoa-900"
+      className="items-center justify-center overflow-hidden rounded-full border-[1.5px] border-cocoa-900"
     >
       {sticker ? <Sticker name={sticker} size={art * 0.9} /> : <Bee width={art} />}
     </View>
@@ -144,11 +144,12 @@ export function StickyNote({ children, testID, bee = true, sticker = 'bee-hold-p
   // On narrow phones the bee tucks in, so it does not stick out past the screen edge.
   const narrow = useWindowDimensions().width < 1024;
   const lg = size === 'lg';
+  const drop = useHardShadow();
   return (
     <View testID={testID} className={lg ? 'w-full max-w-[520px] self-center' : 'self-start'} style={{ transform: [{ rotate: '-2deg' }] }}>
       <View
-        style={hardShadow(lg ? 8 : 6, color.ink)}
-        className={lg ? 'w-full gap-3 border border-cocoa-ink bg-[#FFE38A] px-8 pb-10 pt-12 md:px-12 md:pb-14 md:pt-16' : 'min-w-full sm:min-w-[240px] max-w-[360px] gap-1 border border-cocoa-ink bg-[#FFE38A] px-7 pb-7 pt-9'}
+        style={drop(lg ? 8 : 6, color.ink)}
+        className={lg ? 'w-full gap-3 border-[1.5px] border-cocoa-ink bg-[#FFE38A] px-8 pb-10 pt-12 md:px-12 md:pb-14 md:pt-16' : 'min-w-full sm:min-w-[240px] max-w-[360px] gap-1 border-[1.5px] border-cocoa-ink bg-[#FFE38A] px-7 pb-7 pt-9'}
       >
         {children}
       </View>
