@@ -283,25 +283,42 @@ export class WeeklyLeaderboard extends DurableObject<Env> {
     return { players, top, me };
   }
 
+  private alarmEnsured = false;
+
   /** Retention: the week ended more than 5 weeks ago. */
   async alarm(): Promise<void> {
     await this.ctx.storage.deleteAll();
     this.schemaReady = false;
+    this.alarmEnsured = false;
   }
 
   /**
    * Each object holds one week; a call for another week is a routing bug. The first call stores
-   * the week and schedules the retention alarm, so every object that ever held data is cleaned up.
+   * the week and schedules the retention alarm, and later calls re-ensure it if missing so a
+   * transient setAlarm failure never leaks storage forever.
    */
   private bindWeek(week: string) {
     const row = this.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'week'`).toArray()[0];
     if (!row) {
       const { end } = weekRange(week); // throws on a malformed ID
       this.sql.exec(`INSERT INTO meta (key, value) VALUES ('week', ?)`, week);
-      // Storage writes are ordered and the reply waits for them (output gate): no await needed.
-      void this.ctx.storage.setAlarm(end + RETAIN_AFTER_END_MS);
+      this.scheduleAlarm(week, end + RETAIN_AFTER_END_MS, false);
     } else if (row.value !== week) {
       throw new Error(`leaderboard for ${row.value} called for ${week}`);
+    } else if (!this.alarmEnsured) {
+      const { end } = weekRange(week);
+      this.scheduleAlarm(week, end + RETAIN_AFTER_END_MS, true);
     }
+  }
+
+  private scheduleAlarm(week: string, targetMs: number, checkExisting: boolean) {
+    this.alarmEnsured = true;
+    const op = (checkExisting ? this.ctx.storage.getAlarm().then((existing) => (existing === null ? this.ctx.storage.setAlarm(targetMs) : undefined)) : this.ctx.storage.setAlarm(targetMs)).catch(
+      (e) => {
+        this.alarmEnsured = false;
+        console.warn(JSON.stringify({ event: 'leaderboard_alarm_failed', week, error: String(e) }));
+      },
+    );
+    if (typeof this.ctx.waitUntil === 'function') this.ctx.waitUntil(op);
   }
 }

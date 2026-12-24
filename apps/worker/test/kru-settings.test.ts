@@ -30,6 +30,11 @@ describe("exam settings from the admin", () => {
 	it("checks the shape of a setting", () => {
 		expect(parseSetting("official-dates", dates)).not.toBeNull();
 		expect(parseSetting("official-dates", [{ ...dates[0], day: "2027-02-30" }])).toBeNull();
+		expect(parseSetting("official-dates", [{ ...dates[0], source: "https://example.go.th/announce" }])).not.toBeNull();
+		expect(parseSetting("official-dates", [{ ...dates[0], source: "" }])).not.toBeNull();
+		expect(parseSetting("official-dates", [{ ...dates[0], source: "javascript:alert(1)" }])).toBeNull();
+		expect(parseSetting("official-dates", [{ ...dates[0], source: "http://example.go.th/announce" }])).toBeNull();
+		expect(parseSetting("official-dates", [{ ...dates[0], source: "https://example.go.th/\nfoo" }])).toBeNull();
 		expect(parseSetting("full-sets", [{ setId: "a-full-1", minutes: 150, confirmed: true }])).not.toBeNull();
 		expect(parseSetting("full-sets", [{ setId: "a-full-1", minutes: 0, confirmed: true }])).toBeNull();
 		expect(parseSetting("nope", [])).toBeNull();

@@ -12,7 +12,8 @@ import { type Env, appleNativeEnabled, appleWebEnabled, emailVerificationOn, goo
 import type { verifyFirebasePhoneToken } from './phone-auth';
 import { resetPasswordMail, verificationMail } from './kru/mail';
 import { hashPassword, verifyPassword } from './kru/password';
-import { endDevices, logDevice } from './admin-learners';
+import { endDevices, deviceLabel } from './admin-learners';
+import { PLACEHOLDER_EMAIL } from './billing';
 import { loadSettings, maxDevices } from './kru/settings';
 import { isUserDeleted, type UserProgress } from './progress-do';
 import { promoConfig } from './promo';
@@ -121,8 +122,17 @@ export async function listUserSessions(
 
 /** Deletes a single session belonging to `userId`. Returns true if a row was deleted. */
 export async function revokeUserSession(db: D1Database, userId: string, sessionId: string): Promise<boolean> {
-  const res = await db.prepare('DELETE FROM session WHERE id = ?1 AND user_id = ?2').bind(sessionId, userId).run();
-  return (res.meta.changes ?? 0) > 0;
+  const now = Date.now();
+  const [del] = await db.batch([
+    db.prepare('DELETE FROM session WHERE id = ?1 AND user_id = ?2').bind(sessionId, userId),
+    db
+      .prepare(
+        `UPDATE device_log SET ended_at = ?2, ended_by = 'user'
+         WHERE id = ?1 AND user_id = ?3 AND ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM session WHERE id = ?1)`,
+      )
+      .bind(sessionId, now, userId),
+  ]);
+  return (del?.meta.changes ?? 0) > 0;
 }
 
 function isValidCallbackURL(value: unknown, baseURL: string): boolean {
@@ -286,15 +296,10 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
             const limit = maxDevices();
             const now = Date.now();
             const req = (ctx as { request?: Request } | null | undefined)?.request as (Request & { cf?: { city?: unknown } }) | undefined;
-            await logDevice(db, created, typeof req?.cf?.city === 'string' ? req.cf.city : null, now);
+            const city = typeof req?.cf?.city === 'string' ? req.cf.city.slice(0, 60) : null;
             const keepOthers = Math.max(0, limit - 1);
-            // Purge expired sessions first so dead rows never consume a device slot.
-            await db
-              .prepare('DELETE FROM session WHERE user_id = ?1 AND expires_at <= ?2')
-              .bind(created.userId, now)
-              .run();
-            // Explicitly pin created.id so a same-ms tie-breaker can never evict the newest session.
-            const { results: toEvict } = await db
+            // Batch device logging, expired-session cleanup, and eviction selection into one D1 round trip.
+            const selectEvict = db
               .prepare(
                 `SELECT id, token FROM session
                  WHERE user_id = ?1 AND id != ?2
@@ -305,8 +310,25 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
                      LIMIT ?3
                    )`,
               )
-              .bind(created.userId, created.id, keepOthers)
-              .all<{ id: string; token: string }>();
+              .bind(created.userId, created.id, keepOthers);
+            const deleteExpired = db
+              .prepare('DELETE FROM session WHERE user_id = ?1 AND expires_at <= ?2')
+              .bind(created.userId, now);
+            let toEvict: { id: string; token: string }[] = [];
+            try {
+              const [, , evictRes] = await db.batch([
+                db
+                  .prepare(`INSERT INTO device_log (id, user_id, device, city, created_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO NOTHING`)
+                  .bind(created.id, created.userId, deviceLabel(created.userAgent), city, now),
+                deleteExpired,
+                selectEvict,
+              ]);
+              toEvict = (evictRes?.results ?? []) as { id: string; token: string }[];
+            } catch (e) {
+              console.warn(JSON.stringify({ event: 'device_log_failed', error: String(e) }));
+              const [, evictRes] = await db.batch([deleteExpired, selectEvict]);
+              toEvict = (evictRes?.results ?? []) as { id: string; token: string }[];
+            }
             if (!toEvict.length) return;
             const stmts: D1PreparedStatement[] = [];
             for (const s of toEvict) {
@@ -344,8 +366,15 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
             throw new APIError('BAD_REQUEST', { message: 'Password is too easy to guess', code: 'PASSWORD_TOO_WEAK' });
           }
         }
-        if (!verify || ctx.path !== '/sign-up/email') return;
+        if (ctx.path !== '/sign-up/email') return;
         const b = ctx.body as { email?: unknown; password?: unknown; name?: unknown; callbackURL?: unknown } | undefined;
+        if (typeof b?.email === 'string') {
+          const normalized = b.email.trim().toLowerCase();
+          if (normalized.endsWith('.invalid') || PLACEHOLDER_EMAIL.test(normalized)) {
+            throw new APIError('BAD_REQUEST', { message: 'invalid_email', code: 'INVALID_EMAIL' });
+          }
+        }
+        if (!verify) return;
         if (b?.callbackURL !== undefined && b?.callbackURL !== null && !isValidCallbackURL(b.callbackURL, env.BETTER_AUTH_URL)) {
           throw new APIError('BAD_REQUEST', { message: 'invalid_callback_url' });
         }

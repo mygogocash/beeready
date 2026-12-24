@@ -93,6 +93,8 @@ export interface Env {
    * and slip check (src/promptpay.ts). Unset: the PromptPay tab is hidden.
    */
   PROMPTPAY_ID?: string;
+  /** Expected receiver account name tokens separated by `|` (checked on EasySlip responses; unset fails closed to review). */
+  PROMPTPAY_RECEIVER_NAME?: string;
   /** Slip-check API key (EasySlip, undeclared secret). Unset: every slip goes to the team to check. */
   SLIP_VERIFY_KEY?: string;
   /** Optional private bucket that keeps slip images for the team's check. */

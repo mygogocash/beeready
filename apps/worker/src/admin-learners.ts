@@ -9,7 +9,7 @@
 import { attemptPct, bangkokDay, type KruAttempt, teamNotice } from '@beeready/shared';
 import type { Context, Hono } from 'hono';
 
-import { bangkokStarts, requireAdminToken } from './admin-stats';
+import { GRANT_PLAN, STATE_SQL, bangkokStarts, buildAccessJoin, requireAdminToken } from './admin-stats';
 import type { Env } from './env';
 import { readJsonLimited } from './http';
 import { loadSettings, maxDevices } from './kru/settings';
@@ -22,7 +22,8 @@ import { hashToken } from './auth';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 const DAY = 86_400_000;
-export const GRANT_PLAN = 'grant';
+const BKK = 7 * 3_600_000;
+export { GRANT_PLAN };
 const PAGE = 25;
 
 /** A short device label from a user agent: "iPad · แอป BeeReady", "iPhone · LINE", "Mac · Chrome". */
@@ -78,18 +79,11 @@ export function endDevices(db: D1Database, ids: string[], by: 'limit' | 'team', 
 
 type State = 'paid' | 'trial' | 'expired';
 
-/** SQL pieces shared by the list and the counts. ?1 = now, ?2 = trial cut-off (created on/after = trial left). */
-const ACCESS_JOIN = `
-  LEFT JOIN (SELECT user_id, MAX(expires_at) AS e FROM pass WHERE revoked_at IS NULL AND plan != '${GRANT_PLAN}' GROUP BY user_id) bp ON bp.user_id = u.id
-  LEFT JOIN (SELECT user_id, MAX(expires_at) AS e FROM pass WHERE revoked_at IS NULL AND plan = '${GRANT_PLAN}' GROUP BY user_id) gp ON gp.user_id = u.id
-  LEFT JOIN promo_claim pc ON pc.user_id = u.id`;
-const STATE_SQL = `CASE
-    WHEN bp.e > ?1 THEN 'paid'
-    WHEN gp.e > ?1 OR (pc.kind = 'promo' AND pc.expires_at > ?1) OR u.created_at >= ?2 THEN 'trial'
-    ELSE 'expired' END`;
+/** SQL pieces shared by the list and the counts. ?1 = now, ?2 = trial cut-off (created on/after = trial left), ?3 = trialDays * DAY. */
+const ACCESS_JOIN = buildAccessJoin(false);
 const UNTIL_SQL = `CASE
-    WHEN bp.e > ?1 THEN MAX(bp.e, COALESCE(gp.e, 0))
-    ELSE MAX(COALESCE(gp.e, 0), CASE WHEN pc.kind = 'promo' THEN pc.expires_at ELSE 0 END, u.created_at + ?3) END`;
+    WHEN ap.paid_until > ?1 THEN MAX(ap.paid_until, COALESCE(ap.grant_until, 0))
+    ELSE MAX(COALESCE(ap.paid_until, 0), COALESCE(ap.grant_until, 0), CASE WHEN pc.kind = 'promo' THEN pc.expires_at ELSE 0 END, (((u.created_at + ${BKK}) / ${DAY}) * ${DAY} - ${BKK}) + ?3) END`;
 
 export type LearnerRow = {
   id: string;
@@ -127,14 +121,6 @@ export async function listLearners(env: Env, q: { search?: string; state?: strin
   const base = `FROM user u LEFT JOIN kru_username ku ON ku.user_id = u.id ${ACCESS_JOIN} WHERE ${where.join(' AND ')}`;
   const stateFilter = q.state === 'paid' || q.state === 'trial' || q.state === 'expired' ? q.state : null;
   const page = Math.max(1, Math.min(10_000, Math.floor(q.page ?? 1)));
-  const counts = await env.DB.prepare(`SELECT ${STATE_SQL} AS s, COUNT(*) AS n, ?3 AS trial_ms ${base} GROUP BY s`)
-    .bind(...binds)
-    .all<{ s: State; n: number }>();
-  const tally = { all: 0, paid: 0, trial: 0, expired: 0 };
-  for (const r of counts.results) {
-    tally[r.s] = r.n;
-    tally.all += r.n;
-  }
   const sql = `SELECT u.id, u.email, u.image, u.created_at, ku.handle, ${STATE_SQL} AS state, ${UNTIL_SQL} AS until,
       (SELECT plan FROM pass WHERE user_id = u.id AND revoked_at IS NULL AND plan != '${GRANT_PLAN}' AND expires_at > ?1 ORDER BY expires_at DESC LIMIT 1) AS plan,
       (SELECT GROUP_CONCAT(provider_id) FROM account a WHERE a.user_id = u.id) AS providers,
@@ -144,9 +130,16 @@ export async function listLearners(env: Env, q: { search?: string; state?: strin
     ${base} ${stateFilter ? `AND ${STATE_SQL} = '${stateFilter}'` : ''}
     ORDER BY MAX(COALESCE(seen_s, 0), COALESCE(seen_d, 0), u.created_at) DESC, u.id
     LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`;
-  const { results } = await env.DB.prepare(sql)
-    .bind(...binds)
-    .all<{ id: string; email: string; image: string | null; created_at: number; handle: string | null; state: State; until: number; plan: string | null; providers: string | null; seen_s: number | null; seen_d: number | null; devices: number }>();
+  const [countsRes, rowsRes] = await env.DB.batch([
+    env.DB.prepare(`SELECT ${STATE_SQL} AS s, COUNT(*) AS n, ?3 AS trial_ms ${base} GROUP BY s`).bind(...binds),
+    env.DB.prepare(sql).bind(...binds),
+  ]);
+  const tally = { all: 0, paid: 0, trial: 0, expired: 0 };
+  for (const r of countsRes!.results as { s: State; n: number }[]) {
+    tally[r.s] = r.n;
+    tally.all += r.n;
+  }
+  const results = rowsRes!.results as { id: string; email: string; image: string | null; created_at: number; handle: string | null; state: State; until: number; plan: string | null; providers: string | null; seen_s: number | null; seen_d: number | null; devices: number }[];
   const rows: LearnerRow[] = results.map((r) => ({
     id: r.id,
     username: r.handle,
@@ -182,17 +175,37 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
   const db = env.DB;
   const user = await db.prepare(`SELECT id, email, image, created_at, is_anonymous FROM user WHERE id = ?`).bind(id).first<{ id: string; email: string; image: string | null; created_at: number; is_anonymous: number | null }>();
   if (!user || user.is_anonymous) return null;
-  const [accounts, handle, passes, orders, claim, devices, live, notes, grants] = await db.batch([
-    db.prepare(`SELECT provider_id, password IS NOT NULL AS has_password, created_at, updated_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(id),
-    db.prepare(`SELECT handle FROM kru_username WHERE user_id = ?`).bind(id),
-    db.prepare(`SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, p.slip_key IS NOT NULL AS has_slip, s.rowid AS seq FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT 50`).bind(id),
-    db.prepare(`SELECT id, plan, amount_thb, status, reason, slip_amount, slip_key IS NOT NULL AS has_slip, created_at, paid_at, checked_at FROM pp_order WHERE user_id = ? AND status != 'open' ORDER BY created_at DESC LIMIT 50`).bind(id),
-    db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(id),
-    db.prepare(`SELECT id, device, city, created_at, ended_at, ended_by FROM device_log WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id),
-    db.prepare(`SELECT id, updated_at, user_agent, created_at FROM session WHERE user_id = ? AND expires_at > ?`).bind(id, now),
-    db.prepare(`SELECT id, author, body, created_at FROM admin_note WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(id),
-    db.prepare(`SELECT id, days, reason, message, author, created_at, until FROM day_grant WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id),
+
+  type Prof = { birthday?: string; majorId?: string; avatar?: unknown };
+  const loadStore = async (): Promise<{ profile: Prof | null; enrolledAt: number | null; attempts: KruAttempt[] }> => {
+    try {
+      return (await storeFor(progress, id).learnerSummary()) as { profile: Prof | null; enrolledAt: number | null; attempts: KruAttempt[] };
+    } catch (e) {
+      console.warn(JSON.stringify({ event: 'admin_learner_store_failed', error: String(e) }));
+      return { profile: null, enrolledAt: null, attempts: [] };
+    }
+  };
+
+  const [[accounts, handle, passes, orders, claim, devices, live, notes, grants, passAgg], storeData] = await Promise.all([
+    db.batch([
+      db.prepare(`SELECT provider_id, password IS NOT NULL AS has_password, created_at, updated_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(id),
+      db.prepare(`SELECT handle FROM kru_username WHERE user_id = ?`).bind(id),
+      db.prepare(`SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, p.slip_key IS NOT NULL AS has_slip, s.rowid AS seq FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT 50`).bind(id),
+      db.prepare(`SELECT id, plan, amount_thb, status, reason, slip_amount, slip_key IS NOT NULL AS has_slip, created_at, paid_at, checked_at FROM pp_order WHERE user_id = ? AND status != 'open' ORDER BY created_at DESC LIMIT 50`).bind(id),
+      db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(id),
+      db.prepare(`SELECT id, device, city, created_at, ended_at, ended_by FROM device_log WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id),
+      db.prepare(`SELECT id, updated_at, user_agent, created_at FROM session WHERE user_id = ? AND expires_at > ?`).bind(id, now),
+      db.prepare(`SELECT id, author, body, created_at FROM admin_note WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(id),
+      db.prepare(`SELECT id, days, reason, message, author, created_at, until FROM day_grant WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id),
+      db.prepare(
+        `SELECT MAX(CASE WHEN plan != '${GRANT_PLAN}' THEN expires_at END) AS bought,
+                MAX(CASE WHEN plan = '${GRANT_PLAN}' THEN expires_at END) AS granted
+         FROM pass WHERE user_id = ? AND revoked_at IS NULL`,
+      ).bind(id),
+    ]),
+    loadStore(),
   ]);
+
   type Acc = { provider_id: string; has_password: number; created_at: number; updated_at: number };
   type Sess = { id: string; updated_at: number; user_agent: string | null; created_at: number };
   const liveRows = live!.results as Sess[];
@@ -209,19 +222,12 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
   const known = new Set((devices!.results as { id: string }[]).map((d) => d.id));
   for (const s of liveRows) if (!known.has(s.id)) logged.unshift({ device: deviceLabel(s.user_agent), city: null, firstAt: s.created_at, lastAt: s.updated_at, active: true, endedBy: null });
 
-  type Prof = { birthday?: string; majorId?: string; avatar?: unknown };
-  let profile = null as Prof | null;
-  let enrolledAt: number | null = null;
-  let attempts: KruAttempt[] = [];
-  try {
-    const store = storeFor(progress, id);
-    [profile, enrolledAt, attempts] = (await Promise.all([store.getProfile(), store.enrolledAt(), store.listAttempts()])) as [Prof | null, number | null, KruAttempt[]];
-  } catch (e) {
-    console.warn(JSON.stringify({ event: 'admin_learner_store_failed', error: String(e) }));
-  }
+  const { profile, enrolledAt, attempts } = storeData;
   const accs = accounts!.results as Acc[];
   const cred = accs.find((a) => a.provider_id === 'credential');
-  const access = await accessEnd(env, id, user.created_at, enrolledAt, now);
+  const claimRow = claim!.results[0] as { kind: string; ref: string | null; claimed_at: number; expires_at: number } | undefined;
+  const agg = passAgg!.results[0] as { bought: number | null; granted: number | null } | undefined;
+  const access = computeAccessEnd(env, user.created_at, enrolledAt, agg?.bought ?? null, agg?.granted ?? null, claimRow?.kind === 'promo' ? claimRow.expires_at : null, now);
   return {
     id: user.id,
     username: (handle!.results[0] as { handle: string } | undefined)?.handle ?? null,
@@ -234,7 +240,7 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
     passes: (passes!.results as { id: string; plan: string; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; has_slip: number; seq: number | null }[]).map((p) => ({
       id: p.id,
       // Same number as the learner's receipt (billing.paymentHistory).
-      receiptNo: p.plan === GRANT_PLAN ? null : `BR-${new Date(p.created_at + 7 * 3_600_000).getUTCFullYear() + 543}-${String(p.seq ?? 0).padStart(6, '0')}`,
+      receiptNo: p.plan === GRANT_PLAN ? null : `BR-${new Date(p.created_at + BKK).getUTCFullYear() + 543}-${String(p.seq ?? 0).padStart(6, '0')}`,
       plan: p.plan,
       amount: p.amount_thb,
       createdAt: p.created_at,
@@ -255,7 +261,7 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
       paidAt: o.paid_at,
       checkedAt: o.checked_at,
     })),
-    promo: (claim!.results[0] as { kind: string; ref: string | null; claimed_at: number; expires_at: number } | undefined) ?? null,
+    promo: claimRow ?? null,
     devices: logged,
     maxDevices: maxDevices(),
     notes: notes!.results as { id: string; author: string; body: string; created_at: number }[],
@@ -268,19 +274,20 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
   };
 }
 
-/** When the learner's access ends today: the later of a pass, a promo, and the trial. */
-async function accessEnd(env: Env, id: string, createdAt: number, enrolledAt: number | null, now: number) {
+/** When the learner's access ends today (Bangkok day boundary): the later of a pass, a promo, and the trial. */
+function computeAccessEnd(
+  env: Env,
+  createdAt: number,
+  enrolledAt: number | null,
+  boughtRaw: number | null,
+  grantedRaw: number | null,
+  promoRaw: number | null,
+  now: number,
+) {
   const { trialDays } = promoConfig(env);
-  const row = await env.DB.prepare(
-    `SELECT (SELECT MAX(expires_at) FROM pass WHERE user_id = ?1 AND revoked_at IS NULL AND plan != '${GRANT_PLAN}') AS bought,
-            (SELECT MAX(expires_at) FROM pass WHERE user_id = ?1 AND revoked_at IS NULL AND plan = '${GRANT_PLAN}') AS granted,
-            (SELECT expires_at FROM promo_claim WHERE user_id = ?1 AND kind = 'promo') AS promo`,
-  )
-    .bind(id)
-    .first<{ bought: number | null; granted: number | null; promo: number | null }>();
-  const trialEnd = (enrolledAt ?? createdAt) + trialDays * DAY;
-  const bought = row?.bought ?? 0;
-  const until = Math.max(bought, row?.granted ?? 0, row?.promo ?? 0, trialEnd);
+  const trialEnd = bangkokStarts(enrolledAt ?? createdAt).day + trialDays * DAY;
+  const bought = boughtRaw ?? 0;
+  const until = Math.max(bought, grantedRaw ?? 0, promoRaw ?? 0, trialEnd);
   const state: State = bought > now ? 'paid' : until > now ? 'trial' : 'expired';
   return { state, until, trialEnd, bought: bought || null };
 }
@@ -319,27 +326,38 @@ export function adminLearnerRoutes<E extends { Bindings: Env }>(app: Hono<E>, pr
     if (!reason) return bad(c, 'reason_required');
     if (!author) return bad(c, 'author_required');
     const id = c.req.param('id');
-    const detail = await learnerDetailLite(c.env, progress(c), id);
-    if (!detail) return bad(c, 'not_found', 404);
+    await loadSettings(c.env.DB);
+    const user = await c.env.DB.prepare(`SELECT created_at FROM user WHERE id = ? AND COALESCE(is_anonymous, 0) = 0`).bind(id).first<{ created_at: number }>();
+    if (!user) return bad(c, 'not_found', 404);
+    let enrolledAt: number | null = null;
+    try {
+      enrolledAt = (await storeFor(progress(c), id).enrolledAt()) as number | null;
+    } catch {
+      enrolledAt = null;
+    }
+    const { trialDays } = promoConfig(c.env);
+    const trialEnd = bangkokStarts(enrolledAt ?? user.created_at).day + trialDays * DAY;
     const now = Date.now();
-    const start = Math.max(now, detail.until);
-    const until = start + days * DAY;
+    const grantMs = days * DAY;
     const grantId = `grant_${crypto.randomUUID()}`;
-    await c.env.DB.batch([
+    // Compute stack start/end inside SQL so concurrent grants stack instead of overwriting each other.
+    const stackStartSql = `MAX(?3, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0), COALESCE((SELECT expires_at FROM promo_claim WHERE user_id = ?2 AND kind = 'promo'), 0), ?4)`;
+    const [passRes, _grantRes, readRes] = await c.env.DB.batch([
       c.env.DB.prepare(
-        `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at) VALUES (?1, ?2, '${GRANT_PLAN}', 0, ?3, ?4, ?5)`,
-      ).bind(grantId, id, now, start, until),
-      c.env.DB.prepare(`INSERT INTO day_grant (id, user_id, days, reason, message, author, created_at, until) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`).bind(
-        grantId,
-        id,
-        days,
-        reason,
-        message,
-        author,
-        now,
-        until,
-      ),
+        `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at)
+         SELECT ?1, ?2, '${GRANT_PLAN}', 0, ?3, ${stackStartSql}, ${stackStartSql} + ?5
+         WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2 AND COALESCE(is_anonymous, 0) = 0)`,
+      ).bind(grantId, id, now, trialEnd, grantMs),
+      c.env.DB.prepare(
+        `INSERT INTO day_grant (id, user_id, days, reason, message, author, created_at, until)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, p.expires_at
+         FROM pass p
+         WHERE p.id = ?1 AND p.user_id = ?2 AND EXISTS (SELECT 1 FROM user WHERE id = ?2 AND COALESCE(is_anonymous, 0) = 0)`,
+      ).bind(grantId, id, days, reason, message, author, now),
+      c.env.DB.prepare(`SELECT expires_at FROM pass WHERE id = ?1 AND user_id = ?2`).bind(grantId, id),
     ]);
+    if ((passRes!.meta.changes ?? 0) !== 1) return bad(c, 'not_found', 404);
+    const until = (readRes!.results[0] as { expires_at: number }).expires_at;
     // The team's message: the learner's inbox, and by email (notices.ts; the learner can switch the email off).
     let mailed = false;
     if (message) {
@@ -398,18 +416,4 @@ export function adminLearnerRoutes<E extends { Bindings: Env }>(app: Hono<E>, pr
     const { usersDeleted } = await deleteAccount(c.env.DB, progress(c), id, `admin_${crypto.randomUUID()}`, Date.now(), c.env.SLIP_R2);
     return c.json({ ok: usersDeleted === 1 }, 200, noStore);
   });
-}
-
-async function learnerDetailLite(env: Env, progress: DurableObjectNamespace<UserProgress>, id: string) {
-  await loadSettings(env.DB);
-  const user = await env.DB.prepare(`SELECT email, created_at FROM user WHERE id = ? AND COALESCE(is_anonymous, 0) = 0`).bind(id).first<{ email: string; created_at: number }>();
-  if (!user) return null;
-  let enrolledAt: number | null = null;
-  try {
-    enrolledAt = (await storeFor(progress, id).enrolledAt()) as number | null;
-  } catch {
-    enrolledAt = null;
-  }
-  const access = await accessEnd(env, id, user.created_at, enrolledAt, Date.now());
-  return { email: PLACEHOLDER.test(user.email) ? null : user.email, until: access.until };
 }

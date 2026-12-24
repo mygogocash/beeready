@@ -17,18 +17,22 @@ export const guestPurge = sqliteTable('guest_purge', {
  * the app for one deletion and known only to that browser. No user ID or other personal data.
  * Rows older than DELETION_RECEIPT_DAYS are removed by the purge-queue cron (user-deletion.ts).
  */
-export const accountDeletion = sqliteTable('account_deletion', {
-  requestId: text('request_id').primaryKey(),
-  /** 1 once the user's progress object was erased by this request, 0 if left to the purge queue. */
-  progressErased: integer('progress_erased').notNull(),
-  /**
-   * 1 once the ครูผู้ช่วย object (kruObjectName) was erased by this request too. A receipt written
-   * by a Worker from before ครูผู้ช่วย (after a rollback) leaves it 0: that Worker erased only the
-   * ก.พ. object, so its receipt can't vouch for the ครูผู้ช่วย data (the orphan sweep erases it).
-   */
-  kruErased: integer('kru_erased').notNull().default(0),
-  createdAt: integer('created_at').notNull(),
-});
+export const accountDeletion = sqliteTable(
+  'account_deletion',
+  {
+    requestId: text('request_id').primaryKey(),
+    /** 1 once the user's progress object was erased by this request, 0 if left to the purge queue. */
+    progressErased: integer('progress_erased').notNull(),
+    /**
+     * 1 once the ครูผู้ช่วย object (kruObjectName) was erased by this request too. A receipt written
+     * by a Worker from before ครูผู้ช่วย (after a rollback) leaves it 0: that Worker erased only the
+     * ก.พ. object, so its receipt can't vouch for the ครูผู้ช่วย data (the orphan sweep erases it).
+     */
+    kruErased: integer('kru_erased').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('account_deletion_created_at_idx').on(t.createdAt)],
+);
 
 /**
  * Learners who have ครูผู้ช่วย data (a UserProgress object of its own, kruObjectName). Added at
@@ -36,12 +40,19 @@ export const accountDeletion = sqliteTable('account_deletion', {
  * also erases the object of any row whose user no longer exists, so a deletion that skipped it (an
  * older Worker without ครูผู้ช่วย, after a rollback) still erases it. No personal data but the ID.
  */
-export const kruLearner = sqliteTable('kru_learner', {
-  userId: text('user_id').primaryKey(),
-  addedAt: integer('added_at').notNull(),
-  /** Earliest time the orphan sweep tries this row again after a failed erase (0: not yet tried). */
-  retryAt: integer('retry_at').notNull().default(0),
-});
+export const kruLearner = sqliteTable(
+  'kru_learner',
+  {
+    userId: text('user_id').primaryKey(),
+    addedAt: integer('added_at').notNull(),
+    /** Earliest time the orphan sweep tries this row again after a failed erase (0: not yet tried). */
+    retryAt: integer('retry_at').notNull().default(0),
+  },
+  (t) => [
+    index('kru_learner_added_at_idx').on(t.addedAt),
+    index('kru_learner_retry_added_idx').on(t.retryAt, t.addedAt),
+  ],
+);
 
 /**
  * Learner reports of a question (POST /api/reports), copied here once per user and question for the
@@ -77,7 +88,10 @@ export const emailVerifyBinding = sqliteTable(
       .references(() => user.id, { onDelete: 'cascade' }),
     expiresAt: integer('expires_at').notNull(),
   },
-  (t) => [index('email_verify_binding_user_idx').on(t.userId)],
+  (t) => [
+    index('email_verify_binding_user_idx').on(t.userId),
+    index('email_verify_binding_expires_at_idx').on(t.expiresAt),
+  ],
 );
 
 /**

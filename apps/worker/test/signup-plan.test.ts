@@ -77,9 +77,10 @@ describe("the plan picked on a package card", () => {
 		expect(isChoosing(off, pick, false)).toBe(false);
 	});
 
-	it("needs a signed-in account and a known plan", async () => {
+	it("needs a signed-in account and a known plan, and caps body size at 4 KB", async () => {
 		expect((await new Client().post("/api/billing/signup-plan", { plan: "year" })).status).toBe(401);
 		const { client } = await newUser("a6");
 		expect((await client.post("/api/billing/signup-plan", { plan: "week" })).status).toBe(400);
+		expect((await client.request("POST", "/api/billing/signup-plan", undefined, { raw: JSON.stringify({ plan: "year", pad: "x".repeat(4097) }) })).status).toBe(413);
 	});
 });

@@ -729,3 +729,92 @@ describe("kru data download", () => {
 		noAnswers(kru);
 	});
 });
+
+describe("audit hardening regressions", () => {
+	it("validates full and partial profile before claiming a username in D1", async () => {
+		const { client, userId } = await signUp();
+		const badHandle = `badclaim_${userId.slice(0, 6)}`;
+		// Invalid nickname on full save must fail with 400 without claiming the handle.
+		const badFull = await client.put("/api/kru/profile", {
+			expectUserId: userId,
+			nickname: "",
+			username: badHandle,
+			fullName: "",
+			birthday: null,
+			avatar: { id: "bee", color: "#F6B23E" },
+			notebook: { goal: "", why: "", affirmation: "" },
+		});
+		expect(badFull.status).toBe(400);
+		expect(
+			await (env as unknown as Env).DB.prepare("SELECT user_id FROM kru_username WHERE handle = ?").bind(badHandle).first(),
+		).toBeNull();
+
+		// Valid full save claims initial username.
+		const initHandle = `init_${userId.slice(0, 6).toLowerCase()}`;
+		const ok = await client.put("/api/kru/profile", {
+			expectUserId: userId,
+			nickname: "มายด์",
+			username: `init_${userId.slice(0, 6)}`,
+			fullName: "",
+			birthday: null,
+			avatar: { id: "bee", color: "#F6B23E" },
+			notebook: { goal: "", why: "", affirmation: "" },
+		});
+		expect(ok.status).toBe(200);
+
+		// Invalid birthday on partial patch must NOT overwrite the existing username in D1.
+		const newHandle = `newclaim_${userId.slice(0, 6).toLowerCase()}`;
+		const badPartial = await client.put("/api/kru/profile", {
+			expectUserId: userId,
+			partial: true,
+			username: newHandle,
+			birthday: "2099-01-01",
+		});
+		expect(badPartial.status).toBe(400);
+		expect(
+			await (env as unknown as Env).DB.prepare("SELECT user_id FROM kru_username WHERE handle = ?").bind(newHandle).first(),
+		).toBeNull();
+		expect(
+			await (env as unknown as Env).DB.prepare("SELECT handle FROM kru_username WHERE user_id = ?").bind(userId).first<{ handle: string }>(),
+		).toEqual({ handle: initHandle });
+	});
+
+	it("handles missing question IDs in attempts without returning 500", async () => {
+		const { client, userId } = await signUp();
+		await client.put("/api/kru/profile", {
+			expectUserId: userId,
+			nickname: "มายด์",
+			fullName: "",
+			birthday: null,
+			avatar: { id: "bee", color: "#F6B23E" },
+			notebook: { goal: "", why: "", affirmation: "" },
+		});
+		const start = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
+		expect(start.status).toBe(201);
+		const stub = (exports.UserProgress as unknown as DurableObjectNamespace<import("../src/progress-do").UserProgress>).getByName(
+			`kru:${userId}`,
+		);
+		// Insert a bogus question_id on a legacy unpinned attempt (questions = NULL) to simulate a removed question.
+		const ghostId = crypto.randomUUID();
+		await (stub as unknown as { kru(op: string, input: unknown): Promise<unknown> }).kru("startAttempt", {
+			id: ghostId,
+			kind: "set",
+			refId: "a-english-1",
+			partId: "a",
+			questionIds: ["missing-question-id"],
+			limitSec: null,
+			now: Date.now(),
+		});
+		const stateRes = await client.put(`/api/kru/attempts/${ghostId}/state`, {
+			state: { answers: { "missing-question-id": 0 }, flagged: [], current: 0, at: { a: {}, f: {} } },
+		});
+		expect(stateRes.status).toBe(400);
+		const submitRes = await client.post(`/api/kru/attempts/${ghostId}/submit`, {
+			answers: [{ questionId: "missing-question-id", choice: 0 }],
+		});
+		expect(submitRes.status).toBe(400);
+		const openRes = await client.post(`/api/kru/attempts/${ghostId}/open`, {});
+		expect(openRes.status).toBe(200);
+		expect((openRes.body as KruOpenAttemptResponse).questions).toEqual([]);
+	});
+});

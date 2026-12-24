@@ -327,3 +327,46 @@ describe("in-app Payment Element", () => {
 		expect(await passes(id)).toHaveLength(1);
 	});
 });
+
+describe("hardening: payment method lookup and stacked pass revocation", () => {
+	it("resolves actual Stripe charge method (promptpay vs card) on checkout.session.completed", async () => {
+		const { client, id } = await signedInUser("pm_res");
+		const fake = Object.create(real) as Stripe;
+		(fake as any).paymentIntents = {
+			retrieve: async (piId: string) => ({
+				id: piId,
+				latest_charge: { id: "ch_x", payment_method_details: { type: piId === "pi_pp_sess" ? "promptpay" : "card" } },
+			}),
+		};
+		stripeFactory.make = () => fake;
+		await sendEvent(client, "checkout.session.completed", paid("cs_pm_pp", id, "month", 45, { payment_intent: "pi_pp_sess" }));
+		await sendEvent(client, "checkout.session.completed", paid("cs_pm_card", id, "month", 45, { payment_intent: "pi_card_sess" }));
+		const rows = (await env.DB.prepare("SELECT id, method FROM pass WHERE user_id = ? ORDER BY id").bind(id).all()).results as { id: string; method: string | null }[];
+		expect(rows).toEqual([
+			{ id: "cs_pm_card", method: "card" },
+			{ id: "cs_pm_pp", method: "promptpay" },
+		]);
+	});
+
+	it("shifts subsequent stacked passes backward when an earlier pass is revoked without shifting gapped passes", async () => {
+		const { client, id } = await signedInUser("shift");
+		const t0 = Date.now();
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id) VALUES (?, ?, 'month', 45, ?, ?, ?, 'pi_s1')").bind("p_s1", id, t0, t0, t0 + 30 * DAY),
+			env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id) VALUES (?, ?, 'month', 45, ?, ?, ?, 'pi_s2')").bind("p_s2", id, t0 + 1, t0 + 30 * DAY, t0 + 60 * DAY),
+			env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id) VALUES (?, ?, 'year', 245, ?, ?, ?, 'pi_s3')").bind("p_s3", id, t0 + 2, t0 + 60 * DAY, t0 + 425 * DAY),
+			env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id) VALUES (?, ?, 'month', 45, ?, ?, ?, 'pi_gap')").bind("p_gap", id, t0 + 3, t0 + 500 * DAY, t0 + 530 * DAY),
+		]);
+		await sendEvent(client, "charge.refunded", { payment_intent: "pi_s1", refunded: true, amount_refunded: 4500 });
+		const rows = (await env.DB.prepare("SELECT id, starts_at, expires_at, revoked_at FROM pass WHERE user_id = ? ORDER BY starts_at, id").bind(id).all()).results as {
+			id: string;
+			starts_at: number;
+			expires_at: number;
+			revoked_at: number | null;
+		}[];
+		expect(rows.find((r) => r.id === "p_s1")!.revoked_at).not.toBeNull();
+		expect(rows.find((r) => r.id === "p_s2")).toMatchObject({ starts_at: t0, expires_at: t0 + 30 * DAY, revoked_at: null });
+		expect(rows.find((r) => r.id === "p_s3")).toMatchObject({ starts_at: t0 + 30 * DAY, expires_at: t0 + 395 * DAY, revoked_at: null });
+		expect(rows.find((r) => r.id === "p_gap")).toMatchObject({ starts_at: t0 + 500 * DAY, expires_at: t0 + 530 * DAY, revoked_at: null });
+	});
+});

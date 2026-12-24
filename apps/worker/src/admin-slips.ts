@@ -10,8 +10,9 @@ import { SLIP_MAX_BYTES, type PassPlan } from '@beeready/shared';
 import type { Hono } from 'hono';
 
 import { bangkokStarts, requireAdminToken } from './admin-stats';
-import { grantPassRecord } from './billing';
+import { grantPassStatements } from './billing';
 import type { Env } from './env';
+import { detectSlipImageType, readBytesLimited } from './http';
 import { deleteSlipObject, ID_RE, SLIP_TYPES } from './promptpay';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
@@ -165,11 +166,12 @@ export function adminSlipRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     if (denied) return denied;
     const id = c.req.param('id');
     if (!ID_RE.test(id)) return c.json({ error: 'not_found' }, 404, noStore);
-    const declared = Number(c.req.header('content-length') ?? '0');
-    if (declared > SLIP_MAX_BYTES + 64_000) return c.json({ error: 'payload_too_large' }, 413, noStore);
+    const rawBody = await readBytesLimited(c.req.raw, SLIP_MAX_BYTES + 64_000);
+    if (!rawBody.ok) return c.json({ error: rawBody.tooLarge ? 'payload_too_large' : 'invalid' }, rawBody.tooLarge ? 413 : 400, noStore);
+    const contentType = c.req.header('content-type');
     let form: FormData;
     try {
-      form = await c.req.formData();
+      form = await new Response(rawBody.bytes, contentType ? { headers: { 'content-type': contentType } } : undefined).formData();
     } catch {
       return c.json({ error: 'invalid' }, 400, noStore);
     }
@@ -184,6 +186,7 @@ export function adminSlipRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
       status: string;
       reason: string | null;
       slip_amount: number | null;
+      slip_ref_hash: string | null;
       slip_key: string | null;
       refund_thb: number | null;
     }>();
@@ -195,44 +198,105 @@ export function adminSlipRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const allowed = { topup: under, refund: under, grant: over, refund_excess: overGranted }[action as 'topup'];
     if (!allowed) return c.json({ error: 'not_allowed' }, 409, noStore);
 
+    if (action !== 'refund_excess' && row.slip_ref_hash) {
+      const used = await c.env.DB.prepare(`SELECT 1 FROM used_slip WHERE trans_ref_hash = ?`).bind(row.slip_ref_hash).first();
+      if (used) return c.json({ error: 'duplicate' }, 409, noStore);
+    }
+
     let fileKey: string | null = null;
     if (action !== 'grant') {
       const file = form.get('file');
       if (!(file instanceof File) || !file.size) return c.json({ error: 'file_required' }, 400, noStore);
       if (file.size > SLIP_MAX_BYTES) return c.json({ error: 'payload_too_large' }, 413, noStore);
       if (!SLIP_TYPES.includes(file.type)) return c.json({ error: 'bad_image' }, 415, noStore);
+      const fileBytes = new Uint8Array(await file.arrayBuffer());
+      const detected = detectSlipImageType(fileBytes);
+      if (!detected) return c.json({ error: 'bad_image' }, 415, noStore);
       if (c.env.SLIP_R2) {
         fileKey = `slips/${id}/${action}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
-        await c.env.SLIP_R2.put(fileKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+        await c.env.SLIP_R2.put(fileKey, fileBytes, { httpMetadata: { contentType: detected } });
       }
     }
     const now = Date.now();
     const db = c.env.DB;
-    const grant = async () => {
-      const upd = await db
-        .prepare(
-          `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?1), slip_key = NULL, checked_at = ?1, decided_by = ?2, decided_at = ?1,
-             extra_key = COALESCE(?3, extra_key), extra_thb = ?4
-           WHERE id = ?5 AND status = 'rejected' AND reason = 'amount'`,
-        )
-        .bind(now, author, fileKey, action === 'topup' ? row.amount_thb - slip : null, id)
-        .run();
-      if ((upd.meta.changes ?? 0) === 0) return false;
-      await grantPassRecord(c.env, { id, userId: row.user_id, plan: row.plan as PassPlan, amount: row.amount_thb, paymentIntentId: null }, now);
-      await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
-      return true;
+    const handleUniqueErr = async (expectedStatus: string, expectedReason: string | null) => {
+      await deleteSlipObject(c.env.SLIP_R2, fileKey);
+      const curr = await db.prepare(`SELECT status, reason FROM pp_order WHERE id = ?`).bind(id).first<{ status: string; reason: string | null }>();
+      if (curr?.status !== expectedStatus || curr?.reason !== expectedReason) return c.json({ error: 'not_allowed' }, 409, noStore);
+      return c.json({ error: 'duplicate' }, 409, noStore);
     };
+
     let ok = false;
-    if (action === 'topup' || action === 'grant') ok = await grant();
-    else if (action === 'refund') {
-      const upd = await db
-        .prepare(
-          `UPDATE pp_order SET reason = 'refunded', refund_key = ?1, refund_thb = ?2, decided_by = ?3, decided_at = ?4, checked_at = ?4, slip_key = NULL
-           WHERE id = ?5 AND status = 'rejected' AND reason = 'amount'`,
-        )
-        .bind(fileKey, slip, author, now, id)
-        .run();
-      ok = (upd.meta.changes ?? 0) === 1;
+    if (action === 'topup' || action === 'grant') {
+      const stmts: D1PreparedStatement[] = [
+        db
+          .prepare(
+            `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?1), slip_key = NULL, checked_at = ?1, decided_by = ?2, decided_at = ?1,
+               extra_key = COALESCE(?3, extra_key), extra_thb = ?4
+             WHERE id = ?5 AND status = 'rejected' AND reason = 'amount'`,
+          )
+          .bind(now, author, fileKey, action === 'topup' ? row.amount_thb - slip : null, id),
+      ];
+      if (row.slip_ref_hash) {
+        stmts.push(
+          db
+            .prepare(
+              `INSERT INTO used_slip (trans_ref_hash, created_at)
+               SELECT ?1, ?2
+               WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'paid' AND slip_ref_hash = ?1)`,
+            )
+            .bind(row.slip_ref_hash, now, id),
+        );
+      }
+      stmts.push(
+        ...grantPassStatements(
+          db,
+          { id, userId: row.user_id, plan: row.plan as PassPlan, amount: row.amount_thb, paymentIntentId: null, method: 'promptpay' },
+          now,
+          { requirePaidOrderId: id },
+        ),
+      );
+      try {
+        const results = await db.batch(stmts);
+        ok = (results[0]?.meta.changes ?? 0) === 1;
+      } catch (e) {
+        if (!String(e).includes('UNIQUE')) {
+          await deleteSlipObject(c.env.SLIP_R2, fileKey);
+          throw e;
+        }
+        return handleUniqueErr('rejected', 'amount');
+      }
+      if (ok) await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+    } else if (action === 'refund') {
+      const stmts: D1PreparedStatement[] = [
+        db
+          .prepare(
+            `UPDATE pp_order SET reason = 'refunded', refund_key = ?1, refund_thb = ?2, decided_by = ?3, decided_at = ?4, checked_at = ?4, slip_key = NULL
+             WHERE id = ?5 AND status = 'rejected' AND reason = 'amount'`,
+          )
+          .bind(fileKey, slip, author, now, id),
+      ];
+      if (row.slip_ref_hash) {
+        stmts.push(
+          db
+            .prepare(
+              `INSERT INTO used_slip (trans_ref_hash, created_at)
+               SELECT ?1, ?2
+               WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'rejected' AND reason = 'refunded' AND slip_ref_hash = ?1)`,
+            )
+            .bind(row.slip_ref_hash, now, id),
+        );
+      }
+      try {
+        const results = await db.batch(stmts);
+        ok = (results[0]?.meta.changes ?? 0) === 1;
+      } catch (e) {
+        if (!String(e).includes('UNIQUE')) {
+          await deleteSlipObject(c.env.SLIP_R2, fileKey);
+          throw e;
+        }
+        return handleUniqueErr('rejected', 'amount');
+      }
       if (ok) await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
     } else {
       const upd = await db

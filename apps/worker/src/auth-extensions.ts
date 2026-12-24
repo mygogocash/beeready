@@ -48,22 +48,15 @@ export async function mintNativeAuthCode(db: D1Database, userId: string, nowMs =
  */
 export async function consumeNativeAuthCode(db: D1Database, code: string, nowMs = Date.now()): Promise<string | null> {
   if (typeof code !== 'string' || !HEX_64_RE.test(code)) return null;
-  const hash = await sha256Hex(code);
+  const identifier = `${NATIVE_CODE_PREFIX}${await sha256Hex(code)}`;
   const row = await db
-    .prepare(
-      `SELECT id, value, expires_at
-       FROM verification
-       WHERE identifier = ?1
-       LIMIT 1`,
-    )
-    .bind(`${NATIVE_CODE_PREFIX}${hash}`)
-    .first<{ id: string; value: string; expires_at: number }>();
-  if (!row || row.expires_at <= nowMs) {
-    if (row) await db.prepare('DELETE FROM verification WHERE id = ?1').bind(row.id).run();
+    .prepare(`DELETE FROM verification WHERE identifier = ?1 AND expires_at > ?2 RETURNING value`)
+    .bind(identifier, nowMs)
+    .first<{ value: string }>();
+  if (!row) {
+    await db.prepare(`DELETE FROM verification WHERE identifier = ?1 AND expires_at <= ?2`).bind(identifier, nowMs).run();
     return null;
   }
-  const del = await db.prepare('DELETE FROM verification WHERE id = ?1 AND expires_at > ?2').bind(row.id, nowMs).run();
-  if ((del.meta.changes ?? 0) !== 1) return null;
   try {
     const parsed = JSON.parse(row.value) as { userId?: unknown };
     return typeof parsed.userId === 'string' && parsed.userId ? parsed.userId : null;
@@ -205,21 +198,18 @@ export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlug
             const digits = phone.replace(/\D/g, '');
             const placeholderEmail = `${digits}@phone.beeready.invalid`;
             const byEmail = await ctx.context.internalAdapter.findUserByEmail(placeholderEmail);
-            let createdNewUser = false;
             if (byEmail?.user) {
-              user = byEmail.user as unknown as AuthUserRow;
-            } else {
-              user = (await ctx.context.internalAdapter.createUser(
-                {
-                  email: placeholderEmail,
-                  emailVerified: true,
-                  name: maskPhoneDisplay(phone),
-                  isAnonymous: false,
-                },
-                { method: 'phone-number' },
-              )) as unknown as AuthUserRow;
-              createdNewUser = true;
+              throw new APIError('CONFLICT', { message: 'account_already_exists' });
             }
+            user = (await ctx.context.internalAdapter.createUser(
+              {
+                email: placeholderEmail,
+                emailVerified: true,
+                name: maskPhoneDisplay(phone),
+                isAnonymous: false,
+              },
+              { method: 'phone-number' },
+            )) as unknown as AuthUserRow;
             if (!user) throw new APIError('INTERNAL_SERVER_ERROR', { message: 'user_create_failed' });
             try {
               await ctx.context.internalAdapter.createAccount({
@@ -228,8 +218,25 @@ export function beereadyAuthExtensions(deps: AuthExtensionsDeps): BetterAuthPlug
                 userId: user.id,
               });
             } catch (err) {
-              if (createdNewUser) await rollbackCreatedUser(ctx as never, deps.db, user.id);
-              throw err;
+              await rollbackCreatedUser(ctx as never, deps.db, user.id);
+              if (String(err).includes('UNIQUE')) {
+                const raced = await deps.db
+                  .prepare(`SELECT user_id FROM account WHERE provider_id = 'phone' AND account_id = ?1 LIMIT 1`)
+                  .bind(phone)
+                  .first<{ user_id: string }>();
+                if (raced?.user_id) {
+                  const racedUser = (await ctx.context.internalAdapter.findUserById(raced.user_id)) as AuthUserRow | null;
+                  if (racedUser) {
+                    user = racedUser;
+                  } else {
+                    throw err;
+                  }
+                } else {
+                  throw err;
+                }
+              } else {
+                throw err;
+              }
             }
           }
 

@@ -11,7 +11,7 @@ import { defineConfig, type Plugin } from "vitest/config";
  * reads the SVG text, so in tests every { wide, phone } SVG pair becomes an empty SVG. The deployed
  * Worker still bundles the full files.
  */
-const EMPTY_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+const EMPTY_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>";
 function slimSvg(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(slimSvg);
 	if (value && typeof value === "object") {

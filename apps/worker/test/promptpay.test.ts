@@ -49,12 +49,18 @@ function makeMemoryR2() {
 	return { bucket, store };
 }
 
+const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+const JPEG_BYTES_2 = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x47]);
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+const WEBP_BYTES = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+const VALID_NAME = ["Formula L"];
+
 async function callWorker(
 	method: string,
 	path: string,
 	opts: {
 		body?: unknown;
-		raw?: string | ArrayBuffer;
+		raw?: string | Uint8Array | ArrayBuffer;
 		headers?: Record<string, string>;
 		cookie?: string;
 		envOverrides?: Partial<WorkerEnv>;
@@ -69,7 +75,7 @@ async function callWorker(
 	if (opts.origin !== null && method !== "GET" && method !== "HEAD" && opts.origin !== undefined) {
 		headers.set("origin", opts.origin);
 	}
-	const reqBody = opts.raw !== undefined ? opts.raw : opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
+	const reqBody = (opts.raw !== undefined ? opts.raw : opts.body !== undefined ? JSON.stringify(opts.body) : undefined) as BodyInit | undefined;
 	const res = await worker.fetch(
 		new Request(`${ORIGIN}${path}`, { method, headers, body: reqBody }) as IncomingRequest,
 		{ ...(env as unknown as WorkerEnv), ...opts.envOverrides },
@@ -109,10 +115,10 @@ async function memberNoUsername() {
 	return client;
 }
 
-const slip = (client: Client, id: string) =>
-	client.request("POST", `/api/billing/promptpay/${id}/slip`, undefined, { raw: "fake-image-bytes", headers: { "content-type": "image/jpeg" } });
+const slip = (client: Client, id: string, bytes: Uint8Array = JPEG_BYTES) =>
+	client.request("POST", `/api/billing/promptpay/${id}/slip`, undefined, { raw: bytes, headers: { "content-type": "image/jpeg" } });
 
-const slipWithEnv = (client: Client, id: string, envOverrides: Partial<WorkerEnv>, raw = "fake-image-bytes", contentType = "image/jpeg") =>
+const slipWithEnv = (client: Client, id: string, envOverrides: Partial<WorkerEnv>, raw: string | Uint8Array = JPEG_BYTES, contentType = "image/jpeg") =>
 	callWorker("POST", `/api/billing/promptpay/${id}/slip`, {
 		raw,
 		cookie: cookieHeader(client),
@@ -148,17 +154,19 @@ describe("PromptPay orders", () => {
 		expect(order.status).toBe(200);
 		expect(order.body.qrSvg).toContain("<svg");
 		expect(order.body).toMatchObject({ plan: "year", status: "open" });
-		nextSlip = { ok: true, slip: { transRef: "T1", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		nextSlip = { ok: true, slip: { transRef: "T1", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
 		const res = await slip(client, order.body.id);
 		expect(res.status).toBe(200);
 		expect(res.body.status).toBe("paid");
 		expect(res.body.passUntil).toBeGreaterThan(Date.now() + 364 * 86_400_000);
-		const rows = await env.DB.prepare("SELECT plan FROM pass WHERE user_id = ?").bind(id).all();
-		expect(rows.results).toHaveLength(1);
-		// Hash (not plaintext) stored in used_slip.
+		const rows = await env.DB.prepare("SELECT plan, method FROM pass WHERE user_id = ?").bind(id).all();
+		expect(rows.results).toEqual([{ plan: "year", method: "promptpay" }]);
+		// Hash (not plaintext) stored in used_slip and pp_order.slip_ref_hash.
 		const expectedHash = await hashTransRef("T1");
 		const usedRow = await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind(expectedHash).first();
 		expect(usedRow).not.toBeNull();
+		const orderRow = await env.DB.prepare("SELECT slip_ref_hash FROM pp_order WHERE id = ?").bind(order.body.id).first<{ slip_ref_hash: string | null }>();
+		expect(orderRow?.slip_ref_hash).toBe(expectedHash);
 		expect(await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind("T1").first()).toBeNull();
 
 		const history = await client.get("/api/billing/history");
@@ -174,7 +182,7 @@ describe("PromptPay orders", () => {
 	it("blocks slip replay after the first account is deleted", async () => {
 		const first = await member("del1");
 		const order1 = await first.client.post("/api/billing/promptpay", { plan: "year" });
-		nextSlip = { ok: true, slip: { transRef: "T-REPLAY-1", amount: order1.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		nextSlip = { ok: true, slip: { transRef: "T-REPLAY-1", amount: order1.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
 		const paid = await slip(first.client, order1.body.id);
 		expect(paid.body.status).toBe("paid");
 
@@ -189,7 +197,7 @@ describe("PromptPay orders", () => {
 
 		const second = await member("del2");
 		const order2 = await second.client.post("/api/billing/promptpay", { plan: "year" });
-		nextSlip = { ok: true, slip: { transRef: "T-REPLAY-1", amount: order2.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		nextSlip = { ok: true, slip: { transRef: "T-REPLAY-1", amount: order2.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
 		const replay = await slip(second.client, order2.body.id);
 		expect(replay.body).toMatchObject({ status: "rejected", reason: "duplicate" });
 		expect((await env.DB.prepare("SELECT id FROM pass WHERE user_id = ?").bind(second.id).all()).results).toHaveLength(0);
@@ -198,40 +206,27 @@ describe("PromptPay orders", () => {
 	it("never lets a duplicate-catch error overwrite a concurrently paid order", async () => {
 		const { client } = await member("race");
 		const order = await client.post("/api/billing/promptpay", { plan: "month" });
-		nextSlip = { ok: true, slip: { transRef: "T-RACE", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		nextSlip = { ok: true, slip: { transRef: "T-RACE", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
 
-		// Wrap DB so the pp_order UPDATE simulates another worker marking the order paid and throwing UNIQUE.
+		// Wrap DB so the atomic paid batch simulates another worker marking the order paid and throwing UNIQUE.
 		const realDb = env.DB;
 		let injected = false;
 		const wrappedDb = {
-			batch: (stmts: D1PreparedStatement[]) => realDb.batch(stmts),
 			exec: (query: string) => realDb.exec(query),
 			dump: () => realDb.dump(),
 			withSession: (constraintOrBookmark?: string) => realDb.withSession(constraintOrBookmark),
-			prepare: (sql: string) => {
-				const stmt = realDb.prepare(sql);
-				if (!injected && sql.includes("UPDATE pp_order SET status = ?, reason = ?")) {
-					return {
-						bind: (...args: unknown[]) => {
-							const bound = stmt.bind(...args);
-							return {
-								first: <T = unknown>(col?: string) => (col === undefined ? bound.first<T>() : bound.first<T>(col)),
-								all: <T = unknown>() => bound.all<T>(),
-								raw: (opts?: { columnNames?: boolean }) => (opts?.columnNames ? bound.raw({ columnNames: true }) : bound.raw({ columnNames: false })),
-								run: async () => {
-									injected = true;
-									await realDb
-										.prepare("UPDATE pp_order SET status = 'paid', reason = NULL, trans_ref = 'T-RACE', slip_key = NULL WHERE id = ?")
-										.bind(order.body.id)
-										.run();
-									throw new Error("UNIQUE constraint failed: pp_order.trans_ref");
-								},
-							} as unknown as D1PreparedStatement;
-						},
-					} as unknown as D1PreparedStatement;
+			batch: async (stmts: D1PreparedStatement[]) => {
+				if (!injected && stmts.length === 4) {
+					injected = true;
+					await realDb
+						.prepare("UPDATE pp_order SET status = 'paid', reason = NULL, trans_ref = 'T-RACE', slip_key = NULL WHERE id = ?")
+						.bind(order.body.id)
+						.run();
+					throw new Error("UNIQUE constraint failed: pp_order.trans_ref");
 				}
-				return stmt;
+				return realDb.batch(stmts);
 			},
+			prepare: (sql: string) => realDb.prepare(sql),
 		} as unknown as D1Database;
 
 		const res = await slipWithEnv(client, order.body.id, { DB: wrappedDb });
@@ -242,14 +237,42 @@ describe("PromptPay orders", () => {
 		expect(row).toEqual({ status: "paid", reason: null });
 	});
 
+	it("rolls back used_slip and paid status if granting pass fails inside the atomic batch", async () => {
+		const { client, id } = await member("rollback");
+		const order = await client.post("/api/billing/promptpay", { plan: "month" });
+		nextSlip = { ok: true, slip: { transRef: "T-ROLLBACK", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
+
+		const realDb = env.DB;
+		const wrappedDb = {
+			exec: (query: string) => realDb.exec(query),
+			dump: () => realDb.dump(),
+			withSession: (constraintOrBookmark?: string) => realDb.withSession(constraintOrBookmark),
+			batch: async (stmts: D1PreparedStatement[]) => {
+				if (stmts.length === 4) {
+					// Simulate SQL constraint failure on the pass insert at statement 4 so SQLite rolls back the whole batch.
+					await realDb.batch([...stmts.slice(0, 3), realDb.prepare("INSERT INTO used_slip (trans_ref_hash, created_at) VALUES (NULL, 0)")]);
+				}
+				return realDb.batch(stmts);
+			},
+			prepare: (sql: string) => realDb.prepare(sql),
+		} as unknown as D1Database;
+
+		const res = await slipWithEnv(client, order.body.id, { DB: wrappedDb });
+		expect(res.status).toBe(500);
+		const refHash = await hashTransRef("T-ROLLBACK");
+		expect(await env.DB.prepare("SELECT 1 FROM used_slip WHERE trans_ref_hash = ?").bind(refHash).first()).toBeNull();
+		expect(await env.DB.prepare("SELECT status FROM pp_order WHERE id = ?").bind(order.body.id).first("status")).toBe("open");
+		expect((await env.DB.prepare("SELECT id FROM pass WHERE user_id = ?").bind(id).all()).results).toHaveLength(0);
+	});
+
 	it("manages SLIP_R2 retention: deletes on auto-paid, re-upload, and account deletion", async () => {
 		const r2 = makeMemoryR2();
 		const { client, id } = await member("r2");
 
 		// 1. Auto-paid deletes slip immediately and clears slip_key.
 		const paidOrder = await client.post("/api/billing/promptpay", { plan: "month" });
-		nextSlip = { ok: true, slip: { transRef: "T-R2-PAID", amount: paidOrder.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
-		const paidRes = await slipWithEnv(client, paidOrder.body.id, { SLIP_R2: r2.bucket }, "paid-slip");
+		nextSlip = { ok: true, slip: { transRef: "T-R2-PAID", amount: paidOrder.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
+		const paidRes = await slipWithEnv(client, paidOrder.body.id, { SLIP_R2: r2.bucket }, JPEG_BYTES);
 		expect(((await paidRes.json()) as { status: string }).status).toBe("paid");
 		expect(r2.store.size).toBe(0);
 		const paidRow = await env.DB.prepare("SELECT slip_key FROM pp_order WHERE id = ?").bind(paidOrder.body.id).first<{ slip_key: string | null }>();
@@ -257,17 +280,17 @@ describe("PromptPay orders", () => {
 
 		// 2. Rejected slip stays in R2; re-upload deletes previous key and keeps only the latest.
 		const rejOrder = await client.post("/api/billing/promptpay", { plan: "month" });
-		nextSlip = { ok: true, slip: { transRef: "T-R2-1", amount: 1, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
-		await slipWithEnv(client, rejOrder.body.id, { SLIP_R2: r2.bucket }, "first-slip");
+		nextSlip = { ok: true, slip: { transRef: "T-R2-1", amount: 1, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
+		await slipWithEnv(client, rejOrder.body.id, { SLIP_R2: r2.bucket }, JPEG_BYTES);
 		expect(r2.store.size).toBe(1);
 		const firstKey = [...r2.store.keys()][0]!;
 
-		nextSlip = { ok: true, slip: { transRef: "T-R2-2", amount: 2, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
-		await slipWithEnv(client, rejOrder.body.id, { SLIP_R2: r2.bucket }, "second-slip");
+		nextSlip = { ok: true, slip: { transRef: "T-R2-2", amount: 2, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
+		await slipWithEnv(client, rejOrder.body.id, { SLIP_R2: r2.bucket }, JPEG_BYTES_2);
 		expect(r2.store.size).toBe(1);
 		expect(r2.store.has(firstKey)).toBe(false);
 		const secondKey = [...r2.store.keys()][0]!;
-		expect(new TextDecoder().decode(r2.store.get(secondKey)!.body)).toBe("second-slip");
+		expect([...r2.store.get(secondKey)!.body]).toEqual([...JPEG_BYTES_2]);
 
 		// 3. Account deletion removes remaining SLIP_R2 object while keeping used_slip hash.
 		const ns = exports.UserProgress as unknown as DurableObjectNamespace<import("../src/progress-do").UserProgress>;
@@ -309,22 +332,42 @@ describe("PromptPay orders", () => {
 			},
 		} as unknown as D1Database;
 
-		const res = await slipWithEnv(client, order.body.id, { DB: wrappedDb, SLIP_R2: r2.bucket }, "orphan-slip");
+		const res = await slipWithEnv(client, order.body.id, { DB: wrappedDb, SLIP_R2: r2.bucket }, JPEG_BYTES);
 		expect(res.status).toBe(500);
 		expect(r2.store.size).toBe(0);
 	});
 
-	it("rejects a wrong amount or receiver, then the learner can ask the team", async () => {
+	it("rejects wrong amount, wrong receiver ID/name, fails closed to review without receiver name, and persists slip_ref_hash on amount rejection", async () => {
 		const { client } = await member("ng");
 		const order = await client.post("/api/billing/promptpay", { plan: "month" });
-		nextSlip = { ok: true, slip: { transRef: "T2", amount: 4.5, paidAt: Date.now(), receiver: ["xxx-xxx-5678"] } };
+		// Empty open order cannot be pushed into the review queue.
+		const emptyReview = await client.post(`/api/billing/promptpay/${order.body.id}/review`, {});
+		expect(emptyReview.status).toBe(400);
+		expect(emptyReview.body).toEqual({ error: "slip_required" });
+
+		nextSlip = { ok: true, slip: { transRef: "T2", amount: 4.5, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
 		expect((await slip(client, order.body.id)).body).toMatchObject({ status: "rejected", reason: "amount", slipAmount: 4.5 });
-		nextSlip = { ok: true, slip: { transRef: "T3", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-9999"] } };
+		// Even amount-rejected orders persist slip_ref_hash for replay protection in admin resolve.
+		expect(await env.DB.prepare("SELECT slip_ref_hash FROM pp_order WHERE id = ?").bind(order.body.id).first("slip_ref_hash")).toBe(await hashTransRef("T2"));
+
+		nextSlip = { ok: true, slip: { transRef: "T3", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-9999"], receiverNames: VALID_NAME } };
 		expect((await slip(client, order.body.id)).body).toMatchObject({ status: "rejected", reason: "receiver" });
-		nextSlip = { ok: true, slip: { transRef: "T4", amount: order.body.amount, paidAt: Date.now() - 3_600_000, receiver: ["5678"] } };
+		nextSlip = { ok: true, slip: { transRef: "T3N", amount: order.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: ["Someone Else Co"] } };
+		expect((await slip(client, order.body.id)).body).toMatchObject({ status: "rejected", reason: "receiver" });
+		nextSlip = { ok: true, slip: { transRef: "T4", amount: order.body.amount, paidAt: Date.now() - 3_600_000, receiver: ["5678"], receiverNames: ["  บจก.   ฟอร์มูล่า  "] } };
 		expect((await slip(client, order.body.id)).body).toMatchObject({ status: "rejected", reason: "too_old" });
 		const review = await client.post(`/api/billing/promptpay/${order.body.id}/review`, {});
 		expect(review.body.status).toBe("review");
+
+		// Missing receiver name or unset PROMPTPAY_RECEIVER_NAME fails closed to review (separate user to stay within BILLING_LIMIT).
+		const { client: rvClient } = await member("ng-rv");
+		const order2 = await rvClient.post("/api/billing/promptpay", { plan: "month" });
+		nextSlip = { ok: true, slip: { transRef: "T5", amount: order2.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: [] } };
+		expect((await slip(rvClient, order2.body.id)).body.status).toBe("review");
+
+		const order3 = await rvClient.post("/api/billing/promptpay", { plan: "month" });
+		nextSlip = { ok: true, slip: { transRef: "T6", amount: order3.body.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
+		expect(((await (await slipWithEnv(rvClient, order3.body.id, { PROMPTPAY_RECEIVER_NAME: undefined })).json()) as { status: string }).status).toBe("review");
 	});
 
 	it("sends the slip to the team when no slip API is set", async () => {
@@ -334,13 +377,15 @@ describe("PromptPay orders", () => {
 		expect((await slip(client, order.body.id)).body.status).toBe("review");
 	});
 
-	it("keeps orders private and checks the image", async () => {
+	it("keeps orders private and validates image content-type and magic bytes", async () => {
 		const { client } = await member("own");
 		const other = await member("other");
 		const order = await client.post("/api/billing/promptpay", { plan: "month" });
 		expect((await other.client.get(`/api/billing/promptpay/${order.body.id}`)).status).toBe(404);
 		const bad = await client.request("POST", `/api/billing/promptpay/${order.body.id}/slip`, undefined, { raw: "x", headers: { "content-type": "text/plain" } });
 		expect(bad.status).toBe(415);
+		const spoofed = await client.request("POST", `/api/billing/promptpay/${order.body.id}/slip`, undefined, { raw: "not-a-jpeg", headers: { "content-type": "image/jpeg" } });
+		expect(spoofed.status).toBe(415);
 		expect((await new Client().post("/api/billing/promptpay", { plan: "month" })).status).toBe(401);
 	});
 });
@@ -380,7 +425,7 @@ describe("Admin PromptPay review API", () => {
 		// Order 1: review with masked/empty receiver (has trans_ref + slip image in R2)
 		const o1 = (await u1.client.post("/api/billing/promptpay", { plan: "year" })).body;
 		nextSlip = { ok: true, slip: { transRef: "T-ADM-1", amount: o1.amount, paidAt: Date.now(), receiver: [] } };
-		expect(((await (await slipWithEnv(u1.client, o1.id, { SLIP_R2: r2.bucket }, "img-one", "image/png")).json()) as { status: string }).status).toBe("review");
+		expect(((await (await slipWithEnv(u1.client, o1.id, { SLIP_R2: r2.bucket }, PNG_BYTES, "image/png")).json()) as { status: string }).status).toBe("review");
 
 		// Make o1 strictly older than o2 so ordering assertion is deterministic.
 		await env.DB.prepare("UPDATE pp_order SET created_at = created_at - 10000 WHERE id = ?").bind(o1.id).run();
@@ -388,12 +433,12 @@ describe("Admin PromptPay review API", () => {
 		// Order 2: review without slip API
 		const o2 = (await u2.client.post("/api/billing/promptpay", { plan: "month" })).body;
 		nextSlip = { ok: false, reason: "unavailable" };
-		expect(((await (await slipWithEnv(u2.client, o2.id, { SLIP_R2: r2.bucket }, "img-two", "image/jpeg")).json()) as { status: string }).status).toBe("review");
+		expect(((await (await slipWithEnv(u2.client, o2.id, { SLIP_R2: r2.bucket }, JPEG_BYTES, "image/jpeg")).json()) as { status: string }).status).toBe("review");
 
 		// Order 3: slip whose hash is already in used_slip (e.g. from a deleted account).
 		const o3 = (await u3.client.post("/api/billing/promptpay", { plan: "year" })).body;
 		nextSlip = { ok: true, slip: { transRef: "T-ADM-DUP", amount: o3.amount, paidAt: Date.now(), receiver: [] } };
-		expect(((await (await slipWithEnv(u3.client, o3.id, { SLIP_R2: r2.bucket }, "img-dup", "image/webp")).json()) as { status: string }).status).toBe("review");
+		expect(((await (await slipWithEnv(u3.client, o3.id, { SLIP_R2: r2.bucket }, WEBP_BYTES, "image/webp")).json()) as { status: string }).status).toBe("review");
 		await env.DB.prepare("INSERT INTO used_slip (trans_ref_hash, created_at) VALUES (?, ?)").bind(await hashTransRef("T-ADM-DUP"), Date.now()).run();
 
 		// List orders: oldest first, exact shape
@@ -422,9 +467,9 @@ describe("Admin PromptPay review API", () => {
 		expect(imgRes.headers.get("content-type")).toBe("image/png");
 		expect(imgRes.headers.get("cache-control")).toBe("private, no-store");
 		expect(imgRes.headers.get("x-content-type-options")).toBe("nosniff");
-		expect(await imgRes.text()).toBe("img-one");
+		expect([...new Uint8Array(await imgRes.arrayBuffer())]).toEqual([...PNG_BYTES]);
 
-		// Approve o1: grants pass, claims used_slip, deletes R2 slip
+		// Approve o1: grants pass with method 'promptpay', claims used_slip, deletes R2 slip
 		const approveRes = await callWorker("POST", `/api/admin/promptpay/${o1.id}/decide`, {
 			headers: auth,
 			body: { action: "approve" },
@@ -432,7 +477,7 @@ describe("Admin PromptPay review API", () => {
 		});
 		expect(approveRes.status).toBe(200);
 		expect(await approveRes.json()).toEqual({ ok: true, status: "paid" });
-		expect((await env.DB.prepare("SELECT plan FROM pass WHERE user_id = ?").bind(u1.id).all()).results).toHaveLength(1);
+		expect((await env.DB.prepare("SELECT plan, method FROM pass WHERE user_id = ?").bind(u1.id).all()).results).toEqual([{ plan: "year", method: "promptpay" }]);
 		expect(await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind(await hashTransRef("T-ADM-1")).first()).not.toBeNull();
 		expect((await callWorker("GET", `/api/admin/promptpay/${o1.id}/slip`, { headers: auth, envOverrides: adminEnv })).status).toBe(404);
 		// Second decide returns 409

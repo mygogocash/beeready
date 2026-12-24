@@ -59,4 +59,43 @@ describe("admin overview", () => {
 		expect(day).toBe(Date.UTC(2026, 11, 31, 17));
 		expect(month).toBe(Date.UTC(2026, 11, 31, 17));
 	});
+
+	it("aligns grant passes and promo claims as trial in parity with learner list", async () => {
+		const now = Date.now();
+		const old = now - 45 * 86_400_000;
+		const grantId = `ov-grant-${crypto.randomUUID().slice(0, 8)}`;
+		const promoId = `ov-promo-${crypto.randomUUID().slice(0, 8)}`;
+		const expiredId = `ov-exp-${crypto.randomUUID().slice(0, 8)}`;
+		await env.DB.batch([
+			env.DB.prepare("DELETE FROM promo_claim"),
+			env.DB.prepare("INSERT INTO user (id, name, email, email_verified, created_at, updated_at, is_anonymous) VALUES (?, 'G', ?, 1, ?, ?, 0)").bind(grantId, `${grantId}@example.com`, old, old),
+			env.DB.prepare("INSERT INTO user (id, name, email, email_verified, created_at, updated_at, is_anonymous) VALUES (?, 'P', ?, 1, ?, ?, 0)").bind(promoId, `${promoId}@example.com`, old, old),
+			env.DB.prepare("INSERT INTO user (id, name, email, email_verified, created_at, updated_at, is_anonymous) VALUES (?, 'E', ?, 1, ?, ?, 0)").bind(expiredId, `${expiredId}@example.com`, old, old),
+			env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at) VALUES (?, ?, 'grant', 0, ?, ?, ?)").bind(`g-${grantId}`, grantId, now, now, now + 7 * 86_400_000),
+			env.DB.prepare("INSERT INTO promo_claim (user_id, kind, claimed_at, expires_at) VALUES (?, 'promo', ?, ?)").bind(promoId, old, now + 7 * 86_400_000),
+			env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at) VALUES (?, ?, 'month', 45, ?, ?, ?)").bind(`x-${expiredId}`, expiredId, old, old, now - 86_400_000),
+		]);
+
+		const ovRes = await getOverview("secret", "Bearer secret");
+		expect(ovRes.status).toBe(200);
+		const ov = (await ovRes.json()) as { users: { paid: number; trial: number; expired: number; total: number } };
+
+		const ctx = createExecutionContext();
+		Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+		const lrRes = await worker.fetch(
+			new Request(`${ORIGIN}/api/admin/learners`, { headers: { authorization: "Bearer secret" } }) as IncomingRequest,
+			{ ...(env as unknown as WorkerEnv), SETTINGS_WRITE_TOKEN: "secret" },
+			ctx,
+		);
+		await waitOnExecutionContext(ctx);
+		const lr = (await lrRes.json()) as { counts: { paid: number; trial: number; expired: number; all: number }; rows: { id: string; state: string }[] };
+		expect(ov.users.paid).toBe(lr.counts.paid);
+		expect(ov.users.trial).toBe(lr.counts.trial);
+		expect(ov.users.expired).toBe(lr.counts.expired);
+		expect(ov.users.total).toBe(lr.counts.all);
+		const byId = new Map(lr.rows.map((r) => [r.id, r.state]));
+		expect(byId.get(grantId)).toBe("trial");
+		expect(byId.get(promoId)).toBe("trial");
+		expect(byId.get(expiredId)).toBe("expired");
+	});
 });

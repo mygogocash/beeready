@@ -362,8 +362,38 @@ describe("Issue #49: real entitlements, promo extension, /print/all, and provide
 		const revokedMe = await client.get<KruMeResponse>("/api/kru/me");
 		expect(revokedMe.body.planSource).toBe("expired");
 		expect(revokedMe.body.passUntil).toBeNull();
+		expect(revokedMe.body.passPlan).toBeNull();
 		expect((await client.get("/api/kru/lessons/a-en-grammar")).body).toEqual({ error: "trial_ended" });
 		expect((await client.get("/api/kru/print/all")).status).toBe(403);
+	});
+
+	it("treats plan='grant' as trial access (not paid PDFs) and ignores expired paid passes for passPlan", async () => {
+		const { client, userId } = await signUp();
+		await joinedDaysAgo(userId, 40); // base trial expired
+		const now = Date.now();
+		// Insert an expired paid pass + an active support grant pass.
+		await env.DB.batch([
+			env.DB.prepare(
+				`INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, revoked_at) VALUES (?, ?, 'year', 245, ?, ?, ?, NULL)`,
+			).bind(`expired_paid_${userId}`, userId, now - 400 * DAY_MS, now - 400 * DAY_MS, now - 35 * DAY_MS),
+			env.DB.prepare(
+				`INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, revoked_at) VALUES (?, ?, 'grant', 0, ?, ?, ?, NULL)`,
+			).bind(`grant_${userId}`, userId, now - 1000, now - 1000, now + 10 * DAY_MS),
+		]);
+
+		const me = await client.get<KruMeResponse>("/api/kru/me");
+		expect(me.status).toBe(200);
+		expect(me.body.trial).toMatchObject({ state: "trial", hasAccess: true, passUntil: null, planSource: "trial" });
+		expect(me.body.trial.daysLeft).toBeGreaterThanOrEqual(9);
+		expect(me.body.passUntil).toBeNull();
+		expect(me.body.passPlan).toBeNull();
+
+		// Lessons are unlocked by the support grant, but paid-only PDF exports remain blocked.
+		expect((await client.get("/api/kru/lessons/a-en-grammar")).status).toBe(200);
+		expect((await client.get("/api/kru/lessons/a-en-grammar/print")).status).toBe(403);
+		expect((await client.get("/api/kru/lessons/a-en-grammar/print")).body).toEqual({ error: "paid_only" });
+		expect((await client.get("/api/kru/print/all")).status).toBe(403);
+		expect((await client.get("/api/kru/print/all")).body).toEqual({ error: "paid_only" });
 	});
 });
 
