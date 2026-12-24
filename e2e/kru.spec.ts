@@ -175,7 +175,17 @@ test('All lessons searches, filters with live counts, and clears an empty result
   await page.goto('/kru/lessons?part=a');
   const cards = page.getByTestId('kru-lessons').locator('[data-testid^="lesson-card-"]');
   await expect(cards.first()).toBeVisible();
-  const total = await cards.count();
+  // The built-in list shows first and the server's list (more lessons) replaces it a moment later:
+  // count once the number stops changing.
+  let total = await cards.count();
+  await expect
+    .poll(async () => {
+      const n = await cards.count();
+      const stable = n === total;
+      total = n;
+      return stable;
+    }, { intervals: [1500], timeout: 15_000 })
+    .toBe(true);
   expect(total).toBeGreaterThan(1);
   // Phones show search + subject chips only (L's pick 3A, no filter button), so the filter popup is checked on wider screens.
   if (testInfo.project.name !== 'phone-360') {
