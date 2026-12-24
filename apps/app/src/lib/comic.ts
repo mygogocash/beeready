@@ -1,4 +1,4 @@
-import type { StickerName } from '@/components/bee/stickers';
+import type { StickerName } from '../components/bee/stickers';
 
 /** One panel of a trick: what the bee says, numbered steps under it, a small note. */
 export type Beat = { bee: StickerName; say?: string; steps?: string[]; /** The number of the first step (a list that runs on from the panel before). */ from?: number; note?: string };
