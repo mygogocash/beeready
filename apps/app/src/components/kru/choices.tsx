@@ -8,14 +8,20 @@ import { CHOICE_LETTERS } from '@/components/question';
 import { SaveButton } from '@/components/kru/save-button';
 import { Diagram } from '@/components/kru/diagram';
 import { keepEquations } from '@/components/kru/equation';
+import { useLessonMarks } from '@/lib/read-mode';
 
-/** Text with **key term** markup: the term is bold on a honey highlight (same size as the text). */
+/**
+ * Text with **key term** markup: the term is bold on a honey highlight (same size as the text), or
+ * only bold in a lesson the learner reads plain. The side padding stays in both, so switching never
+ * moves a word away from handwriting on the page.
+ */
 export function KruRichText({ text, variant = 'body', className = '', testID }: { text: string; variant?: TextVariant; className?: string; testID?: string }) {
+  const plain = useLessonMarks() === 'plain';
   return (
     <Text variant={variant} className={className} testID={testID}>
       {splitHighlights(text).map((run, i) =>
         run.highlight ? (
-          <RNText key={i} className="rounded bg-hive-500 px-1 font-bold">
+          <RNText key={i} className={`rounded px-1 font-bold ${plain ? '' : 'bg-hive-500'}`}>
             {run.text}
           </RNText>
         ) : (

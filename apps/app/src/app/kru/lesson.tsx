@@ -13,7 +13,7 @@ import { KruRichText, QuizRow } from '@/components/kru/choices';
 import { Diagram } from '@/components/kru/diagram';
 import { keepEquations } from '@/components/kru/equation';
 import { LessonInk } from '@/components/kru/ink';
-import { LessonPrintRow } from '@/components/kru/print-row';
+import { LessonSettings } from '@/components/kru/print-row';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { showTabBar } from '@/components/kru/tab-bar';
 import { VOCAB_TOTAL } from '@/lib/vocab-count';
@@ -21,6 +21,7 @@ import { ApiError } from '@/lib/api';
 import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
 import { useCaptureGuard } from '@/lib/capture-guard';
 import { toastError } from '@/lib/kru-toast';
+import { LessonMarks, useReadMode } from '@/lib/read-mode';
 import { refreshKruMe, useKruCatalog, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
 
 function Block({ block }: { block: LessonBlock }) {
@@ -149,6 +150,7 @@ function viewportRect(node: unknown): { top: number; bottom: number } | null {
 function LessonView({ id }: { id: string }) {
   useCaptureGuard();
   const narrow = useWindowDimensions().width < 768;
+  const marks = useReadMode();
   // The lesson-done card: the bee bounces and sparkles once the card comes into view.
   const [cheer, setCheer] = useState(false);
   const lesson = useKruOwnedData((o) => kruApi.lesson(id, o), [id], { toast: false });
@@ -316,6 +318,7 @@ function LessonView({ id }: { id: string }) {
   };
 
   return (
+    <LessonMarks.Provider value={marks}>
     <KruPage testID="kru-lesson" onScroll={onScroll} noByline={!writing}>
       <LessonInk key={me.user.id} userId={me.user.id} lessonId={info.id} title={doc.title} writing={writing} onWritingChange={setWriting} exportLocked={me.trial.state !== 'paid'}>
         {writing ? (
@@ -325,7 +328,7 @@ function LessonView({ id }: { id: string }) {
             <BackLink href={`/kru/part?id=${info.partId}`} label={`กลับ ${part.title}`} />
             <LessonBanner kicker={`${part.title} · ${doc.kicker ?? info.title}`} title={doc.title} subtitle={doc.subtitle} action={<SaveButton kind="lesson" id={info.id} onDark />} />
             <View className="mt-3">
-              <LessonPrintRow label="พิมพ์บทนี้ (A4)" target={{ lessonId: info.id }} owner={me.user.id} paid={me.trial.state === 'paid'} testID="print" />
+              <LessonSettings label="พิมพ์บทนี้ (A4)" target={{ lessonId: info.id }} owner={me.user.id} paid={me.trial.state === 'paid'} testID="print" />
             </View>
           </>
         )}
@@ -459,6 +462,7 @@ function LessonView({ id }: { id: string }) {
         </View>
       </LessonInk>
     </KruPage>
+    </LessonMarks.Provider>
   );
 }
 
