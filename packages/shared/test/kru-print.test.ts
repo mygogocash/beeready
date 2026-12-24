@@ -82,6 +82,17 @@ describe('print pages', () => {
     expect(color).toContain('ใช้ส่วนตัวสำหรับ ผู้ใช้ BeeReady');
   });
 
+  it('prints the plain version with bold key words and no marker behind them', () => {
+    const marked = renderPrintHtml([lesson], { mode: 'color', userName: '', assets });
+    const plain = renderPrintHtml([lesson], { mode: 'color', userName: '', assets, highlight: false });
+    expect(renderPrintHtml([lesson], { mode: 'color', userName: '', assets, highlight: true })).toBe(marked);
+    expect(marked).not.toContain('.p b{background:none');
+    expect(plain).toContain('.p b{background:none');
+    // Same pages and the same words: only the style differs.
+    const body = (html: string) => html.slice(html.indexOf('<body>'));
+    expect(body(plain)).toBe(body(marked));
+  });
+
   it('prints every lesson of a set in order', () => {
     const two = renderPrintHtml([lesson, { ...lesson, doc: { ...lesson.doc, id: 'l2', title: 'บทสอง' } }], { mode: 'bw', userName: 'x', assets });
     expect(two.match(/class="grp"/g)).toHaveLength(6);

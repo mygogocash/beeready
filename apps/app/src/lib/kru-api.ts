@@ -20,6 +20,7 @@ import type {
   NoticePrefs,
   KruOpenAttemptResponse,
   KruPrintResponse,
+  KruSetPrintResponse,
   KruPartId,
   KruProfile,
   KruQuizRequest,
@@ -270,6 +271,8 @@ export const kruApi = {
   /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
   submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef, owner?: string) =>
     request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner, WRITE_DEADLINE_MS),
+  /** A set's questions, without answers, for its printable question paper and answer sheet. */
+  printSet: (id: string, owner?: string) => request<KruSetPrintResponse>('GET', `${K}/sets/${encodeURIComponent(id)}/print`, undefined, owner, READ_DEADLINE_MS),
   /** The lesson with its quiz answers, for the printable A4 pages (lib/kru-print.ts). */
   printLesson: (id: string, owner?: string) => request<KruPrintResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}/print`, undefined, owner, READ_DEADLINE_MS),
   /** Every ready lesson (optionally filtered by part) in one printable file: paid plans only (403 paid_only otherwise). */

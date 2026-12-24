@@ -8,10 +8,9 @@ import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
+import { LessonPrintRow } from '@/components/kru/print-row';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
-import { openPrint } from '@/lib/kru-print';
-import { showToast } from '@/lib/kru-toast';
 
 /**
  * All lessons of a part. Search and filters follow the picked "Airbnb" option: a search box, subject
@@ -282,32 +281,10 @@ export default function AllLessons() {
 
 /**
  * "พิมพ์ทั้งชุด": every lesson in this part in one printable file (save as PDF from the print dialog).
- * Paid plans only (L, 2026-12-15); trial learners see why it is locked. Single lessons print from the lesson page.
+ * Paid plans only (L, 2026-12-15); Single lessons print from the lesson page.
  */
 function PrintAllRow({ partId }: { partId: KruPartId }) {
   const me = useKruMe({ redirect: false, requireProfile: false });
-  const [busy, setBusy] = useState<'color' | 'bw' | null>(null);
   if (!me) return null;
-  const paid = me.trial.state === 'paid';
-  const print = (mode: 'color' | 'bw') => {
-    setBusy(mode);
-    openPrint({ all: true, part: partId }, mode, me.user.id)
-      .then((err) => {
-        if (err) showToast(err, 'error');
-      })
-      .finally(() => setBusy(null));
-  };
-  return (
-    <View className="flex-row flex-wrap items-center gap-2" testID="print-all">
-      <Text variant="small" tone="muted">
-        {paid ? 'พิมพ์ทั้งชุดภาคนี้ (PDF)' : 'พิมพ์ทั้งชุดภาคนี้ (PDF) สำหรับแพ็กเกจแบบชำระเงิน'}
-      </Text>
-      {paid ? (
-        <>
-          <Button variant="outline" size="sm" label="ฉบับสี" busy={busy === 'color'} onPress={() => print('color')} testID="print-all-color" />
-          <Button variant="outline" size="sm" label="ฉบับขาวดำ" busy={busy === 'bw'} onPress={() => print('bw')} testID="print-all-bw" />
-        </>
-      ) : null}
-    </View>
-  );
+  return <LessonPrintRow label="พิมพ์ทั้งชุดภาคนี้ (PDF)" target={{ all: true, part: partId }} owner={me.user.id} paid={me.trial.state === 'paid'} testID="print-all" />;
 }

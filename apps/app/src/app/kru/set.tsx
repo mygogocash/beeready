@@ -6,6 +6,7 @@ import { Platform, View } from 'react-native';
 import { Button, Highlight, Loading, Pill, TimerRow, ErrorState, StickyNote, Text, TextLink } from '@/components/bee';
 
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
+import { SetPrintRow } from '@/components/kru/print-row';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
@@ -275,6 +276,7 @@ export default function SetIntro() {
           มีชุดนี้ที่ทำค้างไว้ "ต่อชุดเดิม" ใช้เวลาเดิมของชุดนั้น ส่วน "เริ่มชุดใหม่" จะทิ้งชุดนั้นแล้วเริ่มใหม่ตามเวลาที่ตั้งไว้
         </Text>
       ) : null}
+      {me ? <SetPrintRow setId={set.id} owner={me.user.id} paid={me.trial.state === 'paid'} /> : null}
     </KruPage>
   );
 }

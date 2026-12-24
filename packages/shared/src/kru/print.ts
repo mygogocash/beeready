@@ -58,6 +58,11 @@ export interface PrintOptions {
   /** The learner's name for the footer ("ใช้ส่วนตัวสำหรับ …"). */
   userName: string;
   assets: PrintAssets;
+  /**
+   * Marker highlights on key words (highlighter and chips). Default true;
+   * false is the plain version: same pages, key words only bold.
+   */
+  highlight?: boolean;
   /** Document title (browser tab, default PDF file name). */
   title?: string;
   /** Open the print dialog once fonts and pictures are ready. Default true. */
@@ -81,7 +86,7 @@ function safeAssets(a: PrintAssets): PrintAssets {
   };
 }
 
-const CHOICE_LABELS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ'];
+export const CHOICE_LABELS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ'];
 
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -219,11 +224,14 @@ td{padding:8px;border-bottom:1px solid var(--line2)}
 `;
 }
 
+/** The plain version: key words stay bold, without the highlighter behind them. */
+const PLAIN_CSS = '.p b{background:none;padding:0}u{background:none;padding:0;font-weight:700}';
+
 /* ---------- units: the pieces the page script packs into pages ---------- */
 
 type Group = 'lesson' | 'questions' | 'answers';
 
-interface Unit {
+export interface PrintUnit {
   html: string;
 }
 
@@ -257,9 +265,9 @@ function blockHtml(b: LessonBlock, bee: { formula: boolean }, assets: PrintAsset
 }
 
 /** The lesson page units: hero, then each section (title kept with its first block; later blocks may split off). */
-function lessonUnits(l: PrintLesson, a: PrintAssets): Unit[] {
+function lessonUnits(l: PrintLesson, a: PrintAssets): PrintUnit[] {
   const d = l.doc;
-  const units: Unit[] = [
+  const units: PrintUnit[] = [
     {
       html: `<div class="hero"><div>${d.kicker ? `<span class="tg">${escapeHtml(d.kicker)}</span>` : ''}<h1>${escapeHtml(d.title)}</h1><p class="sub">${richText(
         d.subtitle,
@@ -275,32 +283,35 @@ function lessonUnits(l: PrintLesson, a: PrintAssets): Unit[] {
   return units;
 }
 
-function questionUnits(l: PrintLesson): Unit[] {
-  const units: Unit[] = [
+/** One question with its choices (two columns, or one when a choice is long). */
+export function questionHtml(q: { prompt: string; choices: string[] }, n: number): string {
+  const one = q.choices.some((c) => c.length > 34) ? ' one' : '';
+  return `<div class="q"><p><span>${n}.</span>${richText(q.prompt)}</p><ol class="ch${one}">${q.choices
+    .map((c, j) => `<li><span class="b">${CHOICE_LABELS[j] ?? j + 1}.</span>${richText(c)}</li>`)
+    .join('')}</ol></div>`;
+}
+
+function questionUnits(l: PrintLesson): PrintUnit[] {
+  const units: PrintUnit[] = [
     {
       html: '<div class="score"><span>วันที่ <i></i></span><span>เวลาที่ใช้ <i></i> นาที</span><span>คะแนน <i></i> / ' + l.questions.length + '</span></div>',
     },
     { html: `<p class="gl0">ลองทำ ${l.questions.length} ข้อ : เลือกคำตอบที่ถูกต้องที่สุด</p>` },
   ];
   l.questions.forEach((q, i) => {
-    const one = q.choices.some((c) => c.length > 34) ? ' one' : '';
-    units.push({
-      html: `<div class="q"><p><span>${i + 1}.</span>${richText(q.prompt)}</p><ol class="ch${one}">${q.choices
-        .map((c, j) => `<li><span class="b">${CHOICE_LABELS[j] ?? j + 1}.</span>${richText(c)}</li>`)
-        .join('')}</ol></div>`,
-    });
+    units.push({ html: questionHtml(q, i + 1) });
   });
   return units;
 }
 
-function answerUnits(l: PrintLesson, a: PrintAssets): Unit[] {
+function answerUnits(l: PrintLesson, a: PrintAssets): PrintUnit[] {
   for (const q of l.questions) {
     if (!Number.isInteger(q.answerIndex) || q.answerIndex < 0 || q.answerIndex >= q.choices.length) {
       throw new Error(`invalid answerIndex for question ${q.id}: ${q.answerIndex}`);
     }
   }
   const short = l.questions.map((q, i) => `${i + 1}. <b>${CHOICE_LABELS[q.answerIndex] ?? q.answerIndex + 1}</b>`).join(' &nbsp; ');
-  const units: Unit[] = [
+  const units: PrintUnit[] = [
     { html: '<p class="gl0">เฉลยละเอียด : ตอบ + วิธีคิด + ดูทุกตัวเลือก</p>' },
     { html: `<div class="pill"><b>เฉลยย่อ</b><span>${short}</span></div>` },
   ];
@@ -421,7 +432,7 @@ const PAGINATE_SCRIPT = `
 `;
 
 /** Waits for fonts and pictures, then paginates (sizes must be final) and prints. */
-function bootScript(autoPrint: boolean): string {
+function bootScript(autoPrint: boolean, sheetScript = ''): string {
   return `
 (function(){
   function imgs(){return Array.prototype.map.call(document.images,function(im){return im.complete?Promise.resolve():new Promise(function(r){im.onload=im.onerror=r;});});}
@@ -429,37 +440,47 @@ function bootScript(autoPrint: boolean): string {
   var guard=new Promise(function(r){setTimeout(r,8000);});
   Promise.race([Promise.all([fonts].concat(imgs())),guard]).then(function(){
     ${PAGINATE_SCRIPT}
+    ${sheetScript}
     ${autoPrint ? 'setTimeout(function(){window.print();},300);' : ''}
   });
 })();`;
 }
 
+/** One run of units on its own pages: page heading, the strip on a page that goes on, and the last strip (if any). */
+export function printGroup(g: { meta: string; more: string; end?: string | null; bee: string; units: PrintUnit[] }): string {
+  return `<div class="grp" data-meta="${escapeHtml(g.meta)}" data-more="${escapeHtml(g.more)}"${g.end ? ` data-end="${escapeHtml(g.end)}"` : ''} data-bee="${escapeHtml(
+    g.bee,
+  )}">${g.units.map((u) => u.html).join('')}</div>`;
+}
+
+/**
+ * The document around the pages: styles, the screen-only bar, the page template and the page script.
+ * `sheets` are ready-made A4 pages (answer sheets) that go after the paginated ones as they are;
+ * `sheetScript` runs once those are in place.
+ */
+export function printDocument(o: PrintOptions & { title: string; groups: string[]; extraCss?: string; sheets?: string; sheetScript?: string }): string {
+  const a = safeAssets(o.assets);
+  const name = escapeHtml(o.userName.trim() || 'ผู้ใช้ BeeReady');
+  const page = `<div class="pg"><div class="top"><img class="logo" src="${escapeHtml(a.logo)}" alt="BeeReady"><span class="meta"></span></div><div class="main"></div><div class="ft"><span class="fm0">BeeReady</span><span class="pn"></span><span>ใช้ส่วนตัวสำหรับ ${name}</span></div></div>`;
+  return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=820"><title>${escapeHtml(o.title)}</title><style>${css(
+    o.mode,
+    a,
+  )}${o.highlight === false ? PLAIN_CSS : ''}${o.extraCss ?? ''}</style></head><body><div class="bar"><span>${o.mode === 'color' ? 'ฉบับสี' : 'ฉบับขาวดำ'} · A4</span><button type="button" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div><template id="pgtpl">${page}</template>${
+    o.sheets ? `<template id="sheets">${o.sheets}</template>` : ''
+  }<div id="pages"></div><div id="src">${o.groups.join('')}</div><script>${bootScript(o.autoPrint !== false, o.sheetScript)}</script></body></html>`;
+}
+
 /** The whole printable document for one or more lessons (the whole set prints every lesson in order). */
 export function renderPrintHtml(lessons: PrintLesson[], o: PrintOptions): string {
   const a = safeAssets(o.assets);
-  const name = escapeHtml(o.userName.trim() || 'ผู้ใช้ BeeReady');
-  const title = escapeHtml(o.title ?? (lessons.length === 1 ? `BeeReady · ${lessons[0]!.doc.title}` : 'BeeReady · บทเรียนทั้งชุด'));
+  const title = o.title ?? (lessons.length === 1 ? `BeeReady · ${lessons[0]!.doc.title}` : 'BeeReady · บทเรียนทั้งชุด');
   const groups: string[] = [];
   for (const l of lessons) {
-    const meta = escapeHtml([l.doc.kicker, l.doc.title].filter(Boolean).join(' · '));
-    const add = (g: Group, units: Unit[]) => {
-      const s = STRIPS[g];
-      const end = s.end(l);
-      groups.push(
-        `<div class="grp" data-meta="${meta}" data-more="${escapeHtml(s.more)}"${end ? ` data-end="${escapeHtml(end)}"` : ''} data-bee="${escapeHtml(
-          a.bees[s.bee],
-        )}">${units.map((u) => u.html).join('')}</div>`,
-      );
-    };
+    const meta = [l.doc.kicker, l.doc.title].filter(Boolean).join(' · ');
+    const add = (g: Group, units: PrintUnit[]) => groups.push(printGroup({ meta, more: STRIPS[g].more, end: STRIPS[g].end(l), bee: a.bees[STRIPS[g].bee], units }));
     add('lesson', lessonUnits(l, a));
     add('questions', questionUnits(l));
     add('answers', answerUnits(l, a));
   }
-  const page = `<div class="pg"><div class="top"><img class="logo" src="${escapeHtml(a.logo)}" alt="BeeReady"><span class="meta"></span></div><div class="main"></div><div class="ft"><span class="fm0">BeeReady</span><span class="pn"></span><span>ใช้ส่วนตัวสำหรับ ${name}</span></div></div>`;
-  return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=820"><title>${title}</title><style>${css(
-    o.mode,
-    a,
-  )}</style></head><body><div class="bar"><span>${o.mode === 'color' ? 'ฉบับสี' : 'ฉบับขาวดำ'} · A4</span><button type="button" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div><template id="pgtpl">${page}</template><div id="pages"></div><div id="src">${groups.join(
-    '',
-  )}</div><script>${bootScript(o.autoPrint !== false)}</script></body></html>`;
+  return printDocument({ ...o, title, groups });
 }
