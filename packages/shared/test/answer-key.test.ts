@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ANSWER_FIELDS,
   type Catalog,
+  FORBIDDEN_ANSWER_FIELDS,
   type KeyedPack,
   PUBLIC_PACK_FIELDS,
   PUBLIC_QUESTION_FIELDS,
@@ -32,9 +33,7 @@ function files(dir: string, ext: RegExp): string[] {
   });
 }
 
-/** Answer-only fields plus snake_case aliases that must never leak in public JSON or HTML. */
-const FORBIDDEN_ANSWER_FIELDS = [...ANSWER_FIELDS, 'ref_rule', 'trap_note'] as const;
-const FORBIDDEN_HTML_FIELD_RE = /\b(?:refRule|trapNote|ref_rule|trap_note)\b/;
+const FORBIDDEN_HTML_FIELD_RE = /\b(?:refRule|trapNote|wrongWhy|ref_rule|trap_note)\b/;
 
 /** Paths (like "questions[3].answerIndex") of every answer field anywhere in a JSON value. */
 function answerFieldPaths(value: unknown, path = ''): string[] {
@@ -68,12 +67,26 @@ const catalog = JSON.parse(readFileSync(join(PUBLIC, 'packs/catalog.v1.json'), '
 const packPaths = catalog.exams.flatMap((e) => [...(e.subjects ?? []).map((s) => s.pack), ...(e.mocks ?? []).map((m) => m.pack)]);
 const sources = packPaths.map((p) => JSON.parse(readFileSync(join(CONTENT, p), 'utf8')) as KeyedPack);
 const kruQuestionsDir = join(CONTENT, 'kru/questions');
-type RawAnswerRecord = { id: string; explanation?: string; refRule?: string; trapNote?: string };
+type RawAnswerRecord = {
+  id: string;
+  explanation?: string;
+  refRule?: string;
+  trapNote?: string;
+  steps?: string[];
+  calc?: string[];
+};
 function extractAnswerTexts(q: RawAnswerRecord): { id: string; text: string }[] {
   const out: { id: string; text: string }[] = [];
   for (const field of ['explanation', 'refRule', 'trapNote'] as const) {
     const text = q[field];
     if (typeof text === 'string' && text.trim().length > 0) out.push({ id: `${q.id}.${field}`, text });
+  }
+  for (const field of ['steps', 'calc'] as const) {
+    const lines = q[field];
+    if (!Array.isArray(lines)) continue;
+    lines.forEach((line, i) => {
+      if (typeof line === 'string' && line.trim().length > 0) out.push({ id: `${q.id}.${field}[${i}]`, text: line });
+    });
   }
   return out;
 }
@@ -92,7 +105,7 @@ const requireDist = Boolean(process.env.CI && process.env.CI !== 'false' && proc
 /** How a string can appear in a bundle: as is, JSON-escaped, or with non-ASCII as \uXXXX escapes. */
 function spellings(s: string): string[] {
   const json = JSON.stringify(s).slice(1, -1);
-  const ascii = json.replace(/[\u0080-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const ascii = json.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return [...new Set([s, json, ascii, ascii.replace(/\\u([0-9a-f]{4})/g, (_m, h: string) => `\\u${h.toUpperCase()}`)])];
 }
 
@@ -110,20 +123,38 @@ describe('packs served to the browser', () => {
       '.questions[0].refRule',
       '.questions[0].trapNote',
     ]);
-    expect(answerFieldPaths({ questions: [{ ref_rule: 'ม.10', trap_note: 'ระวัง' }] })).toEqual([
+    expect(answerFieldPaths({ questions: [{ ref_rule: 'ม.10', trap_note: 'ระวัง', wrongWhy: { 0: 'ผิด' } }] })).toEqual([
       '.questions[0].ref_rule',
       '.questions[0].trap_note',
+      '.questions[0].wrongWhy',
     ]);
   });
 
-  it('excludes refRule/trapNote from PUBLIC_QUESTION_FIELDS and includes them in ANSWER_FIELDS', () => {
+  it('excludes refRule/trapNote/wrongWhy from PUBLIC_QUESTION_FIELDS and includes them in forbidden checks', () => {
     const pubFields = PUBLIC_QUESTION_FIELDS as readonly string[];
     const answerFields = ANSWER_FIELDS as readonly string[];
-    for (const field of ['refRule', 'trapNote', 'ref_rule', 'trap_note']) {
+    const forbiddenFields = FORBIDDEN_ANSWER_FIELDS as readonly string[];
+    for (const field of ['refRule', 'trapNote', 'wrongWhy', 'ref_rule', 'trap_note']) {
       expect(pubFields).not.toContain(field);
+      expect(forbiddenFields).toContain(field);
     }
     expect(answerFields).toContain('refRule');
     expect(answerFields).toContain('trapNote');
+  });
+
+  it('extracts steps and calc texts from keyed questions', () => {
+    expect(
+      extractAnswerTexts({
+        id: 'q-step',
+        explanation: 'concept',
+        steps: ['step one', '  '],
+        calc: ['2 + 2 = 4'],
+      }),
+    ).toEqual([
+      { id: 'q-step.explanation', text: 'concept' },
+      { id: 'q-step.steps[0]', text: 'step one' },
+      { id: 'q-step.calc[0]', text: '2 + 2 = 4' },
+    ]);
   });
 
   it('are exactly the public copy of content/packs (run `bun run packs` after editing content)', () => {
@@ -178,9 +209,17 @@ describe.skipIf(!existsSync(DIST))('built site (apps/app/dist)', () => {
     // Positive control: catalog text that is bundled must be found by the same search.
     const unitDescription = catalog.exams[0]!.subjects![0]!.units[0]!.description;
     expect(texts.some(({ body }) => spellings(unitDescription).some((s) => body.includes(s))), 'catalog text in the bundle').toBe(true);
-    const leaks = explanations.flatMap(({ id, text }) =>
-      texts.filter(({ body }) => spellings(text).some((s) => body.includes(s))).map(({ f }) => `${id} in ${relative(ROOT, f)}`),
-    );
+    const joined = texts.map(({ body }) => body).join('\0');
+    const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const allForms = [...new Set(explanations.flatMap(({ text }) => spellings(text)))];
+    const leaks =
+      allForms.length > 0 && new RegExp(allForms.map(escapeRegExp).join('|')).test(joined)
+        ? explanations.flatMap(({ id, text }) => {
+            const forms = spellings(text);
+            if (!forms.some((s) => joined.includes(s))) return [];
+            return texts.filter(({ body }) => forms.some((s) => body.includes(s))).map(({ f }) => `${id} in ${relative(ROOT, f)}`);
+          })
+        : [];
     expect(leaks).toEqual([]);
-  });
+  }, 30_000);
 });

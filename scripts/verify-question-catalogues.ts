@@ -305,20 +305,67 @@ function scanToolMarkers(
   }
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
-      scanToolMarkers(value[i], `${path}[${i}]`, catalogueId, issues, questionId);
+      const item = value[i];
+      const nextQid =
+        path === `${catalogueId}.questions` &&
+        item &&
+        typeof item === 'object' &&
+        typeof (item as { id?: unknown }).id === 'string'
+          ? (item as { id: string }).id
+          : questionId;
+      scanToolMarkers(item, `${path}[${i}]`, catalogueId, issues, nextQid);
     }
     return;
   }
   if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
-      const nextQid = k === 'id' && typeof v === 'string' && path === 'questions' ? v : questionId;
-      scanToolMarkers(v, `${path}.${k}`, catalogueId, issues, nextQid);
+      scanToolMarkers(v, `${path}.${k}`, catalogueId, issues, questionId);
     }
   }
 }
 
 export function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v.trim().length > 0;
+}
+
+function verifyDistractorExprs(
+  catalogueId: string,
+  q: QuestionItem,
+  distractorExprs: Record<string, string>,
+  tol: number,
+  issues: ValidationIssue[],
+): void {
+  for (const [idxStr, dExpr] of Object.entries(distractorExprs)) {
+    const dIdx = Number(idxStr);
+    if (!Number.isInteger(dIdx) || dIdx < 0 || dIdx > 3 || dIdx === q.answerIndex) {
+      issues.push({
+        catalogueId,
+        questionId: q.id,
+        code: 'verify-bad-distractor-key',
+        message: `distractorExprs key "${idxStr}" must be a wrong choice index`,
+      });
+      continue;
+    }
+    try {
+      const dComputed = evalSafeArithmetic(dExpr);
+      const dChoiceNum = extractChoiceNumber(q.choices[dIdx] ?? '');
+      if (dChoiceNum === null || Math.abs(dChoiceNum - dComputed) > tol) {
+        issues.push({
+          catalogueId,
+          questionId: q.id,
+          code: 'verify-distractor-mismatch',
+          message: `Distractor [${dIdx}] "${q.choices[dIdx]}" does not match distractorExpr "${dExpr}" = ${dComputed}`,
+        });
+      }
+    } catch (err) {
+      issues.push({
+        catalogueId,
+        questionId: q.id,
+        code: 'verify-bad-distractor-expr',
+        message: `Failed to evaluate distractorExpr "${dExpr}": ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }
 }
 
 function verifyQuestionMath(
@@ -389,37 +436,76 @@ function verifyQuestionMath(
       }
     }
     if (v.distractorExprs) {
-      for (const [idxStr, dExpr] of Object.entries(v.distractorExprs)) {
-        const dIdx = Number(idxStr);
-        if (!Number.isInteger(dIdx) || dIdx < 0 || dIdx > 3 || dIdx === q.answerIndex) {
-          issues.push({
-            catalogueId,
-            questionId: q.id,
-            code: 'verify-bad-distractor-key',
-            message: `distractorExprs key "${idxStr}" must be a wrong choice index`,
-          });
-          continue;
-        }
-        try {
-          const dComputed = evalSafeArithmetic(dExpr);
-          const dChoiceNum = extractChoiceNumber(q.choices[dIdx] ?? '');
-          if (dChoiceNum === null || Math.abs(dChoiceNum - dComputed) > tol) {
-            issues.push({
-              catalogueId,
-              questionId: q.id,
-              code: 'verify-distractor-mismatch',
-              message: `Distractor [${dIdx}] "${q.choices[dIdx]}" does not match distractorExpr "${dExpr}" = ${dComputed}`,
-            });
-          }
-        } catch (err) {
-          issues.push({
-            catalogueId,
-            questionId: q.id,
-            code: 'verify-bad-distractor-expr',
-            message: `Failed to evaluate distractorExpr "${dExpr}": ${err instanceof Error ? err.message : String(err)}`,
-          });
-        }
+      verifyDistractorExprs(catalogueId, q, v.distractorExprs, tol, issues);
+    }
+    return true;
+  }
+
+  if (v.type === 'sequence') {
+    if (!Array.isArray(v.sequence) || v.sequence.length === 0 || v.sequence.some((n) => typeof n !== 'number' || !Number.isFinite(n))) {
+      issues.push({
+        catalogueId,
+        questionId: q.id,
+        code: 'verify-missing-sequence',
+        message: 'sequence verify requires a non-empty array of finite numbers',
+      });
+      return false;
+    }
+    const idx = v.blankIndex ?? v.sequence.length - 1;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= v.sequence.length) {
+      issues.push({
+        catalogueId,
+        questionId: q.id,
+        code: 'verify-sequence-mismatch',
+        message: `verify.blankIndex ${String(idx)} out of range for sequence length ${v.sequence.length}`,
+      });
+      return false;
+    }
+    const target = v.sequence[idx];
+    if (isNonEmptyString(v.expr)) {
+      let computed: number;
+      try {
+        computed = evalSafeArithmetic(v.expr);
+      } catch (err) {
+        issues.push({
+          catalogueId,
+          questionId: q.id,
+          code: 'verify-bad-expr',
+          message: `Failed to evaluate sequence expr "${v.expr}": ${err instanceof Error ? err.message : String(err)}`,
+        });
+        return false;
       }
+      if (Math.abs(computed - target) > tol) {
+        issues.push({
+          catalogueId,
+          questionId: q.id,
+          code: 'verify-sequence-mismatch',
+          message: `verify.expr "${v.expr}" (${computed}) does not match verify.sequence[${idx}] (${target})`,
+        });
+        return false;
+      }
+    }
+    if (v.expectedNumber !== undefined && (typeof v.expectedNumber !== 'number' || !Number.isFinite(v.expectedNumber) || Math.abs(v.expectedNumber - target) > tol)) {
+      issues.push({
+        catalogueId,
+        questionId: q.id,
+        code: 'verify-sequence-mismatch',
+        message: `verify.expectedNumber (${String(v.expectedNumber)}) does not match verify.sequence[${idx}] (${target})`,
+      });
+      return false;
+    }
+    const choiceNum = extractChoiceNumber(ansChoice);
+    if (choiceNum === null || Math.abs(choiceNum - target) > tol) {
+      issues.push({
+        catalogueId,
+        questionId: q.id,
+        code: 'verify-choice-mismatch',
+        message: `Answer choice "${ansChoice}" (parsed ${String(choiceNum)}) does not match verify.sequence[${idx}] (${target})`,
+      });
+      return false;
+    }
+    if (v.distractorExprs) {
+      verifyDistractorExprs(catalogueId, q, v.distractorExprs, tol, issues);
     }
     return true;
   }
@@ -495,6 +581,12 @@ function verifyQuestionMath(
     return true;
   }
 
+  issues.push({
+    catalogueId,
+    questionId: q.id,
+    code: 'verify-unsupported-type',
+    message: `Unsupported verify.type "${String((v as { type?: unknown }).type)}"`,
+  });
   return false;
 }
 
@@ -577,6 +669,12 @@ export function validateAllCatalogues(catalogues: CatalogueFile[]): ValidationRe
     let verifiedMath = 0;
 
     for (const q of cat.questions ?? []) {
+      if (isNonEmptyString(q?.id) && !questionsById.has(q.id)) {
+        questionsById.set(q.id, q);
+      }
+    }
+
+    for (const q of cat.questions ?? []) {
       if (!isNonEmptyString(q.id)) {
         issues.push({ catalogueId: cid, code: 'invalid-question-id', message: 'Question missing id' });
         continue;
@@ -585,7 +683,6 @@ export function validateAllCatalogues(catalogues: CatalogueFile[]): ValidationRe
         issues.push({ catalogueId: cid, questionId: q.id, code: 'duplicate-question-id', message: `Duplicate question id "${q.id}"` });
       }
       globalIds.add(q.id);
-      questionsById.set(q.id, q);
 
       if (!VALID_KINDS.has(q.kind)) {
         issues.push({ catalogueId: cid, questionId: q.id, code: 'invalid-kind', message: `Invalid kind "${q.kind}"` });
@@ -715,7 +812,12 @@ export function validateAllCatalogues(catalogues: CatalogueFile[]): ValidationRe
             if (!isNonEmptyString(step.lessonId) || !isNonEmptyString(step.methodId) || !isNonEmptyString(step.note)) {
               issues.push({ catalogueId: cid, questionId: q.id, code: 'chained-incomplete-step', message: `chain.${label} missing lessonId/methodId/note` });
             }
-            if (isNonEmptyString(step.lessonId) && !q.explanation.includes(step.lessonId) && !q.explanation.includes(step.methodId)) {
+            if (
+              isNonEmptyString(q.explanation) &&
+              isNonEmptyString(step.lessonId) &&
+              !q.explanation.includes(step.lessonId) &&
+              !(isNonEmptyString(step.methodId) && q.explanation.includes(step.methodId))
+            ) {
               issues.push({ catalogueId: cid, questionId: q.id, code: 'chained-explanation-missing-lesson', message: `explanation must name ${step.lessonId} or ${step.methodId}` });
             }
           }
@@ -728,7 +830,9 @@ export function validateAllCatalogues(catalogues: CatalogueFile[]): ValidationRe
           issues.push({ catalogueId: cid, questionId: q.id, code: 'invalid-reskin', message: 'reskin requires seedId, keptStructure, and >= 2 changedElements' });
         } else {
           const seed = questionsById.get(q.reskin.seedId);
-          if (seed && normalizeText(seed.prompt) === normalizeText(q.prompt)) {
+          if (!seed) {
+            issues.push({ catalogueId: cid, questionId: q.id, code: 'unknown-reskin-seed', message: `reskin seedId "${q.reskin.seedId}" not found in catalogue` });
+          } else if (isNonEmptyString(q.prompt) && isNonEmptyString(seed.prompt) && normalizeText(seed.prompt) === normalizeText(q.prompt)) {
             issues.push({ catalogueId: cid, questionId: q.id, code: 'reskin-identical-prompt', message: `reskin prompt must differ from seed "${seed.id}"` });
           }
         }

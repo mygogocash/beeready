@@ -93,8 +93,8 @@ export function usernameError(u: string): string | null {
   if (u.length < USERNAME_MIN || u.length > USERNAME_MAX) return `ชื่อผู้ใช้ยาว ${USERNAME_MIN}-${USERNAME_MAX} ตัว`;
   if (!USERNAME_RE.test(u)) return 'ใช้ได้เฉพาะ a-z, 0-9, _ และ .';
   if (!/[a-z]/.test(u)) return 'ต้องมีตัวอักษรอังกฤษอย่างน้อย 1 ตัว';
-  // "_admin" and ".support" read as the official name too.
-  if (USERNAME_RESERVED.has(u.replace(/^[_.]+/, ''))) return 'ชื่อนี้ใช้ไม่ได้ ลองชื่ออื่น';
+  // "_admin", "admin_" and ".support." read as the official name too.
+  if (USERNAME_RESERVED.has(u.replace(/^[_.]+|[_.]+$/g, ''))) return 'ชื่อนี้ใช้ไม่ได้ ลองชื่ออื่น';
   return null;
 }
 
@@ -154,10 +154,14 @@ export function parseKruProfile(
   if (!nickname) errors.nickname = 'กรอกชื่อเล่น';
   else if ([...nickname].length > NICKNAME_MAX) errors.nickname = `ชื่อเล่นยาวได้ไม่เกิน ${NICKNAME_MAX} ตัวอักษร`;
   let username: string | undefined;
-  if (o.username !== undefined && o.username !== '') {
-    username = normalizeUsername(o.username);
-    const ue = usernameError(username);
-    if (ue) errors.username = ue;
+  if (o.username !== undefined && o.username !== null) {
+    if (typeof o.username !== 'string') {
+      errors.username = 'ชื่อผู้ใช้ไม่ถูกต้อง';
+    } else if (o.username.trim() !== '') {
+      username = normalizeUsername(o.username);
+      const ue = usernameError(username);
+      if (ue) errors.username = ue;
+    }
   }
   const fullName = cleanLine(o.fullName);
   if ([...fullName].length > FULL_NAME_MAX) errors.fullName = `ชื่อยาวได้ไม่เกิน ${FULL_NAME_MAX} ตัวอักษร`;

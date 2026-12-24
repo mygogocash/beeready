@@ -13,13 +13,18 @@ const flagKey = (id: string) => `f:${id}`;
 /** Most stamps a state keeps: two per question, far above any set's size. */
 export const MAX_ATTEMPT_STAMPS = 1000;
 
+/** Ceiling for accepted timestamps, leaving headroom so `newest + 1` stays a safe integer. */
+export const MAX_ATTEMPT_STAMP = Number.MAX_SAFE_INTEGER - 1_000_000;
+
 /**
  * `next` with every answer and flag that differs from `prev` stamped `now` (or just after the
- * newest stamp `prev` holds, so a slow clock can't make a change older than the one before it).
+ * newest stamp held by `prev` or `next`, so a slow clock can't make a change older than one before it).
  */
 export function stampChanges(prev: KruAttemptState, next: KruAttemptState, now: number): KruAttemptState {
   const at = { ...(prev.at ?? {}), ...(next.at ?? {}) };
-  const newest = Math.max(0, ...Object.values(prev.at ?? {}));
+  let newest = 0;
+  for (const v of Object.values(prev.at ?? {})) if (v > newest) newest = v;
+  for (const v of Object.values(next.at ?? {})) if (v > newest) newest = v;
   const t = Math.max(now, newest + 1);
   for (const id of new Set([...Object.keys(prev.answers), ...Object.keys(next.answers)])) {
     if ((prev.answers[id] ?? null) !== (next.answers[id] ?? null)) at[answerKey(id)] = t;
@@ -74,7 +79,7 @@ export function parseAttemptStamps(v: unknown, questionIds: ReadonlySet<string>)
   for (const [k, t] of entries) {
     const id = k.slice(2);
     if (!(k.startsWith('a:') || k.startsWith('f:')) || !questionIds.has(id)) return null;
-    if (typeof t !== 'number' || !Number.isSafeInteger(t) || t < 0) return null;
+    if (typeof t !== 'number' || !Number.isSafeInteger(t) || t < 0 || t > MAX_ATTEMPT_STAMP) return null;
     out[k] = t;
   }
   return out;

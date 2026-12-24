@@ -21,6 +21,7 @@
  */
 
 import type { LessonBlock, LessonDoc } from './lesson';
+import { sanitizeSafeSvg } from './svg-sanitize';
 
 export type PrintMode = 'color' | 'bw';
 
@@ -231,9 +232,11 @@ function blockHtml(b: LessonBlock, bee: { formula: boolean }, assets: PrintAsset
   switch (b.type) {
     case 'paragraph':
       return `<p class="p">${richText(b.text)}</p>`;
-    case 'diagram':
-      // Our own SVG from the lesson file (never user input), drawn in its wide layout.
-      return `<div class="dg" role="img" aria-label="${escapeHtml(b.alt)}">${b.svg.wide}${(b.calc ?? []).map((l) => `<p class="p">${escapeHtml(l)}</p>`).join('')}</div>`;
+    case 'diagram': {
+      const safeSvg = sanitizeSafeSvg(b.svg.wide);
+      const calc = (b.calc ?? []).map((l) => `<p class="p">${escapeHtml(l)}</p>`).join('');
+      return `<div class="dg" role="img" aria-label="${escapeHtml(b.alt)}">${safeSvg ?? ''}${calc}</div>`;
+    }
     case 'formula': {
       const img = bee.formula ? `<img src="${escapeHtml(assets.bees.point)}" alt="">` : '';
       bee.formula = false;
@@ -399,8 +402,8 @@ const PAGINATE_SCRIPT = `
         var head=u.cloneNode(true);var hb=head.querySelectorAll(':scope>.blk');for(var r=hb.length-1;r>=0;r--)head.removeChild(hb[r]);
         var placed=0;
         main.appendChild(head);head.classList.add('u');
-        for(var b=0;b<blocks.length;b++){head.appendChild(blocks[b].cloneNode(true));if(used()>avail-stripH+0.5){head.removeChild(head.lastElementChild);break;}placed++;}
-        if(placed===0){if(main.children.length===0){head.appendChild(blocks[0].cloneNode(true));placed=1;}else{main.removeChild(head);}}
+        for(var b=0;b<blocks.length;b++){head.appendChild(blocks[b].cloneNode(true));if(used()>avail-reserve+0.5){head.removeChild(head.lastElementChild);break;}placed++;}
+        if(placed===0){if(main.children.length===1){head.appendChild(blocks[0].cloneNode(true));placed=1;}else{main.removeChild(head);}}
         if(placed>0&&placed<blocks.length){
           var rest=u.cloneNode(true);var rh=rest.querySelector(':scope>h2');if(rh)rest.removeChild(rh);
           var rb=rest.querySelectorAll(':scope>.blk');for(var x=0;x<placed;x++)rest.removeChild(rb[x]);

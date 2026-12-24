@@ -51,15 +51,36 @@ jobs:
           fi
           echo "typecheck, test, build and e2e smoke passed on $GITHUB_SHA."
 
+  build-web:
+    name: build web bundle
+    needs: ci-passed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Web export (Expo)
+        run: bun run app:export
+      - name: Upload web-dist artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: apps/app/dist
+          retention-days: 7
+          if-no-files-found: error
+
   staging:
     name: deploy app to staging
-    needs: ci-passed
+    needs: build-web
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/deploy-app.yml
     with:
       mode: staging
+      web-artifact: web-dist
       smoke-scope: ${{ inputs.full_e2e && 'full' || 'core' }}
     secrets: inherit
 
@@ -72,4 +93,5 @@ jobs:
     uses: ./.github/workflows/deploy-app.yml
     with:
       mode: prod
+      web-artifact: web-dist
     secrets: inherit

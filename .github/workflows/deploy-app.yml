@@ -70,7 +70,7 @@ jobs:
         uses: ./.github/actions/dev-gate
         with:
           target: app
-          paths: 'apps/app/|apps/worker/|\.github/workflows/deploy-app\.yml$'
+          paths: 'apps/app/|apps/worker/|scripts/rename-plus-chunks\.ts$|\.github/workflows/deploy-app\.yml$'
 
       - name: Staging deploys the commit it was started on
         if: inputs.mode != 'dev'

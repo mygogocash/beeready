@@ -160,7 +160,8 @@ export function headAnalyticsScript(webAnalyticsTokens: Readonly<Record<string, 
     `(function(){var d=document.documentElement;` +
     `try{var c=JSON.parse(localStorage.getItem(${JSON.stringify(CONSENT_KEY)})||'null');` +
     `if(c&&c.v===${CONSENT_VERSION}&&(c.choice==='all'||c.choice==='essential'))d.classList.add('bee-consent-set')}catch(e){}` +
-    `try{var t=${JSON.stringify(tokens)}[location.hostname];if(t){var s=document.createElement('script');` +
+    `try{var m=${JSON.stringify(tokens)};var h=Object.prototype.hasOwnProperty;` +
+    `var t=(h.call(m,location.host)&&m[location.host])||(h.call(m,location.hostname)&&m[location.hostname]);if(t){var s=document.createElement('script');` +
     `s.defer=true;s.src=${JSON.stringify(WEB_ANALYTICS_BEACON_SRC)};` +
     `s.setAttribute('data-cf-beacon',JSON.stringify({token:t,spa:true}));document.head.appendChild(s)}}catch(e){}})();`
   );

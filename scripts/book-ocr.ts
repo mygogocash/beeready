@@ -18,8 +18,9 @@
  *     [--engine auto|vision|tesseract]
  *     [--dry-run] [--skip-safety-check]
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { cpus } from 'node:os';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -476,8 +477,16 @@ export function groupPhotoFiles(
 
   if (rootPhotos.length > 0) {
     rootPhotos.sort(naturalCompare);
+    const baseSlug = sanitizeBookSlug(options.bookName ?? 'root');
+    const used = new Set(sortedBooks);
+    let rootBook = baseSlug;
+    if (used.has(rootBook)) {
+      let suffix = 2;
+      while (used.has(`${baseSlug}-${suffix}`)) suffix += 1;
+      rootBook = `${baseSlug}-${suffix}`;
+    }
     groups.push({
-      book: sanitizeBookSlug(options.bookName ?? 'root'),
+      book: rootBook,
       files: rootPhotos,
     });
   }
@@ -689,12 +698,88 @@ function ensureVisionBinary(outDir: string): string | null {
   return binPath;
 }
 
-function convertHeicIfNeeded(
+export const DEFAULT_OCR_CONCURRENCY = Math.max(1, Math.min(4, cpus().length || 2));
+
+const MAX_OUTPUT_BYTES = 20 * 1024 * 1024;
+
+function runCommandAsync(cmd: string, args: string[], label: string): Promise<string> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      rejectPromise(err);
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > MAX_OUTPUT_BYTES) {
+        child.kill();
+        fail(new Error(`${label} exceeded maxBuffer (${MAX_OUTPUT_BYTES} bytes)`));
+        return;
+      }
+      stdoutChunks.push(chunk);
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderrChunks.reduce((n, b) => n + b.length, 0) < 1024 * 1024) {
+        stderrChunks.push(chunk);
+      }
+    });
+    child.on('error', (err) => fail(new Error(`${label} failed to spawn: ${err.message}`)));
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      if (code !== 0) {
+        rejectPromise(new Error(`${label} failed: ${stderr.trim() || stdout.trim()}`));
+        return;
+      }
+      resolvePromise(stdout);
+    });
+  });
+}
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  if (items.length === 0) return results;
+  const concurrency = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+  let firstError: unknown;
+  let hasError = false;
+  const runners = Array.from({ length: concurrency }, async () => {
+    while (!hasError) {
+      const idx = nextIndex++;
+      if (idx >= items.length) return;
+      try {
+        results[idx] = await worker(items[idx]!, idx);
+      } catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+      }
+    }
+  });
+  await Promise.all(runners);
+  if (hasError) throw firstError;
+  return results;
+}
+
+async function convertHeicIfNeeded(
   srcPath: string,
   book: string,
   pageNumber: number,
   outDir: string,
-): string {
+): Promise<string> {
   const ext = extname(srcPath).toLowerCase();
   if (!HEIC_EXTENSIONS.has(ext)) return srcPath;
 
@@ -707,35 +792,27 @@ function convertHeicIfNeeded(
   const needsConvert =
     !existsSync(dstPath) || statSync(srcPath).mtimeMs > statSync(dstPath).mtimeMs;
   if (needsConvert) {
-    const res = spawnSync('sips', ['-s', 'format', 'jpeg', srcPath, '--out', dstPath], {
-      encoding: 'utf8',
-    });
-    if (res.status !== 0) {
-      throw new Error(`sips conversion failed for ${srcPath}: ${res.stderr.trim() || res.stdout.trim()}`);
-    }
+    await runCommandAsync(
+      'sips',
+      ['-s', 'format', 'jpeg', srcPath, '--out', dstPath],
+      `sips conversion for ${srcPath}`,
+    );
   }
   return dstPath;
 }
 
-function runOcr(imagePath: string, engine: ResolvedOcrEngine, visionBinary: string | null): string {
+async function runOcr(imagePath: string, engine: ResolvedOcrEngine, visionBinary: string | null): Promise<string> {
   if (engine === 'vision') {
     const cmd = visionBinary ?? 'swift';
     const args = visionBinary ? [imagePath] : [VISION_SWIFT_SCRIPT, imagePath];
-    const res = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
-    if (res.status !== 0) {
-      throw new Error(`Vision OCR failed for ${imagePath}: ${res.stderr.trim() || res.stdout.trim()}`);
-    }
-    return res.stdout;
+    return runCommandAsync(cmd, args, `Vision OCR for ${imagePath}`);
   }
 
-  const res = spawnSync('tesseract', [imagePath, 'stdout', '-l', 'tha+eng'], {
-    encoding: 'utf8',
-    maxBuffer: 20 * 1024 * 1024,
-  });
-  if (res.status !== 0) {
-    throw new Error(`Tesseract OCR failed for ${imagePath}: ${res.stderr.trim() || res.stdout.trim()}`);
-  }
-  return res.stdout;
+  return runCommandAsync(
+    'tesseract',
+    [imagePath, 'stdout', '-l', 'tha+eng'],
+    `Tesseract OCR for ${imagePath}`,
+  );
 }
 
 function parseCliArgs(argv: string[]): CliOptions {
@@ -796,7 +873,7 @@ function printUsage(): void {
   );
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
   if (options.help) {
     printUsage();
@@ -867,25 +944,34 @@ function main(): void {
   const visionBinary = engine === 'vision' ? ensureVisionBinary(outCheck.resolvedPath) : null;
 
   for (const group of groups) {
-    const pages: PageRecord[] = [];
-    const blocks: string[] = [];
+    console.log(
+      `\nProcessing "${group.book}" (${group.files.length} pages, concurrency=${DEFAULT_OCR_CONCURRENCY})...`,
+    );
+    let completed = 0;
+    const processed = await mapWithConcurrency(
+      group.files,
+      DEFAULT_OCR_CONCURRENCY,
+      async (relFile, i) => {
+        const pageNumber = i + 1;
+        const originalFilename = posix.basename(relFile);
+        const srcPath = join(inCheck.resolvedPath, relFile);
+        const ocrInputPath = await convertHeicIfNeeded(srcPath, group.book, pageNumber, outCheck.resolvedPath);
+        const text = await runOcr(ocrInputPath, engine as ResolvedOcrEngine, visionBinary);
 
-    console.log(`\nProcessing "${group.book}" (${group.files.length} pages)...`);
-    for (let i = 0; i < group.files.length; i += 1) {
-      const relFile = group.files[i];
-      const pageNumber = i + 1;
-      const originalFilename = posix.basename(relFile);
-      const srcPath = join(inCheck.resolvedPath, relFile);
-      const ocrInputPath = convertHeicIfNeeded(srcPath, group.book, pageNumber, outCheck.resolvedPath);
-      const text = runOcr(ocrInputPath, engine as ResolvedOcrEngine, visionBinary);
+        completed += 1;
+        if (completed % 25 === 0 || completed === group.files.length) {
+          console.log(`  [${group.book}] ${completed}/${group.files.length}`);
+        }
 
-      pages.push({ page: pageNumber, filename: originalFilename, text });
-      blocks.push(formatPageBlock(pageNumber, originalFilename, text));
+        return {
+          page: { page: pageNumber, filename: originalFilename, text } satisfies PageRecord,
+          block: formatPageBlock(pageNumber, originalFilename, text),
+        };
+      },
+    );
 
-      if (pageNumber % 25 === 0 || pageNumber === group.files.length) {
-        console.log(`  [${group.book}] ${pageNumber}/${group.files.length}`);
-      }
-    }
+    const pages = processed.map((item) => item.page);
+    const blocks = processed.map((item) => item.block);
 
     const txtPath = join(outCheck.resolvedPath, `${group.book}.txt`);
     const indexPath = join(outCheck.resolvedPath, `${group.book}-index.json`);
@@ -901,14 +987,12 @@ function main(): void {
 }
 
 if (import.meta.main) {
-  try {
-    main();
-  } catch (err) {
+  main().catch((err: unknown) => {
     if (err instanceof SafetyGuardError) {
       console.error(err.message);
       process.exit(err.exitCode);
     }
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
-  }
+  });
 }

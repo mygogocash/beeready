@@ -3,6 +3,7 @@ import type { KruFlashcard } from './api';
 import type { KruLessonInfo, KruPartId, KruSetInfo } from './catalog';
 import { type LessonDoc, validateLesson } from './lesson';
 import { type KruMajorId, isKruMajorId } from './majors';
+import { validateSafeSvg } from './svg-sanitize';
 
 /**
  * Private R2 object layout and runtime validators for the Wave 2 ครูผู้ช่วย live question bank.
@@ -18,7 +19,13 @@ export const KRU_R2_FLASHCARDS_KEY = 'kru/live/flashcards.json';
 /** Same slug rule enforced by Payload Admin `Lessons` collection. */
 export const KRU_LESSON_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 
+/** Slug rule for R2 track shard IDs to prevent path traversal or unexpected object keys. */
+export const KRU_TRACK_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+
 export function kruTrackKey(trackId: string): string {
+  if (typeof trackId !== 'string' || !KRU_TRACK_SLUG_RE.test(trackId)) {
+    throw new Error(`invalid track id: ${String(trackId)}`);
+  }
   return `${KRU_R2_PREFIX}/tracks/${trackId}.json`;
 }
 
@@ -109,8 +116,8 @@ function isOptionalMajorId(value: unknown): boolean {
 
 function isTrackSummary(value: unknown): value is KruR2TrackSummary {
   if (!isRecord(value)) return false;
-  if (!isNonEmptyString(value.id)) return false;
-  if (!isNonEmptyString(value.key)) return false;
+  if (!isNonEmptyString(value.id) || !KRU_TRACK_SLUG_RE.test(value.id)) return false;
+  if (!isNonEmptyString(value.key) || value.key !== kruTrackKey(value.id)) return false;
   if (typeof value.partId !== 'string' || !PART_IDS.has(value.partId)) return false;
   if (!isNonEmptyString(value.subjectId)) return false;
   if (!isOptionalMajorId(value.majorId)) return false;
@@ -147,6 +154,15 @@ function isDifficulty(value: unknown): boolean {
   return value === undefined || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5);
 }
 
+function isQuestionTable(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.caption !== undefined && typeof value.caption !== 'string') return false;
+  if (!Array.isArray(value.header) || value.header.length === 0 || !value.header.every((h) => typeof h === 'string')) return false;
+  if (!Array.isArray(value.rows)) return false;
+  const headerLen = value.header.length;
+  return value.rows.every((r) => Array.isArray(r) && r.length === headerLen && r.every((c) => typeof c === 'string'));
+}
+
 function isKeyedQuestion(value: unknown): value is KeyedQuestion {
   if (!isRecord(value)) return false;
   if (!isNonEmptyString(value.id)) return false;
@@ -163,6 +179,14 @@ function isKeyedQuestion(value: unknown): value is KeyedQuestion {
   if (value.trapNote !== undefined && typeof value.trapNote !== 'string') return false;
   if (value.hint !== undefined && typeof value.hint !== 'string') return false;
   if (value.passage !== undefined && typeof value.passage !== 'string') return false;
+  if (value.table !== undefined && !isQuestionTable(value.table)) return false;
+  if (value.steps !== undefined && !isStringArray(value.steps)) return false;
+  if (value.calc !== undefined && !isStringArray(value.calc)) return false;
+  if (value.diagram !== undefined) {
+    if (!isRecord(value.diagram)) return false;
+    if (typeof value.diagram.wide !== 'string' || typeof value.diagram.phone !== 'string') return false;
+    if (validateSafeSvg(value.diagram.wide).length > 0 || validateSafeSvg(value.diagram.phone).length > 0) return false;
+  }
   return true;
 }
 
@@ -209,7 +233,7 @@ export function isKruR2LessonFile(value: unknown): value is KruR2LessonFile {
 export function isKruR2TrackShard(value: unknown): value is KruR2TrackShard {
   if (!isRecord(value)) return false;
   if (!isNonEmptyString(value.version)) return false;
-  if (!isNonEmptyString(value.trackId)) return false;
+  if (!isNonEmptyString(value.trackId) || !KRU_TRACK_SLUG_RE.test(value.trackId)) return false;
   if (typeof value.partId !== 'string' || !PART_IDS.has(value.partId)) return false;
   if (!isNonEmptyString(value.subjectId)) return false;
   if (!isOptionalMajorId(value.majorId)) return false;

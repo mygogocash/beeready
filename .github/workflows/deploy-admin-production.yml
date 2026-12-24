@@ -24,8 +24,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci-passed:
+    name: CI checks passed on this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: main only; CI green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Deploy admin (production) runs from main only (got $GITHUB_REF)."
+            exit 1
+          fi
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+          passed="$(for id in $runs; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
+          done | sort -u)"
+          missing=()
+          for check in typecheck test build "e2e smoke"; do
+            grep -qxF "$check" <<<"$passed" || missing+=("$check")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Not passed on $GITHUB_SHA yet: ${missing[*]}. Wait for CI, or deploy a commit where the four checks passed."
+            exit 1
+          fi
+          echo "typecheck, test, build and e2e smoke passed on $GITHUB_SHA."
+
   deploy:
     name: deploy admin to production
+    needs: ci-passed
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -35,8 +66,6 @@ jobs:
     env:
       WRANGLER_SEND_METRICS: "false"
       CF_SEND_TELEMETRY: "false"
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_ENV: prod
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,6 +75,13 @@ jobs:
       - name: Worker types for the Next.js build
         working-directory: apps/admin
         run: bunx wrangler types --config wrangler.jsonc
+      - name: Restore Next.js build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/admin/.next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}-${{ github.sha }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}-
       # Build before touching the database so a broken build never changes it.
       - name: Build (OpenNext)
         working-directory: apps/admin
@@ -53,8 +89,12 @@ jobs:
       - name: Set the shared admin tokens on both Workers
         if: inputs.set_tokens
         working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          umask 077
           t1=$(openssl rand -hex 32); t2=$(openssl rand -hex 32)
           echo "::add-mask::$t1"; echo "::add-mask::$t2"
           printf %s "$t1" | bunx wrangler secret put SETTINGS_WRITE_TOKEN --config wrangler.jsonc --env prod
@@ -64,17 +104,26 @@ jobs:
           w="$GITHUB_WORKSPACE/node_modules/.bin/wrangler"
           (cd "$RUNNER_TEMP" && printf %s "$t1" | env -u CLOUDFLARE_ENV "$w" secret put SETTINGS_WRITE_TOKEN --name beeready-prod)
           (cd "$RUNNER_TEMP" && printf %s "$t2" | env -u CLOUDFLARE_ENV "$w" secret put REPORTS_READ_TOKEN --name beeready-prod)
-          echo "T1=$t1" >> "$RUNNER_TEMP/tokens.env"
+          printf 'T1=%s\n' "$t1" > "$RUNNER_TEMP/tokens.env"
       - name: Migrate the admin database
         working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: bun run migrate:prod
       - name: Import content (skips what exists)
         working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           bun run import:packs:prod
           bun run import:kru:prod
       - name: Deploy beeready-admin-prod
         working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx wrangler deploy --config wrangler.jsonc --env prod
       - name: Check
         run: |
@@ -90,3 +139,6 @@ jobs:
             echo "beeready.ing admin API with the new token: $api"
             [[ "$api" == 200 ]]
           fi
+      - name: Remove temporary tokens file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/tokens.env"
