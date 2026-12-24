@@ -48,6 +48,24 @@ function takeLandingCarry(): { name?: string; email?: string } {
   }
 }
 
+const STEP2_KEY = 'br-reg-step2';
+function step2Pending(): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(STEP2_KEY) === '1';
+  } catch {
+    return true; // storage blocked: keep the old behaviour (show step 2)
+  }
+}
+function markStep2Pending(on: boolean) {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (on) sessionStorage.setItem(STEP2_KEY, '1');
+    else sessionStorage.removeItem(STEP2_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 export default function Register() {
   // name / email: carried from the landing page's sign-up card (/landing).
   const { step, name: nameParam, email: emailParam } = useLocalSearchParams<{ step?: string; name?: string; email?: string }>();
@@ -59,7 +77,9 @@ export default function Register() {
   const me = useKruMe({ redirect: false, requireProfile: false });
   useEffect(() => funnel('register_start', { once: true }), []);
   // Someone who already joined never sees step 1 again: it would replace their saved profile.
-  const done = !!me?.profile && step !== '2';
+  // Step 2 is only for the account step 1 just made (this tab remembers that): a finished account
+  // that opens /register?step=2 goes home.
+  const done = !!me?.profile && !(step === '2' && step2Pending());
   useEffect(() => {
     if (!done) return;
     // Picked a paid plan on /plans (LINE mini app): on to paying for it.
@@ -214,7 +234,10 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
       }
       const plan = getPlanIntent();
       if (plan) await payForPick(plan);
-      else router.replace('/register?step=2');
+      else {
+        markStep2Pending(true);
+        router.replace('/register?step=2');
+      }
     } catch (err) {
       setErrors({ form: formError(err) ?? '', ...fieldErrors(err) });
     } finally {
@@ -374,6 +397,7 @@ function StepTwo({ userId, profile }: { userId: string; profile: KruProfile }) {
       if (Object.keys(patch).length) await kruApi.patchProfile(userId, patch);
       // Saved: Home loads the account again itself (and offers a retry) if this reload fails.
       await refreshKruMe().catch(() => undefined);
+      markStep2Pending(false);
       router.replace('/kru');
     } catch (e) {
       setErrors({ form: formError(e) ?? '', ...fieldErrors(e) });
