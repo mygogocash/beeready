@@ -18,7 +18,7 @@ import {
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, Pressable, View, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { PassBar, Button, Card, color, Flag, Highlight, Loading, NoticePopup, Pop, Popup, ProgressLine, ErrorState, Sticker, type StickerName, Text, onDarkSurface } from '@/components/bee';
 import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
@@ -794,36 +794,50 @@ type SubjectScore = { id: string; title: string; topics: KruResultResponse['byTo
 /** The subject colours of the landing page's lesson cards: English, analysis, good teacher. */
 const SUBJECT_TINT = ['#D6EFFC', '#FFEDB8', '#FFD9E2'];
 
-/** One subject of the result (L, 2026-12-24): its total, and its topics in a drop-down. */
+/** One subject of the result (L, 2026-12-24): its total and its topics. On a phone the topics are a drop-down; on iPad and desktop they always show. */
 function SubjectFold({ group: g, index, passPct }: { group: SubjectScore; index: number; passPct: number }) {
+  const { width } = useWindowDimensions();
+  const fold = width < 768;
+  const narrowColumn = !fold && width < 1024;
   const [open, setOpen] = useState(false);
   const pct = g.total ? Math.round((100 * g.correct) / g.total) : 0;
   const bar = (p: number) => (p >= passPct ? '#2E9B57' : '#F08A3C');
-  return (
-    <View testID={`result-subject-${g.id}`} style={{ backgroundColor: SUBJECT_TINT[index % 3]!, borderColor: color.cocoa }} className="overflow-hidden rounded-[22px] border-[1.5px] lg:flex-1">
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((x) => !x)} testID={`result-fold-${g.id}`} className="gap-3 px-5 py-4">
-        <View className="flex-row items-center gap-3">
-          <Text variant="h4" className="flex-1">
-            {g.title}
-          </Text>
-          <Text variant="h4">{g.full ? `${g.earned}/${g.full}` : `${g.correct}/${g.total}`}</Text>
+  const head = (
+    <>
+      <View className="flex-row items-center gap-3">
+        <Text variant="h4" className="flex-1">
+          {g.title}
+        </Text>
+        <Text variant="h4">{g.full ? `${g.earned}/${g.full}` : `${g.correct}/${g.total}`}</Text>
+        {fold ? (
           <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
             <Icon name="chevron-down" size={22} color={color.ink} />
           </View>
-        </View>
-        <PassBar pct={pct} passPct={passPct} fill={bar(pct)} showLabel={false} label={g.title} />
-      </Pressable>
-      {open ? (
-        <View className="mx-2 mb-2 rounded-[16px] bg-white px-4 py-1.5">
+        ) : null}
+      </View>
+      <PassBar pct={pct} passPct={passPct} fill={bar(pct)} showLabel={false} label={g.title} />
+    </>
+  );
+  return (
+    <View testID={`result-subject-${g.id}`} style={{ backgroundColor: SUBJECT_TINT[index % 3]!, borderColor: color.cocoa }} className="overflow-hidden rounded-[22px] border-[1.5px] md:flex-1">
+      {fold ? (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((x) => !x)} testID={`result-fold-${g.id}`} className="gap-3 px-5 py-4">
+          {head}
+        </Pressable>
+      ) : (
+        <View className="gap-3 px-5 py-4">{head}</View>
+      )}
+      {open || !fold ? (
+        <View className="mx-2 mb-2 rounded-[16px] md:flex-1 bg-white px-4 py-1.5">
           {g.topics.map((t, i) => (
-            <View key={t.topicId} className={`flex-row items-center gap-3 py-3 ${i ? 'border-t border-cocoa-200' : ''}`}>
-              <Text variant="small" className="flex-1">
+            <View key={t.topicId} className={`flex-row flex-wrap content-center items-center gap-x-3 gap-y-1.5 py-3 md:grow ${i ? 'border-t border-cocoa-200' : ''}`}>
+              <Text variant="small" className="min-w-0 flex-1">
                 {t.title}
               </Text>
               <Text variant="small" weight="bold" className="w-12 text-right">
                 {t.correct}/{t.total}
               </Text>
-              <View style={{ width: 64, backgroundColor: '#EFE8E1' }} className="h-2 overflow-hidden rounded-full">
+              <View style={{ width: narrowColumn ? '100%' : 64, backgroundColor: '#EFE8E1' }} className="h-2 overflow-hidden rounded-full">
                 <View style={{ width: `${t.pct}%`, backgroundColor: bar(t.pct) }} className="h-full rounded-full" />
               </View>
             </View>
@@ -859,7 +873,7 @@ function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultR
           .filter((g) => g.total > 0)
       : [{ id: 'all', title: 'รายหัวข้อ', topics: result.byTopic, correct: a.correct, total: a.total, full: 0, earned: 0 }];
   const subjects = (
-    <View className="gap-3 lg:flex-row lg:items-start lg:gap-4" testID="result-subjects">
+    <View className="gap-3 md:flex-row md:items-stretch lg:gap-4" testID="result-subjects">
       {groups.map((g, i) => (
         <SubjectFold key={g.id} group={g} index={i} passPct={result.passPct} />
       ))}

@@ -96,12 +96,17 @@ test('a full set shows its score by subject marks on the results screen', async 
   await expect(page.getByTestId('result-pct')).toHaveText('50%');
   await expect(page.getByTestId('result-score')).toContainText('ได้ 100 จาก 200 คะแนน');
   await expect(page.getByTestId('result-score')).toContainText('ยังไม่ผ่าน');
-  // Each subject shows its total; its topics open on a tap. An old result never says that the time ran out.
+  // Each subject shows its total; its topics open on a tap on a phone and always show on wider screens. An old result never says that the time ran out.
   const analysis = page.getByTestId('result-subject-a-analysis');
   await expect(analysis).toContainText('0/100');
-  const before = await analysis.innerText();
-  await page.getByTestId('result-fold-a-analysis').click();
-  await expect.poll(async () => (await analysis.innerText()).length).toBeGreaterThan(before.length);
+  const topic = analysis.getByText('0/', { exact: false }).nth(1);
+  if (page.viewportSize()!.width < 768) {
+    await expect(topic).toHaveCount(0);
+    await page.getByTestId('result-fold-a-analysis').click();
+  } else {
+    await expect(page.getByTestId('result-fold-a-analysis')).toHaveCount(0);
+  }
+  await expect(topic).toBeVisible();
   await expect(page.getByTestId('time-out')).toHaveCount(0);
 });
 
