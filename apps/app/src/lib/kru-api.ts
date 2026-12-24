@@ -114,6 +114,8 @@ async function requestWithHeaders<T>(
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: ctl?.signal,
+        // An answer save may still be on its way when the tab closes: let the browser finish it.
+        keepalive: method === 'PUT' && path.endsWith('/state'),
       });
       return { r, t: await r.text() };
     })();
