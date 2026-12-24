@@ -263,6 +263,10 @@ describe('drive-mapper: bundle generation & R2 schema guards', () => {
     });
 
     expect(isKruR2Manifest(bundle.manifest)).toBe(true);
+    const s0 = bundle.manifest.sets[0]!;
+    expect(isKruR2Manifest({ ...bundle.manifest, sets: [{ ...s0, order: 0 }] })).toBe(true);
+    expect(isKruR2Manifest({ ...bundle.manifest, sets: [{ ...s0, order: -1 }] })).toBe(false);
+    expect(isKruR2Manifest({ ...bundle.manifest, sets: [{ ...s0, order: 1.5 }] })).toBe(false);
     expect(bundle.tracks.length).toBe(21);
     for (const shard of bundle.tracks) {
       expect(isKruR2TrackShard(shard)).toBe(true);
