@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Card, EmptyState, ErrorState, Loading, StatusTag, Sticker, Tabs, Text } from '@/components/bee';
+import { MathText } from '@/components/kru/choices';
 import { ListHeader } from '@/components/kru/list-header';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
@@ -126,7 +127,7 @@ export default function MistakesPage() {
         {items.map((item, idx) => (
           <Card key={item.questionId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8" testID={`mistake-item-${idx}`}>
             <View className="min-w-[200px] flex-1">
-              <Text variant="h4">{stripHighlights(item.prompt ?? '') || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`}</Text>
+              <MathText variant="h4" text={stripHighlights(item.prompt ?? '') || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`} />
               <Text variant="small" tone="muted">
                 {subjectTitle(item.partId, item.subjectId)} · {formatThaiDate(bangkokDay(item.updatedAt))}
               </Text>

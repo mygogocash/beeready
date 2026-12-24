@@ -56,7 +56,7 @@ export interface KruLessonResponse {
   quiz: Question[];
   /** Which version of those questions this is: sent back with the answers, so a changed quiz is never scored. */
   quizRev: string;
-  /** Section ids already read ("อ่านไปแล้ว N%"). */
+  /** Section ids already read. */
   seen: string[];
   understanding: number | null;
 }

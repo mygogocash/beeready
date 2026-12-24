@@ -13,7 +13,6 @@ import {
   Card,
   FooterBar,
   HeaderBar,
-  LineBee,
   MenuPanel,
   NoticePopup,
   NoticeToast,
@@ -26,12 +25,11 @@ import {
   Text,
   ToastView,
   TrialPill,
-  useLineBee,
 } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
-import { useConsent } from '@/lib/consent';
 import { errorMessage, kruApi } from '@/lib/kru-api';
+import { openCookieSettings } from '@/lib/cookie-card';
 import { openLineOa } from '@/lib/support';
 import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { useNotices } from '@/lib/kru-notices';
@@ -224,6 +222,17 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
   );
 }
 
+/** Where the page has no footer (the LINE mini app): the way back to the cookie choice, small and quiet. */
+function CookieLink() {
+  return (
+    <Pressable accessibilityRole="button" onPress={openCookieSettings} testID="cookie-link" className="min-h-[44px] justify-center px-3">
+      <Text variant="caption" tone="muted" className="underline">
+        ตั้งค่าคุกกี้
+      </Text>
+    </Pressable>
+  );
+}
+
 function Footer({ auth }: { auth?: 'login' | 'register' | 'public' }) {
   const me = useKruMe({ redirect: false, requireProfile: false, enabled: auth !== 'login' });
   const toLanding = Platform.OS === 'web' && !me;
@@ -238,6 +247,7 @@ function Footer({ auth }: { auth?: 'login' | 'register' | 'public' }) {
         { label: 'นโยบายความเป็นส่วนตัว', href: '/kru/privacy' },
         { label: 'เงื่อนไขการใช้งาน', href: '/kru/terms' },
       ]}
+      onCookies={Platform.OS === 'web' ? openCookieSettings : undefined}
       tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
       copyright={copyrightLine()}
     />
@@ -280,12 +290,6 @@ function blocks(children: ReactNode, prefix = ''): { key: string; node: ReactNod
   });
 }
 
-/**
- * Pages with the floating LINE bee: browsing pages only. Never a lesson, a test or its answers (their
- * own buttons sit at the bottom), nor plans, checkout and profile (they have the ask bar or a guide).
- */
-const BEE_PAGES = ['/kru', '/kru/part', '/kru/lessons', '/kru/history', '/kru/mistakes', '/kru/saved'];
-
 export function KruPage({
   children,
   auth,
@@ -315,10 +319,6 @@ export function KruPage({
   const tabs = mounted && auth === undefined && showTabBar();
   const insets = useSafeAreaInsets();
   const path = usePathname();
-  // Website pages end with the footer (it has its own LINE button); home ends with the question section too.
-  const bee = useLineBee((path === '/kru' ? 520 : 0) + (tabs ? 160 : 420));
-  const consent = useConsent();
-  const showBee = mounted && auth === undefined && BEE_PAGES.includes(path) && !bee.hidden && (Platform.OS !== 'web' || !!consent);
   // A step or lesson that swaps content on the same screen (register step 1 -> 2, ?id= changes) must open at the top,
   // not at the old scroll offset.
   const scroller = useRef<ScrollViewInstance>(null);
@@ -346,7 +346,6 @@ export function KruPage({
         }}
         scrollEventThrottle={200}
         onScroll={(e) => {
-          bee.onScroll(e);
           onScroll?.(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height);
         }}
       >
@@ -370,9 +369,8 @@ export function KruPage({
               : null}
         </View>
         {/* The phone app has the tab bar only (L, 2026-12-21: "why 2 nav bars"): no web footer there. */}
-        {!tabs ? <Footer auth={auth} /> : noByline ? null : <Byline className="mt-auto pt-10" />}
+        {!tabs ? <Footer auth={auth} /> : noByline ? null : <View className="mt-auto items-center pt-10"><Byline />{Platform.OS === 'web' ? <CookieLink /> : null}</View>}
       </ScrollView>
-      {showBee ? <LineBee bottom={tabs ? TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 12 : 16} /> : null}
       <KruToast top={Platform.OS === 'web' ? 0 : insets.top} />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
       {mounted && auth === undefined ? <TrialEndedPopup /> : null}

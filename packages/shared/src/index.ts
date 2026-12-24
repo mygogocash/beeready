@@ -4,6 +4,7 @@ export * from './account';
 export * from './content';
 export * from './dates';
 export * from './display-name';
+export * from './fractions';
 export * from './in-app-browser';
 export * from './path';
 export * from './progress';

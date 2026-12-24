@@ -54,7 +54,7 @@ test('the print settings are on the set page and locked without a paid plan', as
 test('a lesson reads plain or highlighted, and the choice is kept', async ({ page, baseURL }) => {
   await signUp(page, baseURL!);
   await page.goto('/kru/lesson?id=a-en-grammar');
-  const marked = () => page.getByTestId('kru-lesson').locator('.bg-hive-500.font-bold').count();
+  const marked = () => page.getByTestId('key-term').evaluateAll((els) => els.filter((e) => getComputedStyle(e).backgroundImage !== 'none').length);
   await expect(page.getByTestId('read-mark')).toBeChecked();
   expect(await marked()).toBeGreaterThan(0);
   await page.getByTestId('read-plain').click();
@@ -63,6 +63,18 @@ test('a lesson reads plain or highlighted, and the choice is kept', async ({ pag
   await page.reload();
   await expect(page.getByTestId('read-plain')).toBeChecked();
   expect(await marked()).toBe(0);
+});
+
+test('fractions are stacked in a lesson and its quiz, and nothing floats a reading percentage', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/lesson?id=a-an-fraction');
+  const lesson = page.getByTestId('kru-lesson');
+  const quarter = lesson.getByRole('img', { name: 'เศษ 1 ส่วน 4', exact: true }).first();
+  await expect(quarter).toBeVisible();
+  const [top, bottom] = await Promise.all([quarter.getByText('1', { exact: true }).boundingBox(), quarter.getByText('4', { exact: true }).boundingBox()]);
+  expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height - 1);
+  await expect(page.getByTestId('lesson-quiz').getByTestId('fraction').first()).toBeVisible();
+  expect(await lesson.innerText()).not.toMatch(/\d\/\d+ ของ|x\/\d|อ่านไปแล้ว/);
 });
 
 test('a full set shows its score by subject marks on the results screen', async ({ page, baseURL }) => {

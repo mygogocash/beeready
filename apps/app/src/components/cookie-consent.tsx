@@ -3,13 +3,13 @@ import { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { NoticeToast, Sticker, Text } from '@/components/bee';
-import { TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
 import { setConsent, useConsent } from '@/lib/consent';
+import { onOpenCookieSettings } from '@/lib/cookie-card';
 
 /**
  * Cookie consent, the approved design (L, 2026-12-19): cocoa, at the bottom. Desktop is bar A
  * (bee, text, ตั้งค่า / ไม่ยอมรับ / ยอมรับทั้งหมด); phones get card B. After a choice: the cocoa
- * toast and a "คุกกี้" chip bottom-left to change it. Web only; the choice stays in this browser.
+ * toast; "ตั้งค่าคุกกี้" at the end of the page changes it. Web only; the choice stays in this browser.
  *
  * Shown on the kru pages and the free exam only: the ก.พ. app has its own ConsentBanner. Both write
  * the same PDPA choice (lib/consent), so analytics follows whichever banner was answered, and a
@@ -99,7 +99,7 @@ const COCOA = '#4A2C1C';
 const HONEY = '#FFD24D';
 const SHADOW = { boxShadow: '0 18px 34px -12px rgba(40,22,12,.45)' } as object;
 
-function Btn({ label, kind, onPress, dark, testID }: { label: string; kind: 'fill' | 'line' | 'ghost'; onPress: () => void; dark?: boolean; testID?: string }) {
+function Btn({ label, kind, onPress, dark, testID, tall }: { label: string; kind: 'fill' | 'line' | 'ghost'; onPress: () => void; dark?: boolean; testID?: string; tall?: boolean }) {
   const narrow = useWindowDimensions().width < 700;
   const box =
     kind === 'fill'
@@ -113,7 +113,7 @@ function Btn({ label, kind, onPress, dark, testID }: { label: string; kind: 'fil
       accessibilityRole="button"
       onPress={onPress}
       testID={testID}
-      style={[box, { borderWidth: 1.5, borderRadius: 999, minHeight: 40, paddingHorizontal: kind === 'ghost' ? 10 : narrow ? 8 : 18, alignItems: 'center', justifyContent: 'center' }]}
+      style={[box, { borderWidth: 1.5, borderRadius: 999, minHeight: tall ? 44 : 40, paddingHorizontal: kind === 'ghost' ? 10 : narrow ? 8 : 18, alignItems: 'center', justifyContent: 'center' }]}
     >
       <Text weight="bold" style={{ color: ink, fontSize: 15, textDecorationLine: kind === 'ghost' ? 'underline' : 'none', textAlign: 'center' }}>
         {label}
@@ -201,11 +201,7 @@ function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean;
 
 export function CookieConsent() {
   const wide = useWindowDimensions().width >= 700;
-  // The free exam's buttons and the full ranking's own row sit at the bottom: no chip over them.
   const path = usePathname();
-  const noChip = path === '/free-rank' || path === '/free' || path === '/kru/receipt' || path === '/kru/lesson';
-  // Signed-in pages in LINE have the bottom tab bar: the chip sits above it, never over its first tab.
-  const overTabs = /^\/kru(\/|$)/.test(path) && path !== '/kru/privacy' && path !== '/kru/terms' && showTabBar();
   const ours = /^\/(kru|free|login|register|forgot-password|reset-password|phone-auth|about|faq|contact)(\/|$)/.test(path);
   const shared = useConsent();
   const [ready, setReady] = useState(false);
@@ -226,6 +222,10 @@ export function CookieConsent() {
   }, []);
   const known0 = choice ?? (shared ? true : null);
   const overDark = useOverDark('cookie-banner', ready && ours && !known0);
+  useEffect(() => {
+    onOpenCookieSettings(() => setPrefs(true));
+    return () => onOpenCookieSettings(null);
+  }, []);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(false), 4000);
@@ -255,7 +255,7 @@ export function CookieConsent() {
           className={
             wide
               ? 'bottom-6 left-1/2 z-40 w-[min(1120px,calc(100%-40px))] -translate-x-1/2 flex-row items-center gap-5 rounded-[24px] border-[1.5px] px-6 py-4'
-              : 'bottom-3 left-3 right-3 z-40 gap-3 rounded-[22px] border-[1.5px] p-4'
+              : 'bottom-3 left-3 right-3 z-40 gap-3 rounded-[22px] border-[1.5px] p-3.5'
           }
         >
           {wide ? (
@@ -272,41 +272,36 @@ export function CookieConsent() {
             </>
           ) : (
             <>
-              <View className="flex-row items-start gap-4">
+              <View className="flex-row items-center gap-3">
                 <Sticker name="bee-wave" size={48} />
                 <View className="flex-1">
-                  <Copy dark={!overDark} />
+                  <Text variant="h4" style={{ color: overDark ? COCOA : '#fff' }}>
+                    BeeReady ใช้คุกกี้
+                  </Text>
+                  <Text variant="small" style={{ color: overDark ? COCOA : '#fff' }}>
+                    ช่วยให้เข้าสู่ระบบและปรับปรุงเว็บ{' '}
+                    <Text variant="small" weight="bold" style={{ color: overDark ? COCOA : HONEY, textDecorationLine: 'underline' }} onPress={() => router.push('/kru/privacy')}>
+                      อ่านนโยบาย
+                    </Text>
+                  </Text>
                 </View>
               </View>
-              <View className="flex-row gap-3">
+              <View className="flex-row items-center gap-2">
+                <Btn tall label="ตั้งค่า" kind="ghost" dark={!overDark} onPress={() => setPrefs(true)} />
                 <View className="flex-1">
-                  <Btn label="ไม่ยอมรับ" kind="line" dark={!overDark} onPress={none} testID="cookie-reject" />
+                  <Btn tall label="ไม่ยอมรับ" kind="line" dark={!overDark} onPress={none} testID="cookie-reject" />
                 </View>
-                <View className="flex-1">
-                  <Btn label="ยอมรับทั้งหมด" kind="fill" dark={!overDark} onPress={all} testID="cookie-accept" />
+                <View className="flex-[1.25]">
+                  <Btn tall label="ยอมรับทั้งหมด" kind="fill" dark={!overDark} onPress={all} testID="cookie-accept" />
                 </View>
               </View>
-              <Btn label="ตั้งค่าคุกกี้" kind="ghost" dark={!overDark} onPress={() => setPrefs(true)} />
             </>
           )}
         </View>
-      ) : noChip ? null : (
-        <Pressable
-          testID="cookie-chip"
-          accessibilityRole="button"
-          accessibilityLabel="ตั้งค่าคุกกี้"
-          onPress={() => setPrefs(true)}
-          style={[{ position: 'fixed', boxShadow: '0 4px 0 rgba(74,44,28,.9)', ...(overTabs ? { bottom: `calc(${TAB_BAR_HEIGHT + TAB_BAR_GAP}px + max(12px, env(safe-area-inset-bottom)))` } : null) } as object]}
-          className="bottom-3 left-3 z-30 min-h-[40px] flex-row items-center gap-2 rounded-full border-[1.5px] border-cocoa-900 bg-white px-4 md:bottom-6 md:left-6"
-        >
-          <Text weight="bold" className="text-[15px]">
-            🍪 คุกกี้
-          </Text>
-        </Pressable>
-      )}
+      ) : null}
       {toast ? (
         <View pointerEvents="none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
-          <NoticeToast title="บันทึกแล้ว" line="เปลี่ยนได้ที่ปุ่มคุกกี้มุมซ้ายล่าง" testID="cookie-toast" />
+          <NoticeToast title="บันทึกแล้ว" line="เปลี่ยนได้ที่ ตั้งค่าคุกกี้ ท้ายหน้า" testID="cookie-toast" />
         </View>
       ) : null}
       {prefs ? (

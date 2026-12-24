@@ -19,6 +19,7 @@ import { Pressable, View } from 'react-native';
 import { Icon } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { MascotSay } from '@/components/mascot-say';
+import { mathText } from '@/components/math-text';
 import { AnswerCard, type AnswerState, CHOICE_LETTERS, QuestionBody } from '@/components/question';
 import { TutorButtons } from '@/components/tutor';
 import { Button, Card, ProgressBar, RichText, T } from '@/components/ui';
@@ -376,9 +377,7 @@ function ReviewRow({
             {answer.correct ? 'ตอบถูก' : blank ? 'ไม่ได้ตอบ' : 'ตอบผิด'}
           </T>
         ) : (
-          <T numberOfLines={2} className="flex-1 text-sm text-ink-900">
-            {stripHighlights(question.prompt)}
-          </T>
+          <T numberOfLines={2} className="flex-1 text-sm text-ink-900" {...mathText(stripHighlights(question.prompt), 'text-sm text-ink-900')} />
         )}
         <Icon name={answer.correct ? 'check' : blank ? 'info' : 'close'} size={18} color={answer.correct ? '#12805C' : blank ? '#687089' : '#D64545'} />
       </Pressable>

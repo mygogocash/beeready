@@ -1,15 +1,15 @@
-import { type KruQuizResponse, type LessonBlock, type LessonSource, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf, readingProgress } from '@beeready/shared';
+import { type KruQuizResponse, type LessonBlock, type LessonSource, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { ArrowRight, Icon } from '@/components/bee/icons';
 import { SaveButton } from '@/components/kru/save-button';
-import { Button, Byline, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ProgressLine, ErrorState, Sticker, Text, color } from '@/components/bee';
+import { Button, Byline, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ErrorState, Sticker, Text, color } from '@/components/bee';
 import { Fx, FxStyle, Sparks } from '@/components/free/motion';
 
 const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
-import { KruRichText, QuizRow } from '@/components/kru/choices';
+import { KruRichText, MathText, QuizRow } from '@/components/kru/choices';
 import { Diagram } from '@/components/kru/diagram';
 import { keepEquations } from '@/components/kru/equation';
 import { LessonInk } from '@/components/kru/ink';
@@ -32,7 +32,7 @@ function Block({ block }: { block: LessonBlock }) {
       return (
         <View className="gap-1 border-l-[3px] border-cocoa-900 py-1 pl-4">
           {block.label ? (
-            <View className="self-start rounded-[6px] border border-cocoa-900 bg-hive-500 px-1.5">
+            <View className="self-start rounded-[6px] border border-cocoa-900 bg-white px-1.5">
               <Text variant="caption" weight="medium">
                 {block.label}
               </Text>
@@ -40,9 +40,7 @@ function Block({ block }: { block: LessonBlock }) {
           ) : null}
           <KruRichText text={block.text} variant="lead" />
           {block.gloss ? (
-            <Text variant="small" tone="muted">
-              {block.gloss}
-            </Text>
+            <MathText variant="small" tone="muted" text={block.gloss} />
           ) : null}
         </View>
       );
@@ -82,9 +80,7 @@ function Block({ block }: { block: LessonBlock }) {
               </Text>
               <View className="flex-1 gap-1">
                 {block.calc.map((l, i) => (
-                  <Text key={i} variant="body">
-                    {keepEquations(l)}
-                  </Text>
+                  <MathText key={i} text={keepEquations(l)} />
                 ))}
               </View>
             </View>
@@ -117,7 +113,7 @@ function Block({ block }: { block: LessonBlock }) {
               <View key={i} className="flex-row border-b border-cocoa-200">
                 {r.map((cell, j) => (
                   <View key={j} className="min-w-[96px] flex-1 p-2.5">
-                    <KruRichText text={cell} variant="small" />
+                    <KruRichText text={cell} variant="small" stroke={false} />
                   </View>
                 ))}
               </View>
@@ -130,7 +126,7 @@ function Block({ block }: { block: LessonBlock }) {
 
 /**
  * The lesson (knowledge) page: outline, sections, the 5-question ลองทำ quiz with เฉลย, then the
- * practice set and the next lesson. Reading progress is saved as sections scroll into view. On iPad
+ * practice set and the next lesson. The sections read are saved as they scroll into view. On iPad
  * the whole page is paper (LessonInk).
  */
 export default function LessonPage() {
@@ -165,6 +161,8 @@ function LessonView({ id }: { id: string }) {
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [seen, setSeen] = useState<string[]>([]);
+  // The topic on screen now (its place in the outline), for the phone's top line.
+  const [here, setHere] = useState(0);
   // The trial ended while the lesson was open: no more reading saves or checks from this page.
   const [trialOver, setTrialOver] = useState(false);
   const trialDone = useRef(false);
@@ -216,7 +214,6 @@ function LessonView({ id }: { id: string }) {
   const { info, doc, quiz, quizRev } = lesson.data;
   const part = catalog.parts.find((p) => p.id === info.partId)!;
   const outline = lessonOutline(doc);
-  const progress = readingProgress(doc, seen);
   const drills = lessonSetsOf(catalog, info.id);
   const practice = (doc.practiceSetId ? kruSet(catalog, doc.practiceSetId) : undefined) ?? drills[0];
   const next = doc.nextLessonId ? kruLesson(catalog, doc.nextLessonId) : undefined;
@@ -273,6 +270,12 @@ function LessonView({ id }: { id: string }) {
 
   const onScroll = (_y: number, height: number) => {
     const view = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : height;
+    setHere(
+      Math.max(
+        0,
+        outline.findLastIndex((o) => (viewportRect(offsets.current[o.id])?.top ?? Infinity) < view * 0.4),
+      ),
+    );
     const fresh = Object.entries(offsets.current)
       .filter(([sid, node]) => {
         // On screen now: its top above 80% of the view and its bottom not yet scrolled past the top
@@ -344,28 +347,14 @@ function LessonView({ id }: { id: string }) {
                 {s.title}
               </Text>
             ))}
-            <View className="mt-4 gap-2">
-              <ProgressLine pct={progress} />
-              <Text variant="caption" tone="muted" testID="reading-progress">
-                อ่านไปแล้ว {progress}%
-              </Text>
-            </View>
           </View>
           )}
           <View className={writing ? 'w-full max-w-[760px] gap-12' : 'min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12'}>
             {narrow && !writing ? (
               <View style={STICKY} className="-mx-4 -mb-6 border-b border-cocoa-200 bg-white px-4 py-2.5" testID="lesson-outline">
-                <View className="flex-row items-center justify-between gap-3">
-                  <Text variant="caption" weight="bold" numberOfLines={1} className="flex-1">
-                    หัวข้อ {Math.min(outline.filter((o) => seen.includes(o.id)).length + 1, outline.length)}/{outline.length} · {outline[Math.min(outline.filter((o) => seen.includes(o.id)).length, outline.length - 1)]?.title}
-                  </Text>
-                  <Text variant="caption" tone="muted" testID="reading-progress">
-                    อ่านไปแล้ว {progress}%
-                  </Text>
-                </View>
-                <View className="mt-1.5">
-                  <ProgressLine pct={progress} />
-                </View>
+                <Text variant="caption" weight="bold" numberOfLines={1}>
+                  หัวข้อ {here + 1}/{outline.length} · {outline[here]?.title}
+                </Text>
               </View>
             ) : null}
             {doc.sections.map((s, i) => (
