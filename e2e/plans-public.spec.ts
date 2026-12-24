@@ -79,3 +79,55 @@ test('home shows all three ภาค; ข and ค have the pill and no link', as
   // The next card shows without a swipe.
   await expect.poll(() => page.getByTestId('part-card-b').evaluate((el) => getComputedStyle(el.parentElement!).opacity)).toBe('1');
 });
+
+test('the free exam result has one next step, no prices, and leads to a full set without a payment page', async ({ page }) => {
+  const features = (await (await page.request.get('/api/features')).json()) as { emailVerification?: boolean };
+  test.skip(features.emailVerification === true, 'email verification is on: skipping @example.com sign-up');
+  // Graded here: the Worker refuses a round answered faster than a person can read it.
+  await page.route('**/api/free-round/grade', async (r) => {
+    const { answers } = r.request().postDataJSON() as { answers: number[] };
+    await r.fulfill({ json: { results: answers.map((_, i) => ({ questionId: `q${i}`, correct: i < 4, answerIndex: 1 })) } });
+  });
+  await page.goto('/free');
+  await page.getByTestId('cookie-reject').click();
+  await expect(page.getByTestId('free-round-countdown')).not.toContainText('--');
+  // A package looked at earlier in this browser: the free start must win.
+  await page.evaluate(() => localStorage.setItem('beeready.plan-intent', JSON.stringify({ plan: 'year', at: Date.now() })));
+  await page.getByTestId('free-round-start').click();
+  const count = page.getByTestId('free-round-count');
+  const skip = page.getByTestId('free-pre-skip');
+  await expect(async () => {
+    if (await skip.isVisible()) await skip.click({ timeout: 1000 });
+    await expect(count).toBeVisible({ timeout: 300 });
+  }).toPass({ timeout: 15_000 });
+  for (let i = 0; i < 10; i++) {
+    await expect(count).toHaveText(`ข้อ ${i + 1} / 10`);
+    await page.getByTestId('free-choice-1').click();
+    await page.getByTestId(i === 9 ? 'free-round-submit' : 'free-round-next').click();
+  }
+  const done = page.getByTestId('free-round-done');
+  await expect(done).toBeVisible();
+  await expect(page.getByTestId('free-round-signup')).toHaveCount(1);
+  await expect(page.getByTestId('free-round-safe')).toContainText('ไม่ต้องใส่บัตร');
+  await expect(done).not.toContainText('฿');
+  await expect(page.getByTestId('free-about-link')).toHaveAttribute('href', '/');
+
+  await page.getByTestId('free-round-signup').click();
+  await expect(page).toHaveURL(/\/register/);
+  await expect(page.getByText(/สมัครเพื่อทดลองใช้ฟรี \d+ วัน/)).toBeVisible();
+  const visited: string[] = [];
+  page.on('framenavigated', (f) => f === page.mainFrame() && visited.push(f.url()));
+  const name = `free${Date.now().toString().slice(-9)}`;
+  await page.getByTestId('reg-username').fill(name);
+  await page.getByTestId('reg-email').fill(`${name}@example.com`);
+  await page.getByTestId('reg-password').fill('honey-pass-123');
+  await page.getByTestId('reg-consent').click();
+  await page.getByTestId('reg-guardian').click();
+  await page.getByTestId('reg-next').click();
+  await expect(page).toHaveURL(/\/kru\/?$/, { timeout: 20_000 });
+  await expect(page.getByTestId('kru-home')).toBeVisible();
+  await page.goto('/kru/set?id=a-full-1');
+  await page.getByTestId('set-start').click();
+  await expect(page).toHaveURL(/\/kru\/(practice|exam|attempt|play)/, { timeout: 20_000 });
+  expect(visited.filter((u) => /plans|checkout/.test(u))).toEqual([]);
+});
