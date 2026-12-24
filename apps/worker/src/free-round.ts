@@ -183,11 +183,12 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const ids = roundIds(body.round);
     const answers = body.answers;
     if (!Array.isArray(answers) || answers.length !== ids.length) return c.json({ error: 'invalid_answers' }, 400);
-    // With a valid start token the time is the Worker's own, and a set sent faster than a person
-    // can read it is refused (no answers given back). Without one it is only graded, never ranked.
+    // With a valid start token the time is the Worker's own. A set sent faster than a person can
+    // read it (or with no valid token) is only graded, never ranked: someone tapping through to see
+    // the result still gets it, instead of an error that repeats on every retry.
     const startedAt = await freeStartedAt(c.env.BETTER_AUTH_SECRET, body.round, body.token);
-    const takenMs = startedAt === null ? null : Date.now() - startedAt;
-    if (takenMs !== null && takenMs < MIN_MS_PER_QUESTION * ids.length) return c.json({ error: 'too_fast' }, 400);
+    const elapsed = startedAt === null ? null : Date.now() - startedAt;
+    const takenMs = elapsed !== null && elapsed >= MIN_MS_PER_QUESTION * ids.length ? elapsed : null;
     const results: FreeRoundGradeResponse['results'] = [];
     for (let i = 0; i < ids.length; i++) {
       const q = roundQuestion(ids[i]!)!;
