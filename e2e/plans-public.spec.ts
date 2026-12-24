@@ -102,6 +102,15 @@ test('the free exam result has one next step, no prices, and leads to a full set
   }).toPass({ timeout: 15_000 });
   for (let i = 0; i < 10; i++) {
     await expect(count).toHaveText(`ข้อ ${i + 1} / 10`);
+    // Every choice, picked in turn, stays inside the screen (a long English one used to run off the edge).
+    for (let c = 0; c < 4; c++) {
+      await page.getByTestId(`free-choice-${c}`).click();
+      const right = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('[data-testid^="free-choice-"]')];
+        return Math.max(...rows.flatMap((r) => [r, ...r.querySelectorAll('*')]).map((e) => e.getBoundingClientRect().right));
+      });
+      expect(right, `question ${i + 1}, choice ${c}`).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+    }
     await page.getByTestId('free-choice-1').click();
     await page.getByTestId(i === 9 ? 'free-round-submit' : 'free-round-next').click();
   }

@@ -126,7 +126,7 @@ export function ChoiceRow({ letter, text, picked, onPress, testID }: { letter: s
       <T className="w-6 text-base font-bold" style={{ color: C.muted }}>{letter}</T>
       {picked ? (
         <Fx key="picked" kind="pick" style={{ flex: 1, flexDirection: 'row' }}>
-          <View style={{ position: 'relative' }}>
+          <View style={{ position: 'relative', flexShrink: 1 }}>
             <T className="rounded-lg px-3 py-1.5 text-base font-bold" style={{ color: C.cocoa, backgroundColor: C.skyPale, ...webTransition('background-color', 200) }} {...mathText(text, 'text-base', { color: C.cocoa })} />
           </View>
         </Fx>
