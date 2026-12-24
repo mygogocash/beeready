@@ -121,6 +121,7 @@ export function FooterBar({
   lineLabel = `แอดไลน์ ${SITE_CONFIG.lineOaHandle}`,
   tagline,
   copyright = copyrightLine(),
+  onCookies,
 }: {
   links: { label: string; href: Href }[];
   homeHref?: Href;
@@ -128,12 +129,13 @@ export function FooterBar({
   lineLabel?: string;
   tagline: string;
   copyright?: string;
+  /** Web: opens the cookie settings. */
+  onCookies?: () => void;
 }) {
   return (
-    // Phones and iPad: room under the last line for the cookie button, which floats at the bottom left.
-    <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-[72px] pt-10 md:mt-[140px] lg:pb-10 md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
+    <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
       <View className="flex-row flex-wrap items-center justify-between gap-6">
-        <View className="min-w-0 flex-shrink flex-row flex-wrap items-center gap-x-8 gap-y-3">
+        <View className="min-w-0 flex-shrink flex-row flex-wrap items-center gap-x-8 gap-y-0">
           {homeHref ? (
             <LogoLink homeHref={homeHref} fullReload={fullReload}>
               <BrandMark onDark />
@@ -143,7 +145,7 @@ export function FooterBar({
           )}
           {links.map((l) => (
             <Link key={l.label} href={l.href} asChild>
-              <Pressable accessibilityRole="link" hitSlop={6}>
+              <Pressable accessibilityRole="link" className="min-h-[44px] justify-center">
                 <Text tone="white" className="underline">
                   {l.label}
                 </Text>
@@ -158,10 +160,17 @@ export function FooterBar({
       <Text variant="lead" tone="white" className="max-w-[420px]">
         {tagline}
       </Text>
-      <View className="border-t border-white/40 pt-6">
+      <View className="flex-row flex-wrap items-center gap-x-6 border-t border-white/40 pt-4">
         <Text variant="caption" style={{ color: '#D3C5BA' }} testID="byline">
           {copyright}
         </Text>
+        {onCookies ? (
+          <Pressable accessibilityRole="button" onPress={onCookies} testID="footer-cookies" className="min-h-[44px] justify-center">
+            <Text variant="small" tone="white" className="underline">
+              ตั้งค่าคุกกี้
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
       {/* Pulling past the end of the page (iOS bounce) shows more cocoa, not a white band under the footer
           (L, 2026-12-21). Native only: on the web the page turns the bounce off instead (KruPage). */}

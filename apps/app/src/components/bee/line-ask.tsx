@@ -1,5 +1,4 @@
-import { useCallback, useState } from 'react';
-import { type NativeScrollEvent, type NativeSyntheticEvent, Pressable, Text as RNText, View } from 'react-native';
+import { Pressable, Text as RNText, View } from 'react-native';
 
 import { Icon } from '@/components/icons';
 import { openLineOa } from '@/lib/support';
@@ -7,9 +6,9 @@ import { openLineOa } from '@/lib/support';
 import { Sticker } from './art';
 
 /**
- * The three ways to reach the team on LINE (L's picks, 2026-12-22): the question section, the ask
- * bar on its own, and the floating bee. The landing page (public/landing-classic.html) has the same
- * three in plain HTML: change both together. LINE green (#06C755) is only for the LINE button.
+ * The two ways to reach the team on LINE: the question section and the ask bar on its own. Nothing
+ * floats over a page. The landing page (public/landing-classic.html) has the same two in plain HTML:
+ * change both together. LINE green (#06C755) is only for the LINE button.
  */
 const COCOA = '#4A2C1C';
 const INK = '#2B1A10';
@@ -82,45 +81,5 @@ export function LineAsk({ questions, stacked = false, testID = 'line-ask' }: { q
         </RNText>
       </View>
     </View>
-  );
-}
-
-/**
- * When the floating bee shows: it leaves near the end of the page (`end` px from the bottom), where
- * the question section or the footer's LINE button already is. A page that is not scrolled keeps it.
- */
-export function useLineBee(end: number) {
-  const [hidden, setHidden] = useState(false);
-  const onScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-      setHidden(contentOffset.y > 80 && contentSize.height - contentOffset.y - layoutMeasurement.height < end);
-    },
-    [end],
-  );
-  return { hidden, onScroll };
-}
-
-/** The floating bee, bottom right: "ถามทีมงาน" opens LINE. `bottom`: px above the screen's end (over a tab bar). */
-export function LineBee({ bottom = 16 }: { bottom?: number }) {
-  return (
-    <Pressable
-      testID="line-bee"
-      accessibilityRole="link"
-      accessibilityLabel="ถามทีมงานในไลน์"
-      onPress={() => openLineOa()}
-      style={{ position: 'absolute', right: 16, bottom, zIndex: 20 }}
-      className="items-center active:opacity-80"
-    >
-      <View style={{ marginBottom: -17 }}>
-        <Sticker name="bee-ready" size={78} />
-      </View>
-      <View style={{ borderColor: COCOA, boxShadow: `0 3px 0 ${COCOA}` }} className="h-12 flex-row items-center gap-2 rounded-[16px] border-[1.5px] bg-white pl-[9px] pr-3.5">
-        <Icon name="line" size={28} />
-        <RNText style={{ color: INK }} className="font-body text-[16px] font-bold leading-[24px]">
-          ถามทีมงาน
-        </RNText>
-      </View>
-    </Pressable>
   );
 }

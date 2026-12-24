@@ -20,6 +20,7 @@
  * renderPrintHtml() is pure (a string in, a string out) so it is tested here and used by the app.
  */
 
+import { type MathPart, mathRuns, sayFraction } from '../fractions';
 import type { LessonBlock, LessonDoc } from './lesson';
 
 export type PrintMode = 'color' | 'bw';
@@ -92,9 +93,20 @@ export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-/** Escaped text with **bold** turned into `tag` (b for body text, u for highlight chips). */
+/** Escaped words, with each fraction stacked (its own tags, so no page style for b, i or span reaches it). */
+function mathHtml(parts: MathPart[]): string {
+  return parts
+    .map((p) =>
+      typeof p === 'string' ? escapeHtml(p) : `<f-r role="img" aria-label="${escapeHtml(sayFraction(p))}"><f-t>${escapeHtml(p.top)}</f-t><f-b>${escapeHtml(p.bottom)}</f-b></f-r>`,
+    )
+    .join('');
+}
+
+/** Escaped text with **bold** turned into `tag` (b for body text, u for highlight chips) and stacked fractions. */
 export function richText(s: string, tag: 'b' | 'u' = 'b'): string {
-  return escapeHtml(s).replace(/\*\*(.+?)\*\*/g, `<${tag}>$1</${tag}>`);
+  return mathRuns(s)
+    .map((r) => (r.highlight ? `<${tag}>${mathHtml(r.parts)}</${tag}>` : mathHtml(r.parts)))
+    .join('');
 }
 
 /** Inline SVG icons (stroke = currentColor, so a heading's colour colours its icon). */
@@ -151,6 +163,8 @@ h1{font-size:29px;line-height:1.2}
 h2{font-size:18px;line-height:1.35}
 h3{font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:2px}
 b{font-weight:700}
+f-r{display:inline-flex;flex-direction:column;vertical-align:middle;position:relative;top:-.06em;margin:0 2px;font-size:.84em;line-height:1.18;text-align:center;white-space:nowrap}
+f-t,f-b{display:block;padding:0 2px}f-t{border-bottom:1.2px solid currentColor}
 u{text-decoration:none;background:var(--chip);border-radius:5px;padding:0 5px}
 .hero{border-radius:20px;background:var(--cream);padding:16px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}
 .hero .tg{display:inline-block;border:1.5px solid var(--ink);border-radius:99px;padding:0 12px;font-size:12px;margin-bottom:6px;background:#fff}
@@ -241,7 +255,7 @@ function blockHtml(b: LessonBlock, bee: { formula: boolean }, assets: PrintAsset
       return `<p class="p">${richText(b.text)}</p>`;
     case 'diagram':
       // Our own SVG from the lesson file (never user input), drawn in its wide layout.
-      return `<div class="dg" role="img" aria-label="${escapeHtml(b.alt)}">${b.svg.wide}${(b.calc ?? []).map((l) => `<p class="p">${escapeHtml(l)}</p>`).join('')}</div>`;
+      return `<div class="dg" role="img" aria-label="${escapeHtml(b.alt)}">${b.svg.wide}${(b.calc ?? []).map((l) => `<p class="p">${richText(l)}</p>`).join('')}</div>`;
     case 'formula': {
       const img = bee.formula ? `<img src="${escapeHtml(assets.bees.point)}" alt="">` : '';
       bee.formula = false;

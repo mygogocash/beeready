@@ -21,6 +21,7 @@ import { Byline } from '@/components/bee/layout';
 import { LineAsk, LineAskBar } from '@/components/bee/line-ask';
 import { useGrow } from '@/components/bee/motion';
 import { Burst, Fx, FxStyle, Sparks, Twinkles, useCountUp } from '@/components/free/motion';
+import { mathText } from '@/components/math-text';
 import { Bee, ChoiceRow, FreeButton, FreeHeader, Prompt, Tag } from '@/components/free/parts';
 import { Prescreen } from '@/components/free/prescreen';
 import { RankBoard, RankHead, RankLock } from '@/components/free/ranking';
@@ -433,10 +434,16 @@ function Result({
             <View key={q.id} className="flex-row items-center gap-3 border-b px-1 py-3" style={{ borderColor: '#4A2C1C33', backgroundColor: r.correct ? 'transparent' : '#E5484D0D' }} testID={`free-answer-${i}`}>
               <T className="w-9 text-xl font-bold" style={{ color: C.cocoa }}>{String(i + 1).padStart(2, '0')}</T>
               <View className="flex-1">
-                <T className="text-base" style={{ color: C.cocoa }} numberOfLines={2}>{plain(q.prompt)}</T>
-                <T className="text-xs" style={{ color: C.muted }}>
-                  {!r.correct ? `คำตอบของคุณ: ${mine == null ? '—' : CHOICE_LETTERS[mine]} · ` : ''}คำตอบที่ถูก: {CHOICE_LETTERS[r.answerIndex]}. {q.choices[r.answerIndex]}
-                </T>
+                <T className="text-base" style={{ color: C.cocoa }} numberOfLines={2} {...mathText(plain(q.prompt), 'text-base', { color: C.cocoa })} />
+                <T
+                  className="text-xs"
+                  style={{ color: C.muted }}
+                  {...mathText(
+                    `${!r.correct ? `คำตอบของคุณ: ${mine == null ? '—' : CHOICE_LETTERS[mine]} · ` : ''}คำตอบที่ถูก: ${CHOICE_LETTERS[r.answerIndex]}. ${q.choices[r.answerIndex]}`,
+                    'text-xs',
+                    { color: C.muted },
+                  )}
+                />
               </View>
               <T className="text-lg font-bold" style={{ color: r.correct ? C.ok : C.bad }} accessibilityLabel={r.correct ? 'ถูก' : 'ผิด'}>{r.correct ? '✓' : '✗'}</T>
             </View>

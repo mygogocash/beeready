@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { Icon } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import type { BeeMood } from '@/components/mascot.types';
+import { mathText } from '@/components/math-text';
 import { CHOICE_LETTERS } from '@/components/question';
 import { TutorButtons } from '@/components/tutor';
 import { Button, Card, ProgressBar, Screen } from '@/components/ui';
@@ -147,13 +148,9 @@ export function LessonSummary({
               <Card key={a.questionId} className="gap-2">
                 <RichTxt text={q.prompt} className="text-base font-bold text-navy-900" />
                 {a.choice !== null ? (
-                  <Txt className="text-sm text-bad-700">
-                    คำตอบของคุณ: {CHOICE_LETTERS[a.choice]}. {q.choices[a.choice]}
-                  </Txt>
+                  <Txt className="text-sm text-bad-700" {...mathText(`คำตอบของคุณ: ${CHOICE_LETTERS[a.choice]}. ${q.choices[a.choice]}`, 'text-sm text-bad-700')} />
                 ) : null}
-                <Txt className="text-sm font-bold text-ok-700">
-                  คำตอบที่ถูก: {CHOICE_LETTERS[r.answerIndex]}. {q.choices[r.answerIndex]}
-                </Txt>
+                <Txt className="text-sm font-bold text-ok-700" {...mathText(`คำตอบที่ถูก: ${CHOICE_LETTERS[r.answerIndex]}. ${q.choices[r.answerIndex]}`, 'text-sm font-bold text-ok-700')} />
                 <RichTxt text={r.explanation} className="text-sm text-ink-700" />
                 <TutorButtons questionId={a.questionId} choice={a.choice} testID={`summary-tutor-${a.questionId}`} />
               </Card>

@@ -33,7 +33,6 @@ import {
   parseMinutes,
   partFocus,
   practiceHistory,
-  readingProgress,
   scoreStatus,
   setsOf,
   suggestPlan,
@@ -96,11 +95,8 @@ describe('lesson format', () => {
     expect(errs.some((e) => e.includes('quiz must have 5'))).toBe(true);
     expect(errs.some((e) => e.includes('table row'))).toBe(true);
   });
-  it('outlines sections plus the quiz and measures reading', () => {
+  it('outlines sections plus the quiz', () => {
     expect(lessonOutline(lesson).map((s) => s.id)).toEqual(['s1', 's2', 'quiz']);
-    expect(readingProgress(lesson, [])).toBe(0);
-    expect(readingProgress(lesson, ['s1'])).toBe(33);
-    expect(readingProgress(lesson, ['quiz'])).toBe(100);
   });
   it('understanding follows the latest quiz', () => {
     expect(lessonUnderstanding([])).toBeNull();

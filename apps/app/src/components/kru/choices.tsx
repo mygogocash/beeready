@@ -1,8 +1,9 @@
-import { type KruReviewItem, type Question, splitHighlights, stripHighlights } from '@beeready/shared';
-import type { ReactNode } from 'react';
-import { Text as RNText, Pressable, View } from 'react-native';
+import { type KruReviewItem, type MathRun, type Question, mathRuns, sayMath, stripHighlights } from '@beeready/shared';
+import { Fragment, type ReactNode } from 'react';
+import { Platform, Text as RNText, Pressable, View } from 'react-native';
 
-import { Card, Highlight, Pop, Shake, StatusTag, Text, type TextVariant, color } from '@/components/bee';
+import { Card, Highlight, Pop, Shake, StatusTag, Text, type TextTone, type TextVariant, type TextWeight, color, textClass } from '@/components/bee';
+import { drawMath, mathText, spoken } from '@/components/math-text';
 import { spaceActivates } from '@/components/bee/keys';
 import { CHOICE_LETTERS } from '@/components/question';
 import { SaveButton } from '@/components/kru/save-button';
@@ -10,26 +11,41 @@ import { Diagram } from '@/components/kru/diagram';
 import { keepEquations } from '@/components/kru/equation';
 import { useLessonMarks } from '@/lib/read-mode';
 
+/** A highlighter stroke behind the lower half of the words (native: a pale background). */
+const STROKE = (Platform.OS === 'web' ? { backgroundImage: 'linear-gradient(transparent 52%, #FFE58F 52%, #FFE58F 92%, transparent 92%)' } : { backgroundColor: '#FFF1C2' }) as object;
+/** A whole sentence is not a key word: it stays bold only, or the page turns yellow. */
+const STROKE_MAX = 40;
+
 /**
- * Text with **key term** markup: the term is bold on a honey highlight (same size as the text), or
- * only bold in a lesson the learner reads plain. The side padding stays in both, so switching never
- * moves a word away from handwriting on the page.
+ * Text with **key term** markup: the term is bold on a honey highlight (same size as the text). In a
+ * lesson the learner picks (lib/read-mode): bold only, or a soft highlighter stroke. `stroke: false`
+ * keeps a lesson table bold only in both. The side padding never changes, so switching does not move
+ * a word away from handwriting on the page.
  */
-export function KruRichText({ text, variant = 'body', className = '', testID }: { text: string; variant?: TextVariant; className?: string; testID?: string }) {
-  const plain = useLessonMarks() === 'plain';
+export function KruRichText({ text, variant = 'body', className = '', testID, stroke = true }: { text: string; variant?: TextVariant; className?: string; testID?: string; stroke?: boolean }) {
+  const mode = useLessonMarks();
+  const cls = `${textClass(variant)} ${className}`;
+  const runs = mathRuns(text);
   return (
-    <Text variant={variant} className={className} testID={testID}>
-      {splitHighlights(text).map((run, i) =>
+    <Text variant={variant} className={className} testID={testID} {...spoken(stripHighlights(text), runs.some((r) => r.parts.some((p) => typeof p !== 'string')))}>
+      {runs.map((run, i) =>
         run.highlight ? (
-          <RNText key={i} className={`rounded px-1 font-bold ${plain ? '' : 'bg-hive-500'}`}>
-            {run.text}
+          <RNText key={i} className={`rounded px-1 font-bold ${mode ? '' : 'bg-hive-500'}`} style={mode === 'mark' && stroke && runLength(run) <= STROKE_MAX ? STROKE : undefined} testID={mode ? 'key-term' : undefined}>
+            {drawMath(run.parts, `${cls} font-bold`)}
           </RNText>
         ) : (
-          run.text
+          <Fragment key={i}>{drawMath(run.parts, cls)}</Fragment>
         ),
       )}
     </Text>
   );
+}
+
+const runLength = (run: MathRun) => run.parts.reduce((n, p) => n + (typeof p === 'string' ? p.length : p.top.length + p.bottom.length + 1), 0);
+
+/** Plain content text (no ** marks) in the kit's Text, with its fractions stacked. */
+export function MathText({ text, variant = 'body', weight, tone, className = '' }: { text: string; variant?: TextVariant; weight?: TextWeight; tone?: TextTone; className?: string }) {
+  return <Text variant={variant} weight={weight} tone={tone} className={className} {...mathText(text, `${textClass(variant, tone, weight)} ${className}`)} />;
 }
 
 /** Label & tint for a question's difficulty level (1-2 easy, 3 medium, 4-5 hard). */
@@ -100,29 +116,23 @@ export function KruQuestionBody({ question, testID = 'question', variant = 'lead
       ) : null}
       {question.passage ? (
         <View className="rounded-[18px] border border-cocoa-200 bg-white p-4">
-          <Text variant={variant === 'question' ? 'choice' : 'body'}>{question.passage}</Text>
+          <MathText variant={variant === 'question' ? 'choice' : 'body'} text={question.passage} />
         </View>
       ) : null}
       {question.table ? (
         <View className="overflow-hidden rounded-[18px] border border-cocoa-900 bg-white">
           {question.table.caption ? (
-            <Text variant="small" weight="bold" className="bg-hive-200 px-3 py-2">
-              {question.table.caption}
-            </Text>
+            <MathText variant="small" weight="bold" className="bg-hive-200 px-3 py-2" text={question.table.caption} />
           ) : null}
           <View className="flex-row border-b border-cocoa-900 bg-hive-200">
             {question.table.header.map((h, i) => (
-              <Text key={i} variant="small" weight="bold" className="flex-1 px-2 py-2 text-center">
-                {h}
-              </Text>
+              <MathText key={i} variant="small" weight="bold" className="flex-1 px-2 py-2 text-center" text={h} />
             ))}
           </View>
           {question.table.rows.map((row, r) => (
             <View key={r} className="flex-row border-t border-cocoa-200">
               {row.map((cell, c) => (
-                <Text key={c} variant="small" className="flex-1 px-2 py-2 text-center">
-                  {cell}
-                </Text>
+                <MathText key={c} variant="small" className="flex-1 px-2 py-2 text-center" text={cell} />
               ))}
             </View>
           ))}
@@ -159,7 +169,7 @@ export function ChoiceList({
 }) {
   return (
     <View className="gap-1">
-      <View className={inline ? 'flex-row flex-wrap gap-x-3 gap-y-1' : large ? 'gap-2' : 'gap-1'} accessibilityRole="radiogroup" accessibilityLabel={stripHighlights(question.prompt)}>
+      <View className={inline ? 'flex-row flex-wrap gap-x-3 gap-y-1' : large ? 'gap-2' : 'gap-1'} accessibilityRole="radiogroup" accessibilityLabel={sayMath(stripHighlights(question.prompt))}>
       {question.choices.map((c, i) => {
         const picked = choice === i;
         const right = review && review.answerIndex === i;
@@ -182,9 +192,7 @@ export function ChoiceList({
             </Text>
             <ChoiceMotion pop={!review && picked} shake={!!wrongPick}>
               <View style={{ backgroundColor: bg }} className="flex-shrink rounded-[8px] px-2 py-0.5">
-                <Text variant={inline ? 'small' : large ? 'choice' : 'lead'} weight={picked || right ? 'medium' : 'regular'} className={wrongPick ? 'line-through' : ''}>
-                  {c}
-                </Text>
+                <MathText variant={inline ? 'small' : large ? 'choice' : 'lead'} weight={picked || right ? 'medium' : 'regular'} className={wrongPick ? 'line-through' : ''} text={c} />
               </View>
             </ChoiceMotion>
             {right ? <StatusTag status="ok" label="คำตอบที่ถูก" /> : null}
@@ -264,9 +272,7 @@ function ReviewAnswer({ question, review }: { question: Question; review: KruRev
       <Text variant="small" weight="bold" tone="muted">
         {label}
       </Text>
-      <Text variant="lead" weight={ok ? 'bold' : 'regular'} tone={ok ? 'ink' : 'danger'} className={ok ? '' : 'line-through'}>
-        {CHOICE_LETTERS[i]}. {question.choices[i]}
-      </Text>
+      <MathText variant="lead" weight={ok ? 'bold' : 'regular'} tone={ok ? 'ink' : 'danger'} className={ok ? '' : 'line-through'} text={`${CHOICE_LETTERS[i]}. ${question.choices[i]}`} />
     </View>
   );
   return (
@@ -296,9 +302,7 @@ function ExplanationRows({ review }: { review: KruReviewItem }) {
       'วิธีทำ',
       <View key="s" className="gap-1">
         {review.steps.map((t, i) => (
-          <Text key={i} variant="body">
-            {i + 1}. {t}
-          </Text>
+          <MathText key={i} text={`${i + 1}. ${t}`} />
         ))}
       </View>,
     ]);
@@ -307,9 +311,7 @@ function ExplanationRows({ review }: { review: KruReviewItem }) {
       'คำนวณ',
       <View key="k" className="gap-1">
         {review.calc.map((t, i) => (
-          <Text key={i} variant="body">
-            {keepEquations(t)}
-          </Text>
+          <MathText key={i} text={keepEquations(t)} />
         ))}
       </View>,
     ]);

@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 
 /**
- * How lessons look (L, 2026-12-24): plain (key words bold only) or marked (key words on a highlight).
+ * How lessons look (L, 2026-12-24): plain (key words bold only) or marked (a soft highlighter stroke behind them).
  * One setting for reading on screen and for printing, kept on this device.
  */
 export type ReadMode = 'plain' | 'mark';
@@ -39,6 +39,6 @@ function subscribe(l: () => void) {
 /** The learner's choice; every page that shows it follows a change at once. */
 export const useReadMode = (): ReadMode => useSyncExternalStore(subscribe, readMode, () => 'mark');
 
-/** Set by the lesson page around its text: "plain" there drops the highlight. Other pages keep it. */
-export const LessonMarks = createContext<ReadMode>('mark');
+/** Set by the lesson page around its text. null elsewhere: other pages keep their own highlight. */
+export const LessonMarks = createContext<ReadMode | null>(null);
 export const useLessonMarks = () => useContext(LessonMarks);
