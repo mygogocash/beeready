@@ -51,6 +51,20 @@ test('the print settings are on the set page and locked without a paid plan', as
   expect((await page.request.get('/api/kru/sets/a-full-1/print')).status()).toBe(403);
 });
 
+test('a lesson reads plain or highlighted, and the choice is kept', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/lesson?id=a-en-grammar');
+  const marked = () => page.getByTestId('kru-lesson').locator('.bg-hive-500.font-bold').count();
+  await expect(page.getByTestId('read-mark')).toBeChecked();
+  expect(await marked()).toBeGreaterThan(0);
+  await page.getByTestId('read-plain').click();
+  await expect(page.getByTestId('read-plain')).toBeChecked();
+  expect(await marked()).toBe(0);
+  await page.reload();
+  await expect(page.getByTestId('read-plain')).toBeChecked();
+  expect(await marked()).toBe(0);
+});
+
 test('a full set shows its score by subject marks on the results screen', async ({ page, baseURL }) => {
   const headers = await signUp(page, baseURL!);
   const open = (await (await page.request.post('/api/kru/sets/a-full-1/start', { headers, data: {} })).json()) as KruOpenAttemptResponse;

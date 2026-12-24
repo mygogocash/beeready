@@ -1,9 +1,11 @@
 import { type ReactNode, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { Button, Checkbox, ChoiceChips, Text } from '@/components/bee';
+import { Button, Checkbox, Text } from '@/components/bee';
+import { spaceActivates } from '@/components/bee/keys';
 import { type PrintTarget, openPrint } from '@/lib/kru-print';
 import { showToast } from '@/lib/kru-toast';
+import { type ReadMode, setReadMode, useReadMode } from '@/lib/read-mode';
 
 /**
  * The print settings, in the page and the same everywhere: what to print, an optional choice, then
@@ -34,17 +36,50 @@ function PrintRow({ label, target, owner, paid, ready = true, testID, children }
   );
 }
 
-type Look = 'plain' | 'mark';
-const LOOKS: readonly Look[] = ['plain', 'mark'];
-const LOOK_TEXT: Record<Look, string> = { plain: 'ธรรมดา', mark: 'ไฮไลต์' };
+const MODES: readonly [ReadMode, string][] = [
+  ['plain', 'ธรรมดา'],
+  ['mark', 'ไฮไลต์'],
+];
 
-/** Lesson pages (one lesson or a whole part): plain, or with the key words highlighted. */
-export function LessonPrintRow({ target, ...row }: { label: string; target: Exclude<PrintTarget, { setId: string }>; owner: string; paid: boolean; testID: string }) {
-  const [look, setLook] = useState<Look>('mark');
+/** Plain or highlighted lessons: one setting for reading on screen and for printing. A switch, so it does not look like the print buttons beside it. */
+function ReadModeSwitch() {
+  const mode = useReadMode();
   return (
-    <PrintRow {...row} target={{ ...target, highlight: look === 'mark' }}>
-      <ChoiceChips options={LOOKS} value={look} label={(v) => LOOK_TEXT[v]} onChange={setLook} groupLabel="แบบตัวหนังสือ" testIDPrefix={row.testID} />
-    </PrintRow>
+    <View className="flex-row flex-wrap items-center gap-x-3 gap-y-2" testID="read-mode">
+      <Text variant="small" tone="muted">
+        อ่านและพิมพ์แบบ
+      </Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="อ่านและพิมพ์แบบ" aria-label="อ่านและพิมพ์แบบ" className="flex-row rounded-[12px] border border-cocoa-900 bg-white p-[3px]">
+        {MODES.map(([m, label]) => (
+          <Pressable
+            key={m}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: mode === m }}
+            aria-checked={mode === m}
+            onPress={() => setReadMode(m)}
+            {...spaceActivates(() => setReadMode(m))}
+            hitSlop={6}
+            testID={`read-${m}`}
+            className={`min-h-[32px] justify-center rounded-[9px] px-4 ${mode === m ? 'bg-sky-100' : ''}`}
+          >
+            <Text variant="small" weight={mode === m ? 'bold' : 'regular'}>
+              {label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Lesson settings: how lessons read and print, then the print buttons (one lesson or a whole part). */
+export function LessonSettings({ target, ...row }: { label: string; target: Exclude<PrintTarget, { setId: string }>; owner: string; paid: boolean; testID: string }) {
+  const mode = useReadMode();
+  return (
+    <View className="flex-row flex-wrap items-center gap-x-10 gap-y-3">
+      <ReadModeSwitch />
+      <PrintRow {...row} target={{ ...target, highlight: mode === 'mark' }} />
+    </View>
   );
 }
 

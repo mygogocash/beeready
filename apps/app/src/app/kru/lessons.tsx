@@ -8,7 +8,7 @@ import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Tabs, Text
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
-import { LessonPrintRow } from '@/components/kru/print-row';
+import { LessonSettings } from '@/components/kru/print-row';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
 
@@ -286,5 +286,5 @@ export default function AllLessons() {
 function PrintAllRow({ partId }: { partId: KruPartId }) {
   const me = useKruMe({ redirect: false, requireProfile: false });
   if (!me) return null;
-  return <LessonPrintRow label="พิมพ์ทั้งชุดภาคนี้ (PDF)" target={{ all: true, part: partId }} owner={me.user.id} paid={me.trial.state === 'paid'} testID="print-all" />;
+  return <LessonSettings label="พิมพ์ทั้งชุดภาคนี้ (PDF)" target={{ all: true, part: partId }} owner={me.user.id} paid={me.trial.state === 'paid'} testID="print-all" />;
 }
