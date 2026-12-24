@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
-import type { StudyCard } from '@/components/kru/card-round';
+export interface StudyCard {
+  id: string;
+  /** Subject or word group, on the honey tag. */
+  tag: string;
+  front: string;
+  /** English word cards: part of speech under the word. */
+  pos?: string;
+  back: string;
+  /** Under the answer: example sentence, law reference, trap note. */
+  extra?: ReactNode;
+}
 
 /** Cards in one round: the learner picks, 10 to 50. */
 export const ROUND_SIZES = ['10', '20', '30', '40', '50'] as const;

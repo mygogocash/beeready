@@ -4,14 +4,13 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Card, EmptyState, ErrorState, Loading, Sticker, Text, TextField, TextLink } from '@/components/bee';
-import type { StudyCard } from '@/components/kru/card-round';
 import { ReviewCallouts } from '@/components/kru/choices';
 import { DeckTile, StartBox } from '@/components/kru/deck-pick';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { TablePrintRow } from '@/components/kru/print-row';
 import { StudyFilter } from '@/components/kru/study-filter';
 import { CardTable } from '@/components/kru/study-table';
-import { type Round, setRound, useRoundSize } from '@/lib/card-round';
+import { type Round, setRound, type StudyCard, useRoundSize } from '@/lib/card-round';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { useKruCatalog, useKruData, useKruMe } from '@/lib/kru-hooks';
 

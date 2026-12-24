@@ -3,13 +3,12 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, EmptyState, Switch, Text, TextField } from '@/components/bee';
-import type { StudyCard } from '@/components/kru/card-round';
 import { StartBox } from '@/components/kru/deck-pick';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { TablePrintRow } from '@/components/kru/print-row';
 import { StudyFilter } from '@/components/kru/study-filter';
 import { Example, WordTable } from '@/components/kru/study-table';
-import { setRound, useRoundSize } from '@/lib/card-round';
+import { setRound, type StudyCard, useRoundSize } from '@/lib/card-round';
 import { VOCAB_GROUPS, type VocabWord } from '@/lib/vocab-hub';
 
 type Word = VocabWord & { id: string; group: string };

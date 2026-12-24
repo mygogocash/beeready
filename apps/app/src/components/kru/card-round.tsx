@@ -6,19 +6,7 @@ import { Button, Card, CircleButton, Highlight, Pop, ProgressLine, Sticker, Text
 import { ArrowLeft } from '@/components/bee/icons';
 import { color } from '@/components/bee/tokens';
 import { KruRichText } from '@/components/kru/choices';
-import { markSeen } from '@/lib/card-round';
-
-export interface StudyCard {
-  id: string;
-  /** Subject or word group, on the honey tag. */
-  tag: string;
-  front: string;
-  /** English word cards: part of speech under the word. */
-  pos?: string;
-  back: string;
-  /** Under the answer: example sentence, law reference, trap note. */
-  extra?: ReactNode;
-}
+import { markSeen, type StudyCard } from '@/lib/card-round';
 
 const NATIVE = Platform.OS !== 'web';
 /** How far a card must be pulled before it counts as a slide. */
