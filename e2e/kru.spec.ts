@@ -175,20 +175,25 @@ test('All lessons searches, filters with live counts, and clears an empty result
   await page.goto('/kru/lessons?part=a');
   const cards = page.getByTestId('kru-lessons').locator('[data-testid^="lesson-card-"]');
   await expect(cards.first()).toBeVisible();
-  const total = await cards.count();
-  expect(total).toBeGreaterThan(1);
+  const before = await cards.count();
+  expect(before).toBeGreaterThan(1);
   // Phones show search + subject chips only (L's pick 3A, no filter button), so the filter popup is checked on wider screens.
   if (testInfo.project.name !== 'phone-360') {
     // Nothing is rated yet: the popup's button says how many it will show before applying.
+    // The built-in list shows first and the server's longer list replaces it a moment later, so the
+    // cards are checked against the popup's number (they follow it once the list has settled).
     await page.getByTestId('lesson-filter').click();
     await page.getByTestId('filter-status-understood').click();
     await expect(page.getByTestId('lesson-filter-apply')).toHaveText('แสดง 0 บท');
     await page.getByTestId('filter-status-unrated').click();
+    await expect(page.getByTestId('lesson-filter-apply')).toHaveText(/^แสดง [1-9]\d* บท$/);
+    const total = Number(/\d+/.exec((await page.getByTestId('lesson-filter-apply').textContent()) ?? '')![0]);
     await expect(page.getByTestId('lesson-filter-apply')).toHaveText(`แสดง ${total} บท`);
     await page.getByTestId('filter-status-understood').click();
     await page.getByTestId('lesson-filter-apply').click();
     await expect(page.getByTestId('lessons-empty')).toBeVisible();
     await page.getByTestId('lessons-empty').getByRole('button', { name: 'ล้างตัวกรอง' }).click();
+    await expect(page.getByTestId('lessons-empty')).toHaveCount(0);
     await expect(cards).toHaveCount(total);
   }
   // A search that matches nothing shows the no-results state too.
