@@ -16,11 +16,11 @@ export type ButtonVariant = 'dark' | 'honey' | 'outline' | 'light' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const BOX: Record<ButtonVariant, string> = {
-  dark: 'bg-cocoa-900 border border-cocoa-900 active:bg-cocoa-700',
-  honey: 'bg-hive-500 border border-hive-500 active:bg-hive-700',
-  outline: 'bg-white border border-cocoa-900 active:bg-hive-200',
-  light: 'bg-white border border-white active:bg-hive-200',
-  danger: 'bg-white border border-danger active:bg-[#FDECEC]',
+  dark: 'bg-cocoa-900 border-[1.5px] border-cocoa-900 active:bg-cocoa-700',
+  honey: 'bg-hive-500 border-[1.5px] border-hive-500 active:bg-hive-700',
+  outline: 'bg-white border-[1.5px] border-cocoa-900 active:bg-hive-200',
+  light: 'bg-white border-[1.5px] border-white active:bg-hive-200',
+  danger: 'bg-white border-[1.5px] border-danger active:bg-[#FDECEC]',
 };
 const LABEL: Record<ButtonVariant, 'white' | 'ink' | 'danger'> = { dark: 'white', honey: 'ink', outline: 'ink', light: 'ink', danger: 'danger' };
 // A quick press-in answers the tap on touch screens (no hover there).
@@ -97,7 +97,7 @@ export function ArrowLink({ label, href, onDark, testID }: { label: string; href
 export function BackButton({ href, label = 'กลับ' }: { href: Href; label?: string }) {
   return (
     <Link href={href} asChild>
-      <Pressable accessibilityRole="link" className="min-h-[44px] flex-row items-center gap-3 self-start rounded-[12px] border border-cocoa-900 bg-white px-6 active:bg-hive-200">
+      <Pressable accessibilityRole="link" className="min-h-[44px] flex-row items-center gap-3 self-start rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 active:bg-hive-200">
         <ArrowLeft size={18} color={color.ink} />
         <Text variant="body">{label}</Text>
       </Pressable>

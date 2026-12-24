@@ -49,7 +49,7 @@ function ReadModeSwitch() {
       <Text variant="small" tone="muted">
         อ่านและพิมพ์แบบ
       </Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="อ่านและพิมพ์แบบ" aria-label="อ่านและพิมพ์แบบ" className="flex-row rounded-[12px] border border-cocoa-900 bg-white p-[3px]">
+      <View accessibilityRole="radiogroup" accessibilityLabel="อ่านและพิมพ์แบบ" aria-label="อ่านและพิมพ์แบบ" className="flex-row rounded-[12px] border-[1.5px] border-cocoa-900 bg-white p-[3px]">
         {MODES.map(([m, label]) => (
           <Pressable
             key={m}

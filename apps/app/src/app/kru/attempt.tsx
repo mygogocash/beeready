@@ -637,7 +637,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
                   <Text variant="h4" weight={isAnswered ? 'bold' : 'regular'} tone={isAnswered ? 'ink' : 'muted'} className={current ? 'underline' : ''}>
                     {i + 1}
                   </Text>
-                  {isFlagged ? <View style={{ backgroundColor: color.sky }} className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-cocoa-900" /> : null}
+                  {isFlagged ? <View style={{ backgroundColor: color.sky }} className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-[1.5px] border-cocoa-900" /> : null}
                 </Pressable>
               );
             })}
@@ -888,7 +888,7 @@ function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultR
             </Text>
           </View>
           {/* Pass: thumbs up. Below the pass line: "try again" (kind, never a sad face). */}
-          <View className="items-center justify-center rounded-full border border-cocoa-ink bg-hive-200 p-1.5">
+          <View className="items-center justify-center rounded-full border-[1.5px] border-cocoa-ink bg-hive-200 p-1.5">
             <Sticker name={result.passed ? 'bee-thumbs-up' : 'bee-try-again'} size={92} testID="result-bee" />
           </View>
         </View>

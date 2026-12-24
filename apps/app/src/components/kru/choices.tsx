@@ -154,7 +154,7 @@ export function KruQuestionBody({ question: given, testID = 'question', variant 
         </View>
       ) : null}
       {question.table ? (
-        <View className="overflow-hidden rounded-[18px] border border-cocoa-900 bg-white">
+        <View className="overflow-hidden rounded-[18px] border-[1.5px] border-cocoa-900 bg-white">
           {question.table.caption ? (
             <MathText variant="small" weight="bold" className="bg-hive-200 px-3 py-2" text={question.table.caption} />
           ) : null}

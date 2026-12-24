@@ -2,7 +2,7 @@ import { mathRuns, stripHighlights } from '@beeready/shared';
 import { Fragment, type ReactNode } from 'react';
 import { Platform, useWindowDimensions, View } from 'react-native';
 
-import { InView, Sticker, Text, textClass } from '@/components/bee';
+import { hardShadow, InView, Sticker, Text, textClass } from '@/components/bee';
 import { Fx, FxStyle } from '@/components/free/motion';
 import { MathText } from '@/components/kru/choices';
 import { drawMath, spoken } from '@/components/math-text';
@@ -90,28 +90,14 @@ const LOOK: { bg: string; pattern: object }[] = [
 
 const WEB = Platform.OS === 'web';
 
-/** The comic's shout: a burst with the word on it, tilted. The phone app has no svg: a tilted honey tag there. */
-function Burst({ label, warn }: { label: string; warn?: boolean }) {
-  if (!WEB)
-    return (
-      <View className="rounded-lg px-3 py-1" style={{ backgroundColor: warn ? '#F58A3C' : '#FFC93C', borderColor: COCOA, borderWidth: 2, transform: [{ rotate: '-5deg' }] }}>
-        <Text variant="h4" weight="bold">{label}</Text>
-      </View>
-    );
-  const n = 14;
-  const pts = Array.from({ length: n * 2 }, (_, i) => {
-    const a = (Math.PI * i) / n - Math.PI / 2;
-    const r = i % 2 ? 0.76 : 1;
-    return `${(66 + 64 * r * Math.cos(a)).toFixed(1)},${(34 + 32 * r * Math.sin(a)).toFixed(1)}`;
-  }).join(' ');
+/** The comic's label: a honey pill with the word, orange for a warning (L, 2026-12-24: no spiky burst). */
+function Label({ text, warn }: { text: string; warn?: boolean }) {
   return (
-    <div style={{ position: 'relative', width: 132, height: 68, transform: 'rotate(-7deg)' }}>
-      <svg viewBox="0 0 132 68" width="132" height="68" aria-hidden="true" style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
-        <polygon points={pts} transform="translate(2.5 3.5)" fill={COCOA} />
-        <polygon points={pts} fill={warn ? '#F58A3C' : '#FFC93C'} stroke={COCOA} strokeWidth="2.2" strokeLinejoin="round" />
-      </svg>
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'SpaceGrotesk, Sarabun, sans-serif', fontWeight: 700, fontSize: warn ? 20 : 23, color: '#2B1A10' }}>{label}</div>
-    </div>
+    <View className="rounded-full px-4 py-1.5" style={[{ backgroundColor: warn ? '#F58A3C' : '#FFC93C', borderColor: COCOA, borderWidth: 1.5 }, hardShadow(3)]}>
+      <Text variant="h4" weight="bold">
+        {text}
+      </Text>
+    </View>
   );
 }
 
@@ -175,13 +161,11 @@ function PanelBox({ look, children, style, delay = 0 }: { look: number; children
   );
 }
 
-/** The shout and what the trick is about. */
+/** The label and what the trick is about. */
 function Head({ title, warn }: { title?: string; warn?: boolean }) {
   return (
     <View className="flex-row items-center gap-3">
-      <View className="-ml-1.5">
-        <Burst label={warn ? 'ระวัง!' : 'ทริก!'} warn={warn} />
-      </View>
+      <Label text={warn ? 'ระวัง!' : 'ทริก!'} warn={warn} />
       {title ? (
         <View className="flex-1">
           <MathText variant="h4" weight="bold" text={title} />
@@ -243,7 +227,7 @@ export function TrickBlock({ text, warn }: { text: string; warn?: boolean }) {
   const { width } = useWindowDimensions();
   const comic = COMICS.find((c) => text.includes(c.match)) ?? comicOf(text, warn);
   return (
-    <View testID="trick" className="gap-1.5">
+    <View testID="trick" className="gap-3">
       <FxStyle />
       <Head title={comic.title} warn={warn} />
       <InView kind="pop">

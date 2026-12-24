@@ -264,7 +264,7 @@ export function FlashcardsScreen() {
                     accessibilityState={{ selected: active }}
                     onPress={() => setSubjectFilter(chip.id)}
                     testID={`flashcards-subject-${chip.id}`}
-                    className={`min-h-[44px] justify-center rounded-full border px-4 py-2 ${
+                    className={`min-h-[44px] justify-center rounded-full border-[1.5px] px-4 py-2 ${
                       active ? 'border-sky-700 bg-sky-100' : 'border-cocoa-200 bg-white active:bg-hive-100'
                     }`}
                   >
@@ -282,7 +282,7 @@ export function FlashcardsScreen() {
               accessibilityState={{ selected: onlyMyMajor }}
               onPress={() => setOnlyMyMajor((v) => !v)}
               testID="flashcards-my-major-toggle"
-              className={`min-h-[44px] self-start justify-center rounded-full border px-4 py-2 ${
+              className={`min-h-[44px] self-start justify-center rounded-full border-[1.5px] px-4 py-2 ${
                 onlyMyMajor ? 'border-sky-700 bg-sky-100' : 'border-cocoa-900 bg-hive-50'
               }`}
             >

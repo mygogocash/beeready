@@ -222,7 +222,7 @@ export function MajorPicker({
         placeholderTextColor="#A8998E"
         editable={!disabled}
         autoCapitalize="none"
-        className="min-h-[44px] rounded-[14px] border border-cocoa-900 bg-white px-4 font-body text-[15px] text-cocoa-ink focus:border-sky-700"
+        className="min-h-[44px] rounded-[14px] border-[1.5px] border-cocoa-900 bg-white px-4 font-body text-[15px] text-cocoa-ink focus:border-sky-700"
       />
 
       <View
@@ -248,7 +248,7 @@ export function MajorPicker({
                 disabled={disabled}
                 onPress={() => onChange(active ? null : m.id)}
                 {...spaceActivates(() => onChange(active ? null : m.id), disabled)}
-                className={`min-h-[44px] w-full flex-row items-center justify-between gap-2 rounded-[14px] border px-3.5 py-2.5 sm:w-[48%] ${
+                className={`min-h-[44px] w-full flex-row items-center justify-between gap-2 rounded-[14px] border-[1.5px] px-3.5 py-2.5 sm:w-[48%] ${
                   active
                     ? 'border-sky-700 bg-sky-100'
                     : 'border-cocoa-200 bg-white active:bg-hive-100'
@@ -263,7 +263,7 @@ export function MajorPicker({
                   {m.title}
                 </Text>
                 {active ? (
-                  <View className="h-3 w-3 rounded-full border border-cocoa-900 bg-sky-500" />
+                  <View className="h-3 w-3 rounded-full border-[1.5px] border-cocoa-900 bg-sky-500" />
                 ) : null}
               </Pressable>
             );

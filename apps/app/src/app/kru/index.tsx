@@ -58,7 +58,7 @@ function SoonBadge({ dark, narrow, testID }: { dark: boolean; narrow: boolean; t
     <View
       testID={testID}
       pointerEvents="none"
-      style={[{ transform: [{ rotate: "8deg" }] }, hardShadow(4, color.ink)]}
+      style={[{ transform: [{ rotate: "8deg" }] }, hardShadow(narrow ? 3 : 4, color.ink)]}
       className={`absolute border-[1.5px] border-cocoa-900 ${narrow ? "right-4 top-4 rounded-[12px] px-3 py-1" : "right-8 top-8 rounded-[14px] px-4 py-2"} ${dark ? "bg-hive-500" : "bg-white"}`}
     >
       <Text variant={narrow ? "small" : "h4"} weight="bold">

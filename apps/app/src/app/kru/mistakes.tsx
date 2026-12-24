@@ -151,7 +151,7 @@ export default function MistakesPage() {
               </View>
               {narrow ? null : <StatusTag status="error" label={`ผิด ${item.wrongCount} ครั้ง`} />}
               {item.choices ? (
-                <View style={{ transform: [{ rotate: open === item.questionId ? '180deg' : '0deg' }] }} className="h-8 w-8 items-center justify-center rounded-full border border-cocoa-900 bg-white">
+                <View style={{ transform: [{ rotate: open === item.questionId ? '180deg' : '0deg' }] }} className="h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-cocoa-900 bg-white">
                   <Icon name="chevron-down" size={18} color={color.ink} />
                 </View>
               ) : null}

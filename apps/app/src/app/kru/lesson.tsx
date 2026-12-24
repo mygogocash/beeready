@@ -109,7 +109,7 @@ function Block({ block }: { block: LessonBlock }) {
       return (
         <View className="gap-1 border-l-[3px] border-cocoa-900 py-1 pl-4">
           {block.label ? (
-            <View className="self-start rounded-[6px] border border-cocoa-900 bg-white px-1.5">
+            <View className="self-start rounded-[6px] border-[1.5px] border-cocoa-900 bg-white px-1.5">
               <Text variant="caption" weight="medium">
                 {block.label}
               </Text>
@@ -123,7 +123,7 @@ function Block({ block }: { block: LessonBlock }) {
       );
     case 'formula':
       return (
-        <View className="items-center rounded-[18px] border border-cocoa-900 bg-white px-5 py-5">
+        <View className="items-center rounded-[18px] border-[1.5px] border-cocoa-900 bg-white px-5 py-5">
           <KruRichText text={block.text} variant="h4" className="text-center" />
         </View>
       );
@@ -487,7 +487,7 @@ function LessonView({ id }: { id: string }) {
                     <Sticker name="bee-thumbs-up" size={narrow ? 92 : 120} />
                   )}
                 </View>
-                <View className="flex-1 rounded-[18px] rounded-bl-[4px] border border-cocoa-900 bg-hive-200 px-4 py-2.5">
+                <View className="flex-1 rounded-[18px] rounded-bl-[4px] border-[1.5px] border-cocoa-900 bg-hive-200 px-4 py-2.5">
                   <Text variant="h4">จบบทแล้ว เยี่ยมมาก!</Text>
                   <Text variant="small">ลองทำข้อสอบเพิ่ม จะได้รู้ว่าจำได้แน่น</Text>
                 </View>

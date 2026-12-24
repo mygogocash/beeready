@@ -66,7 +66,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
   return (
     <View testID="calendar" className="mt-10 flex-col gap-8 rounded-[32px] bg-hive-200 p-4 md:mt-[70px] md:gap-10 md:rounded-[45px] md:p-[60px] lg:flex-row lg:flex-wrap">
       {/* Phones and tablets stack (no 100% min-width: the iPhone app let it run past the cream box, L 2026-12-21). */}
-      <View className="gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6 lg:min-w-[300px] lg:flex-[1.6]">
+      <View className="gap-3 rounded-[20px] border-[1.5px] border-cocoa-900 bg-white p-4 md:p-6 lg:min-w-[300px] lg:flex-[1.6]">
         <View className="flex-row items-center justify-between">
           <Text variant="h3">
             {THAI_MONTHS[ym.m - 1]} {ym.y + 543}
@@ -161,7 +161,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
               key={t}
               accessibilityRole="button"
               onPress={() => setEditing({ input: { day: selected, type: t, repeat: 'none' } })}
-              className={`min-h-[40px] justify-center rounded-[12px] border px-3.5 ${ADD_STYLE[t]}`}
+              className={`min-h-[40px] justify-center rounded-[12px] border-[1.5px] px-3.5 ${ADD_STYLE[t]}`}
             >
               <Text variant="small" tone={t === 'exam' ? 'white' : 'ink'}>
                 + {MARK_TYPE_TEXT[t]}

@@ -171,7 +171,7 @@ export default function AllLessons() {
               accessibilityLabel={`ตัวกรอง${extra ? ` ใช้อยู่ ${extra}` : ''}`}
               onPress={() => setPopup(currentFilter)}
               testID="lesson-filter"
-              className="min-h-[44px] flex-row items-center gap-2 rounded-[12px] border border-cocoa-900 bg-white px-4"
+              className="min-h-[44px] flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-4"
             >
               <Text variant="small" weight="bold">
                 ตัวกรอง

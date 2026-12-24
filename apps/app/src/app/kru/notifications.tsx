@@ -50,7 +50,7 @@ export default function NotificationsPage() {
             accessibilityRole="link"
             accessibilityLabel="ตั้งค่าการแจ้งเตือน"
             onPress={() => router.push('/kru/notification-settings')}
-            className="h-11 w-11 items-center justify-center rounded-full border border-cocoa-900 bg-white active:bg-hive-200"
+            className="h-11 w-11 items-center justify-center rounded-full border-[1.5px] border-cocoa-900 bg-white active:bg-hive-200"
           >
             <Icon name="settings" size={20} color="#2B1A10" />
           </Pressable>
@@ -130,7 +130,7 @@ function NoticeRow({ n, first, onPress }: { n: Notice; first: boolean; onPress: 
         <Text variant="caption" tone="muted">
           {hhmm(n.createdAt)}
         </Text>
-        {unread ? <View testID="notice-unread-dot" className="h-2.5 w-2.5 rounded-full border border-cocoa-900 bg-hive-500" /> : null}
+        {unread ? <View testID="notice-unread-dot" className="h-2.5 w-2.5 rounded-full border-[1.5px] border-cocoa-900 bg-hive-500" /> : null}
       </View>
     </Pressable>
   );

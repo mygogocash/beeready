@@ -76,7 +76,7 @@ function Btn({ label, onPress, solid = true, disabled, busy, testID, className =
       className={`min-h-[44px] flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 ${solid ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''} ${className}`}
     >
       {busy ? <ActivityIndicator color={solid ? '#fff' : COCOA} /> : null}
-      <PT className={`text-[16px] font-bold ${solid ? 'text-white' : ''}`}>{label}</PT>
+      <PT className={`text-[15px] md:text-[16px] font-bold ${solid ? 'text-white' : ''}`}>{label}</PT>
     </Pressable>
   );
 }
@@ -133,7 +133,7 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
   const steps = ['กดปุ่ม “คัดลอก”', 'ทักไลน์หาเรา', 'วางแล้วกดส่ง', 'ทีมงานจัดการให้ภายใน 1 วัน'];
   return (
     <View testID="checkout-pp-guide" className="mt-[18px]">
-      <PT className="text-[16px] font-bold">ทำตามนี้ได้เลย</PT>
+      <PT className="text-[15px] md:text-[16px] font-bold">ทำตามนี้ได้เลย</PT>
       <View className="mt-3 flex-row flex-wrap gap-2 md:flex-nowrap md:gap-0">
         {steps.map((t, i) => (
           <View
@@ -141,9 +141,9 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
             className="min-w-[40%] flex-1 flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-[10px] py-2 md:min-w-0 md:flex-col md:gap-[6px] md:border-0 md:bg-transparent md:px-1 md:py-0"
           >
             <View className={`h-7 w-7 items-center justify-center rounded-full ${i === 3 ? 'border-[1.5px] border-cocoa-900 bg-[#D6EFFC]' : 'bg-cocoa-900'}`}>
-              <PT className={`text-[14px] font-bold ${i === 3 ? '' : 'text-white'}`}>{String(i + 1)}</PT>
+              <PT className={`text-[13px] md:text-[14px] font-bold ${i === 3 ? '' : 'text-white'}`}>{String(i + 1)}</PT>
             </View>
-            <PT className="min-w-0 flex-1 text-[14px] leading-[18px] md:text-center">{t}</PT>
+            <PT className="min-w-0 flex-1 text-[13px] md:text-[14px] leading-[18px] md:text-center">{t}</PT>
           </View>
         ))}
       </View>
@@ -170,7 +170,7 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
           className="min-h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-cocoa-900 px-2"
         >
           {copied ? null : <CopyIcon color="#fff" />}
-          <PT className="text-[16px] font-bold text-white">{copied === 'ok' ? 'คัดลอกแล้ว ✓' : copied === 'fail' ? 'คัดลอกไม่ได้' : 'คัดลอก'}</PT>
+          <PT className="text-[15px] md:text-[16px] font-bold text-white">{copied === 'ok' ? 'คัดลอกแล้ว ✓' : copied === 'fail' ? 'คัดลอกไม่ได้' : 'คัดลอก'}</PT>
         </Pressable>
         <Pressable
           testID="checkout-pp-line"
@@ -179,7 +179,7 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
           className="min-h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-[#06C755] px-2"
         >
           <Icon name="line" size={22} />
-          <PT className="text-[16px] font-bold text-white">ทักไลน์</PT>
+          <PT className="text-[15px] md:text-[16px] font-bold text-white">ทักไลน์</PT>
         </Pressable>
       </View>
     </View>
@@ -270,7 +270,7 @@ function SlipRecord({ paymentId }: { paymentId: string }) {
         </View>
         <View className="flex-1" testID={`checkout-slip-${state}`}>
           <PT className="text-[16px] font-bold md:text-[17px]">{title}</PT>
-          <PT className="text-[14px] text-[#6A5646]">{line}</PT>
+          <PT className="text-[13px] md:text-[14px] text-[#6A5646]">{line}</PT>
         </View>
         {state === 'sending' ? <ActivityIndicator color={COCOA} /> : state === 'sent' ? <OkIcon /> : state === 'failed' ? <BadIcon /> : null}
       </SlipBox>
@@ -518,17 +518,17 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
           </>
         ) : (
           <View className="h-[200px] w-[200px] items-center justify-center gap-3 rounded-[16px] border-[1.5px] border-[#EADBBE] bg-[#FFFCF5] p-4">
-            <PT className="text-center text-[16px] font-bold">QR หมดอายุแล้ว</PT>
+            <PT className="text-center text-[15px] md:text-[16px] font-bold">QR หมดอายุแล้ว</PT>
             <Btn label="สร้าง QR ใหม่" solid={false} onPress={() => void make()} className="min-h-[44px] px-4" testID="checkout-qr-new" />
           </View>
         )}
-        <PT className="text-center text-[16px]">สแกนด้วยแอปธนาคารไหนก็ได้</PT>
+        <PT className="text-center text-[15px] md:text-[16px]">สแกนด้วยแอปธนาคารไหนก็ได้</PT>
         {left > 0 ? <PT className="text-[17px] font-bold">{`⏱ QR หมดอายุใน ${mmss(left)}`}</PT> : null}
       </View>
 
       <View className="mt-[18px] flex-row items-center gap-[10px]">
         <View className="h-px flex-1 bg-[#EADBBE]" />
-        <PT className="text-[14px] text-[#8A7767]">โอนเสร็จแล้ว?</PT>
+        <PT className="text-[13px] md:text-[14px] text-[#8A7767]">โอนเสร็จแล้ว?</PT>
         <View className="h-px flex-1 bg-[#EADBBE]" />
       </View>
 
@@ -571,13 +571,13 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
               <PT className="text-[16px] font-bold md:text-[17px]">{file.name}</PT>
               {status === 'checking' ? (
                 <View className="mt-[6px] self-start rounded-full bg-[#FFF1CC] px-3 py-[3px]">
-                  <PT className="text-[14px] font-bold">⏳ กำลังตรวจสอบ</PT>
+                  <PT className="text-[13px] md:text-[14px] font-bold">⏳ กำลังตรวจสอบ</PT>
                 </View>
               ) : null}
             </View>
             {status !== 'checking' ? (
               <Pressable onPress={choose} accessibilityRole="button">
-                <PT className="text-[16px] underline">เปลี่ยน</PT>
+                <PT className="text-[15px] md:text-[16px] underline">เปลี่ยน</PT>
               </Pressable>
             ) : null}
           </SlipBox>
@@ -786,16 +786,16 @@ function CheckoutPageOpen() {
         <View testID="checkout-summary" className="rounded-[28px] border-[1.5px] border-cocoa-900 bg-[#FFF6DC] md:flex-1 p-5 md:p-7">
           <PT className="font-head text-[18px] font-bold">สรุปคำสั่งซื้อ</PT>
           <View className="mt-[18px] flex-row items-center justify-between gap-3">
-            <PT className="flex-shrink text-[16px]">{`แพ็กเกจ${plan === 'year' ? 'รายปี · 365' : 'รายเดือน · 30'} วัน`}</PT>
+            <PT className="flex-shrink text-[15px] md:text-[16px]">{`แพ็กเกจ${plan === 'year' ? 'รายปี · 365' : 'รายเดือน · 30'} วัน`}</PT>
             <PT className="text-[17px] font-bold">{baht(price)}</PT>
           </View>
           <View className="mt-[14px] hidden gap-2 md:flex">
             {(plan === 'year' ? ['ฝึกไม่จำกัด ทุกภาค', 'แฟ้มสะสมงาน + สัมภาษณ์', 'จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ'] : ['ฝึกไม่จำกัด ทุกภาค', 'จ่ายครั้งเดียว ไม่ตัดเงินอัตโนมัติ']).map((t) => (
-              <PT key={t} className="text-[16px]">{`✓  ${t}`}</PT>
+              <PT key={t} className="text-[15px] md:text-[16px]">{`✓  ${t}`}</PT>
             ))}
           </View>
           <View className="mt-[22px] flex-row items-baseline justify-between border-t-[1.5px] border-dashed border-cocoa-900 pt-[18px]">
-            <PT className="text-[16px] font-bold">ยอดชำระ</PT>
+            <PT className="text-[15px] md:text-[16px] font-bold">ยอดชำระ</PT>
             <PT className="font-head text-[28px] font-bold md:text-[32px]" testID="checkout-total">{baht(price)}</PT>
           </View>
           <PT className="mt-[10px] text-[15px] text-[#8A7767]">{`ใช้ได้ถึง ${thaiDate(newUntil)}`}</PT>
@@ -832,8 +832,8 @@ function CheckoutPageOpen() {
             paid();
           }} onWait={() => setPopup('wait')} /> : null}
           {tab === 'pp' ? <PromptPayPay plan={plan} onPaid={(o) => paid(o)} onReview={() => setPopup('wait')} /> : null}
-          <PT className="mt-3 text-center text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
-          <PT className="mt-1 text-center text-[14px] text-[#8A7767]" testID="checkout-company">{`ผู้ให้บริการ ${SITE_CONFIG.companyNameTh}`}</PT>
+          <PT className="mt-3 text-center text-[13px] md:text-[14px] text-[#8A7767]">{`🔒 ปลอดภัยผ่าน Stripe · ${tab === 'pp' ? 'ตรวจสลิปอัตโนมัติ' : 'เราไม่เก็บเลขบัตร'}`}</PT>
+          <PT className="mt-1 text-center text-[13px] md:text-[14px] text-[#8A7767]" testID="checkout-company">{`ผู้ให้บริการ ${SITE_CONFIG.companyNameTh}`}</PT>
           <View className="mt-3">
             <SupportLink lead="ชำระเงินไม่ได้หรือโอนแล้วไม่เปิดสิทธิ์?" testID="checkout-support" />
           </View>

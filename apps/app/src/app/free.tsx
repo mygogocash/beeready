@@ -491,7 +491,7 @@ function Result({
 function SignupBox({ title, sub, button, href = '/register' }: { title: string; sub: string; button: string; href?: '/register' | '/kru' }) {
   const narrow = useWindowDimensions().width < 700;
   return (
-    <View style={{ borderColor: C.cocoa, boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }} className="mt-7 gap-3 rounded-[28px] border bg-white p-5 md:flex-row md:items-center md:gap-5 md:px-6" testID="free-round-signup-box">
+    <View style={{ borderColor: C.cocoa, boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }} className="mt-7 gap-3 rounded-[28px] border-[1.5px] bg-white p-5 md:flex-row md:items-center md:gap-5 md:px-6" testID="free-round-signup-box">
       <View className="absolute right-4 top-[-34px] md:static md:-my-4"><Bee size={84} /></View>
       <View className="flex-1 gap-1 pr-16 md:pr-0">
         <T className="text-xl font-bold" style={{ color: C.cocoa }}>{title}</T>
@@ -537,7 +537,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
             key={p.key}
             testID={`free-plan-${p.key}`}
             style={{ borderColor: C.cocoa, backgroundColor: p.best ? '#FFD24D' : '#fff', boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }}
-            className="gap-3 rounded-[28px] border p-6 md:flex-1"
+            className="gap-3 rounded-[28px] border-[1.5px] p-6 md:flex-1"
           >
             {p.best ? (
               <View style={{ backgroundColor: C.cocoa }} className="absolute right-6 top-[-14px] rounded-full px-3.5 py-1">

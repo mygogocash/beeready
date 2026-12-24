@@ -72,11 +72,11 @@ function BellButton({ unread }: { unread: number }) {
       accessibilityRole="link"
       accessibilityLabel={unread > 0 ? `การแจ้งเตือน ${unread} รายการใหม่` : 'การแจ้งเตือน'}
       onPress={() => router.push('/kru/notifications')}
-      className="h-11 w-11 items-center justify-center rounded-full border border-cocoa-900 bg-white active:bg-hive-200"
+      className="h-11 w-11 items-center justify-center rounded-full border-[1.5px] border-cocoa-900 bg-white active:bg-hive-200"
     >
       <Icon name="bell" size={20} color="#2B1A10" />
       {unread > 0 ? (
-        <View pointerEvents="none" className="absolute -right-2 -top-1.5 h-[22px] min-w-[22px] items-center justify-center rounded-full border border-cocoa-900 bg-hive-500 px-1">
+        <View pointerEvents="none" className="absolute -right-2 -top-1.5 h-[22px] min-w-[22px] items-center justify-center rounded-full border-[1.5px] border-cocoa-900 bg-hive-500 px-1">
           <Text variant="caption" weight="bold" style={{ fontSize: 12, lineHeight: 16 }}>
             {unread > 99 ? '99+' : String(unread)}
           </Text>
