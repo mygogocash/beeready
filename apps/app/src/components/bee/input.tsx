@@ -79,8 +79,8 @@ export function TextField({
             accessibilityState={{ checked: shown }}
             onPress={() => setShown((v) => !v)}
             testID={testID ? `${testID}-reveal` : undefined}
-            className="absolute right-2 h-9 justify-center rounded-[10px] px-3"
-            style={{ top: 4 }}
+            className="absolute right-1 h-11 justify-center rounded-[10px] px-3"
+            style={{ top: 0 }}
           >
             <Text variant="small" weight="medium" tone="cocoa">
               {shown ? 'ซ่อน' : 'แสดง'}

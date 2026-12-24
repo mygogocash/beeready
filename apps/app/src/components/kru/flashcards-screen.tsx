@@ -354,7 +354,7 @@ export function FlashcardsScreen() {
             accessibilityLabel={
               flipped
                 ? `คำตอบ: ${currentCard.back}. กดเพื่อกลับไปดูคำถาม`
-                : `คำถาม: ${currentCard.front}. กดเพื่อพลิกดูคำตอบ`
+                : `คำถาม: ${cleanFront(currentCard.front)}. กดเพื่อพลิกดูคำตอบ`
             }
             accessibilityHint="แตะหรือกด Space หรือ Enter เพื่อพลิกการ์ด"
             onPress={toggleFlip}
@@ -405,25 +405,14 @@ export function FlashcardsScreen() {
                       />
                     </>
                   ) : (
-                    <KruRichText text={currentCard.front} variant="h3" testID="flashcard-front-text" />
+                    <KruRichText text={cleanFront(currentCard.front)} variant="h3" testID="flashcard-front-text" />
                   )}
                 </View>
 
                 <View className="flex-row flex-wrap items-center justify-between gap-2 border-t border-cocoa-200 pt-3">
                   <Text variant="caption" tone="muted">
-                    {flipped ? 'แตะเพื่อกลับไปดูคำถาม' : 'แตะหรือกด Space เพื่อดูคำตอบ'}
+                    {flipped ? 'แตะเพื่อกลับไปดูคำถาม' : touch ? 'แตะเพื่อดูคำตอบ' : 'แตะหรือกด Space เพื่อดูคำตอบ'}
                   </Text>
-                  {currentCard.tags?.length ? (
-                    <View className="flex-row flex-wrap gap-1.5">
-                      {currentCard.tags.slice(0, 3).map((tag) => (
-                        <Pill key={tag} tone="white">
-                          <Text variant="caption" tone="muted">
-                            {`#${tag}`}
-                          </Text>
-                        </Pill>
-                      ))}
-                    </View>
-                  ) : null}
                 </View>
               </Card>
             </Pop>
@@ -462,6 +451,9 @@ export function FlashcardsScreen() {
     </KruPage>
   );
 }
+
+/** "[PreStudy 00 — ...] สรุปแก่นของ: 1. X" -> "สรุปแก่นของ: X": the import's file name and number are not for learners. */
+const cleanFront = (t: string) => t.replace(/^\s*\[[^\]]*\]\s*/, '').replace(/(:\s*)\d{1,2}\.\s+/, '$1');
 
 /** A touch-only screen (phone or tablet without a mouse); read after mount so the static page matches. */
 function useTouchOnly(): boolean {

@@ -98,11 +98,12 @@ export interface Env {
   /** Optional private bucket that keeps slip images for the team's check. */
   SLIP_R2?: R2Bucket;
   /**
-   * Resend API key (send-only), an undeclared Worker secret like MAINTENANCE. Set: email sign-ups
-   * must verify their address before they can sign in (see auth.ts). Unset (local, tests): no mail
-   * is sent and sign-up signs in at once.
+   * Resend API key (send-only), an undeclared Worker secret like MAINTENANCE. Set: password reset and
+   * notice mails are sent. Unset (local, tests): no mail is sent.
    */
   RESEND_API_KEY?: string;
+  /** 'on' (with RESEND_API_KEY): email sign-ups must verify their address before signing in. Unset: sign-up signs in at once. */
+  EMAIL_VERIFICATION?: string;
   /**
    * Epoch ms (digits) when email verification went live on this Worker: set it with RESEND_API_KEY.
    * Only email sign-ups created after it are ever cleaned up as "unverified"; accounts made before
@@ -129,9 +130,12 @@ export interface Env {
   LINE_MESSAGING_TOKEN?: string;
 }
 
-/** Email sign-ups verify their address (a mail sender is configured). */
+/**
+ * Email sign-ups must verify their address first. Off since 2026-12-24 (L: "register > logged in", no extra
+ * step), on every environment, also where a mail sender is configured: it needs both the key and the switch.
+ */
 export function emailVerificationOn(env: Env): boolean {
-  return !!env.RESEND_API_KEY;
+  return !!env.RESEND_API_KEY && env.EMAIL_VERIFICATION === 'on';
 }
 
 export const LINE_CHANNEL_ID_PLACEHOLDER = 'REPLACE_WITH_LINE_CHANNEL_ID';

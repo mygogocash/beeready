@@ -232,9 +232,12 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
 /** One-time pass plans (approved design P): two cards, then the in-app checkout. */
 export default function PlansPage() {
   const me = useKruMe();
-  const { checkout } = useLocalSearchParams<{ checkout?: string }>();
+  const { checkout, plan } = useLocalSearchParams<{ checkout?: string; plan?: string }>();
+  // The package picked before coming here (the landing page, the package page): never asked for twice.
+  const picked: PassPlan | null = plan === 'year' || plan === 'month' ? plan : null;
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [cancelled, setCancelled] = useState(checkout === 'cancel');
+  const [notice, setNotice] = useState((checkout === 'off' && picked) || checkout === 'returned' ? checkout : null);
   const narrow = useWindowDimensions().width < 700;
   const trialDays = useTrialDays();
 
@@ -336,6 +339,27 @@ export default function PlansPage() {
         line="ไม่มีการตัดเงิน เลือกใหม่ได้ทุกเมื่อ"
         action={{ label: 'กลับไปเลือกแพ็กเกจ', onPress: () => setCancelled(false), testID: 'plans-cancel-ok' }}
         testID="checkout-cancel"
+      />
+      {/* The checkout sent the learner here: payment on the web is off, so the picked package goes on in LINE. */}
+      <NoticePopup
+        visible={notice === 'off'}
+        onClose={() => setNotice(null)}
+        sticker="bee-wave"
+        title={`แพ็กเกจ${picked ? PLAN_NAMES[picked] : ''} ${baht(picked ? prices[picked].price : 0)}`}
+        line="จ่ายผ่านไลน์ แล้วทีมงานเปิดสิทธิ์ให้"
+        action={{ label: 'ไปที่ไลน์', onPress: () => picked && openLineOa(planInterestMessage(picked, prices[picked].price, me.profile?.username)), testID: 'plans-off-line' }}
+        testID="checkout-off"
+      />
+      {/* Back from the bank or card page. */}
+      <NoticePopup
+        visible={notice === 'returned'}
+        onClose={() => setNotice(null)}
+        sticker="bee-hourglass"
+        title="รอยืนยันการชำระเงิน"
+        line="ถ้าตัดเงินแล้ว ไม่ต้องจ่ายซ้ำ"
+        action={{ label: 'ทักไลน์ทีมงาน', onPress: () => openLineOa('จ่ายเงินแล้ว ช่วยเปิดสิทธิ์ให้หน่อย'), testID: 'plans-returned-line' }}
+        secondary={{ label: 'กลับหน้าแรก', href: '/kru' }}
+        testID="checkout-returned"
       />
     </KruPage>
   );

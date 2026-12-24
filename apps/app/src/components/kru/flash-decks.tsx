@@ -40,7 +40,7 @@ function DeckCard({ deck, count }: { deck: FlashDeck; count: number }) {
     </View>
   );
   return count > 0 ? (
-    <LinkCard href={`/kru/flashcards?subject=${deck.subjectId}&topic=${deck.topics.join(',')}` as never} tone="white" size="box" className="w-[236px] flex-1 md:min-h-[220px] md:w-[260px]" testID={`deck-${deck.id}`} accessibilityLabel={deck.title}>
+    <LinkCard href={`/kru/flashcards?subject=${deck.subjectId}${deck.topics.length ? `&topic=${deck.topics.join(',')}` : ''}` as never} tone="white" size="box" className="w-[236px] flex-1 md:min-h-[220px] md:w-[260px]" testID={`deck-${deck.id}`} accessibilityLabel={deck.title}>
       {body}
     </LinkCard>
   ) : (
@@ -55,8 +55,17 @@ function DeckCard({ deck, count }: { deck: FlashDeck; count: number }) {
 export function FlashDecks({ subjectIds, cards }: { subjectIds: string[]; cards: KruFlashcard[] }) {
   const decks = FLASH_DECKS.filter((d) => subjectIds.includes(d.subjectId));
   if (!decks.length) return null;
+  // Cards that name a subject but no lesson yet: one deck per subject, first in the row.
+  const whole = subjectIds.flatMap((id) => {
+    const n = cards.filter((c) => c.subjectId === id && !c.topicId).length;
+    const d = FLASH_DECKS.find((x) => x.subjectId === id);
+    return n && d ? [{ deck: { id: `all-${id}`, subjectId: id, subject: d.subject, title: `สรุปแก่น${d.subject}`, line: 'หลักสำคัญที่ต้องจำก่อนสอบ', topics: [] } as FlashDeck, n }] : [];
+  });
   return (
     <EdgeRow testID="flash-decks">
+      {whole.map(({ deck, n }) => (
+        <DeckCard key={deck.id} deck={deck} count={n} />
+      ))}
       {decks.map((d) => (
         <DeckCard key={d.id} deck={d} count={cards.filter((c) => c.topicId && d.topics.includes(c.topicId)).length} />
       ))}

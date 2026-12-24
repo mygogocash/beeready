@@ -110,9 +110,12 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
               <Text variant="caption">{MARK_TYPE_TEXT[t]}</Text>
             </View>
           ))}
-          <Text variant="caption" tone="muted">
-            ขอบประ = แผนแนะนำ
-          </Text>
+          {data.marks.some((m) => m.source === 'plan') ? (
+            <View className="flex-row items-center gap-1.5" testID="legend-plan">
+              <MarkSwatch kind="study" plan size={11} />
+              <Text variant="caption">แผนแนะนำ</Text>
+            </View>
+          ) : null}
         </View>
         <View testID="selected-day" className="gap-1 border-t border-cocoa-200 pt-3">
           <Text variant="small" weight="bold">
@@ -129,7 +132,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
               disabled={m.source !== 'user'}
               accessibilityRole={m.source === 'user' ? 'button' : undefined}
               onPress={() => setEditing({ mark: m, input: { ...m } })}
-              className="min-h-[32px] flex-row items-center gap-2"
+              className="min-h-[44px] flex-row items-center gap-2"
             >
               <Dot mark={m} />
               <Text variant="small" className="flex-1">

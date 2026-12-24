@@ -92,7 +92,7 @@ function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?:
   const [open, setOpen] = useState(false);
   const narrow = useNarrowWeb();
   // The app and the LINE mini app have the แจ้งเตือน tab instead of the bell.
-  const bell = !!me && !tabs && Platform.OS === 'web';
+  const bell = !!me?.profile && !tabs && Platform.OS === 'web';
   const notices = useNotices(bell ? me.user.id : null);
   usePushRouting(me?.user.id);
   const pill = me ? paidPill(me) ?? trialPillText(me.trial) : null;
@@ -111,7 +111,7 @@ function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?:
             </Text>
             <Button href="/register" variant="honey" size="sm" label={`สมัครฟรี ${trialDays} วัน`} />
           </>
-        ) : auth === 'register' ? (
+        ) : auth === 'register' && !me ? (
           <>
             <Text variant="small" tone="muted" className="hidden md:flex">
               มีบัญชีแล้ว?
@@ -129,7 +129,7 @@ function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?:
             ) : null}
             {bell ? <BellButton unread={notices.unread} /> : null}
             <View>
-              <AvatarButton avatar={me.profile ? <AvatarBadge avatar={me.profile.avatar} size={34} /> : null} name={name} open={open} onPress={() => setOpen((o) => !o)} />
+              <AvatarButton avatar={<AvatarBadge avatar={me.profile?.avatar ?? { id: 'bee', color: '#F6B23E' }} size={34} />} name={name} open={open} onPress={() => setOpen((o) => !o)} />
               {open && Platform.OS === 'web' ? (
                 <>
                   <AccountMenu name={me.profile?.username || me.profile?.nickname || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
@@ -297,6 +297,7 @@ export function KruPage({
   testID,
   onScroll,
   noByline = false,
+  pinned,
 }: {
   children: ReactNode;
   /**
@@ -310,6 +311,8 @@ export function KruPage({
   onScroll?: (y: number, height: number) => void;
   /** Phone app: leave out the maker's line (a test in progress, or a page that places it itself). */
   noByline?: boolean;
+  /** Phone app: stays at the top of the screen while the page scrolls (the web uses position: sticky instead). */
+  pinned?: ReactNode;
 }) {
   // Pages read the query string (?id=) and the session, which the static HTML cannot know: render
   // the content after mount only unless `ssr` is explicitly enabled for static-safe public pages.
@@ -328,6 +331,7 @@ export function KruPage({
   }, [where]);
   const page = (
     <View className="flex-1 bg-white">
+      {pinned ? <View style={{ paddingTop: insets.top }}>{pinned}</View> : null}
       <ScrollView
         ref={scroller}
         testID={testID}
@@ -341,7 +345,7 @@ export function KruPage({
         contentContainerClassName={PAGE_COLUMN}
         // Native: the page runs under the status bar (L, 2026-12-21: "content fill up all the way up"); the header starts below it.
         contentContainerStyle={{
-          ...(Platform.OS === 'web' ? null : { paddingTop: insets.top }),
+          ...(Platform.OS === 'web' ? null : { paddingTop: pinned ? 0 : insets.top }),
           ...(tabs ? { flexGrow: 1, paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : null),
         }}
         scrollEventThrottle={200}

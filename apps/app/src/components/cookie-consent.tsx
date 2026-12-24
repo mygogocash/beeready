@@ -4,7 +4,7 @@ import { Modal, Platform, Pressable, useWindowDimensions, View } from 'react-nat
 
 import { NoticeToast, Sticker, Text } from '@/components/bee';
 import { setConsent, useConsent } from '@/lib/consent';
-import { onOpenCookieSettings } from '@/lib/cookie-card';
+import { onOpenCookieSettings, setCookieCardSpace } from '@/lib/cookie-card';
 
 /**
  * Cookie consent, the approved design (L, 2026-12-19): cocoa, at the bottom. Desktop is bar A
@@ -226,6 +226,10 @@ export function CookieConsent() {
     onOpenCookieSettings(() => setPrefs(true));
     return () => onOpenCookieSettings(null);
   }, []);
+  const asking = ready && ours && !known0 && shared !== undefined;
+  useEffect(() => {
+    if (!asking) setCookieCardSpace(0);
+  }, [asking]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(false), 4000);
@@ -251,6 +255,7 @@ export function CookieConsent() {
       {!known ? (
         <View
           testID="cookie-banner"
+          onLayout={(e) => setCookieCardSpace(Math.round(e.nativeEvent.layout.height) + (wide ? 24 : 12))}
           style={[{ position: 'fixed', backgroundColor: overDark ? '#fff' : COCOA, borderColor: overDark ? COCOA : '#2a160b' } as object, SHADOW]}
           className={
             wide

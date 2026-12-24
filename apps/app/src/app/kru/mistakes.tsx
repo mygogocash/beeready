@@ -1,10 +1,12 @@
 import { KRU_CATALOG, type KruPartId, bangkokDay, formatThaiDate, kruPart, stripHighlights } from '@beeready/shared';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
-import { Button, Card, EmptyState, ErrorState, Loading, StatusTag, Sticker, Tabs, Text } from '@/components/bee';
+import { Button, Card, color, EmptyState, ErrorState, Loading, StatusTag, Sticker, Tabs, Text } from '@/components/bee';
+import { Icon } from '@/components/bee/icons';
 import { MathText } from '@/components/kru/choices';
+import { CHOICE_LETTERS } from '@/components/question';
 import { ListHeader } from '@/components/kru/list-header';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
@@ -60,16 +62,19 @@ export default function MistakesPage() {
     ];
   }, [activePart, list.data]);
 
-  const startPractice = async () => {
+  /** All of them (in batches), or only the one tapped. */
+  const startPractice = async (questionId?: string) => {
     if (!me || starting) return;
     setStarting(true);
     try {
       const sentAt = Date.now();
       const open = await kruApi.startMistakes(
-        {
-          ...(activePart ? { partId: activePart } : {}),
-          ...(activeSubject ? { subjectId: activeSubject } : {}),
-        },
+        questionId
+          ? { questionId }
+          : {
+              ...(activePart ? { partId: activePart } : {}),
+              ...(activeSubject ? { subjectId: activeSubject } : {}),
+            },
         me.user.id,
       );
       holdStarted(open, me.user.id, sentAt, Date.now());
@@ -82,6 +87,8 @@ export default function MistakesPage() {
     }
   };
 
+  const narrow = useWindowDimensions().width < 768;
+  const [open, setOpen] = useState<string | null>(null);
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
 
@@ -92,10 +99,10 @@ export default function MistakesPage() {
         tag={`สมุดข้อผิด · ${kruPart(KRU_CATALOG, partId)?.title ?? ''}`}
         count={list.data ? `${total} ข้อ` : undefined}
         title="ทบทวนข้อที่เคยพลาด"
-        sub={total > REDO_BATCH ? `ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง · ฝึกครั้งละ ${REDO_BATCH} ข้อ ทำจบแล้วกดฝึกต่อได้` : 'ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง'}
+        sub="ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง"
         action={
           items.length > 0 ? (
-            <Button variant="honey" size="lg" label="ฝึกทั้งหมด" busy={starting} onPress={() => void startPractice()} testID="mistakes-start-btn" />
+            <Button variant="honey" size="lg" label={total > REDO_BATCH ? `ฝึกรอบละ ${REDO_BATCH} ข้อ` : 'ฝึกทั้งหมด'} busy={starting} onPress={() => void startPractice()} testID="mistakes-start-btn" />
           ) : undefined
         }
       />
@@ -125,14 +132,45 @@ export default function MistakesPage() {
 
       <View className="gap-3" testID="mistakes-list">
         {items.map((item, idx) => (
-          <Card key={item.questionId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8" testID={`mistake-item-${idx}`}>
-            <View className="min-w-[200px] flex-1">
-              <MathText variant="h4" text={stripHighlights(item.prompt ?? '') || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`} />
-              <Text variant="small" tone="muted">
-                {subjectTitle(item.partId, item.subjectId)} · {formatThaiDate(bangkokDay(item.updatedAt))}
-              </Text>
-            </View>
-            <StatusTag status="error" label={`ผิด ${item.wrongCount} ครั้ง`} />
+          <Card key={item.questionId} tone="white" size="box" className="md:px-8" testID={`mistake-item-${idx}`}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open === item.questionId }}
+              disabled={!item.choices}
+              onPress={() => setOpen((o) => (o === item.questionId ? null : item.questionId))}
+              className="flex-row items-center gap-3"
+              testID={`mistake-open-${idx}`}
+            >
+              <View className="min-w-0 flex-1 gap-1">
+                {item.passage && open !== item.questionId ? <Text variant="small" tone="muted" numberOfLines={2}>{`อ่าน: ${item.passage}`}</Text> : null}
+                <MathText variant="h4" text={stripHighlights(item.prompt ?? '') || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`} />
+                <Text variant="small" tone="muted">
+                  {subjectTitle(item.partId, item.subjectId)} · {formatThaiDate(bangkokDay(item.updatedAt))}
+                </Text>
+                {narrow ? <View className="mt-1"><StatusTag status="error" label={`ผิด ${item.wrongCount} ครั้ง`} /></View> : null}
+              </View>
+              {narrow ? null : <StatusTag status="error" label={`ผิด ${item.wrongCount} ครั้ง`} />}
+              {item.choices ? (
+                <View style={{ transform: [{ rotate: open === item.questionId ? '180deg' : '0deg' }] }} className="h-8 w-8 items-center justify-center rounded-full border border-cocoa-900 bg-white">
+                  <Icon name="chevron-down" size={18} color={color.ink} />
+                </View>
+              ) : null}
+            </Pressable>
+            {open === item.questionId && item.choices ? (
+              <View className="mt-4 gap-3 border-t border-cocoa-200 pt-4">
+                {item.passage ? (
+                  <View className="rounded-[18px] border border-cocoa-200 bg-white p-4">
+                    <MathText text={item.passage} />
+                  </View>
+                ) : null}
+                <View className="gap-2">
+                  {item.choices.map((c, i) => (
+                    <MathText key={i} text={`${CHOICE_LETTERS[i]}. ${c}`} />
+                  ))}
+                </View>
+                <Button variant="dark" label="ฝึกข้อนี้" busy={starting} onPress={() => void startPractice(item.questionId)} testID="mistake-redo-one" />
+              </View>
+            ) : null}
           </Card>
         ))}
       </View>

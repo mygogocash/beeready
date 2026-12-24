@@ -654,10 +654,11 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
 /** While payments are off (src/lib/payments.ts) a direct link to the checkout goes back to the plans, whose buttons open LINE. */
 export default function CheckoutPage() {
   const open = usePaymentsOpen();
+  const { paid, plan } = useLocalSearchParams<{ paid?: string; plan?: string }>();
   // Reached: the plan picked on /plans has done its job.
   useEffect(() => clearPlanIntent(), []);
   if (open === null) return null;
-  if (!open) return <Redirect href="/kru/plans" />;
+  if (!open) return <Redirect href={paid === '1' ? '/kru/plans?checkout=returned' : plan === 'year' || plan === 'month' ? `/kru/plans?checkout=off&plan=${plan}` : '/kru/plans'} />;
   return <CheckoutPageOpen />;
 }
 

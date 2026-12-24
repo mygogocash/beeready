@@ -60,9 +60,11 @@ export function AvatarEditor({ initial, onSave, onCancel, busy, testID = 'avatar
             aria-checked={draft.color === c}
             onPress={() => set({ ...draft, color: c })}
             {...spaceActivates(() => set({ ...draft, color: c }))}
-            style={{ backgroundColor: c, ...webTransition('transform', 150) }}
-            className={`h-[34px] w-[34px] rounded-full active:scale-90 ${draft.color === c ? 'border-[3px] border-sky-500' : 'border-[1.5px] border-cocoa-900'}`}
-          />
+            style={webTransition('transform', 150)}
+            className="-my-[5px] h-[44px] min-w-0 max-w-[44px] flex-1 items-center justify-center active:scale-90"
+          >
+            <View style={{ backgroundColor: c }} className={`h-[34px] w-[34px] rounded-full ${draft.color === c ? 'border-[3px] border-sky-500' : 'border-[1.5px] border-cocoa-900'}`} />
+          </Pressable>
         ))}
       </View>
       <View className="mt-2 flex-row gap-3">

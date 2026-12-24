@@ -16,7 +16,10 @@ export function LessonCard({
   understanding,
   wide,
   highlightMajor,
+  hideTier,
 }: {
+  /** The list is grouped by type: the heading already says it. */
+  hideTier?: boolean;
   lesson: KruLessonInfo;
   understanding: number | null;
   wide?: boolean;
@@ -30,7 +33,7 @@ export function LessonCard({
         <Text variant="caption" tone="muted">
           {subject?.shortTitle}
         </Text>
-        {lesson.tier ? (
+        {lesson.tier && !hideTier ? (
           <Pill tone="cream" testID={`lesson-tier-${lesson.id}`}>
             <Text variant="caption" weight="bold">
               {TIER_LABEL[lesson.tier]}
@@ -47,7 +50,7 @@ export function LessonCard({
       </View>
       <Text variant="h4">{lesson.title}</Text>
       <Text variant="small" className="flex-1" numberOfLines={3}>
-        {lesson.description}
+        {lesson.description.trim() === lesson.title.trim() ? '' : lesson.description}
       </Text>
       {/* Status sits on the bottom line of every card in a row; a 1-line description leaves blank space above it (L, 13:57). */}
       <View className="mt-2 md:mt-3">
