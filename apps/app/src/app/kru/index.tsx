@@ -35,12 +35,11 @@ import { ApiError } from "@/lib/api";
 import {
   refreshKruMe,
   rememberedOwner,
-  startEarly,
-  takeEarly,
   useKruCatalog,
   useKruData,
   useKruMe,
 } from "@/lib/kru-hooks";
+import { startEarly, takeEarly } from "@/lib/early-calls";
 import { usePlanIntent } from "@/lib/plan-intent";
 import { payForPick } from "@/lib/plan-pick";
 
