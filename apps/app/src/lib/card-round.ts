@@ -16,6 +16,13 @@ export interface StudyCard {
 export const ROUND_SIZES = ['10', '20', '30', '40', '50'] as const;
 export type RoundSize = (typeof ROUND_SIZES)[number];
 
+/** 10 to 50. Fewer cards than the round: the last step is all of them ("29"). */
+export function roundSteps(total: number) {
+  const steps = ROUND_SIZES.filter((s) => Number(s) < total || (Number(s) === 50 && total >= 50)).map((s) => ({ s, n: Number(s) }));
+  if (total < 50) steps.push({ s: ROUND_SIZES.find((s) => Number(s) >= total) ?? '50', n: total });
+  return steps;
+}
+
 const SIZE_KEY = 'kru-round-size-v1';
 const SEEN_KEY = 'kru-cards-seen-v1';
 

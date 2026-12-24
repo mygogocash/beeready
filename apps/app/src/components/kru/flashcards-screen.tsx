@@ -23,7 +23,7 @@ interface Deck {
 
 /** Flashcards of one ภาค: mix all lessons or pick some; a lesson's tile (?lesson=) opens its own cards as a table. */
 export function FlashcardsScreen() {
-  const params = useLocalSearchParams<{ part?: string; subject?: string; lesson?: string; from?: string; box?: string }>();
+  const params = useLocalSearchParams<{ part?: string; subject?: string; lesson?: string; from?: string }>();
   const { catalog } = useKruCatalog();
   const me = useKruMe();
   const partId: KruPartId = params.part === 'b' || params.part === 'c' ? params.part : 'a';
@@ -70,7 +70,7 @@ export function FlashcardsScreen() {
     // Back goes to where the learner came from: the lesson page, or the flashcards page with the same subject picked.
     const fromLesson = params.from === 'lesson' && !!deck && !deck.id.startsWith('rest-');
     const summary = (d: Deck) => `${home}&lesson=${d.id}${params.subject ? `&subject=${params.subject}` : ''}`;
-    const go = () => deck && start(`สรุปบท ${deck.title}`, deck.cards, { label: 'กลับสรุปบทนี้', href: summary(deck) }, after ? { label: `บทถัดไป: ${after.title}`, href: summary(after) } : undefined);
+    const go = (n?: number) => deck && start(`สรุปบท ${deck.title}`, deck.cards, { label: 'กลับสรุปบทนี้', href: summary(deck) }, after ? { label: `บทถัดไป: ${after.title}`, href: summary(after) } : undefined, n);
     const rows = deck?.cards.map((c) => ({ id: c.id, front: cleanFront(c.front), back: cleanBack(c.back), notes: [c.trapNote ? `จุดระวัง: ${c.trapNote}` : '', c.refRule ?? ''].filter(Boolean) }));
     return (
       <KruPage key="set" testID="kru-flashcards">
@@ -78,7 +78,7 @@ export function FlashcardsScreen() {
         {deck && rows ? (
           <>
             <SectionTitle tight title={`สรุปบท ${deck.title}`} sub={`อ่าน ${deck.cards.length} ข้อนี้ก่อน แล้วฝึกจำด้วยการ์ดชุดเดียวกัน`} />
-            <StartBox size={size} onSize={setSize} total={deck.cards.length} unit="ใบ" line={`สุ่มจากบท ${deck.title}`} onStart={go} />
+            <StartBox onSize={setSize} total={deck.cards.length} unit="ใบ" line={`สุ่มจากบท ${deck.title}`} onStart={go} />
             <View className="flex-row flex-wrap items-center justify-between gap-3">
               <TablePrintRow table={{ kind: 'cards', title: deck.title, rows }} testID="cards-print" />
               {deck.id.startsWith('rest-') ? null : <Button variant="outline" size="xs" label="เปิดบทเรียนเต็ม" href={`/kru/lesson?id=${deck.id}`} testID="set-lesson" />}
@@ -86,7 +86,7 @@ export function FlashcardsScreen() {
             <CardTable rows={rows} />
             <Card tone="cream" size="box" className="items-center gap-4 md:flex-row md:justify-between" testID="set-end">
               <Text variant="h4" className="md:flex-1">อ่านจบแล้ว ลองจำด้วยการ์ดเลย</Text>
-              <Button label={`ฝึก ${Math.min(Number(size), deck.cards.length)} ใบ`} onPress={go} testID="set-end-start" className="min-w-[132px] self-center" />
+              <Button label={`ฝึก ${Math.min(Number(size), deck.cards.length)} ใบ`} onPress={() => go()} testID="set-end-start" className="min-w-[132px] self-center" />
             </Card>
             <View className="flex-row justify-between gap-4">
               <View className="flex-1 items-start">{before ? <TextLink label={`บทก่อน: ${before.title}`} href={summary(before) as Href} testID="set-before" /> : null}</View>
@@ -139,18 +139,11 @@ export function FlashcardsScreen() {
           />
           {pool.length ? (
             <StartBox
-              size={size}
               onSize={setSize}
               total={pool.length}
               unit="ใบ"
-              line={`สุ่มจาก ${pool.length.toLocaleString('en-US')} ใบ ${from}`}
+              line={picked.length ? `สุ่มจาก ${mine.length} บทที่เลือก` : `สุ่มจากทุกบท${subject === 'all' ? '' : name(subject)}`}
               onStart={(n) => start(from, pool, here, undefined, n)}
-              look={params.box ?? (globalThis as { __BOX?: string }).__BOX}
-              peek={pool.filter((c) => c.front.length < 34).slice(0, 1).map((c) => cleanFront(c.front))}
-              onStartPicked={(ids) => {
-                const d = inSubject.filter((x) => ids.includes(x.id));
-                if (d.length) start(d.map((x) => x.title).join(', '), d.flatMap((x) => x.cards), here);
-              }}
               scope={{
                 all: 'คละทุกบท',
                 picked,

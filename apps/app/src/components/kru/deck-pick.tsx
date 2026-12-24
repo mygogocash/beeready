@@ -1,10 +1,10 @@
 import { type Href } from 'expo-router';
-import { type Dispatch, type ReactNode, type SetStateAction, useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { type Dispatch, type SetStateAction, useState } from 'react';
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
-import { Button, Card, Checkbox, InView, LinkCard, Popup, Sticker, Text, TextLink } from '@/components/bee';
-import { StartBoxOption } from '@/components/kru/start-box-options';
-import { ROUND_SIZES, type RoundSize } from '@/lib/card-round';
+import { Button, Card, Checkbox, InView, LinkCard, Popup, Sticker, type StickerName, Text, TextLink } from '@/components/bee';
+import { EdgeRow } from '@/components/bee/edge-row';
+import { type RoundSize, roundSteps } from '@/lib/card-round';
 
 type Unit = 'ใบ' | 'คำ';
 
@@ -20,69 +20,73 @@ export interface Scope {
   onPick: (ids: string[]) => void;
 }
 
-/** 10 to 50. Fewer cards than the round: the last step is all of them ("29"). */
-export function roundSteps(total: number) {
-  const steps = ROUND_SIZES.filter((s) => Number(s) < total || (Number(s) === 50 && total >= 50)).map((s) => ({ s, n: Number(s) }));
-  if (total < 50) steps.push({ s: ROUND_SIZES.find((s) => Number(s) >= total) ?? '50', n: total });
-  return steps;
-}
+const PACK_ART: StickerName[] = ['bee-wave', 'bee-ready', 'bee-read-book', 'bee-flex', 'reward-trophy'];
 
 /**
- * Start a round of cards, the same box on the flashcards, lesson set and vocabulary pages: what to
- * practise (everything shown, or picked lessons), how many, start.
+ * Start a round of cards: every size is its own pack, and one tap on a pack starts. With `scope` (the
+ * flashcards page) the packs are big and the learner can pick lessons; above a table they are small,
+ * because the table is what the page is for.
  */
-export function StartBox({ size, onSize, total, unit, line, onStart, scope, look, peek, onStartPicked }: { size: RoundSize; onSize: (s: RoundSize) => void; total: number; unit: Unit; line: string; onStart: (n?: number) => void; scope?: Scope; look?: string; peek?: string[]; onStartPicked?: (ids: string[]) => void }) {
+export function StartBox({ onSize, total, unit, line, onStart, scope }: { onSize: (s: RoundSize) => void; total: number; unit: Unit; line: string; onStart: (n: number) => void; scope?: Scope }) {
   const [draft, setDraft] = useState<string[] | null>(null);
-  const steps = roundSteps(total);
-  const round = Math.min(Number(size), total);
-  const some = !!scope?.picked.length;
-  if (scope && look) return <StartBoxOption look={look} steps={steps} round={round} onSize={onSize} total={total} unit={unit} onStart={onStart} onStartPicked={onStartPicked!} scope={scope} peek={peek ?? []} />;
-  const amount = (
-    <Row label={`กี่${unit}`}>
-      {steps.map(({ s, n }) => (
-        <Choice key={n} on={n === round} label={String(n)} onPress={() => onSize(s)} testID={`round-size-${n}`} />
-      ))}
-    </Row>
-  );
-  // Above a table the box is a slim bar: the table is what the page is for.
-  if (!scope)
-    return (
-      <Card tone="honey" size="box" padded={false} className="gap-3 p-4 md:flex-row md:items-center md:gap-6 md:px-6" testID="start-box">
-        <View className="hidden md:flex md:w-[24%]">
-          <Text variant="h4">ฝึกด้วยการ์ด</Text>
-          <Text variant="small" numberOfLines={1}>{line}</Text>
-        </View>
-        <View className="md:flex-1">{amount}</View>
-        <View className="flex-row items-center gap-3">
-          <Text variant="small" numberOfLines={2} className="flex-1 md:hidden">{line}</Text>
-          <Button label="เริ่มเลย" onPress={() => onStart()} testID="start-round" className="min-w-[132px]" />
+  const wide = useWindowDimensions().width >= 768;
+  const big = !!scope;
+  const packs = roundSteps(total).map(({ s, n }, i) => (
+    <Pressable
+      key={n}
+      accessibilityRole="button"
+      accessibilityLabel={`เริ่มฝึก ${n} ${unit}`}
+      onPress={() => {
+        onSize(s);
+        onStart(Number(s));
+      }}
+      testID={`pack-${n}`}
+      className={`active:scale-[0.96] ${big ? (wide ? 'min-w-0 max-w-[260px] flex-1 pt-3' : 'w-[124px] pt-3') : 'min-w-0 max-w-[132px] flex-1'}`}
+    >
+      {/* The paper edges behind: more cards, thicker pack. */}
+      {big
+        ? Array.from({ length: Math.min(i, 3) }, (_, k) => Math.min(i, 3) - k).map((k) => (
+            <View key={k} style={{ position: 'absolute', left: k * 5, right: k * 5, top: 12 - k * 4, height: 40 }} className="rounded-t-[20px] border-[1.5px] border-cocoa-900 bg-hive-200" />
+          ))
+        : null}
+      <Card tone="white" size="box" padded={false} className={big ? 'items-center gap-1 px-2 pb-4 pt-4' : 'items-center px-1 py-2'}>
+        {big ? <Sticker name={PACK_ART[i] ?? 'bee-ready'} size={wide ? 92 : 72} /> : null}
+        <View className="flex-row items-baseline gap-1">
+          <Text variant={big ? 'num' : 'h3'}>{n}</Text>
+          <Text variant={big ? 'body' : 'small'} weight="medium">{unit}</Text>
         </View>
       </Card>
+    </Pressable>
+  ));
+  const heading = (
+    <View className="min-w-0 flex-1">
+      <Text variant={big ? 'h3' : 'h4'}>{`หยิบกี่${unit}ดี แตะแล้วเริ่มเลย`}</Text>
+      <Text variant={big ? 'body' : 'small'} numberOfLines={2} testID="start-line">{line}</Text>
+    </View>
+  );
+  if (!scope)
+    return (
+      <View className="gap-3 md:flex-row md:items-center md:gap-6" testID="start-box">
+        {heading}
+        <View className="flex-row gap-2 pb-1 md:w-[62%] md:justify-end md:gap-3">{packs}</View>
+      </View>
     );
   return (
-    <Card tone="honey" className="gap-4 md:flex-row md:items-center md:gap-8" testID="start-box">
-      <View className="flex-row items-center gap-3 md:w-[30%] md:gap-5">
-        <Sticker name="bee-ready" size={64} />
-        <View className="flex-1">
-          <Text variant="h3">ฝึกด้วยการ์ด</Text>
-          <Text variant="small" numberOfLines={2} testID="start-line">{line}</Text>
-        </View>
+    <View className="gap-2" testID="start-box">
+      <View className="flex-row items-center justify-between gap-3">
+        {heading}
+        <Pressable accessibilityRole="button" onPress={() => setDraft(scope.picked)} testID="scope-pick" className="min-h-[44px] justify-center">
+          <Text variant="body" weight="medium" className="underline">{scope.picked.length ? 'เปลี่ยนบท' : 'เลือกบทเอง'}</Text>
+        </Pressable>
       </View>
-      <View className="gap-3 md:flex-1">
-          <Row label="บทไหน">
-            <Choice on={!some} label={scope.all} onPress={() => scope.onPick([])} testID="scope-all" />
-            <Choice on={some} label={some ? `เลือกไว้ ${scope.picked.length} บท` : 'เลือกบทเอง'} onPress={() => setDraft(scope.picked)} testID="scope-pick" />
-          </Row>
-        {amount}
-        <Button size="lg" block label="เริ่มเลย" onPress={() => onStart()} testID="start-round" />
-      </View>
+      {wide ? <View className="flex-row gap-4 pb-2 lg:gap-6">{packs}</View> : <EdgeRow gap="gap-3">{packs}</EdgeRow>}
       <ScopePopup scope={scope} unit={unit} draft={draft} setDraft={setDraft} />
-    </Card>
+    </View>
   );
 }
 
-/** Tick the lessons to practise. `onUse`: the button starts the round at once instead of only keeping the ticks. */
-export function ScopePopup({ scope, unit, draft, setDraft, onUse, round }: { round?: number; scope: Scope; unit: Unit; draft: string[] | null; setDraft: Dispatch<SetStateAction<string[] | null>>; onUse?: (ids: string[]) => void }) {
+/** Tick the lessons to practise. */
+function ScopePopup({ scope, unit, draft, setDraft }: { scope: Scope; unit: Unit; draft: string[] | null; setDraft: Dispatch<SetStateAction<string[] | null>> }) {
   const drafted = scope.groups.flatMap((g) => g.items).filter((i) => draft?.includes(i.id));
   const have = drafted.reduce((n, i) => n + i.count, 0);
   return (
@@ -114,35 +118,16 @@ export function ScopePopup({ scope, unit, draft, setDraft, onUse, round }: { rou
         <View style={Platform.OS === 'web' ? ({ position: 'sticky', bottom: 0 } as object) : undefined} className="-mb-6 flex-row flex-wrap items-center justify-between gap-3 border-t border-cocoa-200 bg-white py-4 md:-mb-8">
           <TextLink label="ล้างทั้งหมด" onPress={() => setDraft([])} />
           <Button
-            label={onUse ? (have ? `เริ่มฝึก ${Math.min(round ?? 50, have)} ${unit}` : 'เริ่มฝึก') : drafted.length ? `ใช้ ${drafted.length} บท ${have} ${unit}` : `ใช้${scope.all}`}
-            disabled={!!onUse && !drafted.length}
+            label={drafted.length ? `ใช้ ${drafted.length} บท ${have} ${unit}` : `ใช้${scope.all}`}
             testID="scope-apply"
             onPress={() => {
-              if (onUse) onUse(draft ?? []);
-              else scope.onPick(draft ?? []);
+              scope.onPick(draft ?? []);
               setDraft(null);
             }}
           />
         </View>
       </View>
     </Popup>
-  );
-}
-
-export function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <View className="flex-row items-center gap-3">
-      <Text variant="small" weight="bold" className="w-[46px]">{label}</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel={label} className="flex-1 flex-row gap-2">{children}</View>
-    </View>
-  );
-}
-
-export function Choice({ on, label, onPress, testID }: { on: boolean; label: string; onPress: () => void; testID: string }) {
-  return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} onPress={onPress} testID={testID} className={`min-h-[44px] flex-1 items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 px-1 ${on ? 'bg-cocoa-900' : 'bg-white active:bg-hive-200'}`}>
-      <Text variant="body" weight="medium" tone={on ? 'white' : 'ink'} numberOfLines={1}>{label}</Text>
-    </Pressable>
   );
 }
 

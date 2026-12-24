@@ -245,10 +245,60 @@ test('Flashcards page loads cleanly without errors', async ({ page, baseURL }) =
   expect(res?.status()).toBe(200);
   await expect(page.getByTestId('kru-flashcards')).toBeVisible();
   // Bundled mode serves an empty state; R2-seeded mode renders interactive flashcards.
-  const readyState = page.getByTestId('flashcards-empty').or(page.getByTestId('flashcard-card'));
+  const readyState = page.getByTestId('flashcards-empty').or(page.getByTestId('start-box'));
   await expect(readyState).toBeVisible();
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
+});
+
+test('Flashcards: one tap on a pack starts a round, and every back button returns to the page it names', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  // Made-up cards: the real ones are not in this repository.
+  const deck = (lesson: string, subjectId: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `t-${lesson}-${i}`, subjectId, front: `คำถาม ${lesson} ${i}`, back: `ตอบ ${i}`, difficulty: 1, tags: [`lesson:${lesson}`] }));
+  const cards = [...deck('a-en-grammar', 'a-english', 12), ...deck('a-gt-law', 'a-teacher', 45)];
+  await page.route('**/api/kru/flashcards*', (r) => r.fulfill({ json: { cards } }));
+
+  await page.goto('/kru/part?id=a');
+  await page.getByTestId('door-flashcards').click();
+  await expect(page.getByTestId('pack-50')).toBeVisible();
+  await page.getByTestId('pack-10').click();
+  await expect(page.getByTestId('round-count')).toHaveText('1 / 10');
+  await page.getByTestId('study-card').click();
+  await expect(page.getByTestId('study-card')).toContainText('คำตอบ');
+  await page.goBack();
+  await expect(page.getByTestId('pack-50')).toBeVisible();
+
+  // Picked lessons only: 12 cards give a pack of 10 and a pack of all 12.
+  await page.getByTestId('scope-pick').click();
+  await page.getByTestId('scope-a-en-grammar').click();
+  await page.getByTestId('scope-apply').click();
+  await expect(page.getByTestId('pack-12')).toBeVisible();
+  await expect(page.getByTestId('pack-20')).toHaveCount(0);
+
+  // A lesson's summary: read, practise, come back to the same summary.
+  await page.getByTestId('deck-a-en-grammar').click();
+  await expect(page).toHaveURL(/lesson=a-en-grammar/);
+  await page.getByTestId('pack-12').last().click();
+  await expect(page.getByTestId('round-count')).toHaveText('1 / 12');
+  await page.getByTestId('round-exit').click();
+  await expect(page).toHaveURL(/lesson=a-en-grammar/);
+
+  // A round lives in memory: a reload has no cards and goes to the flashcards page.
+  await page.goto('/kru/round');
+  await expect(page).toHaveURL(/\/kru\/flashcards/);
+});
+
+test('Vocabulary: filter the word table, then practise those words', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/vocab');
+  await page.getByTestId('vocab-search').fill('policy');
+  await expect(page.getByTestId('vocab-list')).toContainText('policy');
+  await page.getByTestId('vocab-search').fill('');
+  await page.getByTestId('pack-10').click();
+  await expect(page.getByTestId('round-count')).toHaveText('1 / 10');
+  await page.getByTestId('round-exit').click();
+  await expect(page).toHaveURL(/\/kru\/vocab/);
 });
 
 test('the site root is the landing page, and a signed-in member goes straight into the app', async ({ page, baseURL }) => {

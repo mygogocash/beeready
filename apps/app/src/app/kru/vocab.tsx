@@ -17,7 +17,7 @@ const TOTAL = GROUPS.reduce((n, g) => n + g.words.length, 0);
 
 /** Vocabulary: the word table by category, and a round of cards from what the table shows. */
 export default function VocabHubPage() {
-  const [size, setSize] = useRoundSize();
+  const [, setSize] = useRoundSize();
   const [picked, setPicked] = useState<string[]>([]);
   const [q, setQ] = useState('');
   const [hide, setHide] = useState(false);
@@ -32,8 +32,8 @@ export default function VocabHubPage() {
   const pool = shown.flatMap((g) => g.words);
   const name = q.trim() ? `คำที่ค้นหา "${q.trim()}"` : picked.length ? shown.map((g) => g.title).join(', ') : 'คละทุกหมวด';
 
-  const start = (title: string, from: Word[]) => {
-    setRound({ title, unit: 'คำ', size: Number(size), pool: from.map(toStudyCard), back: { label: 'กลับตารางคำศัพท์', href: '/kru/vocab' } });
+  const start = (title: string, from: Word[], n: number) => {
+    setRound({ title, unit: 'คำ', size: n, pool: from.map(toStudyCard), back: { label: 'กลับตารางคำศัพท์', href: '/kru/vocab' } });
     router.push('/kru/round');
   };
 
@@ -53,7 +53,7 @@ export default function VocabHubPage() {
         />
         {pool.length ? (
           <>
-            <StartBox size={size} onSize={setSize} total={pool.length} unit="คำ" line={`สุ่มจาก ${pool.length.toLocaleString('en-US')} คำ ${name}`} onStart={() => start(name, pool)} />
+            <StartBox onSize={setSize} total={pool.length} unit="คำ" line={`สุ่มจาก ${pool.length.toLocaleString('en-US')} คำ ${name}`} onStart={(n) => start(name, pool, n)} />
             <View className="flex-row flex-wrap items-center justify-between gap-3">
               <TablePrintRow table={{ kind: 'words', title: 'คำศัพท์ครูผู้ช่วย', groups: shown }} testID="vocab-print" />
               <View className="flex-row items-center gap-2">
