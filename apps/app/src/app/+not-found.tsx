@@ -22,6 +22,12 @@ export default function NotFound() {
   }, []);
   return (
     <View className="flex-1 items-center justify-center gap-4 bg-cream p-6">
+      {Platform.OS === 'web' ? (
+        <>
+          <title>ไม่พบหน้านี้ · BeeReady</title>
+          <meta name="robots" content="noindex" />
+        </>
+      ) : null}
       <T className="text-xl font-bold">ไม่พบหน้านี้</T>
       <Link href={home}>
         <T className="text-base text-navy-700 underline">กลับหน้าแรก</T>
