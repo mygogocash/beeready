@@ -91,7 +91,7 @@ export default function KruHome() {
 function HomeBody({ me }: { me: KruMeResponse }) {
   const narrow = useWindowDimensions().width < 700;
   const owner = me.user.id;
-  const { catalog, source: catalogSource, failed: catalogFailed, reload: reloadCatalog } = useKruCatalog();
+  const { catalog, source: catalogSource, failed: catalogFailed, loaded: catalogLoaded, reload: reloadCatalog } = useKruCatalog();
   const analysis = useKruData(() => kruApi.analysis(owner), [], {
     toast: false,
   });
@@ -234,7 +234,8 @@ function HomeBody({ me }: { me: KruMeResponse }) {
                   เข้าไปดู
                 </Text>
               </View>
-              {isReady ? null : (
+              {/* Not before the list is in: the built-in list has no sets for ข and ค, so it would flash. */}
+              {isReady || !catalogLoaded ? null : (
                 <SoonBadge dark={dark} narrow={narrow} testID={`part-soon-${p.id}`} />
               )}
             </Card>
