@@ -73,6 +73,13 @@ describe('kru catalog', () => {
   it('lists the full set first', () => {
     expect(setsOf(C, 'a')[0]!.kind).toBe('full');
   });
+  it('puts sets with an order first, then the rest by number, without changing numbers', () => {
+    const full = C.sets.find((s) => s.partId === 'a' && s.kind === 'full')!;
+    const mk = (id: string, number: number, order?: number) => ({ ...full, id, number, title: `ชุดที่ ${number}`, ...(order !== undefined ? { order } : {}) });
+    const cat = { ...C, sets: [mk('f3', 3), mk('f156', 156, 1), mk('f2', 2), mk('f152', 152, 0)] };
+    expect(setsOf(cat, 'a').map((s) => s.id)).toEqual(['f152', 'f156', 'f2', 'f3']);
+    expect(setsOf(cat, 'a').map((s) => s.number)).toEqual([152, 156, 2, 3]);
+  });
 });
 
 const lesson: LessonDoc = {

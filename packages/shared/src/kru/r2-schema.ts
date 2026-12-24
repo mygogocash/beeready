@@ -135,6 +135,7 @@ function isSetInfo(value: unknown): value is KruSetInfo {
   if (value.lessonId !== undefined && !isNonEmptyString(value.lessonId)) return false;
   if (value.kind === 'lesson' && !isNonEmptyString(value.lessonId)) return false;
   if (typeof value.number !== 'number' || !Number.isInteger(value.number) || value.number < 0) return false;
+  if (value.order !== undefined && !isNonNegativeInt(value.order)) return false;
   if (!isNonEmptyString(value.title)) return false;
   if (!isNonNegativeInt(value.questionCount)) return false;
   if (!isStringArray(value.topicIds)) return false;
