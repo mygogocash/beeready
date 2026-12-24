@@ -241,7 +241,7 @@ export default function PartPage() {
           <StudyDoors
             doors={[
               { id: 'lessons', art: 'prop-book-open', title: 'บทเรียน', line: 'ดูทุกบท กรองตามวิชา ประเภท หรือบทที่ยังไม่ได้เรียน', count: `${partLessons.length} บท${learnt ? ` · เรียนแล้ว ${learnt}` : ''}`, href: `/kru/lessons?part=${part.id}` },
-              { id: 'flashcards', art: 'prop-sticky-note-yellow', title: 'แฟลชการ์ด', line: 'คละทุกบท หรือเลือกบทเอง รอบละ 10 ถึง 50 ใบ', count: `${partFlash.toLocaleString('en-US')} ใบ`, href: `/kru/flashcards?part=${part.id}` },
+              { id: 'flashcards', art: 'prop-sticky-note-yellow', title: 'แฟลชการ์ด', line: 'คละทุกบท หรือเลือกบทเอง รอบละ 10 ถึง 50 ใบ', count: flash.data ? `${partFlash.toLocaleString('en-US')} ใบ` : undefined, href: `/kru/flashcards?part=${part.id}` },
               ...(part.id === 'a' ? [{ id: 'vocab', art: 'bee-lightbulb' as const, title: 'คำศัพท์', line: 'ตารางคำและคำแปลแยกหมวด ฝึกต่อด้วยการ์ดได้', count: `${VOCAB_TOTAL.toLocaleString('en-US')} คำ`, href: '/kru/vocab' as const }] : []),
             ]}
           />
