@@ -97,10 +97,10 @@ describe("free round", () => {
 		const start = await client.post<{ round: number; token: string }>("/api/free-round/start", {});
 		expect(start.status).toBe(200);
 		expect(start.body.round).toBe(current.round);
-		// Sent at once after starting: no answers given back, nothing ranked.
-		const fast = await client.post("/api/free-round/grade", { round: current.round, answers: right, player: "player-fast-01", token: start.body.token, durationMs: 1 });
-		expect(fast.status).toBe(400);
-		expect(fast.body).toEqual({ error: "too_fast" });
+		// Sent at once after starting: graded (the visitor still sees the result), nothing ranked.
+		const fast = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right, player: "player-fast-01", token: start.body.token, durationMs: 1 });
+		expect(fast.status).toBe(200);
+		expect(fast.body.rank).toBeUndefined();
 		// A play with no token, or a forged one, is graded but never ranked.
 		for (const token of [undefined, `${current.round}.${Date.now() - 600_000}.${"0".repeat(64)}`]) {
 			const res = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right, player: "player-forge-1", token, durationMs: 1 });
