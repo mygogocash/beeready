@@ -931,6 +931,17 @@ app.get('/account/export', async (c) => {
   });
 });
 
+// A deeper check for an external uptime monitor: the database answers (and so a broken D1 shows as
+// a 503). No details in the answer. `/health` stays the cheap one.
+app.get('/health/deep', async (c) => {
+  try {
+    const row = await c.env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
+    if (row?.ok !== 1) throw new Error('db');
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false }, 503);
+  }
+});
 app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL).hostname, maintenance: maintenanceOn(c.env.MAINTENANCE) }));
 
 /**

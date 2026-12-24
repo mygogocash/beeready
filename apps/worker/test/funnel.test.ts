@@ -41,3 +41,11 @@ describe("funnel", () => {
 		expect((await c.post("/api/kru/source", { ref: "poster3" })).body).toEqual({ saved: false });
 	});
 });
+
+describe("health check", () => {
+	it("deep check reaches the database", async () => {
+		const res = await new Client().get("/api/health/deep");
+		expect(res.status).toBe(200);
+		expect(res.body).toEqual({ ok: true });
+	});
+});
