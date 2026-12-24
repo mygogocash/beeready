@@ -21,7 +21,9 @@ import { UsernameField, suggestedUsername, useUsernameCheck } from '@/components
 import { AvatarSection, MajorPicker, NotebookFields } from '@/components/kru/profile-fields';
 import { Button, Card, Checkbox, Highlight, NotebookPaper, NumberBox, Pill, Sticker, Text, TextLink } from '@/components/bee';
 import { ApiError } from '@/lib/api';
+import { funnel } from '@/lib/funnel';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
+import { storedSource } from '@/lib/ref';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
 import { cancelLiffAutoLogin } from '@/lib/liff-auto-login';
 import { getPlanIntent, usePlanIntent } from '@/lib/plan-intent';
@@ -55,6 +57,7 @@ export default function Register() {
   const name = nameParam ?? carried.name;
   const email = emailParam ?? carried.email;
   const me = useKruMe({ redirect: false, requireProfile: false });
+  useEffect(() => funnel('register_start', { once: true }), []);
   // Someone who already joined never sees step 1 again: it would replace their saved profile.
   const done = !!me?.profile && step !== '2';
   useEffect(() => {
@@ -192,6 +195,10 @@ function StepOne({ signedInAs, defaultName, defaultEmail, onCreated }: { signedI
       const profile: KruProfile = { nickname: handle, username: handle, fullName: '', birthday, avatar: randomAvatar(), notebook: EMPTY_NOTEBOOK };
       // Create only: if another tab already joined, its profile (and notebook) stays as it is.
       const saved = (await kruApi.createProfile(userId, profile)).profile;
+      // Count the sign-up and keep where it came from (a lost call changes nothing for the learner).
+      funnel('register_done');
+      const source = storedSource();
+      if (source) void kruApi.recordSource(source).catch(() => {});
       const loaded = await refreshKruMe().then(
         () => true,
         () => false,

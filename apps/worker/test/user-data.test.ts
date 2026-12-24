@@ -31,6 +31,7 @@ const D1_NOT_PER_USER: Record<string, string> = {
 	email_verify_binding: "short-lived email verification token binding: cascades on user delete, pruned by daily cron after expiry",
 	free_play: "free daily exam ranking (no sign-in): a random browser ID and the nickname typed for it, no account link",
 	session_eviction: "evicted session token hashes (no user ID): pruned by daily cron after 24 hours",
+	funnel_count: "anonymous daily step counts per ref tag (src/funnel.ts): no user, device or address",
 	used_slip: "immutable PromptPay slip replay-prevention hashes (SHA-256 of trans_ref, no user ID or PII): survives account deletion",
 };
 

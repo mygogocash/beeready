@@ -98,6 +98,7 @@ import {
   resolveSetContent,
   resolveSetInfo,
 } from './content-r2';
+import { saveSource, type SourceInput } from '../funnel';
 import type { KruOp, KruStore, ScoredKruAnswer, SnapshotRef, StoredAttempt } from './store';
 
 export type AppEnv = { Bindings: Env };
@@ -697,6 +698,18 @@ export function kruRoutes(deps: KruDeps) {
     if (bad) return c.json({ username: handle, available: false, error: bad }, 200, noStore);
     const row = await c.env.DB.prepare('SELECT user_id FROM kru_username WHERE handle = ?1').bind(handle).first<{ user_id: string }>();
     return c.json({ username: handle, available: !row }, 200, noStore);
+  });
+
+  // Where this account came from (?ref= and UTM tags kept by the page), saved once.
+  app.post('/source', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await rateLimited(c, w.user.id);
+    if (limited) return limited;
+    const body = await readJson<SourceInput>(c.req.raw);
+    if (!body || typeof body !== 'object') return c.json({ error: 'invalid_request' }, 400, noStore);
+    const saved = await saveSource(c.env.DB, w.user.id, body);
+    return c.json({ saved }, 200, noStore);
   });
 
   app.put('/profile', async (c) => {

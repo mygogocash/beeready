@@ -69,6 +69,7 @@ import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
+import { cleanTag, countStep, isFunnelEvent } from './funnel';
 import { NOTICE_CRON, runNoticeJob } from './notices';
 import { SETTING_KEYS, type SettingKey, activeOfficialDates, activePricing, loadSettings, maxDevices, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
 import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from './reports';
@@ -403,6 +404,22 @@ app.get('/auth/native/complete', async (c) => {
 });
 
 app.on(['GET', 'POST'], '/auth/*', async (c) => (await authForRequest(c)).handler(c.req.raw));
+
+// Anonymous funnel step counts (src/funnel.ts): no cookie, no id, no address is stored.
+app.post('/funnel', async (c) => {
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `funnel:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.body(null, 429);
+  let body: { event?: unknown; ref?: unknown } | null = null;
+  try {
+    const text = await c.req.text();
+    if (text.length <= 512) body = JSON.parse(text);
+  } catch {
+    body = null;
+  }
+  if (!body || !isFunnelEvent(body.event)) return c.body(null, 400);
+  await countStep(c.env.DB, body.event, cleanTag(body.ref));
+  return c.body(null, 204, { 'Cache-Control': 'no-store' });
+});
 
 // The ครูผู้ช่วย app (src/kru/routes.ts).
 app.route(

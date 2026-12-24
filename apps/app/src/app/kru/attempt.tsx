@@ -1,3 +1,4 @@
+import { funnel } from '@/lib/funnel';
 import {
   CELEBRATION_MS,
   EMPTY_ATTEMPT_STATE,
@@ -417,6 +418,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     // Another page runs this attempt now: its answers are the ones that count, not this page's.
     if (submitted.current || takenOver || ended.current) return;
     submitted.current = true;
+    funnel('set_submit');
     setBusy(true);
     setError('');
     try {
