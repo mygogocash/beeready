@@ -273,7 +273,12 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
             {errors.form}
           </Text>
         ) : null}
-        <Button block size="lg" variant="honey" label="สมัครเลย" onPress={submit} busy={busy} testID="reg-next" />
+        <Button block size="lg" variant="honey" label={busy ? 'กำลังสร้างบัญชีให้…' : 'สมัครเลย'} onPress={submit} busy={busy} testID="reg-next" />
+        {busy ? (
+          <Text variant="small" tone="muted" className="text-center" testID="reg-busy">
+            รอสักครู่นะ กำลังเตรียมหน้าแรกให้คุณ
+          </Text>
+        ) : null}
         {signedIn ? null : (
           <>
             <OrDivider />
