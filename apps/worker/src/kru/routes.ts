@@ -1239,7 +1239,7 @@ export function kruRoutes(deps: KruDeps) {
       c.env,
       filtered.map((m) => ({ id: m.questionId, partId: m.partId, subjectId: m.subjectId })),
     );
-    const items: (KruMistakeItem & { prompt?: string })[] = filtered.map((m) => {
+    const items: KruMistakeItem[] = filtered.map((m) => {
       const q = questionMap.get(m.questionId);
       return {
         questionId: m.questionId,
@@ -1248,7 +1248,7 @@ export function kruRoutes(deps: KruDeps) {
         topicId: m.topicId,
         wrongCount: m.wrongCount,
         updatedAt: m.updatedAt,
-        ...(q ? { prompt: q.prompt } : {}),
+        ...(q ? { prompt: q.prompt, ...(w.trial.hasAccess ? { ...(q.passage ? { passage: q.passage } : {}), choices: q.choices } : {}) } : {}),
       };
     });
     const body: KruMistakesResponse = { total: all.length, byPart, bySubject, items };
@@ -1266,8 +1266,10 @@ export function kruRoutes(deps: KruDeps) {
     if (partId !== undefined && !catalog.parts.some((p) => p.id === partId)) return c.json({ error: 'invalid_request' }, 400, noStore);
     const subjectId = body.subjectId;
     if (subjectId !== undefined && (typeof subjectId !== 'string' || !subjectId)) return c.json({ error: 'invalid_request' }, 400, noStore);
+    const only = body.questionId;
+    if (only !== undefined && (typeof only !== 'string' || !only)) return c.json({ error: 'invalid_request' }, 400, noStore);
     const limit = typeof body.limit === 'number' && Number.isFinite(body.limit) ? Math.max(1, Math.min(50, Math.floor(body.limit))) : 20;
-    const mistakes = await w.store.listMistakes({ partId, subjectId });
+    const mistakes = (await w.store.listMistakes({ partId, subjectId })).filter((m) => only === undefined || m.questionId === only);
     const questionMap = await findKruQuestions(
       c.env,
       mistakes.map((m) => ({ id: m.questionId, partId: m.partId, subjectId: m.subjectId })),
@@ -1281,7 +1283,7 @@ export function kruRoutes(deps: KruDeps) {
     }
     if (pickedQuestions.length === 0) return c.json({ error: 'no_mistakes' }, 404, noStore);
     const questionIds = pickedQuestions.map((q) => q.id);
-    const scope = `${partId ?? 'all'}:${subjectId ?? 'all'}`;
+    const scope = only === undefined ? `${partId ?? 'all'}:${subjectId ?? 'all'}` : `one:${only}`;
     const refId = `mistakes:${scope}`;
     const firstQ = pickedQuestions[0]!;
     const info: KruSetInfo = {

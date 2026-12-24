@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, View, type ViewProps } from 'react-native';
 
 import { webTransition } from './motion';
-import { hardShadow, onDarkSurface } from './tokens';
+import { hardShadow, onDarkSurface, useHardShadow } from './tokens';
 
 /**
  * Cards and panels. "Same card type = same design everywhere": pick the tone by what the card IS,
@@ -39,20 +39,21 @@ export function Card({
 }: ViewProps & {
   tone?: CardTone;
   size?: CardSize;
-  /** 1px cocoa outline (default on, except cocoa blocks). */
+  /** 1.5px cocoa outline (default on, except cocoa blocks). */
   outline?: boolean;
-  /** Hard offset shadow under the card (default: with the outline). */
+  /** Hard offset shadow under the card, 3 on a phone (default: with the outline). */
   shadow?: boolean;
   padded?: boolean;
   className?: string;
   children?: ReactNode;
 }) {
+  const drop = useHardShadow();
   return (
     <View
       {...(tone === 'cocoa' ? onDarkSurface : null)}
       {...rest}
-      style={[shadow ? hardShadow(size === 'box' ? 4 : 5) : null, rest.style]}
-      className={`${TONE[tone]} ${RADIUS[size]} ${padded ? PAD[size] : ''} ${outline ? 'border border-cocoa-900' : ''} ${className}`}
+      style={[shadow ? drop(size === 'box' ? 4 : 5) : null, rest.style]}
+      className={`${TONE[tone]} ${RADIUS[size]} ${padded ? PAD[size] : ''} ${outline ? 'border-[1.5px] border-cocoa-900' : ''} ${className}`}
     >
       {children}
     </View>

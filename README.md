@@ -68,7 +68,7 @@ Production runs on `https://beeready.ing/` (with `www.beeready.ing` issuing a `3
 | staging | https://beeready-staging.myinternal.workers.dev/ | active |
 | dev | https://beeready-dev.myinternal.workers.dev/ | active |
 
-- Email (verification and password reset, through Resend) sends from `noreply@formulal.cc`. The `formulal.cc` domain is verified in Resend (region Tokyo, `ap-northeast-1`), and a send-only key for that domain is set as the `RESEND_API_KEY` secret on `beeready-dev` and `beeready-staging` (undeclared in `cloudflare.config.ts`, so deploys keep it; pair with `EMAIL_VERIFY_SINCE` for unverified-account cleanup). The sending code is integrated in `apps/worker/src/kru/mail.ts` and `apps/worker/src/auth.ts`.
+- Email (password reset and notices, through Resend; sign-up verification is off since 2026-12-24 and comes back only with the secret `EMAIL_VERIFICATION=on`) sends from `noreply@formulal.cc`. The `formulal.cc` domain is verified in Resend (region Tokyo, `ap-northeast-1`), and a send-only key for that domain is set as the `RESEND_API_KEY` secret on `beeready-dev` and `beeready-staging` (undeclared in `cloudflare.config.ts`, so deploys keep it; pair with `EMAIL_VERIFY_SINCE` for unverified-account cleanup). The sending code is integrated in `apps/worker/src/kru/mail.ts` and `apps/worker/src/auth.ts`.
 - The public contact address is `info@formulal.cc`, the same mailbox as in [LICENSE](LICENSE). Staff Access sign-in also allows `gogocash.co` and `formulal.cc` emails.
 - Production Custom Domains use the `beeready.ing` zone, active in the same Cloudflare account as the Workers (see `ACCOUNT_ID` in `apps/worker/cloudflare.config.ts`).
 - Moving a mode to its new address, in this order:

@@ -14,17 +14,18 @@ export type TextVariant = 'display' | 'h1' | 'h2' | 'h3' | 'h4' | 'lead' | 'body
 export type TextTone = 'ink' | 'muted' | 'white' | 'white70' | 'honey' | 'cocoa' | 'sky' | 'danger' | 'success' | 'warning';
 export type TextWeight = 'regular' | 'medium' | 'bold';
 
+/** Phone sizes follow L's scale: 24 title, 17 card title, 15 text, 13 small (picked 2026-12-24). The exam page keeps its own. */
 const VARIANT: Record<TextVariant, string> = {
   display: 'font-head text-[40px] leading-[50px] md:text-[56px] md:leading-[66px]',
   h1: 'font-head text-[26px] leading-[38px] md:text-[32px] md:leading-[46px]',
-  h2: 'font-head text-[22px] leading-[34px] md:text-[26px] md:leading-[38px]',
-  h3: 'font-head text-[19px] leading-[30px] md:text-[21px] md:leading-[32px]',
+  h2: 'font-head text-[24px] leading-[36px] md:text-[26px] md:leading-[38px]',
+  h3: 'font-head text-[17px] leading-[27px] md:text-[21px] md:leading-[32px]',
   h4: 'font-head text-[17px] leading-[26px]',
   num: 'font-head text-[32px] leading-[40px] md:text-[40px] md:leading-[48px]',
-  lead: 'font-body text-[16px] leading-[26px] md:text-[17px] md:leading-[28px]',
-  body: 'font-body text-[16px] leading-[26px]',
-  small: 'font-body text-[14px] leading-[22px]',
-  caption: 'font-body text-[12px] leading-[18px]',
+  lead: 'font-body text-[15px] leading-[25px] md:text-[17px] md:leading-[28px]',
+  body: 'font-body text-[15px] leading-[25px] md:text-[16px] md:leading-[26px]',
+  small: 'font-body text-[13px] leading-[21px] md:text-[14px] md:leading-[22px]',
+  caption: 'font-body text-[13px] leading-[20px] md:text-[12px] md:leading-[18px]',
   // The exam page (L, 2026-12-21 "text way too small"): the question and its choices are the page's main content.
   question: 'font-body text-[21px] leading-[34px] md:text-[24px] md:leading-[38px]',
   choice: 'font-body text-[19px] leading-[30px] md:text-[21px] md:leading-[32px]',

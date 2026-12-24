@@ -90,6 +90,10 @@ export default function AllLessons() {
   };
   const currentFilter: FilterState = { subject, status, tier, onlyMyMajor };
   const shown = all.filter((l) => matches(l, currentFilter));
+  const groups = [
+    { id: 'main', title: 'บทเรียนรายหัวข้อ', items: shown.filter((l) => !l.tier) },
+    ...(['prestudy', 'textbook', 'atlas'] as const).map((t) => ({ id: t as string, title: TIER_TEXT[t], items: shown.filter((l) => l.tier === t) })),
+  ].filter((g) => g.items.length);
   // Chip counts follow the search and status, so a chip never promises lessons it won't show.
   // With a status filter the counts need the ratings: none shown until they load (an empty map
   // that loaded fine counts every lesson as unrated).
@@ -110,7 +114,7 @@ export default function AllLessons() {
     <KruPage testID="kru-lessons">
       <BackLink href={`/kru/part?id=${part.id}`} label="กลับ" />
       <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
-      <SectionTitle title="บทเรียนทั้งหมด" sub={`บทเรียนทั้งหมดของ ${part.title}`} />
+      <SectionTitle title="บทเรียนทั้งหมด" sub={`${part.title} มี ${all.length} บท`} />
       <PrintAllRow partId={part.id} />
       {/* One block, so the sticky bar has the whole list to stick across. */}
       <View className="gap-5">
@@ -167,7 +171,7 @@ export default function AllLessons() {
               accessibilityLabel={`ตัวกรอง${extra ? ` ใช้อยู่ ${extra}` : ''}`}
               onPress={() => setPopup(currentFilter)}
               testID="lesson-filter"
-              className="min-h-[44px] flex-row items-center gap-2 rounded-[12px] border border-cocoa-900 bg-white px-4"
+              className="min-h-[44px] flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-4"
             >
               <Text variant="small" weight="bold">
                 ตัวกรอง
@@ -198,15 +202,21 @@ export default function AllLessons() {
         {status !== 'any' && !lessons.data ? (
           lessons.loading ? <Loading /> : null
         ) : shown.length ? (
-          <View className="flex-row flex-wrap gap-3 md:gap-6">
-            {shown.map((l) => (
-              <LessonCard
-                key={l.id}
-                wide
-                lesson={l}
-                understanding={understanding(l.id)}
-                highlightMajor={part.id === 'b' && isMyMajor(l)}
-              />
+          <View className="gap-8 md:gap-10">
+            {groups.map((g) => (
+              <View key={g.id} className="gap-3 md:gap-5" testID={`lesson-group-${g.id}`}>
+                {groups.length > 1 ? (
+                  <View className="flex-row items-baseline gap-2">
+                    <Text variant="h3">{g.title}</Text>
+                    <Text variant="small" tone="muted">{`${g.items.length} บท`}</Text>
+                  </View>
+                ) : null}
+                <View className="flex-row flex-wrap gap-3 md:gap-6">
+                  {g.items.map((l) => (
+                    <LessonCard key={l.id} wide hideTier={groups.length > 1} lesson={l} understanding={understanding(l.id)} highlightMajor={part.id === 'b' && isMyMajor(l)} />
+                  ))}
+                </View>
+              </View>
             ))}
           </View>
         ) : all.length === 0 ? (

@@ -70,8 +70,8 @@ test('home shows all three ภาค; ข and ค have the pill and no link', as
   await page.getByTestId('reg-consent').click();
   await page.getByTestId('reg-guardian').click();
   await page.getByTestId('reg-next').click();
-  await expect(page).toHaveURL(/step=2/, { timeout: 20_000 });
-  await page.goto('/kru');
+  // One page (L, 2026-12-24): sign up, then straight into the app.
+  await expect(page).toHaveURL(/\/kru\/?$/, { timeout: 20_000 });
   for (const id of ['b', 'c']) {
     await expect(page.getByTestId(`part-soon-${id}`)).toHaveCount(1);
     expect(await page.getByTestId(`part-card-${id}`).evaluate((el) => !!el.closest('a') || el.tagName === 'A')).toBe(false);

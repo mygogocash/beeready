@@ -15,7 +15,7 @@ import {
 } from '@beeready/shared';
 import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Animated, useWindowDimensions, View } from 'react-native';
+import { Animated, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Byline } from '@/components/bee/layout';
 import { LineAsk, LineAskBar } from '@/components/bee/line-ask';
@@ -30,6 +30,7 @@ import { CHOICE_LETTERS, QuestionBody } from '@/components/question';
 import { ErrorState, Loading, Screen } from '@/components/ui';
 import { T } from '@/components/free/text';
 import { api } from '@/lib/api';
+import { openCookieSettings, useCookieCardSpace } from '@/lib/cookie-card';
 import { findSubject, getExam } from '@/lib/content';
 import { useKruFonts } from '@/lib/fonts';
 import { useKruMe } from '@/lib/kru-hooks';
@@ -198,9 +199,19 @@ export default function FreeRoundScreen() {
         ) : (
           <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile, token }} left={left} />
         )}
-        {!failed && (round || (stage === 'intro' && !starting)) && stage !== 'pre' && stage !== 'test' ? <Byline className={stage === 'intro' ? 'pb-2' : 'pt-10'} /> : null}
+        {!failed && (round || (stage === 'intro' && !starting)) && stage !== 'pre' && stage !== 'test' ? <><Byline className={stage === 'intro' ? 'pb-1' : 'pt-10'} />{Platform.OS === 'web' ? <CookieLink /> : null}</> : null}
       </View>
     </Screen>
+  );
+}
+
+/** The way back to the cookie choice: at the end of the page. */
+function CookieLink() {
+  if (useCookieCardSpace() > 0) return null;
+  return (
+    <Pressable accessibilityRole="button" onPress={openCookieSettings} testID="free-cookie-link" className="min-h-[44px] items-center justify-center self-center px-4">
+      <T className="text-sm underline" style={{ color: C.muted }}>ตั้งค่าคุกกี้</T>
+    </Pressable>
   );
 }
 
@@ -214,12 +225,16 @@ function Tile({ big, small }: { big: string; small: string }) {
 }
 
 function Intro({ left, onStart }: { left: number | null; onStart: () => void }) {
+  // First visit: the cookie card is open at the bottom. The page keeps its button above the card.
+  const card = useCookieCardSpace();
+  const phone = useWindowDimensions().width < 700;
+  const small = card > 0 && phone;
   return (
-    <View className="flex-1 items-center" testID="free-round-intro">
+    <View className="flex-1 items-center" style={{ paddingBottom: card }} testID="free-round-intro">
       <View className="mt-auto items-center">
         <Fx kind="pop" delay={80} style={{ alignItems: 'center' }}>
-          <Fx kind="float"><Bee size={140} /></Fx>
-          <Twinkles spots={[[-8, 10, 22], [96, 0, 18], [104, 62, 24], [-14, 70, 16, '#7CCBF5']]} />
+          <Fx kind="float"><Bee size={small ? 80 : 140} /></Fx>
+          <Twinkles spots={small ? [[-12, 4, 18], [74, 0, 16], [-16, 40, 14, '#7CCBF5']] : [[-8, 10, 22], [96, 0, 18], [104, 62, 24], [-14, 70, 16, '#7CCBF5']]} />
         </Fx>
         <Fx kind="rise" delay={260} style={{ alignItems: 'center' }}>
           <Tag className="mt-1.5 self-center">BeeReady to be a teacher</Tag>
@@ -238,14 +253,15 @@ function Intro({ left, onStart }: { left: number | null; onStart: () => void }) 
           </View>
         </Fx>
       </View>
-      <View className="mt-6 w-full max-w-[520px] flex-row gap-2.5">
+      <View className={`${small ? 'mt-4' : 'mt-6'} w-full max-w-[520px] flex-row gap-2.5`}>
         {([[String(FREE_ROUND_QUESTIONS), 'ข้อ / วัน'], ['3', 'วิชา'], [`${KRU_CATALOG.passPct}%`, 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
           <Fx key={big} kind="pop" delay={640 + i * 110} style={{ flex: 1 }}>
             <Tile big={big} small={small} />
           </Fx>
         ))}
       </View>
-      <View className="mt-auto w-full max-w-[420px] items-center gap-3 pb-4 pt-6">
+      {/* Phones: the button at the bottom, by the thumb. iPad and desktop: right under the content (L, 2026-12-24). */}
+      <View className="mt-auto w-full max-w-[420px] items-center gap-3 pb-4 pt-6 md:mb-auto md:mt-0" style={small ? { paddingTop: 12, gap: 6, paddingBottom: 12 } : undefined}>
         <Fx kind="rise" delay={980} style={{ width: '100%' }}>
           <FreeButton label="เริ่มทำ" onPress={onStart} testID="free-round-start" className="w-full" shine />
         </Fx>
@@ -475,7 +491,7 @@ function Result({
 function SignupBox({ title, sub, button, href = '/register' }: { title: string; sub: string; button: string; href?: '/register' | '/kru' }) {
   const narrow = useWindowDimensions().width < 700;
   return (
-    <View style={{ borderColor: C.cocoa, boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }} className="mt-7 gap-3 rounded-[28px] border bg-white p-5 md:flex-row md:items-center md:gap-5 md:px-6" testID="free-round-signup-box">
+    <View style={{ borderColor: C.cocoa, boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }} className="mt-7 gap-3 rounded-[28px] border-[1.5px] bg-white p-5 md:flex-row md:items-center md:gap-5 md:px-6" testID="free-round-signup-box">
       <View className="absolute right-4 top-[-34px] md:static md:-my-4"><Bee size={84} /></View>
       <View className="flex-1 gap-1 pr-16 md:pr-0">
         <T className="text-xl font-bold" style={{ color: C.cocoa }}>{title}</T>
@@ -521,7 +537,7 @@ function Plans({ promo, prices }: { promo: PromoResponse | null; prices: Billing
             key={p.key}
             testID={`free-plan-${p.key}`}
             style={{ borderColor: C.cocoa, backgroundColor: p.best ? '#FFD24D' : '#fff', boxShadow: `0 ${narrow ? 3 : 6}px 0 ${C.cocoa}` }}
-            className="gap-3 rounded-[28px] border p-6 md:flex-1"
+            className="gap-3 rounded-[28px] border-[1.5px] p-6 md:flex-1"
           >
             {p.best ? (
               <View style={{ backgroundColor: C.cocoa }} className="absolute right-6 top-[-14px] rounded-full px-3.5 py-1">

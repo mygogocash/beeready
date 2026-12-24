@@ -22,7 +22,7 @@ const SWATCH: Record<MarkKind, string> = {
 };
 
 export function MarkSwatch({ kind, plan, size = 10, round }: { kind: MarkKind; plan?: boolean; size?: number; round?: boolean }) {
-  return <View style={{ width: size, height: size, borderStyle: plan ? 'dashed' : 'solid' }} className={`${round ? 'rounded-full' : 'rounded-[3px]'} border ${SWATCH[kind]}`} />;
+  return <View style={{ width: size, height: size, borderStyle: plan ? 'dashed' : 'solid' }} className={`${round ? 'rounded-full' : 'rounded-[3px]'} border-[1.5px] ${SWATCH[kind]}`} />;
 }
 
 export function DayCell({
