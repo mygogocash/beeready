@@ -128,7 +128,27 @@ function applyKruMe(value: KruMeResponse | null) {
   if ((me?.user.id ?? null) !== (value?.user.id ?? null)) resetSaved();
   me = value;
   setKruExpectedUser(value?.user.id ?? null);
+  rememberOwner(value?.user.id ?? null);
   emit();
+}
+
+const OWNER_KEY = 'br-last-owner';
+/** The learner this device showed last, kept so a page can start its own calls while `me` loads. */
+function rememberOwner(id: string | null) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (id) localStorage.setItem(OWNER_KEY, id);
+    else localStorage.removeItem(OWNER_KEY);
+  } catch {
+    /* storage blocked: no head start, nothing else */
+  }
+}
+function rememberedOwner(): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(OWNER_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function setKruMe(value: KruMeResponse | null) {
@@ -340,7 +360,12 @@ export function useKruOwnedData<T>(load: (owner: string) => Promise<T>, deps: un
     () => me,
     () => null,
   );
-  const owner = current?.user.id ?? null;
+  // While the learner loads, the one this device showed last starts the page's calls at once (in
+  // parallel with /me instead of after it). Every call names its owner (X-Kru-User): if the session
+  // is another learner's the Worker answers 409 account_changed and the page loads again for the
+  // right one, so a wrong guess never shows or saves anything for the wrong account.
+  const [guess] = useState(rememberedOwner);
+  const owner = current?.user.id ?? (meSignedOut || meFailed ? null : guess);
   const r = useKruData<{ owner: string; data: T }>(
     // No learner yet: stays loading (the header loads the learner, or offers a retry).
     () => (owner ? load(owner).then((data) => ({ owner, data })) : new Promise<never>(() => undefined)),
