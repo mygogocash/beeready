@@ -1,4 +1,4 @@
-import { funnel } from '@/lib/funnel';
+import { funnel } from './funnel';
 import { SITE_CONFIG } from '@beeready/shared';
 import { Linking, Platform } from 'react-native';
 

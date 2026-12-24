@@ -1,4 +1,4 @@
-import { storedRef } from '@/lib/ref';
+import { storedRef } from './ref';
 
 /**
  * Counts a step of the sign-up funnel, anonymously: the Worker adds 1 to a daily counter for
