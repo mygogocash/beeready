@@ -82,7 +82,7 @@ import { type Context, Hono } from 'hono';
 import type { Env } from '../env';
 import { PLACEHOLDER_EMAIL } from '../billing';
 import { isChoosing, type SignupPick } from '../signup-plan';
-import { deletePushToken, listNotices, loadPrefs, markRead, savePrefs, savePushToken, validPushToken } from '../notices';
+import { deletePushToken, listNotices, loadPrefs, markRead, patchPrefs, savePrefs, savePushToken, validPushToken } from '../notices';
 import { kruObjectName, type UserProgress } from '../progress-do';
 import { promoConfig } from '../promo';
 import { activeLearning, activeOfficialDates, loadSettings, maxDevices } from './settings';
@@ -98,6 +98,7 @@ import {
   resolveSetContent,
   resolveSetInfo,
 } from './content-r2';
+import { saveSource, type SourceInput } from '../funnel';
 import type { KruOp, KruStore, ScoredKruAnswer, SnapshotRef, StoredAttempt } from './store';
 
 export type AppEnv = { Bindings: Env };
@@ -699,6 +700,18 @@ export function kruRoutes(deps: KruDeps) {
     return c.json({ username: handle, available: !row }, 200, noStore);
   });
 
+  // Where this account came from (?ref= and UTM tags kept by the page), saved once.
+  app.post('/source', async (c) => {
+    const w = await who(c);
+    if ('error' in w) return w.error;
+    const limited = await rateLimited(c, w.user.id);
+    if (limited) return limited;
+    const body = await readJson<SourceInput>(c.req.raw);
+    if (!body || typeof body !== 'object') return c.json({ error: 'invalid_request' }, 400, noStore);
+    const saved = await saveSource(c.env.DB, w.user.id, body);
+    return c.json({ saved }, 200, noStore);
+  });
+
   app.put('/profile', async (c) => {
     const w = await who(c);
     if ('error' in w) return w.error;
@@ -782,9 +795,14 @@ export function kruRoutes(deps: KruDeps) {
     const limited = await writeLimited(c, w.user.id);
     if (limited) return limited;
     const current = (await loadPrefs(c.env.DB, w.user.id)).prefs;
-    const parsed = parseNoticePrefs(await readJson(c.req.raw), current);
+    const sent = await readJson<Record<string, unknown>>(c.req.raw);
+    const parsed = parseNoticePrefs(sent, current);
     if (!parsed.ok) return c.json({ error: 'invalid_prefs', field: parsed.field }, 400, noStore);
-    await savePrefs(c.env.DB, w.user.id, parsed.prefs);
+    // Only the switches this request names are written, merged in the database, so quick taps on
+    // several switches (separate requests at once) all stay.
+    const patch: Record<string, unknown> = {};
+    for (const k of Object.keys(parsed.prefs) as (keyof typeof parsed.prefs)[]) if (sent && k in sent) patch[k] = parsed.prefs[k];
+    await patchPrefs(c.env.DB, w.user.id, parsed.prefs, patch as Partial<typeof parsed.prefs>);
     return c.json(await noticeSettings(c.env, w.user.id), 200, noStore);
   });
 

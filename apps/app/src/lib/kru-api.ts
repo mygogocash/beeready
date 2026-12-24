@@ -111,6 +111,8 @@ async function requestWithHeaders<T>(
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: ctl?.signal,
+        // An answer save may still be on its way when the tab closes: let the browser finish it.
+        keepalive: method === 'PUT' && path.endsWith('/state'),
       });
       return { r, t: await r.text() };
     })();
@@ -219,6 +221,9 @@ export const kruApi = {
   /** Register step 1: creates the profile only if none exists yet (else the stored one comes back). */
   createProfile: (userId: string, p: KruProfile) =>
     request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...p, ifAbsent: true, expectUserId: userId }, undefined, WRITE_DEADLINE_MS),
+  /** Where this account came from (ref/UTM tags the page kept); saved once on the server. */
+  recordSource: (src: { ref?: string; utmSource?: string; utmMedium?: string; utmCampaign?: string }) =>
+    request<{ saved: boolean }>('POST', `${K}/source`, src, undefined, WRITE_DEADLINE_MS),
   /** บันทึกไว้: saved lessons and questions. */
   saved: () => request<KruSavedResponse>('GET', `${K}/saved`, undefined, undefined, READ_DEADLINE_MS),
   setSaved: (b: KruSaveRequest) => request<{ saved: boolean }>('PUT', `${K}/saved`, b, undefined, WRITE_DEADLINE_MS),

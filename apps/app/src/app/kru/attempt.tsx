@@ -1,3 +1,4 @@
+import { funnel } from '@/lib/funnel';
 import {
   CELEBRATION_MS,
   EMPTY_ATTEMPT_STATE,
@@ -363,8 +364,21 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
     const retry = () => void flush();
+    // Closing the tab, switching app or locking the phone sends the newest answers now, without
+    // waiting for the autosave timer (the device copy keeps them either way).
+    const leave = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') return;
+      if (save.current) clearTimeout(save.current);
+      void flush();
+    };
     window.addEventListener('online', retry);
-    return () => window.removeEventListener?.('online', retry);
+    window.addEventListener('pagehide', leave);
+    document.addEventListener?.('visibilitychange', leave);
+    return () => {
+      window.removeEventListener?.('online', retry);
+      window.removeEventListener?.('pagehide', leave);
+      document.removeEventListener?.('visibilitychange', leave);
+    };
   }, [flush]);
   // A device copy held back while a deletion of this account was unsettled: once that check clears
   // it, the answers the server hasn't confirmed are kept again (the newest, under the newest number).
@@ -425,6 +439,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     // Another page runs this attempt now: its answers are the ones that count, not this page's.
     if (submitted.current || takenOver || ended.current) return;
     submitted.current = true;
+    funnel('set_submit');
     setBusy(true);
     setError('');
     try {

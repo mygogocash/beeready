@@ -1,3 +1,4 @@
+import { funnel } from '@/lib/funnel';
 import { type BillingStatus, DEFAULT_PRICING, KRU_CATALOG, type PassPlan, bangkokDay, formatThaiDate } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -66,6 +67,7 @@ export function PlanCard({
   onPick?: () => void;
 }) {
   const go = () => {
+    funnel('plan_click');
     if (onPick) onPick();
     else if (plan === 'free') router.push('/register');
     else if (open) startCheckout(plan, (href) => router.push(href as never));
@@ -232,6 +234,7 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
 /** One-time pass plans (approved design P): two cards, then the in-app checkout. */
 export default function PlansPage() {
   const me = useKruMe();
+  useEffect(() => funnel('plans_view', { once: true }), []);
   const { checkout, plan } = useLocalSearchParams<{ checkout?: string; plan?: string }>();
   // The package picked before coming here (the landing page, the package page): never asked for twice.
   const picked: PassPlan | null = plan === 'year' || plan === 'month' ? plan : null;

@@ -59,3 +59,9 @@
 /brand/*
   Cache-Control: public, max-age=2592000, s-maxage=2592000
   X-Content-Type-Options: nosniff
+
+# Pages that should not be search results: the daily ranking (changes every day) and the plans page.
+/free-rank
+  X-Robots-Tag: noindex
+/kru/plans
+  X-Robots-Tag: noindex

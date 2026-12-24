@@ -1,3 +1,4 @@
+import { funnel } from '@/lib/funnel';
 import {
   type BillingStatus,
   type FreePlayerProfile,
@@ -70,6 +71,7 @@ export default function FreeRoundScreen() {
   // The Worker's start token: with it the play is ranked on the Worker's clock (a play without one is graded only).
   const [token, setToken] = useState<string | undefined>(undefined);
   const begin = () => {
+    funnel('free_start');
     setStartedAt(Date.now());
     setToken(undefined);
     api.freeRoundStart().then((t) => setToken(t.token), () => undefined);
@@ -192,7 +194,10 @@ export default function FreeRoundScreen() {
             onPick={(c) => setAnswers((a) => a.map((v, i) => (i === index ? c : v)))}
             onBack={() => setIndex((i) => Math.max(0, i - 1))}
             onNext={() => setIndex((i) => i + 1)}
-            onSubmit={() => setStage('result')}
+            onSubmit={() => {
+              funnel('free_done');
+              setStage('result');
+            }}
           />
         ) : stage === 'return' && rank?.me ? (
           <Result round={round} answers={rank.me.answers} rank={rank} returning left={left} />

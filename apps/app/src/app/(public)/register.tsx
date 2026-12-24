@@ -19,9 +19,11 @@ import { Button, Card, Checkbox, NumberBox, Text, TextLink } from '@/components/
 import { ApiError } from '@/lib/api';
 import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe, setKruMe, useKruMe } from '@/lib/kru-hooks';
+import { funnel } from '@/lib/funnel';
 import { cancelLiffAutoLogin } from '@/lib/liff-auto-login';
 import { getPlanIntent, usePlanIntent } from '@/lib/plan-intent';
 import { payForPick } from '@/lib/plan-pick';
+import { storedSource } from '@/lib/ref';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -51,6 +53,7 @@ export default function Register() {
   const name = nameParam ?? carried.name;
   const email = emailParam ?? carried.email;
   const me = useKruMe({ redirect: false, requireProfile: false });
+  useEffect(() => funnel('register_start', { once: true }), []);
   // Someone who already joined never sees the form again: it would replace their saved profile.
   const done = !!me?.profile;
   useEffect(() => {
@@ -192,6 +195,9 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
         setErrors({ form: 'บันทึกแล้ว แต่โหลดข้อมูลบัญชีไม่สำเร็จ กด "สมัครเลย" อีกครั้ง' });
         return;
       }
+      funnel('register_done');
+      const source = storedSource();
+      if (source) void kruApi.recordSource(source).catch(() => {});
       // The page itself moves on once the profile is there (the effect in Register).
     } catch (err) {
       setErrors({ form: formError(err) ?? '', ...fieldErrors(err) });

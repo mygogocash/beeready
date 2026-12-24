@@ -21,6 +21,12 @@ export default function NotFound() {
   }, []);
   return (
     <KruPage auth="public" testID="not-found">
+      {Platform.OS === 'web' ? (
+        <>
+          <title>ไม่พบหน้านี้ · BeeReady</title>
+          <meta name="robots" content="noindex" />
+        </>
+      ) : null}
       <View className="w-full max-w-[520px] items-center gap-3 self-center py-10 md:py-16">
         <Sticker name="bee-thinking" size={160} />
         <Text variant="h2" className="text-center">

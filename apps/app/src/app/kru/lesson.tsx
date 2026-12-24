@@ -1,3 +1,4 @@
+import { funnel } from '@/lib/funnel';
 import { type KruQuizResponse, type LessonBlock, type LessonSource, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -194,6 +195,7 @@ function Block({ block }: { block: LessonBlock }) {
 export default function LessonPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const me = useKruMe();
+  useEffect(() => funnel('lesson_start', { once: true }), []);
   // A new lesson (บทถัดไป reuses this route) or another learner starts afresh: its own quiz and
   // reading. The old one sends its queued reading as it goes (LessonView's cleanup).
   return <LessonView key={`${id ?? ''}|${me?.user.id ?? ''}`} id={id ?? ''} />;

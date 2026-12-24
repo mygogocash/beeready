@@ -1,3 +1,4 @@
+import { funnel } from '@/lib/funnel';
 import { MAX_SET_MINUTES, type KruPartId, SUGGESTED_MINUTES_PER_QUESTION, kruMajor, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -63,6 +64,7 @@ export default function SetIntro() {
     // Restart drops a try: only once the page knows whose account it shows, and only that one's.
     const owner = me?.user.id;
     if (!owner) return;
+    funnel('set_start');
     // The same timer check for both buttons: no request with minutes the page shows as invalid.
     if (timerOn && plan?.mode === 'adjustable' && minutes === null && (restart || !hasOpen)) return;
     if (inFlight.current) return;
