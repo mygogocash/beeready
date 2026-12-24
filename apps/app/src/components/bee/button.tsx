@@ -13,7 +13,7 @@ import { color } from './tokens';
  * Pass `href` to make it a link (expo-router), or `onPress`.
  */
 export type ButtonVariant = 'dark' | 'honey' | 'outline' | 'light' | 'danger';
-export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 const BOX: Record<ButtonVariant, string> = {
   dark: 'bg-cocoa-900 border-[1.5px] border-cocoa-900 active:bg-cocoa-700',
@@ -26,6 +26,8 @@ const LABEL: Record<ButtonVariant, 'white' | 'ink' | 'danger'> = { dark: 'white'
 // A quick press-in answers the tap on touch screens (no hover there).
 const PRESS_T = webTransition('transform, background-color', 150);
 const SIZE: Record<ButtonSize, string> = {
+  // Small and optional (print, PDF): looks 30px high, the tap area around it stays 44px.
+  xs: 'min-h-[30px] px-3 rounded-[9px]',
   sm: 'min-h-[44px] px-3.5 py-1.5 rounded-[10px]',
   md: 'min-h-[44px] px-5 py-2 rounded-[12px]',
   lg: 'min-h-[48px] px-6 py-2.5 rounded-[12px]',
@@ -48,6 +50,16 @@ type Common = {
 export function Button({ href, onPress, ...p }: Common & { href?: Href; onPress?: PressableProps['onPress'] }) {
   const variant = p.variant ?? 'dark';
   const off = p.disabled || p.busy;
+  const small = p.size === 'xs';
+  const box = `max-w-full flex-row items-center justify-center gap-2 ${SIZE[p.size ?? 'md']} ${BOX[variant]}`;
+  const label = (
+    <>
+      {p.busy ? <ActivityIndicator size={small ? 14 : undefined} color={variant === 'dark' ? '#fff' : color.cocoa} /> : p.icon}
+      <Text variant={p.size === 'lg' ? 'lead' : p.size === 'sm' ? 'small' : small ? 'caption' : 'body'} weight="medium" tone={LABEL[variant]} className="flex-shrink text-center">
+        {p.label}
+      </Text>
+    </>
+  );
   const body = (
     <Pressable
       accessibilityRole={href ? 'link' : 'button'}
@@ -58,14 +70,11 @@ export function Button({ href, onPress, ...p }: Common & { href?: Href; onPress?
       onPress={href ? undefined : onPress}
       testID={p.testID}
       style={PRESS_T}
-      className={`max-w-full flex-row items-center justify-center gap-2 active:scale-[0.97] ${SIZE[p.size ?? 'md']} ${BOX[variant]} ${off && !p.busy ? 'opacity-40' : ''} ${
+      className={`active:scale-[0.97] ${small ? '-my-[7px] min-h-[44px] justify-center' : box} ${off && !p.busy ? 'opacity-40' : ''} ${
         p.block ? 'self-stretch' : 'self-start'
       } ${p.className ?? ''}`}
     >
-      {p.busy ? <ActivityIndicator color={variant === 'dark' ? '#fff' : color.cocoa} /> : p.icon}
-      <Text variant={p.size === 'lg' ? 'lead' : p.size === 'sm' ? 'small' : 'body'} weight="medium" tone={LABEL[variant]} className="flex-shrink text-center">
-        {p.label}
-      </Text>
+      {small ? <View className={box}>{label}</View> : label}
     </Pressable>
   );
   return href && !off ? (
@@ -115,7 +124,7 @@ export function CircleButton({
   accessibilityLabel,
   testID,
 }: {
-  icon?: 'down' | 'right' | 'close';
+  icon?: 'down' | 'right' | 'left' | 'close';
   open?: boolean;
   onPress?: () => void;
   size?: number;
@@ -125,7 +134,7 @@ export function CircleButton({
 }) {
   const bg = { white: 'bg-white', cream: 'bg-hive-200', sky: 'bg-sky-100', dark: 'bg-cocoa-900' }[tone];
   const ink = tone === 'dark' ? color.white : color.ink;
-  const rot = icon === 'right' ? -90 : open ? 180 : 0;
+  const rot = icon === 'right' ? -90 : icon === 'left' ? 90 : open ? 180 : 0;
   const glyph =
     icon === 'close' ? (
       <Close size={size * 0.36} color={ink} />

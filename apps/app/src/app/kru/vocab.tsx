@@ -1,97 +1,92 @@
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Button, Card, EmptyState, Switch, Tabs, Text, TextField } from '@/components/bee';
-import { ChevronDown } from '@/components/bee/icons';
-import { ListHeader } from '@/components/kru/list-header';
-import { BackLink, KruPage } from '@/components/kru/page';
+import { Button, EmptyState, Switch, Text, TextField } from '@/components/bee';
+import type { StudyCard } from '@/components/kru/card-round';
+import { StartBox } from '@/components/kru/deck-pick';
+import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
+import { TablePrintRow } from '@/components/kru/print-row';
+import { StudyFilter } from '@/components/kru/study-filter';
+import { Example, WordTable } from '@/components/kru/study-table';
+import { setRound, useRoundSize } from '@/lib/card-round';
 import { VOCAB_GROUPS, type VocabWord } from '@/lib/vocab-hub';
 
-/**
- * Vocab hub (L, 2026-12-22): every English word set in one place. The lesson shows the
- * first 20 of each group; this page has the full set, a search box and a hide-meaning switch to self-test.
- */
+type Word = VocabWord & { id: string; group: string };
+const GROUPS = VOCAB_GROUPS.map((g) => ({ ...g, words: g.words.map((w): Word => ({ ...w, id: `v-${g.id}-${w.en}`, group: g.title })) }));
+const TOTAL = GROUPS.reduce((n, g) => n + g.words.length, 0);
+
+/** Vocabulary: the word table by category, and a round of cards from what the table shows. */
 export default function VocabHubPage() {
-  const [group, setGroup] = useState<string>(VOCAB_GROUPS[0]!.id);
+  const [size, setSize] = useRoundSize();
+  const [picked, setPicked] = useState<string[]>([]);
   const [q, setQ] = useState('');
   const [hide, setHide] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
-  const total = VOCAB_GROUPS.reduce((n, g) => n + g.words.length, 0);
-  const words: VocabWord[] = useMemo(() => {
+  const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
-    if (t) {
-      // Exact word first, then words that start with it, then the rest (a search for "rest" shows rest before interest).
-      const rank = (w: VocabWord) => (w.en.toLowerCase() === t ? 0 : w.en.toLowerCase().startsWith(t) ? 1 : 2);
-      return VOCAB_GROUPS.flatMap((g) => g.words)
-        .filter((w) => w.en.toLowerCase().includes(t) || w.th.includes(t))
-        .sort((a, b) => rank(a) - rank(b));
-    }
-    return VOCAB_GROUPS.find((g) => g.id === group)?.words ?? [];
-  }, [group, q]);
+    // Exact word first, then words that start with it, then the rest (a search for "rest" shows rest before interest).
+    const rank = (w: Word) => (w.en.toLowerCase() === t ? 0 : w.en.toLowerCase().startsWith(t) ? 1 : 2);
+    return GROUPS.filter((g) => !picked.length || picked.includes(g.id))
+      .map((g) => (t ? { ...g, words: g.words.filter((w) => w.en.toLowerCase().includes(t) || w.th.includes(t)).sort((a, b) => rank(a) - rank(b)) } : g))
+      .filter((g) => g.words.length);
+  }, [picked, q]);
+  const pool = shown.flatMap((g) => g.words);
+  const name = q.trim() ? `คำที่ค้นหา "${q.trim()}"` : picked.length ? shown.map((g) => g.title).join(', ') : 'คละทุกหมวด';
+
+  const start = (title: string, from: Word[]) => {
+    setRound({ title, unit: 'คำ', size: Number(size), pool: from.map(toStudyCard), back: { label: 'กลับตารางคำศัพท์', href: '/kru/vocab' } });
+    router.push('/kru/round');
+  };
 
   return (
-    <KruPage testID="kru-vocab">
-      <BackLink href="/kru/lesson?id=a-en-vocab" label="กลับไปบทเรียน" />
-      <ListHeader tag="ภาษาอังกฤษ" count={`${total.toLocaleString('en-US')} คำ`} title="คลังคำศัพท์" sub="ศัพท์ที่ออกสอบครูผู้ช่วย แยกเป็นกลุ่ม ค้นหาได้ทั้งอังกฤษและไทย" />
-      <TextField value={q} onChange={setQ} placeholder="ค้นหาคำศัพท์ เช่น policy หรือ นโยบาย" testID="vocab-search" />
-      {q.trim() ? null : (
-        <Tabs testID="vocab-groups" items={VOCAB_GROUPS.map((g) => ({ id: g.id, label: g.title, count: g.words.length }))} value={group} onChange={setGroup} />
-      )}
-      <View className="flex-row items-center justify-between gap-3">
-        <Text variant="small" tone="muted">{q.trim() ? `พบ ${words.length} คำ` : 'คำที่มีจุดสีเหลือง อยู่ในบทเรียนแล้ว'}</Text>
-        <View className="flex-row items-center gap-2">
-          <Text variant="small" weight="medium">ซ่อนคำแปล</Text>
-          <Switch value={hide} onChange={setHide} accessibilityLabel="ซ่อนคำแปล" testID="vocab-hide" />
-        </View>
-      </View>
-      {words.length === 0 ? (
-        <EmptyState kind="no-results" testID="vocab-empty" title="ไม่พบคำนี้" description="ลองสะกดใหม่ หรือค้นด้วยคำแปลภาษาไทย" action={<Button variant="outline" label="ล้างคำค้น" onPress={() => setQ('')} />} />
-      ) : (
-      <Card tone="white" size="box" className="gap-0 px-0 py-1" testID="vocab-list">
-        {words.map((w, i) => {
-          const on = open === w.en;
-          return (
-            <View key={w.en} className={i ? 'border-t border-cocoa-50' : ''}>
-              <Pressable onPress={() => setOpen(on ? null : w.en)} accessibilityRole="button" accessibilityState={{ expanded: on }} accessibilityLabel={`${w.en} ดูประโยคตัวอย่าง`} testID={`vocab-row-${w.en}`} className="flex-row items-center gap-3 px-4 py-3">
-                <View className={`h-2 w-2 rounded-full ${w.inLesson ? 'bg-hive-500' : 'bg-transparent'}`} />
-                <View className="flex-1 flex-row flex-wrap items-baseline gap-x-2">
-                  <Text variant="body" weight="bold">{w.en}</Text>
-                  <Text variant="caption" tone="muted">{w.pos}</Text>
-                </View>
-                <Text variant="body" className={`flex-1 text-right ${hide ? 'opacity-0' : ''}`}>{w.th}</Text>
-                <View style={{ transform: [{ rotate: on ? '180deg' : '0deg' }] }}>
-                  <ChevronDown size={18} color="#8A5A3B" />
-                </View>
-              </Pressable>
-              {on ? (
-                <View className="mx-4 mb-3 gap-1 rounded-[12px] bg-sky-50 px-4 py-3" testID={`vocab-ex-${w.en}`}>
-                  <Text variant="body"><Example text={w.ex} word={w.en} /></Text>
-                  {hide ? null : <Text variant="small" tone="muted">{w.exTh}</Text>}
-                </View>
-              ) : null}
+    <KruPage key="home" testID="kru-vocab">
+      <BackLink href="/kru/part?id=a" label="กลับภาค ก." />
+      <SectionTitle tight title="คำศัพท์" sub={`${TOTAL.toLocaleString('en-US')} คำ จาก ${GROUPS.length} หมวด`} />
+      <View className="gap-5">
+        <TextField value={q} onChange={setQ} placeholder="ค้นหาคำศัพท์ เช่น policy หรือ นโยบาย" testID="vocab-search" />
+        <StudyFilter
+          multi
+          label="หมวด"
+          testID="vocab-group"
+          items={[{ id: 'all', label: 'ทั้งหมด', count: TOTAL }, ...GROUPS.map((g) => ({ id: g.id, label: g.title, count: g.words.length }))]}
+          picked={picked.length ? picked : ['all']}
+          onPick={(id) => setPicked((p) => (id === 'all' ? [] : p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
+        />
+        {pool.length ? (
+          <>
+            <StartBox size={size} onSize={setSize} total={pool.length} unit="คำ" line={`สุ่มจาก ${pool.length.toLocaleString('en-US')} คำ ${name}`} onStart={() => start(name, pool)} />
+            <View className="flex-row flex-wrap items-center justify-between gap-3">
+              <TablePrintRow table={{ kind: 'words', title: 'คำศัพท์ครูผู้ช่วย', groups: shown }} testID="vocab-print" />
+              <View className="flex-row items-center gap-2">
+                <Text variant="caption" tone="muted">ซ่อนคำแปล</Text>
+                <Switch small value={hide} onChange={setHide} accessibilityLabel="ซ่อนคำแปล" testID="vocab-hide" />
+              </View>
             </View>
-          );
-        })}
-      </Card>
-      )}
+            <Text variant="small" tone="muted">แตะคำเพื่อดูประโยคตัวอย่าง จุดเหลืองคือคำในบทเรียน</Text>
+            <View className="gap-8 md:gap-10" testID="vocab-list">
+              {shown.map((g) => <WordTable key={g.id} title={g.title} words={g.words} hide={hide} />)}
+            </View>
+          </>
+        ) : (
+          <EmptyState kind="no-results" testID="vocab-empty" title="ไม่พบคำนี้" description="ลองสะกดใหม่ หรือค้นด้วยคำแปลภาษาไทย" action={<Button variant="outline" label="ล้างคำค้น" onPress={() => (setQ(''), setPicked([]))} />} />
+        )}
+      </View>
     </KruPage>
   );
 }
 
-/** The example sentence with the word (or its -ed/-s form) in bold. */
-function Example({ text, word }: { text: string; word: string }) {
-  const low = text.toLowerCase();
-  let at = low.indexOf(word.toLowerCase());
-  if (at < 0) at = low.indexOf(word.toLowerCase().slice(0, 5));
-  if (at < 0) return <>{text}</>;
-  let end = at + 1;
-  while (end < text.length && /[A-Za-z-]/.test(text[end]!)) end++;
-  if (word.includes(' ')) end = Math.max(end, at + word.length);
-  return (
-    <>
-      {text.slice(0, at)}
-      <Text variant="body" weight="bold">{text.slice(at, end)}</Text>
-      {text.slice(end)}
-    </>
-  );
+function toStudyCard(w: Word): StudyCard {
+  return {
+    id: w.id,
+    tag: w.group,
+    front: w.en,
+    pos: w.pos,
+    back: w.th,
+    extra: (
+      <View className="items-center gap-1 rounded-[14px] border border-cocoa-200 bg-white px-4 py-3">
+        <Text variant="body" className="text-center"><Example text={w.ex} word={w.en} /></Text>
+        <Text variant="small" tone="muted" className="text-center">{w.exTh}</Text>
+      </View>
+    ),
+  };
 }

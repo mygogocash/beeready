@@ -1,465 +1,196 @@
-import {
-  type KruCatalog,
-  type KruFlashcard,
-  type KruMajorId,
-  type KruPartId,
-  kruMajor,
-  kruSubject,
-} from '@beeready/shared';
-import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { type KruFlashcard, type KruPartId, kruMajor, kruPart, lessonsOf } from '@beeready/shared';
+import { type Href, router, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { View } from 'react-native';
 
-import {
-  Button,
-  Card,
-  EmptyState,
-  ErrorState,
-  FilterBar,
-  Highlight,
-  Loading,
-  Pill,
-  Pop,
-  ProgressLine,
-  Sticker,
-  Text,
-} from '@/components/bee';
-import { DifficultyPill, KruRichText, ReviewCallouts } from '@/components/kru/choices';
-import { BackLink, KruPage } from '@/components/kru/page';
+import { Button, Card, EmptyState, ErrorState, Loading, Sticker, Text, TextField, TextLink } from '@/components/bee';
+import type { StudyCard } from '@/components/kru/card-round';
+import { ReviewCallouts } from '@/components/kru/choices';
+import { DeckTile, StartBox } from '@/components/kru/deck-pick';
+import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
+import { TablePrintRow } from '@/components/kru/print-row';
+import { StudyFilter } from '@/components/kru/study-filter';
+import { CardTable } from '@/components/kru/study-table';
+import { type Round, setRound, useRoundSize } from '@/lib/card-round';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { useKruCatalog, useKruData, useKruMe } from '@/lib/kru-hooks';
 
-type PartFilter = 'all' | KruPartId;
-
-function inferPartId(catalog: KruCatalog, subjectId: string): KruPartId | null {
-  const s = kruSubject(catalog, subjectId);
-  if (s) return s.partId;
-  const lower = subjectId.toLowerCase();
-  if (lower.startsWith('a-') || lower.startsWith('cat01') || lower.startsWith('cat03')) return 'a';
-  if (lower.startsWith('b-') || lower.startsWith('cat04') || lower.startsWith('cat05')) return 'b';
-  if (lower.startsWith('c-') || lower.includes('sjt')) return 'c';
-  return null;
+interface Deck {
+  id: string;
+  title: string;
+  subjectId: string;
+  cards: KruFlashcard[];
 }
 
-function subjectLabel(catalog: KruCatalog, subjectId: string): string {
-  const s = kruSubject(catalog, subjectId);
-  if (s) return s.shortTitle;
-  const lower = subjectId.toLowerCase();
-  if (lower === 'cat01') return 'การคิดวิเคราะห์';
-  if (lower === 'cat03') return 'ข้าราชการที่ดี';
-  if (lower === 'cat04') return 'วิชาชีพครู';
-  if (lower === 'cat05') return 'วิชาเอก';
-  return subjectId;
-}
-
-function shuffleCards(cards: KruFlashcard[]): KruFlashcard[] {
-  const copy = [...cards];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j]!, copy[i]!];
-  }
-  return copy;
-}
-
-/** Interactive active-recall flashcards screen (/kru/flashcards). */
+/** Flashcards of one ภาค: mix all lessons or pick some; a lesson's tile (?lesson=) opens its own cards as a table. */
 export function FlashcardsScreen() {
-  const touch = useTouchOnly();
-  const params = useLocalSearchParams<{ part?: string; subject?: string; topic?: string }>();
-  const topics = params.topic ? params.topic.split(',') : null;
-  const initialPart: PartFilter =
-    params.part === 'a' || params.part === 'b' || params.part === 'c' ? params.part : 'all';
-
-  const me = useKruMe();
+  const params = useLocalSearchParams<{ part?: string; subject?: string; lesson?: string; from?: string; box?: string }>();
   const { catalog } = useKruCatalog();
-  const learnerMajorId: KruMajorId | null = me?.profile?.majorId ?? null;
-  const learnerMajor = learnerMajorId ? kruMajor(learnerMajorId) : undefined;
-
-  const [partFilter, setPartFilter] = useState<PartFilter>(initialPart);
-  const [subjectFilter, setSubjectFilter] = useState<string>(params.subject ?? 'all');
-  const [onlyMyMajor, setOnlyMyMajor] = useState(false);
-  const [deckOrder, setDeckOrder] = useState<string[] | null>(null);
-  const [index, setIndex] = useState(0);
-  const [flipped, setFlipped] = useState(false);
-
+  const me = useKruMe();
+  const partId: KruPartId = params.part === 'b' || params.part === 'c' ? params.part : 'a';
+  const part = kruPart(catalog, partId)!;
+  const majorId = me?.profile?.majorId ?? null;
+  const [subject, setSubject] = useState(params.subject ?? 'all');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const [size, setSize] = useRoundSize();
   const feed = useKruData(() => kruApi.flashcards(), [], { toast: false });
-  const allCards = feed.data?.cards ?? [];
 
-  const partCounts = useMemo(() => {
-    const counts: Record<PartFilter, number> = { all: allCards.length, a: 0, b: 0, c: 0 };
-    for (const c of allCards) {
-      const p = inferPartId(catalog, c.subjectId);
-      if (p) counts[p] += 1;
+  const name = (id: string) => part.subjects.find((s) => s.id === id)?.shortTitle ?? '';
+  const decks: Deck[] = useMemo(() => {
+    // A learner sits one วิชาเอก only: cards of the other majors never show once it is picked.
+    const cards = (feed.data?.cards ?? []).filter((c) => c.subjectId.startsWith(`${partId}-`) && (!c.majorId || !majorId || c.majorId === majorId));
+    const out: Deck[] = [];
+    const used = new Set<string>();
+    for (const l of lessonsOf(catalog, partId).sort((a, b) => a.order - b.order)) {
+      if (l.tier) continue;
+      // A card names its lesson; older cards only name a topic, and sit in the first lesson that has it.
+      const own = cards.filter((c) => !used.has(c.id) && (c.tags?.some((t) => t.startsWith('lesson:')) ? c.tags.includes(`lesson:${l.id}`) : !!c.topicId && l.topicIds.includes(c.topicId)));
+      own.forEach((c) => used.add(c.id));
+      if (own.length) out.push({ id: l.id, title: l.title, subjectId: l.subjectId, cards: own });
     }
-    return counts;
-  }, [allCards, catalog]);
-
-  const partCards = useMemo(() => {
-    if (partFilter === 'all') return allCards;
-    return allCards.filter((c) => inferPartId(catalog, c.subjectId) === partFilter);
-  }, [allCards, catalog, partFilter]);
-
-  const subjectChips = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const c of partCards) {
-      map.set(c.subjectId, (map.get(c.subjectId) ?? 0) + 1);
+    for (const s of part.subjects) {
+      const rest = cards.filter((c) => c.subjectId === s.id && !used.has(c.id));
+      if (rest.length) out.push({ id: `rest-${s.id}`, title: `หลักสำคัญ${s.shortTitle}`, subjectId: s.id, cards: rest });
     }
-    return [
-      { id: 'all', label: `ทุกหมวด (${partCards.length})` },
-      ...[...map.entries()].map(([id, count]) => ({
-        id,
-        label: `${subjectLabel(catalog, id)} (${count})`,
-      })),
-    ];
-  }, [partCards, catalog]);
+    return out;
+  }, [feed.data, catalog, partId, part, majorId]);
 
-  const hasMyMajorCards = useMemo(
-    () => !!learnerMajorId && partCards.some((c) => c.majorId === learnerMajorId),
-    [learnerMajorId, partCards],
-  );
+  const start = (title: string, pool: KruFlashcard[], back: Round['back'], next?: Round['next'], n = Number(size)) => {
+    setRound({ title, unit: 'ใบ', size: n, back, next, pool: pool.map((c) => toStudyCard(c, c.majorId ? (kruMajor(c.majorId)?.shortTitle ?? '') : name(c.subjectId))) });
+    router.push('/kru/round');
+  };
 
-  const filteredCards = useMemo(() => {
-    let list = partCards;
-    if (subjectFilter !== 'all') {
-      list = list.filter((c) => c.subjectId === subjectFilter);
-    }
-    if (topics) list = list.filter((c) => !!c.topicId && topics.includes(c.topicId));
-    if (onlyMyMajor && learnerMajorId) {
-      list = list.filter((c) => c.majorId === learnerMajorId);
-    }
-    if (!deckOrder) return list;
-    const rank = new Map(deckOrder.map((id, i) => [id, i]));
-    return [...list].sort((a, b) => (rank.get(a.id) ?? 99999) - (rank.get(b.id) ?? 99999));
-  }, [partCards, subjectFilter, onlyMyMajor, learnerMajorId, deckOrder, params.topic]);
+  const state = feed.loading && !feed.data ? <Loading /> : feed.error && !feed.data ? <ErrorState message={errorMessage(feed.error, 'โหลดแฟลชการ์ดไม่สำเร็จ ลองอีกครั้ง')} onRetry={feed.reload} /> : null;
+  const home = `/kru/flashcards?part=${partId}` as const;
 
-  // Reset cursor and flip state when filter changes.
-  useEffect(() => {
-    setIndex(0);
-    setFlipped(false);
-  }, [partFilter, subjectFilter, onlyMyMajor]);
+  if (params.lesson) {
+    const at = decks.findIndex((d) => d.id === params.lesson);
+    const deck = decks[at];
+    const [before, after] = [decks[at - 1], at < 0 ? undefined : decks[at + 1]];
+    // Back goes to where the learner came from: the lesson page, or the flashcards page with the same subject picked.
+    const fromLesson = params.from === 'lesson' && !!deck && !deck.id.startsWith('rest-');
+    const summary = (d: Deck) => `${home}&lesson=${d.id}${params.subject ? `&subject=${params.subject}` : ''}`;
+    const go = () => deck && start(`สรุปบท ${deck.title}`, deck.cards, { label: 'กลับสรุปบทนี้', href: summary(deck) }, after ? { label: `บทถัดไป: ${after.title}`, href: summary(after) } : undefined);
+    const rows = deck?.cards.map((c) => ({ id: c.id, front: cleanFront(c.front), back: cleanBack(c.back), notes: [c.trapNote ? `จุดระวัง: ${c.trapNote}` : '', c.refRule ?? ''].filter(Boolean) }));
+    return (
+      <KruPage key="set" testID="kru-flashcards">
+        {fromLesson ? <BackLink href={`/kru/lesson?id=${deck.id}`} label="กลับบทเรียน" /> : <BackLink href={params.subject ? `${home}&subject=${params.subject}` : home} label="กลับแฟลชการ์ด" />}
+        {deck && rows ? (
+          <>
+            <SectionTitle tight title={`สรุปบท ${deck.title}`} sub={`อ่าน ${deck.cards.length} ข้อนี้ก่อน แล้วฝึกจำด้วยการ์ดชุดเดียวกัน`} />
+            <StartBox size={size} onSize={setSize} total={deck.cards.length} unit="ใบ" line={`สุ่มจากบท ${deck.title}`} onStart={go} />
+            <View className="flex-row flex-wrap items-center justify-between gap-3">
+              <TablePrintRow table={{ kind: 'cards', title: deck.title, rows }} testID="cards-print" />
+              {deck.id.startsWith('rest-') ? null : <Button variant="outline" size="xs" label="เปิดบทเรียนเต็ม" href={`/kru/lesson?id=${deck.id}`} testID="set-lesson" />}
+            </View>
+            <CardTable rows={rows} />
+            <Card tone="cream" size="box" className="items-center gap-4 md:flex-row md:justify-between" testID="set-end">
+              <Text variant="h4" className="md:flex-1">อ่านจบแล้ว ลองจำด้วยการ์ดเลย</Text>
+              <Button label={`ฝึก ${Math.min(Number(size), deck.cards.length)} ใบ`} onPress={go} testID="set-end-start" className="min-w-[132px] self-center" />
+            </Card>
+            <View className="flex-row justify-between gap-4">
+              <View className="flex-1 items-start">{before ? <TextLink label={`บทก่อน: ${before.title}`} href={summary(before) as Href} testID="set-before" /> : null}</View>
+              <View className="flex-1 items-end">{after ? <TextLink label={`บทถัดไป: ${after.title}`} href={summary(after) as Href} testID="set-after" /> : null}</View>
+            </View>
+          </>
+        ) : (
+          state ?? <EmptyState testID="set-empty" art={<Sticker name="bee-sleepy" size={120} />} title="บทนี้ยังไม่มีแฟลชการ์ด" description="เลือกบทอื่นได้เลย" action={<Button label="ดูแฟลชการ์ดทั้งหมด" href={home} />} />
+        )}
+      </KruPage>
+    );
+  }
 
-  // Keep index in bounds if data reloads.
-  useEffect(() => {
-    if (filteredCards.length > 0 && index >= filteredCards.length) {
-      setIndex(0);
-      setFlipped(false);
-    }
-  }, [filteredCards.length, index]);
+  const inSubject = decks.filter((d) => subject === 'all' || d.subjectId === subject);
+  const q = query.trim().toLowerCase();
+  const shown = inSubject.filter((d) => !q || d.title.toLowerCase().includes(q));
+  const mine = picked.length ? inSubject.filter((d) => picked.includes(d.id)) : inSubject;
+  const pool = mine.flatMap((d) => d.cards);
+  const all = subject === 'all' ? 'คละทุกบท' : `คละทุกบท${name(subject)}`;
+  const from = picked.length ? mine.map((d) => d.title).join(', ') : all;
 
-  const currentCard = filteredCards[index] ?? null;
-  const total = filteredCards.length;
-
-  const goPrev = useCallback(() => {
-    if (total <= 1) return;
-    setFlipped(false);
-    setIndex((i) => (i - 1 + total) % total);
-  }, [total]);
-
-  const goNext = useCallback(() => {
-    if (total <= 1) return;
-    setFlipped(false);
-    setIndex((i) => (i + 1) % total);
-  }, [total]);
-
-  const toggleFlip = useCallback(() => {
-    setFlipped((f) => !f);
-  }, []);
-
-  const handleShuffle = useCallback(() => {
-    setDeckOrder(shuffleCards(filteredCards).map((c) => c.id));
-    setIndex(0);
-    setFlipped(false);
-  }, [filteredCards]);
-
-  // Keyboard shortcuts on web: ArrowLeft / ArrowRight navigate, Space flips when not typing/focusing a control.
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined' || !currentCard) return;
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        goPrev();
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        goNext();
-      } else if (
-        (e.key === ' ' || e.key === 'Spacebar') &&
-        tag !== 'button' &&
-        tag !== 'a' &&
-        target?.getAttribute('role') !== 'button'
-      ) {
-        e.preventDefault();
-        if (!e.repeat) toggleFlip();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [currentCard, goPrev, goNext, toggleFlip]);
-
-  const backHref = initialPart === 'all' ? '/kru' : `/kru/part?id=${initialPart}`;
-  const backLabel = initialPart === 'all' ? 'กลับหน้าแรก' : `กลับภาค ${initialPart === 'a' ? 'ก.' : initialPart === 'b' ? 'ข.' : 'ค.'}`;
+  const here = { label: 'กลับแฟลชการ์ด', href: home };
 
   return (
-    <KruPage testID="kru-flashcards">
-      <BackLink href={backHref} label={backLabel} />
-
-      <View className="flex-row flex-wrap items-end justify-between gap-4">
-        <View className="min-w-[220px] flex-1 gap-2">
-          <View className="flex-row flex-wrap items-center gap-2">
-            <Highlight size="small">แฟลชการ์ด</Highlight>
-            {feed.data ? (
-              <Pill tone="cream" testID="flashcards-source-pill">
-                <Text variant="caption" weight="bold">
-                  {`${feed.data.total} ใบ`}
-                </Text>
-              </Pill>
-            ) : null}
-          </View>
-          <Text variant="h1">ทบทวนเร็วแบบพลิกการ์ด</Text>
-          <Text variant="small" tone="muted">
-            แตะที่การ์ดเพื่อพลิกดูคำตอบ อ้างอิงกฎหมาย และข้อควรจำ
-          </Text>
-        </View>
-        {total > 1 ? (
-          <Button
-            variant="outline"
-            size="sm"
-            label="สลับการ์ด"
-            onPress={handleShuffle}
-            testID="flashcard-shuffle"
-          />
-        ) : null}
-      </View>
-
-      {allCards.length > 0 ? (
-        <View className="gap-3">
-          <FilterBar
-            testID="flashcards-part-filter"
-            items={[
-              { id: 'all', label: `ทั้งหมด (${partCounts.all})` },
-              { id: 'a', label: `ภาค ก. (${partCounts.a})` },
-              { id: 'b', label: `ภาค ข. (${partCounts.b})` },
-              { id: 'c', label: `ภาค ค. (${partCounts.c})` },
-            ]}
-            value={partFilter}
-            onChange={(next) => {
-              setPartFilter(next as PartFilter);
-              setSubjectFilter('all');
-              setOnlyMyMajor(false);
-            }}
-          />
-          {subjectChips.length > 2 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerClassName="flex-row gap-2 pb-1"
-            >
-              {subjectChips.map((chip) => {
-                const active = subjectFilter === chip.id;
-                return (
-                  <Pressable
-                    key={chip.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setSubjectFilter(chip.id)}
-                    testID={`flashcards-subject-${chip.id}`}
-                    className={`min-h-[44px] justify-center rounded-full border-[1.5px] px-4 py-2 ${
-                      active ? 'border-sky-700 bg-sky-100' : 'border-cocoa-200 bg-white active:bg-hive-100'
-                    }`}
-                  >
-                    <Text variant="small" weight={active ? 'bold' : 'regular'}>
-                      {chip.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : null}
-          {hasMyMajorCards && learnerMajor ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: onlyMyMajor }}
-              onPress={() => setOnlyMyMajor((v) => !v)}
-              testID="flashcards-my-major-toggle"
-              className={`min-h-[44px] self-start justify-center rounded-full border-[1.5px] px-4 py-2 ${
-                onlyMyMajor ? 'border-sky-700 bg-sky-100' : 'border-cocoa-900 bg-hive-50'
-              }`}
-            >
-              <Text variant="small" weight={onlyMyMajor ? 'bold' : 'medium'}>
-                {`★ เฉพาะวิชาเอก: ${learnerMajor.shortTitle}`}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-
-      {feed.loading && !feed.data ? <Loading /> : null}
-      {feed.error && !feed.data ? (
-        <ErrorState
-          message={errorMessage(feed.error, 'โหลดแฟลชการ์ดไม่สำเร็จ ลองอีกครั้ง')}
-          onRetry={feed.reload}
-        />
-      ) : null}
-
-      {feed.data && total === 0 ? (
+    <KruPage key="home" testID="kru-flashcards">
+      <BackLink href={`/kru/part?id=${partId}`} label={`กลับ${part.title}`} />
+      <SectionTitle tight title="แฟลชการ์ด" sub={feed.data ? `${part.title} มี ${sum(decks).toLocaleString('en-US')} ใบ จาก ${decks.length} บท` : part.title} />
+      {state}
+      {feed.data && !decks.length ? (
         <EmptyState
           testID="flashcards-empty"
           art={<Sticker name="bee-sleepy" size={120} />}
-          title={allCards.length === 0 ? 'ยังไม่มีแฟลชการ์ด' : 'ยังไม่มีแฟลชการ์ดในหมวดนี้'}
-          description={
-            allCards.length === 0
-              ? 'แฟลชการ์ดสรุปหลักการสำคัญจะพร้อมให้ทบทวนเร็ว ๆ นี้'
-              : 'ลองเลือกหมวดอื่น หรือแสดงการ์ดทั้งหมด'
-          }
-          action={
-            allCards.length === 0 ? (
-              <Button href="/kru/part?id=a" variant="honey" label="ไปฝึกทำข้อสอบ ภาค ก." />
-            ) : (
-              <Button
-                variant="honey"
-                label="แสดงทั้งหมด"
-                onPress={() => {
-                  setPartFilter('all');
-                  setSubjectFilter('all');
-                  setOnlyMyMajor(false);
-                }}
-              />
-            )
-          }
+          title="ภาคนี้ยังไม่มีแฟลชการ์ด"
+          description="อ่านบทเรียนก่อนได้เลย"
+          action={<Button label="ไปที่บทเรียน" href={`/kru/lessons?part=${partId}`} />}
         />
       ) : null}
-
-      {currentCard ? (
-        <View className="mx-auto w-full max-w-[760px] gap-5">
-          <View className="gap-2">
-            <View className="flex-row items-center justify-between gap-2">
-              <Text variant="small" weight="bold" testID="flashcards-progress">
-                {`ใบที่ ${index + 1} / ${total}`}
-              </Text>
-              <Text variant="caption" tone="muted">
-                {flipped ? 'ด้านหลัง · คำตอบ' : 'ด้านหน้า · คำถาม'}
-              </Text>
-            </View>
-            <ProgressLine
-              pct={Math.round(((index + 1) / total) * 100)}
-              tone="sky"
-              label="ความคืบหน้าแฟลชการ์ด"
+      {decks.length ? (
+        <View className="gap-5">
+          <TextField value={query} onChange={setQuery} placeholder="ค้นหาชื่อบท" accessibilityLabel="ค้นหาบท" testID="flashcards-search" />
+          <StudyFilter
+            label="วิชา"
+            testID="flashcards-subject"
+            items={[{ id: 'all', label: 'ทั้งหมด', count: decks.length }, ...part.subjects.map((s) => ({ id: s.id as string, label: s.shortTitle, count: decks.filter((d) => d.subjectId === s.id).length }))]}
+            picked={[subject]}
+            onPick={(id) => {
+              setSubject(id);
+              setPicked([]);
+            }}
+          />
+          {pool.length ? (
+            <StartBox
+              size={size}
+              onSize={setSize}
+              total={pool.length}
+              unit="ใบ"
+              line={`สุ่มจาก ${pool.length.toLocaleString('en-US')} ใบ ${from}`}
+              onStart={(n) => start(from, pool, here, undefined, n)}
+              look={params.box ?? (globalThis as { __BOX?: string }).__BOX}
+              peek={pool.filter((c) => c.front.length < 34).slice(0, 1).map((c) => cleanFront(c.front))}
+              onStartPicked={(ids) => {
+                const d = inSubject.filter((x) => ids.includes(x.id));
+                if (d.length) start(d.map((x) => x.title).join(', '), d.flatMap((x) => x.cards), here);
+              }}
+              scope={{
+                all: 'คละทุกบท',
+                picked,
+                onPick: setPicked,
+                groups: part.subjects
+                  .map((s) => ({ title: s.shortTitle, items: inSubject.filter((d) => d.subjectId === s.id).map((d) => ({ id: d.id, label: d.title, count: d.cards.length })) }))
+                  .filter((g) => g.items.length),
+              }}
             />
-          </View>
-
-          <Pressable
-            testID="flashcard-card"
-            accessibilityRole="button"
-            accessibilityLabel={
-              flipped
-                ? `คำตอบ: ${currentCard.back}. กดเพื่อกลับไปดูคำถาม`
-                : `คำถาม: ${cleanFront(currentCard.front)}. กดเพื่อพลิกดูคำตอบ`
-            }
-            accessibilityHint="แตะหรือกด Space หรือ Enter เพื่อพลิกการ์ด"
-            onPress={toggleFlip}
-            {...(Platform.OS === 'web'
-              ? ({
-                  onKeyDown: (e: KeyboardEvent) => {
-                    if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Enter') {
-                      e.preventDefault();
-                      if (!e.repeat) toggleFlip();
-                    }
-                  },
-                } as object)
-              : {})}
-            className="w-full"
-          >
-            <Pop trigger={flipped}>
-              <Card
-                tone={flipped ? 'cream' : 'white'}
-                size="panel"
-                shadow
-                outline
-                className="min-h-[300px] justify-between gap-6 md:min-h-[340px]"
-              >
-                <View className="flex-row flex-wrap items-center justify-between gap-2">
-                  <View className="flex-row flex-wrap items-center gap-2">
-                    <Highlight size="small" tone={flipped ? 'white' : 'honey'}>
-                      {flipped ? 'คำตอบ' : subjectLabel(catalog, currentCard.subjectId)}
-                    </Highlight>
-                    {currentCard.majorId ? (
-                      <Pill tone="white">
-                        <Text variant="caption" weight="medium">
-                          {kruMajor(currentCard.majorId)?.shortTitle ?? currentCard.majorId}
-                        </Text>
-                      </Pill>
-                    ) : null}
-                  </View>
-                  <DifficultyPill difficulty={currentCard.difficulty} testID="flashcard-difficulty" />
-                </View>
-
-                <View className="flex-1 justify-center gap-4">
-                  {flipped ? (
-                    <>
-                      <KruRichText text={currentCard.back} variant="lead" testID="flashcard-back-text" />
-                      <ReviewCallouts
-                        refRule={currentCard.refRule}
-                        trapNote={currentCard.trapNote}
-                        idPrefix={`fc-${currentCard.id}`}
-                      />
-                    </>
-                  ) : (
-                    <KruRichText text={cleanFront(currentCard.front)} variant="h3" testID="flashcard-front-text" />
-                  )}
-                </View>
-
-                <View className="flex-row flex-wrap items-center justify-between gap-2 border-t border-cocoa-200 pt-3">
-                  <Text variant="caption" tone="muted">
-                    {flipped ? 'แตะเพื่อกลับไปดูคำถาม' : touch ? 'แตะเพื่อดูคำตอบ' : 'แตะหรือกด Space เพื่อดูคำตอบ'}
-                  </Text>
-                </View>
-              </Card>
-            </Pop>
-          </Pressable>
-
-          <View className="flex-row flex-wrap items-center justify-between gap-3">
-            <Button
-              variant="outline"
-              label="ก่อนหน้า"
-              onPress={goPrev}
-              disabled={total <= 1}
-              testID="flashcard-prev"
-            />
-            <Button
-              variant={flipped ? 'outline' : 'honey'}
-              label={flipped ? 'กลับด้านหน้า' : 'พลิกดูคำตอบ'}
-              onPress={toggleFlip}
-              testID="flashcard-flip"
-            />
-            <Button
-              variant="dark"
-              label="ถัดไป"
-              onPress={goNext}
-              disabled={total <= 1}
-              testID="flashcard-next"
-            />
-          </View>
-          {/* Keyboard keys mean nothing on a phone (the app, or a touch screen on the web). */}
-          {Platform.OS === 'web' && !touch ? (
-            <Text variant="caption" tone="muted" className="text-center">
-              คีย์ลัดบนคอมพิวเตอร์: Space / Enter พลิกการ์ด · ← / → เปลี่ยนใบ
-            </Text>
           ) : null}
+          <View className="mt-3 gap-4">
+            <View className="gap-1">
+              <Text variant="h3">สรุปทีละบท</Text>
+              <Text variant="body">แตะบทเพื่ออ่านสรุปคำถามและคำตอบ แล้วฝึกด้วยการ์ดของบทนั้น</Text>
+            </View>
+            {shown.length ? (
+              <View className="flex-row flex-wrap gap-3 md:gap-6">
+                {shown.map((d) => (
+                  <DeckTile key={d.id} testID={`deck-${d.id}`} kicker={name(d.subjectId)} title={d.title} unit="ใบ" count={d.cards.length} href={`${home}&lesson=${d.id}${subject === 'all' ? '' : `&subject=${subject}`}`} />
+                ))}
+              </View>
+            ) : (
+              <EmptyState kind="no-results" testID="decks-none" title="ไม่พบบทนี้" description="ลองคำค้นอื่น หรือเลือกวิชาอื่น" action={<Button variant="outline" size="sm" label="ล้างคำค้น" onPress={() => (setQuery(''), setSubject('all'))} />} />
+            )}
+          </View>
         </View>
       ) : null}
     </KruPage>
   );
 }
 
-/** "[PreStudy 00 — ...] สรุปแก่นของ: 1. X" -> "สรุปแก่นของ: X": the import's file name and number are not for learners. */
-const cleanFront = (t: string) => t.replace(/^\s*\[[^\]]*\]\s*/, '').replace(/(:\s*)\d{1,2}\.\s+/, '$1');
+const sum = (decks: Deck[]) => decks.reduce((n, d) => n + d.cards.length, 0);
 
-/** A touch-only screen (phone or tablet without a mouse); read after mount so the static page matches. */
-function useTouchOnly(): boolean {
-  const [touch, setTouch] = useState(false);
-  useEffect(() => {
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') setTouch(window.matchMedia('(hover: none)').matches);
-  }, []);
-  return touch;
+function toStudyCard(c: KruFlashcard, tag: string): StudyCard {
+  return { id: c.id, tag, front: cleanFront(c.front), back: cleanBack(c.back), extra: c.refRule || c.trapNote ? <ReviewCallouts refRule={c.refRule} trapNote={c.trapNote} idPrefix={`fc-${c.id}`} /> : undefined };
 }
+
+/** "[PreStudy 00 — ...] สรุปแก่นของ: 1. X" -> "X": the import's file name, number and lead-in are not for learners. */
+const cleanFront = (t: string) => t.replace(/^\s*\[[^\]]*\]\s*/, '').replace(/^(สรุปแก่นของ|อธิบายหลักสำคัญของ):\s*/, '').replace(/^\d{1,2}\.\s+/, '');
+
+/** Drops the import's leftover code marks and single stars; **bold** stays (KruRichText draws it). */
+const cleanBack = (t: string) => t.replace(/`/g, '').replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1$2');

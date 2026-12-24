@@ -16,8 +16,8 @@ const PRESS = webTransition('transform, background-color, opacity', 160);
 
 /* ------------------------------------------------------------------ switch */
 
-/** On/off switch (64x36): white track with a cocoa knob; on = sky track. */
-export function Switch({ value, onChange, accessibilityLabel, disabled, testID }: { value: boolean; onChange: (v: boolean) => void; accessibilityLabel: string; disabled?: boolean; testID?: string }) {
+/** On/off switch (64x36): white track with a cocoa knob; on = sky track. `small` (44x24) for optional view settings inside a page. */
+export function Switch({ value, onChange, accessibilityLabel, disabled, testID, small }: { small?: boolean; value: boolean; onChange: (v: boolean) => void; accessibilityLabel: string; disabled?: boolean; testID?: string }) {
   return (
     <Pressable
       accessibilityRole="switch"
@@ -28,12 +28,12 @@ export function Switch({ value, onChange, accessibilityLabel, disabled, testID }
       onPress={() => onChange(!value)}
       {...spaceActivates(() => onChange(!value), disabled)}
       testID={testID}
-      hitSlop={6}
+      hitSlop={small ? 10 : 6}
       style={webTransition('background-color', 250)}
-      className={`h-9 w-16 justify-center rounded-full border-[1.5px] border-cocoa-900 ${value ? 'bg-sky-100' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
+      className={`${small ? 'h-6 w-11' : 'h-9 w-16'} justify-center rounded-full border-[1.5px] border-cocoa-900 ${value ? 'bg-sky-100' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
     >
       {/* the knob slides with a small overshoot at the end (Framer-style spring) */}
-      <View style={[{ transform: [{ translateX: value ? 30 : 4 }] }, webTransition('transform', 320), SPRING_EASE]} className="h-[26px] w-[26px] rounded-full bg-cocoa-900" />
+      <View style={[{ transform: [{ translateX: value ? (small ? 21 : 30) : small ? 3 : 4 }] }, webTransition('transform', 320), SPRING_EASE]} className={`${small ? 'h-4 w-4' : 'h-[26px] w-[26px]'} rounded-full bg-cocoa-900`} />
     </Pressable>
   );
 }

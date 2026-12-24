@@ -1,10 +1,12 @@
 import { type ReactNode, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Button, Checkbox, Text } from '@/components/bee';
 import { spaceActivates } from '@/components/bee/keys';
 import { type PrintTarget, openPrint } from '@/lib/kru-print';
+import { useKruMe } from '@/lib/kru-hooks';
 import { showToast } from '@/lib/kru-toast';
+import { type PrintTable } from '@/lib/table-print';
 import { type ReadMode, setReadMode, useReadMode } from '@/lib/read-mode';
 
 /**
@@ -23,14 +25,14 @@ function PrintRow({ label, target, owner, paid, ready = true, testID, children }
   };
   const off = !paid || !ready || busy !== null;
   return (
-    <View className="flex-row flex-wrap items-center gap-x-4 gap-y-3" testID={testID}>
-      <Text variant="small" tone="muted">
+    <View className="flex-row flex-wrap items-center gap-x-3 gap-y-3 md:gap-x-4" testID={testID}>
+      <Text variant="caption" tone="muted">
         {label}
       </Text>
       {paid ? children : null}
       <View className="flex-row gap-2">
-        <Button variant="outline" size="sm" label="ฉบับสี" disabled={off} busy={busy === 'color'} onPress={() => print('color')} testID={`${testID}-color`} />
-        <Button variant="outline" size="sm" label="ฉบับขาวดำ" disabled={off} busy={busy === 'bw'} onPress={() => print('bw')} testID={`${testID}-bw`} />
+        <Button variant="outline" size="xs" label="ฉบับสี" disabled={off} busy={busy === 'color'} onPress={() => print('color')} testID={`${testID}-color`} />
+        <Button variant="outline" size="xs" label="ฉบับขาวดำ" disabled={off} busy={busy === 'bw'} onPress={() => print('bw')} testID={`${testID}-bw`} />
       </View>
     </View>
   );
@@ -46,10 +48,10 @@ function ReadModeSwitch() {
   const mode = useReadMode();
   return (
     <View className="flex-row flex-wrap items-center gap-x-3 gap-y-2" testID="read-mode">
-      <Text variant="small" tone="muted">
+      <Text variant="caption" tone="muted">
         อ่านและพิมพ์แบบ
       </Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="อ่านและพิมพ์แบบ" aria-label="อ่านและพิมพ์แบบ" className="flex-row rounded-[12px] border-[1.5px] border-cocoa-900 bg-white p-[3px]">
+      <View accessibilityRole="radiogroup" accessibilityLabel="อ่านและพิมพ์แบบ" aria-label="อ่านและพิมพ์แบบ" className="flex-row rounded-[10px] border-[1.5px] border-cocoa-900 bg-white p-[2px]">
         {MODES.map(([m, label]) => (
           <Pressable
             key={m}
@@ -58,11 +60,11 @@ function ReadModeSwitch() {
             aria-checked={mode === m}
             onPress={() => setReadMode(m)}
             {...spaceActivates(() => setReadMode(m))}
-            hitSlop={6}
+            hitSlop={8}
             testID={`read-${m}`}
-            className={`min-h-[32px] justify-center rounded-[9px] px-4 ${mode === m ? 'bg-sky-100' : ''}`}
+            className={`min-h-[26px] justify-center rounded-[7px] px-3 ${mode === m ? 'bg-sky-100' : ''}`}
           >
-            <Text variant="small" weight={mode === m ? 'bold' : 'regular'}>
+            <Text variant="caption" weight={mode === m ? 'bold' : 'regular'}>
               {label}
             </Text>
           </Pressable>
@@ -73,7 +75,7 @@ function ReadModeSwitch() {
 }
 
 /** Lesson settings: how lessons read and print, then the print buttons (one lesson or a whole part). */
-export function LessonSettings({ target, ...row }: { label: string; target: Exclude<PrintTarget, { setId: string }>; owner: string; paid: boolean; testID: string }) {
+export function LessonSettings({ target, ...row }: { label: string; target: Exclude<PrintTarget, { setId: string } | { table: PrintTable }>; owner: string; paid: boolean; testID: string }) {
   const mode = useReadMode();
   return (
     <View className="flex-row flex-wrap items-center gap-x-10 gap-y-3">
@@ -95,4 +97,12 @@ export function SetPrintRow({ setId, owner, paid }: { setId: string; owner: stri
       </View>
     </PrintRow>
   );
+}
+
+/** A word list or flashcard table on A4 (or saved as PDF), with the same buttons and the same paid rule as lessons. */
+export function TablePrintRow({ table, testID }: { table: PrintTable; testID: string }) {
+  const narrow = useWindowDimensions().width < 768;
+  const me = useKruMe({ redirect: false, requireProfile: false });
+  if (!me) return null;
+  return <PrintRow label={narrow ? 'PDF' : 'พิมพ์ตารางนี้ (PDF)'} target={{ table, userName: me.profile?.nickname ?? me.user.name }} owner={me.user.id} paid={me.trial.state === 'paid'} testID={testID} />;
 }
