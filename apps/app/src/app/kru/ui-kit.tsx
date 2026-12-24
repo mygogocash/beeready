@@ -134,7 +134,7 @@ export default function UiKit() {
         <View className="flex-row flex-wrap gap-4">
           {SWATCHES.map(([n, c, use]) => (
             <View key={n} className="w-[150px] gap-1">
-              <View style={{ backgroundColor: c }} className="h-20 rounded-[18px] border border-cocoa-900" />
+              <View style={{ backgroundColor: c }} className="h-20 rounded-[18px] border-[1.5px] border-cocoa-900" />
               <Text variant="small" weight="bold">
                 {n} {c}
               </Text>

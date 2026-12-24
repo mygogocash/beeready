@@ -1,3 +1,5 @@
+import { useWindowDimensions } from 'react-native';
+
 /**
  * Design tokens of the ครูผู้ช่วย app, final style "Honey & Cocoa + Sky" (locked by L, 2026-12-13).
  * The same values are Tailwind colours (tailwind.config.js: hive, cocoa, sky, success, danger,
@@ -47,6 +49,12 @@ export const radius = { panel: 45, card: 30, box: 24, control: 14, tag: 7, pill:
 /** The hard offset shadow under outlined cards (no blur), e.g. hardShadow(5). */
 export function hardShadow(y = 5, c: string = color.cocoa): { boxShadow: string } {
   return { boxShadow: `0px ${y}px 0px 0px ${c}` };
+}
+
+/** hardShadow on a phone is 3 at most: the deep ones are for iPad and desktop. */
+export function useHardShadow(): typeof hardShadow {
+  const phone = useWindowDimensions().width < 768;
+  return (y = 5, c) => hardShadow(phone ? Math.min(y, 3) : y, c);
 }
 
 /** Pass line used by every score in the app (ภาค pass mark). */

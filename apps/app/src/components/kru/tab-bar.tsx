@@ -59,7 +59,8 @@ export function KruTabBar({ unread = 0 }: { unread?: number }) {
   const path = usePathname();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
-  const width = useWindowDimensions().width - insets.left - insets.right - SIDE * 2;
+  const room = useWindowDimensions().width - insets.left - insets.right - SIDE * 2;
+  const width = Math.min(room, 420);
   const picked = tabIndexFor(path);
   // Real label widths (they follow the phone's text size); the pill grows only if the longest name needs it.
   const [labels, setLabels] = useState<number[]>([50, 50, 54, 48]);
@@ -100,7 +101,7 @@ export function KruTabBar({ unread = 0 }: { unread?: number }) {
       accessibilityRole="tablist"
       style={{
         position: 'absolute',
-        left: insets.left + SIDE,
+        left: insets.left + SIDE + (room - width) / 2,
         width,
         bottom: Math.max(insets.bottom, TAB_BAR_GAP),
         height: TAB_BAR_HEIGHT,

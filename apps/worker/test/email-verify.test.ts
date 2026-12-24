@@ -3,13 +3,13 @@ import { SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAuth, hashToken } from "../src/auth";
-import type { Env } from "../src/env";
+import { type Env, emailVerificationOn } from "../src/env";
 import { resetPasswordMail, verificationMail } from "../src/kru/mail";
 import { hashPassword, verifyPassword } from "../src/kru/password";
 import { cleanupUnverified, UNVERIFIED_DAYS } from "../src/unverified-cleanup";
 
 const ORIGIN = "http://localhost";
-const withMail = { ...(env as unknown as Env), RESEND_API_KEY: "re_test_key" };
+const withMail = { ...(env as unknown as Env), RESEND_API_KEY: "re_test_key", EMAIL_VERIFICATION: "on" };
 
 function post(path: string, body: unknown) {
 	return new Request(`${ORIGIN}/api/auth${path}`, {
@@ -148,6 +148,25 @@ describe("email sign-up with a mail sender", () => {
 		expect(rel.status).toBe(200);
 		const same = await auth.handler(post("/sign-up/email", { name: "ok2", email, password: "ok pass 222", callbackURL: `${ORIGIN}/kru` }));
 		expect(same.status).toBe(200);
+	});
+});
+
+describe("email sign-up while verifying is off (the default)", () => {
+	it("signs in at once, sends no mail and deletes no unverified account, though a mail sender is set", async () => {
+		const { sent } = mockResend();
+		const live = { ...withMail, EMAIL_VERIFICATION: undefined, EMAIL_VERIFY_SINCE: "1" };
+		const auth = createAuth(live);
+		const email = `no-verify-${crypto.randomUUID()}@example.com`;
+		const made = await auth.handler(post("/sign-up/email", { name: "x", email, password: "correct horse 8" }));
+		expect(made.status).toBe(200);
+		expect(((await made.json()) as { token: string | null }).token).toBeTruthy();
+		expect((await auth.handler(post("/sign-in/email", { email, password: "correct horse 8" }))).status).toBe(200);
+		expect(sent).toHaveLength(0);
+		expect(emailVerificationOn(live)).toBe(false);
+
+		// Password reset still mails.
+		expect((await auth.handler(post("/request-password-reset", { email, redirectTo: `${ORIGIN}/reset` }))).status).toBe(200);
+		expect(sent.map((m) => m.to)).toEqual([[email]]);
 	});
 });
 

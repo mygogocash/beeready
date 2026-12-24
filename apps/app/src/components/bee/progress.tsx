@@ -38,7 +38,7 @@ export function MeterBar({ pct, label = 'ความเข้าใจ', emptyT
           {pct === null ? emptyText : `${pct}%`}
         </Text>
       </View>
-      <View className="h-3 overflow-hidden rounded-full border border-cocoa-900 bg-hive-200">
+      <View className="h-3 overflow-hidden rounded-full border-[1.5px] border-cocoa-900 bg-hive-200">
         <View style={[{ width: `${clamp(pct ?? 0)}%` }, webTransition('width', 500)]} className="h-full bg-hive-500" />
       </View>
     </View>
@@ -75,7 +75,7 @@ export function PassBar({
   const barFill = fill ?? (tone === 'dark' ? (below ? color.honey : color.white) : color.cocoa);
   return (
     <View style={width ? { width: '100%', maxWidth: width } : undefined} className="gap-1" {...barProps(pct, label)}>
-      <View className={`h-3 rounded-full border ${tone === 'dark' ? 'border-white/60 bg-transparent' : 'border-cocoa-900 bg-white'}`}>
+      <View className={`h-3 rounded-full border-[1.5px] ${tone === 'dark' ? 'border-white/60 bg-transparent' : 'border-cocoa-900 bg-white'}`}>
         <View style={{ width: `${grown ? clamp(pct ?? 0) : 0}%`, backgroundColor: barFill, ...webTransition('width', 900) }} className="h-full rounded-full" />
         <View style={{ left: `${passPct}%`, backgroundColor: color.sky }} className="absolute -bottom-1.5 -top-1.5 w-[3px] rounded" />
       </View>

@@ -19,10 +19,11 @@ import {
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
-import { PassBar, Button, Card, color, Flag, Highlight, Loading, Pop, Popup, ProgressLine, ErrorState, Sticker, type StickerName, Text, onDarkSurface } from '@/components/bee';
+import { PassBar, Button, Card, color, Flag, Highlight, Loading, NoticePopup, Pop, Popup, ProgressLine, ErrorState, Sticker, type StickerName, Text, onDarkSurface } from '@/components/bee';
 import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/choices';
+import { Icon } from '@/components/bee/icons';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
@@ -57,8 +58,10 @@ export default function AttemptPage() {
   // A result shows only for the learner it was scored for (see below).
   const [result, setResult] = useState<{ r: KruResultResponse; owner: string } | null>(null);
   const [celebrate, setCelebrate] = useState(false);
+  const [timeUp, setTimeUp] = useState(false);
   useEffect(() => {
     setResult(null);
+    setTimeUp(false);
     setCelebrate(false);
   }, [id]);
   const me = useKruMe();
@@ -88,7 +91,7 @@ export default function AttemptPage() {
       attempt.error instanceof ApiError && attempt.error.code === 'account_changed'
         ? void refreshKruMe().then(attempt.reload, attempt.reload)
         : attempt.reload();
-    return <KruPage><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={retry} backTo="/kru" /></KruPage>;
+    return <KruPage><BackLink href="/kru" label="กลับหน้าแรก" /><ErrorState message={loadErrorMessage(attempt.error, 'ไม่พบชุดนี้')} onRetry={retry} /></KruPage>;
   }
   // Scores and answers are private: shown only while the learner they belong to is signed in here
   // (signed out, or another learner, and they are gone, also after going Back to this screen).
@@ -98,7 +101,7 @@ export default function AttemptPage() {
   if (shown) {
     return (
       <>
-        <Results result={shown} openAll={view === 'review'} />
+        <Results result={shown} openAll={view === 'review'} timeUp={timeUp && !celebrate} onTimeUpSeen={() => setTimeUp(false)} />
         {celebrate && shown.celebration ? <Celebration result={shown} onDone={() => setCelebrate(false)} /> : null}
       </>
     );
@@ -119,8 +122,9 @@ export default function AttemptPage() {
       open={openAttempt}
       sentAt={attempt.sentAt}
       receivedAt={attempt.receivedAt}
-      onFinished={(r) => {
+      onFinished={(r, byClock) => {
         setResult({ r, owner: learner });
+        setTimeUp(byClock);
         setCelebrate(!!r.celebration);
       }}
     />
@@ -159,8 +163,12 @@ function snapshotOf(e: unknown): KruSnapshotChanged | null {
   return b && Number.isInteger(b.epoch) && Number.isInteger(b.seq) ? b : null;
 }
 
-function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; sentAt: number; receivedAt: number; onFinished: (r: KruResultResponse) => void }) {
+const CELL_GAP = 4;
+
+function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: string | null; open: KruOpenAttemptResponse; sentAt: number; receivedAt: number; onFinished: (r: KruResultResponse, byClock: boolean) => void }) {
   const [restored] = useState(() => restoreUnsaved(userId, open));
+  // The clock ran out here, so the send was not the learner's own.
+  const byClock = useRef(false);
   const [state, setStateRaw] = useState<KruAttemptState>(restored ?? open.state ?? EMPTY_ATTEMPT_STATE);
   // The latest state, for merging when another page's save is found (mergeAttemptStates).
   const stateRef = useRef(state);
@@ -330,7 +338,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       (r) => {
         if (r.status === 'finished' && alive.current) {
           finished.current = true;
-          onFinished(r as KruResultResponse);
+          onFinished(r as KruResultResponse, byClock.current);
         } else if (alive.current) setFinishedState('failed');
       },
       () => {
@@ -445,7 +453,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       );
       finished.current = true;
       if (userId) clearKruUnsaved(userId, open.attemptId);
-      onFinished(r);
+      onFinished(r, byClock.current);
     } catch (e) {
       submitted.current = false;
       if (trialEnded(e)) {
@@ -492,7 +500,9 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     return () => clearInterval(t);
   }, [open.deadline]);
   useEffect(() => {
-    if (left === 0 && !holdAuto.current) void submit(); // time is up: send what was answered
+    if (left !== 0 || holdAuto.current) return;
+    byClock.current = true;
+    void submit(); // time is up: send what was answered
   }, [left, submit]);
 
   const go = (i: number) => {
@@ -527,6 +537,10 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const flagged = state.flagged.includes(q.id);
+  // The number box: as many 44 px columns as fit, each a little wider, so the last one ends at the box's edge.
+  const [gridW, setGridW] = useState(0);
+  const cols = Math.max(1, Math.floor((gridW + CELL_GAP) / (44 + CELL_GAP)));
+  const cellW = gridW ? Math.floor(((gridW - (cols - 1) * CELL_GAP) / cols) * 100) / 100 : 44;
 
   if (trialOver) return <KruPage><TrialGate /></KruPage>;
   if (finishedState === 'loading') return <KruPage><Loading /></KruPage>;
@@ -544,7 +558,9 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     );
   }
   return (
-    <KruPage testID="kru-test" noByline>
+    <KruPage testID="kru-test" noByline pinned={Platform.OS === 'web' ? undefined : <TestBar at={state.current + 1} total={open.questions.length} left={left} />}>
+      <View className="gap-5">
+      {Platform.OS === 'web' ? <TestBar at={state.current + 1} total={open.questions.length} left={left} /> : null}
       <View className="flex-row flex-wrap items-start gap-10">
         <View className="min-w-full sm:min-w-[300px] flex-[2] gap-5">
           <View className="flex-row flex-wrap items-center gap-3">
@@ -553,9 +569,6 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
               {open.questions.length} ข้อ
             </Text>
           </View>
-          <Text variant="body" weight="medium" tone="muted">
-            ข้อ {state.current + 1} / {open.questions.length}
-          </Text>
           <KruQuestionBody question={q} testID="test-question" variant="question" />
           {/* Fixed while the submit is on its way: a change then could no longer be sent. */}
           <ChoiceList large question={q} choice={state.answers[q.id]} onChoose={busy || gone || left === 0 ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
@@ -616,24 +629,12 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
             )}
           </View>
         </View>
-        <Card testID="test-panel" tone="cream" size="card" outline={false} className="min-w-full sm:min-w-[280px] flex-1 gap-4 lg:max-w-[360px]">
-          {left !== null ? (
-            <View>
-              <Text variant="num" testID="test-timer">
-                {formatClock(left)}
-              </Text>
-              <Text variant="small" tone="muted">
-                เหลือเวลา
-              </Text>
-            </View>
-          ) : (
-            <Text variant="h4">ไม่จับเวลา</Text>
-          )}
+        <Card testID="test-panel" tone="cream" size="card" outline={false} className="min-w-full flex-1 gap-4 !px-5 sm:min-w-[284px] lg:max-w-[360px]">
           <ProgressLine pct={Math.round((answered / open.questions.length) * 100)} />
           <Text variant="small">
             ตอบแล้ว {answered} / {open.questions.length}
           </Text>
-          <View className="flex-row flex-wrap gap-1" testID="test-grid">
+          <View className="flex-row flex-wrap" style={{ gap: CELL_GAP }} testID="test-grid" onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>
             {open.questions.map((x, i) => {
               const isAnswered = state.answers[x.id] !== undefined && state.answers[x.id] !== null;
               const isFlagged = state.flagged.includes(x.id);
@@ -645,12 +646,13 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
                   accessibilityLabel={`ข้อ ${i + 1}${isAnswered ? ' ตอบแล้ว' : ''}${isFlagged ? ' ทำเครื่องหมาย' : ''}`}
                   accessibilityState={{ selected: current }}
                   onPress={() => go(i)}
-                  className={`h-11 w-11 items-center justify-center rounded-[10px] ${current ? 'bg-white' : 'active:bg-white/60'}`}
+                  style={{ width: cellW }}
+                  className={`h-11 items-center justify-center rounded-[10px] ${current ? 'bg-white' : 'active:bg-white/60'}`}
                 >
                   <Text variant="h4" weight={isAnswered ? 'bold' : 'regular'} tone={isAnswered ? 'ink' : 'muted'} className={current ? 'underline' : ''}>
                     {i + 1}
                   </Text>
-                  {isFlagged ? <View style={{ backgroundColor: color.sky }} className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-cocoa-900" /> : null}
+                  {isFlagged ? <View style={{ backgroundColor: color.sky }} className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-[1.5px] border-cocoa-900" /> : null}
                 </Pressable>
               );
             })}
@@ -675,6 +677,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
           </Pressable>
         </Card>
       </View>
+      </View>
       <Popup visible={confirm} onClose={() => setConfirm(false)} title="ส่งคำตอบทั้งชุด?">
         <Text>
           ตอบแล้ว {answered} จาก {open.questions.length} ข้อ{answered < open.questions.length ? ' ข้อที่ยังไม่ตอบจะนับว่าผิด' : ''}
@@ -685,6 +688,37 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
         </View>
       </Popup>
     </KruPage>
+  );
+}
+
+const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
+
+/** Always on screen during a test: the question number and the time left. Orange in the last 10 minutes, red in the last one. */
+function TestBar({ at, total, left }: { at: number; total: number; left: number | null }) {
+  const level = left === null || left > 600 ? 0 : left > 60 ? 1 : 2;
+  const look = [
+    { bg: color.white, line: '#E5DDD3' },
+    { bg: '#FFE9D9', line: color.warning },
+    { bg: '#FBE0E1', line: color.danger },
+  ][level]!;
+  return (
+    <View style={{ ...STICKY, backgroundColor: look.bg, borderColor: look.line }} className="flex-row items-center justify-between gap-3 border-b-[1.5px] px-4 py-2 web:-mx-4 web:md:mx-0" testID="test-bar">
+      <Text variant="body" weight="medium">
+        ข้อ {at} / {total}
+      </Text>
+      {left === null ? (
+        <Text variant="small" tone="muted">ไม่จับเวลา</Text>
+      ) : (
+        <View className="flex-row items-center gap-2">
+          <Text variant="small" weight={level ? 'bold' : 'regular'} tone={level ? 'ink' : 'muted'} testID="test-time-note">
+            {level === 2 ? 'นาทีสุดท้าย' : level === 1 ? 'ใกล้หมดเวลา' : 'เหลือเวลา'}
+          </Text>
+          <Text variant="h3" testID="test-timer" style={{ fontVariant: ['tabular-nums'] }}>
+            {formatClock(left)}
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -771,7 +805,65 @@ function Celebration({ result, onDone }: { result: KruResultResponse; onDone: ()
   );
 }
 
-function Results({ result, openAll }: { result: KruResultResponse; openAll: boolean }) {
+type SubjectScore = { id: string; title: string; topics: KruResultResponse['byTopic']; correct: number; total: number; full: number; earned: number };
+/** The subject colours of the landing page's lesson cards: English, analysis, good teacher. */
+const SUBJECT_TINT = ['#D6EFFC', '#FFEDB8', '#FFD9E2'];
+
+/** One subject of the result (L, 2026-12-24): its total and its topics. On a phone the topics are a drop-down; on iPad and desktop they always show. */
+function SubjectFold({ group: g, index, passPct }: { group: SubjectScore; index: number; passPct: number }) {
+  const { width } = useWindowDimensions();
+  const fold = width < 768;
+  const narrowColumn = !fold && width < 1024;
+  const [open, setOpen] = useState(false);
+  const pct = g.total ? Math.round((100 * g.correct) / g.total) : 0;
+  const bar = (p: number) => (p >= passPct ? '#2E9B57' : '#F08A3C');
+  const head = (
+    <>
+      <View className="flex-row items-center gap-3">
+        <Text variant="h4" className="flex-1">
+          {g.title}
+        </Text>
+        <Text variant="h4">{g.full ? `${g.earned}/${g.full}` : `${g.correct}/${g.total}`}</Text>
+        {fold ? (
+          <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+            <Icon name="chevron-down" size={22} color={color.ink} />
+          </View>
+        ) : null}
+      </View>
+      <PassBar pct={pct} passPct={passPct} fill={bar(pct)} showLabel={false} label={g.title} />
+    </>
+  );
+  return (
+    <View testID={`result-subject-${g.id}`} style={{ backgroundColor: SUBJECT_TINT[index % 3]!, borderColor: color.cocoa }} className="overflow-hidden rounded-[22px] border-[1.5px] md:flex-1">
+      {fold ? (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((x) => !x)} testID={`result-fold-${g.id}`} className="gap-3 px-5 py-4">
+          {head}
+        </Pressable>
+      ) : (
+        <View className="gap-3 px-5 py-4">{head}</View>
+      )}
+      {open || !fold ? (
+        <View className="mx-2 mb-2 rounded-[16px] md:flex-1 bg-white px-4 py-1.5">
+          {g.topics.map((t, i) => (
+            <View key={t.topicId} className={`flex-row flex-wrap content-center items-center gap-x-3 gap-y-1.5 py-3 md:grow ${i ? 'border-t border-cocoa-200' : ''}`}>
+              <Text variant="small" className="min-w-0 flex-1">
+                {t.title}
+              </Text>
+              <Text variant="small" weight="bold" className="w-12 text-right">
+                {t.correct}/{t.total}
+              </Text>
+              <View style={{ width: narrowColumn ? '100%' : 64, backgroundColor: '#EFE8E1' }} className="h-2 overflow-hidden rounded-full">
+                <View style={{ width: `${t.pct}%`, backgroundColor: bar(t.pct) }} className="h-full rounded-full" />
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultResponse; openAll: boolean; /** The clock just ran out on this page and sent the answers. */ timeUp: boolean; onTimeUpSeen: () => void }) {
   const { catalog } = useKruCatalog();
   const [all, setAll] = useState(openAll);
   const a = result.attempt;
@@ -783,6 +875,25 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
   const pct = attemptPct(a);
   const wrong = result.review.filter((r) => !r.correct);
   const list = all ? result.review : wrong;
+  // A full set: the topics sit under their subject, in the part's order, each subject with its marks.
+  const groups =
+    result.set.kind === 'full' && part
+      ? part.subjects
+          .map((s) => {
+            const topics = s.topics.flatMap((x) => result.byTopic.filter((t) => t.topicId === x.id));
+            const correct = topics.reduce((n, t) => n + t.correct, 0);
+            const total = topics.reduce((n, t) => n + t.total, 0);
+            return { id: s.id, title: s.shortTitle, topics, correct, total, full: s.fullMarks, earned: total ? Math.round((s.fullMarks * correct) / total) : 0 };
+          })
+          .filter((g) => g.total > 0)
+      : [{ id: 'all', title: 'รายหัวข้อ', topics: result.byTopic, correct: a.correct, total: a.total, full: 0, earned: 0 }];
+  const subjects = (
+    <View className="gap-3 md:flex-row md:items-stretch lg:gap-4" testID="result-subjects">
+      {groups.map((g, i) => (
+        <SubjectFold key={g.id} group={g} index={i} passPct={result.passPct} />
+      ))}
+    </View>
+  );
   return (
     <KruPage testID="kru-results">
       <BackLink href={backHref} />
@@ -792,46 +903,26 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
           {result.set.title}
         </Text>
       </View>
-      <View testID="result-score" {...onDarkSurface} className="flex-row flex-wrap gap-10 rounded-[32px] bg-cocoa-900 px-6 py-8 md:rounded-[45px] md:px-[60px] md:py-12">
-        <View className="min-w-full sm:min-w-[220px] flex-1 gap-3">
-          <View className="flex-row items-center justify-between gap-3">
-            <Highlight size="small">คะแนน</Highlight>
-            {/* Pass: thumbs up. Below the pass line: "try again" (kind, never a sad face). */}
-            <View className="items-center justify-center rounded-full border border-cocoa-ink bg-hive-200 p-1.5">
-              <Sticker name={result.passed ? 'bee-thumbs-up' : 'bee-try-again'} size={92} testID="result-bee" />
-            </View>
+      <View testID="result-score" {...onDarkSurface} className="rounded-[32px] bg-cocoa-900 px-6 py-7 md:rounded-[45px] md:px-[60px] md:py-10">
+        <View className="flex-row items-center justify-between gap-4">
+          <View className="flex-1 gap-2">
+            <Text variant="display" tone="honey" testID="result-pct">
+              {pct}%
+            </Text>
+            <Text variant="lead" tone="white">
+              {result.set.kind === 'full' ? `ได้ ${groups.reduce((n, g) => n + g.earned, 0)} จาก ${groups.reduce((n, g) => n + g.full, 0)} คะแนน` : `ถูก ${a.correct} จาก ${a.total} ข้อ`}
+            </Text>
+            <Text variant="small" tone="white70">
+              {result.passed ? 'ผ่าน' : 'ยังไม่ผ่าน'}เกณฑ์ {result.passPct}%{'\n'}ใช้เวลา {formatClock(a.usedSec)}
+            </Text>
           </View>
-          <Text variant="display" tone="honey" testID="result-pct">
-            {pct}%
-          </Text>
-          <Text tone="white">
-            ถูก {a.correct} จาก {a.total} ข้อ · {result.passed ? 'ผ่าน' : 'ยังไม่ผ่าน'}เกณฑ์ {result.passPct}%
-          </Text>
-          <Text variant="small" tone="white70">
-            ใช้เวลา {formatClock(a.usedSec)}
-            {a.limitSec ? ` จาก ${formatClock(a.limitSec)}` : ''}
-          </Text>
-        </View>
-        <View className="min-w-full sm:min-w-[260px] flex-[1.4] gap-4">
-          <Highlight size="small">คะแนนรายหัวข้อ</Highlight>
-          {result.byTopic.map((t) => (
-            <View key={t.topicId} className="gap-1.5">
-              <View className="flex-row justify-between">
-                <Text variant="small" tone="white">
-                  {t.title}
-                </Text>
-                <Text variant="small" tone="white">
-                  {t.correct}/{t.total}
-                </Text>
-              </View>
-              <PassBar pct={t.pct} passPct={result.passPct} tone="dark" showLabel={false} />
-            </View>
-          ))}
-          <Text variant="caption" tone="white70">
-            เส้นฟ้า = เกณฑ์ผ่าน {result.passPct}% · แถบสีน้ำผึ้ง = ควรฝึกเพิ่ม
-          </Text>
+          {/* Pass: thumbs up. Below the pass line: "try again" (kind, never a sad face). */}
+          <View className="items-center justify-center rounded-full border-[1.5px] border-cocoa-ink bg-hive-200 p-1.5">
+            <Sticker name={result.passed ? 'bee-thumbs-up' : 'bee-try-again'} size={92} testID="result-bee" />
+          </View>
         </View>
       </View>
+      {subjects}
       <View className="mt-6 flex-row flex-wrap items-center justify-between gap-3">
         <Highlight size="h2">{all ? `เฉลยทั้งหมด (${result.review.length} ข้อ)` : `เฉลยข้อที่ผิด (${wrong.length} ข้อ)`}</Highlight>
         <Button variant="outline" label={all ? 'ดูเฉพาะข้อที่ผิด' : 'ดูเฉลยทั้งหมด'} onPress={() => setAll((x) => !x)} testID="toggle-all" />
@@ -862,6 +953,15 @@ function Results({ result, openAll }: { result: KruResultResponse; openAll: bool
           <Button variant="outline" href={`/kru/part?id=${part.id}`} label={`กลับหน้า ${part.title}`} />
         ) : null}
       </View>
+      <NoticePopup
+        visible={timeUp}
+        onClose={onTimeUpSeen}
+        sticker="bee-hourglass"
+        title="หมดเวลาแล้ว"
+        line={`ส่งคำตอบให้แล้ว ตอบไป ${result.review.filter((r) => r.choice !== null).length} จาก ${a.total} ข้อ`}
+        action={{ label: 'ดูผล', onPress: onTimeUpSeen, testID: 'time-out-ok' }}
+        testID="time-out"
+      />
     </KruPage>
   );
 }

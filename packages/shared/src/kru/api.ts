@@ -211,6 +211,10 @@ export interface KruMistakeItem {
   topicId?: string;
   wrongCount: number;
   updatedAt: number;
+  /** The question itself, never its answer. The passage and the choices need access (trial or paid). */
+  prompt?: string;
+  passage?: string;
+  choices?: string[];
 }
 
 export interface KruMistakesResponse {
@@ -221,6 +225,8 @@ export interface KruMistakesResponse {
 }
 
 export interface KruStartMistakesRequest {
+  /** Redo this one question only (it must be in the learner's list). */
+  questionId?: string;
   partId?: KruPartId;
   subjectId?: string;
   limit?: number;

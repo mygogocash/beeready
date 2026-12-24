@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { Card, Switch, Tabs, Text, TextField } from '@/components/bee';
+import { Button, Card, EmptyState, Switch, Tabs, Text, TextField } from '@/components/bee';
 import { ChevronDown } from '@/components/bee/icons';
 import { ListHeader } from '@/components/kru/list-header';
 import { BackLink, KruPage } from '@/components/kru/page';
@@ -44,6 +44,9 @@ export default function VocabHubPage() {
           <Switch value={hide} onChange={setHide} accessibilityLabel="ซ่อนคำแปล" testID="vocab-hide" />
         </View>
       </View>
+      {words.length === 0 ? (
+        <EmptyState kind="no-results" testID="vocab-empty" title="ไม่พบคำนี้" description="ลองสะกดใหม่ หรือค้นด้วยคำแปลภาษาไทย" action={<Button variant="outline" label="ล้างคำค้น" onPress={() => setQ('')} />} />
+      ) : (
       <Card tone="white" size="box" className="gap-0 px-0 py-1" testID="vocab-list">
         {words.map((w, i) => {
           const on = open === w.en;
@@ -70,6 +73,7 @@ export default function VocabHubPage() {
           );
         })}
       </Card>
+      )}
     </KruPage>
   );
 }

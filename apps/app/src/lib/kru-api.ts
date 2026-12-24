@@ -14,7 +14,6 @@ import type {
   KruLessonsResponse,
   KruMajorId,
   KruMeResponse,
-  KruMistakeItem,
   KruMistakesResponse,
   KruNoticesResponse,
   NoticePrefs,
@@ -80,8 +79,6 @@ function notifyIfSessionsEvicted(headers: Headers) {
 }
 
 /** Mistake item extended with optional server-supplied prompt text (no answer key). */
-export type KruMistakeRow = KruMistakeItem & { prompt?: string };
-export type KruMistakesViewResponse = Omit<KruMistakesResponse, 'items'> & { items: KruMistakeRow[] };
 
 async function requestWithHeaders<T>(
   method: string,
@@ -289,7 +286,7 @@ export const kruApi = {
     if (filter?.part) q.set('part', filter.part);
     if (filter?.subject) q.set('subject', filter.subject);
     const qs = q.toString();
-    return request<KruMistakesViewResponse>('GET', `${K}/mistakes${qs ? `?${qs}` : ''}`, undefined, owner, READ_DEADLINE_MS);
+    return request<KruMistakesResponse>('GET', `${K}/mistakes${qs ? `?${qs}` : ''}`, undefined, owner, READ_DEADLINE_MS);
   },
   startMistakes: (req: KruStartMistakesRequest = {}, owner?: string) =>
     request<KruOpenAttemptResponse>('POST', `${K}/mistakes/start`, req, owner, WRITE_DEADLINE_MS),

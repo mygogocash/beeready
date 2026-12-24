@@ -1,16 +1,17 @@
 import { funnel } from '@/lib/funnel';
 import { type KruQuizResponse, type LessonBlock, type LessonSource, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Image, Linking, Platform, Pressable, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { ArrowRight, Icon } from '@/components/bee/icons';
 import { SaveButton } from '@/components/kru/save-button';
-import { Button, Byline, Card, Highlight, InView, LessonBanner, STICKERS, Loading, NumberDot, ErrorState, Sticker, Text, color } from '@/components/bee';
+import { Button, Byline, Card, InView, LessonBanner, STICKERS, Loading, NumberDot, ErrorState, Sticker, Text, color } from '@/components/bee';
 import { Fx, FxStyle, Sparks } from '@/components/free/motion';
 
 const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
 import { KruRichText, MathText, QuizRow } from '@/components/kru/choices';
+import { TrickBlock } from '@/components/kru/trick';
 import { Diagram } from '@/components/kru/diagram';
 import { keepEquations } from '@/components/kru/equation';
 import { LessonInk } from '@/components/kru/ink';
@@ -25,6 +26,82 @@ import { toastError } from '@/lib/kru-toast';
 import { LessonMarks, useReadMode } from '@/lib/read-mode';
 import { refreshKruMe, useKruCatalog, useKruMe, useKruMeFailed, useKruOwnedData } from '@/lib/kru-hooks';
 
+/** "3. หัวข้อ" -> "หัวข้อ": the round badge beside it already counts. */
+const noNumber = (t: string) => t.replace(/^\s*\d{1,2}[.)]\s+/, '');
+
+/** Long cells on a phone: one row = one drop-down, so the page shows the names first and the reading on a tap. */
+function Fold({ head, open: start = false, children }: { head: string; open?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(start);
+  return (
+    <View className="border-b border-cocoa-200">
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((x) => !x)} className="min-h-[52px] flex-row items-center gap-3 py-3">
+        <MathText weight="bold" className="flex-1" text={head} />
+        <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+          <Icon name="chevron-down" size={20} color={color.ink} />
+        </View>
+      </Pressable>
+      {open ? <View className="gap-2.5 pb-4">{children}</View> : null}
+    </View>
+  );
+}
+
+function LessonTable({ header, rows }: { header: string[]; rows: string[][] }) {
+  const wide = useWindowDimensions().width >= 768;
+  const long = rows.some((r) => r.some((c) => c.length > 40));
+  if (wide || !long)
+    return (
+      <View testID="lesson-table">
+        <View className="flex-row border-b border-cocoa-900">
+          {header.map((h) => (
+            <View key={h} className="min-w-0 flex-1 p-2.5">
+              <MathText variant="small" tone="muted" text={h} />
+            </View>
+          ))}
+        </View>
+        {rows.map((r, i) => (
+          <View key={i} className="flex-row border-b border-cocoa-200">
+            {r.map((cell, j) => (
+              <View key={j} className="min-w-0 flex-1 p-2.5">
+                <KruRichText variant="small" text={cell} stroke={false} />
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+    );
+  return (
+    <View className="border-t border-cocoa-900" testID="lesson-table">
+      {rows.map((r, i) => (
+        <Fold key={i} head={(r[0] ?? '').replace(/\*\*/g, '')} open={i === 0}>
+          {r.slice(1).map((cell, j) => (
+            <View key={j} className="gap-0.5">
+              <MathText variant="caption" tone="muted" text={header[j + 1] ?? ''} />
+              <KruRichText text={cell} stroke={false} />
+            </View>
+          ))}
+        </Fold>
+      ))}
+    </View>
+  );
+}
+
+/** Lists written one item at a time become one list, so their drop-downs sit together. */
+function joinLists(blocks: LessonBlock[]): LessonBlock[] {
+  const out: LessonBlock[] = [];
+  for (const b of blocks) {
+    const last = out[out.length - 1];
+    if (b.type === 'list' && last?.type === 'list' && [...last.items, ...b.items].every(longItem)) out[out.length - 1] = { ...last, items: [...last.items, ...b.items] };
+    else out.push(b);
+  }
+  return out;
+}
+
+/** "**1. name (English)**: a long explanation" -> its name and the rest; null for any other list item. */
+function longItem(item: string): { head: string; body: string } | null {
+  const m = /^\s*\*\*(.+?)\*\*\s*[:：]\s*([\s\S]+)$/.exec(item);
+  return m && m[2]!.length > 60 ? { head: m[1]!, body: m[2]! } : null;
+}
+
 function Block({ block }: { block: LessonBlock }) {
   switch (block.type) {
     case 'paragraph':
@@ -33,7 +110,7 @@ function Block({ block }: { block: LessonBlock }) {
       return (
         <View className="gap-1 border-l-[3px] border-cocoa-900 py-1 pl-4">
           {block.label ? (
-            <View className="self-start rounded-[6px] border border-cocoa-900 bg-white px-1.5">
+            <View className="self-start rounded-[6px] border-[1.5px] border-cocoa-900 bg-white px-1.5">
               <Text variant="caption" weight="medium">
                 {block.label}
               </Text>
@@ -47,22 +124,16 @@ function Block({ block }: { block: LessonBlock }) {
       );
     case 'formula':
       return (
-        <View className="items-center rounded-[18px] border border-cocoa-900 bg-white px-5 py-5">
+        <View className="items-center rounded-[18px] border-[1.5px] border-cocoa-900 bg-white px-5 py-5">
           <KruRichText text={block.text} variant="h4" className="text-center" />
         </View>
       );
     case 'tip':
-      return (
-        <View style={{ borderStyle: 'dashed' }} className="flex-row gap-3 rounded-[18px] border border-cocoa-900 bg-hive-50 p-4">
-          <Highlight size="caption">ทริก</Highlight>
-          <KruRichText text={block.text.replace(/^\s*ทริก\s*[:：]\s*/, '')} variant="small" className="flex-1" />
-        </View>
-      );
+      return <TrickBlock text={block.text} />;
     case 'trap':
       return (
-        <View style={{ borderStyle: 'dashed' }} className="flex-row gap-3 rounded-[18px] border-[1.5px] border-warning bg-[#FFF4D6] p-4" testID="lesson-trap-block">
-          <Highlight size="caption" tone="white">จุดระวัง</Highlight>
-          <KruRichText text={block.text} variant="small" className="flex-1" />
+        <View testID="lesson-trap-block">
+          <TrickBlock text={block.text} warn />
         </View>
       );
     case 'diagram':
@@ -88,40 +159,31 @@ function Block({ block }: { block: LessonBlock }) {
           ) : null}
         </View>
       );
-    case 'list':
+    case 'list': {
+      const folds = block.items.map(longItem);
+      if (folds.every(Boolean) && block.items.length > 1 && folds.some((f) => f!.body.length > 90))
+        return (
+          <View className="border-t border-cocoa-900">
+            {folds.map((f, i) => (
+              <Fold key={i} head={f!.head} open={i === 0}>
+                <KruRichText text={f!.body} />
+              </Fold>
+            ))}
+          </View>
+        );
       return (
         <View className="gap-2">
           {block.items.map((item, i) => (
             <View key={i} className="flex-row gap-3">
-              <Text weight="bold">{i + 1}.</Text>
+              {/^\s*(\*\*)?\s*\d{1,2}[.)]/.test(item) ? null : <Text weight="bold">{block.items.length > 1 ? `${i + 1}.` : '•'}</Text>}
               <KruRichText text={item} className="flex-1" />
             </View>
           ))}
         </View>
       );
+    }
     case 'table':
-      return (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="min-w-full">
-          <View className="min-w-full overflow-hidden">
-            <View className="flex-row border-b border-cocoa-900">
-              {block.header.map((h) => (
-                <Text key={h} variant="small" weight="bold" className="min-w-[96px] flex-1 p-2.5">
-                  {h}
-                </Text>
-              ))}
-            </View>
-            {block.rows.map((r, i) => (
-              <View key={i} className="flex-row border-b border-cocoa-200">
-                {r.map((cell, j) => (
-                  <View key={j} className="min-w-[96px] flex-1 p-2.5">
-                    <KruRichText text={cell} variant="small" stroke={false} />
-                  </View>
-                ))}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      );
+      return <LessonTable header={block.header} rows={block.rows} />;
   }
 }
 
@@ -346,7 +408,7 @@ function LessonView({ id }: { id: string }) {
             </Text>
             {outline.map((s) => (
               <Text key={s.id} variant="small" weight={seen.includes(s.id) ? 'medium' : 'regular'} tone={seen.includes(s.id) ? 'ink' : 'muted'} className="border-b border-cocoa-200 py-2">
-                {s.title}
+                {noNumber(s.title)}
               </Text>
             ))}
           </View>
@@ -355,7 +417,7 @@ function LessonView({ id }: { id: string }) {
             {narrow && !writing ? (
               <View style={STICKY} className="-mx-4 -mb-6 border-b border-cocoa-200 bg-white px-4 py-2.5" testID="lesson-outline">
                 <Text variant="caption" weight="bold" numberOfLines={1}>
-                  หัวข้อ {here + 1}/{outline.length} · {outline[here]?.title}
+                  หัวข้อ {here + 1}/{outline.length} · {noNumber(outline[here]?.title ?? '')}
                 </Text>
               </View>
             ) : null}
@@ -364,10 +426,10 @@ function LessonView({ id }: { id: string }) {
                 <View className="flex-row items-center gap-3">
                   <NumberDot n={i + 1} size={30} />
                   <Text variant="h3" className="flex-1">
-                    {s.title}
+                    {noNumber(s.title)}
                   </Text>
                 </View>
-                {s.blocks.map((b, j) => (
+                {joinLists(s.blocks).map((b, j) => (
                   <Block key={j} block={b} />
                 ))}
               </View>
@@ -427,7 +489,7 @@ function LessonView({ id }: { id: string }) {
                     <Sticker name="bee-thumbs-up" size={narrow ? 92 : 120} />
                   )}
                 </View>
-                <View className="flex-1 rounded-[18px] rounded-bl-[4px] border border-cocoa-900 bg-hive-200 px-4 py-2.5">
+                <View className="flex-1 rounded-[18px] rounded-bl-[4px] border-[1.5px] border-cocoa-900 bg-hive-200 px-4 py-2.5">
                   <Text variant="h4">จบบทแล้ว เยี่ยมมาก!</Text>
                   <Text variant="small">ลองทำข้อสอบเพิ่ม จะได้รู้ว่าจำได้แน่น</Text>
                 </View>

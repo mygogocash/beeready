@@ -48,7 +48,7 @@ export default function PartPage() {
   const mistakes = useKruOwnedData((o) => kruApi.mistakes(undefined, o), [], { toast: false });
   const [filter, setFilter] = useState<string>('overall');
 
-  if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" backTo="/kru" /></KruPage>;
+  if (!part) return <KruPage><BackLink href="/kru" label="กลับหน้าแรก" /><ErrorState message="ไม่พบภาคนี้" /></KruPage>;
   const learnerMajorId = me?.profile?.majorId ?? null;
   const learnerMajor = learnerMajorId ? kruMajor(learnerMajorId) : undefined;
   const partSets = catalog.sets.filter((x) => x.partId === part.id);
@@ -261,7 +261,7 @@ export default function PartPage() {
 
       {FLASH_DECKS.some((d) => d.subjectId.startsWith(`${part.id}-`)) ? (
         <>
-          <SectionTitle title="แฟลชการ์ด" sub="ทบทวนก่อนสอบ แยกตามวิชาและบทเรียน" />
+          <SectionTitle title="แฟลชการ์ด" sub="ทบทวนก่อนสอบ แยกตามวิชาและบทเรียน" right={<TextLink href={`/kru/flashcards?part=${part.id}` as never} label="ดูแฟลชการ์ดทั้งหมด" size="body" />} />
           <FlashDecks
             subjectIds={filter === 'overall' ? part.subjects.map((x) => x.id) : [filter]}
             cards={flash.data?.cards ?? []}
