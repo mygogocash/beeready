@@ -42,6 +42,15 @@ async function signUp(page: import('@playwright/test').Page, baseURL: string) {
   return headers;
 }
 
+test('the print settings are on the set page and locked without a paid plan', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/set?id=a-full-1');
+  await expect(page.getByTestId('set-print')).toBeVisible();
+  await expect(page.getByTestId('set-print-color')).toBeDisabled();
+  await expect(page.getByTestId('set-print-bw')).toBeDisabled();
+  expect((await page.request.get('/api/kru/sets/a-full-1/print')).status()).toBe(403);
+});
+
 test('a full set shows its score by subject marks on the results screen', async ({ page, baseURL }) => {
   const headers = await signUp(page, baseURL!);
   const open = (await (await page.request.post('/api/kru/sets/a-full-1/start', { headers, data: {} })).json()) as KruOpenAttemptResponse;

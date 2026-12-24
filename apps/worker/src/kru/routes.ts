@@ -28,6 +28,7 @@ import {
   type KruLessonInfo,
   type KruLessonResponse,
   type KruPrintResponse,
+  type KruSetPrintResponse,
   type PrintLesson,
   type KruLessonsResponse,
   type KruMeResponse,
@@ -58,6 +59,7 @@ import {
   isPass,
   kruAnalysis,
   kruPart,
+  kruSubject,
   latestFullSet,
   lessonUnderstanding,
   nextNewSet,
@@ -69,6 +71,7 @@ import {
   parseMarkInput,
   partFocus,
   practiceHistory,
+  printSections,
   setsOf,
   suggestPlan,
   timeLimitSec,
@@ -1108,6 +1111,28 @@ export function kruRoutes(deps: KruDeps) {
         questions: content.questions.map(publicQuestion),
         source: content.source,
       },
+      200,
+      noStore,
+    );
+  });
+
+  // The set as a printed question paper and answer sheet: same access as the set, and paid plans
+  // only, like the lesson print. Only public question fields: the answers are never in a print.
+  app.get('/sets/:id/print', async (c) => {
+    const w = await who(c, { needAccess: true });
+    if ('error' in w) return w.error;
+    if (w.trial.state !== 'paid') return c.json({ error: 'paid_only' }, 403, noStore);
+    const limited = await rateLimited(c, w.user.id);
+    if (limited) return limited;
+    const content = await resolveSetContent(c.env, c.req.param('id'));
+    if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const questions = content.questions.map(publicQuestion);
+    const { id, kind, title, partId } = content.info;
+    return c.json(
+      {
+        set: { id, kind, title, partTitle: kruPart(catalog, partId)?.title ?? '', questions, sections: printSections(questions, (s) => kruSubject(catalog, s)?.shortTitle) },
+        userName: await printName(w),
+      } satisfies KruSetPrintResponse,
       200,
       noStore,
     );
