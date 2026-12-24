@@ -686,22 +686,28 @@ export async function findKruQuestions(
     };
 
     // First try tracks already known from the question-to-track index.
+    // The tracks load side by side (a revision list can touch dozens of them: one by one made the
+    // mistakes page wait several seconds).
+    const indexed = new Map<string, KruR2TrackSummary>();
     for (const m of missing) {
       if (out.has(m.id)) continue;
       const tid = questionTrackIndex.get(m.id);
       const track = tid ? trackById.get(tid) : undefined;
-      if (track) await tryTrack(track);
+      if (track) indexed.set(track.id, track);
     }
+    await Promise.all([...indexed.values()].map(tryTrack));
 
     const unresolved = () => missing.filter((m) => !out.has(m.id));
     const ownTracks = new Set(Object.values(manifest.setTracks ?? {}));
 
     // Questions of a set's own track carry the track id as a prefix ("<trackId>-q012").
     if (manifest.setTracks) {
+      const byPrefix = new Map<string, KruR2TrackSummary>();
       for (const m of unresolved()) {
         const track = manifest.tracks.find((t) => m.id.startsWith(`${t.id}-q`));
-        if (track) await tryTrack(track);
+        if (track) byPrefix.set(track.id, track);
       }
+      await Promise.all([...byPrefix.values()].map(tryTrack));
     }
 
     // Next try tracks matching partId/subjectId hints.
