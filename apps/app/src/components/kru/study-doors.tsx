@@ -9,7 +9,8 @@ export interface StudyDoor {
   art: StickerName;
   title: string;
   line: string;
-  count: string;
+  /** Left out while it is still loading. */
+  count?: string;
   href: Href;
 }
 
@@ -17,7 +18,7 @@ export interface StudyDoor {
 export function StudyDoors({ doors }: { doors: StudyDoor[] }) {
   const narrow = useWindowDimensions().width < 768;
   const cards = doors.map((d) => (
-    <LinkCard key={d.id} href={d.href} size="box" padded={false} className={narrow ? 'h-[248px] w-[240px]' : 'flex-1'} testID={`door-${d.id}`} accessibilityLabel={`${d.title} ${d.count}`}>
+    <LinkCard key={d.id} href={d.href} size="box" padded={false} className={narrow ? 'h-[248px] w-[240px]' : 'flex-1'} testID={`door-${d.id}`} accessibilityLabel={d.count ? `${d.title} ${d.count}` : d.title}>
       <View className="flex-1 gap-3 p-4 md:gap-4 md:p-5 lg:p-7">
         <View className="flex-row items-start justify-between">
           <DoorArt name={d.art} size={narrow ? 72 : 88} />
@@ -27,7 +28,7 @@ export function StudyDoors({ doors }: { doors: StudyDoor[] }) {
           <Text variant="h2">{d.title}</Text>
           <Text variant={narrow ? 'small' : 'body'} className="flex-1">{d.line}</Text>
         </View>
-        <Pill><Text variant="small" weight="medium">{d.count}</Text></Pill>
+        <View className={d.count ? undefined : 'opacity-0'}><Pill><Text variant="small" weight="medium">{d.count ?? ' '}</Text></Pill></View>
       </View>
     </LinkCard>
   ));
