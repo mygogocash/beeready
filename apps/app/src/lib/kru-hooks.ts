@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 
 import { ApiError } from './api';
 import { isSessionEvicted, kruApi, needsSignIn, onKruSessionEvicted, setKruExpectedUser, setSessionsEvictedNotifier, trialEnded } from './kru-api';
+import { clearNotices } from './kru-notices';
 import { resetSaved } from './kru-saved';
 import { showToast, toastError } from './kru-toast';
 import { isLiffAutoLoginPending, markLiffSignedOut, useLiffAutoLoginPending } from './liff-auto-login';
@@ -13,6 +14,7 @@ setSessionsEvictedNotifier((msg) => showToast(msg));
 
 /** Longest a page block may stay loading, whatever the network does (a little over the longest read deadline). */
 export const LOAD_WATCHDOG_MS = 25_000;
+const REVALIDATE_MIN_MS = 3_000;
 
 /** Loads `load()` once (and on reload()), sending signed-out visitors to the log-in page. */
 /**
@@ -20,10 +22,15 @@ export const LOAD_WATCHDOG_MS = 25_000;
  * shows a toast; pass `toast: false` where the page shows its own ErrorState. Sign-in problems go
  * to log-in, and trial_ended / not_found are the page's to show (plan gate, "not found").
  */
-export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts: { toast?: boolean } = {}) {
-  const [state, setState] = useState<{ data: T | null; error: unknown; loading: boolean }>({ data: null, error: null, loading: true });
+export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts: { toast?: boolean; enabled?: boolean } = {}) {
+  const enabled = opts.enabled !== false;
+  const [state, setState] = useState<{ data: T | null; error: unknown; loading: boolean }>({ data: null, error: null, loading: enabled });
   const [tick, setTick] = useState(0);
   useEffect(() => {
+    if (!enabled) {
+      setState((s) => (s.loading || s.error !== null || s.data !== null ? { data: null, error: null, loading: false } : s));
+      return;
+    }
     let alive = true;
     setState((s) => ({ ...s, loading: true, error: null }));
     // A block never spins forever: whatever the request does (hangs, never settles), the load ends
@@ -68,7 +75,7 @@ export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts
       clearTimeout(watchdog);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, ...deps]);
+  }, [enabled, tick, ...deps]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { ...state, reload };
 }
@@ -76,6 +83,7 @@ export function useKruData<T>(load: () => Promise<T>, deps: unknown[] = [], opts
 // The signed-in learner (header pill, avatar menu, greetings), shared by every page.
 let me: KruMeResponse | null = null;
 let meLoading: Promise<void> | null = null;
+let meLastRefreshedAt = 0;
 /** The last load failed (not a sign-in problem: those redirect to log-in). */
 let meFailed = false;
 /**
@@ -88,12 +96,21 @@ let meSessionEvicted = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
+function revalidateKruMe() {
+  if (meLoading) return;
+  if (Date.now() - meLastRefreshedAt < REVALIDATE_MIN_MS) return;
+  refreshKruMe().catch(() => undefined);
+}
+
 onKruSessionEvicted(() => {
   meSessionEvicted = true;
   meFailed = false;
   meSignedOut = true;
   me = null;
+  meLastRefreshedAt = 0;
   setKruExpectedUser(null);
+  resetSaved();
+  clearNotices();
   markLiffSignedOut();
   emit();
 });
@@ -124,8 +141,11 @@ export function getKruMe(): KruMeResponse | null {
 let meGen = 0;
 
 function applyKruMe(value: KruMeResponse | null) {
-  // Another learner (or none): their saved list is not this one's.
-  if ((me?.user.id ?? null) !== (value?.user.id ?? null)) resetSaved();
+  // Another learner (or none): their saved list and inbox are not this one's.
+  if (value === null || (me?.user.id ?? null) !== value.user.id) {
+    resetSaved();
+    clearNotices();
+  }
   me = value;
   setKruExpectedUser(value?.user.id ?? null);
   emit();
@@ -136,10 +156,12 @@ export function setKruMe(value: KruMeResponse | null) {
   if (value) {
     meSignedOut = false;
     meSessionEvicted = false;
+  } else {
+    // No learner set on purpose (signed out, or about to load the new one): an earlier failed load
+    // says nothing about it, and must not keep pages that wait for a learner showing the old one.
+    meFailed = false;
+    meLastRefreshedAt = 0;
   }
-  // No learner set on purpose (signed out, or about to load the new one): an earlier failed load
-  // says nothing about it, and must not keep pages that wait for a learner showing the old one.
-  else meFailed = false;
   applyKruMe(value);
 }
 
@@ -150,6 +172,7 @@ export function setKruMe(value: KruMeResponse | null) {
 export function kruSignedIn() {
   meSignedOut = false;
   meSessionEvicted = false;
+  meLastRefreshedAt = 0;
   setKruMe(null);
 }
 
@@ -164,7 +187,7 @@ if (
   const revalidate = () => {
     if (document.visibilityState !== 'visible') return;
     const onKru = window.location?.pathname?.startsWith('/kru');
-    if (me || (meSignedOut && onKru && !meSessionEvicted)) refreshKruMe().catch(() => undefined);
+    if (me || (meSignedOut && onKru && !meSessionEvicted)) revalidateKruMe();
   };
   document.addEventListener('visibilitychange', revalidate);
   window.addEventListener('focus', revalidate);
@@ -190,7 +213,7 @@ function scheduleMeRetry() {
 if (typeof AppState?.addEventListener === 'function') {
   AppState.addEventListener('change', (state) => {
     if (state !== 'active') return;
-    if ((meFailed || me) && !meLoading) refreshKruMe().catch(() => undefined);
+    if (meFailed || me) revalidateKruMe();
     if (catalogState.failed && !catalogLoading) void refreshKruCatalog();
   });
 }
@@ -207,6 +230,7 @@ export function refreshKruMe(): Promise<void> {
         meRetryCount = 0;
         meSignedOut = false;
         meSessionEvicted = false;
+        meLastRefreshedAt = Date.now();
         applyKruMe(value);
       },
       (e) => {
@@ -218,10 +242,12 @@ export function refreshKruMe(): Promise<void> {
           meFailed = false;
           meSignedOut = true;
           meSessionEvicted = true;
+          meLastRefreshedAt = 0;
           applyKruMe(null);
         } else if (needsSignIn(e)) {
           meFailed = false;
           meSignedOut = true;
+          meLastRefreshedAt = 0;
           applyKruMe(null);
         } else {
           meFailed = true;
@@ -342,10 +368,10 @@ export function useKruOwnedData<T>(load: (owner: string) => Promise<T>, deps: un
   );
   const owner = current?.user.id ?? null;
   const r = useKruData<{ owner: string; data: T }>(
-    // No learner yet: stays loading (the header loads the learner, or offers a retry).
-    () => (owner ? load(owner).then((data) => ({ owner, data })) : new Promise<never>(() => undefined)),
+    // No learner yet: disabled (no watchdog fires until owner is known).
+    () => (owner ? load(owner).then((data) => ({ owner, data })) : Promise.reject(new Error('no_owner'))),
     [owner, ...deps],
-    opts,
+    { ...opts, enabled: !!owner },
   );
   const changed = r.error instanceof ApiError && r.error.code === 'account_changed';
   useEffect(() => {

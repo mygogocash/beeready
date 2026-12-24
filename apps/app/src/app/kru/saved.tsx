@@ -1,4 +1,4 @@
-import { KRU_CATALOG, type KruPartId, kruPart } from '@beeready/shared';
+import { type KruCatalog, type KruPartId, kruPart } from '@beeready/shared';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -10,11 +10,11 @@ import { ListHeader } from '@/components/kru/list-header';
 import { KruPage } from '@/components/kru/page';
 import { SaveButton } from '@/components/kru/save-button';
 import { errorMessage, kruApi } from '@/lib/kru-api';
-import { useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
+import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
 import { setSavedFrom } from '@/lib/kru-saved';
 
-function where(partId: KruPartId, subjectId: string): string {
-  const part = kruPart(KRU_CATALOG, partId);
+function where(catalog: KruCatalog, partId: KruPartId, subjectId: string): string {
+  const part = kruPart(catalog, partId);
   const subject = part?.subjects.find((s) => s.id === subjectId)?.shortTitle ?? '';
   return [part?.title, subject].filter(Boolean).join(' · ');
 }
@@ -26,8 +26,9 @@ function where(partId: KruPartId, subjectId: string): string {
  */
 export default function SavedPage() {
   useKruMe();
+  const { catalog } = useKruCatalog();
   const [tab, setTab] = useState<'lessons' | 'questions'>('lessons');
-  const list = useKruOwnedData(() => kruApi.saved(), [], { toast: false });
+  const list = useKruOwnedData((owner) => kruApi.saved(owner), [], { toast: false });
   useEffect(() => {
     if (list.data) setSavedFrom(list.data);
   }, [list.data]);
@@ -72,7 +73,7 @@ export default function SavedPage() {
             <Card key={l.lessonId} tone="white" size="box" className="gap-3" testID={`saved-lesson-${l.lessonId}`}>
               <View className="gap-0.5">
                 <Text variant="caption" tone="muted">
-                  {where(l.partId, l.subjectId)}
+                  {where(catalog, l.partId, l.subjectId)}
                 </Text>
                 <Text variant="h4">{l.title}</Text>
               </View>

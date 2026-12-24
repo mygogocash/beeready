@@ -1,3 +1,4 @@
+import { isSafeInternalPath } from '@beeready/shared';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
@@ -32,6 +33,12 @@ function projectId(): string | undefined {
   return extra?.eas?.projectId ?? Constants.easConfig?.projectId;
 }
 
+let listening = false;
+let syncedFor: string | null = null;
+let syncingFor: string | null = null;
+let syncGen = 0;
+let lastPushToken: string | null = null;
+
 /** Asks for permission if needed and sends this phone's token to the server. True when push is on. */
 export async function enablePush(): Promise<boolean> {
   let status = await pushPermission();
@@ -44,6 +51,7 @@ export async function enablePush(): Promise<boolean> {
     await Notifications.setNotificationChannelAsync('default', { name: 'BeeReady', importance: Notifications.AndroidImportance.DEFAULT });
   }
   const token = (await Notifications.getExpoPushTokenAsync({ projectId: projectId() })).data;
+  lastPushToken = token;
   await kruApi.savePushToken(token, Platform.OS);
   return true;
 }
@@ -52,11 +60,26 @@ export async function enablePush(): Promise<boolean> {
 export async function syncPushToken(): Promise<void> {
   if ((await pushPermission()) !== 'granted') return;
   const token = (await Notifications.getExpoPushTokenAsync({ projectId: projectId() })).data;
+  lastPushToken = token;
   await kruApi.savePushToken(token, Platform.OS);
 }
 
-let listening = false;
-let syncedFor: string | null = null;
+/** Best-effort removal of this phone's push token on sign-out, resetting sync tracking. */
+export async function unregisterPushToken(): Promise<void> {
+  syncGen += 1;
+  syncedFor = null;
+  syncingFor = null;
+  let token = lastPushToken;
+  lastPushToken = null;
+  try {
+    if (!token && (await pushPermission()) === 'granted') {
+      token = (await Notifications.getExpoPushTokenAsync({ projectId: projectId() })).data;
+    }
+    if (token) await kruApi.deletePushToken(token);
+  } catch {
+    // best-effort cleanup during sign-out
+  }
+}
 
 /**
  * Opens the page a tapped notification points at, refreshes the inbox when one arrives, and sends
@@ -66,9 +89,17 @@ let syncedFor: string | null = null;
 export function usePushRouting(userId: string | null | undefined) {
   useEffect(() => {
     if (!userId) return;
-    if (syncedFor !== userId) {
-      syncedFor = userId;
-      void syncPushToken().catch(() => undefined);
+    if (syncedFor !== userId && syncingFor !== userId) {
+      const gen = ++syncGen;
+      syncingFor = userId;
+      void syncPushToken()
+        .then(() => {
+          if (gen === syncGen) syncedFor = userId;
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (syncingFor === userId && gen === syncGen) syncingFor = null;
+        });
     }
     if (listening) return;
     listening = true;
@@ -77,7 +108,7 @@ export function usePushRouting(userId: string | null | undefined) {
       if (!r || r.notification.request.identifier === handled) return;
       handled = r.notification.request.identifier;
       const href = r.notification.request.content.data?.href;
-      if (typeof href === 'string' && href.startsWith('/')) router.push(href as never);
+      if (isSafeInternalPath(href)) router.push(href as never);
     };
     void Notifications.getLastNotificationResponseAsync().then(open).catch(() => undefined);
     Notifications.addNotificationResponseReceivedListener(open);

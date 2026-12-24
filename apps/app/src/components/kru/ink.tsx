@@ -215,7 +215,7 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
   const penSeen = useRef(false);
   const warned = useRef(false);
   const withheld = useRef(false);
-  const drawingRef = useRef<{ stroke: InkStroke; sizeSamples: number[]; baseSize: number } | null>(null);
+  const drawingRef = useRef<{ stroke: InkStroke; sizeSum: number; sizeCount: number; baseSize: number } | null>(null);
   const erasingRef = useRef<{ last: InkPoint; start: InkStroke[]; left: InkStroke[] } | null>(null);
   const page = hist.present;
 
@@ -345,7 +345,7 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
         ...(height ? { h: height } : {}),
         points: [p],
       };
-      drawingRef.current = { stroke, sizeSamples: [initialSize], baseSize };
+      drawingRef.current = { stroke, sizeSum: initialSize, sizeCount: 1, baseSize };
       setLive(stroke);
     },
     onUpdate: (e) => {
@@ -362,8 +362,9 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
       if (e.pointerType === PointerType.STYLUS) {
         const style: PenStyle = d.stroke.tool === 'highlighter' ? 'highlighter' : (d.stroke.style ?? 'pen');
         const sampled = stylusStrokeSize(d.baseSize, style, e.stylusData);
-        d.sizeSamples.push(sampled);
-        const avg = d.sizeSamples.reduce((a, b) => a + b, 0) / d.sizeSamples.length;
+        d.sizeSum += sampled;
+        d.sizeCount += 1;
+        const avg = d.sizeSum / d.sizeCount;
         nextSize = clampSize(Math.round(avg * 10) / 10);
       }
       if (pts !== d.stroke.points || nextSize !== d.stroke.size) {
@@ -416,13 +417,16 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
       showToast('ยังไม่มีภาพให้ส่งออก', 'error');
       return;
     }
+    let snapshot: ReturnType<typeof ref.makeImageSnapshot> | null = null;
+    let surface: ReturnType<typeof Skia.Surface.Make> | null = null;
+    let outSnapshot: ReturnType<typeof ref.makeImageSnapshot> | null = null;
     try {
-      const snapshot = ref.makeImageSnapshot();
+      snapshot = ref.makeImageSnapshot();
       const w = snapshot.width();
       const h = snapshot.height();
       let pngBase64: string;
 
-      const surface = Skia.Surface.Make(w, h);
+      surface = Skia.Surface.Make(w, h);
       if (surface) {
         const c = surface.getCanvas();
         const bgPaint = Skia.Paint();
@@ -443,7 +447,8 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
         const pad = Math.max(12, Math.round(fontSize * 0.9));
         c.drawText(markText, Math.max(pad, w - textWidth - pad), h - pad, textPaint, font);
         surface.flush();
-        pngBase64 = surface.makeImageSnapshot().encodeToBase64(ImageFormat.PNG, 100);
+        outSnapshot = surface.makeImageSnapshot();
+        pngBase64 = outSnapshot.encodeToBase64(ImageFormat.PNG, 100);
       } else {
         pngBase64 = snapshot.encodeToBase64(ImageFormat.PNG, 100);
       }
@@ -454,9 +459,15 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
         message: title ? `โน้ตบทเรียน ${title} (BeeReady)` : 'โน้ตบทเรียน (BeeReady)',
         url: Platform.OS === 'ios' ? dataUri : undefined,
       });
-      showToast('ส่งออกภาพพร้อมลายน้ำ BeeReady แล้ว', 'done');
+      if (Platform.OS === 'ios') {
+        showToast('ส่งออกภาพพร้อมลายน้ำ BeeReady แล้ว', 'done');
+      }
     } catch {
       showToast('ส่งออกภาพไม่สำเร็จ ลองอีกครั้ง', 'error');
+    } finally {
+      outSnapshot?.dispose?.();
+      surface?.dispose?.();
+      snapshot?.dispose?.();
     }
   }, [canvasRef, title]);
 

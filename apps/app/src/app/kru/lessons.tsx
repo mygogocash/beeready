@@ -287,7 +287,7 @@ export default function AllLessons() {
 function PrintAllRow({ partId }: { partId: KruPartId }) {
   const me = useKruMe({ redirect: false, requireProfile: false });
   const [busy, setBusy] = useState<'color' | 'bw' | null>(null);
-  if (!me) return null;
+  if (Platform.OS !== 'web' || !me) return null;
   const paid = me.trial.state === 'paid';
   const print = (mode: 'color' | 'bw') => {
     setBusy(mode);
@@ -295,6 +295,7 @@ function PrintAllRow({ partId }: { partId: KruPartId }) {
       .then((err) => {
         if (err) showToast(err, 'error');
       })
+      .catch(() => showToast('เปิดหน้าพิมพ์ไม่สำเร็จ ลองอีกครั้ง', 'error'))
       .finally(() => setBusy(null));
   };
   return (
@@ -304,8 +305,8 @@ function PrintAllRow({ partId }: { partId: KruPartId }) {
       </Text>
       {paid ? (
         <>
-          <Button variant="outline" size="sm" label="ฉบับสี" busy={busy === 'color'} onPress={() => print('color')} testID="print-all-color" />
-          <Button variant="outline" size="sm" label="ฉบับขาวดำ" busy={busy === 'bw'} onPress={() => print('bw')} testID="print-all-bw" />
+          <Button variant="outline" size="sm" label="ฉบับสี" disabled={busy !== null} busy={busy === 'color'} onPress={() => print('color')} testID="print-all-color" />
+          <Button variant="outline" size="sm" label="ฉบับขาวดำ" disabled={busy !== null} busy={busy === 'bw'} onPress={() => print('bw')} testID="print-all-bw" />
         </>
       ) : null}
     </View>

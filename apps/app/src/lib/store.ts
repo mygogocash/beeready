@@ -727,6 +727,7 @@ function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: n
             await ensureSession();
             // A guest moving to their Google account refuses sets for a moment: try again soon.
             if (e.code === 'session_moved') retryAfterMove();
+            else syncAgain = true;
             continue; // retried on the next sync
           }
           throw e;

@@ -1,4 +1,4 @@
-import { KRU_CATALOG, type KruPartId, bangkokDay, formatThaiDate, kruPart, stripHighlights } from '@beeready/shared';
+import { type KruCatalog, type KruPartId, bangkokDay, formatThaiDate, kruPart, stripHighlights } from '@beeready/shared';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -8,26 +8,27 @@ import { ListHeader } from '@/components/kru/list-header';
 import { BackLink, KruPage } from '@/components/kru/page';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
-import { useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
+import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 
 /** How many questions one redo round holds (the Worker's default). */
 const REDO_BATCH = 20;
 
-function subjectTitle(partId: KruPartId, subjectId: string): string {
-  const part = kruPart(KRU_CATALOG, partId);
+function subjectTitle(catalog: KruCatalog, partId: KruPartId, subjectId: string): string {
+  const part = kruPart(catalog, partId);
   return part?.subjects.find((s) => s.id === subjectId)?.shortTitle ?? subjectId;
 }
 
 /** Mistake notebook (#44): lists wrong/blank questions (no answer key) and launches redo practice. */
 export default function MistakesPage() {
   const params = useLocalSearchParams<{ part?: string; subject?: string }>();
-  // One ภาค per page, like the practice history (L, 2026-12-19): ก and ข are separate.
-  const partId: KruPartId = params.part === 'b' ? 'b' : 'a';
+  // One ภาค per page, like the practice history (L, 2026-12-19): ก, ข and ค are separate.
+  const partId: KruPartId = params.part === 'b' || params.part === 'c' ? params.part : 'a';
   const [subjectFilter, setSubjectFilter] = useState<string>(params.subject ?? 'all');
   const [starting, setStarting] = useState(false);
 
   const me = useKruMe();
+  const { catalog } = useKruCatalog();
   const activePart = partId;
   const activeSubject = subjectFilter === 'all' ? undefined : subjectFilter;
 
@@ -48,7 +49,7 @@ export default function MistakesPage() {
   );
 
   const subjectTabs = useMemo(() => {
-    const subjects = kruPart(KRU_CATALOG, activePart)?.subjects ?? [];
+    const subjects = kruPart(catalog, activePart)?.subjects ?? [];
     return [
       { id: 'all', label: 'ทุกวิชา', count: list.data?.total ?? undefined },
       ...subjects.map((s) => ({
@@ -57,7 +58,7 @@ export default function MistakesPage() {
         count: list.data?.bySubject[s.id] ?? undefined,
       })),
     ];
-  }, [activePart, list.data]);
+  }, [catalog, activePart, list.data]);
 
   const startPractice = async () => {
     if (!me || starting) return;
@@ -88,7 +89,7 @@ export default function MistakesPage() {
     <KruPage testID="kru-mistakes">
       <BackLink href={`/kru/part?id=${partId}`} label="กลับ" />
       <ListHeader
-        tag={`สมุดข้อผิด · ${kruPart(KRU_CATALOG, partId)?.title ?? ''}`}
+        tag={`สมุดข้อผิด · ${kruPart(catalog, partId)?.title ?? ''}`}
         count={list.data ? `${total} ข้อ` : undefined}
         title="ทบทวนข้อที่เคยพลาด"
         sub={total > REDO_BATCH ? `ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง · ฝึกครั้งละ ${REDO_BATCH} ข้อ ทำจบแล้วกดฝึกต่อได้` : 'ตอบถูก 1 ครั้ง ข้อนั้นจะออกจากสมุดเอง'}
@@ -126,9 +127,9 @@ export default function MistakesPage() {
         {items.map((item, idx) => (
           <Card key={item.questionId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8" testID={`mistake-item-${idx}`}>
             <View className="min-w-[200px] flex-1">
-              <Text variant="h4">{stripHighlights(item.prompt ?? '') || `ข้อสอบ ${subjectTitle(item.partId, item.subjectId)}`}</Text>
+              <Text variant="h4">{stripHighlights(item.prompt ?? '') || `ข้อสอบ ${subjectTitle(catalog, item.partId, item.subjectId)}`}</Text>
               <Text variant="small" tone="muted">
-                {subjectTitle(item.partId, item.subjectId)} · {formatThaiDate(bangkokDay(item.updatedAt))}
+                {subjectTitle(catalog, item.partId, item.subjectId)} · {formatThaiDate(bangkokDay(item.updatedAt))}
               </Text>
             </View>
             <StatusTag status="error" label={`ผิด ${item.wrongCount} ครั้ง`} />

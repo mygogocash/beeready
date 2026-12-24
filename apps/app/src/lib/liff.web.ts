@@ -31,21 +31,14 @@ liff.use(new OpenWindow());
 const isBrowser = typeof window !== 'undefined';
 
 /**
- * The URL exactly as the browser loaded it. LIFF reads `liff.state` from location.search and the
- * in-LINE tokens from location.hash *asynchronously* inside liff.init(), so we keep a copy for
- * diagnostics and to detect a pending deep-link redirect.
+ * Kept empty for export compatibility so raw query/hash secrets (LINE `#access_token`,
+ * `#id_token`, `#context_token`, or `/reset-password?token=`) are never exposed on globals or
+ * module exports. LIFF reads `location.search`/`location.hash` directly inside `liff.init()`.
  */
-export const bootUrl = isBrowser ? window.location.href : '';
-const bootParams = isBrowser ? new URLSearchParams(window.location.search) : new URLSearchParams();
+export const bootUrl = '';
+const hasLiffState = isBrowser && new URLSearchParams(window.location.search).has('liff.state');
 /** liff.state present => liff.init() will location.replace() to the deep-link path and never resolve. */
-export const isLiffRedirect = bootParams.has('liff.state');
-if (isBrowser) {
-  // Exposed for the e2e probe (tools/probe-url.mjs) and for on-device debugging.
-  (window as unknown as { __BEE_LIFF_BOOT__?: unknown }).__BEE_LIFF_BOOT__ = {
-    href: window.location.href,
-    t: performance.now(),
-  };
-}
+export const isLiffRedirect = hasLiffState;
 
 let status: LiffStatus = { state: 'disabled' };
 const listeners = new Set<() => void>();

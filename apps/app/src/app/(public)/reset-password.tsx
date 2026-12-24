@@ -1,6 +1,6 @@
 import { WEAK_PASSWORD_MESSAGE, isWeakPassword } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Card, Sticker, Text, TextLink } from '@/components/bee';
@@ -10,14 +10,31 @@ import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { showDone } from '@/lib/kru-toast';
 
-/** Reset password (#47): reads ?token= from URL and sets a new password (min 8 chars). */
+/** Reset password (#47): reads ?token= from URL, moves it to memory, scrubs URL, and sets a new password (min 8 chars). */
 export default function ResetPassword() {
-  const { token, error: urlError } = useLocalSearchParams<{ token?: string; error?: string }>();
+  const { token: urlToken, error: urlError } = useLocalSearchParams<{ token?: string; error?: string }>();
+  const [token, setToken] = useState<string>(() => (typeof urlToken === 'string' ? urlToken : ''));
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
-  const [tokenInvalid, setTokenInvalid] = useState(!token || urlError === 'INVALID_TOKEN');
+  const [tokenInvalid, setTokenInvalid] = useState(() => !urlToken || urlError === 'INVALID_TOKEN');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location?.search ?? '');
+    const fromUrl = (typeof urlToken === 'string' && urlToken) || sp.get('token') || '';
+    const errFromUrl = urlError || sp.get('error') || '';
+    if (fromUrl) {
+      setToken((cur) => cur || fromUrl);
+      setTokenInvalid(errFromUrl === 'INVALID_TOKEN');
+    } else if (errFromUrl === 'INVALID_TOKEN') {
+      setTokenInvalid(true);
+    }
+    if (typeof window.history?.replaceState === 'function' && (sp.has('token') || sp.has('error'))) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, [urlToken, urlError]);
 
   const submit = async () => {
     if (!token) {

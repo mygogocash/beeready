@@ -1,4 +1,4 @@
-import { type KruQuizResponse, type LessonBlock, type LessonSource, LESSON_QUIZ_SIZE, kruLesson, kruSet, lessonOutline, lessonSetsOf, readingProgress } from '@beeready/shared';
+import { type KruQuizResponse, type LessonBlock, type LessonSource, LESSON_QUIZ_SIZE, isSafeExternalHttpUrl, kruLesson, kruSet, lessonOutline, lessonSetsOf, readingProgress } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
@@ -167,8 +167,11 @@ function LessonView({ id }: { id: string }) {
   const [trialOver, setTrialOver] = useState(false);
   const trialDone = useRef(false);
   // The section views (DOM nodes on web): measured against the viewport when the page scrolls, so
-  // a section counts as read only once it is really on screen.
+  // a section counts as read only once it is really on screen. On native, track layout y/height.
   const offsets = useRef<Record<string, unknown>>({});
+  const layouts = useRef<Record<string, { y: number; height: number }>>({});
+  const rowY = useRef(0);
+  const colY = useRef(0);
   const pending = useRef<Set<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingReader = useRef<string | null>(null);
@@ -269,16 +272,25 @@ function LessonView({ id }: { id: string }) {
     if (alive.current) setTrialOver(true);
   }
 
-  const onScroll = (_y: number, height: number) => {
+  const onScroll = (scrollY: number, height: number) => {
     const view = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : height;
-    const fresh = Object.entries(offsets.current)
-      .filter(([sid, node]) => {
-        // On screen now: its top above 80% of the view and its bottom not yet scrolled past the top
-        // (a jump to the end skips the sections in between, which are not read).
-        const r = viewportRect(node);
-        return r !== null && r.top < view * 0.8 && r.bottom > 0 && !seen.includes(sid);
-      })
-      .map(([sid]) => sid);
+    const fresh =
+      Platform.OS === 'web'
+        ? Object.entries(offsets.current)
+            .filter(([sid, node]) => {
+              // On screen now: its top above 80% of the view and its bottom not yet scrolled past the top
+              // (a jump to the end skips the sections in between, which are not read).
+              const r = viewportRect(node);
+              return r !== null && r.top < view * 0.8 && r.bottom > 0 && !seen.includes(sid);
+            })
+            .map(([sid]) => sid)
+        : Object.entries(layouts.current)
+            .filter(([sid, rect]) => {
+              const top = rowY.current + colY.current + rect.y - scrollY;
+              const bottom = top + rect.height;
+              return top < view * 0.8 && bottom > 0 && !seen.includes(sid);
+            })
+            .map(([sid]) => sid);
     if (!fresh.length) return;
     setSeen((s) => [...new Set([...s, ...fresh])]);
     // The queue belongs to the learner who read it: if the account changed, send the old queue
@@ -327,7 +339,12 @@ function LessonView({ id }: { id: string }) {
             <PrintRow lessonId={info.id} owner={me.user.id} paid={me.trial.state === 'paid'} />
           </>
         )}
-        <View className={writing ? 'flex-row justify-center' : 'flex-row flex-wrap gap-10 md:mt-6'}>
+        <View
+          className={writing ? 'flex-row justify-center' : 'flex-row flex-wrap gap-10 md:mt-6'}
+          onLayout={(e) => {
+            rowY.current = e.nativeEvent.layout.y;
+          }}
+        >
           {/* Phones (L pick 6A): no "ในบทนี้" box; a slim bar sticks to the top instead. */}
           {narrow ? null : (
           <View className="w-full gap-1 md:w-60" style={writing ? { display: 'none' } : undefined} testID="lesson-outline">
@@ -347,7 +364,12 @@ function LessonView({ id }: { id: string }) {
             </View>
           </View>
           )}
-          <View className={writing ? 'w-full max-w-[760px] gap-12' : 'min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12'}>
+          <View
+            className={writing ? 'w-full max-w-[760px] gap-12' : 'min-w-full sm:min-w-[300px] max-w-[760px] flex-1 gap-12'}
+            onLayout={(e) => {
+              colY.current = e.nativeEvent.layout.y;
+            }}
+          >
             {narrow && !writing ? (
               <View style={STICKY} className="-mx-4 -mb-6 border-b border-cocoa-200 bg-white px-4 py-2.5" testID="lesson-outline">
                 <View className="flex-row items-center justify-between gap-3">
@@ -364,7 +386,15 @@ function LessonView({ id }: { id: string }) {
               </View>
             ) : null}
             {doc.sections.map((s, i) => (
-              <View key={s.id} className="gap-4" ref={(n) => void (offsets.current[s.id] = n)}>
+              <View
+                key={s.id}
+                className="gap-4"
+                ref={(n) => void (offsets.current[s.id] = n)}
+                onLayout={(e) => {
+                  const { y, height } = e.nativeEvent.layout;
+                  layouts.current[s.id] = { y, height };
+                }}
+              >
                 <View className="flex-row items-center gap-3">
                   <NumberDot n={i + 1} size={30} />
                   <Text variant="h3" className="flex-1">
@@ -376,7 +406,15 @@ function LessonView({ id }: { id: string }) {
                 ))}
               </View>
             ))}
-            <View className="gap-5" ref={(n) => void (offsets.current.quiz = n)} testID="lesson-quiz">
+            <View
+              className="gap-5"
+              ref={(n) => void (offsets.current.quiz = n)}
+              onLayout={(e) => {
+                const { y, height } = e.nativeEvent.layout;
+                layouts.current.quiz = { y, height };
+              }}
+              testID="lesson-quiz"
+            >
               <View className="flex-row items-center gap-3">
                 <NumberDot n={doc.sections.length + 1} size={30} />
                 <Text variant="h3">ลองทำ {LESSON_QUIZ_SIZE} ข้อ</Text>
@@ -521,18 +559,21 @@ function LessonEnd({ sources }: { sources: readonly LessonSource[] }) {
       </View>
       {open ? (
         <View className="gap-1.5 pb-2" testID="lesson-sources-list">
-          {sources.map((s, i) => (
-            <Text
-              key={`${i}-${s.title}`}
-              variant="caption"
-              tone="muted"
-              className={s.url ? 'underline' : ''}
-              accessibilityRole={s.url ? 'link' : undefined}
-              onPress={s.url ? () => void Linking.openURL(s.url!).catch(() => undefined) : undefined}
-            >
-              {s.note ? `${s.title} · ${s.note}` : s.title}
-            </Text>
-          ))}
+          {sources.map((s, i) => {
+            const safeUrl = s.url && isSafeExternalHttpUrl(s.url) ? s.url : null;
+            return (
+              <Text
+                key={`${i}-${s.title}`}
+                variant="caption"
+                tone="muted"
+                className={safeUrl ? 'underline' : ''}
+                accessibilityRole={safeUrl ? 'link' : undefined}
+                onPress={safeUrl ? () => void Linking.openURL(safeUrl).catch(() => undefined) : undefined}
+              >
+                {s.note ? `${s.title} · ${s.note}` : s.title}
+              </Text>
+            );
+          })}
         </View>
       ) : null}
     </View>
@@ -542,12 +583,14 @@ function LessonEnd({ sources }: { sources: readonly LessonSource[] }) {
 /** "พิมพ์บทนี้": the lesson as A4 pages (lesson, ลองทำ 5 ข้อ, เฉลย) in colour or black and white. */
 function PrintRow({ lessonId, owner, paid }: { lessonId: string; owner: string; paid: boolean }) {
   const [busy, setBusy] = useState<'color' | 'bw' | null>(null);
+  if (Platform.OS !== 'web') return null;
   const print = (mode: 'color' | 'bw') => {
     setBusy(mode);
     openPrint({ lessonId }, mode, owner)
       .then((err) => {
         if (err) showToast(err, 'error');
       })
+      .catch(() => showToast('เปิดหน้าพิมพ์ไม่สำเร็จ ลองอีกครั้ง', 'error'))
       .finally(() => setBusy(null));
   };
   return (
@@ -555,8 +598,8 @@ function PrintRow({ lessonId, owner, paid }: { lessonId: string; owner: string; 
       <Text variant="small" tone="muted">
         {paid ? 'พิมพ์บทนี้ (A4)' : 'พิมพ์บทนี้ (A4) สำหรับแพ็กเกจแบบชำระเงิน'}
       </Text>
-      <Button variant="outline" size="sm" label="ฉบับสี" disabled={!paid} busy={busy === 'color'} onPress={() => print('color')} testID="print-color" />
-      <Button variant="outline" size="sm" label="ฉบับขาวดำ" disabled={!paid} busy={busy === 'bw'} onPress={() => print('bw')} testID="print-bw" />
+      <Button variant="outline" size="sm" label="ฉบับสี" disabled={!paid || busy !== null} busy={busy === 'color'} onPress={() => print('color')} testID="print-color" />
+      <Button variant="outline" size="sm" label="ฉบับขาวดำ" disabled={!paid || busy !== null} busy={busy === 'bw'} onPress={() => print('bw')} testID="print-bw" />
     </View>
   );
 }

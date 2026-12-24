@@ -70,6 +70,7 @@ function SoonBadge({ dark, narrow, testID }: { dark: boolean; narrow: boolean; t
 
 export default function KruHome() {
   const me = useKruMe();
+  const catalogState = useKruCatalog();
   // Signed in after picking a plan on /plans (every sign-in lands here): on to paying for it.
   const buying = usePlanIntent();
   const toCheckout = !!me?.profile && buying !== null;
@@ -85,13 +86,13 @@ export default function KruHome() {
         <Loading />
       </KruPage>
     );
-  return <HomeBody key={me.user.id} me={me} />;
+  return <HomeBody key={me.user.id} me={me} catalogState={catalogState} />;
 }
 
-function HomeBody({ me }: { me: KruMeResponse }) {
+function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: ReturnType<typeof useKruCatalog> }) {
   const narrow = useWindowDimensions().width < 700;
   const owner = me.user.id;
-  const { catalog, source: catalogSource, failed: catalogFailed, reload: reloadCatalog } = useKruCatalog();
+  const { catalog, source: catalogSource, failed: catalogFailed, reload: reloadCatalog } = catalogState;
   const analysis = useKruData(() => kruApi.analysis(owner), [], {
     toast: false,
   });

@@ -65,7 +65,6 @@ function shuffleCards(cards: KruFlashcard[]): KruFlashcard[] {
 export function FlashcardsScreen() {
   const touch = useTouchOnly();
   const params = useLocalSearchParams<{ part?: string; subject?: string; topic?: string }>();
-  const topics = params.topic ? params.topic.split(',') : null;
   const initialPart: PartFilter =
     params.part === 'a' || params.part === 'b' || params.part === 'c' ? params.part : 'all';
 
@@ -76,10 +75,17 @@ export function FlashcardsScreen() {
 
   const [partFilter, setPartFilter] = useState<PartFilter>(initialPart);
   const [subjectFilter, setSubjectFilter] = useState<string>(params.subject ?? 'all');
+  const [topicFilter, setTopicFilter] = useState<string | null>(params.topic ?? null);
   const [onlyMyMajor, setOnlyMyMajor] = useState(false);
   const [deckOrder, setDeckOrder] = useState<string[] | null>(null);
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+
+  useEffect(() => {
+    setTopicFilter(params.topic ?? null);
+  }, [params.topic]);
+
+  const topics = useMemo(() => (topicFilter ? topicFilter.split(',') : null), [topicFilter]);
 
   const feed = useKruData(() => kruApi.flashcards(), [], { toast: false });
   const allCards = feed.data?.cards ?? [];
@@ -129,13 +135,13 @@ export function FlashcardsScreen() {
     if (!deckOrder) return list;
     const rank = new Map(deckOrder.map((id, i) => [id, i]));
     return [...list].sort((a, b) => (rank.get(a.id) ?? 99999) - (rank.get(b.id) ?? 99999));
-  }, [partCards, subjectFilter, onlyMyMajor, learnerMajorId, deckOrder, params.topic]);
+  }, [partCards, subjectFilter, topics, onlyMyMajor, learnerMajorId, deckOrder]);
 
   // Reset cursor and flip state when filter changes.
   useEffect(() => {
     setIndex(0);
     setFlipped(false);
-  }, [partFilter, subjectFilter, onlyMyMajor]);
+  }, [partFilter, subjectFilter, topicFilter, onlyMyMajor]);
 
   // Keep index in bounds if data reloads.
   useEffect(() => {
@@ -246,6 +252,7 @@ export function FlashcardsScreen() {
             onChange={(next) => {
               setPartFilter(next as PartFilter);
               setSubjectFilter('all');
+              setTopicFilter(null);
               setOnlyMyMajor(false);
             }}
           />
@@ -262,7 +269,10 @@ export function FlashcardsScreen() {
                     key={chip.id}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    onPress={() => setSubjectFilter(chip.id)}
+                    onPress={() => {
+                      setSubjectFilter(chip.id);
+                      setTopicFilter(null);
+                    }}
                     testID={`flashcards-subject-${chip.id}`}
                     className={`min-h-[44px] justify-center rounded-full border px-4 py-2 ${
                       active ? 'border-sky-700 bg-sky-100' : 'border-cocoa-200 bg-white active:bg-hive-100'
@@ -322,6 +332,7 @@ export function FlashcardsScreen() {
                 onPress={() => {
                   setPartFilter('all');
                   setSubjectFilter('all');
+                  setTopicFilter(null);
                   setOnlyMyMajor(false);
                 }}
               />

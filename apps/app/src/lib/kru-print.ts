@@ -7,7 +7,9 @@
  * The tab is opened at once, inside the tap, so a popup blocker lets it through; it shows a short
  * "กำลังเตรียม…" note until the lesson arrives.
  */
-import { type KruPrintResponse, PRINT_BEES, type PrintAssets, type PrintBee, type PrintMode, renderPrintHtml } from '@beeready/shared';
+import type { KruPrintResponse } from '@beeready/shared';
+import { PRINT_BEES, type PrintAssets, type PrintBee, type PrintMode, renderPrintHtml } from '@beeready/shared/kru/print';
+import { Platform } from 'react-native';
 
 import { ApiError } from './api';
 import { kruApi, loadErrorMessage } from './kru-api';
@@ -41,7 +43,9 @@ export type PrintTarget = { lessonId: string } | { all: true; part?: 'a' | 'b' |
  * access, paid only), or null when the print tab opened.
  */
 export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: string): Promise<string | null> {
-  if (typeof window === 'undefined') return 'พิมพ์ได้บนเว็บเท่านั้น';
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.open !== 'function') {
+    return 'พิมพ์ได้บนเว็บเท่านั้น';
+  }
   const w = window.open('', '_blank');
   if (!w) return 'เบราว์เซอร์บล็อกหน้าต่างใหม่ อนุญาตป๊อปอัปแล้วลองอีกครั้ง';
   try {

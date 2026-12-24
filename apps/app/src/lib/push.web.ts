@@ -8,4 +8,5 @@ export async function enablePush(): Promise<boolean> {
   return false;
 }
 export async function syncPushToken(): Promise<void> {}
+export async function unregisterPushToken(): Promise<void> {}
 export function usePushRouting(_userId: string | null | undefined) {}

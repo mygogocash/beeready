@@ -38,87 +38,96 @@ function streakCheer(streak: number): { title: string; line: string; sticker: 'b
 export default function PartPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { catalog } = useKruCatalog();
-  const me = useKruMe();
   const part = kruPart(catalog, id ?? '');
+  if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" backTo="/kru" /></KruPage>;
+  if (part.format === 'portfolio') return <PartCPortfolio part={part} catalog={catalog} />;
+  return <PartPractice part={part} catalog={catalog} />;
+}
+
+/** ภาค ค: portfolio guide, Part C lessons, and SJT practice sets — avoids fetching unused practice/history/daily/flash/mistakes hooks. */
+function PartCPortfolio({ part, catalog }: { part: NonNullable<ReturnType<typeof kruPart>>; catalog: ReturnType<typeof useKruCatalog>['catalog'] }) {
   const analysis = useKruOwnedData((o) => kruApi.analysis(o));
-  const history = useKruOwnedData((o) => kruApi.history((part?.id ?? 'a') as KruPartId, o), [part?.id], { toast: false });
+  const lessons = useKruOwnedData((o) => kruApi.lessons(o));
+  const partSets = catalog.sets.filter((x) => x.partId === part.id);
+  const latest = analysis.data?.latestFull[part.id] ?? null;
+  const partCLessons = lessonsOf(catalog, 'c');
+  const sjtSets = partSets.filter(
+    (x) => x.subjectId === 'c-sjt' || x.topicIds.some((t) => t.startsWith('c-sjt')),
+  );
+  return (
+    <KruPage testID="kru-part">
+      <BackLink href="/kru" label="กลับ" />
+      <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
+      <Card tone="cream" size="card" className="gap-4" testID="part-c-portfolio-card">
+        <Highlight size="small">แฟ้มสะสมงานและสัมภาษณ์</Highlight>
+        <Text variant="h2">คู่มือจัดทำแฟ้มสะสมงาน (Portfolio Guide)</Text>
+        <Text variant="small" tone="muted">
+          ดูโครงสร้างแฟ้มทีละหมวด พร้อมตัวอย่างรายการเช็กและโน้ตส่วนตัวที่เก็บไว้ในเครื่องของคุณ
+        </Text>
+        <Button href="/kru/portfolio" variant="honey" label="เปิดคู่มือแฟ้มสะสมงาน" testID="part-c-portfolio-link" />
+      </Card>
+
+      {partCLessons.length > 0 ? (
+        <>
+          <SectionTitle
+            title="Lessons"
+            sub="บทเรียนเตรียมสัมภาษณ์ แฟ้มสะสมงาน และการสาธิตการสอน"
+            right={<TextLink href="/kru/lessons?part=c" label="ดูบทเรียนทั้งหมด" size="body" />}
+          />
+          <EdgeRow testID="part-c-lessons">
+            {partCLessons.slice(0, 8).map((l) => (
+              <LessonCard key={l.id} lesson={l} understanding={lessons.data?.understanding[l.id] ?? null} />
+            ))}
+          </EdgeRow>
+        </>
+      ) : null}
+
+      <SectionTitle
+        title="ฝึกสถานการณ์จำลอง (SJT)"
+        sub="ชุดฝึกสมรรถนะวิชาชีพ คุณธรรม จริยธรรม และแนวสัมภาษณ์"
+        right={sjtSets.length > 0 ? <Pill tone="cream">{`${sjtSets.length} ชุด`}</Pill> : undefined}
+      />
+      {sjtSets.length > 0 ? (
+        <View className="flex-row flex-wrap gap-3" testID="part-c-sjt-sets">
+          {sjtSets.map((x) => (
+            <Card key={x.id} tone="white" size="box" className="min-w-full flex-1 gap-3 sm:min-w-[260px]">
+              <View className="flex-row flex-wrap items-center justify-between gap-2">
+                <Pill tone="cream">{`${x.questionCount} ข้อ`}</Pill>
+              </View>
+              <Text variant="h4">{x.title}</Text>
+              <Button href={`/kru/set?id=${x.id}`} variant="dark" size="sm" label="เริ่มฝึกชุดนี้" testID={`sjt-set-${x.id}`} />
+            </Card>
+          ))}
+        </View>
+      ) : (
+        <Card tone="white" size="box" testID="part-c-sjt-empty">
+          <Text variant="small" tone="muted">
+            ชุดฝึกสถานการณ์จำลอง (SJT) กำลังเตรียมเนื้อหา เร็ว ๆ นี้
+          </Text>
+        </Card>
+      )}
+
+      <NumberedRow n="01" title="แฟลชการ์ดทบทวน" meta="หลักการและข้อควรจำภาค ค." href="/kru/flashcards?part=c" testID="part-flashcards-row" />
+    </KruPage>
+  );
+}
+
+function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof kruPart>>; catalog: ReturnType<typeof useKruCatalog>['catalog'] }) {
+  const me = useKruMe();
+  const analysis = useKruOwnedData((o) => kruApi.analysis(o));
+  const history = useKruOwnedData((o) => kruApi.history(part.id as KruPartId, o), [part.id], { toast: false });
   const lessons = useKruOwnedData((o) => kruApi.lessons(o));
   const daily = useKruOwnedData((o) => kruApi.daily(o), [], { toast: false });
-  const flash = useKruOwnedData(() => kruApi.flashcards(), [], { toast: false });
-  const mistakes = useKruOwnedData((o) => kruApi.mistakes(undefined, o), [], { toast: false });
+  const flash = useKruOwnedData(() => kruApi.flashcards({ partId: part.id as KruPartId }), [part.id], { toast: false });
+  const mistakes = useKruOwnedData((o) => kruApi.mistakes({ part: part.id as KruPartId }, o), [part.id], { toast: false });
   const [filter, setFilter] = useState<string>('overall');
 
-  if (!part) return <KruPage><ErrorState message="ไม่พบภาคนี้" backTo="/kru" /></KruPage>;
   const learnerMajorId = me?.profile?.majorId ?? null;
   const learnerMajor = learnerMajorId ? kruMajor(learnerMajorId) : undefined;
   const partSets = catalog.sets.filter((x) => x.partId === part.id);
   const hasSets = partSets.length > 0;
   const partReady = part.contentReady || hasSets;
   const latest = analysis.data?.latestFull[part.id] ?? null;
-
-  // ภาค ค: show portfolio link clearly, lessons strip, AND SJT (c-sjt) practice sets when available.
-  if (part.format === 'portfolio') {
-    const partCLessons = lessonsOf(catalog, 'c');
-    const sjtSets = partSets.filter(
-      (x) => x.subjectId === 'c-sjt' || x.topicIds.some((t) => t.startsWith('c-sjt')),
-    );
-    return (
-      <KruPage testID="kru-part">
-        <BackLink href="/kru" label="กลับ" />
-        <PartBanner partId={part.id} latestPct={latest ? attemptPct(latest) : null} />
-        <Card tone="cream" size="card" className="gap-4" testID="part-c-portfolio-card">
-          <Highlight size="small">แฟ้มสะสมงานและสัมภาษณ์</Highlight>
-          <Text variant="h2">คู่มือจัดทำแฟ้มสะสมงาน (Portfolio Guide)</Text>
-          <Text variant="small" tone="muted">
-            ดูโครงสร้างแฟ้มทีละหมวด พร้อมตัวอย่างรายการเช็กและโน้ตส่วนตัวที่เก็บไว้ในเครื่องของคุณ
-          </Text>
-          <Button href="/kru/portfolio" variant="honey" label="เปิดคู่มือแฟ้มสะสมงาน" testID="part-c-portfolio-link" />
-        </Card>
-
-        {partCLessons.length > 0 ? (
-          <>
-            <SectionTitle
-              title="Lessons"
-              sub="บทเรียนเตรียมสัมภาษณ์ แฟ้มสะสมงาน และการสาธิตการสอน"
-              right={<TextLink href="/kru/lessons?part=c" label="ดูบทเรียนทั้งหมด" size="body" />}
-            />
-            <EdgeRow testID="part-c-lessons">
-              {partCLessons.slice(0, 8).map((l) => (
-                <LessonCard key={l.id} lesson={l} understanding={lessons.data?.understanding[l.id] ?? null} />
-              ))}
-            </EdgeRow>
-          </>
-        ) : null}
-
-        <SectionTitle
-          title="ฝึกสถานการณ์จำลอง (SJT)"
-          sub="ชุดฝึกสมรรถนะวิชาชีพ คุณธรรม จริยธรรม และแนวสัมภาษณ์"
-          right={sjtSets.length > 0 ? <Pill tone="cream">{`${sjtSets.length} ชุด`}</Pill> : undefined}
-        />
-        {sjtSets.length > 0 ? (
-          <View className="flex-row flex-wrap gap-3" testID="part-c-sjt-sets">
-            {sjtSets.map((x) => (
-              <Card key={x.id} tone="white" size="box" className="min-w-full flex-1 gap-3 sm:min-w-[260px]">
-                <View className="flex-row flex-wrap items-center justify-between gap-2">
-                  <Pill tone="cream">{`${x.questionCount} ข้อ`}</Pill>
-                </View>
-                <Text variant="h4">{x.title}</Text>
-                <Button href={`/kru/set?id=${x.id}`} variant="dark" size="sm" label="เริ่มฝึกชุดนี้" testID={`sjt-set-${x.id}`} />
-              </Card>
-            ))}
-          </View>
-        ) : (
-          <Card tone="white" size="box" testID="part-c-sjt-empty">
-            <Text variant="small" tone="muted">
-              ชุดฝึกสถานการณ์จำลอง (SJT) กำลังเตรียมเนื้อหา เร็ว ๆ นี้
-            </Text>
-          </Card>
-        )}
-
-        <NumberedRow n="01" title="แฟลชการ์ดทบทวน" meta="หลักการและข้อควรจำภาค ค." href="/kru/flashcards?part=c" testID="part-flashcards-row" />
-      </KruPage>
-    );
-  }
 
   const pa = analysis.data?.analysis.parts.find((p) => p.partId === part.id);
   const isMyMajorLesson = (l: (typeof catalog.lessons)[number]) =>

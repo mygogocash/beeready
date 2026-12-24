@@ -59,8 +59,8 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
     for (const m of expandMarks(data.marks, first, last)) map.set(m.on, [...(map.get(m.on) ?? []), m]);
     return map;
   }, [data.marks, first, last]);
-  const dayMarks = expandMarks(data.marks, selected, selected);
-  const next = upcoming(data.marks, data.today, 5);
+  const dayMarks = useMemo(() => expandMarks(data.marks, selected, selected), [data.marks, selected]);
+  const next = useMemo(() => upcoming(data.marks, data.today, 5), [data.marks, data.today]);
   const shift = (d: number) => setYm(({ y, m }) => (m + d < 1 ? { y: y - 1, m: 12 } : m + d > 12 ? { y: y + 1, m: 1 } : { y, m: m + d }));
 
   return (
@@ -238,7 +238,13 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
     if (!busy) setV((o) => ({ ...o, ...p }));
   };
   const { catalog } = useKruCatalog();
-  const lessons = catalog.lessons.filter((l) => l.ready);
+  const { lessons, lessonTitleById, setIds, setTitleById } = useMemo(() => {
+    const readyLessons = catalog.lessons.filter((l) => l.ready);
+    const lMap = new Map(readyLessons.map((l) => [l.id, l.title]));
+    const sIds = catalog.sets.map((s) => s.id);
+    const sMap = new Map(catalog.sets.map((s) => [s.id, s.title]));
+    return { lessons: readyLessons.map((l) => l.id), lessonTitleById: lMap, setIds: sIds, setTitleById: sMap };
+  }, [catalog.lessons, catalog.sets]);
   const save = async () => {
     const who = ownerNow();
     if (!who) return setErrors(noOwner);
@@ -303,7 +309,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
           <Text variant="small" weight="medium">
             บทเรียน
           </Text>
-          <ChoiceChips groupLabel="บทเรียน" options={lessons.map((l) => l.id)} value={v.lessonId} label={(id) => lessons.find((l) => l.id === id)!.title} onChange={(lessonId) => set({ lessonId })} />
+          <ChoiceChips groupLabel="บทเรียน" options={lessons} value={v.lessonId} label={(id) => lessonTitleById.get(id) ?? id} onChange={(lessonId) => set({ lessonId })} />
           {errors.lessonId ? <Text variant="small" tone="danger">{errors.lessonId}</Text> : null}
         </View>
       ) : v.type === 'practice' ? (
@@ -311,7 +317,7 @@ function MarkPopup({ initial, onClose, onSaved }: { initial: { mark?: CalendarMa
           <Text variant="small" weight="medium">
             ชุดฝึก
           </Text>
-          <ChoiceChips groupLabel="ชุดฝึก" options={catalog.sets.map((s) => s.id)} value={v.setId} label={(id) => catalog.sets.find((s) => s.id === id)!.title} onChange={(setId) => set({ setId })} />
+          <ChoiceChips groupLabel="ชุดฝึก" options={setIds} value={v.setId} label={(id) => setTitleById.get(id) ?? id} onChange={(setId) => set({ setId })} />
           {errors.setId ? <Text variant="small" tone="danger">{errors.setId}</Text> : null}
         </View>
       ) : (
