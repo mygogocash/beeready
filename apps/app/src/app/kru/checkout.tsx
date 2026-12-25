@@ -1157,8 +1157,10 @@ function CheckoutPageOpen({ status }: { status: ReturnType<typeof useBillingStat
 
   const paid = (o?: PromptPayOrder) => {
     setRedirectError(null);
+    // The expected date first, then the one the server really stored (never the plan's days added a second time).
     setUntil(o?.passUntil ?? newUntil);
-    void refreshKruMe().catch(() => undefined);
+    if (o) void refreshKruMe().catch(() => undefined);
+    else void waitForPass();
     if (!o) setPopup('paid');
   };
 
