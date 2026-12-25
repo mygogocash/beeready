@@ -303,6 +303,18 @@ test.describe('consent', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 
+  test('a lesson begun before the account is known is still counted when finished', async ({ page }) => {
+    const rec = await record(page, { posthog: true });
+    // A slow connection: the first answer about the account comes after the lesson has started.
+    await page.route('**/api/me', async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
+    await onboard(page, () => id(page, 'consent-accept').click());
+    await playLesson(page);
+    await expect.poll(() => rec.events.some((e) => e.event === 'lesson_done'), { timeout: 20_000 }).toBe(true);
+  });
+
   test('after "ยอมรับทั้งหมด" the events reach PostHog with the server ID and no personal data', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
