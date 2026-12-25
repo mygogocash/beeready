@@ -52,7 +52,7 @@ import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } fro
 import { mintNativeAuthCode } from './auth-extensions';
 import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
-import { freeRoundRoutes } from './free-round';
+import { freeRoundRoutes, pruneFreePlays } from './free-round';
 import { promptpayRoutes } from './promptpay';
 import { adminLearnerRoutes } from './admin-learners';
 import { adminSlipRoutes } from './admin-slips';
@@ -1212,6 +1212,9 @@ export default {
         if (pruned.reports + pruned.verifications + pruned.bindings + pruned.evictions + pruned.sessions > 0) {
           console.log(JSON.stringify({ event: 'd1_prune', ...pruned }));
         }
+        // Free-round rows (nickname, answers) go after FREE_PLAY_DAYS, as the privacy page says.
+        const freePlays = await pruneFreePlays(env.DB, now);
+        if (freePlays > 0) console.log(JSON.stringify({ event: 'free_play_prune', deleted: freePlays }));
       } catch (e) {
         purgeError = purgeError ?? e;
         console.error(JSON.stringify({ event: 'd1_prune_failed', error: String(e) }));

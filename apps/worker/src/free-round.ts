@@ -433,3 +433,16 @@ async function rankOf(env: Env, round: number, player: string | null): Promise<F
   }
   return { round, total, minPlayers: min, open, me, gainForOneMore, top };
 }
+
+/** How long a day's free-round rows (nickname, answers, score) are kept. The privacy page says 90 days. */
+export const FREE_PLAY_DAYS = 90;
+
+/** Deletes free-round rows older than FREE_PLAY_DAYS, at most `limit` per run. Returns how many went. */
+export async function pruneFreePlays(db: D1Database, now = Date.now(), limit = 5000): Promise<number> {
+  const cutoff = now - FREE_PLAY_DAYS * 86_400_000;
+  const res = await db
+    .prepare(`DELETE FROM free_play WHERE rowid IN (SELECT rowid FROM free_play WHERE created_at < ?1 LIMIT ?2)`)
+    .bind(cutoff, limit)
+    .run();
+  return res.meta.changes ?? 0;
+}
