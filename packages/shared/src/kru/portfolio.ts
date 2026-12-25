@@ -235,7 +235,7 @@ export function sectionDone(p: PortfolioProgress, s: PortfolioSection): number {
 export function portfolioPct(p: PortfolioProgress): number {
   const total = PORTFOLIO_SECTIONS.reduce((n, s) => n + s.checklist.length, 0);
   const done = PORTFOLIO_SECTIONS.reduce((n, s) => n + sectionDone(p, s), 0);
-  return total ? Math.round((done / total) * 100) : 0;
+  return total ? Math.round((done * 100) / total) : 0;
 }
 
 export function toggleTick(p: PortfolioProgress, sectionId: string, index: number): PortfolioProgress {

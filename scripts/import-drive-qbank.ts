@@ -20,7 +20,7 @@
  *   bun run scripts/import-drive-qbank.ts --source <golden.jsonl> [--engine <engine_600m.py>] [--lessons <rag_curriculum_chunks.jsonl>] [--major-count 100] [--seed 42] [--out .cache/kru-r2] [--verify]
  *   bun run scripts/import-drive-qbank.ts --upload --bucket <name> [--confirm-remote-upload]
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -483,6 +483,16 @@ function buildSyntheticFixture(version: string): DriveImportBundle {
   });
 }
 
+const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+const SLUG_JSON_RE = /^[a-z0-9][a-z0-9-]*\.json$/;
+
+export function assertValidSlug(id: string, kind: string): string {
+  if (!SLUG_RE.test(id)) {
+    throw new Error(`Invalid ${kind} slug: ${JSON.stringify(id)} (must match ${SLUG_RE.source})`);
+  }
+  return id;
+}
+
 function writeBundle(bundle: DriveImportBundle, outDir: string): void {
   const tracksDir = join(outDir, 'tracks');
   if (existsSync(tracksDir)) {
@@ -497,6 +507,7 @@ function writeBundle(bundle: DriveImportBundle, outDir: string): void {
   if (bundle.lessons?.length) {
     mkdirSync(lessonsDir, { recursive: true });
     for (const lesson of bundle.lessons) {
+      assertValidSlug(lesson.lessonId, 'lessonId');
       writeFileSync(join(lessonsDir, `${lesson.lessonId}.json`), `${JSON.stringify(lesson, null, 2)}\n`);
     }
   }
@@ -504,18 +515,25 @@ function writeBundle(bundle: DriveImportBundle, outDir: string): void {
   writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(bundle.manifest, null, 2)}\n`);
   writeFileSync(join(outDir, 'flashcards.json'), `${JSON.stringify(bundle.flashcards, null, 2)}\n`);
   for (const shard of bundle.tracks) {
+    assertValidSlug(shard.trackId, 'trackId');
     writeFileSync(join(tracksDir, `${shard.trackId}.json`), `${JSON.stringify(shard, null, 2)}\n`);
   }
 }
 
-function exportAdminLessonDocs(bundle: DriveImportBundle, targetDir: string, outDir: string): void {
+export function exportAdminLessonDocs(bundle: DriveImportBundle, targetDir: string, outDir: string): void {
   const lessons = bundle.lessons ?? [];
   if (!lessons.length) {
     throw new Error('--export-admin-lessons requested, but bundle contains no lessons');
   }
   const resolvedTarget = resolve(targetDir);
+  const resolvedRoot = resolve(ROOT);
   const resolvedOut = resolve(outDir);
   const r2LessonsDir = resolve(outDir, 'lessons');
+  if (resolvedTarget === resolvedRoot || resolvedTarget === dirname(resolvedTarget) || existsSync(join(resolvedTarget, 'package.json'))) {
+    throw new Error(
+      `--export-admin-lessons (${resolvedTarget}) cannot target the repo root, filesystem root, or a directory containing package.json.`,
+    );
+  }
   if (resolvedTarget === resolvedOut || resolvedTarget === r2LessonsDir) {
     throw new Error(
       `--export-admin-lessons (${resolvedTarget}) must be separate from R2 bundle directory (${r2LessonsDir}) to avoid overwriting KruR2LessonFile shards.`,
@@ -523,11 +541,12 @@ function exportAdminLessonDocs(bundle: DriveImportBundle, targetDir: string, out
   }
   mkdirSync(resolvedTarget, { recursive: true });
   for (const file of readdirSync(resolvedTarget)) {
-    if (file.endsWith('.json')) {
+    if (SLUG_JSON_RE.test(file)) {
       rmSync(join(resolvedTarget, file), { force: true });
     }
   }
   for (const lesson of lessons) {
+    assertValidSlug(lesson.lessonId, 'lessonId');
     writeFileSync(join(resolvedTarget, `${lesson.lessonId}.json`), `${JSON.stringify(lesson.doc, null, 2)}\n`);
   }
   console.log(`Exported ${lessons.length} LessonDoc files for Payload Admin -> ${resolvedTarget}`);
@@ -586,13 +605,16 @@ function printSummary(bundle: DriveImportBundle, outDir: string): void {
 
 const BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
-function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket: string, local: boolean): string[][] {
+export const R2_UPLOAD_CONCURRENCY = 4;
+
+export function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket: string, local: boolean): string[][] {
   if (!BUCKET_RE.test(bucket)) {
     throw new Error(`Invalid R2 bucket name: ${bucket}`);
   }
   const scopeFlag = local ? '--local' : '--remote';
   const argvs: string[][] = [];
   for (const t of bundle.manifest.tracks) {
+    assertValidSlug(t.id, 'trackId');
     argvs.push([
       'wrangler', 'r2', 'object', 'put',
       `${bucket}/${kruTrackKey(t.id)}`,
@@ -602,6 +624,7 @@ function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket: string
     ]);
   }
   for (const l of bundle.lessons ?? []) {
+    assertValidSlug(l.lessonId, 'lessonId');
     argvs.push([
       'wrangler', 'r2', 'object', 'put',
       `${bucket}/${kruLessonKey(l.lessonId)}`,
@@ -627,8 +650,81 @@ function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket: string
   return argvs;
 }
 
-function formatBunxCommand(argv: string[]): string {
-  return ['bunx', ...argv.map((a) => (/^[A-Za-z0-9_./:-]+$/.test(a) ? a : JSON.stringify(a)))].join(' ');
+export function formatBunxCommand(argv: string[]): string {
+  return [
+    'bunx',
+    ...argv.map((a) => (/^[A-Za-z0-9_./:-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`)),
+  ].join(' ');
+}
+
+export async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  const concurrency = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+  let firstError: unknown;
+  let hasError = false;
+  const runners = Array.from({ length: concurrency }, async () => {
+    while (!hasError) {
+      const idx = nextIndex++;
+      if (idx >= items.length) return;
+      try {
+        await worker(items[idx]!, idx);
+      } catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+      }
+    }
+  });
+  await Promise.all(runners);
+  if (hasError) throw firstError;
+}
+
+function runBunxAsync(argv: string[], cwd: string): Promise<void> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn('bunx', argv, { stdio: ['ignore', 'pipe', 'pipe'], cwd });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); });
+    child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+    child.on('error', (err) => {
+      rejectPromise(new Error(`Failed to execute bunx: ${err.message}`));
+    });
+    child.on('close', (code) => {
+      if (code === 0) {
+        if (stdout.trim()) process.stdout.write(stdout);
+        resolvePromise();
+      } else {
+        const detail = (stderr || stdout).trim().slice(0, 600);
+        rejectPromise(
+          new Error(`Remote upload command failed (exit ${code}): ${formatBunxCommand(argv)}${detail ? `\n${detail}` : ''}`),
+        );
+      }
+    });
+  });
+}
+
+export async function uploadBundleArgvs(
+  argvs: string[][],
+  runOne: (argv: string[]) => Promise<void>,
+  concurrency = R2_UPLOAD_CONCURRENCY,
+): Promise<void> {
+  if (argvs.length === 0) return;
+  const manifestArgv = argvs[argvs.length - 1]!;
+  if (!manifestArgv[4]?.endsWith(`/${KRU_R2_MANIFEST_KEY}`)) {
+    throw new Error('Expected manifest.json upload to be the final R2 command');
+  }
+  const independent = argvs.slice(0, -1);
+  await runWithConcurrency(independent, concurrency, async (argv) => {
+    await runOne(argv);
+  });
+  // Strictly publish manifest.json only after every shard, lesson, and flashcards object succeeds.
+  await runOne(manifestArgv);
 }
 
 function printHelp(): void {
@@ -652,7 +748,7 @@ Options:
   --confirm-remote-upload   Explicit opt-in required before running remote R2 puts`);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     printHelp();
@@ -718,11 +814,18 @@ function main(): void {
     bundle = readBundleFromDisk(args.out);
   }
 
-  if (args.verify || args.fixture || args.source) {
-    const errors = verifyDriveImportBundle(bundle);
+  let verified = false;
+  const ensureVerified = (label: string) => {
+    if (verified) return;
+    const errors = verifyDriveImportBundle(bundle!);
     if (errors.length > 0) {
-      throw new Error(`Verification FAILED (${errors.length} error(s)):\n- ${errors.slice(0, 30).join('\n- ')}`);
+      throw new Error(`${label} (${errors.length} error(s)):\n- ${errors.slice(0, 30).join('\n- ')}`);
     }
+    verified = true;
+  };
+
+  if (args.verify || args.fixture || args.source) {
+    ensureVerified('Verification FAILED');
     printSummary(bundle, args.out);
     console.log('VERIFIED: manifest, all track shards, flashcards, lessons, uniqueness, and catalog merge OK.');
   }
@@ -732,6 +835,7 @@ function main(): void {
   }
 
   if (args.seedLocal) {
+    ensureVerified('Refusing local seed: verification failed');
     const bucket = args.bucket ?? DEFAULT_LOCAL_BUCKET;
     const argvs = r2UploadArgvs(bundle, args.out, bucket, true);
     console.log(`\nLocal R2 seed commands (${argvs.length} objects -> ${bucket}, --local only):`);
@@ -749,27 +853,19 @@ function main(): void {
       for (const argv of argvs) console.log(formatBunxCommand(argv));
       process.exit(0);
     }
-    const errors = verifyDriveImportBundle(bundle);
-    if (errors.length > 0) {
-      throw new Error(`Refusing remote upload: verification failed with ${errors.length} error(s)`);
-    }
-    for (const argv of argvs) {
+    ensureVerified('Refusing remote upload: verification failed');
+    const workerCwd = join(ROOT, 'apps/worker');
+    await uploadBundleArgvs(argvs, async (argv) => {
       console.log(`> ${formatBunxCommand(argv)}`);
-      const proc = spawnSync('bunx', argv, { stdio: 'inherit', cwd: join(ROOT, 'apps/worker') });
-      if (proc.error) {
-        throw new Error(`Failed to execute bunx: ${proc.error.message}`);
-      }
-      if (proc.status !== 0) {
-        throw new Error(`Remote upload command failed (exit ${proc.status}): ${formatBunxCommand(argv)}`);
-      }
-    }
+      await runBunxAsync(argv, workerCwd);
+    });
     console.log(`Uploaded ${argvs.length} objects to ${args.bucket}.`);
   }
 }
 
-try {
-  main();
-} catch (err) {
-  console.error((err as Error).message);
-  process.exit(1);
+if (import.meta.main) {
+  main().catch((err: unknown) => {
+    console.error((err as Error).message);
+    process.exit(1);
+  });
 }

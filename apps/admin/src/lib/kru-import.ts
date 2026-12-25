@@ -20,27 +20,34 @@ type SetsFile = { version: number; sets: Record<string, string[]> }
 type KruQuestionsFile = { id: string; version: number; sample?: boolean; questions: KeyedQuestion[] }
 
 async function ensureKruCatalog(payload: Payload) {
-  const existingExams = await payload.find({ collection: 'exams', where: { examId: { equals: KRU_CATALOG.examId } }, limit: 1, depth: 0, overrideAccess: true })
-  const examDoc =
-    existingExams.docs[0] ??
-    (await payload.create({
+  const [existingExams, existingSubjects, existingTopics] = await Promise.all([
+    payload.find({ collection: 'exams', pagination: false, depth: 0, select: { examId: true }, overrideAccess: true }),
+    payload.find({ collection: 'subjects', pagination: false, depth: 0, select: { subjectId: true }, overrideAccess: true }),
+    payload.find({ collection: 'topics', pagination: false, depth: 0, select: { topicId: true }, overrideAccess: true }),
+  ])
+  const examByCode = new Map(existingExams.docs.map((d) => [d.examId, d.id]))
+  const subjectIds = new Map(existingSubjects.docs.map((d) => [d.subjectId, d.id]))
+  const topicIds = new Map(existingTopics.docs.map((d) => [d.topicId, d.id]))
+
+  let examId = examByCode.get(KRU_CATALOG.examId)
+  if (examId === undefined) {
+    const examDoc = await payload.create({
       collection: 'exams',
       data: { examId: KRU_CATALOG.examId, title: KRU_CATALOG.title, available: true },
       overrideAccess: true,
-    }))
-  const subjectIds = new Map<string, number>()
-  const topicIds = new Map<string, number>()
+    })
+    examId = examDoc.id
+  }
 
   for (const part of KRU_CATALOG.parts) {
     for (const s of part.subjects) {
-      const foundSub = await payload.find({ collection: 'subjects', where: { subjectId: { equals: s.id } }, limit: 1, depth: 0, overrideAccess: true })
-      const subDoc =
-        foundSub.docs[0] ??
-        (await payload.create({
+      let subId = subjectIds.get(s.id)
+      if (subId === undefined) {
+        const subDoc = await payload.create({
           collection: 'subjects',
           data: {
             subjectId: s.id,
-            exam: examDoc.id,
+            exam: examId,
             title: s.title,
             shortTitle: s.shortTitle,
             fullMarks: s.fullMarks,
@@ -48,22 +55,23 @@ async function ensureKruCatalog(payload: Payload) {
             passPct: s.passPct ?? KRU_CATALOG.passPct,
           },
           overrideAccess: true,
-        }))
-      subjectIds.set(s.id, subDoc.id)
+        })
+        subId = subDoc.id
+        subjectIds.set(s.id, subId)
+      }
       for (const t of s.topics) {
-        const foundTopic = await payload.find({ collection: 'topics', where: { topicId: { equals: t.id } }, limit: 1, depth: 0, overrideAccess: true })
-        const topicDoc =
-          foundTopic.docs[0] ??
-          (await payload.create({
+        if (!topicIds.has(t.id)) {
+          const topicDoc = await payload.create({
             collection: 'topics',
-            data: { topicId: t.id, subject: subDoc.id, title: t.title },
+            data: { topicId: t.id, subject: subId, title: t.title },
             overrideAccess: true,
-          }))
-        topicIds.set(t.id, topicDoc.id)
+          })
+          topicIds.set(t.id, topicDoc.id)
+        }
       }
     }
   }
-  return { examId: examDoc.id, subjectIds, topicIds }
+  return { examId, subjectIds, topicIds }
 }
 
 export interface ImportKruOptions {
@@ -81,12 +89,15 @@ export async function importKruContent(payload: Payload, options: ImportKruOptio
 
   const questionsDir = path.join(KRU_DIR, 'questions')
   if (existsSync(questionsDir)) {
-    const { examId, subjectIds, topicIds } = await ensureKruCatalog(payload)
+    const [{ examId, subjectIds, topicIds }, existingQuestions] = await Promise.all([
+      ensureKruCatalog(payload),
+      payload.find({ collection: 'questions', pagination: false, depth: 0, select: { questionId: true }, overrideAccess: true }),
+    ])
+    const existingQuestionIds = new Set(existingQuestions.docs.map((d) => d.questionId))
     for (const file of readdirSync(questionsDir).filter((f) => f.endsWith('.json')).sort()) {
       const parsed = JSON.parse(readFileSync(path.join(questionsDir, file), 'utf8')) as KruQuestionsFile
       for (const q of parsed.questions) {
-        const found = await payload.find({ collection: 'questions', where: { questionId: { equals: q.id } }, limit: 1, depth: 0, overrideAccess: true })
-        if (found.docs.length) {
+        if (existingQuestionIds.has(q.id)) {
           report.existing++
           continue
         }
@@ -115,6 +126,7 @@ export async function importKruContent(payload: Payload, options: ImportKruOptio
             reportedByUsers: 0,
           },
         })
+        existingQuestionIds.add(q.id)
         report.questions++
       }
     }
@@ -125,6 +137,8 @@ export async function importKruContent(payload: Payload, options: ImportKruOptio
     throw new Error(`Lessons directory not found: ${lessonDir}`)
   }
   if (existsSync(lessonDir)) {
+    const existingLessons = await payload.find({ collection: 'lessons', pagination: false, depth: 0, select: { lessonId: true }, overrideAccess: true })
+    const existingLessonIds = new Set(existingLessons.docs.map((d) => d.lessonId))
     for (const file of readdirSync(lessonDir).filter((f) => f.endsWith('.json')).sort()) {
       const parsed = JSON.parse(readFileSync(path.join(lessonDir, file), 'utf8')) as LessonDoc | { doc: LessonDoc }
       const doc = 'doc' in parsed && parsed.doc && typeof parsed.doc === 'object' ? parsed.doc : (parsed as LessonDoc)
@@ -132,24 +146,26 @@ export async function importKruContent(payload: Payload, options: ImportKruOptio
       if (problems.length > 0) {
         throw new Error(`${file}: invalid lesson doc: ${problems.join('; ')}`)
       }
-      const found = await payload.find({ collection: 'lessons', where: { lessonId: { equals: doc.id } }, limit: 1, depth: 0, overrideAccess: true })
-      if (found.docs.length) {
+      if (existingLessonIds.has(doc.id)) {
         report.existing++
         continue
       }
       await payload.create({ collection: 'lessons', data: { lessonId: doc.id, status: 'published', doc: doc as never }, overrideAccess: true, context: { [IMPORT_KRU_CONTEXT]: true } })
+      existingLessonIds.add(doc.id)
       report.lessons++
     }
   }
 
   const { sets } = JSON.parse(readFileSync(path.join(KRU_DIR, 'sets.json'), 'utf8')) as SetsFile
+  const existingSets = await payload.find({ collection: 'practice-sets', pagination: false, depth: 0, select: { setId: true }, overrideAccess: true })
+  const existingSetIds = new Set(existingSets.docs.map((d) => d.setId))
   for (const [setId, questionIds] of Object.entries(sets)) {
-    const found = await payload.find({ collection: 'practice-sets', where: { setId: { equals: setId } }, limit: 1, depth: 0, overrideAccess: true })
-    if (found.docs.length) {
+    if (existingSetIds.has(setId)) {
       report.existing++
       continue
     }
     await payload.create({ collection: 'practice-sets', data: { setId, title: setId, status: 'published', questionIds }, overrideAccess: true, context: { [IMPORT_KRU_CONTEXT]: true } })
+    existingSetIds.add(setId)
     report.sets++
   }
   return report

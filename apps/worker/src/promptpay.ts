@@ -11,9 +11,9 @@ import {
 import type { Context, Hono } from 'hono';
 import qrcode from 'qrcode-generator';
 
-import { type BillingUser, grantPassRecord, passUntil } from './billing';
+import { type BillingUser, grantPassStatements, passUntil } from './billing';
 import type { Env } from './env';
-import { readJsonLimited } from './http';
+import { detectSlipImageType, readBytesLimited, readJsonLimited } from './http';
 import { notify } from './notices';
 import { activePricing, loadSettings } from './kru/settings';
 import { tokenMatches } from './reports';
@@ -108,6 +108,8 @@ export interface SlipRead {
   paidAt: number;
   /** Receiver account / proxy as printed (often masked, e.g. xxx-xxx-5678). */
   receiver: string[];
+  /** Receiver display names returned by EasySlip (Thai and/or English). */
+  receiverNames?: string[];
 }
 
 export type SlipResult = { ok: true; slip: SlipRead } | { ok: false; reason: 'unreadable' | 'unavailable' };
@@ -139,7 +141,13 @@ async function easySlipRead(env: Env, image: ArrayBuffer, type: string): Promise
       transRef?: string;
       date?: string;
       amount?: { amount?: number };
-      receiver?: { account?: { bank?: { account?: string }; proxy?: { account?: string } } };
+      receiver?: {
+        account?: {
+          name?: { th?: string; en?: string };
+          bank?: { account?: string };
+          proxy?: { account?: string };
+        };
+      };
     };
   };
   let json: EasySlipJson | null = null;
@@ -157,7 +165,11 @@ async function easySlipRead(env: Env, image: ArrayBuffer, type: string): Promise
   const paidAt = Date.parse(d.date);
   if (!Number.isFinite(paidAt)) return { ok: false, reason: 'unreadable' };
   const receiver = [d.receiver?.account?.proxy?.account, d.receiver?.account?.bank?.account].filter((x): x is string => typeof x === 'string');
-  return { ok: true, slip: { transRef: d.transRef, amount: d.amount.amount, paidAt, receiver } };
+  const receiverNames = [d.receiver?.account?.name?.th, d.receiver?.account?.name?.en]
+    .filter((x): x is string => typeof x === 'string')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return { ok: true, slip: { transRef: d.transRef, amount: d.amount.amount, paidAt, receiver, receiverNames } };
 }
 
 /** The receiver's printed account must end with the same last 4 digits as our PromptPay ID. */
@@ -167,12 +179,30 @@ function receiverMatches(env: Env, receiver: string[]): boolean | null {
   return receiver.some((r) => r.replace(/[^0-9]/g, '').endsWith(last4));
 }
 
+function normalizeName(s: string): string {
+  return s.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/** Fails closed to 'review' (null) when PROMPTPAY_RECEIVER_NAME is unset or slip carries no names. */
+function receiverNameMatches(env: Env, receiverNames: readonly string[] | undefined): boolean | null {
+  const configured = (env.PROMPTPAY_RECEIVER_NAME ?? '')
+    .split('|')
+    .map(normalizeName)
+    .filter(Boolean);
+  if (configured.length === 0) return null;
+  const names = (receiverNames ?? []).map(normalizeName).filter(Boolean);
+  if (names.length === 0) return null;
+  return names.some((n) => configured.some((tok) => n.includes(tok)));
+}
+
 export function checkSlip(env: Env, order: { amount_thb: number; created_at: number }, slip: SlipRead): SlipReason | 'review' | null {
   if (Math.abs(slip.amount - order.amount_thb) > 0.001) return 'amount';
   const rec = receiverMatches(env, slip.receiver);
   if (rec === false) return 'receiver';
+  const recName = receiverNameMatches(env, slip.receiverNames);
+  if (recName === false) return 'receiver';
   if (slip.paidAt < order.created_at - CLOCK_SKEW_MS) return 'too_old';
-  if (rec === null) return 'review';
+  if (rec === null || recName === null) return 'review';
   return null;
 }
 
@@ -189,6 +219,7 @@ interface OrderRow {
   reason: SlipReason | null;
   slip_amount: number | null;
   trans_ref: string | null;
+  slip_ref_hash: string | null;
   slip_key: string | null;
   paid_at: number | null;
 }
@@ -273,22 +304,25 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     if (now > row.created_at + SLIP_WINDOW_MS) return c.json({ error: 'order_expired' }, 410, noStore);
     const type = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
     if (!SLIP_TYPES.includes(type)) return c.json({ error: 'bad_image' }, 415, noStore);
-    const declared = Number(c.req.header('content-length') ?? '0');
-    if (declared > SLIP_MAX_BYTES) return c.json({ error: 'payload_too_large' }, 413, noStore);
-    const image = await c.req.arrayBuffer();
-    if (image.byteLength === 0) return c.json({ error: 'bad_image' }, 400, noStore);
-    if (image.byteLength > SLIP_MAX_BYTES) return c.json({ error: 'payload_too_large' }, 413, noStore);
+    const bodyRead = await readBytesLimited(c.req.raw, SLIP_MAX_BYTES);
+    if (!bodyRead.ok) return c.json({ error: bodyRead.tooLarge ? 'payload_too_large' : 'bad_image' }, bodyRead.tooLarge ? 413 : 400, noStore);
+    if (bodyRead.bytes.byteLength === 0) return c.json({ error: 'bad_image' }, 400, noStore);
+    const detected = detectSlipImageType(bodyRead.bytes);
+    if (!detected) return c.json({ error: 'bad_image' }, 415, noStore);
 
     const prevSlipKey = row.slip_key;
     const slipKey = `slips/${row.id}/${now}-${crypto.randomUUID().slice(0, 8)}`;
-    if (c.env.SLIP_R2) await c.env.SLIP_R2.put(slipKey, image, { httpMetadata: { contentType: type } });
+    if (c.env.SLIP_R2) await c.env.SLIP_R2.put(slipKey, bodyRead.bytes, { httpMetadata: { contentType: detected } });
 
-    const read = await slipVerifier.read(c.env, image, type);
+    const imageBuffer = bodyRead.bytes.buffer.slice(bodyRead.bytes.byteOffset, bodyRead.bytes.byteOffset + bodyRead.bytes.byteLength) as ArrayBuffer;
+    const read = await slipVerifier.read(c.env, imageBuffer, detected);
     let status: PromptPayStatus;
     let reason: SlipReason | null = null;
     let slipAmount: number | null = null;
     let transRef: string | null = null;
+    let slipRefHash: string | null = null;
     let paidAt: number | null = null;
+    let autoApproved = false;
     if (!read.ok) {
       // No slip API (or it is down): the team checks it; an unreadable picture can be sent again.
       status = read.reason === 'unavailable' ? 'review' : 'rejected';
@@ -297,30 +331,19 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
       const s = read.slip;
       slipAmount = s.amount;
       paidAt = s.paidAt;
-      const refHash = await hashTransRef(s.transRef);
-      const [usedHash, usedOrder] = await Promise.all([
-        c.env.DB.prepare('SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?').bind(refHash).first<{ trans_ref_hash: string }>(),
-        c.env.DB.prepare('SELECT id FROM pp_order WHERE trans_ref = ?').bind(s.transRef).first<{ id: string }>(),
+      slipRefHash = await hashTransRef(s.transRef);
+      const [usedRes, orderRes] = await c.env.DB.batch([
+        c.env.DB.prepare('SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?').bind(slipRefHash),
+        c.env.DB.prepare('SELECT id FROM pp_order WHERE trans_ref = ?').bind(s.transRef),
       ]);
+      const usedHash = (usedRes?.results[0] as { trans_ref_hash: string } | undefined) ?? null;
+      const usedOrder = (orderRes?.results[0] as { id: string } | undefined) ?? null;
       const isDuplicate = Boolean(usedHash) || (usedOrder !== null && usedOrder.id !== row.id);
       const check = isDuplicate ? 'duplicate' : checkSlip(c.env, row, s);
       if (check === null) {
-        // Atomically claim the slip hash before marking paid so account deletion or races cannot replay it.
-        const claim = await c.env.DB.prepare(
-          `INSERT INTO used_slip (trans_ref_hash, created_at)
-           SELECT ?1, ?2
-           WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status IN ('open', 'rejected'))
-           ON CONFLICT (trans_ref_hash) DO NOTHING`,
-        )
-          .bind(refHash, now, row.id)
-          .run();
-        if ((claim.meta.changes ?? 0) === 1) {
-          status = 'paid';
-          transRef = s.transRef;
-        } else {
-          status = 'rejected';
-          reason = 'duplicate';
-        }
+        status = 'paid';
+        transRef = s.transRef;
+        autoApproved = true;
       } else if (check === 'review') {
         status = 'review';
         transRef = s.transRef;
@@ -329,35 +352,60 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
         reason = check;
       }
     }
+
     const nextSlipKey = status === 'paid' ? null : c.env.SLIP_R2 ? slipKey : null;
-    try {
+    const markDuplicateFallback = async () => {
       await c.env.DB.prepare(
-        `UPDATE pp_order SET status = ?, reason = ?, slip_amount = ?, trans_ref = COALESCE(?, trans_ref), slip_key = ?, paid_at = ?, checked_at = ?
+        `UPDATE pp_order SET status = 'rejected', reason = 'duplicate', slip_ref_hash = COALESCE(?, slip_ref_hash), slip_key = ?, checked_at = ?
          WHERE id = ? AND status IN ('open', 'rejected')`,
       )
-        .bind(status, reason, slipAmount, transRef, nextSlipKey, paidAt, now, row.id)
+        .bind(slipRefHash, c.env.SLIP_R2 ? slipKey : null, now, row.id)
         .run();
+    };
+    try {
+      if (autoApproved && slipRefHash) {
+        // One atomic D1 batch so a slip hash can never be burned without marking the order paid and granting the pass.
+        const [upd] = await c.env.DB.batch([
+          c.env.DB.prepare(
+            `UPDATE pp_order SET status = 'paid', reason = NULL, slip_amount = ?1, trans_ref = ?2, slip_ref_hash = ?3, slip_key = NULL, paid_at = ?4, checked_at = ?5
+             WHERE id = ?6 AND status IN ('open', 'rejected')`,
+          ).bind(slipAmount, transRef, slipRefHash, paidAt, now, row.id),
+          c.env.DB.prepare(
+            `INSERT INTO used_slip (trans_ref_hash, created_at)
+             SELECT ?1, ?2
+             WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'paid' AND slip_ref_hash = ?1)`,
+          ).bind(slipRefHash, now, row.id),
+          ...grantPassStatements(
+            c.env.DB,
+            { id: row.id, userId: user.id, plan: row.plan as PassPlan, amount: row.amount_thb, paymentIntentId: null, method: 'promptpay' },
+            now,
+            { requirePaidOrderId: row.id },
+          ),
+        ]);
+        if ((upd?.meta.changes ?? 0) === 1) {
+          console.log(JSON.stringify({ event: 'promptpay_paid', outcome: 'granted' }));
+        }
+      } else {
+        await c.env.DB.prepare(
+          `UPDATE pp_order SET status = ?, reason = ?, slip_amount = ?, trans_ref = COALESCE(?, trans_ref), slip_ref_hash = COALESCE(?, slip_ref_hash), slip_key = ?, paid_at = ?, checked_at = ?
+           WHERE id = ? AND status IN ('open', 'rejected')`,
+        )
+          .bind(status, reason, slipAmount, transRef, slipRefHash, nextSlipKey, paidAt, now, row.id)
+          .run();
+      }
     } catch (e) {
-      // Unique trans_ref: the same slip was just used by another order. Guard status so a concurrent paid order is never overwritten.
+      // Unique constraint on trans_ref or used_slip.trans_ref_hash rolls back the whole batch.
       if (!String(e).includes('UNIQUE')) {
         await deleteSlipObject(c.env.SLIP_R2, slipKey);
         throw e;
       }
-      await c.env.DB.prepare(
-        `UPDATE pp_order SET status = 'rejected', reason = 'duplicate', checked_at = ? WHERE id = ? AND status IN ('open', 'rejected')`,
-      )
-        .bind(now, row.id)
-        .run();
+      await markDuplicateFallback();
     }
     const after = (await orderFor(c.env, row.id, user.id))!;
     // PDPA retention: keep only the active slip_key while in 'review' or 'rejected'; delete previous, orphan, and auto-paid slips.
     if (c.env.SLIP_R2) {
       if (prevSlipKey && prevSlipKey !== after.slip_key) await deleteSlipObject(c.env.SLIP_R2, prevSlipKey);
       if (slipKey !== after.slip_key) await deleteSlipObject(c.env.SLIP_R2, slipKey);
-    }
-    if (after.status === 'paid') {
-      const outcome = await grantPassRecord(c.env, { id: after.id, userId: user.id, plan: after.plan as PassPlan, amount: after.amount_thb, paymentIntentId: null }, now);
-      console.log(JSON.stringify({ event: 'promptpay_paid', outcome }));
     }
     return c.json(await view(c.env, after), 200, noStore);
   });
@@ -366,11 +414,20 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
   app.post('/billing/promptpay/:id/review', async (c) => {
     const user = await signedIn(c);
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+    if (await limited(c, user.id)) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
     const row = await orderFor(c.env, c.req.param('id'), user.id);
     if (!row) return c.json({ error: 'not_found' }, 404, noStore);
-    if ((row.status === 'rejected' && row.reason !== 'refunded') || row.status === 'open') {
-      await c.env.DB.prepare(`UPDATE pp_order SET status = 'review' WHERE id = ? AND (status = 'open' OR (status = 'rejected' AND COALESCE(reason, '') != 'refunded'))`).bind(row.id).run();
+    if (row.status === 'paid' || row.status === 'review') return c.json(await view(c.env, row), 200, noStore);
+    if (row.status === 'rejected' && row.reason === 'refunded') return c.json(await view(c.env, row), 200, noStore);
+    if (row.slip_key === null && (row.status === 'open' || !!c.env.SLIP_R2)) {
+      return c.json({ error: 'slip_required' }, 400, noStore);
     }
+    await c.env.DB.prepare(
+      `UPDATE pp_order SET status = 'review'
+       WHERE id = ? AND ((status = 'open' AND slip_key IS NOT NULL) OR (status = 'rejected' AND COALESCE(reason, '') != 'refunded'))`,
+    )
+      .bind(row.id)
+      .run();
     return c.json(await view(c.env, (await orderFor(c.env, row.id, user.id))!), 200, noStore);
   });
 
@@ -461,17 +518,10 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     const now = Date.now();
     const author = typeof parsed.data?.author === 'string' && parsed.data.author.trim() ? parsed.data.author.trim().slice(0, 80) : 'ทีม';
     if (action === 'approve') {
-      if (row.trans_ref) {
-        const refHash = await hashTransRef(row.trans_ref);
-        const claim = await c.env.DB.prepare(
-          `INSERT INTO used_slip (trans_ref_hash, created_at)
-           SELECT ?1, ?2
-           WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'review')
-           ON CONFLICT (trans_ref_hash) DO NOTHING`,
-        )
-          .bind(refHash, now, row.id)
-          .run();
-        if ((claim.meta.changes ?? 0) === 0) {
+      const refHash = row.slip_ref_hash ?? (row.trans_ref ? await hashTransRef(row.trans_ref) : null);
+      if (refHash) {
+        const used = await c.env.DB.prepare('SELECT 1 FROM used_slip WHERE trans_ref_hash = ?').bind(refHash).first();
+        if (used) {
           const rej = await c.env.DB.prepare(
             `UPDATE pp_order SET status = 'rejected', reason = 'duplicate', slip_key = NULL, checked_at = ? WHERE id = ? AND status = 'review'`,
           )
@@ -482,18 +532,48 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
           return c.json({ error: 'duplicate_slip' }, 409, noStore);
         }
       }
-      const upd = await c.env.DB.prepare(
-        `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?), slip_key = NULL, checked_at = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'review'`,
-      )
-        .bind(now, now, author, now, row.id)
-        .run();
-      if ((upd.meta.changes ?? 0) === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
-      const outcome = await grantPassRecord(
-        c.env,
-        { id: row.id, userId: row.user_id, plan: row.plan as PassPlan, amount: row.amount_thb, paymentIntentId: null },
-        now,
+      const stmts: D1PreparedStatement[] = [
+        c.env.DB.prepare(
+          `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?1), slip_key = NULL, slip_ref_hash = COALESCE(?2, slip_ref_hash), checked_at = ?1, decided_by = ?3, decided_at = ?1
+           WHERE id = ?4 AND status = 'review'`,
+        ).bind(now, refHash, author, row.id),
+      ];
+      if (refHash) {
+        stmts.push(
+          c.env.DB.prepare(
+            `INSERT INTO used_slip (trans_ref_hash, created_at)
+             SELECT ?1, ?2
+             WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'paid' AND slip_ref_hash = ?1)`,
+          ).bind(refHash, now, row.id),
+        );
+      }
+      stmts.push(
+        ...grantPassStatements(
+          c.env.DB,
+          { id: row.id, userId: row.user_id, plan: row.plan as PassPlan, amount: row.amount_thb, paymentIntentId: null, method: 'promptpay' },
+          now,
+          { requirePaidOrderId: row.id },
+        ),
       );
-      console.log(JSON.stringify({ event: 'promptpay_admin_approved', outcome }));
+      let updChanges = 0;
+      try {
+        const results = await c.env.DB.batch(stmts);
+        updChanges = results[0]?.meta.changes ?? 0;
+      } catch (e) {
+        if (!String(e).includes('UNIQUE')) throw e;
+        const curr = await c.env.DB.prepare('SELECT status FROM pp_order WHERE id = ?').bind(row.id).first<{ status: string }>();
+        if (curr?.status !== 'review') return c.json({ error: 'not_in_review' }, 409, noStore);
+        const rej = await c.env.DB.prepare(
+          `UPDATE pp_order SET status = 'rejected', reason = 'duplicate', slip_key = NULL, checked_at = ? WHERE id = ? AND status = 'review'`,
+        )
+          .bind(now, row.id)
+          .run();
+        if ((rej.meta.changes ?? 0) === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
+        await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+        return c.json({ error: 'duplicate_slip' }, 409, noStore);
+      }
+      if (updChanges === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
+      console.log(JSON.stringify({ event: 'promptpay_admin_approved', outcome: 'granted' }));
       await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
       // The learner waited for the team: tell them (inbox, push, LINE, email). Never fails the decision.
       const until = await passUntil(c.env, row.user_id).catch(() => null);

@@ -136,12 +136,91 @@ describe('validateAllCatalogues', () => {
     expect(result.issues.some((i) => i.code === 'unbalanced-answers')).toBe(true);
   });
 
-  it('catches leftover tool text markers', () => {
+  it('catches leftover tool text markers and attaches questionId regardless of key order', () => {
     const cat = makeBaseCatalogue();
     cat.questions[0].explanation = 'TODO: write proper explanation later';
-    cat.questions[1].prompt = 'Compute {{value}} + 2';
+    cat.questions[1] = {
+      prompt: 'Compute {{value}} + 2',
+      ...Object.fromEntries(Object.entries(cat.questions[1]).filter(([k]) => k !== 'prompt')),
+    } as (typeof cat.questions)[number];
     const result = validateAllCatalogues([cat]);
     const toolIssues = result.issues.filter((i) => i.code === 'tool-marker');
     expect(toolIssues.length).toBe(2);
+    expect(toolIssues.find((i) => i.message.includes('TODO'))?.questionId).toBe('t-01');
+    expect(toolIssues.find((i) => i.message.includes('{{value}}'))?.questionId).toBe('t-02');
+  });
+
+  it('verifies sequence specs and flags unsupported verify.type', () => {
+    const cat = makeBaseCatalogue();
+    cat.questions[0].verify = {
+      type: 'sequence',
+      sequence: [2, 5, 10, 17],
+      blankIndex: 2,
+      expr: '3^2 + 1',
+      expectedNumber: 10,
+      formulaNote: 'n^2 + 1',
+      distractorExprs: { '1': '2' },
+    };
+    expect(validateAllCatalogues([cat]).issues).toEqual([]);
+
+    cat.questions[1].verify = {
+      type: 'sequence',
+      sequence: [2, 4, 8],
+      blankIndex: 2,
+      expectedNumber: 12,
+      formulaNote: 'mismatch',
+    };
+    cat.questions[2].verify = {
+      type: 'mystery' as 'expr',
+      formulaNote: 'unsupported type',
+    };
+    const res = validateAllCatalogues([cat]);
+    expect(res.issues.some((i) => i.questionId === 't-02' && i.code === 'verify-sequence-mismatch')).toBe(true);
+    expect(res.issues.some((i) => i.questionId === 't-03' && i.code === 'verify-unsupported-type')).toBe(true);
+  });
+
+  it('guards missing explanation on chained questions without throwing', () => {
+    const cat = makeBaseCatalogue();
+    cat.methods.push({
+      id: 't-m02',
+      name: 'Multiply',
+      category: 'ratio',
+      pattern: 'a * r',
+      whenToUse: 'Ratio',
+      commonMistakes: ['wrong ratio'],
+    });
+    cat.questions[0] = {
+      ...cat.questions[0],
+      kind: 'chained',
+      methodIds: ['t-m01', 't-m02'],
+      lessonIds: ['l-1', 'l-2'],
+      explanation: undefined as unknown as string,
+      chain: {
+        step1: { lessonId: 'l-1', methodId: 't-m01', intermediate: '5', note: 'step 1' },
+        step2: { lessonId: 'l-2', methodId: 't-m02', finalAnswer: '10', note: 'step 2' },
+      },
+    };
+    const res = validateAllCatalogues([cat]);
+    expect(res.issues.some((i) => i.questionId === 't-01' && i.code === 'missing-explanation')).toBe(true);
+  });
+
+  it('validates forward and dangling reskin.seedId references in a first pass', () => {
+    const cat = makeBaseCatalogue();
+    cat.questions[0].kind = 'reskin';
+    cat.questions[0].reskin = {
+      seedId: 't-04',
+      keptStructure: 'same pattern',
+      changedElements: ['numbers', 'context'],
+    };
+    cat.questions[0].prompt = cat.questions[3].prompt; // identical to later seed t-04
+    cat.questions[1].kind = 'reskin';
+    cat.questions[1].reskin = {
+      seedId: 'does-not-exist',
+      keptStructure: 'same pattern',
+      changedElements: ['numbers', 'context'],
+    };
+    const res = validateAllCatalogues([cat]);
+    expect(res.issues.some((i) => i.questionId === 't-01' && i.code === 'reskin-identical-prompt')).toBe(true);
+    expect(res.issues.some((i) => i.questionId === 't-02' && i.code === 'unknown-reskin-seed')).toBe(true);
   });
 });

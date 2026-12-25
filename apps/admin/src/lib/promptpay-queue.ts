@@ -3,6 +3,10 @@
  * Reuses `SETTINGS_WRITE_TOKEN` and derives the strict HTTPS base URL from `SETTINGS_PUSH_URL`
  * (or `REPORTS_FEED_URL` by exact pathname replacement, matching `settings-push.ts`).
  */
+import { SLIP_MAX_BYTES } from '@beeready/shared'
+
+import { readBoundedSlipImage } from './slip-bytes'
+
 export const ORDER_ID_RE = /^pp_[0-9a-f]{32}$/
 
 /** The only two real failures (L, 2026-12-21); the Worker still accepts the older reasons. */
@@ -175,11 +179,18 @@ export async function fetchPromptPaySlip(
     })
     if (!res.ok) return { state: 'error', status: res.status, message: `The app answered ${res.status}.` }
     const rawType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
-    if (!ALLOWED_SLIP_TYPES.has(rawType)) {
+    if (!ALLOWED_SLIP_TYPES.has(rawType) && rawType !== 'image/heif') {
+      await res.body?.cancel().catch(() => {})
       return { state: 'error', status: 502, message: 'The app sent an unexpected image type.' }
     }
-    const bytes = await res.arrayBuffer()
-    return { state: 'ok', bytes, contentType: rawType }
+    const read = await readBoundedSlipImage(res, SLIP_MAX_BYTES, ALLOWED_SLIP_TYPES)
+    if (read.ok === false) {
+      if (read.reason === 'too_large') {
+        return { state: 'error', status: 413, message: 'The slip image exceeds the maximum allowed size.' }
+      }
+      return { state: 'error', status: 502, message: 'The app sent an unexpected image type.' }
+    }
+    return { state: 'ok', bytes: read.bytes, contentType: read.contentType }
   } catch {
     return { state: 'error', status: 502, message: 'The app could not be reached.' }
   }

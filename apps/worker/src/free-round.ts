@@ -57,6 +57,24 @@ const DECKS: { subjectId: string; dealt: (day: number) => number }[] = [
 const deckOf = (subjectId: string) =>
   [...kruQuestions.values()].filter((q) => q.subjectId === subjectId && q.topicId !== 'a-teacher-current').map((q) => q.id).sort();
 
+let cachedShuffledDecks: string[][] | null = null;
+let cachedPracticePool: string[] | null = null;
+const roundIdsCache = new Map<number, string[]>();
+const roundCache = new Map<number, FreeRound>();
+const ROUND_CACHE_MAX = 16;
+
+function shuffledDecks(): string[][] {
+  if (!cachedShuffledDecks) {
+    cachedShuffledDecks = DECKS.map(({ subjectId }, i) => shuffled(i, deckOf(subjectId)));
+  }
+  return cachedShuffledDecks;
+}
+
+function cachedPracticeIds(): string[] {
+  if (!cachedPracticePool) cachedPracticePool = practicePool();
+  return cachedPracticePool;
+}
+
 export function roundAt(now: number): number {
   return KRU_ROUND_BASE + Math.max(0, Math.floor((now - ROUND_EPOCH) / ROUND_MS));
 }
@@ -84,13 +102,26 @@ function shuffled(seed: number, pool: string[]): string[] {
 }
 
 export function roundIds(round: number): string[] {
-  if (round < KRU_ROUND_BASE) return shuffled(round, practicePool()).slice(0, ROUND_QUESTIONS);
-  const day = dayOf(round);
-  const ids = DECKS.flatMap(({ subjectId, dealt }, i) => {
-    const deck = shuffled(i, deckOf(subjectId));
-    return Array.from({ length: dealt(day + 1) - dealt(day) }, (_, k) => deck[(dealt(day) + k) % deck.length]!);
-  });
-  return shuffled(round, ids);
+  const cached = roundIdsCache.get(round);
+  if (cached) return cached;
+  let result: string[];
+  if (round < KRU_ROUND_BASE) {
+    result = shuffled(round, cachedPracticeIds()).slice(0, ROUND_QUESTIONS);
+  } else {
+    const day = dayOf(round);
+    const decks = shuffledDecks();
+    const ids = DECKS.flatMap(({ dealt }, i) => {
+      const deck = decks[i]!;
+      return Array.from({ length: dealt(day + 1) - dealt(day) }, (_, k) => deck[(dealt(day) + k) % deck.length]!);
+    });
+    result = shuffled(round, ids);
+  }
+  if (roundIdsCache.size >= ROUND_CACHE_MAX) {
+    const oldest = roundIdsCache.keys().next().value;
+    if (oldest !== undefined) roundIdsCache.delete(oldest);
+  }
+  roundIdsCache.set(round, result);
+  return result;
 }
 
 function roundQuestion(id: string) {
@@ -105,20 +136,29 @@ function publicQuestion(id: string): Question {
 }
 
 function roundOf(round: number): FreeRound {
-  return {
+  const cached = roundCache.get(round);
+  if (cached) return cached;
+  const built: FreeRound = {
     round,
     startsAt: ROUND_EPOCH + dayOf(round) * ROUND_MS,
     endsAt: ROUND_EPOCH + (dayOf(round) + 1) * ROUND_MS,
     questions: roundIds(round).map(publicQuestion),
   };
+  if (roundCache.size >= ROUND_CACHE_MAX) {
+    const oldest = roundCache.keys().next().value;
+    if (oldest !== undefined) roundCache.delete(oldest);
+  }
+  roundCache.set(round, built);
+  return built;
 }
 
 
 /**
  * The ranking time is the Worker's own clock, never the browser's. "เริ่มทำ" asks for a start token
- * (the round and the moment, signed with the Worker's secret); the grade request sends it back, and
- * the time taken is now minus that moment. A set cannot be sent faster than a person can read it
- * (MIN_MS_PER_QUESTION each), and a play without a valid token is graded but never ranked.
+ * (the round, player id when provided, and the moment, signed with the Worker's secret); the grade
+ * request sends it back, and the time taken is now minus that moment. A set cannot be sent faster
+ * than a person can read it (MIN_MS_PER_QUESTION each), and a play without a valid elapsed token
+ * bound to that player is neither ranked nor shown answerIndex.
  */
 export const MIN_MS_PER_QUESTION = 1500;
 
@@ -128,24 +168,41 @@ async function hmacHex(secret: string, text: string): Promise<string> {
   return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function freeStartToken(secret: string, round: number, startedAt: number): Promise<string> {
-  const body = `${round}.${startedAt}`;
+export async function freeStartToken(secret: string, round: number, startedAt: number, player?: string | null): Promise<string> {
+  const bound = cleanPlayer(player);
+  const body = bound ? `${round}.${startedAt}.${bound}` : `${round}.${startedAt}`;
   return `${body}.${await hmacHex(secret, body)}`;
 }
 
-/** The moment a valid token for this round was issued, or null. */
-export async function freeStartedAt(secret: string, round: number, token: unknown): Promise<number | null> {
-  if (typeof token !== 'string' || token.length > 100) return null;
+/** The moment a valid token for this round (and player, when bound/supplied) was issued, or null. */
+export async function freeStartedAt(secret: string, round: number, token: unknown, player?: string | null): Promise<number | null> {
+  if (typeof token !== 'string' || token.length > 200) return null;
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [r, at, mac] = parts as [string, string, string];
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const [r, at] = parts as [string, string];
   if (Number(r) !== round || !/^\d{10,16}$/.test(at)) return null;
-  const want = await hmacHex(secret, `${r}.${at}`);
+  const reqPlayer = cleanPlayer(player);
+  let body: string;
+  let mac: string;
+  if (parts.length === 4) {
+    const bound = parts[2]!;
+    mac = parts[3]!;
+    if (!reqPlayer || bound !== reqPlayer) return null;
+    body = `${r}.${at}.${bound}`;
+  } else {
+    // An unbound token cannot be redeemed for a named player (prevents cross-player token sharing).
+    if (reqPlayer) return null;
+    mac = parts[2]!;
+    body = `${r}.${at}`;
+  }
+  const want = await hmacHex(secret, body);
   if (want.length !== mac.length) return null;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ mac.charCodeAt(i);
   return diff === 0 ? Number(at) : null;
 }
+
+type FreeGradeResultItem = Omit<FreeRoundGradeResponse['results'][number], 'answerIndex'> & { answerIndex?: number };
 
 export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
   app.get('/free-round', (c) => {
@@ -161,14 +218,18 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     if (!(await c.env.ANSWER_CHECK_LIMIT.limit({ key: `free-start:${ip}` })).success) {
       return c.json({ error: 'too_many_checks' }, 429, { 'Retry-After': '60' });
     }
+    const parsed = await readJsonLimited<{ player?: unknown }>(c.req.raw, 4096, {});
+    if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_body' }, parsed.tooLarge ? 413 : 400);
+    const player = cleanPlayer(parsed.data?.player);
     const now = Date.now();
     const round = roundAt(now);
-    return c.json({ round, token: await freeStartToken(c.env.BETTER_AUTH_SECRET, round, now) }, 200, { 'Cache-Control': 'no-store' });
+    return c.json({ round, token: await freeStartToken(c.env.BETTER_AUTH_SECRET, round, now, player) }, 200, { 'Cache-Control': 'no-store' });
   });
 
   app.post('/free-round/grade', async (c) => {
     const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
-    if (!(await c.env.ANSWER_CHECK_LIMIT.limit({ key: `free:${ip}` })).success) {
+    // Tighter cap (TUTOR_USER_LIMIT = 20/min) than ANSWER_CHECK_LIMIT (60/min) to slow answer scraping.
+    if (!(await c.env.TUTOR_USER_LIMIT.limit({ key: `free-grade:${ip}` })).success) {
       return c.json({ error: 'too_many_checks' }, 429, { 'Retry-After': '60' });
     }
     const parsed = await readJsonLimited<Partial<FreeRoundGradeRequest>>(c.req.raw, 16 * 1024);
@@ -176,31 +237,37 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
       return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_answers' }, parsed.tooLarge ? 413 : 400);
     }
     const body = parsed.data;
-    const r = roundAt(Date.now());
+    const now = Date.now();
+    const r = roundAt(now);
     if (typeof body?.round !== 'number' || !Number.isInteger(body.round) || body.round < 0 || ![r, r - 1].some((x) => body.round === x || body.round === dayOf(x))) {
       return c.json({ error: 'round_over' }, 404);
     }
     const ids = roundIds(body.round);
     const answers = body.answers;
     if (!Array.isArray(answers) || answers.length !== ids.length) return c.json({ error: 'invalid_answers' }, 400);
-    // With a valid start token the time is the Worker's own. A set sent faster than a person can
-    // read it (or with no valid token) is only graded, never ranked: someone tapping through to see
-    // the result still gets it, instead of an error that repeats on every retry.
-    const startedAt = await freeStartedAt(c.env.BETTER_AUTH_SECRET, body.round, body.token);
-    const elapsed = startedAt === null ? null : Date.now() - startedAt;
+    // With a valid player-bound start token the time is the Worker's own. A set sent faster than a
+    // person can read it (or with no valid player-bound token) is graded but never ranked and omits
+    // answerIndex, so tapping through to see the score still works without leaking keys.
+    const player = cleanPlayer(body.player);
+    const startedAt = await freeStartedAt(c.env.BETTER_AUTH_SECRET, body.round, body.token, player);
+    const elapsed = startedAt === null ? null : now - startedAt;
     const takenMs = elapsed !== null && elapsed >= MIN_MS_PER_QUESTION * ids.length ? elapsed : null;
-    const results: FreeRoundGradeResponse['results'] = [];
+    const includeKey = takenMs !== null;
+    const results: FreeGradeResultItem[] = [];
     for (let i = 0; i < ids.length; i++) {
       const q = roundQuestion(ids[i]!)!;
       const choice = answers[i];
       if (choice !== null && (typeof choice !== 'number' || !Number.isInteger(choice) || choice < 0 || choice >= q.choices.length)) {
         return c.json({ error: 'invalid_choice' }, 400);
       }
-      results.push({ questionId: ids[i]!, correct: choice === q.answerIndex, answerIndex: q.answerIndex });
+      results.push({
+        questionId: ids[i]!,
+        correct: choice === q.answerIndex,
+        ...(includeKey ? { answerIndex: q.answerIndex } : {}),
+      });
     }
-    const out: FreeRoundGradeResponse = { results };
+    const out: Omit<FreeRoundGradeResponse, 'results'> & { results: FreeGradeResultItem[] } = { results };
     // The daily ranking: the first play of today's set by this visitor counts (a retake doesn't).
-    const player = cleanPlayer(body.player);
     if (player && body.round === r && takenMs !== null) {
       const score = results.filter((x) => x.correct).length;
       const ms = Math.min(takenMs, 6 * 3_600_000);
@@ -208,7 +275,7 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
       await c.env.DB.prepare(
         `INSERT OR IGNORE INTO free_play (round, player, nickname, education, major, attempt, score, ms, answers, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
       )
-        .bind(r, player, p.nickname, p.education, p.major, p.attempt, score, ms, JSON.stringify(answers), Date.now())
+        .bind(r, player, p.nickname, p.education, p.major, p.attempt, score, ms, JSON.stringify(answers), now)
         .run();
       out.rank = await rankOf(c.env, r, player);
     }
@@ -232,25 +299,44 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const db = c.env.DB;
     const where = major ? 'round = ?1 AND major = ?2' : 'round = ?1';
     const args = major ? [r, major] : [r];
-    const total = (await db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE ${where}`).bind(...args).first<{ n: number }>())?.n ?? 0;
-    const all = (await db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(r).first<{ n: number }>())?.n ?? 0;
-    if (all < minPlayers(c.env)) return c.json({ round: r, total, rows: [], me: null, nextOffset: null } satisfies FreeRankAllResponse, 200, { 'Cache-Control': 'no-store' });
-    const { results } = await db
-      .prepare(`SELECT player, nickname, score, ms FROM free_play WHERE ${where} ORDER BY score DESC, ms ASC, created_at ASC LIMIT 50 OFFSET ?${args.length + 1}`)
-      .bind(...args, offset)
-      .all<{ player: string; nickname: string; score: number; ms: number }>();
+    const min = minPlayers(c.env);
+    const stmts: D1PreparedStatement[] = [
+      db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE ${where}`).bind(...args),
+    ];
+    const allIdx = major ? stmts.push(db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(r)) - 1 : 0;
+    const rowsIdx =
+      stmts.push(
+        db
+          .prepare(`SELECT player, nickname, score, ms FROM free_play WHERE ${where} ORDER BY score DESC, ms ASC, created_at ASC LIMIT 50 OFFSET ?${args.length + 1}`)
+          .bind(...args, offset),
+      ) - 1;
+    const mineIdx = player
+      ? stmts.push(
+          db.prepare(`SELECT nickname, score, ms, created_at, major FROM free_play WHERE round = ?1 AND player = ?2`).bind(r, player),
+        ) - 1
+      : -1;
+    const batch = await db.batch(stmts);
+    const total = (batch[0]!.results[0] as { n: number } | undefined)?.n ?? 0;
+    const all = (batch[allIdx]!.results[0] as { n: number } | undefined)?.n ?? 0;
+    if (all < min) return c.json({ round: r, total, rows: [], me: null, nextOffset: null } satisfies FreeRankAllResponse, 200, { 'Cache-Control': 'no-store' });
+    const results = (batch[rowsIdx]!.results ?? []) as { player: string; nickname: string; score: number; ms: number }[];
     const rows: FreeRankRow[] = results.map((x, i) => ({ rank: offset + i + 1, nickname: x.nickname, score: x.score, ms: x.ms, ...(x.player === player ? { me: true } : {}) }));
     let me: FreeRankRow | null = null;
-    if (player) {
-      const mine = await db.prepare(`SELECT nickname, score, ms, created_at, major FROM free_play WHERE round = ?1 AND player = ?2`).bind(r, player).first<{ nickname: string; score: number; ms: number; created_at: number; major: string | null }>();
+    if (mineIdx >= 0) {
+      const mine = (batch[mineIdx]!.results[0] as { nickname: string; score: number; ms: number; created_at: number; major: string | null } | undefined) ?? null;
       if (mine && (!major || mine.major === major)) {
-        // Same order as the list: more right, then faster, then earlier.
-        const n = args.length;
-        const above = await db
-          .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE ${where} AND (score > ?${n + 1} OR (score = ?${n + 1} AND (ms < ?${n + 2} OR (ms = ?${n + 2} AND created_at < ?${n + 3}))))`)
-          .bind(...args, mine.score, mine.ms, mine.created_at)
-          .first<{ n: number }>();
-        me = { rank: (above?.n ?? 0) + 1, nickname: mine.nickname, score: mine.score, ms: mine.ms, me: true };
+        const onPage = rows.find((x) => x.me);
+        if (onPage) {
+          me = { rank: onPage.rank, nickname: mine.nickname, score: mine.score, ms: mine.ms, me: true };
+        } else {
+          // Same order as the list: more right, then faster, then earlier.
+          const n = args.length;
+          const above = await db
+            .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE ${where} AND (score > ?${n + 1} OR (score = ?${n + 1} AND (ms < ?${n + 2} OR (ms = ?${n + 2} AND created_at < ?${n + 3}))))`)
+            .bind(...args, mine.score, mine.ms, mine.created_at)
+            .first<{ n: number }>();
+          me = { rank: (above?.n ?? 0) + 1, nickname: mine.nickname, score: mine.score, ms: mine.ms, me: true };
+        }
       }
     }
     const body: FreeRankAllResponse = { round: r, total, rows, me, nextOffset: offset + rows.length < total ? offset + rows.length : null };
@@ -287,27 +373,45 @@ export function cleanProfile(p: unknown): { nickname: string; education: string 
 async function rankOf(env: Env, round: number, player: string | null): Promise<FreeRankResponse> {
   const db = env.DB;
   const min = minPlayers(env);
-  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(round).first<{ n: number }>())?.n ?? 0;
+  const stmts: D1PreparedStatement[] = [
+    db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(round),
+    db.prepare(`SELECT player, nickname, score, ms FROM free_play WHERE round = ?1 ORDER BY score DESC, ms ASC, created_at ASC LIMIT 7`).bind(round),
+  ];
+  if (player) {
+    stmts.push(
+      db.prepare(`SELECT nickname, score, ms, created_at, answers FROM free_play WHERE round = ?1 AND player = ?2`).bind(round, player),
+    );
+  }
+  const firstBatch = await db.batch(stmts);
+  const total = (firstBatch[0]!.results[0] as { n: number } | undefined)?.n ?? 0;
   const open = total >= min;
+  const topRows = (firstBatch[1]!.results ?? []) as { player: string; nickname: string; score: number; ms: number }[];
+  const top: FreeRankRow[] = open
+    ? topRows.map((x, i) => ({ rank: i + 1, nickname: x.nickname, score: x.score, ms: x.ms, ...(x.player === player ? { me: true } : {}) }))
+    : [];
+
   let me: FreeRankResponse['me'] = null;
   let gainForOneMore = 0;
   if (player) {
-    const mine = await db
-      .prepare(`SELECT nickname, score, ms, created_at, answers FROM free_play WHERE round = ?1 AND player = ?2`)
-      .bind(round, player)
-      .first<{ nickname: string; score: number; ms: number; created_at: number; answers: string }>();
+    const mine = (firstBatch[2]?.results[0] as { nickname: string; score: number; ms: number; created_at: number; answers: string } | undefined) ?? null;
     if (mine) {
-      const above = await db
-        .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1 AND (score > ?2 OR (score = ?2 AND (ms < ?3 OR (ms = ?3 AND created_at < ?4))))`)
-        .bind(round, mine.score, mine.ms, mine.created_at)
-        .first<{ n: number }>();
-      const rank = (above?.n ?? 0) + 1;
+      const rankStmts: D1PreparedStatement[] = [
+        db
+          .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1 AND (score > ?2 OR (score = ?2 AND (ms < ?3 OR (ms = ?3 AND created_at < ?4))))`)
+          .bind(round, mine.score, mine.ms, mine.created_at),
+      ];
       if (mine.score < ROUND_QUESTIONS) {
-        const better = await db
-          .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1 AND player != ?4 AND (score > ?2 OR (score = ?2 AND ms < ?3))`)
-          .bind(round, mine.score + 1, mine.ms, player)
-          .first<{ n: number }>();
-        gainForOneMore = Math.max(0, rank - ((better?.n ?? 0) + 1));
+        rankStmts.push(
+          db
+            .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1 AND player != ?4 AND (score > ?2 OR (score = ?2 AND ms < ?3))`)
+            .bind(round, mine.score + 1, mine.ms, player),
+        );
+      }
+      const rankBatch = await db.batch(rankStmts);
+      const rank = ((rankBatch[0]!.results[0] as { n: number } | undefined)?.n ?? 0) + 1;
+      if (rankBatch[1]) {
+        const better = (rankBatch[1].results[0] as { n: number } | undefined)?.n ?? 0;
+        gainForOneMore = Math.max(0, rank - (better + 1));
       }
       let answers: (number | null)[] = [];
       try {
@@ -326,14 +430,6 @@ async function rankOf(env: Env, round: number, player: string | null): Promise<F
         answers,
       };
     }
-  }
-  let top: FreeRankRow[] = [];
-  if (open) {
-    const { results } = await db
-      .prepare(`SELECT player, nickname, score, ms FROM free_play WHERE round = ?1 ORDER BY score DESC, ms ASC, created_at ASC LIMIT 7`)
-      .bind(round)
-      .all<{ player: string; nickname: string; score: number; ms: number }>();
-    top = results.map((x, i) => ({ rank: i + 1, nickname: x.nickname, score: x.score, ms: x.ms, ...(x.player === player ? { me: true } : {}) }));
   }
   return { round, total, minPlayers: min, open, me, gainForOneMore, top };
 }

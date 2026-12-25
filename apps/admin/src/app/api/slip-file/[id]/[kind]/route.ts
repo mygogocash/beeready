@@ -3,9 +3,14 @@ import { getPayload } from 'payload'
 
 import { hasRole } from '@/access'
 import { isValidOrderId } from '@/lib/promptpay-queue'
+import { isHeicMime } from '@/lib/slip-bytes'
 import { fetchSlipFile, SLIP_FILE_KINDS, type SlipFileKind } from '@/lib/slips'
 
-const NO_STORE = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
+const NO_STORE = {
+  'Cache-Control': 'private, no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "sandbox; default-src 'none'",
+}
 
 /** A slip image of one order (learner's slip, their extra slip, or our refund slip), for admins only. */
 export const GET = async (request: Request, context: { params: Promise<{ id: string; kind: string }> }) => {
@@ -18,6 +23,6 @@ export const GET = async (request: Request, context: { params: Promise<{ id: str
   const r = await fetchSlipFile(process.env as Record<string, string | undefined>, id, kind as SlipFileKind)
   if (r.ok === false) return Response.json({ error: 'Not available' }, { status: r.status, headers: NO_STORE })
   const headers: Record<string, string> = { 'Content-Type': r.type, ...NO_STORE }
-  if (r.type === 'image/heic') headers['Content-Disposition'] = `attachment; filename="${id}-${kind}.heic"`
+  if (isHeicMime(r.type)) headers['Content-Disposition'] = `attachment; filename="${id}-${kind}.heic"`
   return new Response(r.bytes, { status: 200, headers })
 }

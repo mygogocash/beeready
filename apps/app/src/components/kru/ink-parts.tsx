@@ -586,7 +586,12 @@ export function PlacedItem({
   const el = useRef<HTMLDivElement>(null);
   const pts = useRef(new Map<number, [number, number]>());
   const gesture = useRef<{ x: number; y: number; ix: number; iy: number; moved: boolean; dist?: number; scale: number } | null>(null);
-  const [live, setLive] = useState<{ x: number; y: number; scale: number } | null>(null);
+  const [live, setLiveState] = useState<{ x: number; y: number; scale: number } | null>(null);
+  const liveRef = useRef<{ x: number; y: number; scale: number } | null>(null);
+  const setLive = (next: { x: number; y: number; scale: number } | null) => {
+    liveRef.current = next;
+    setLiveState(next);
+  };
   const interactive = tool === 'text' || tool === 'sticker' || tool === 'eraser';
 
   useEffect(() => {
@@ -607,6 +612,7 @@ export function PlacedItem({
   }, [editing]);
 
   const pos = live ?? { x: item.x, y: item.y, scale: item.scale };
+  const currentPos = () => liveRef.current ?? { x: item.x, y: item.y, scale: item.scale };
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive) return;
     e.stopPropagation();
@@ -621,7 +627,7 @@ export function PlacedItem({
     else if (pts.current.size === 2 && gesture.current) {
       const [a, b] = [...pts.current.values()];
       gesture.current.dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      gesture.current.scale = pos.scale;
+      gesture.current.scale = currentPos().scale;
       gesture.current.moved = true;
     }
   };
@@ -629,36 +635,39 @@ export function PlacedItem({
     const g = gesture.current;
     if (!g || !pts.current.has(e.pointerId)) return;
     pts.current.set(e.pointerId, [e.clientX, e.clientY]);
+    const cur = currentPos();
     if (pts.current.size >= 2 && g.dist) {
       const [a, b] = [...pts.current.values()];
-      setLive({ x: pos.x, y: pos.y, scale: clampScale((g.scale * Math.hypot(a[0] - b[0], a[1] - b[1])) / g.dist) });
+      setLive({ x: cur.x, y: cur.y, scale: clampScale((g.scale * Math.hypot(a[0] - b[0], a[1] - b[1])) / g.dist) });
       return;
     }
     const dx = e.clientX - g.x;
     const dy = e.clientY - g.y;
     if (!g.moved && Math.hypot(dx, dy) < 4) return;
     g.moved = true;
-    setLive({ x: g.ix + dx, y: g.iy + dy, scale: pos.scale });
+    setLive({ x: g.ix + dx, y: g.iy + dy, scale: cur.scale });
   };
   const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pts.current.has(e.pointerId)) return;
     pts.current.delete(e.pointerId);
     const g = gesture.current;
+    const cur = liveRef.current;
     if (pts.current.size > 0) {
       // One finger left after a pinch: carry on dragging from here.
       if (g) {
         const [rest] = [...pts.current.values()];
+        const base = cur ?? { x: item.x, y: item.y, scale: item.scale };
         g.x = rest[0];
         g.y = rest[1];
-        g.ix = pos.x;
-        g.iy = pos.y;
+        g.ix = base.x;
+        g.iy = base.y;
         g.dist = undefined;
       }
       return;
     }
     gesture.current = null;
-    if (g?.moved && live) {
-      onChange({ ...item, x: Math.round(live.x), y: Math.round(live.y), scale: Math.round(live.scale * 100) / 100 });
+    if (g?.moved && cur) {
+      onChange({ ...item, x: Math.round(cur.x), y: Math.round(cur.y), scale: Math.round(cur.scale * 100) / 100 });
       setLive(null);
     } else if (item.kind === 'text' && tool === 'text') onEdit(item.id);
     setLive(null);

@@ -186,6 +186,9 @@ export const PUBLIC_PACK_FIELDS = [
 /** Fields that hold the answer key. They must never appear in a pack served to the browser. */
 export const ANSWER_FIELDS = ['answerIndex', 'explanation', 'steps', 'calc', 'diagram', 'refRule', 'trapNote'] as const satisfies readonly (keyof KeyedQuestion)[];
 
+/** Answer-only fields plus print/legacy aliases that must never leak in public JSON or HTML. */
+export const FORBIDDEN_ANSWER_FIELDS = [...ANSWER_FIELDS, 'wrongWhy', 'ref_rule', 'trap_note'] as const;
+
 function pick<T extends object>(source: T, fields: readonly string[]): Partial<T> {
   const out: Record<string, unknown> = {};
   for (const f of fields) {
@@ -275,7 +278,17 @@ export function subjectOfTopic(exam: ExamInfo, topicId: string): SubjectInfo | u
   return exam.subjects?.find((s) => s.topics.some((t) => t.id === topicId));
 }
 
-/** Mock-exam minutes in proportion to the real exam, rounded to whole minutes (at least 1). */
+/** Mock-exam minutes in proportion to the real exam, rounded to whole minutes (at least 1, or 0 for invalid inputs). */
 export function proportionalMinutes(questionCount: number, realQuestionCount: number, realMinutes: number): number {
+  if (
+    !Number.isFinite(questionCount) ||
+    !Number.isFinite(realQuestionCount) ||
+    !Number.isFinite(realMinutes) ||
+    realQuestionCount <= 0 ||
+    questionCount <= 0 ||
+    realMinutes <= 0
+  ) {
+    return 0;
+  }
   return Math.max(1, Math.round((questionCount * realMinutes) / realQuestionCount));
 }

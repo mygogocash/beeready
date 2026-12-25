@@ -1,4 +1,6 @@
+import { sql } from 'drizzle-orm';
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { user } from './auth-schema';
 
 /**
  * One row per paid pass (billing.ts). `id` is the Stripe Checkout session ID, so a redelivered
@@ -30,6 +32,9 @@ export const pass = sqliteTable(
     index('pass_user_id_idx').on(t.userId),
     index('pass_plan_idx').on(t.plan),
     index('pass_payment_intent_idx').on(t.paymentIntentId),
+    index('pass_user_revoked_expires_idx').on(t.userId, t.revokedAt, t.expiresAt),
+    index('pass_slip_at_idx').on(t.slipAt).where(sql`${t.slipKey} IS NOT NULL`),
+    index('pass_created_at_idx').on(t.createdAt),
   ],
 );
 
@@ -56,7 +61,11 @@ export const promoClaim = sqliteTable(
     /** The promo this claim came from (PromoRun.id); null = the launch promo. */
     promoId: text('promo_id'),
   },
-  (t) => [index('promo_claim_kind_idx').on(t.kind), index('promo_claim_promo_idx').on(t.promoId)],
+  (t) => [
+    index('promo_claim_kind_idx').on(t.kind),
+    index('promo_claim_promo_idx').on(t.promoId),
+    index('promo_claim_kind_promo_idx').on(t.kind, t.promoId),
+  ],
 );
 
 /** Direct PromptPay orders (promptpay.ts). `trans_ref` is the bank's slip reference: unique, so one slip pays once. */
@@ -75,6 +84,8 @@ export const ppOrder = sqliteTable(
     slipAmount: real('slip_amount'),
     transRef: text('trans_ref'),
     slipKey: text('slip_key'),
+    /** SHA-256 hex digest of EasySlip transRef (persisted on rejected orders for replay prevention). */
+    slipRefHash: text('slip_ref_hash'),
     paidAt: integer('paid_at'),
     checkedAt: integer('checked_at'),
     /** The team member who settled the order (admin-slips.ts); null = the slip check settled it. */
@@ -87,7 +98,12 @@ export const ppOrder = sqliteTable(
     refundKey: text('refund_key'),
     refundThb: real('refund_thb'),
   },
-  (t) => [uniqueIndex('pp_order_trans_ref_idx').on(t.transRef), index('pp_order_user_idx').on(t.userId), index('pp_order_status_idx').on(t.status)],
+  (t) => [
+    uniqueIndex('pp_order_trans_ref_idx').on(t.transRef),
+    index('pp_order_user_idx').on(t.userId),
+    index('pp_order_status_idx').on(t.status),
+    index('pp_order_status_created_idx').on(t.status, t.createdAt),
+  ],
 );
 
 /**
@@ -97,4 +113,16 @@ export const ppOrder = sqliteTable(
 export const usedSlip = sqliteTable('used_slip', {
   transRefHash: text('trans_ref_hash').primaryKey(),
   createdAt: integer('created_at').notNull(),
+});
+
+/**
+ * The plan an account picked on a package card before signing up (signup-plan.ts).
+ */
+export const signupPlan = sqliteTable('signup_plan', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  plan: text('plan').notNull(),
+  createdAt: integer('created_at').notNull(),
+  freeAt: integer('free_at'),
 });

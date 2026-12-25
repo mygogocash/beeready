@@ -38,6 +38,14 @@ export async function detectedUploadType(data: Uint8Array | undefined): Promise<
   return (await fileTypeFromBuffer(data))?.mime ?? null
 }
 
+function parseMediaId(id: unknown): number {
+  const numId = typeof id === 'number' ? id : typeof id === 'string' && id.trim() !== '' ? Number(id) : NaN
+  if (!Number.isInteger(numId) || numId <= 0) {
+    throw new APIError('Invalid media id.', 400, null, true)
+  }
+  return numId
+}
+
 export const Media: CollectionConfig = {
   slug: 'media',
   access: {
@@ -55,6 +63,7 @@ export const Media: CollectionConfig = {
       async ({ args, operation, req }) => {
         if ((operation !== 'create' && operation !== 'update') || !req.file) return args
         const id = (args as { id?: number | string }).id
+        let mediaId: number | undefined
         if (operation === 'update') {
           if (!id) {
             throw new APIError('Bulk file updates are not allowed.', 400, null, true)
@@ -62,6 +71,7 @@ export const Media: CollectionConfig = {
           if (!hasRole(req.user, 'admin')) {
             throw new APIError('Only an admin can replace the file of an existing image: upload a new one instead.', 403, null, true)
           }
+          mediaId = parseMediaId(id)
         }
         // The same type and file name that beforeChange will check, worked out the way Payload does.
         const detected = await detectedUploadType(req.file.data)
@@ -70,7 +80,7 @@ export const Media: CollectionConfig = {
           : 'This file is not a PNG, JPEG, WebP or GIF image.'
         if (problem) throw new APIError(problem, 400, null, true)
         // Fence the record before Payload touches its file (see record-lock.ts).
-        if (operation === 'update' && id != null) await fenceWrite(req.payload, req.context, 'media', Number(id))
+        if (operation === 'update' && mediaId !== undefined) await fenceWrite(req.payload, req.context, 'media', mediaId)
         return args
       },
     ],
@@ -97,25 +107,29 @@ export const Media: CollectionConfig = {
       // Last: a change waits for (or is fenced by) the image's lock, so it cannot land between a
       // studio action's check of the image and its write.
       async ({ data, operation, originalDoc, req, context }) => {
-        if (operation === 'update' && originalDoc?.id != null) await fenceWrite(req.payload, context, 'media', Number(originalDoc.id))
+        if (operation === 'update' && originalDoc?.id != null) await fenceWrite(req.payload, context, 'media', parseMediaId(originalDoc.id))
         return data
       },
     ],
     afterChange: [
       async ({ doc, operation, req, context }) => {
-        if (operation === 'update') await releaseFenced(req.payload, context, 'media', Number(doc.id))
+        if (operation === 'update') {
+          const numId = Number(doc.id)
+          await releaseFenced(req.payload, context, 'media', Number.isInteger(numId) ? numId : undefined)
+        }
         return doc
       },
     ],
     // Runs before Payload deletes the stored files, so a delete never reaches a replaced image.
     beforeDelete: [
       async ({ id, req, context }) => {
-        await fenceWrite(req.payload, context, 'media', Number(id))
+        await fenceWrite(req.payload, context, 'media', parseMediaId(id))
       },
     ],
     afterDelete: [
       async ({ id, req, context }) => {
-        await releaseFenced(req.payload, context, 'media', Number(id))
+        const numId = Number(id)
+        await releaseFenced(req.payload, context, 'media', Number.isInteger(numId) ? numId : undefined)
       },
     ],
     afterError: [

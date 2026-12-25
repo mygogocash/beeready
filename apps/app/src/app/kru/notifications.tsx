@@ -1,4 +1,4 @@
-import { NOTICE_ART, type Notice, bangkokDay, noticeGroup } from '@beeready/shared';
+import { NOTICE_ART, type Notice, bangkokDay, isSafeInternalPath, noticeGroup } from '@beeready/shared';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -18,13 +18,14 @@ import { readNotices, refreshNotices, useNotices } from '@/lib/kru-notices';
  */
 export default function NotificationsPage() {
   const me = useKruMe();
-  const inbox = useNotices(me?.user.id);
+  const userId = me?.user.id;
+  const inbox = useNotices(userId);
   const [tabs, setTabs] = useState(false);
   useEffect(() => setTabs(showTabBar()), []);
   useFocusEffect(
     useCallback(() => {
-      void refreshNotices(true);
-    }, []),
+      if (userId) void refreshNotices(true, userId);
+    }, [userId]),
   );
   const today = bangkokDay(Date.now());
   const groups: [string, Notice[]][] = [];
@@ -35,8 +36,8 @@ export default function NotificationsPage() {
     else groups.push([label, [n]]);
   }
   const open = (n: Notice) => {
-    if (!n.readAt) void readNotices([n.id]);
-    if (n.href) router.push(n.href as never);
+    if (!n.readAt) void readNotices([n.id], userId);
+    if (isSafeInternalPath(n.href)) router.push(n.href as never);
   };
 
   return (
@@ -58,13 +59,13 @@ export default function NotificationsPage() {
         {inbox.unread > 0 ? (
           <View className="flex-row items-center justify-between gap-3">
             <Highlight size="small">{`ใหม่ ${inbox.unread}`}</Highlight>
-            <TextLink label="อ่านแล้วทั้งหมด" onPress={() => void readNotices()} testID="notice-read-all" />
+            <TextLink label="อ่านแล้วทั้งหมด" onPress={() => void readNotices(undefined, userId)} testID="notice-read-all" />
           </View>
         ) : null}
       </View>
 
       {inbox.items === null && !inbox.error ? <Loading /> : null}
-      {inbox.items === null && inbox.error ? <ErrorState message="โหลดการแจ้งเตือนไม่สำเร็จ" onRetry={() => void refreshNotices(true)} /> : null}
+      {inbox.items === null && inbox.error ? <ErrorState message="โหลดการแจ้งเตือนไม่สำเร็จ" onRetry={() => userId && void refreshNotices(true, userId)} /> : null}
       {inbox.items && inbox.items.length === 0 ? (
         <EmptyState
           testID="notices-empty"
@@ -99,10 +100,11 @@ function hhmm(ms: number): string {
 function NoticeRow({ n, first, onPress }: { n: Notice; first: boolean; onPress: () => void }) {
   const art = (n.art ?? NOTICE_ART[n.kind]) as StickerName;
   const unread = !n.readAt;
+  const hasSafeHref = isSafeInternalPath(n.href);
   return (
     <Pressable
       testID={`notice-${n.id}`}
-      accessibilityRole={n.href ? 'link' : 'button'}
+      accessibilityRole={hasSafeHref ? 'link' : 'button'}
       accessibilityLabel={`${unread ? 'ใหม่ ' : ''}${n.title} ${n.body}`}
       onPress={onPress}
       className={`flex-row items-start gap-3 px-4 py-3.5 active:bg-hive-200 ${first ? '' : 'border-t border-[#EADFD3]'} ${unread ? 'bg-hive-50' : 'bg-white'}`}
@@ -117,7 +119,7 @@ function NoticeRow({ n, first, onPress }: { n: Notice; first: boolean; onPress: 
         <Text variant="small" className="text-[#5B4636]">
           {n.body}
         </Text>
-        {n.go && n.href ? (
+        {n.go && hasSafeHref ? (
           <View className="mt-1 flex-row items-center gap-1">
             <Text variant="small" weight="bold">
               {n.go}

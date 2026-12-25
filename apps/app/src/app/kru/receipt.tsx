@@ -31,23 +31,38 @@ function Meta({ label, value }: { label: string; value: string }) {
   );
 }
 
+const PLACEHOLDER_EMAIL = /(@[a-z0-9.-]+\.beeready\.invalid|@placeholder)$/i;
+
 /** Receipt (approved design): A4 sheet, company details, one line, paid stamp, print / PDF. No VAT line. */
 export default function ReceiptPage() {
   const me = useKruMe();
+  const userId = me?.user.id;
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [row, setRow] = useState<PaymentRow | null | undefined>(undefined);
 
   useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    setRow(undefined);
     api
       .billingHistory()
-      .then((r) => setRow(r.rows.find((x) => x.id === id) ?? null))
-      .catch(() => setRow(null));
-  }, [id]);
+      .then((r) => {
+        if (alive) setRow(r.rows.find((x) => x.id === id) ?? null);
+      })
+      .catch(() => {
+        if (alive) setRow(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, userId]);
 
   if (!me || row === undefined) return <Loading />;
   const print = () => Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function' && window.print();
   const web = Platform.OS === 'web';
   const customerName = me.profile?.fullName || me.profile?.nickname || me.user.name;
+  const trimmedEmail = me.user.email?.trim() ?? '';
+  const realEmail = trimmedEmail && !PLACEHOLDER_EMAIL.test(trimmedEmail) ? trimmedEmail : null;
   const share = () => {
     if (!row) return;
     Share.share({ message: formatReceiptShareText(row, customerName) }).catch(() => undefined);
@@ -57,7 +72,7 @@ export default function ReceiptPage() {
     <ScrollView className="flex-1 bg-[#F3EFE9]" contentContainerClassName="py-4 pb-10 md:py-10 md:pb-[60px]">
       {web ? <style>{PRINT_CSS}</style> : null}
       <View {...({ dataSet: { noprint: '' } } as object)} className="mx-3 mb-4 flex-row items-center justify-between md:mx-auto md:w-[794px]">
-        <Pressable onPress={() => router.back()} accessibilityRole="button" className={`${web && row !== null ? 'hidden md:flex' : 'flex'} flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 py-3`}>
+        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/kru/profile'))} accessibilityRole="button" className={`${web && row !== null ? 'hidden md:flex' : 'flex'} flex-row items-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-white px-6 py-3`}>
           <ArrowLeft size={18} color="#4A2C1C" />
           <PT className="text-[15px]">กลับ</PT>
         </Pressable>
@@ -102,7 +117,7 @@ export default function ReceiptPage() {
             </View>
             <View className="md:flex-1">
               <Meta label="ลูกค้า" value={customerName} />
-              {me.user.email ? <Meta label="อีเมล" value={me.user.email} /> : null}
+              {realEmail ? <Meta label="อีเมล" value={realEmail} /> : null}
             </View>
           </View>
           <View className="mt-6">

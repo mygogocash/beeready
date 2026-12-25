@@ -1,11 +1,11 @@
 import type { FeaturesResponse, MeResponse, ProgressSummary } from "@beeready/shared";
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAuth } from "../src/auth";
 import { lineProvider, sharedOptions } from "../src/auth-options";
 import type { Env } from "../src/env";
-import { Client, answersFor, attempt, signInGuest, unit, validProfile } from "./helpers";
+import { Client, ORIGIN, answersFor, attempt, signInGuest, unit, validProfile } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -276,5 +276,77 @@ describe("LINE Login provider invariants", () => {
 			.bind(pwUserId)
 			.first<{ n: number }>();
 		expect(lineAccounts?.n).toBe(0);
+	});
+});
+
+describe("auth hardening (wave 2)", () => {
+	it("rejects .invalid placeholder emails on email sign-up", async () => {
+		const client = new Client();
+		for (const email of ["attacker@guest.beeready.invalid", "foo@bar.invalid", "x@phone.beeready.invalid"]) {
+			const res = await client.post("/api/auth/sign-up/email", { email, password: "correct horse 8", name: "Test" });
+			expect(res.status, email).toBe(400);
+		}
+	});
+
+	it("returns 413 upfront for oversized /auth/* POST bodies before rate-limit peeking", async () => {
+		const client = new Client();
+		const big = JSON.stringify({ email: "big@example.com", password: "correct horse 8", pad: "a".repeat(64 * 1024 + 10) });
+		expect((await client.request("POST", "/api/auth/sign-in/email", undefined, { raw: big })).status).toBe(413);
+		expect((await client.request("POST", "/api/auth/request-password-reset", undefined, { raw: big })).status).toBe(413);
+	});
+
+	it("binds native OAuth start/complete with a CSRF state cookie, clears session_data cookies, and ends device_log", async () => {
+		const { createExecutionContext, waitOnExecutionContext } = await import("cloudflare:test");
+		const workerMod = (await import("../src/index")).default;
+		const call = async (url: string, headers?: Record<string, string>) => {
+			const ctx = createExecutionContext();
+			Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+			const res = await workerMod.fetch(new Request(url, { method: "GET", headers }) as never, env as never, ctx);
+			await waitOnExecutionContext(ctx);
+			return res;
+		};
+		const startRes = await call(`${ORIGIN}/api/auth/native/start?provider=google`);
+		expect(startRes.status, `startRes: ${startRes.headers.get("location")} ${await startRes.clone().text()}`).toBe(302);
+		const authLoc = startRes.headers.get("location") ?? "";
+		expect(authLoc).toContain("accounts.google.com");
+		const setCookies = startRes.headers.getSetCookie();
+		const stateCookie = setCookies.find((c) => c.startsWith("beeready_native_state="));
+		expect(stateCookie).toBeTruthy();
+		expect(stateCookie).toContain("HttpOnly");
+		expect(stateCookie).toContain("SameSite=Lax");
+		expect(stateCookie).toContain("Path=/api/auth/native/complete");
+		expect(stateCookie).toContain("Max-Age=300");
+		const statePair = stateCookie!.split(";")[0]!;
+		const nonce = statePair.split("=")[1]!;
+
+		// Missing state cookie on complete redirects with error=invalid_state and clears session_data cookies.
+		const missingRes = await call(`${ORIGIN}/api/auth/native/complete?ns=${nonce}`);
+		expect(missingRes.status, `missingRes: ${missingRes.headers.get("location")} ${await missingRes.clone().text()}`).toBe(302);
+		expect(missingRes.headers.get("location")).toBe("beeready://auth-callback?error=invalid_state");
+		const cleared = missingRes.headers.getSetCookie();
+		expect(cleared.some((c) => c.startsWith("__Secure-better-auth.session_data=;"))).toBe(true);
+		expect(cleared.some((c) => c.startsWith("better-auth.session_data=;"))).toBe(true);
+		expect(cleared.some((c) => c.startsWith("beeready_native_state=;"))).toBe(true);
+
+		// Valid state cookie + non-anonymous session mints handoff code, deletes session, and marks device_log ended.
+		const member = new Client();
+		const signup = await member.post("/api/auth/sign-up/email", {
+			email: `native-done-${crypto.randomUUID().slice(0, 8)}@example.com`,
+			password: "correct horse 8",
+			name: "Native Done",
+		});
+		expect(signup.status).toBe(200);
+		const userId = (await member.me()).id;
+		const sess = await env.DB.prepare("SELECT id FROM session WHERE user_id = ?").bind(userId).first<{ id: string }>();
+		expect(sess).not.toBeNull();
+		const cookieHeader = [...member.cookies].map(([k, v]) => `${k}=${v}`).join("; ") + `; ${statePair}`;
+		const okRes = await call(`${ORIGIN}/api/auth/native/complete?ns=${nonce}`, { cookie: cookieHeader });
+		expect(okRes.status, `okRes: ${okRes.headers.get("location")} ${await okRes.clone().text()}`).toBe(302);
+		expect(okRes.headers.get("location")).toMatch(/^beeready:\/\/auth-callback\?code=[0-9a-f]{64}$/);
+		expect(okRes.headers.getSetCookie().some((c) => c.startsWith("better-auth.session_data=;"))).toBe(true);
+		expect(await env.DB.prepare("SELECT id FROM session WHERE id = ?").bind(sess!.id).first()).toBeNull();
+		const dlog = await env.DB.prepare("SELECT ended_at, ended_by FROM device_log WHERE id = ?").bind(sess!.id).first<{ ended_at: number | null; ended_by: string | null }>();
+		expect(dlog?.ended_at).toBeGreaterThan(0);
+		expect(dlog?.ended_by).toBe("native_handoff");
 	});
 });

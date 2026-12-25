@@ -157,8 +157,12 @@ describe("2-device session limit and helpers", () => {
 
 		// User B cannot revoke User A's session.
 		expect(await revokeUserSession(db, userB, otherId)).toBe(false);
-		// User A can revoke their own session once.
+		expect((await db.prepare("SELECT ended_at FROM device_log WHERE id = ?").bind(otherId).first<{ ended_at: number | null }>())?.ended_at).toBeNull();
+		// User A can revoke their own session once and marks device_log ended.
 		expect(await revokeUserSession(db, userA, otherId)).toBe(true);
+		const ended = await db.prepare("SELECT ended_at, ended_by FROM device_log WHERE id = ?").bind(otherId).first<{ ended_at: number | null; ended_by: string | null }>();
+		expect(ended?.ended_at).toBeGreaterThan(0);
+		expect(ended?.ended_by).toBe("user");
 		expect(await revokeUserSession(db, userA, otherId)).toBe(false);
 		expect(await listUserSessions(db, userA, currentId)).toHaveLength(1);
 	});

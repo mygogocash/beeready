@@ -5,7 +5,9 @@ import { DEFAULT_SET_RULES, isSetRules, type SetRules } from '@beeready/shared'
 import { as, requireStaff } from '@/studio/server'
 import { Card, Notice, PageHeader, StatCard, Table } from '@/studio/components/page'
 import { SetRulesForm } from '@/studio/components/set-rules-form'
-import { KIND_TH, LESSON_TITLE, PART_TITLE, PERIODS, SUBJECTS, SUBJECT_TITLE, loadLiveBank, loadSetStats, periodLabel, periodOf, setInfo, type LiveBank } from '@/studio/exam-sets'
+import { loadLiveBank, loadSetStats, type LiveBank, type SetStats } from '@/studio/exam-sets'
+import { KIND_TH, LESSON_TITLE, PART_TITLE, PERIODS, SUBJECTS, SUBJECT_TITLE, periodLabel, periodOf, setInfo } from '@/studio/exam-sets-labels'
+import type { WorkerAdminResult } from '@/lib/worker-admin'
 import { Icon } from '@/studio/ui/icons'
 
 export const metadata = { title: 'ข้อสอบ' }
@@ -37,14 +39,24 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
     return p.toString() ? `/questions?${p}` : '/questions'
   }
 
-  const [sets, questions, rulesRow, live] = await Promise.all([
-    staff.payload.find({ collection: 'practice-sets', where: { status: { equals: 'published' } }, pagination: false, depth: 0, ...as(staff) }),
-    staff.payload.find({ collection: 'questions', pagination: false, depth: 1, select: { questionId: true, subject: true, topic: true, difficulty: true, status: true }, ...as(staff) }),
-    staff.payload.find({ collection: 'kru-settings', where: { key: { equals: 'set-rules' } }, limit: 1, depth: 0, ...as(staff) }),
-    tab === 'rules' ? null : loadLiveBank(sp.days, tab === 'sets' ? sp.q : ''),
+  const [rulesRow, live, stats] = await Promise.all([
+    tab === 'counts' || tab === 'rules'
+      ? staff.payload.find({ collection: 'kru-settings', where: { key: { equals: 'set-rules' } }, limit: 1, depth: 0, ...as(staff) })
+      : Promise.resolve(null),
+    tab === 'rules' ? Promise.resolve(null) : loadLiveBank(sp.days, tab === 'sets' ? sp.q : ''),
+    tab === 'sets' ? loadSetStats(sp.days) : Promise.resolve(null),
   ])
   const bank = live?.state === 'ok' ? live.data : null
-  const saved = rulesRow.docs[0]
+  const [sets, questions] =
+    tab !== 'rules' && !bank
+      ? await Promise.all([
+          staff.payload.find({ collection: 'practice-sets', where: { status: { equals: 'published' } }, pagination: false, depth: 0, select: { setId: true, title: true, questionIds: true }, ...as(staff) }),
+          tab === 'counts'
+            ? staff.payload.find({ collection: 'questions', pagination: false, depth: 1, select: { questionId: true, subject: true, topic: true, difficulty: true, status: true }, ...as(staff) })
+            : Promise.resolve(null),
+        ])
+      : [null, null]
+  const saved = rulesRow?.docs[0]
   const rules: SetRules = saved && isSetRules(saved.value) ? saved.value : DEFAULT_SET_RULES
 
   return (
@@ -69,8 +81,8 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
         ))}
       </div>
       {live?.state === 'error' && <div className="mb-4"><Notice tone="negative">โหลดคลังจากแอปไม่ได้ ({live.message}) จึงแสดงชุดในแอดมินแทน</Notice></div>}
-      {tab === 'sets' && <SetsTab sets={sets.docs} bank={bank} sp={sp} href={href} />}
-      {tab === 'counts' && (bank ? <LiveCountsTab bank={bank} rules={rules} /> : <CountsTab questions={questions.docs} rules={rules} sets={sets.docs} />)}
+      {tab === 'sets' && <SetsTab sets={sets?.docs ?? []} bank={bank} stats={stats!} sp={sp} href={href} />}
+      {tab === 'counts' && (bank ? <LiveCountsTab bank={bank} rules={rules} /> : <CountsTab questions={questions?.docs ?? []} rules={rules} sets={sets?.docs ?? []} />)}
       {tab === 'rules' && <SetRulesForm canEdit={staff.role === 'admin'} value={rules} version={saved?.updatedAt ?? null} saved={!!saved} />}
     </>
   )
@@ -78,8 +90,19 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
 
 type SetDoc = { id: number | string; setId: string; title: string; questionIds: unknown }
 
-async function SetsTab({ sets, bank, sp, href }: { sets: SetDoc[]; bank: LiveBank | null; sp: { part: string; subject: string; q: string; days: ReturnType<typeof periodOf>; page: string }; href: (p: Record<string, string | undefined>) => string }) {
-  const stats = await loadSetStats(sp.days)
+function SetsTab({
+  sets,
+  bank,
+  stats,
+  sp,
+  href,
+}: {
+  sets: SetDoc[]
+  bank: LiveBank | null
+  stats: WorkerAdminResult<SetStats>
+  sp: { part: string; subject: string; q: string; days: ReturnType<typeof periodOf>; page: string }
+  href: (p: Record<string, string | undefined>) => string
+}) {
   const runs = stats.state === 'ok' ? stats.data.runs : {}
   const reports = stats.state === 'ok' ? stats.data.reports : {}
   const matches = new Set(bank?.matches ?? [])
@@ -113,10 +136,10 @@ async function SetsTab({ sets, bank, sp, href }: { sets: SetDoc[]; bank: LiveBan
   const q = sp.q.toLowerCase()
   const byNumber = (id: string) => id.replace(/\d+$/, (n) => n.padStart(4, '0'))
   const rows = all
-    .filter((r) => (!sp.part || r.partId === sp.part) && (!sp.subject || r.subjectId === sp.subject) && (!q || r.setId.includes(q) || matches.has(r.setId) || r.ids.some((id) => id.toLowerCase().includes(q))))
+    .filter((r) => (!sp.part || r.partId === sp.part) && (!sp.subject || r.subjectId === sp.subject) && (!q || r.setId.toLowerCase().includes(q) || matches.has(r.setId) || r.ids.some((id) => id.toLowerCase().includes(q))))
     .sort((a, b) => b.people - a.people || byNumber(a.setId).localeCompare(byNumber(b.setId)))
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const page = Math.min(pages, Math.max(1, Number(sp.page) || 1))
+  const page = Math.min(pages, Math.max(1, Math.floor(Number(sp.page)) || 1))
   const shown = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
   const full = all.filter((r) => r.kind === 'full')
   const subject = all.filter((r) => r.kind === 'subject')
@@ -249,25 +272,56 @@ function LiveCountsTab({ bank, rules }: { bank: LiveBank; rules: SetRules }) {
 
 type QDoc = { questionId?: string; subject?: SubjectRef; topic?: TopicRef; difficulty?: string | null; status?: string | null }
 const MIX = ['easy', 'medium', 'hard'] as const
+type Bucket = { total: number; published: number; easy: number; medium: number; hard: number }
+const emptyBucket = (): Bucket => ({ total: 0, published: 0, easy: 0, medium: 0, hard: 0 })
+const mixOf = (b: Bucket) => (b.published ? MIX.map((d) => Math.round((b[d] / b.published) * 100)).join(' · ') : '–')
 
 function CountsTab({ questions, rules, sets }: { questions: QDoc[]; rules: SetRules; sets: SetDoc[] }) {
-  const pub = questions.filter((q) => q.status === 'published')
-  const mixOf = (list: QDoc[]) => (list.length ? MIX.map((d) => Math.round((list.filter((q) => q.difficulty === d).length / list.length) * 100)).join(' · ') : '–')
+  const allPub = emptyBucket()
+  const subBuckets = new Map<string, Bucket>()
+  const topicBuckets = new Map<string, Bucket>()
+  const bump = (map: Map<string, Bucket>, key: string, q: QDoc) => {
+    if (!key) return
+    let b = map.get(key)
+    if (!b) {
+      b = emptyBucket()
+      map.set(key, b)
+    }
+    b.total++
+    if (q.status === 'published') {
+      b.published++
+      if (q.difficulty === 'easy' || q.difficulty === 'medium' || q.difficulty === 'hard') b[q.difficulty]++
+    }
+  }
+  for (const q of questions) {
+    allPub.total++
+    if (q.status === 'published') {
+      allPub.published++
+      if (q.difficulty === 'easy' || q.difficulty === 'medium' || q.difficulty === 'hard') allPub[q.difficulty]++
+    }
+    bump(subBuckets, subjectIdOf(q.subject), q)
+    bump(topicBuckets, topicOf(q.topic).id, q)
+  }
   const perFull = Object.values(rules.perSubject).reduce((a, b) => a + b, 0)
   const bySubject = SUBJECTS.map((s) => {
-    const list = questions.filter((q) => subjectIdOf(q.subject) === s.id)
-    const p = list.filter((q) => q.status === 'published')
+    const b = subBuckets.get(s.id) ?? emptyBucket()
     const per = rules.perSubject[s.id] ?? 0
-    return { ...s, total: list.length, published: p.length, mix: mixOf(p), per, enough: per ? Math.floor(p.length / per) : 0 }
+    return { ...s, total: b.total, published: b.published, mix: mixOf(b), per, enough: per ? Math.floor(b.published / per) : 0 }
   })
   const fullEnough = bySubject.filter((s) => s.per).reduce((m, s) => Math.min(m, s.enough), Number.POSITIVE_INFINITY)
   const short = bySubject.filter((s) => s.per).sort((a, b) => a.enough - b.enough)[0]
-  const live = (kind: string, subjectId?: string) => sets.filter((x) => setInfo(x.setId)?.kind === kind && (!subjectId || setInfo(x.setId)?.subjectId === subjectId)).length
+  let liveFull = 0
+  const liveBySubject = new Map<string, number>()
+  for (const x of sets) {
+    const info = setInfo(x.setId)
+    if (info?.kind === 'full') liveFull++
+    else if (info?.kind === 'subject' && info.subjectId) liveBySubject.set(info.subjectId, (liveBySubject.get(info.subjectId) ?? 0) + 1)
+  }
   return (
     <>
       <Notice tone="neutral">“พอทำกี่ชุด” = ข้อที่เผยแพร่แล้วหารด้วยข้อที่ใช้ต่อชุด (จากแท็บตั้งค่าการจัดชุด) · ชุดสำรอง = ชุดที่สร้างรอไว้ {rules.backups} ชุดต่อแบบ เริ่มสร้างเมื่อคลังข้อสอบมีพอ</Notice>
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
-        <StatCard label="ข้อสอบทั้งหมด" value={questions.length} unit="ข้อ" note={`เผยแพร่แล้ว ${pub.length.toLocaleString('en-US')}`} tone="accent" />
+        <StatCard label="ข้อสอบทั้งหมด" value={questions.length} unit="ข้อ" note={`เผยแพร่แล้ว ${allPub.published.toLocaleString('en-US')}`} tone="accent" />
         <StatCard label="ชุดเต็มไม่ซ้ำข้อ" value={Number.isFinite(fullEnough) ? fullEnough : 0} unit="ชุดต่อคน" note={short ? `ติดที่ ${short.title}` : undefined} tone="honey" />
         <StatCard label="ชุดที่ผู้เรียนทำได้ตอนนี้" value={sets.length} unit="ชุด" note="เผยแพร่แล้ว" tone="positive" />
       </div>
@@ -276,11 +330,11 @@ function CountsTab({ questions, rules, sets }: { questions: QDoc[]; rules: SetRu
           <tr>
             <td className="font-medium text-fu-ink">ชุดเต็ม <span className="text-[12px] font-normal text-fu-muted">{bySubject.length} วิชา · {rules.minutes} นาที</span></td>
             <td className="tabular-nums">{questions.length}</td>
-            <td className="tabular-nums">{pub.length}</td>
-            <td className="tabular-nums">{mixOf(pub)}</td>
+            <td className="tabular-nums">{allPub.published}</td>
+            <td className="tabular-nums">{mixOf(allPub)}</td>
             <td className="tabular-nums">{perFull}</td>
             <td className={`tabular-nums ${fullEnough < 1 ? 'text-fu-warning-text' : ''}`}>{Number.isFinite(fullEnough) ? fullEnough : 0} ชุด</td>
-            <td className="tabular-nums">{live('full')} / {rules.backups}</td>
+            <td className="tabular-nums">{liveFull} / {rules.backups}</td>
           </tr>
           {bySubject.map((s) => (
             <tr key={s.id}>
@@ -290,7 +344,7 @@ function CountsTab({ questions, rules, sets }: { questions: QDoc[]; rules: SetRu
               <td className="tabular-nums">{s.mix}</td>
               <td className="tabular-nums">{s.per}</td>
               <td className={`tabular-nums ${s.enough < 1 ? 'text-fu-warning-text' : ''}`}>{s.enough} ชุด</td>
-              <td className="tabular-nums">{live('subject', s.id)} / {rules.backups} <span className="text-[12px] text-fu-muted">ตัดจากชุดเต็ม</span></td>
+              <td className="tabular-nums">{liveBySubject.get(s.id) ?? 0} / {rules.backups} <span className="text-[12px] text-fu-muted">ตัดจากชุดเต็ม</span></td>
             </tr>
           ))}
         </Table>
@@ -299,15 +353,14 @@ function CountsTab({ questions, rules, sets }: { questions: QDoc[]; rules: SetRu
         <Table bare head={['วิชา', 'บทเรียน', 'ข้อทั้งหมด', 'เผยแพร่แล้ว', 'ความยาก (%)']}>
           {SUBJECTS.flatMap((s) =>
             s.topics.map((t) => {
-              const list = questions.filter((q) => topicOf(q.topic).id === t.id)
-              const p = list.filter((q) => q.status === 'published')
+              const b = topicBuckets.get(t.id) ?? emptyBucket()
               return (
                 <tr key={t.id}>
                   <td>{s.title}</td>
                   <td>{t.title}</td>
-                  <td className={`tabular-nums ${!p.length ? 'text-fu-warning-text' : ''}`}>{list.length}</td>
-                  <td className="tabular-nums">{p.length}</td>
-                  <td className="tabular-nums">{mixOf(p)}</td>
+                  <td className={`tabular-nums ${!b.published ? 'text-fu-warning-text' : ''}`}>{b.total}</td>
+                  <td className="tabular-nums">{b.published}</td>
+                  <td className="tabular-nums">{mixOf(b)}</td>
                 </tr>
               )
             }),

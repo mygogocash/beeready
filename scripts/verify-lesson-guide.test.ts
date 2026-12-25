@@ -184,8 +184,69 @@ describe('validateLesson', () => {
     const lessons = loadLessonsFromDir(resolve(import.meta.dir, '../content/kru/lessons'));
     const qs = loadQuestionsMapFromDir(resolve(import.meta.dir, '../content/kru/questions'));
     const res = validateLessons(lessons, qs);
-    expect(res.summaries.length).toBeGreaterThanOrEqual(3);
+    expect(res.summaries.length).toBeGreaterThanOrEqual(22);
     expect(res.summaries.every((s) => s.errors === 0)).toBe(true);
+  });
+
+  it('validates diagram blocks including safe SVG rules, alt text, calc lines, and leftover markers', () => {
+    const safeSvg = '<svg viewBox="0 0 100 40" xmlns="http://www.w3.org/2000/svg"><g><line x1="0" y1="20" x2="100" y2="20" stroke="#000"/></g></svg>';
+    const withValidDiagram = makeValidLesson();
+    withValidDiagram.sections[0].blocks.push({
+      type: 'diagram',
+      svg: { wide: safeSvg, phone: safeSvg },
+      alt: 'แผนภาพเส้นจำนวน',
+      calc: ['10 + 5 = 15'],
+    });
+    expect(validateLesson({ file: 'diagram-ok.json', doc: withValidDiagram }, makeValidQuestions()).summary.errors).toBe(0);
+
+    const badVariants: Array<[string, string]> = [
+      ['<div/>', 'not starting with <svg'],
+      ['<svg></svg><script>alert(1)</script>', 'trailing markup'],
+      ['<svg></svg><svg></svg>', 'multiple roots'],
+      ['<svg><script>alert(1)</script></svg>', 'script tag'],
+      ['<svg><foreignObject>x</foreignObject></svg>', 'foreignObject'],
+      ['<svg onload="alert(1)"></svg>', 'inline handler'],
+      ['<svg><circle/onclick="x()"/></svg>', 'slash handler'],
+      ['<svg><a href="javascript:alert(1)">x</a></svg>', 'javascript uri'],
+      ['<svg><image href="https://evil.example/x.png"/></svg>', 'external href'],
+      ['<svg><use xlink:href="https://evil.example/x.svg#a"/></svg>', 'external xlink:href'],
+      ['<svg><style>@import url(https://evil.example/a.css)</style></svg>', 'unsafe style'],
+      ['<svg><animate attributeName="href" values="https://evil.example"/></svg>', 'animated href'],
+    ];
+    for (const [badSvg, label] of badVariants) {
+      const lesson = makeValidLesson();
+      lesson.sections[0].blocks.push({
+        type: 'diagram',
+        svg: { wide: badSvg, phone: safeSvg },
+        alt: `bad ${label}`,
+      });
+      const res = validateLesson({ file: 'bad.json', doc: lesson }, makeValidQuestions());
+      expect(res.issues.some((i) => i.code === 'unsafe-diagram-svg'), `expected unsafe-diagram-svg for ${label}`).toBe(true);
+    }
+
+    const internalHref = '<svg><defs><path id="p" d="M0 0h10"/></defs><use href="#p"/></svg>';
+    const withInternal = makeValidLesson();
+    withInternal.sections[0].blocks.push({
+      type: 'diagram',
+      svg: { wide: internalHref, phone: internalHref },
+      alt: 'TODO check alt text',
+      calc: ['FIXME calc line'],
+    });
+    const markerRes = validateLesson({ file: 'markers.json', doc: withInternal }, makeValidQuestions());
+    expect(markerRes.issues.some((i) => i.code === 'unsafe-diagram-svg')).toBe(false);
+    expect(markerRes.issues.filter((i) => i.code === 'leftover-marker').length).toBe(2);
+    expect(markerRes.issues.some((i) => i.message.includes('.alt'))).toBe(true);
+    expect(markerRes.issues.some((i) => i.message.includes('.calc[0]'))).toBe(true);
+
+    const missingFields = makeValidLesson();
+    missingFields.sections[0].blocks.push({
+      type: 'diagram',
+      svg: { wide: safeSvg, phone: safeSvg },
+      alt: '  ',
+      calc: ['ok', '  '],
+    });
+    const missingRes = validateLesson({ file: 'missing.json', doc: missingFields }, makeValidQuestions());
+    expect(missingRes.issues.filter((i) => i.code === 'invalid-diagram').length).toBe(2);
   });
 });
 

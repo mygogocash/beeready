@@ -18,10 +18,13 @@ const bucket = {
 		const item = store.get(key);
 		return item ? { body: new Response(item.body as BodyInit).body, httpMetadata: { contentType: item.type } } : null;
 	},
-	async delete(key: string) {
-		store.delete(key);
+	async delete(key: string | string[]) {
+		for (const k of Array.isArray(key) ? key : [key]) store.delete(k);
 	},
 } as unknown as R2Bucket;
+
+const PNG_FIRST = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+const PNG_SECOND = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5, 6, 7, 8]);
 
 type WorkerEnv = Parameters<typeof worker.fetch>[1];
 type IncomingRequest = Parameters<typeof worker.fetch>[0];
@@ -34,10 +37,10 @@ async function call(method: string, path: string, headers: Record<string, string
 		{ ...(env as unknown as WorkerEnv), SETTINGS_WRITE_TOKEN: token, SLIP_R2: bucket },
 		ctx,
 	);
-	const bytes = await res.arrayBuffer();
+	const bytes = new Uint8Array(await res.arrayBuffer());
 	await waitOnExecutionContext(ctx);
 	const text = new TextDecoder().decode(bytes);
-	return { status: res.status, type: res.headers.get("content-type") ?? "", text, json: () => JSON.parse(text) };
+	return { status: res.status, type: res.headers.get("content-type") ?? "", bytes, text, json: () => JSON.parse(text) };
 }
 const admin = (path: string) => call("GET", path, { authorization: "Bearer secret" });
 
@@ -46,7 +49,7 @@ async function learner() {
 	const res = await client.post("/api/auth/sign-up/email", { email: `ps-${crypto.randomUUID().slice(0, 8)}@example.com`, password: "honey-pass-123", name: "PS" });
 	expect(res.status).toBe(200);
 	const id = (await client.me()).id as string;
-	const send = (passId: string, body = "slip", type = "image/png") => call("POST", `/billing/passes/${passId}/slip`, { cookie: [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; "), "content-type": type }, body);
+	const send = (passId: string, body: BodyInit = PNG_FIRST, type = "image/png") => call("POST", `/billing/passes/${passId}/slip`, { cookie: [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; "), "content-type": type }, body);
 	return { id, send };
 }
 const pi = () => `pi_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -60,18 +63,20 @@ describe("slips kept as a record", () => {
 		await grantPassRecord(env as never, { id, userId: a.id, plan: "year", amount: 245, paymentIntentId: id });
 		expect((await b.send(id)).status).toBe(404);
 		expect((await a.send(id, "x", "text/html")).status).toBe(415);
+		expect((await a.send(id, "not-an-image", "image/png")).status).toBe(415);
 		expect((await a.send(id, "x".repeat(2 * 1024 * 1024 + 1))).status).toBe(413);
 		expect(store.size).toBe(0);
 
-		expect((await a.send(id, "first")).status).toBe(200);
-		expect((await a.send(id, "second")).status).toBe(200);
+		expect((await a.send(id, PNG_FIRST)).status).toBe(200);
+		expect((await a.send(id, PNG_SECOND)).status).toBe(200);
 		expect(store.size).toBe(1);
 
 		const list = (await admin("/admin/pass-slips?days=30")).json();
 		expect(list.count).toBe(1);
 		expect(list.rows[0]).toMatchObject({ id, userId: a.id, plan: "year", amount: 245, refunded: false, receiptNo: expect.stringMatching(/^BR-\d{4}-\d{6}$/) });
 		const file = await admin(`/admin/pass-slips/${id}/file`);
-		expect([file.status, file.type, file.text]).toEqual([200, "image/png", "second"]);
+		expect([file.status, file.type]).toEqual([200, "image/png"]);
+		expect([...file.bytes]).toEqual([...PNG_SECOND]);
 		expect((await admin(`/admin/learners/${a.id}`)).json().passes[0]).toMatchObject({ id, hasSlip: true });
 
 		expect((await call("GET", "/admin/pass-slips", {})).status).toBe(401);

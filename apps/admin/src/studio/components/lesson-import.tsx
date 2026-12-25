@@ -35,7 +35,7 @@ function checkFile(raw: string, catalog: { id: string; title: string }[]): { doc
   return { doc, checks }
 }
 
-export function LessonImport({ role, stored, catalog }: { role: string; stored: StoredLesson[]; catalog: { id: string; title: string }[] }) {
+export function LessonImport({ stored, catalog }: { role: string; stored: StoredLesson[]; catalog: { id: string; title: string }[] }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [name, setName] = useState('')
@@ -45,9 +45,9 @@ export function LessonImport({ role, stored, catalog }: { role: string; stored: 
   const doc = result?.doc
   const ready = !!doc && !!result && result.checks.every((c) => c.ok)
   const current = doc ? stored.find((s) => s.lessonId === doc.id) : undefined
-  // A live lesson stays live only when an admin replaces it; anything else waits as a draft for review.
-  const blocked = current?.status === 'published' && role !== 'admin'
-  const nextStatus = current?.status === 'published' ? 'published' : 'draft'
+  // Published lessons cannot be overwritten in place; staff must unpublish first.
+  const blocked = current?.status === 'published'
+  const nextStatus = 'draft'
 
   async function onFile(file: File | undefined) {
     setMsg(null)
@@ -59,9 +59,14 @@ export function LessonImport({ role, stored, catalog }: { role: string; stored: 
   function save() {
     if (!doc || !ready || blocked) return
     start(async () => {
-      const res = await saveLesson({ id: current?.id ?? null, version: current?.version ?? null, lessonId: doc.id, status: nextStatus, doc })
+      let res
+      try {
+        res = await saveLesson({ id: current?.id ?? null, version: current?.version ?? null, lessonId: doc.id, status: nextStatus, doc })
+      } catch {
+        res = { ok: false as const, error: 'ส่งไม่ถึงระบบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง', data: undefined }
+      }
       if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'บันทึกไม่ได้' })
-      router.push(`/lessons/${res.data.id}`)
+      router.push(`/lessons/${res.data!.id}`)
     })
   }
 
@@ -108,7 +113,7 @@ export function LessonImport({ role, stored, catalog }: { role: string; stored: 
             </ol>
             <p className="mt-4 text-[13px] text-fu-muted">ลองทำ: {doc.quiz.join(', ')}</p>
           </div>
-          {blocked && <div className="mt-4"><Notice tone="warning">บทนี้เผยแพร่อยู่ แอดมินเท่านั้นที่แทนฉบับได้</Notice></div>}
+          {blocked && <div className="mt-4"><Notice tone="warning">บทนี้เผยแพร่อยู่ ต้องเลิกเผยแพร่ก่อนจึงจะนำเข้าฉบับใหม่ได้</Notice></div>}
         </Card>
       )}
 

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, type StyleProp, View, type ViewStyle } from 'react-native';
 
 /**
@@ -8,19 +8,56 @@ import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, type StylePr
  */
 const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
 
-/** True when the device asks for reduced motion (live). */
+let reducedMotion = false;
+let reducedMotionSub: ReturnType<typeof AccessibilityInfo.addEventListener> | null = null;
+let reducedMotionQueried = false;
+const reducedMotionListeners = new Set<() => void>();
+
+function notifyReducedMotion() {
+  for (const fn of reducedMotionListeners) fn();
+}
+
+function subscribeReducedMotion(listener: () => void): () => void {
+  reducedMotionListeners.add(listener);
+  if (!reducedMotionQueried) {
+    reducedMotionQueried = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((v) => {
+        if (reducedMotion !== v) {
+          reducedMotion = v;
+          notifyReducedMotion();
+        }
+      })
+      .catch(() => {});
+  }
+  if (!reducedMotionSub) {
+    reducedMotionSub = AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => {
+      if (reducedMotion !== v) {
+        reducedMotion = v;
+        notifyReducedMotion();
+      }
+    });
+  }
+  return () => {
+    reducedMotionListeners.delete(listener);
+    if (reducedMotionListeners.size === 0 && reducedMotionSub) {
+      reducedMotionSub.remove?.();
+      reducedMotionSub = null;
+      reducedMotionQueried = false;
+    }
+  };
+}
+
+const getReducedMotionSnapshot = () => reducedMotion;
+const getReducedMotionServerSnapshot = () => false;
+
+/** True when the device asks for reduced motion (live, single shared listener). */
 export function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((v) => alive && setReduced(v)).catch(() => {});
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
-    return () => {
-      alive = false;
-      sub.remove();
-    };
-  }, []);
-  return reduced;
+  return useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getReducedMotionServerSnapshot,
+  );
 }
 
 /**

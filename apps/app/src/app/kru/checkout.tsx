@@ -1,5 +1,4 @@
 import {
-  type BillingStatus,
   DEFAULT_PRICING,
   PASS_DAYS,
   type PassPlan,
@@ -12,7 +11,7 @@ import {
 } from '@beeready/shared';
 import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, View } from 'react-native';
 
 import { Loading, NoticePopup, Sticker, SupportLink } from '@/components/bee';
@@ -24,10 +23,11 @@ import { ApiError, api } from '@/lib/api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 import { copyText } from '@/lib/share';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
+import { buildSafeQrSvgDataUri } from '@/lib/qr-svg';
 import { lineOaMessageUrl } from '@/lib/support';
 
 import { NativeCompanionNotice, PT } from './plans';
-import { usePaymentsOpen } from '@/lib/payments-open';
+import { useBillingStatus } from '@/lib/payments-open';
 import { clearPlanIntent } from '@/lib/plan-intent';
 
 const baht = (n: number) => `฿${Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -190,12 +190,16 @@ function AmountGuide({ order }: { order: PromptPayOrder }) {
 async function fitSlip(file: File): Promise<Blob> {
   if (file.size <= SLIP_MAX_BYTES && /^image\/(jpeg|png|webp|heic)$/.test(file.type)) return file;
   const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bmp.width * scale);
-  canvas.height = Math.round(bmp.height * scale);
-  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('slip'))), 'image/jpeg', 0.85));
+  try {
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('slip'))), 'image/jpeg', 0.85));
+  } finally {
+    bmp.close();
+  }
 }
 
 function SlipBox({ children, tone }: { children: ReactNode; tone: 'empty' | 'file' | 'ok' | 'bad' }) {
@@ -216,11 +220,19 @@ function SlipBox({ children, tone }: { children: ReactNode; tone: 'empty' | 'fil
  */
 function SlipRecord({ paymentId }: { paymentId: string }) {
   const [state, setState] = useState<'empty' | 'sending' | 'sent' | 'failed'>('empty');
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const send = async (file: File) => {
     setState('sending');
     try {
       const image = await fitSlip(file);
+      if (!alive.current) return;
       for (let i = 0; ; i++) {
         try {
           await api.passSlip(paymentId, image);
@@ -229,11 +241,12 @@ function SlipRecord({ paymentId }: { paymentId: string }) {
           // The webhook may write the pass a moment after Stripe answers the page.
           if (i >= 4 || !(e instanceof ApiError) || e.status !== 404) throw e;
           await new Promise((r) => setTimeout(r, 1500));
+          if (!alive.current) return;
         }
       }
-      setState('sent');
+      if (alive.current) setState('sent');
     } catch {
-      setState('failed');
+      if (alive.current) setState('failed');
     }
   };
 
@@ -278,18 +291,41 @@ function SlipRecord({ paymentId }: { paymentId: string }) {
   );
 }
 
+function makeCheckoutKey(): string | undefined {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : undefined;
+}
+
 function CardPay({ plan, price, userId, email, onPaid, onWait }: { plan: PassPlan; price: number; userId: string; email?: string; onPaid: (promptpayId?: string) => void; onWait: () => void }) {
   const host = useRef<View | null>(null);
   const stripeRef = useRef<{ stripe: Stripe; elements: StripeElements } | null>(null);
   const method = useRef('');
+  const aliveRef = useRef(true);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [key] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : undefined));
+  const [retryCount, setRetryCount] = useState(0);
+  const key = useMemo(() => {
+    void plan;
+    void retryCount;
+    return makeCheckoutKey();
+  }, [plan, retryCount]);
 
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  const prevPlanRef = useRef(plan);
   useEffect(() => {
     let alive = true;
     let el: StripePaymentElement | null = null;
+    setReady(false);
+    if (prevPlanRef.current !== plan) {
+      prevPlanRef.current = plan;
+      setError(null);
+    }
     (async () => {
       try {
         const intent = await api.billingIntent(plan, userId, key);
@@ -358,8 +394,12 @@ function CardPay({ plan, price, userId, email, onPaid, onWait }: { plan: PassPla
       redirect: 'if_required',
       confirmParams: { return_url: `${window.location.origin}/kru/checkout?plan=${plan}&paid=1${promptpay ? '&method=promptpay' : ''}` },
     });
+    if (!aliveRef.current) return;
     setBusy(false);
-    if (err) setError(err.message ?? 'ชำระไม่สำเร็จ ลองอีกครั้ง');
+    if (err) {
+      setError(err.message ?? 'ชำระไม่สำเร็จ ลองอีกครั้ง');
+      if (err.type === 'invalid_request_error') setRetryCount((n) => n + 1);
+    }
     else if (paymentIntent?.status === 'succeeded') onPaid(promptpay ? paymentIntent.id : undefined);
     // Not paid yet: the webhook opens the plan once Stripe confirms.
     else if (paymentIntent?.status === 'processing') onWait();
@@ -387,18 +427,33 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
+  const aliveRef = useRef(true);
+  const makeGen = useRef(0);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  const qrDataUri = useMemo(() => (qr ? buildSafeQrSvgDataUri(qr) : null), [qr]);
 
   const make = useCallback(async () => {
+    const gen = ++makeGen.current;
     setError(null);
     setQrError(null);
     setSavedHint(null);
     setQrPreviewUrl(null);
     try {
       const o = await api.promptpayOrder(plan);
+      if (!aliveRef.current || gen !== makeGen.current) return;
       setOrder(o);
       setQr(o.qrSvg ?? null);
+      setNow(Date.now());
       setFile(null);
     } catch (e) {
+      if (!aliveRef.current || gen !== makeGen.current) return;
       if (e instanceof ApiError && e.code === 'username_required') {
         router.replace('/register?step=1');
         return;
@@ -410,10 +465,21 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
   useEffect(() => {
     void make();
   }, [make]);
+  const orderExpiresAt = order?.qrExpiresAt ?? 0;
+  const orderStatus = order?.status;
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    if (!orderExpiresAt || orderStatus === 'paid') return;
+    if (Date.now() >= orderExpiresAt) {
+      setNow(Date.now());
+      return;
+    }
+    const t = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= orderExpiresAt) clearInterval(t);
+    }, 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [orderExpiresAt, orderStatus]);
 
   const choose = () => {
     if (typeof document === 'undefined') return;
@@ -439,24 +505,30 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
     setSending(true);
     setError(null);
     try {
-      const o = await api.promptpaySlip(order.id, await fitSlip(file));
+      const fitted = await fitSlip(file);
+      if (!aliveRef.current) return;
+      const o = await api.promptpaySlip(order.id, fitted);
+      if (!aliveRef.current) return;
       setOrder(o);
       if (o.status === 'paid') onPaid(o);
       if (o.status === 'review') onReview();
     } catch (e) {
+      if (!aliveRef.current) return;
       setError(e instanceof ApiError && e.status === 413 ? 'รูปใหญ่เกิน 2 MB ลองรูปอื่น' : 'ส่งสลิปไม่สำเร็จ ลองอีกครั้ง');
     } finally {
-      setSending(false);
+      if (aliveRef.current) setSending(false);
     }
   };
 
   const askTeam = async () => {
     if (!order) return;
     try {
-      setOrder(await api.promptpayReview(order.id));
+      const o = await api.promptpayReview(order.id);
+      if (!aliveRef.current) return;
+      setOrder(o);
       onReview();
     } catch {
-      setError('ส่งให้ทีมงานไม่สำเร็จ ลองอีกครั้ง');
+      if (aliveRef.current) setError('ส่งให้ทีมงานไม่สำเร็จ ลองอีกครั้ง');
     }
   };
 
@@ -470,13 +542,15 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
         qrSvg: qr,
         amount: order.amount,
         orderId: order.id,
-        onPreview: (url) => setQrPreviewUrl(url),
+        onPreview: (url) => {
+          if (aliveRef.current) setQrPreviewUrl(url);
+        },
       });
-      if (result === 'downloaded') setSavedHint('บันทึกรูปแล้ว เปิดแอปธนาคาร > สแกนจากรูป');
+      if (aliveRef.current && result === 'downloaded') setSavedHint('บันทึกรูปแล้ว เปิดแอปธนาคาร > สแกนจากรูป');
     } catch {
-      setQrError('บันทึกรูป QR ไม่สำเร็จ ลองแคปหน้าจอแทน');
+      if (aliveRef.current) setQrError('บันทึกรูป QR ไม่สำเร็จ ลองแคปหน้าจอแทน');
     } finally {
-      setSavingQr(false);
+      if (aliveRef.current) setSavingQr(false);
     }
   };
 
@@ -490,11 +564,10 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
         <View className="rounded-[8px] bg-[#113566] px-[14px] py-1">
           <PT className="text-[15px] font-bold text-white">PromptPay</PT>
         </View>
-        {left > 0 && qr ? (
+        {left > 0 && qrDataUri ? (
           <>
-            {/* eslint-disable-next-line react/no-danger */}
             <View className="h-[200px] w-[200px] rounded-[16px] border-[1.5px] border-cocoa-900 bg-white p-[10px]" testID="checkout-qr">
-              <div style={{ width: '100%', height: '100%' }} dangerouslySetInnerHTML={{ __html: qr }} />
+              <img src={qrDataUri} alt="PromptPay QR" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
             </View>
             <Btn
               label="บันทึก QR"
@@ -653,16 +726,16 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
 /** In-app checkout (approved design B): order summary left, card / PromptPay right. */
 /** While payments are off (src/lib/payments.ts) a direct link to the checkout goes back to the plans, whose buttons open LINE. */
 export default function CheckoutPage() {
-  const open = usePaymentsOpen();
+  const { open, status } = useBillingStatus();
   const { paid, plan } = useLocalSearchParams<{ paid?: string; plan?: string }>();
   // Reached: the plan picked on /plans has done its job.
   useEffect(() => clearPlanIntent(), []);
   if (open === null) return null;
   if (!open) return <Redirect href={paid === '1' ? '/kru/plans?checkout=returned' : plan === 'year' || plan === 'month' ? `/kru/plans?checkout=off&plan=${plan}` : '/kru/plans'} />;
-  return <CheckoutPageOpen />;
+  return <CheckoutPageOpen status={status} />;
 }
 
-function CheckoutPageOpen() {
+function CheckoutPageOpen({ status }: { status: ReturnType<typeof useBillingStatus>['status'] }) {
   const me = useKruMe();
   const params = useLocalSearchParams<{ plan?: string; paid?: string; redirect_status?: string; method?: string; payment_intent?: string }>();
   const plan: PassPlan = params.plan === 'month' ? 'month' : 'year';
@@ -673,8 +746,9 @@ function CheckoutPageOpen() {
     redirectStatus !== 'succeeded' &&
     redirectStatus !== 'processing';
   const isCardWait = params.paid === '1' && !isReturnFail;
-  const [status, setStatus] = useState<BillingStatus | null>(null);
-  const [tab, setTab] = useState<'card' | 'pp' | null>(null);
+  const [tab, setTab] = useState<'card' | 'pp' | null>(() =>
+    status ? (status.card ? 'card' : status.promptpay ? 'pp' : 'card') : null,
+  );
   const [popup, setPopup] = useState<'paid' | 'wait' | null>(null);
   const [redirectError, setRedirectError] = useState<string | null>(
     isReturnFail ? 'ชำระเงินไม่สำเร็จ ลองอีกครั้งหรือใช้พร้อมเพย์' : null,
@@ -688,15 +762,9 @@ function CheckoutPageOpen() {
   const native = isNativeCompanionMode();
 
   useEffect(() => {
-    if (native) return;
-    api
-      .billingStatus()
-      .then((s) => {
-        setStatus(s);
-        setTab((t) => t ?? (s.card ? 'card' : s.promptpay ? 'pp' : 'card'));
-      })
-      .catch(() => setTab('card'));
-  }, [native]);
+    if (native || !status) return;
+    setTab((t) => t ?? (status.card ? 'card' : status.promptpay ? 'pp' : 'card'));
+  }, [native, status]);
 
   useEffect(() => {
     if (native) return;

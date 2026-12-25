@@ -9,7 +9,8 @@ import { createExecutionContext, runInDurableObject, waitOnExecutionContext } fr
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
-import { readJsonLimited, readTextLimited } from "../src/http";
+import { countingD1 } from "../src/counting-d1";
+import { detectSlipImageType, readBytesLimited, readJsonLimited, readTextLimited } from "../src/http";
 import worker from "../src/index";
 import { REPORTS_PER_DAY } from "../src/progress-do";
 import { ORIGIN, answersFor, attempt, exam, mock1Pack, signInGuest, unit, userProgress, validProfile } from "./helpers";
@@ -296,5 +297,40 @@ describe("sprint 1 hardening", () => {
 		expect(
 			(await put({ SETTINGS_WRITE_TOKEN: "w" }, "Bearer w", { key: "learning", value: { dailyPlanSize: 12, subjectPassPct: { thai: 65 } } })).status,
 		).toBe(200);
+	});
+
+	it("readBytesLimited enforces byte caps and detectSlipImageType validates magic bytes", async () => {
+		let canceled = false;
+		const stream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new Uint8Array(60));
+				controller.enqueue(new Uint8Array(60));
+			},
+			cancel() {
+				canceled = true;
+			},
+		});
+		expect(await readBytesLimited(new Request(`${ORIGIN}/test`, { method: "POST", body: stream }), 50)).toEqual({ ok: false, tooLarge: true });
+		expect(canceled).toBe(true);
+
+		expect(detectSlipImageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00]))).toBe("image/jpeg");
+		expect(detectSlipImageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe("image/png");
+		expect(detectSlipImageType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]))).toBe("image/webp");
+		expect(detectSlipImageType(new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]))).toBe("image/heic");
+		expect(detectSlipImageType(new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0, 0, 0, 0, 0x61, 0x76, 0x69, 0x66]))).toBe("image/heic");
+		expect(detectSlipImageType(new TextEncoder().encode("<svg></svg>"))).toBeNull();
+		expect(detectSlipImageType(new TextEncoder().encode("<html>hi</html>"))).toBeNull();
+		expect(detectSlipImageType(new Uint8Array())).toBeNull();
+	});
+
+	it("countingD1 counts statement executions without double-counting prepare() and batch()", async () => {
+		const { db, count } = countingD1(env.DB);
+		const s1 = db.prepare("SELECT 1 AS a");
+		const s2 = db.prepare("SELECT ? AS b").bind(2);
+		expect(count()).toBe(0);
+		await db.batch([s1, s2]);
+		expect(count()).toBe(2);
+		await db.prepare("SELECT 3 AS c").first();
+		expect(count()).toBe(3);
 	});
 });

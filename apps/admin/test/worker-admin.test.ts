@@ -24,6 +24,14 @@ describe('worker admin client', () => {
     expect(await workerAdmin({}, 'learners', isLearnerList, {}, fetcher)).toEqual({ state: 'off' })
   })
 
+  it('rejects path traversal segments and backslashes', () => {
+    expect(workerAdminUrl(env, '../secret')).toBeNull()
+    expect(workerAdminUrl(env, 'learners/../secret')).toBeNull()
+    expect(workerAdminUrl(env, 'learners/%2e%2e/secret')).toBeNull()
+    expect(workerAdminUrl(env, 'learners/./secret')).toBeNull()
+    expect(workerAdminUrl(env, 'learners\\secret')).toBeNull()
+  })
+
   it('accepts only learner ids', () => {
     expect(isLearnerId('10FuBCJp3FcIMG2S8wuVrEAuiu9v6Y8T')).toBe(true)
     expect(isLearnerId('../x')).toBe(false)

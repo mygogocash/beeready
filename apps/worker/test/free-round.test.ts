@@ -9,7 +9,7 @@ import { Client, question as oldQuestion } from "./helpers";
 const question = (id: string) => kruQuestions.get(id) ?? oldQuestion(id);
 
 /** A start token issued `agoMs` ago, as POST /free-round/start would have issued it. */
-const tokenAgo = (round: number, agoMs: number) => freeStartToken(env.BETTER_AUTH_SECRET, round, Date.now() - agoMs);
+const tokenAgo = (round: number, agoMs: number, player?: string) => freeStartToken(env.BETTER_AUTH_SECRET, round, Date.now() - agoMs, player);
 
 describe("free round", () => {
 	it("renews every day from the epoch", () => {
@@ -48,6 +48,7 @@ describe("free round", () => {
 		const res = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: old, answers, player: "player-old-01", durationMs: 1000 });
 		expect(res.status).toBe(200);
 		expect(res.body.results.every((r) => r.correct)).toBe(true);
+		expect(res.body.results.every((r) => r.answerIndex === undefined)).toBe(true);
 		expect(res.body.rank).toBeUndefined();
 	});
 
@@ -62,11 +63,19 @@ describe("free round", () => {
 		expect(JSON.stringify(res.body)).not.toMatch(/answerIndex|explanation/);
 	});
 
-	it("grades the whole set on the server and reveals the right answers but no reasons", async () => {
+	it("omits answerIndex without a valid elapsed token and reveals it (without reasons) with one", async () => {
 		const client = new Client();
 		const { current } = (await client.get<FreeRoundResponse>("/api/free-round")).body;
 		const right = current.questions.map((q) => question(q.id).answerIndex);
-		const ok = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right });
+		const noTok = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right });
+		expect(noTok.status).toBe(200);
+		expect(noTok.body.results.every((r) => r.correct)).toBe(true);
+		expect(noTok.body.results.every((r) => r.answerIndex === undefined)).toBe(true);
+		const ok = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", {
+			round: current.round,
+			answers: right,
+			token: await tokenAgo(current.round, 40_000),
+		});
 		expect(ok.status).toBe(200);
 		expect(ok.body.results.every((r) => r.correct)).toBe(true);
 		expect(ok.body.results.map((r) => r.answerIndex)).toEqual(right);
@@ -90,26 +99,31 @@ describe("free round", () => {
 		expect(big.status).toBe(413);
 	});
 
-	it("takes the ranking time from the Worker's clock, and refuses a set sent too fast", async () => {
+	it("binds start tokens to player, uses the Worker's clock, and refuses a set sent too fast", async () => {
 		const client = new Client();
 		const { current } = (await client.get<FreeRoundResponse>("/api/free-round")).body;
 		const right = current.questions.map((q) => question(q.id).answerIndex);
-		const start = await client.post<{ round: number; token: string }>("/api/free-round/start", {});
+		const start = await client.post<{ round: number; token: string }>("/api/free-round/start", { player: "player-fast-01" });
 		expect(start.status).toBe(200);
 		expect(start.body.round).toBe(current.round);
-		// Sent at once after starting: graded (the visitor still sees the result), nothing ranked.
+		// Sent at once after starting: graded (the visitor still sees the score), nothing ranked, no answerIndex leaked.
 		const fast = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right, player: "player-fast-01", token: start.body.token, durationMs: 1 });
 		expect(fast.status).toBe(200);
 		expect(fast.body.rank).toBeUndefined();
-		// A play with no token, or a forged one, is graded but never ranked.
-		for (const token of [undefined, `${current.round}.${Date.now() - 600_000}.${"0".repeat(64)}`]) {
+		expect(fast.body.results.every((r) => r.answerIndex === undefined)).toBe(true);
+		// A play with no token, a forged one, an unbound token, or another player's token is never ranked and omits answerIndex.
+		const aliceTok = await tokenAgo(current.round, 40_000, "player-alice-1");
+		const unboundTok = await tokenAgo(current.round, 40_000);
+		for (const token of [undefined, `${current.round}.${Date.now() - 600_000}.${"0".repeat(64)}`, aliceTok, unboundTok]) {
 			const res = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right, player: "player-forge-1", token, durationMs: 1 });
 			expect(res.status).toBe(200);
 			expect(res.body.rank).toBeUndefined();
+			expect(res.body.results.every((r) => r.answerIndex === undefined)).toBe(true);
 		}
-		// A real wait: ranked with the Worker's time (about 40 s), whatever the browser said.
-		const ok = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right, player: "player-slow-01", token: await tokenAgo(current.round, 40_000), durationMs: 1 });
+		// A real wait with matching player-bound token: ranked with the Worker's time (about 40 s).
+		const ok = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right, player: "player-slow-01", token: await tokenAgo(current.round, 40_000, "player-slow-01"), durationMs: 1 });
 		expect(ok.status).toBe(200);
+		expect(ok.body.results.map((r) => r.answerIndex)).toEqual(right);
 		const db = (env as unknown as { DB: D1Database }).DB;
 		const row = await db.prepare("SELECT ms FROM free_play WHERE round = ? AND player = ?").bind(current.round, "player-slow-01").first<{ ms: number }>();
 		expect(row!.ms).toBeGreaterThanOrEqual(40_000);
@@ -127,7 +141,7 @@ describe("free round", () => {
 			round: current.round,
 			answers: three,
 			player: me,
-			token: await tokenAgo(current.round, 326_000),
+			token: await tokenAgo(current.round, 326_000, me),
 			durationMs: 1,
 			profile: { nickname: "  มายด์\u202e  ", education: "จบ ป.ตรี", major: "ไม่มีวิชานี้", attempt: "ครั้งแรก" },
 		});
@@ -136,7 +150,7 @@ describe("free round", () => {
 		expect(first.body.rank?.top).toEqual([expect.objectContaining({ rank: 1, nickname: "มายด์", score: 3, me: true })]);
 		expect(first.body.rank?.me).toMatchObject({ rank: 1, nickname: "มายด์", score: 3, answers: three });
 		// A retake the same day doesn't replace the first play.
-		await client.post("/api/free-round/grade", { round: current.round, answers: right, player: me, token: await tokenAgo(current.round, 60_000) });
+		await client.post("/api/free-round/grade", { round: current.round, answers: right, player: me, token: await tokenAgo(current.round, 60_000, me) });
 		const db = (env as unknown as { DB: D1Database }).DB;
 		const row = await db.prepare("SELECT score, major FROM free_play WHERE round = ? AND player = ?").bind(current.round, me).first<{ score: number; major: string | null }>();
 		expect(row).toEqual({ score: 3, major: null });

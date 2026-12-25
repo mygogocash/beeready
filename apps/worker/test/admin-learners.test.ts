@@ -83,4 +83,21 @@ describe("admin learners", () => {
 		const left = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM device_log WHERE user_id = ?1) + (SELECT COUNT(*) FROM admin_note WHERE user_id = ?1) + (SELECT COUNT(*) FROM day_grant WHERE user_id = ?1) AS n").bind(id).first<{ n: number }>();
 		expect(left?.n).toBe(0);
 	});
+
+	it("stacks concurrent day grants atomically and rejects missing users", async () => {
+		const missing = await admin("POST", "/admin/learners/no-such-user/grant", { days: 5, reason: "test", author: "L" });
+		expect(missing.status).toBe(404);
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM pass WHERE user_id = 'no-such-user'").first("n")).toBe(0);
+
+		const { id } = await learner();
+		const before = (await admin("GET", `/admin/learners/${id}`)).body.access.until as number;
+		const [g1, g2] = await Promise.all([
+			admin("POST", `/admin/learners/${id}/grant`, { days: 5, reason: "r1", author: "L" }),
+			admin("POST", `/admin/learners/${id}/grant`, { days: 7, reason: "r2", author: "L" }),
+		]);
+		expect(g1.status).toBe(200);
+		expect(g2.status).toBe(200);
+		const after = (await admin("GET", `/admin/learners/${id}`)).body.access.until as number;
+		expect(after).toBe(before + 12 * 86_400_000);
+	});
 });

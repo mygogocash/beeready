@@ -28,12 +28,22 @@ export const idOf = (value: unknown): number | string | null =>
 export const titleOf = (value: unknown): string =>
   value && typeof value === 'object' ? String((value as { title?: string; shortTitle?: string }).shortTitle ?? (value as { title?: string }).title ?? '') : ''
 
+const BANGKOK_DATE_TIME = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  timeZone: 'Asia/Bangkok',
+})
+
 /** dd/mm/yyyy · hh:mm in Bangkok time (the admin's one date format). */
 export const formatDate = (iso?: string | number | null) => {
   if (iso === undefined || iso === null || iso === '') return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  const parts = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }).formatToParts(d)
+  const parts = BANGKOK_DATE_TIME.formatToParts(d)
   const v = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
   return `${v('day')}/${v('month')}/${v('year')} · ${v('hour')}:${v('minute')}`
 }

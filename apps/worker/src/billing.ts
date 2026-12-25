@@ -159,24 +159,46 @@ export async function grantPass(env: Env, session: Stripe.Checkout.Session, now 
   const plan = session.metadata?.plan;
   if (!userId || !plan || !PLANS.includes(plan) || session.currency !== 'thb') return 'ignored';
   if ((session.amount_total ?? 0) <= 0) return 'ignored';
+  const paymentIntentId = stripeObjectId(session.payment_intent);
+  const method = await sessionPaidMethod(env, session.payment_intent);
   return grantPassRecord(env, {
     id: session.id,
     userId,
     plan: plan as PassPlan,
     amount: Math.round(session.amount_total! / 100),
-    paymentIntentId: stripeObjectId(session.payment_intent),
+    paymentIntentId,
+    method,
   }, now);
 }
 
 export type GrantOutcome = 'granted' | 'ignored' | 'duplicate' | 'no_user';
 
-/** The payment method that actually paid ('card', 'promptpay'), read from the charge. Null if it cannot be read: the grant never waits on it. */
-async function paidMethod(env: Env, pi: Stripe.PaymentIntent): Promise<string | null> {
-  const charge = stripeObjectId(pi.latest_charge as string | { id?: string } | null | undefined);
+/** Resolves the payment method type from a Stripe PaymentIntent's latest charge (never blocks or fails the grant). */
+async function paidMethod(env: Env, pi: Stripe.PaymentIntent | { latest_charge?: string | { id?: string; payment_method_details?: { type?: string } } | null }): Promise<string | null> {
+  const rawCharge = pi.latest_charge;
+  if (rawCharge && typeof rawCharge === 'object' && typeof rawCharge.payment_method_details?.type === 'string') {
+    return rawCharge.payment_method_details.type;
+  }
+  const charge = stripeObjectId(rawCharge as string | { id?: string } | null | undefined);
   if (!charge) return null;
   try {
     const c = await stripeFor(env).charges.retrieve(charge);
     return typeof c.payment_method_details?.type === 'string' ? c.payment_method_details.type : null;
+  } catch {
+    return null;
+  }
+}
+
+async function sessionPaidMethod(env: Env, paymentIntent: Stripe.Checkout.Session['payment_intent']): Promise<string | null> {
+  if (!paymentIntent) return null;
+  if (typeof paymentIntent === 'object' && 'latest_charge' in paymentIntent) {
+    return paidMethod(env, paymentIntent as Stripe.PaymentIntent);
+  }
+  const piId = stripeObjectId(paymentIntent);
+  if (!piId) return null;
+  try {
+    const pi = await stripeFor(env).paymentIntents.retrieve(piId, { expand: ['latest_charge'] });
+    return paidMethod(env, pi);
   } catch {
     return null;
   }
@@ -198,19 +220,49 @@ export interface PassGrant {
   plan: PassPlan;
   amount: number;
   paymentIntentId: string | null;
-  /** Stripe payment method type, when known. */
+  /** Stripe payment method type, when known (e.g. 'card', 'promptpay'). */
   method?: string | null;
 }
 
 /**
- * One ledger row (always) and one pass row (if the account still exists), in one batch; both
- * inserts ignore a repeat of the same payment id. Passes stack on the user's last one.
+ * Returns the two D1 statements (pass_sale + pass) that grant a pass atomically, computing
+ * stacked `starts_at`/`expires_at` in SQL. Pass `requirePaidOrderId` when embedding inside a
+ * `pp_order` approval batch so no sale/pass row is written unless that order transitioned to 'paid'.
  */
-export async function grantPassRecord(env: Env, g: PassGrant, now = Date.now()): Promise<GrantOutcome> {
+export function grantPassStatements(
+  db: D1Database,
+  g: PassGrant,
+  now = Date.now(),
+  opts?: { requirePaidOrderId?: string },
+): [D1PreparedStatement, D1PreparedStatement] {
   const days = PASS_DAYS[g.plan];
-  const [sale, res] = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO pass_sale (id, plan, amount_thb, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`).bind(g.id, g.plan, g.amount, now),
-    env.DB.prepare(
+  if (opts?.requirePaidOrderId) {
+    return [
+      db
+        .prepare(
+          `INSERT INTO pass_sale (id, plan, amount_thb, created_at)
+           SELECT ?1, ?2, ?3, ?4
+           WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?5 AND status = 'paid')
+           ON CONFLICT (id) DO NOTHING`,
+        )
+        .bind(g.id, g.plan, g.amount, now, opts.requirePaidOrderId),
+      db
+        .prepare(
+          `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id, method)
+           SELECT ?1, ?2, ?3, ?4, ?5,
+             MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)),
+             MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)) + ?6,
+             ?7, ?8
+           WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
+             AND EXISTS (SELECT 1 FROM pp_order WHERE id = ?9 AND status = 'paid')
+           ON CONFLICT (id) DO NOTHING`,
+        )
+        .bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId, g.method ?? null, opts.requirePaidOrderId),
+    ];
+  }
+  return [
+    db.prepare(`INSERT INTO pass_sale (id, plan, amount_thb, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`).bind(g.id, g.plan, g.amount, now),
+    db.prepare(
       `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id, method)
        SELECT ?1, ?2, ?3, ?4, ?5,
          MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)),
@@ -219,7 +271,15 @@ export async function grantPassRecord(env: Env, g: PassGrant, now = Date.now()):
        WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
        ON CONFLICT (id) DO NOTHING`,
     ).bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId, g.method ?? null),
-  ]);
+  ];
+}
+
+/**
+ * One ledger row (always) and one pass row (if the account still exists), in one batch; both
+ * inserts ignore a repeat of the same payment id. Passes stack on the user's last one.
+ */
+export async function grantPassRecord(env: Env, g: PassGrant, now = Date.now()): Promise<GrantOutcome> {
+  const [sale, res] = await env.DB.batch(grantPassStatements(env.DB, g, now));
   if ((sale!.meta.changes ?? 0) === 0) return 'duplicate'; // a repeat of a payment already handled
   return (res!.meta.changes ?? 0) === 1 ? 'granted' : 'no_user';
 }
@@ -284,10 +344,60 @@ export async function paymentHistory(env: Env, userId: string): Promise<PaymentR
 }
 
 export async function revokePassByPaymentIntent(env: Env, paymentIntentId: string, now = Date.now()): Promise<number> {
-  const res = await env.DB.prepare(`UPDATE pass SET revoked_at = ? WHERE payment_intent_id = ? AND revoked_at IS NULL`)
-    .bind(now, paymentIntentId)
-    .run();
-  return res.meta.changes ?? 0;
+  const { results: targets } = await env.DB.prepare(
+    `SELECT id, user_id, starts_at, expires_at FROM pass WHERE payment_intent_id = ? AND revoked_at IS NULL`,
+  )
+    .bind(paymentIntentId)
+    .all<{ id: string; user_id: string; starts_at: number; expires_at: number }>();
+  if (targets.length === 0) return 0;
+
+  const userIds = Array.from(new Set(targets.map((t) => t.user_id)));
+  const revokedIds = new Set(targets.map((t) => t.id));
+  const userPassResults = await env.DB.batch(
+    userIds.map((uid) =>
+      env.DB.prepare(
+        `SELECT id, starts_at, expires_at FROM pass WHERE user_id = ? AND revoked_at IS NULL ORDER BY starts_at ASC, created_at ASC, id ASC`,
+      ).bind(uid),
+    ),
+  );
+
+  const stmts: D1PreparedStatement[] = targets.map((t) =>
+    env.DB.prepare(`UPDATE pass SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL`).bind(now, t.id),
+  );
+  const revokeCount = stmts.length;
+
+  for (const res of userPassResults) {
+    const rows = (res?.results ?? []) as { id: string; starts_at: number; expires_at: number }[];
+    let prevOldEnd: number | null = null;
+    let prevNewEnd: number | null = null;
+    for (const p of rows) {
+      if (revokedIds.has(p.id)) {
+        if (prevOldEnd !== null && p.starts_at === prevOldEnd) {
+          prevOldEnd = p.expires_at;
+        } else {
+          prevOldEnd = p.expires_at;
+          prevNewEnd = p.starts_at;
+        }
+      } else if (prevOldEnd !== null && prevNewEnd !== null && p.starts_at === prevOldEnd) {
+        const dur = Math.max(0, p.expires_at - p.starts_at);
+        const newStart: number = prevNewEnd;
+        const newEnd: number = newStart + dur;
+        stmts.push(
+          env.DB.prepare(
+            `UPDATE pass SET starts_at = ?1, expires_at = ?2
+             WHERE id = ?3 AND revoked_at IS NULL AND starts_at = ?4 AND expires_at = ?5`,
+          ).bind(newStart, newEnd, p.id, p.starts_at, p.expires_at),
+        );
+        prevOldEnd = p.expires_at;
+        prevNewEnd = newEnd;
+      }
+    }
+  }
+
+  const results = await env.DB.batch(stmts);
+  let revoked = 0;
+  for (let i = 0; i < revokeCount; i++) revoked += results[i]?.meta.changes ?? 0;
+  return revoked;
 }
 
 export function billingRoutes<E extends { Bindings: Env }>(
@@ -331,7 +441,7 @@ export function billingRoutes<E extends { Bindings: Env }>(
 
   // The learner's own paid passes, newest first (profile history + receipts).
   app.get('/billing/history', async (c) => {
-    const user = await requireUser(c);
+    const user = await requireUser(c, { fresh: true });
     if (!user || user.isAnonymous) return c.json({ error: 'unauthorized' }, 401, noStore);
     return c.json({ rows: await paymentHistory(c.env, user.id) }, 200, noStore);
   });

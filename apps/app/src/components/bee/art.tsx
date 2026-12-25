@@ -2,7 +2,6 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, type ImageSourcePropType, Platform, useWindowDimensions, View } from 'react-native';
 
 import { useReducedMotion } from './motion';
-import { pick } from './pick';
 import { STICKERS, type StickerName } from './stickers';
 import { Text } from './text';
 import { color, hardShadow, useHardShadow } from './tokens';
@@ -11,11 +10,10 @@ export { Art, type ArtName, SCENES } from './scene';
 export { STICKERS, type StickerName } from './stickers';
 
 /**
- * The mascot, stickers and brand marks. Page illustrations are scenes made of these drawings:
- * <Art> in scene.tsx. Small pictures (bee reactions, props, rewards, states) come from the GPT
- * sticker set: <Sticker>. Slots still waiting for real art use <ArtPlaceholder>.
+ * Native variant: WebP assets only (web SVG twin lives in art.web.tsx).
+ * Both files MUST export identical symbol names and compatible TypeScript types.
  */
-const BEE = { src: pick(require('../../../assets/kru/bee.svg'), require('../../../assets/kru/bee.webp')), w: 446, h: 372 };
+const BEE = { src: require('../../../assets/kru/bee.webp'), w: 446, h: 372 };
 
 /**
  * A picture from the sticker set, square. Decorative unless `label` is given (then it is announced).
@@ -80,14 +78,13 @@ export function Bee({ width = 120, flip, tilt = 0 }: { width?: number; flip?: bo
   );
 }
 
-/** Bundled WebP logo fallback on iOS/Android; crisp SVG URI on web. Files: public/brand/ and assets/brand/. */
-export const BRAND_COLOR: ImageSourcePropType = pick({ uri: '/brand/BeeReady-Color.svg' }, require('../../../assets/brand/BeeReady-Color.webp'));
-export const BRAND_WHITE: ImageSourcePropType = pick({ uri: '/brand/BeeReady-White.svg' }, require('../../../assets/brand/BeeReady-White.webp'));
+/** Bundled WebP logo on iOS/Android; web SVG URIs live in art.web.tsx. */
+export const BRAND_COLOR: ImageSourcePropType = require('../../../assets/brand/BeeReady-Color.webp');
+export const BRAND_WHITE: ImageSourcePropType = require('../../../assets/brand/BeeReady-White.webp');
 
 /**
- * The logo: the real BeeReady logo file (public/brand/BeeReady-Color.svg on web, white version on
- * cocoa), with bundled WebP fallbacks in assets/brand/ for native iOS/Android. `size` is its
- * height; the file is 1100 x 300.
+ * The logo: bundled WebP brand marks in assets/brand/ for native iOS/Android (web SVG URIs live in
+ * art.web.tsx). `size` is its height; the file is 1100 x 300.
  */
 export function BrandMark({ onDark, size = 64 }: { onDark?: boolean; size?: number }) {
   // Very narrow screens (foldable cover screens): a smaller logo, so header actions fit.

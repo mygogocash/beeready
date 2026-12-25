@@ -23,7 +23,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { resetKruR2Cache } from "../src/kru/content-r2";
+import { loadKruR2Manifest, loadKruR2Track, resetKruR2Cache } from "../src/kru/content-r2";
 import { kruObjectName, type UserProgress } from "../src/progress-do";
 import { Client, signInGuest } from "./helpers";
 
@@ -773,5 +773,56 @@ describe("kru R2 content backend", () => {
     resetKruR2Cache();
     const broken = await client.get(`/api/kru/lessons/${lessonId}`);
     expect(broken.status).toBe(404);
+  });
+
+  it("rejects invalid track.id without throwing, skips cache on cache:false, and dedupes concurrent manifest reads", async () => {
+    resetKruR2Cache();
+    // Non-slug track ids return null instead of throwing from kruTrackKey.
+    expect(await loadKruR2Track(env as never, "../evil")).toBeNull();
+    expect(await loadKruR2Track(env as never, "BAD_TRACK")).toBeNull();
+    expect(
+      await loadKruR2Track(env as never, "valid-id", {
+        id: "../evil",
+        key: "kru/tracks/../evil.json",
+        partId: "b",
+        subjectId: "b-major-06",
+        questionCount: 1,
+      }),
+    ).toBeNull();
+
+    // Concurrent manifest loads share one R2 get call.
+    await env.KRU_CONTENT_R2!.put(KRU_R2_MANIFEST_KEY, JSON.stringify(SAMPLE_MANIFEST));
+    let gets = 0;
+    const origGet = env.KRU_CONTENT_R2!.get.bind(env.KRU_CONTENT_R2);
+    const wrappedBucket = new Proxy(env.KRU_CONTENT_R2!, {
+      get(target, prop, receiver) {
+        if (prop === "get") {
+          return async (key: string) => {
+            gets++;
+            return origGet(key);
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const fakeEnv = { ...env, KRU_CONTENT_R2: wrappedBucket } as never;
+    const [m1, m2, m3] = await Promise.all([
+      loadKruR2Manifest(fakeEnv),
+      loadKruR2Manifest(fakeEnv),
+      loadKruR2Manifest(fakeEnv),
+    ]);
+    expect(m1).toBeTruthy();
+    expect(m2).toEqual(m1);
+    expect(m3).toEqual(m1);
+    expect(gets).toBe(1);
+
+    // cache: false loads the shard without populating trackCache (a second call hits R2 again).
+    await env.KRU_CONTENT_R2!.put(TEST_TRACK_KEY, JSON.stringify(SAMPLE_SHARD));
+    gets = 0;
+    const s1 = await loadKruR2Track(fakeEnv, TEST_TRACK_ID, undefined, Date.now(), { cache: false });
+    const s2 = await loadKruR2Track(fakeEnv, TEST_TRACK_ID, undefined, Date.now(), { cache: false });
+    expect(s1?.trackId).toBe(TEST_TRACK_ID);
+    expect(s2?.trackId).toBe(TEST_TRACK_ID);
+    expect(gets).toBe(2);
   });
 });

@@ -158,9 +158,13 @@ async function apiFlow() {
     const body = JSON.parse(text) as { token?: string; user?: { email?: string; role?: string } }
     assert.equal(body.user?.email, EMAIL)
     assert.equal(body.user?.role, 'admin', 'the first user is an admin even when the request says editor')
-    assert.ok(body.token, 'first-register signs the new user in')
-    const me = (await (await fetch(`${instance.url}/api/users/me`, { headers: { Authorization: `JWT ${body.token}` } })).json()) as { user?: { role?: string } }
-    assert.equal(me.user?.role, 'admin', 'the token from first-register is a signed-in admin session')
+    assert.equal(body.token, undefined, 'token is omitted from JSON body (removeTokenFromResponses: true)')
+    const setCookie = res.headers.get('set-cookie') ?? ''
+    assert.match(setCookie, /^payload-token=[^;]+;/, 'first-register sets an auth cookie')
+    assert.match(setCookie, /HttpOnly/i)
+    assert.match(setCookie, /SameSite=Strict/i)
+    const me = (await (await fetch(`${instance.url}/api/users/me`, { headers: { Cookie: setCookie.split(';')[0] } })).json()) as { user?: { role?: string } }
+    assert.equal(me.user?.role, 'admin', 'the cookie from first-register is a signed-in admin session')
     assert.equal(await init(instance.url), true)
     const again = await fetch(`${instance.url}/api/users/first-register`, {
       method: 'POST',

@@ -1,6 +1,6 @@
 import type { FreeRankAllResponse, FreeRankRow } from '@beeready/shared';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 import { Byline } from '@/components/bee/layout';
@@ -32,24 +32,58 @@ export default function FreeRankAll() {
   const [failed, setFailed] = useState(false);
   const [endsAt, setEndsAt] = useState(0);
   const [left, setLeft] = useState(0);
+  const alive = useRef(true);
+  const reqGen = useRef(0);
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const load = (offset = 0) => {
+    if (offset > 0 && inFlight.current) return;
+    const gen = offset === 0 ? ++reqGen.current : reqGen.current;
+    inFlight.current = true;
     setFailed(false);
-    api.freeRankAll(player, { major: mine ? major : undefined, offset }).then(
-      (d) => {
-        setData(d);
-        setRows((old) => (offset ? [...old, ...d.rows] : d.rows));
-      },
-      () => setFailed(true),
-    );
+    api
+      .freeRankAll(player, { major: mine ? major : undefined, offset })
+      .then(
+        (d) => {
+          if (!alive.current || gen !== reqGen.current) return;
+          setData(d);
+          setRows((old) => (offset ? [...old, ...d.rows] : d.rows));
+        },
+        () => {
+          if (!alive.current || gen !== reqGen.current) return;
+          setFailed(true);
+        },
+      )
+      .finally(() => {
+        if (gen === reqGen.current) inFlight.current = false;
+      });
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => load(0), [mine]);
   useEffect(() => {
+    load(0);
+    return () => {
+      reqGen.current += 1;
+      inFlight.current = false;
+    };
+  }, [mine]);
+  useEffect(() => {
+    let mounted = true;
     api.freeRound().then(
-      (r) => setEndsAt(r.current.endsAt - (r.now - Date.now())),
+      (r) => {
+        if (mounted) setEndsAt(r.current.endsAt - (r.now - Date.now()));
+      },
       () => undefined,
     );
+    return () => {
+      mounted = false;
+    };
   }, []);
   useEffect(() => {
     if (!endsAt) return;

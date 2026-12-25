@@ -101,11 +101,14 @@ export function LearnerPanel({ id, closeHref }: { id: string; closeHref: string 
   const [pending, start] = useTransition()
   const [confirm, setConfirm] = useState<'signout' | 'delete' | null>(null)
 
+  const OFFLINE = 'ส่งไม่ถึงระบบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง'
   const reload = () =>
-    loadLearner(id).then((r) => {
-      if (r.ok && r.data) setData(r.data)
-      else setError(r.error ?? 'โหลดไม่ได้')
-    })
+    loadLearner(id)
+      .then((r) => {
+        if (r.ok && r.data) setData(r.data)
+        else setError(r.error ?? 'โหลดไม่ได้')
+      })
+      .catch(() => setError(OFFLINE))
   useEffect(() => {
     void reload()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -178,10 +181,14 @@ export function LearnerPanel({ id, closeHref }: { id: string; closeHref: string 
               onDelete={() => setConfirm('delete')}
               onNote={(body, done) =>
                 start(async () => {
-                  const r = await addLearnerNote({ id, body })
-                  if (!r.ok) return setMsg({ tone: 'negative', text: r.error ?? 'บันทึกไม่สำเร็จ' })
-                  done()
-                  await reload()
+                  try {
+                    const r = await addLearnerNote({ id, body })
+                    if (!r.ok) return setMsg({ tone: 'negative', text: r.error ?? 'บันทึกไม่สำเร็จ' })
+                    done()
+                    await reload()
+                  } catch {
+                    setMsg({ tone: 'negative', text: OFFLINE })
+                  }
                 })
               }
             />
@@ -194,12 +201,16 @@ export function LearnerPanel({ id, closeHref }: { id: string; closeHref: string 
               onCancel={() => setView({ page: 'main' })}
               onSave={(input) =>
                 start(async () => {
-                  const r = await grantDays({ id, ...input })
-                  if (!r.ok || !r.data) return setMsg({ tone: 'negative', text: r.error ?? 'ไม่สำเร็จ' })
-                  setMsg({ tone: 'positive', text: `เพิ่ม ${input.days} วันแล้ว ใช้ได้ถึง ${formatDay(r.data.until)}${input.message ? (r.data.mailed ? ' ส่งอีเมลแล้ว' : ' (ส่งอีเมลไม่ได้)') : ''}` })
-                  setView({ page: 'main' })
-                  await reload()
-                  router.refresh()
+                  try {
+                    const r = await grantDays({ id, ...input })
+                    if (!r.ok || !r.data) return setMsg({ tone: 'negative', text: r.error ?? 'ไม่สำเร็จ' })
+                    setMsg({ tone: 'positive', text: `เพิ่ม ${input.days} วันแล้ว ใช้ได้ถึง ${formatDay(r.data.until)}${input.message ? (r.data.mailed ? ' ส่งอีเมลแล้ว' : ' (ส่งอีเมลไม่ได้)') : ''}` })
+                    setView({ page: 'main' })
+                    await reload()
+                    router.refresh()
+                  } catch {
+                    setMsg({ tone: 'negative', text: OFFLINE })
+                  }
                 })
               }
             />
@@ -218,11 +229,16 @@ export function LearnerPanel({ id, closeHref }: { id: string; closeHref: string 
               disabled={pending}
               onClick={() =>
                 start(async () => {
-                  const r = await signOutLearner(id)
-                  setConfirm(null)
-                  setMsg(r.ok ? { tone: 'positive', text: 'ออกจากทุกเครื่องแล้ว' } : { tone: 'negative', text: r.error ?? 'ไม่สำเร็จ' })
-                  await reload()
-                  router.refresh()
+                  try {
+                    const r = await signOutLearner(id)
+                    setConfirm(null)
+                    setMsg(r.ok ? { tone: 'positive', text: 'ออกจากทุกเครื่องแล้ว' } : { tone: 'negative', text: r.error ?? 'ไม่สำเร็จ' })
+                    await reload()
+                    router.refresh()
+                  } catch {
+                    setConfirm(null)
+                    setMsg({ tone: 'negative', text: OFFLINE })
+                  }
                 })
               }
             >
@@ -244,11 +260,16 @@ export function LearnerPanel({ id, closeHref }: { id: string; closeHref: string 
               disabled={pending}
               onClick={() =>
                 start(async () => {
-                  const r = await deleteLearner(id)
-                  setConfirm(null)
-                  if (!r.ok) return setMsg({ tone: 'negative', text: r.error ?? 'ไม่สำเร็จ' })
-                  router.push(closeHref, { scroll: false })
-                  router.refresh()
+                  try {
+                    const r = await deleteLearner(id)
+                    setConfirm(null)
+                    if (!r.ok) return setMsg({ tone: 'negative', text: r.error ?? 'ไม่สำเร็จ' })
+                    router.push(closeHref, { scroll: false })
+                    router.refresh()
+                  } catch {
+                    setConfirm(null)
+                    setMsg({ tone: 'negative', text: OFFLINE })
+                  }
                 })
               }
             >

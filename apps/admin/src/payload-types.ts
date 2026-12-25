@@ -227,6 +227,7 @@ export interface Question {
     };
     [k: string]: unknown;
   };
+  stemHash?: string | null;
   passage?: string | null;
   table?:
     | {
@@ -535,6 +536,7 @@ export interface TopicsSelect<T extends boolean = true> {
 export interface QuestionsSelect<T extends boolean = true> {
   questionId?: T;
   stem?: T;
+  stemHash?: T;
   passage?: T;
   table?: T;
   choices?:

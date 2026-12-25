@@ -1,5 +1,6 @@
 import Link from 'next/link.js'
 
+import { chunkedFindByIds } from '@/lib/query-chunks'
 import { fetchReports, groupReports } from '@/lib/reports-feed'
 import { as, requireStaff } from '@/studio/server'
 import { Notice, PageHeader, Table } from '@/studio/components/page'
@@ -17,7 +18,18 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const groups = feed.state === 'ok' ? groupReports(feed.reports) : []
   // Link to the studio question when the id is in the CMS bank.
   const found = groups.length
-    ? (await staff.payload.find({ collection: 'questions', where: { questionId: { in: groups.map((g) => g.questionId) } }, limit: groups.length, depth: 0, ...as(staff) })).docs
+    ? await chunkedFindByIds(
+        (chunk) =>
+          staff.payload.find({
+            collection: 'questions',
+            where: { questionId: { in: chunk } },
+            limit: chunk.length,
+            depth: 0,
+            select: { questionId: true },
+            ...as(staff),
+          }),
+        groups.map((g) => g.questionId),
+      )
     : []
   const cmsId = new Map(found.map((q) => [q.questionId, q.id]))
   return (

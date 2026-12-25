@@ -973,35 +973,50 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   /**
+   * Checks free-tier daily check quota (when `limit !== null`) and records the revealed question ID
+   * in a single SQLite transaction and DO RPC.
+   */
+  consumeAndRevealCheck(day: string, questionId: string, limit: number | null, nowMs: number = Date.now()): boolean {
+    this.ensureSchema();
+    return this.ctx.storage.transactionSync(() => {
+      if (limit !== null && !this.consumeCheckInner(day, questionId, limit)) return false;
+      this.insertRevealed([questionId], nowMs);
+      return true;
+    });
+  }
+
+  /**
    * Free-tier quota for GET /api/check: tracks distinct practice question IDs checked today in a
    * separate table so checking a set doesn't double-charge the attempt submit, and re-checking the
    * same question doesn't burn quota twice.
    */
   consumeCheck(day: string, questionId: string, limit: number): boolean {
     this.ensureSchema();
-    return this.ctx.storage.transactionSync(() => {
-      const row = this.sql.exec<{ question_ids: string }>(`SELECT question_ids FROM daily_checks WHERE day = ?`, day).toArray()[0];
-      let ids: string[] = [];
-      if (row) {
-        try {
-          const parsed = JSON.parse(row.question_ids);
-          if (Array.isArray(parsed)) ids = parsed.filter((x): x is string => typeof x === 'string');
-        } catch {
-          ids = [];
-        }
+    return this.ctx.storage.transactionSync(() => this.consumeCheckInner(day, questionId, limit));
+  }
+
+  private consumeCheckInner(day: string, questionId: string, limit: number): boolean {
+    const row = this.sql.exec<{ question_ids: string }>(`SELECT question_ids FROM daily_checks WHERE day = ?`, day).toArray()[0];
+    let ids: string[] = [];
+    if (row) {
+      try {
+        const parsed = JSON.parse(row.question_ids);
+        if (Array.isArray(parsed)) ids = parsed.filter((x): x is string => typeof x === 'string');
+      } catch {
+        ids = [];
       }
-      const set = new Set(ids);
-      if (set.has(questionId)) return true;
-      if (set.size >= limit) return false;
-      set.add(questionId);
-      this.sql.exec(
-        `INSERT INTO daily_checks (day, question_ids) VALUES (?, ?)
-         ON CONFLICT (day) DO UPDATE SET question_ids = excluded.question_ids`,
-        day,
-        JSON.stringify([...set]),
-      );
-      return true;
-    });
+    }
+    const set = new Set(ids);
+    if (set.has(questionId)) return true;
+    if (set.size >= limit) return false;
+    set.add(questionId);
+    this.sql.exec(
+      `INSERT INTO daily_checks (day, question_ids) VALUES (?, ?)
+       ON CONFLICT (day) DO UPDATE SET question_ids = excluded.question_ids`,
+      day,
+      JSON.stringify([...set]),
+    );
+    return true;
   }
 
   /**

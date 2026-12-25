@@ -161,6 +161,8 @@ type MistakeRow = {
 const ANSWER_KEEP_MS = 400 * 86_400_000;
 
 function toAttempt(r: AttemptRow): StoredAttempt {
+  const info = r.info ? (JSON.parse(r.info) as { title?: unknown }) : null;
+  const title = typeof info?.title === 'string' ? info.title : undefined;
   return {
     id: r.id,
     kind: r.kind as KruAttemptKind,
@@ -181,16 +183,9 @@ function toAttempt(r: AttemptRow): StoredAttempt {
     savedSeq: r.state_rev ?? 0,
     answers: r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : null,
     questions: r.questions ? (JSON.parse(r.questions) as unknown[]) : null,
-    ...titleOf(r.info),
-    info: r.info ? (JSON.parse(r.info) as { title?: string }) : null,
+    ...(title !== undefined ? { title } : {}),
+    info: info as { title?: string } | null,
   };
-}
-
-/** The title kept at the start, for history rows of a set no longer in the catalog. */
-function titleOf(info: string | null | undefined): { title?: string } {
-  if (!info) return {};
-  const t = (JSON.parse(info) as { title?: unknown }).title;
-  return typeof t === 'string' ? { title: t } : {};
 }
 
 function toMark(r: MarkRow): CalendarMark {
@@ -415,7 +410,9 @@ export class KruStore {
   openAttempt(input: { kind: KruAttemptKind; refId: string }): StoredAttempt | null {
     const r = this.sql
       .exec<AttemptRow>(
-        `SELECT * FROM kru_attempts WHERE kind = ? AND ref_id = ? AND finished_at IS NULL ORDER BY started_at DESC LIMIT 1`,
+        `SELECT id, kind, ref_id, part_id, started_at, finished_at, total, correct, answered, limit_sec, used_sec,
+           question_ids, state, NULL AS result, pct, state_rev, page_epoch, saved_epoch, questions, info
+         FROM kru_attempts WHERE kind = ? AND ref_id = ? AND finished_at IS NULL ORDER BY started_at DESC LIMIT 1`,
         input.kind,
         input.refId,
       )
@@ -489,24 +486,47 @@ export class KruStore {
     base?: SnapshotRef | null;
   }): 'saved' | 'not_found' | 'finished' | 'time_up' | 'stale' | { conflict: Snapshot } {
     return this.transaction(() => {
-      const a = this.getAttempt(input.id);
-      if (!a) return 'not_found';
-      if (a.finishedAt !== null) return 'finished';
-      if (a.limitSec !== null && input.now > a.startedAt + (a.limitSec + SAVE_SKEW_SEC) * 1000) return 'time_up';
+      const row = this.sql
+        .exec<{
+          finished_at: number | null;
+          started_at: number;
+          limit_sec: number | null;
+          page_epoch: number | null;
+          saved_epoch: number | null;
+          state_rev: number | null;
+          state: string | null;
+        }>(
+          `SELECT finished_at, started_at, limit_sec, page_epoch, saved_epoch, state_rev, state FROM kru_attempts WHERE id = ?`,
+          input.id,
+        )
+        .toArray()[0];
+      if (!row) return 'not_found';
+      if (row.finished_at !== null) return 'finished';
+      if (row.limit_sec !== null && input.now > row.started_at + (row.limit_sec + SAVE_SKEW_SEC) * 1000) return 'time_up';
+      const pageEpoch = row.page_epoch ?? 0;
+      const savedEpoch = row.saved_epoch ?? 0;
+      const lastSeq = row.state_rev ?? 0;
       // Page and save numbers start at 1 (0 means "nothing saved"): a save numbered 0 could name two
       // different states, and no page is ever given epoch 0.
       const ordered = Number.isInteger(input.epoch) && Number.isInteger(input.seq);
       if (ordered && (input.seq! < 1 || input.epoch! < 1)) return 'stale';
       // Once a page owns the attempt, every save must say which page and which save it is.
-      if (!ordered && a.pageEpoch > 0) return 'stale';
+      if (!ordered && pageEpoch > 0) return 'stale';
       if (ordered) {
-        const lastSeq = this.sql.exec<{ state_rev: number | null }>(`SELECT state_rev FROM kru_attempts WHERE id = ?`, input.id).one().state_rev ?? 0;
-        if (input.epoch! > a.pageEpoch || input.epoch! < a.savedEpoch) return 'stale';
+        if (input.epoch! > pageEpoch || input.epoch! < savedEpoch) return 'stale';
         // A newer page taking over: only from the saved state it was given. If the page before
         // saved since (after this one opened), its answers would be lost: send the page the state
         // now stored, to merge its own changes into, instead.
-        if (input.epoch! > a.savedEpoch && !sameSnapshot(input.base, a.savedEpoch, lastSeq)) return { conflict: snapshotOf(a, lastSeq) };
-        if (input.epoch === a.savedEpoch) {
+        if (input.epoch! > savedEpoch && !sameSnapshot(input.base, savedEpoch, lastSeq)) {
+          return {
+            conflict: {
+              epoch: savedEpoch,
+              seq: lastSeq,
+              state: row.state ? (JSON.parse(row.state) as AttemptState) : null,
+            },
+          };
+        }
+        if (input.epoch === savedEpoch) {
           if (input.seq! < lastSeq) return 'stale';
           if (input.seq === lastSeq && lastSeq > 0) return 'saved'; // the same save again (a retry): already stored
         }
@@ -774,6 +794,75 @@ export class KruStore {
     });
   }
 
+  /** Checks whether the learner has ever answered `questionId` (used before R2 lookups on PUT /saved). */
+  hasAnswered(questionId: string): boolean {
+    return this.sql.exec(`SELECT 1 FROM kru_answers WHERE question_id = ? LIMIT 1`, questionId).toArray().length > 0;
+  }
+
+  /** Calendar marks and plan start day in one DO RPC. */
+  calendarData(input: { today: string }): { marks: CalendarMark[]; planStart: string } {
+    return { marks: this.listMarks(), planStart: this.planStart(input.today) };
+  }
+
+  /** Reading state and finished quiz attempts for one lesson in one DO RPC. */
+  lessonData(input: { lessonId: string }): { seen: string[]; attempts: KruAttempt[] } {
+    const attempts = this.sql
+      .exec<AttemptRow>(
+        `SELECT id, kind, ref_id, part_id, started_at, finished_at, total, correct, answered, limit_sec, used_sec, pct,
+           info, '[]' AS question_ids, NULL AS state, NULL AS result
+         FROM kru_attempts WHERE kind = 'quiz' AND ref_id = ? AND finished_at IS NOT NULL ORDER BY started_at`,
+        input.lessonId,
+      )
+      .toArray()
+      .map((r) => {
+        const { questionIds: _q, state: _s, answers: _a, questions: _k, info: _i, ...summary } = toAttempt(r);
+        return summary;
+      });
+    return { seen: this.getReading(input.lessonId), attempts };
+  }
+
+  /** Daily plan stats plus any open daily attempt summary in one DO RPC. */
+  dailyOverview(input: { today: string; since: number; refId?: string }): {
+    doneToday: number;
+    activeDays: string[];
+    todayByPart: Record<string, { done: number; right: number }>;
+    openAttemptId: string | null;
+    openQuestionCount: number | null;
+  } {
+    const stats = this.dailyStats({ today: input.today, since: input.since });
+    const refId = input.refId ?? `daily:${input.today}`;
+    const open = this.sql
+      .exec<{ id: string; total: number }>(
+        `SELECT id, total FROM kru_attempts WHERE kind = 'daily' AND ref_id = ? AND finished_at IS NULL ORDER BY started_at DESC LIMIT 1`,
+        refId,
+      )
+      .toArray()[0];
+    return {
+      ...stats,
+      openAttemptId: open?.id ?? null,
+      openQuestionCount: open?.total ?? null,
+    };
+  }
+
+  /** Context for POST /daily/start in one DO RPC: open attempt if any, else answers and profile. */
+  dailyStartContext(input: { refId: string; since: number }):
+    | { open: StoredAttempt; answers: null; profile: null }
+    | { open: null; answers: (AnsweredQuestion & { questionId: string })[]; profile: KruProfile | null } {
+    const open = this.openAttempt({ kind: 'daily', refId: input.refId });
+    if (open) return { open, answers: null, profile: null };
+    return { open: null, answers: this.answers({ since: input.since }), profile: this.getProfile() };
+  }
+
+  /** Answers and attempt summaries for GET /analysis in one DO RPC. */
+  analysisData(input: { since: number }): { answers: (AnsweredQuestion & { questionId: string })[]; attempts: KruAttempt[] } {
+    return { answers: this.answers(input), attempts: this.listAttempts() };
+  }
+
+  /** Profile, enrolledAt, and attempt summaries for admin learnerDetail in one DO RPC. */
+  learnerSummary(): { profile: KruProfile | null; enrolledAt: number | null; attempts: KruAttempt[] } {
+    return { profile: this.getProfile(), enrolledAt: this.enrolledAt(), attempts: this.listAttempts() };
+  }
+
   exportAll(): KruDataExport {
     const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
     const enrolled = this.enrolledAt();
@@ -794,24 +883,44 @@ export class KruStore {
         updatedAt: new Date(m.updatedAt).toISOString(),
       })),
       attempts: this.sql
-        .exec<AttemptRow>(`SELECT * FROM kru_attempts ORDER BY started_at, id`)
+        .exec<{
+          id: string;
+          kind: string;
+          ref_id: string;
+          started_at: number;
+          finished_at: number | null;
+          total: number;
+          correct: number;
+          answered: number;
+          pct: number | null;
+          limit_sec: number | null;
+          used_sec: number;
+          result: string | null;
+          state: string | null;
+        }>(
+          `SELECT id, kind, ref_id, started_at, finished_at, total, correct, answered, pct, limit_sec, used_sec, result, state
+           FROM kru_attempts ORDER BY started_at, id`,
+        )
         .toArray()
-        .map(toAttempt)
-        .map((a) => ({
-          id: a.id,
-          kind: a.kind,
-          refId: a.refId,
-          startedAt: iso(a.startedAt),
-          finishedAt: iso(a.finishedAt),
-          total: a.total,
-          correct: a.correct,
-          answered: a.answered,
-          pct: a.pct ?? null,
-          limitSec: a.limitSec,
-          usedSec: a.usedSec,
-          answers: (a.answers ?? []).map((x) => ({ questionId: x.questionId, choice: x.choice, correct: x.correct })),
-          inProgress: a.state ? { answers: a.state.answers, flagged: a.state.flagged } : null,
-        })),
+        .map((r) => {
+          const answers = r.result ? (JSON.parse(r.result) as ScoredKruAnswer[]) : [];
+          const state = r.state ? (JSON.parse(r.state) as AttemptState) : null;
+          return {
+            id: r.id,
+            kind: r.kind as KruAttemptKind,
+            refId: r.ref_id,
+            startedAt: iso(r.started_at),
+            finishedAt: iso(r.finished_at),
+            total: r.total,
+            correct: r.correct,
+            answered: r.answered,
+            pct: r.pct ?? null,
+            limitSec: r.limit_sec,
+            usedSec: r.used_sec,
+            answers: answers.map((x) => ({ questionId: x.questionId, choice: x.choice, correct: x.correct })),
+            inProgress: state ? { answers: state.answers, flagged: state.flagged } : null,
+          };
+        }),
     };
   }
 }
@@ -844,7 +953,14 @@ export const KRU_OPS = [
   'listMistakes',
   'listSaved',
   'setSaved',
+  'hasAnswered',
   'dailyStats',
+  'calendarData',
+  'lessonData',
+  'dailyOverview',
+  'dailyStartContext',
+  'analysisData',
+  'learnerSummary',
   'exportAll',
 ] as const satisfies readonly (keyof KruStore)[];
 

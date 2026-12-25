@@ -13,8 +13,25 @@ export async function fetchReports(env: Record<string, string | undefined>, fetc
   const url = env.REPORTS_FEED_URL?.trim()
   const token = env.REPORTS_READ_TOKEN?.trim()
   if (!url || !token) return { state: 'off' }
+  let parsed: URL
   try {
-    const res = await fetcher(url, {
+    parsed = new URL(url)
+  } catch {
+    return { state: 'error', message: 'The reports feed URL is invalid.' }
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    (parsed.pathname !== '/api/admin/reports' &&
+      parsed.pathname !== '/admin/reports' &&
+      parsed.pathname !== '/api/admin/reports/' &&
+      parsed.pathname !== '/admin/reports/')
+  ) {
+    return { state: 'error', message: 'The reports feed URL is invalid.' }
+  }
+  try {
+    const res = await fetcher(parsed.toString(), {
       headers: { authorization: `Bearer ${token}` },
       cache: 'no-store',
       redirect: 'manual',

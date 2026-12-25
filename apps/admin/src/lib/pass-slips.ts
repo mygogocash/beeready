@@ -2,6 +2,9 @@
  * Slips learners attached after a Stripe PromptPay payment, kept as a financial record (L, 2026-12-23).
  * Talks to the Worker's /api/admin/pass-slips routes (pass-slips.ts). Nothing here needs a decision.
  */
+import { SLIP_MAX_BYTES } from '@beeready/shared'
+
+import { readBoundedSlipImage } from './slip-bytes'
 import { workerAdminUrl } from './worker-admin'
 
 export type PassSlip = {
@@ -36,7 +39,16 @@ export function isPassSlipList(v: unknown): v is PassSlipList {
   )
 }
 
-const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic' }
+const TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heic',
+  'image/heic-sequence': 'heic',
+  'image/heif-sequence': 'heic',
+}
+const ALLOWED_PASS_SLIP_TYPES = new Set(Object.keys(TYPES))
 
 /** One stored slip image, with the file extension of its type. */
 export async function fetchPassSlip(
@@ -50,10 +62,16 @@ export async function fetchPassSlip(
   try {
     const res = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10_000) })
     if (!res.ok) return { ok: false, status: res.status === 404 ? 404 : 502 }
-    const type = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
-    const ext = TYPES[type]
+    const headerType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
+    if (!TYPES[headerType]) {
+      await res.body?.cancel().catch(() => {})
+      return { ok: false, status: 502 }
+    }
+    const read = await readBoundedSlipImage(res, SLIP_MAX_BYTES, ALLOWED_PASS_SLIP_TYPES)
+    if (read.ok === false) return { ok: false, status: read.reason === 'too_large' ? 413 : 502 }
+    const ext = TYPES[read.contentType]
     if (!ext) return { ok: false, status: 502 }
-    return { ok: true, bytes: await res.arrayBuffer(), type, ext }
+    return { ok: true, bytes: read.bytes, type: read.contentType, ext }
   } catch {
     return { ok: false, status: 502 }
   }

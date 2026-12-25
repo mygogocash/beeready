@@ -6,7 +6,7 @@ import type { SetRules } from '@beeready/shared'
 
 import { saveSetting } from '@/studio/actions/content'
 import { Notice } from '@/studio/components/page'
-import { SUBJECTS } from '@/studio/exam-sets'
+import { SUBJECTS } from '@/studio/exam-sets-labels'
 import { formatDate } from '@/studio/questions'
 import { Button } from '@/studio/ui/button'
 
@@ -72,11 +72,20 @@ export function SetRulesForm({ value, version, saved, canEdit }: { value: SetRul
   const save = () =>
     start(async () => {
       setMsg(null)
-      const res = await saveSetting('set-rules', ver, r)
+      let res
+      try {
+        res = await saveSetting('set-rules', ver, r)
+      } catch {
+        res = { ok: false as const, error: 'ส่งไม่ถึงเซิร์ฟเวอร์ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง', data: undefined, pushed: null }
+      }
       if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'บันทึกไม่ได้' })
       if (res.data?.version) setVer(res.data.version)
-      setMsg({ tone: 'positive', text: 'บันทึกการจัดชุดแล้ว' })
       router.refresh()
+      const pushed = 'pushed' in res ? res.pushed : null
+      if (pushed?.state === 'error') {
+        return setMsg({ tone: 'negative', text: `บันทึกการจัดชุดแล้ว แต่แอปยังไม่ได้รับ (${pushed.message}) กดบันทึกอีกครั้งเพื่อส่งใหม่` })
+      }
+      setMsg({ tone: 'positive', text: 'บันทึกการจัดชุดแล้ว' })
     })
   return (
     <fieldset disabled={!canEdit || pending} className="flex flex-col gap-4">

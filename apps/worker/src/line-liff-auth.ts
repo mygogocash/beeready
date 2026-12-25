@@ -61,7 +61,10 @@ export async function verifyLineLiffIdToken(
     body: params,
     signal: AbortSignal.timeout(8_000),
   });
-  if (!res.ok) throw new Error('invalid_token');
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error('invalid_token');
+  }
 
   const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!data || typeof data !== 'object') throw new Error('invalid_token');

@@ -13,9 +13,11 @@ export default async function QuestionPage({ params }: { params: Promise<{ id: s
   const staff = await requireStaff()
   const id = Number((await params).id)
   if (!Number.isInteger(id)) notFound()
-  const q = await staff.payload.findByID({ collection: 'questions', id, depth: 1, disableErrors: true, ...as(staff) })
+  const [q, catalog] = await Promise.all([
+    staff.payload.findByID({ collection: 'questions', id, depth: 1, disableErrors: true, ...as(staff) }),
+    loadCatalog(staff),
+  ])
   if (!q) notFound()
-  const catalog = await loadCatalog(staff)
   const author = q.createdBy && typeof q.createdBy === 'object' ? q.createdBy : null
   const authorId = idOf(q.createdBy)
   const lastEditorId = idOf(q.lastEditedBy)

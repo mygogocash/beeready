@@ -4,3 +4,4 @@ export * from './auth-schema';
 export * from './cleanup-schema';
 export * from './billing-schema';
 export * from './tutor-schema';
+export * from './kru-schema';

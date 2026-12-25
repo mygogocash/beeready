@@ -49,7 +49,8 @@ export const Lessons: CollectionConfig = {
     beforeChange: [
       ({ data, originalDoc, operation, req, context }) => {
         // The import copies the app's own lessons, which are already live.
-        if (context[IMPORT_KRU_CONTEXT] === true) return data
+        const imported = operation === 'create' && !req.user && context[IMPORT_KRU_CONTEXT] === true
+        if (imported) return data
         const prev = operation === 'create' ? 'draft' : (originalDoc?.status ?? 'draft')
         const next = { ...originalDoc, ...data }
         if (typeof next.lessonId !== 'string' || !SLUG_RE.test(next.lessonId)) {
@@ -68,6 +69,9 @@ export const Lessons: CollectionConfig = {
         // Publishing is for admins and reviewers; an editor's lesson stays a draft.
         if (next.status === 'published' && (operation === 'create' || prev !== 'published') && !hasRole(req.user, 'admin', 'reviewer')) {
           throw new APIError('Only an admin or reviewer can publish a lesson.', 403, null, true)
+        }
+        if (operation === 'create' && next.status === 'published') {
+          throw new APIError('A new lesson starts as a draft.', 400, null, true)
         }
         if (next.doc && (next.doc as { id?: unknown }).id !== next.lessonId) {
           throw new APIError(`The text's id (${String((next.doc as { id?: unknown }).id)}) must equal the lesson id (${String(next.lessonId)}).`, 400, null, true)

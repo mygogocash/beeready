@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, EmptyState, Switch, Text, TextField } from '@/components/bee';
@@ -11,8 +11,11 @@ import { Example, WordTable } from '@/components/kru/study-table';
 import { setRound, type StudyCard, useRoundSize } from '@/lib/card-round';
 import { VOCAB_GROUPS, type VocabWord } from '@/lib/vocab-hub';
 
-type Word = VocabWord & { id: string; group: string };
-const GROUPS = VOCAB_GROUPS.map((g) => ({ ...g, words: g.words.map((w): Word => ({ ...w, id: `v-${g.id}-${w.en}`, group: g.title })) }));
+type Word = VocabWord & { id: string; group: string; enLower: string };
+const GROUPS = VOCAB_GROUPS.map((g) => ({
+  ...g,
+  words: g.words.map((w): Word => ({ ...w, id: `v-${g.id}-${w.en}`, group: g.title, enLower: w.en.toLowerCase() })),
+}));
 const TOTAL = GROUPS.reduce((n, g) => n + g.words.length, 0);
 
 /** Vocabulary: the word table by category, and a round of cards from what the table shows. */
@@ -20,17 +23,18 @@ export default function VocabHubPage() {
   const [, setSize] = useRoundSize();
   const [picked, setPicked] = useState<string[]>([]);
   const [q, setQ] = useState('');
+  const deferredQ = useDeferredValue(q);
   const [hide, setHide] = useState(false);
   const shown = useMemo(() => {
-    const t = q.trim().toLowerCase();
+    const t = deferredQ.trim().toLowerCase();
     // Exact word first, then words that start with it, then the rest (a search for "rest" shows rest before interest).
-    const rank = (w: Word) => (w.en.toLowerCase() === t ? 0 : w.en.toLowerCase().startsWith(t) ? 1 : 2);
+    const rank = (w: Word) => (w.enLower === t ? 0 : w.enLower.startsWith(t) ? 1 : 2);
     return GROUPS.filter((g) => !picked.length || picked.includes(g.id))
-      .map((g) => (t ? { ...g, words: g.words.filter((w) => w.en.toLowerCase().includes(t) || w.th.includes(t)).sort((a, b) => rank(a) - rank(b)) } : g))
+      .map((g) => (t ? { ...g, words: g.words.filter((w) => w.enLower.includes(t) || w.th.includes(t)).sort((a, b) => rank(a) - rank(b)) } : g))
       .filter((g) => g.words.length);
-  }, [picked, q]);
+  }, [picked, deferredQ]);
   const pool = shown.flatMap((g) => g.words);
-  const name = q.trim() ? `คำที่ค้นหา "${q.trim()}"` : picked.length ? shown.map((g) => g.title).join(', ') : 'คละทุกหมวด';
+  const name = deferredQ.trim() ? `คำที่ค้นหา "${deferredQ.trim()}"` : picked.length ? shown.map((g) => g.title).join(', ') : 'คละทุกหมวด';
 
   const start = (title: string, from: Word[], n: number) => {
     setRound({ title, unit: 'คำ', size: n, pool: from.map(toStudyCard), back: { label: 'กลับตารางคำศัพท์', href: '/kru/vocab' } });

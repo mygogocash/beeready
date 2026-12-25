@@ -84,6 +84,19 @@ describe('Media beforeOperation hook', () => {
     ).rejects.toThrow(/Bulk file updates/)
   })
 
+  it('rejects non-integer media IDs before locking', async () => {
+    await expect(
+      hook({
+        args: { id: 'not-a-number' },
+        operation: 'update',
+        req: {
+          file: { data: png, name: 'x.png', mimetype: 'image/png', size: png.length },
+          user: { id: 1, role: 'admin' },
+        },
+      } as never),
+    ).rejects.toThrow(/Invalid media id/)
+  })
+
   it('tightens Media.access.read to authenticated staff roles only', () => {
     expect(Media.access!.read!({ req: { user: null } } as never)).toBe(false)
     expect(Media.access!.read!({ req: { user: { role: 'viewer' } } } as never)).toBe(false)

@@ -8,7 +8,9 @@
  * The tab is opened at once, inside the tap, so a popup blocker lets it through; it shows a short
  * "กำลังเตรียม…" note until the lesson arrives.
  */
-import { PRINT_BEES, type PrintAssets, type PrintBee, type PrintMode, type PrintSetParts, renderPrintHtml, renderSetPrintHtml } from '@beeready/shared';
+import { PRINT_BEES, type PrintAssets, type PrintBee, type PrintMode, renderPrintHtml } from '@beeready/shared/kru/print';
+import { type PrintSetParts, renderSetPrintHtml } from '@beeready/shared/kru/print-set';
+import { Platform } from 'react-native';
 
 import { ApiError } from './api';
 import { kruApi, loadErrorMessage } from './kru-api';
@@ -61,7 +63,9 @@ async function loadPrint(target: PrintTarget, mode: PrintMode, owner?: string): 
  */
 export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: string): Promise<string | null> {
   // The phone app has a `window` without `open`.
-  if (typeof window === 'undefined' || typeof window.open !== 'function') return 'พิมพ์ได้บนเว็บ เปิด beeready.ing ในเบราว์เซอร์';
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.open !== 'function') {
+    return 'พิมพ์ได้บนเว็บ เปิด beeready.ing ในเบราว์เซอร์';
+  }
   // LINE's in-app browser has no print dialog.
   if (isLikelyLiffClient()) return 'ในแอป LINE พิมพ์ไม่ได้ เปิด beeready.ing ในเบราว์เซอร์';
   const w = window.open('', '_blank');

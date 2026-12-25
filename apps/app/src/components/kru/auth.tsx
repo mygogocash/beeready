@@ -22,6 +22,8 @@ import { getKruMe, kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
 import { getLiffTokens, isInsideLineClient } from '@/lib/liff';
 import { cancelLiffAutoLogin, clearLiffSignedOut } from '@/lib/liff-auto-login';
+import { randomHex } from '@/lib/random-hex';
+import { sha256Hex } from '@/lib/sha256';
 
 const NATIVE_CALLBACK_PREFIX = 'beeready://auth-callback';
 
@@ -320,17 +322,20 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
         toastError(null, 'อุปกรณ์นี้ยังไม่รองรับ Sign in with Apple');
         return;
       }
+      const rawNonce = randomHex(32);
+      const hashedNonce = sha256Hex(rawNonce);
       const cred = await AppleAuthentication.signInAsync({
         requestedScopes: [
           AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
           AppleAuthentication.AppleAuthenticationScope.EMAIL,
         ],
+        nonce: hashedNonce,
       });
       if (!cred.identityToken) {
         toastError(null, 'ไม่พบโทเค็นยืนยันตัวตนจาก Apple กรุณาลองอีกครั้ง');
         return;
       }
-      await kruApi.signInAppleIdToken(cred.identityToken);
+      await kruApi.signInAppleIdToken(cred.identityToken, rawNonce);
       kruSignedIn();
       await refreshKruMe().catch(() => undefined);
       router.replace('/kru');

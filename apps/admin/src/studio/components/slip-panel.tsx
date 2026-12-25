@@ -4,7 +4,7 @@ import Link from 'next/link.js'
 import { useRouter } from 'next/navigation.js'
 import { type ReactNode, useEffect, useState, useTransition } from 'react'
 
-import { SLIP_REASON_TH, slipGap, type ResolveAction, type SlipDetail } from '@/lib/slips'
+import { SLIP_MAX_BYTES, SLIP_REASON_TH, slipGap, type ResolveAction, type SlipDetail } from '@/lib/slips-labels'
 import { addSlipNote, decideSlip, loadSlip, resolveSlip } from '@/studio/actions/slips'
 import { Notice } from '@/studio/components/page'
 import { PLAN_TH } from '@/studio/labels'
@@ -114,7 +114,11 @@ export function SlipPanel({ id, closeHref }: { id: string; closeHref: string }) 
   const [files, setFiles] = useState<Record<string, File | null>>({})
   const [note, setNote] = useState('')
 
-  const reload = () => loadSlip(id).then((r) => (r.ok && r.data ? setD(r.data) : setError(r.error ?? 'โหลดไม่ได้')))
+  const OFFLINE = 'ส่งไม่ถึงระบบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง'
+  const reload = () =>
+    loadSlip(id)
+      .then((r) => (r.ok && r.data ? setD(r.data) : setError(r.error ?? 'โหลดไม่ได้')))
+      .catch(() => setError(OFFLINE))
   useEffect(() => {
     void reload()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -133,16 +137,35 @@ export function SlipPanel({ id, closeHref }: { id: string; closeHref: string }) 
     router.refresh()
   }
   const decide = (action: 'approve' | 'reject', reason?: string) =>
-    start(async () => done(await decideSlip({ id, action, reason }), action === 'approve' ? 'อนุมัติแล้ว ผู้เรียนได้สิทธิ์ทันที' : 'บันทึกว่าไม่ผ่านแล้ว'))
-  const resolve = (action: ResolveAction, file: File | null, text: string) =>
+    start(async () => {
+      try {
+        done(await decideSlip({ id, action, reason }), action === 'approve' ? 'อนุมัติแล้ว ผู้เรียนได้สิทธิ์ทันที' : 'บันทึกว่าไม่ผ่านแล้ว')
+      } catch {
+        setMsg({ tone: 'negative', text: OFFLINE })
+      }
+    })
+  const resolve = (action: ResolveAction, file: File | null, text: string) => {
+    if (file && file.size > SLIP_MAX_BYTES) return setMsg({ tone: 'negative', text: 'รูปใหญ่เกิน 2 MB' })
     start(async () => {
       const form = new FormData()
       form.set('id', id)
       form.set('action', action)
       if (file) form.set('file', file)
-      done(await resolveSlip(form), text)
+      try {
+        done(await resolveSlip(form), text)
+      } catch {
+        setMsg({ tone: 'negative', text: OFFLINE })
+      }
     })
-  const pick = (k: string) => (f: File | null) => setFiles((x) => ({ ...x, [k]: f }))
+  }
+  const pick = (k: string) => (f: File | null) => {
+    if (f && f.size > SLIP_MAX_BYTES) {
+      setMsg({ tone: 'negative', text: 'รูปใหญ่เกิน 2 MB' })
+      setFiles((x) => ({ ...x, [k]: null }))
+      return
+    }
+    setFiles((x) => ({ ...x, [k]: f }))
+  }
 
   const gap = d ? slipGap(d) : 0
   const plan = d ? PLAN_TH[d.plan] ?? d.plan : ''
@@ -279,10 +302,14 @@ export function SlipPanel({ id, closeHref }: { id: string; closeHref: string }) 
                     e.preventDefault()
                     if (!note.trim()) return
                     start(async () => {
-                      const r = await addSlipNote({ id, userId: d.userId, body: note })
-                      if (!r.ok) return setMsg({ tone: 'negative', text: r.error ?? 'บันทึกไม่ได้' })
-                      setNote('')
-                      void reload()
+                      try {
+                        const r = await addSlipNote({ id, userId: d.userId, body: note })
+                        if (!r.ok) return setMsg({ tone: 'negative', text: r.error ?? 'บันทึกไม่ได้' })
+                        setNote('')
+                        void reload()
+                      } catch {
+                        setMsg({ tone: 'negative', text: OFFLINE })
+                      }
                     })
                   }}
                 >

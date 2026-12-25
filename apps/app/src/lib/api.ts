@@ -103,17 +103,76 @@ async function request<T>(
   return data as T;
 }
 
+const UPLOAD_TIMEOUT_MS = 30_000;
+const PUBLIC_CACHE_TTL_MS = 60_000;
+let featuresCache: { value: FeaturesResponse; expiresAt: number } | null = null;
+let featuresInFlight: Promise<FeaturesResponse> | null = null;
+let featuresGen = 0;
+let guestPromoCache: { value: PromoResponse; expiresAt: number } | null = null;
+let guestPromoInFlight: Promise<PromoResponse> | null = null;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  label: string,
+): Promise<{ res: Response; cleanup: () => void; ctl: AbortController | null }> {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+  };
+  try {
+    const res = await fetch(url, { ...init, signal: ctl?.signal });
+    return { res, cleanup, ctl };
+  } catch (e) {
+    cleanup();
+    if (ctl?.signal.aborted) throw new Error(`${label} timed out`);
+    throw e;
+  }
+}
+
 /** GET /api/account/export: the learner's data as a file (the body is kept as it came). */
-async function download(path: string): Promise<{ blob: Blob; fileName: string }> {
-  const res = await fetch(getApiOrigin() + path, { credentials: 'include', headers: nativeClientHeaders() });
-  if (!res.ok) throw errorOf(res, parse(await res.text()));
-  const fileName = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'beeready-data.json';
-  return { blob: await res.blob(), fileName };
+async function download(path: string, timeoutMs = UPLOAD_TIMEOUT_MS): Promise<{ blob: Blob; fileName: string }> {
+  const { res, cleanup, ctl } = await fetchWithTimeout(
+    getApiOrigin() + path,
+    { credentials: 'include', headers: nativeClientHeaders() },
+    timeoutMs,
+    `GET ${path}`,
+  );
+  try {
+    if (!res.ok) throw errorOf(res, parse(await res.text()));
+    const fileName = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'beeready-data.json';
+    return { blob: await res.blob(), fileName };
+  } catch (e) {
+    if (ctl?.signal.aborted) throw new Error(`GET ${path} timed out`);
+    throw e;
+  } finally {
+    cleanup();
+  }
 }
 
 export const api = {
   me: () => request<MeResponse>('GET', '/api/me'),
-  features: () => request<FeaturesResponse>('GET', '/api/features'),
+  features: (opts?: { fresh?: boolean }): Promise<FeaturesResponse> => {
+    if (!opts?.fresh) {
+      if (featuresCache && Date.now() < featuresCache.expiresAt) return Promise.resolve(featuresCache.value);
+      if (featuresInFlight) return featuresInFlight;
+    }
+    const gen = ++featuresGen;
+    const p = request<FeaturesResponse>('GET', '/api/features')
+      .then((value) => {
+        if (gen === featuresGen) {
+          featuresCache = { value, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
+        }
+        return value;
+      })
+      .finally(() => {
+        if (featuresInFlight === p) featuresInFlight = null;
+      });
+    featuresInFlight = p;
+    return p;
+  },
   publicConfig: () => request<PublicConfigResponse>('GET', '/api/public-config'),
   progress: () => request<ProgressSummary>('GET', '/api/progress'),
   saveProfile: (profile: Profile) => request<ProgressSummary>('PUT', '/api/profile', profile),
@@ -174,7 +233,21 @@ export const api = {
       errorCallbackURL: `${callbackURL}${callbackURL.includes('?') ? '&' : '?'}signin=error`,
     }),
   /** The free-period counter and (signed in) the user's own free period; `ref` tags a first visit. */
-  promo: (userId?: string | null, ref?: string | null) => {
+  promo: (userId?: string | null, ref?: string | null): Promise<PromoResponse> => {
+    if (!userId && !ref) {
+      if (guestPromoCache && Date.now() < guestPromoCache.expiresAt) return Promise.resolve(guestPromoCache.value);
+      if (guestPromoInFlight) return guestPromoInFlight;
+      const p = request<PromoResponse>('GET', '/api/promo?guest=1')
+        .then((value) => {
+          guestPromoCache = { value, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
+          return value;
+        })
+        .finally(() => {
+          if (guestPromoInFlight === p) guestPromoInFlight = null;
+        });
+      guestPromoInFlight = p;
+      return p;
+    }
     const q = new URLSearchParams(userId ? { userId } : { guest: '1' });
     if (userId && ref) q.set('ref', ref);
     return request<PromoResponse>('GET', `/api/promo?${q}`);
@@ -201,30 +274,56 @@ export const api = {
   promptpayReview: (id: string) => request<PromptPayOrder>('POST', `/api/billing/promptpay/${encodeURIComponent(id)}/review`, {}),
   /** Sends the slip picture itself as the body. */
   promptpaySlip: async (id: string, image: Blob): Promise<PromptPayOrder> => {
-    const res = await fetch(`${getApiOrigin()}/api/billing/promptpay/${encodeURIComponent(id)}/slip`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': image.type || 'image/jpeg' },
-      body: image,
-    });
-    const data = parse(await res.text());
-    if (!res.ok) throw errorOf(res, data);
-    return data as PromptPayOrder;
+    const path = `/api/billing/promptpay/${encodeURIComponent(id)}/slip`;
+    const { res, cleanup, ctl } = await fetchWithTimeout(
+      getApiOrigin() + path,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { ...nativeClientHeaders(), 'Content-Type': image.type || 'image/jpeg' },
+        body: image,
+      },
+      UPLOAD_TIMEOUT_MS,
+      `POST ${path}`,
+    );
+    try {
+      const data = parse(await res.text());
+      if (!res.ok) throw errorOf(res, data);
+      return data as PromptPayOrder;
+    } catch (e) {
+      if (ctl?.signal.aborted) throw new Error(`POST ${path} timed out`);
+      throw e;
+    } finally {
+      cleanup();
+    }
   },
   /** After a Stripe PromptPay payment: the slip, kept as a record for the team. */
   passSlip: async (passId: string, image: Blob): Promise<void> => {
-    const res = await fetch(`${getApiOrigin()}/api/billing/passes/${encodeURIComponent(passId)}/slip`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': image.type || 'image/jpeg' },
-      body: image,
-    });
-    if (!res.ok) throw errorOf(res, parse(await res.text()));
+    const path = `/api/billing/passes/${encodeURIComponent(passId)}/slip`;
+    const { res, cleanup, ctl } = await fetchWithTimeout(
+      getApiOrigin() + path,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { ...nativeClientHeaders(), 'Content-Type': image.type || 'image/jpeg' },
+        body: image,
+      },
+      UPLOAD_TIMEOUT_MS,
+      `POST ${path}`,
+    );
+    try {
+      if (!res.ok) throw errorOf(res, parse(await res.text()));
+    } catch (e) {
+      if (ctl?.signal.aborted) throw new Error(`POST ${path} timed out`);
+      throw e;
+    } finally {
+      cleanup();
+    }
   },
   /** The public free round: no sign-in. */
   freeRound: () => request<FreeRoundResponse>('GET', '/api/free-round'),
   /** Asks the Worker to note when a play begins: its time, not the browser's, ranks the play. */
-  freeRoundStart: () => request<{ round: number; token: string }>('POST', '/api/free-round/start', {}),
+  freeRoundStart: (player?: string) => request<{ round: number; token: string }>('POST', '/api/free-round/start', player ? { player } : {}),
   freeRoundGrade: (round: number, answers: (number | null)[], play?: { player: string; durationMs: number; profile: FreePlayerProfile; token?: string }) =>
     request<FreeRoundGradeResponse>('POST', '/api/free-round/grade', { round, answers, ...play }),
   /** Today's ranking for this browser's player id (and whether it is open yet). */

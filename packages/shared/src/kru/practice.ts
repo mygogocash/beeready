@@ -17,7 +17,13 @@ export type TimerPlan =
   | { mode: 'adjustable'; suggestedMinutes: number };
 
 export function timerPlan(set: KruSetInfo): TimerPlan {
-  if (set.kind === 'full') return { mode: 'locked', minutes: set.minutes ?? 0, confirmed: set.minutesConfirmed ?? false };
+  if (set.kind === 'full') {
+    const minutes =
+      typeof set.minutes === 'number' && Number.isFinite(set.minutes) && set.minutes > 0
+        ? set.minutes
+        : suggestedMinutes(set.questionCount);
+    return { mode: 'locked', minutes, confirmed: set.minutesConfirmed ?? false };
+  }
   return { mode: 'adjustable', suggestedMinutes: suggestedMinutes(set.questionCount) };
 }
 
@@ -74,7 +80,7 @@ export interface KruAttempt {
 /** The attempt's score in percent: the stored score when there is one, else correct / total. */
 export function attemptPct(a: Pick<KruAttempt, 'correct' | 'total'> & { pct?: number | null }): number {
   if (typeof a.pct === 'number') return a.pct;
-  return a.total > 0 ? Math.round((a.correct / a.total) * 100) : 0;
+  return a.total > 0 ? Math.round((a.correct * 100) / a.total) : 0;
 }
 
 /**
@@ -101,7 +107,8 @@ export function fullSetPct(
     total += full;
   }
   if (total <= 0) return 0;
-  const exact = (earned / total) * 100;
+  // Snap to 1e-9 (matching analysis.ts) so floating-point error can't push exact 60% or 57.5% down.
+  const exact = Math.round(((earned * 100) / total) * 1e9) / 1e9;
   const pct = Math.round(exact);
   // 59.72 shows as 60 but is below the pass line, as analysis also treats it: never round up onto it.
   const line = catalog.passPct;
@@ -137,14 +144,26 @@ export interface PracticeHistory {
  */
 export function practiceHistory(catalog: KruCatalog, attempts: KruAttempt[], partId: KruPartId): PracticeHistory {
   const out: PracticeHistory = { passed: [], below: [], inProgress: [] };
-  const bySet = new Map<string, KruAttempt[]>();
+  const setsById = new Map<string, KruSetInfo>(catalog.sets.map((s) => [s.id, s]));
+  const bySet = new Map<string, { latestFinished: KruAttempt | null; newest: KruAttempt }>();
   for (const a of attempts) {
     if (a.kind !== 'set' || a.partId !== partId) continue;
-    bySet.set(a.refId, [...(bySet.get(a.refId) ?? []), a]);
+    let bucket = bySet.get(a.refId);
+    if (!bucket) {
+      bucket = { latestFinished: a.finishedAt !== null ? a : null, newest: a };
+      bySet.set(a.refId, bucket);
+      continue;
+    }
+    if (a.finishedAt !== null && (!bucket.latestFinished || a.finishedAt > (bucket.latestFinished.finishedAt as number))) {
+      bucket.latestFinished = a;
+    }
+    if (a.startedAt > bucket.newest.startedAt) {
+      bucket.newest = a;
+    }
   }
-  for (const [setId, list] of bySet) {
+  for (const [setId, { latestFinished, newest }] of bySet) {
     // A set no longer in the catalog keeps its rows (its เฉลย stays viewable) under its old title.
-    const set = catalog.sets.find((s) => s.id === setId);
+    const set = setsById.get(setId);
     const row = (a: KruAttempt): HistoryRow => ({
       setId,
       title: set?.title ?? a.title ?? setId,
@@ -155,9 +174,7 @@ export function practiceHistory(catalog: KruCatalog, attempts: KruAttempt[], par
       correct: a.correct,
       pct: attemptPct(a),
     });
-    const finished = list.filter((a) => a.finishedAt !== null).sort((a, b) => (b.finishedAt as number) - (a.finishedAt as number));
-    const newest = [...list].sort((a, b) => b.startedAt - a.startedAt)[0]!;
-    if (finished[0]) (isPass(finished[0], catalog.passPct) ? out.passed : out.below).push(row(finished[0]));
+    if (latestFinished) (isPass(latestFinished, catalog.passPct) ? out.passed : out.below).push(row(latestFinished));
     if (newest.finishedAt === null) out.inProgress.push(row(newest));
   }
   for (const k of ['passed', 'below', 'inProgress'] as const) out[k].sort((a, b) => b.at - a.at);

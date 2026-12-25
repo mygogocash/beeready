@@ -14,6 +14,7 @@ import { errorMessage, fieldErrors, formError, kruApi } from '@/lib/kru-api';
 import { showDone, showToast, toastError } from '@/lib/kru-toast';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { saveFile } from '@/lib/save-file';
+import { signOutKru } from '@/lib/sign-out';
 import { deleteAccount, exportMyData } from '@/lib/store';
 import { getKruMe, refreshKruMe, setKruMe, useKruCatalog, useKruData, useKruMe } from '@/lib/kru-hooks';
 
@@ -424,7 +425,7 @@ function DevicesCard({ userId }: { userId: string }) {
     try {
       await kruApi.revokeSession(s.id, userId);
       if (s.current) {
-        setKruMe(null);
+        signOutKru();
         router.replace('/login');
         return;
       }
@@ -576,7 +577,7 @@ function DeletePopup({ visible, userId, provider, onClose }: { visible: boolean;
     try {
       await deleteAccount(typed.trim(), userId, { kru: true });
       if (!stillHere()) return;
-      setKruMe(null);
+      signOutKru();
       router.replace('/login?deleted=1');
     } catch (e) {
       if (!stillHere()) return;

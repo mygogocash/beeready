@@ -13,42 +13,91 @@ type State = { items: Notice[] | null; unread: number; error: boolean };
 let state: State = { items: null, unread: 0, error: false };
 const listeners = new Set<() => void>();
 let inFlight: Promise<void> | null = null;
+let inFlightOwner: string | undefined;
+let noticeGen = 0;
 let lastLoad = 0;
+let owner: string | null = null;
+let activeConsumers = 0;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let appStateSub: { remove(): void } | null = null;
 
 function set(next: Partial<State>) {
   state = { ...state, ...next };
   for (const l of listeners) l();
 }
 
-export function refreshNotices(force = false): Promise<void> {
-  if (inFlight) return inFlight;
-  if (!force && Date.now() - lastLoad < 15_000) return Promise.resolve();
-  inFlight = kruApi
-    .notices()
+export function refreshNotices(force = false, forOwner?: string): Promise<void> {
+  if (forOwner && owner !== forOwner) {
+    clearNotices();
+    owner = forOwner;
+  }
+  const reqOwner = forOwner ?? owner ?? undefined;
+  if (inFlight && inFlightOwner === reqOwner) return inFlight;
+  if (!force && Date.now() - lastLoad < 15_000 && (!forOwner || forOwner === owner)) return Promise.resolve();
+  const gen = noticeGen;
+  inFlightOwner = reqOwner;
+  const p = kruApi
+    .notices(reqOwner)
     .then((r) => {
+      if (gen !== noticeGen || inFlight !== p) return;
       lastLoad = Date.now();
       set({ items: r.items, unread: r.unread, error: false });
     })
-    .catch(() => set({ error: true }))
+    .catch(() => {
+      if (gen !== noticeGen || inFlight !== p) return;
+      set({ error: true });
+    })
     .finally(() => {
-      inFlight = null;
+      if (inFlight === p) {
+        inFlight = null;
+        inFlightOwner = undefined;
+      }
     });
-  return inFlight;
+  inFlight = p;
+  return p;
 }
 
 /** Marks notices read here at once, and on the server (all of them without `ids`). */
-export async function readNotices(ids?: string[]): Promise<void> {
+export async function readNotices(ids?: string[], forOwner?: string): Promise<void> {
+  if (owner !== null && forOwner && owner !== forOwner) return;
+  const reqOwner = forOwner ?? owner ?? undefined;
   const now = Date.now();
   const hit = (n: Notice) => !n.readAt && (!ids || ids.includes(n.id));
   const items = state.items?.map((n) => (hit(n) ? { ...n, readAt: now } : n)) ?? null;
   set({ items, unread: items ? items.filter((n) => !n.readAt).length : 0 });
-  await kruApi.readNotices(ids).catch(() => undefined);
+  await kruApi.readNotices(ids, reqOwner).catch(() => undefined);
 }
 
-/** Forget the inbox (sign-out). */
+/** Forget the inbox (sign-out or account switch). */
 export function clearNotices() {
+  noticeGen += 1;
+  inFlight = null;
+  inFlightOwner = undefined;
   lastLoad = 0;
+  owner = null;
   set({ items: null, unread: 0, error: false });
+}
+
+function startPolling() {
+  activeConsumers += 1;
+  if (activeConsumers !== 1) return;
+  pollTimer = setInterval(() => void refreshNotices(), 120_000);
+  if (typeof AppState?.addEventListener === 'function') {
+    appStateSub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void refreshNotices(true);
+    });
+  }
+}
+
+function stopPolling() {
+  activeConsumers = Math.max(0, activeConsumers - 1);
+  if (activeConsumers !== 0) return;
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  appStateSub?.remove();
+  appStateSub = null;
 }
 
 function subscribe(l: () => void) {
@@ -58,8 +107,6 @@ function subscribe(l: () => void) {
   };
 }
 
-let owner: string | null = null;
-
 /** The inbox of `userId` (null = signed out). Loads on mount and keeps itself fresh. */
 export function useNotices(userId: string | null | undefined): State {
   const enabled = !!userId;
@@ -67,18 +114,12 @@ export function useNotices(userId: string | null | undefined): State {
     if (!userId) return;
     // Another account signed in on this device: never show the last one's inbox.
     if (owner !== userId) {
-      owner = userId;
       clearNotices();
+      owner = userId;
     }
-    void refreshNotices();
-    const t = setInterval(() => void refreshNotices(), 120_000);
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void refreshNotices(true);
-    });
-    return () => {
-      clearInterval(t);
-      sub.remove();
-    };
+    void refreshNotices(false, userId);
+    startPolling();
+    return stopPolling;
   }, [userId]);
   const snap = useSyncExternalStore(subscribe, () => state, () => state);
   return enabled ? snap : { items: null, unread: 0, error: false };

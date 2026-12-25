@@ -39,11 +39,106 @@ concurrency:
   group: eas-release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  EAS_CLI_VERSION: "28.5.0"
+
 jobs:
-  eas-build:
-    name: EAS build (${{ github.event_name == 'workflow_dispatch' && inputs.platform || 'all' }} / ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'production' }})
+  ci-passed:
+    name: CI checks passed on this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Production dispatch on main only; CI green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_SUBMIT: ${{ inputs.submit }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && ( "$INPUT_PROFILE" == "production" || "$INPUT_SUBMIT" == "true" ) && "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Production EAS dispatch runs from main only (got $GITHUB_REF)."
+            exit 1
+          fi
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+          passed="$(for id in $runs; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
+          done | sort -u)"
+          missing=()
+          for check in typecheck test build "e2e smoke"; do
+            grep -qxF "$check" <<<"$passed" || missing+=("$check")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Not passed on $GITHUB_SHA yet: ${missing[*]}. Wait for CI, or release a commit where the four checks passed."
+            exit 1
+          fi
+          echo "typecheck, test, build and e2e smoke passed on $GITHUB_SHA."
+
+  eas-build-preview:
+    name: EAS build (${{ inputs.platform }} / preview)
+    needs: ci-passed
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'preview' && !inputs.submit
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    steps:
+      - name: Check EXPO_TOKEN secret
+        env:
+          HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+        run: |
+          if [[ "$HAS_EXPO_TOKEN" != "true" ]]; then
+            echo "::error::EXPO_TOKEN secret is not set. Create an Expo access token and add it under Settings > Secrets and variables > Actions (see docs/STORE_RELEASE.md)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Run EAS build
+        working-directory: apps/app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          INPUT_PLATFORM: ${{ inputs.platform }}
+          GIT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          platform="$INPUT_PLATFORM"
+          profile="preview"
+          auto_submit="false"
+
+          case "$platform" in
+            ios|android|all) ;;
+            *)
+              echo "::error::Invalid platform: $platform (expected ios, android, or all)"
+              exit 1
+              ;;
+          esac
+
+          echo "Starting EAS build for ref=$GIT_REF platform=$platform profile=$profile auto_submit=$auto_submit (eas-cli@$EAS_CLI_VERSION)"
+          bunx --yes "eas-cli@${EAS_CLI_VERSION}" build --platform "$platform" --profile "$profile" --non-interactive --no-wait
+
+          {
+            echo "### EAS Release Started"
+            echo "- **Ref:** \`$GIT_REF\`"
+            echo "- **Platform:** \`$platform\`"
+            echo "- **Profile:** \`$profile\`"
+            echo "- **Auto-submit:** \`$auto_submit\`"
+            echo "- **EAS CLI:** \`$EAS_CLI_VERSION\`"
+            echo ""
+            echo '- [Expo Builds (@gogocash/beeready)](https://expo.dev/accounts/gogocash/projects/beeready/builds)'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  eas-build-production:
+    name: EAS build (${{ github.event_name == 'workflow_dispatch' && inputs.platform || 'all' }} / ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'production' }})
+    needs: ci-passed
+    if: github.event_name != 'workflow_dispatch' || inputs.profile == 'production' || inputs.submit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
     steps:
       - name: Check EXPO_TOKEN secret
         env:
@@ -73,6 +168,10 @@ jobs:
           set -euo pipefail
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$GIT_REF" != "refs/heads/main" ]]; then
+              echo "::error::Production EAS dispatch runs from main only (got $GIT_REF)."
+              exit 1
+            fi
             platform="$INPUT_PLATFORM"
             profile="$INPUT_PROFILE"
             auto_submit="$INPUT_SUBMIT"
@@ -98,13 +197,18 @@ jobs:
               ;;
           esac
 
+          if [[ "$auto_submit" == "true" && "$profile" != "production" ]]; then
+            echo "::error::auto_submit requires profile=production (got $profile)."
+            exit 1
+          fi
+
           args=(build --platform "$platform" --profile "$profile" --non-interactive --no-wait)
           if [[ "$profile" == "production" && "$auto_submit" == "true" ]]; then
             args+=(--auto-submit)
           fi
 
-          echo "Starting EAS build for ref=$GIT_REF platform=$platform profile=$profile auto_submit=$auto_submit"
-          bunx --yes eas-cli "${args[@]}"
+          echo "Starting EAS build for ref=$GIT_REF platform=$platform profile=$profile auto_submit=$auto_submit (eas-cli@$EAS_CLI_VERSION)"
+          bunx --yes "eas-cli@${EAS_CLI_VERSION}" "${args[@]}"
 
           {
             echo "### EAS Release Started"
@@ -112,6 +216,7 @@ jobs:
             echo "- **Platform:** \`$platform\`"
             echo "- **Profile:** \`$profile\`"
             echo "- **Auto-submit:** \`$auto_submit\`"
+            echo "- **EAS CLI:** \`$EAS_CLI_VERSION\`"
             echo ""
             echo '- [Expo Builds (@gogocash/beeready)](https://expo.dev/accounts/gogocash/projects/beeready/builds)'
             echo '- [App Store Connect / TestFlight (6849731909)](https://appstoreconnect.apple.com/apps/6849731909/testflight/ios)'

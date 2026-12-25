@@ -7,6 +7,8 @@
  * live in the lesson's question pack with their answers (server only); the doc only names them.
  */
 
+import { validateSafeSvg } from './svg-sanitize';
+
 export const LESSON_QUIZ_SIZE = 5;
 
 export type LessonBlock =
@@ -77,7 +79,14 @@ export function validateLesson(doc: LessonDoc): string[] {
   if (!doc || typeof doc !== 'object') return ['invalid lesson'];
   const errors: string[] = [];
   if (!doc.id || typeof doc.id !== 'string') errors.push('missing id');
+  if (typeof doc.version !== 'number' || !Number.isInteger(doc.version) || doc.version <= 0) {
+    errors.push('version must be a positive integer');
+  }
   if (typeof doc.title !== 'string' || !doc.title.trim()) errors.push('missing title');
+  if (typeof doc.subtitle !== 'string' || !doc.subtitle.trim()) errors.push('missing subtitle');
+  if (doc.kicker !== undefined && (typeof doc.kicker !== 'string' || !doc.kicker.trim())) {
+    errors.push('kicker must be a non-empty string');
+  }
   if (!Array.isArray(doc.sections) || doc.sections.length === 0) errors.push('no sections');
   const sectionIds = new Set<string>();
   for (const s of Array.isArray(doc.sections) ? doc.sections : []) {
@@ -120,15 +129,28 @@ export function validateLesson(doc: LessonDoc): string[] {
           errors.push(`section ${s.id}: list items must be non-empty strings`);
         }
       } else if (b.type === 'diagram') {
-        if (!b.svg || typeof b.svg.wide !== 'string' || typeof b.svg.phone !== 'string' || !b.svg.wide.startsWith('<svg') || !b.svg.phone.startsWith('<svg')) {
+        if (!b.svg || typeof b.svg.wide !== 'string' || typeof b.svg.phone !== 'string') {
           errors.push(`section ${s.id}: diagram needs wide and phone svg`);
+        } else {
+          for (const err of validateSafeSvg(b.svg.wide)) errors.push(`section ${s.id}: diagram wide svg: ${err}`);
+          for (const err of validateSafeSvg(b.svg.phone)) errors.push(`section ${s.id}: diagram phone svg: ${err}`);
         }
         if (typeof b.alt !== 'string' || !b.alt.trim()) errors.push(`section ${s.id}: diagram without alt text`);
         if (b.calc !== undefined && (!Array.isArray(b.calc) || b.calc.some((l) => typeof l !== 'string' || !l.trim()))) {
           errors.push(`section ${s.id}: diagram calc lines must be non-empty strings`);
         }
-      } else if (typeof b.text !== 'string' || !b.text.trim()) {
-        errors.push(`section ${s.id}: empty ${b.type}`);
+      } else {
+        if (b.type === 'example') {
+          if (b.label !== undefined && (typeof b.label !== 'string' || !b.label.trim())) {
+            errors.push(`section ${s.id}: example label must be a non-empty string`);
+          }
+          if (b.gloss !== undefined && (typeof b.gloss !== 'string' || !b.gloss.trim())) {
+            errors.push(`section ${s.id}: example gloss must be a non-empty string`);
+          }
+        }
+        if (typeof b.text !== 'string' || !b.text.trim()) {
+          errors.push(`section ${s.id}: empty ${b.type}`);
+        }
       }
     }
   }
@@ -161,5 +183,5 @@ export function lessonOutline(doc: LessonDoc): { id: string; title: string }[] {
 export function lessonUnderstanding(quizAttempts: { finishedAt: number; correct: number; total: number }[]): number | null {
   let latest: (typeof quizAttempts)[number] | undefined;
   for (const a of quizAttempts) if (a.total > 0 && (!latest || a.finishedAt > latest.finishedAt)) latest = a;
-  return latest ? Math.round((latest.correct / latest.total) * 100) : null;
+  return latest ? Math.round((latest.correct * 100) / latest.total) : null;
 }
