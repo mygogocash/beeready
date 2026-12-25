@@ -80,7 +80,7 @@ The app Worker can serve an expanded ครูผู้ช่วย question ban
 
 - **Object layout:** `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, `kru/live/lessons/<lessonId>.json`, and `kru/live/flashcards.json`. Zero PDFs are stored or served. Never upload track shards to public/static hosting: they contain `answerIndex`, `explanation`, `refRule`, and `trapNote`.
 - **Field separation:** `difficulty` (1–5) is in `PUBLIC_QUESTION_FIELDS` (sent to the browser); `refRule` and `trapNote` are in `ANSWER_FIELDS` (returned only in post-submit review items).
-- **Syllabus & majors:** 14 teaching majors (`major-01`–`major-14` / `MAJOR_01`–`MAJOR_14`) via `profile.majorId`; expanded `CAT01`, `CAT03` (keeping legacy `a-teacher-*` IDs), `CAT04`, `CAT05`, and Part C `c-sjt` topics; endpoints `GET /api/kru/catalog`, `GET /api/kru/lessons`, `GET /api/kru/lessons/:id`, and `GET /api/kru/flashcards` (`/kru/flashcards`).
+- **Syllabus & majors:** 15 teaching majors (`major-01`–`major-15` / `MAJOR_01`–`MAJOR_15`) via `profile.majorId`; expanded `CAT01`, `CAT03` (keeping legacy `a-teacher-*` IDs), `CAT04`, `CAT05`, and Part C `c-sjt` topics; endpoints `GET /api/kru/catalog`, `GET /api/kru/lessons`, `GET /api/kru/lessons/:id`, and `GET /api/kru/flashcards` (`/kru/flashcards`).
 - **Importer CLI (`scripts/import-drive-qbank.ts`):** validate and build shards + structured lessons locally with `bun run qbank:fixture` or `--source <golden.jsonl> --lessons <rag_curriculum_chunks.jsonl> --engine <engine_600m.py> --major-count 100 --verify` (outputs to gitignored `.cache/kru-r2`; `--seed-local` handles local R2 seeding). Remote upload is always explicit and manual:
   ```sh
   bunx cf r2 buckets create --name beeready-kru-content-dev --location-hint apac --mode dev

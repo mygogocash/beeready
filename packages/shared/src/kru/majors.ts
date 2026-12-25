@@ -1,5 +1,8 @@
 /**
- * The 14 official teaching majors (วิชาเอก) supported in BeeReady Wave 2.
+ * The official teaching majors (วิชาเอก) supported in BeeReady: the 14 of Wave 2, plus major-15
+ * (ประถมศึกษา), split from major-07 because ปฐมวัย and ประถม are separate majors in the exam.
+ * major-07 keeps its combined title until its ประถม sets move to major-15 in the question bank;
+ * a later change renames it to ปฐมวัย. Ids never change, so saved profiles stay valid.
  */
 
 export const KRU_MAJOR_IDS = [
@@ -17,6 +20,7 @@ export const KRU_MAJOR_IDS = [
   'major-12',
   'major-13',
   'major-14',
+  'major-15',
 ] as const;
 
 export type KruMajorId = (typeof KRU_MAJOR_IDS)[number];
@@ -36,6 +40,7 @@ export const KRU_MAJOR_CODES = [
   'MAJOR_12',
   'MAJOR_13',
   'MAJOR_14',
+  'MAJOR_15',
 ] as const;
 
 export type KruMajorCode = (typeof KRU_MAJOR_CODES)[number];
@@ -55,6 +60,8 @@ export const KRU_MAJORS: readonly KruMajorInfo[] = [
   { id: 'major-05', code: 'MAJOR_05', title: 'สังคมศึกษา ประวัติศาสตร์ พระพุทธศาสนา', shortTitle: 'สังคมศึกษา' },
   { id: 'major-06', code: 'MAJOR_06', title: 'คอมพิวเตอร์ เทคโนโลยีดิจิทัล และโสตทัศนศึกษา', shortTitle: 'คอมพิวเตอร์' },
   { id: 'major-07', code: 'MAJOR_07', title: 'การศึกษาปฐมวัยและประถมศึกษา', shortTitle: 'ปฐมวัย/ประถม' },
+  // Listed next to major-07 so the picker shows the two together.
+  { id: 'major-15', code: 'MAJOR_15', title: 'การศึกษาประถมศึกษา', shortTitle: 'ประถมศึกษา' },
   { id: 'major-08', code: 'MAJOR_08', title: 'พลศึกษา สุขศึกษา และศิลปะ ดนตรีไทย นาฏศิลป์', shortTitle: 'พลศึกษา/ศิลปะ' },
   { id: 'major-09', code: 'MAJOR_09', title: 'การงานอาชีพ เกษตร คหกรรม ธุรกิจ และอาชีวศึกษา', shortTitle: 'การงานอาชีพ' },
   { id: 'major-10', code: 'MAJOR_10', title: 'การศึกษาพิเศษ จิตวิทยาแนะแนว และบรรณารักษ์', shortTitle: 'การศึกษาพิเศษ' },

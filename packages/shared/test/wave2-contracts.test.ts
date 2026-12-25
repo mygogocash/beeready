@@ -25,14 +25,14 @@ import {
 } from '../src';
 
 describe('wave2 teaching majors', () => {
-  it('defines all 14 official majors with matching ids, codes, and Thai titles', () => {
-    expect(KRU_MAJORS).toHaveLength(14);
-    expect(KRU_MAJOR_IDS).toHaveLength(14);
-    expect(KRU_MAJOR_CODES).toHaveLength(14);
-    expect(new Set(KRU_MAJORS.map((m) => m.id)).size).toBe(14);
-    expect(new Set(KRU_MAJORS.map((m) => m.code)).size).toBe(14);
+  it('defines all 15 majors (14 official + ประถมศึกษา split from major-07) with matching ids, codes, and Thai titles', () => {
+    expect(KRU_MAJORS).toHaveLength(15);
+    expect(KRU_MAJOR_IDS).toHaveLength(15);
+    expect(KRU_MAJOR_CODES).toHaveLength(15);
+    expect(new Set(KRU_MAJORS.map((m) => m.id)).size).toBe(15);
+    expect(new Set(KRU_MAJORS.map((m) => m.code)).size).toBe(15);
 
-    for (let i = 1; i <= 14; i++) {
+    for (let i = 1; i <= 15; i++) {
       const padded = String(i).padStart(2, '0');
       const id = `major-${padded}`;
       const code = `MAJOR_${padded}`;
@@ -45,11 +45,14 @@ describe('wave2 teaching majors', () => {
 
     expect(kruMajor('major-01')?.title).toBe('ภาษาไทย');
     expect(kruMajor('major-14')?.title).toBe('อุตสาหกรรมศิลป์');
+    expect(kruMajor('major-15')?.shortTitle).toBe('ประถมศึกษา');
+    // major-07 keeps the combined title until its ประถม sets move to major-15
+    expect(kruMajor('major-07')?.title).toBe('การศึกษาปฐมวัยและประถมศึกษา');
   });
 
   it('rejects unknown major ids and codes', () => {
     expect(isKruMajorId('major-00')).toBe(false);
-    expect(isKruMajorId('major-15')).toBe(false);
+    expect(isKruMajorId('major-16')).toBe(false);
     expect(isKruMajorId('MAJOR_01')).toBe(false);
     expect(isKruMajorId(null)).toBe(false);
     expect(isKruMajorId(undefined)).toBe(false);

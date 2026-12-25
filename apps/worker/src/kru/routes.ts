@@ -1190,7 +1190,7 @@ export function kruRoutes(deps: KruDeps) {
 
   // The whole set in one file is for paid plans only (L, 2026-12-15); single lessons too (2026-12-20).
   // Filter by optional ?part=a|b|c and ?majorId=major-XX (defaulting to the learner's profile majorId)
-  // so printing stays fast and within Worker memory limits even with all 14 majors in R2.
+  // so printing stays fast and within Worker memory limits even with all majors in R2.
   app.get('/print/all', async (c) => {
     const w = await who(c, { needAccess: true, withProfile: true });
     if ('error' in w) return w.error;
