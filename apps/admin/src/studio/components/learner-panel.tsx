@@ -31,9 +31,15 @@ const REASON_TH: Record<string, string> = {
   refunded: 'คืนเงินแล้ว',
 }
 
+/** How a pass was paid, from what was recorded: never guesses, the accounts use it. */
+function paidWith(p: LearnerPass) {
+  if (p.method === 'promptpay' || p.id.startsWith('pp_')) return 'พร้อมเพย์'
+  return p.method === 'card' ? 'บัตร' : 'ไม่ทราบช่องทาง'
+}
+
 function passLabel(p: LearnerPass) {
   if (p.plan === 'grant') return 'ทีมเพิ่มวันใช้'
-  return `${PLAN_TH[p.plan] ?? p.plan} · ${p.id.startsWith('pp_') ? 'พร้อมเพย์' : 'บัตร'}`
+  return `${PLAN_TH[p.plan] ?? p.plan} · ${paidWith(p)}`
 }
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
@@ -306,6 +312,7 @@ function Main({
   const info: [string, ReactNode][] = [
     ['Username', d.username ? <span className="font-fu-mono">{d.username}</span> : <span className="text-fu-muted">ยังไม่ตั้ง</span>],
     ['อีเมล', d.email ?? <span className="text-fu-muted">ไม่มี (บัญชี {PROVIDER_TH[d.providers[0] ?? ''] ?? '–'})</span>],
+    ...(d.payEmail ? ([['อีเมลชำระเงิน', <span key="pay">{d.payEmail} <span className="text-fu-muted">(ยังไม่ยืนยัน)</span></span>]] as [string, ReactNode][]) : []),
     ['เข้าระบบด้วย', providers],
     ['รหัสผ่าน', d.password ? (d.password.set ? `ตั้งแล้ว · เปลี่ยนล่าสุด ${formatDay(d.password.changedAt)}` : 'ยังไม่ตั้ง') : 'ไม่ใช้รหัสผ่าน'],
     ['วันเกิด', d.profile?.birthday ? formatDay(d.profile.birthday) : '–'],
@@ -614,7 +621,7 @@ function Slip({ d, pass }: { d: LearnerDetail; pass: LearnerPass }) {
               <span className="tabular-nums">{formatTHB(pass.amount)}</span>
             </div>
             <div className="mt-3 flex items-center justify-between">
-              <span>ชำระด้วย {pp ? 'พร้อมเพย์' : 'บัตร'}</span>
+              <span>ชำระด้วย {paidWith(pass)}</span>
               <span className="-rotate-3 rounded-[8px] border-[1.5px] border-fu-positive-text px-2 py-0.5 font-bold text-fu-positive-text">{pass.refunded ? 'คืนเงินแล้ว' : '✓ ชำระแล้ว'}</span>
             </div>
           </Box>

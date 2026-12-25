@@ -126,3 +126,15 @@ export const signupPlan = sqliteTable('signup_plan', {
   createdAt: integer('created_at').notNull(),
   freeAt: integer('free_at'),
 });
+
+/**
+ * The e-mail typed at checkout by an account that has none (billing.ts): for the receipt and refunds only.
+ * Not verified, never used to sign in or to match accounts, so the same address may appear twice.
+ */
+export const payEmail = sqliteTable('pay_email', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});

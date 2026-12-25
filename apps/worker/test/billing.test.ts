@@ -2,8 +2,10 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 
+import { listLearners } from "../src/admin-learners";
 import { stripeFactory } from "../src/billing";
 import { type FakeGoogle, createFakeGoogle, mockGoogleCerts, signGoogleIdToken } from "./google";
+import { deleteUsersStatements } from "../src/user-deletion";
 import { Client, signInGuest } from "./helpers";
 
 const SECRET = "whsec_beeready_test";
@@ -296,6 +298,42 @@ describe("webhook", () => {
 });
 
 describe("in-app Payment Element", () => {
+	it("leaves PromptPay out of the card form and keeps its own idempotency key", async () => {
+		const { client, id } = await signedInUser("card0");
+		const checkoutKey = crypto.randomUUID();
+		expect((await client.post("/api/billing/intent", { plan: "month", userId: id, checkoutKey })).status).toBe(200);
+		expect((await client.post("/api/billing/intent", { plan: "month", userId: id, checkoutKey, method: "card" })).status).toBe(200);
+		expect(state.checkoutParams.at(-1)).toMatchObject({ automatic_payment_methods: { enabled: true }, excluded_payment_method_types: ["promptpay"] });
+		expect(state.checkoutParams.at(-1).payment_method_types).toBeUndefined();
+		expect((await client.post("/api/billing/intent", { plan: "month", userId: id, method: "promptpay" })).status).toBe(400);
+	});
+
+	it("saves the typed e-mail as a contact only: receipt, admin, export; never a sign-in address; gone with the account", async () => {
+		const owner = await signedInUser("mailowner");
+		const { client, id } = await signedInUser("nomail");
+		const taken = (await env.DB.prepare("SELECT email FROM user WHERE id = ?").bind(owner.id).first<{ email: string }>())!.email;
+		const placeholder = `${id.toLowerCase()}@line.beeready.invalid`;
+		await env.DB.prepare("UPDATE user SET email = ? WHERE id = ?").bind(placeholder, id).run();
+		for (const email of ["", "nope", "a b@example.com", "x@line.beeready.invalid", `${"a".repeat(250)}@example.com`]) {
+			expect((await client.request("PUT", "/api/billing/email", { email })).status).toBe(400);
+		}
+		expect((await new Client().request("PUT", "/api/billing/email", { email: "a@example.com" })).status).toBe(401);
+		expect((await client.request("PUT", "/api/billing/email", { email: "first@example.com" })).status).toBe(200);
+		// An address that belongs to somebody else is only kept as text: neither account changes.
+		expect((await client.request("PUT", "/api/billing/email", { email: ` ${taken} ` })).status).toBe(200);
+		expect((await env.DB.prepare("SELECT email FROM pay_email WHERE user_id = ?").bind(id).all()).results).toEqual([{ email: taken }]);
+		expect((await env.DB.prepare("SELECT email, email_verified FROM user WHERE id = ?").bind(id).first())).toMatchObject({ email: placeholder });
+		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM user WHERE email = ?").bind(taken).first<{ n: number }>())!.n).toBe(1);
+
+		expect((await client.post("/api/billing/intent", { plan: "month", userId: id })).status).toBe(200);
+		expect(state.checkoutParams.at(-1).receipt_email).toBe(taken);
+		const found = await listLearners(env as never, { search: taken });
+		expect(found.rows.find((r) => r.id === id)).toMatchObject({ email: null, payEmail: taken });
+
+		await env.DB.batch(deleteUsersStatements(env.DB, "?", [id]));
+		expect(await env.DB.prepare("SELECT 1 FROM pay_email WHERE user_id = ?").bind(id).first()).toBeNull();
+	});
+
 	it("creates an automatic_payment_methods intent (card & Stripe PromptPay) and the webhook grants the pass once", async () => {
 		const { client, id } = await signedInUser("card1");
 		const res = await client.post("/api/billing/intent", { plan: "year", userId: id });
@@ -307,6 +345,7 @@ describe("in-app Payment Element", () => {
 			metadata: { user_id: id, plan: "year", source: "element" },
 		});
 		expect(state.checkoutParams[0].allowed_payment_method_types).toBeUndefined();
+		expect(state.checkoutParams[0].excluded_payment_method_types).toBeUndefined();
 		const pi = {
 			id: "pi_promptpay_1",
 			object: "payment_intent",

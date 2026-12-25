@@ -68,12 +68,12 @@ export function passSlipRoutes<E extends { Bindings: Env }>(
     const [count, list] = await c.env.DB.batch([
       c.env.DB.prepare('SELECT COUNT(*) AS n FROM pass WHERE slip_key IS NOT NULL AND slip_at >= ?').bind(since),
       c.env.DB.prepare(
-        `SELECT p.id, p.user_id, ku.handle, u.email, p.plan, p.amount_thb, p.created_at, p.slip_at, p.revoked_at, s.rowid AS seq
-         FROM pass p LEFT JOIN pass_sale s ON s.id = p.id LEFT JOIN user u ON u.id = p.user_id LEFT JOIN kru_username ku ON ku.user_id = p.user_id
+        `SELECT p.id, p.user_id, ku.handle, u.email, pe.email AS pay_email, p.plan, p.amount_thb, p.created_at, p.slip_at, p.revoked_at, s.rowid AS seq
+         FROM pass p LEFT JOIN pass_sale s ON s.id = p.id LEFT JOIN user u ON u.id = p.user_id LEFT JOIN kru_username ku ON ku.user_id = p.user_id LEFT JOIN pay_email pe ON pe.user_id = p.user_id
          WHERE p.slip_key IS NOT NULL AND p.slip_at >= ? ORDER BY p.slip_at DESC LIMIT 200`,
       ).bind(since),
     ]);
-    type Row = { id: string; user_id: string; handle: string | null; email: string | null; plan: string; amount_thb: number; created_at: number; slip_at: number; revoked_at: number | null; seq: number | null };
+    type Row = { id: string; user_id: string; handle: string | null; email: string | null; pay_email: string | null; plan: string; amount_thb: number; created_at: number; slip_at: number; revoked_at: number | null; seq: number | null };
     return c.json(
       {
         count: (count!.results[0] as { n: number }).n,
@@ -82,6 +82,7 @@ export function passSlipRoutes<E extends { Bindings: Env }>(
           userId: r.user_id,
           username: r.handle,
           email: r.email && !/\.beeready\.invalid$/i.test(r.email) ? r.email : null,
+          payEmail: r.pay_email,
           receiptNo: receiptNo(r.created_at, r.seq),
           plan: r.plan,
           amount: r.amount_thb,

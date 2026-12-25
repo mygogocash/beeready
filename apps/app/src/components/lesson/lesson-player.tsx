@@ -97,6 +97,8 @@ export function LessonPlayer({
 
   const check = async () => {
     if (checked || checking || choice === null) return;
+    // A slow first /api/me can leave the account unknown at the start: it is the first one seen.
+    owner.current ??= getState().user?.id;
     const timeMs = Date.now() - shownAt.current;
     setChecking(true);
     setCheckError(null);

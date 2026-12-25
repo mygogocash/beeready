@@ -45,6 +45,8 @@ export const PER_USER_TABLES: readonly { table: string; column: string }[] = [
   { table: 'promo_claim', column: 'user_id' },
   // The plan picked on a package card before sign-up (signup-plan.ts).
   { table: 'signup_plan', column: 'user_id' },
+  // The contact e-mail typed at checkout (billing.ts).
+  { table: 'pay_email', column: 'user_id' },
   // Where the account came from: the ref/UTM tag kept at the first profile save (funnel.ts).
   { table: 'signup_source', column: 'user_id' },
   // PromptPay orders (promptpay.ts). Slip objects in SLIP_R2 are deleted in deleteAccount; `used_slip` is never deleted.

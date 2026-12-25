@@ -12,6 +12,8 @@ export type PassSlip = {
   userId: string
   username: string | null
   email: string | null
+  /** Typed at checkout by an account without an e-mail; not verified. */
+  payEmail?: string | null
   receiptNo: string
   plan: string
   amount: number
@@ -34,7 +36,7 @@ export function isPassSlipList(v: unknown): v is PassSlipList {
     num(o.count) &&
     Array.isArray(o.rows) &&
     o.rows.every((r: Record<string, unknown> | null) =>
-      !!r && typeof r.id === 'string' && isPassSlipId(r.id) && typeof r.userId === 'string' && strOrNull(r.username) && strOrNull(r.email) &&
+      !!r && typeof r.id === 'string' && isPassSlipId(r.id) && typeof r.userId === 'string' && strOrNull(r.username) && strOrNull(r.email) && (r.payEmail === undefined || strOrNull(r.payEmail)) &&
       typeof r.receiptNo === 'string' && typeof r.plan === 'string' && num(r.amount) && num(r.paidAt) && num(r.sentAt) && typeof r.refunded === 'boolean')
   )
 }

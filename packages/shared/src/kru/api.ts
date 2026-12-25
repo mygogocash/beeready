@@ -19,6 +19,8 @@ export interface KruMeResponse {
     id: string;
     name: string;
     email: string | null;
+    /** The contact e-mail typed at checkout, for an account without one: receipt and refunds only, not verified. */
+    payEmail?: string | null;
     createdAt: number;
     provider: SignInProvider | null;
     providers?: SignInProvider[];

@@ -84,6 +84,21 @@ describe("admin learners", () => {
 		expect(left?.n).toBe(0);
 	});
 
+	it("says how each pass was paid, and leaves it empty when it was not recorded", async () => {
+		const { id } = await learner();
+		const now = Date.now();
+		const add = (passId: string, method: string | null) =>
+			env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, method) VALUES (?, ?, 'month', 45, ?, ?, ?, ?)").bind(passId, id, now, now, now + 86_400_000, method).run();
+		const ids = { qr: `pi_${id}_qr`, card: `pi_${id}_card`, old: `cs_${id}`, slip: `pp_${id}` };
+		await add(ids.qr, "promptpay");
+		await add(ids.card, "card");
+		await add(ids.old, null);
+		await add(ids.slip, null);
+		const open = await admin("GET", `/admin/learners/${id}`);
+		const methods = Object.fromEntries((open.body.passes as { id: string; method: string | null }[]).map((p) => [p.id, p.method]));
+		expect(methods).toEqual({ [ids.qr]: "promptpay", [ids.card]: "card", [ids.old]: null, [ids.slip]: "promptpay" });
+	});
+
 	it("stacks concurrent day grants atomically and rejects missing users", async () => {
 		const missing = await admin("POST", "/admin/learners/no-such-user/grant", { days: 5, reason: "test", author: "L" });
 		expect(missing.status).toBe(404);

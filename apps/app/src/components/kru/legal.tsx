@@ -14,6 +14,8 @@ import { useTrialDays, withDays } from '@/lib/trial-days';
  */
 
 export const LEGAL_UPDATED = '13 ธันวาคม 2569';
+/** The privacy notice changed after the terms (e-mail typed at checkout). */
+export const PRIVACY_UPDATED = '25 ธันวาคม 2569';
 export const LEGAL_CONTACT = { email: SITE_CONFIG.supportEmail, line: SITE_CONFIG.lineOaHandle } as const;
 
 /** The company that runs BeeReady (registered 11 Sep 2569, Surin; the registration number is also its tax ID). */
@@ -27,14 +29,14 @@ const OPERATOR = `${LEGAL_ENTITY.name} ทะเบียนนิติบุ�
 
 export type LegalSection = { title: string; body?: readonly string[]; bullets?: readonly string[] };
 
-export function LegalDoc({ title, intro, sections, testID }: { title: string; intro: string; sections: readonly LegalSection[]; testID?: string }) {
+export function LegalDoc({ title, intro, sections, updated = LEGAL_UPDATED, testID }: { title: string; intro: string; sections: readonly LegalSection[]; updated?: string; testID?: string }) {
   const days = useTrialDays();
   return (
     <View testID={testID} className="gap-8">
       <View className="gap-3">
         <View className="flex-row flex-wrap gap-2">
-          <Pill>{`ปรับปรุงล่าสุด ${LEGAL_UPDATED}`}</Pill>
-          <Pill>{`มีผลตั้งแต่ ${LEGAL_UPDATED}`}</Pill>
+          <Pill>{`ปรับปรุงล่าสุด ${updated}`}</Pill>
+          <Pill>{`มีผลตั้งแต่ ${updated}`}</Pill>
         </View>
         <Highlight size="h2">{title}</Highlight>
         <Text variant="lead" className="max-w-[820px]">
@@ -85,6 +87,7 @@ export const PRIVACY_SECTIONS: readonly LegalSection[] = [
       'สมุดกำลังใจ (ไม่บังคับ): เป้าหมาย เหตุผลที่อยากเป็นครู และคำที่อยากบอกตัวเอง',
       'ข้อมูลการเรียน: บทเรียนที่อ่าน คำตอบและคะแนนทุกชุดฝึก เวลาที่ใช้ และสิ่งที่คุณบันทึกในปฏิทิน',
       'ข้อมูลการชำระเงิน: แพ็กเกจ ยอดเงิน วันที่ชำระ และรูปสลิปที่คุณเลือกแนบไว้เป็นหลักฐาน เก็บไว้จนกว่าคุณจะลบบัญชี เราไม่เก็บเลขบัตร',
+      'อีเมลที่กรอกตอนชำระเงิน: ถ้าบัญชีของคุณไม่มีอีเมล เช่น เข้าด้วย LINE หรือเบอร์โทร เราจะขออีเมลก่อนแสดง QR พร้อมเพย์ เราเก็บอีเมลนี้ไว้กับบัญชีและส่งให้ Stripe เพื่อส่งใบเสร็จและติดต่อเรื่องคืนเงินเท่านั้น ไม่ใช้เข้าสู่ระบบและไม่ใช้ส่งโฆษณา คุณแก้ไขได้ในหน้าชำระเงิน',
       'ข้อมูลการเข้าใช้งาน: หมายเลข IP และชนิดเบราว์เซอร์ของแต่ละการเข้าสู่ระบบ เพื่อความปลอดภัยของบัญชี',
       'ข้อมูลที่อยู่ในเครื่องของคุณเท่านั้น: ลายมือที่เขียนบนบทเรียน รายการเช็กและโน้ตแฟ้มสะสมงาน (ภาค ค.) และคำตอบที่ยังส่งไม่ถึงระบบ เราไม่ได้รับข้อมูลนี้',
     ],

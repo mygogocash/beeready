@@ -265,9 +265,14 @@ export const api = {
   billingCheckout: (plan: PassPlan, userId: string, opts?: { returnTo?: '/kru/plans' | '/account'; checkoutKey?: string }) =>
     request<{ url: string }>('POST', '/api/billing/checkout', { plan, userId, ...opts }),
   billingHistory: () => request<{ rows: PaymentRow[] }>('GET', '/api/billing/history'),
-  /** In-app card form: a PaymentIntent the Stripe Payment Element confirms. */
-  billingIntent: (plan: PassPlan, userId: string, checkoutKey?: string) =>
-    request<CardIntentResponse>('POST', '/api/billing/intent', { plan, userId, checkoutKey }),
+  /** The contact e-mail for the receipt and refunds, for an account that has none. */
+  savePayEmail: (email: string) => request<{ ok: true }>('PUT', '/api/billing/email', { email }),
+  /**
+   * In-app payment: a PaymentIntent for the card form (method 'card') or for the PromptPay QR on the page.
+   * The same checkoutKey gives the same PaymentIntent back.
+   */
+  billingIntent: (plan: PassPlan, userId: string, checkoutKey?: string, method?: 'card') =>
+    request<CardIntentResponse>('POST', '/api/billing/intent', { plan, userId, checkoutKey, method }),
   /** Direct PromptPay: a new order with its QR (SVG). */
   promptpayOrder: (plan: PassPlan) => request<PromptPayOrder>('POST', '/api/billing/promptpay', { plan }),
   promptpayGet: (id: string) => request<PromptPayOrder>('GET', `/api/billing/promptpay/${encodeURIComponent(id)}`),

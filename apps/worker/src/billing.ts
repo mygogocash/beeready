@@ -284,27 +284,38 @@ export async function grantPassRecord(env: Env, g: PassGrant, now = Date.now()):
   return (res!.meta.changes ?? 0) === 1 ? 'granted' : 'no_user';
 }
 
+const EMAIL_RE = /^[^\s@<>"(),:;]+@[^\s@<>"(),:;]+\.[^\s@<>"(),:;]{2,}$/;
+
+/** The contact e-mail typed at checkout (receipt and refunds), or null. It is not verified: never sign in or match accounts with it. */
+export async function savedPayEmail(env: Env, userId: string): Promise<string | null> {
+  return (await env.DB.prepare('SELECT email FROM pay_email WHERE user_id = ?').bind(userId).first<{ email: string }>())?.email ?? null;
+}
+
 /** In-app Payment Element: enables Dashboard-configured payment methods (card, Stripe PromptPay, etc.); the webhook grants on payment_intent.succeeded. */
 export async function createCardIntent(
   env: Env,
   user: BillingUser,
   plan: PassPlan,
   checkoutKey?: string,
+  method?: 'card',
 ): Promise<{ clientSecret: string; publishableKey: string; price: number } | { error: string; status: 400 | 502 | 503 }> {
   if (user.isAnonymous) return { error: 'account_required', status: 400 };
   if (!env.STRIPE_PUBLISHABLE_KEY) return { error: 'card_off', status: 503 };
   await loadSettings(env.DB);
   const price = plan === 'year' ? activePricing().year : activePricing().month;
   const keySuffix = checkoutKey && UUID_RE.test(checkoutKey) ? checkoutKey.toLowerCase() : crypto.randomUUID();
-  const idempotencyKey = `beeready-intent-${user.id}-${plan}-${price}-${keySuffix}`;
+  const receipt = user.email && !PLACEHOLDER_EMAIL.test(user.email) ? user.email : await savedPayEmail(env, user.id);
+  const idempotencyKey = `beeready-intent-${user.id}-${plan}-${price}-${keySuffix}${method ? `-${method}` : ''}`;
   try {
     const pi = await stripeFor(env).paymentIntents.create(
       {
         amount: price * 100,
         currency: 'thb',
         automatic_payment_methods: { enabled: true },
+        // The checkout shows the PromptPay QR itself, so its card form must not offer PromptPay again.
+        ...(method === 'card' ? { excluded_payment_method_types: ['promptpay' as const] } : {}),
         description: NAMES[plan],
-        ...(user.email && !PLACEHOLDER_EMAIL.test(user.email) ? { receipt_email: user.email } : {}),
+        ...(receipt ? { receipt_email: receipt } : {}),
         metadata: { user_id: user.id, plan, source: 'element' },
       },
       { idempotencyKey },
@@ -313,6 +324,8 @@ export async function createCardIntent(
     return { clientSecret: pi.client_secret, publishableKey: env.STRIPE_PUBLISHABLE_KEY, price };
   } catch (e) {
     const err = e as { type?: unknown; code?: unknown } | null;
+    // The typed address passed our check but not Stripe's: the page asks for another one.
+    if (err?.code === 'email_invalid') return { error: 'invalid_email', status: 400 };
     console.error(JSON.stringify({ event: 'stripe_intent_failed', type: typeof err?.type === 'string' ? err.type : null, code: typeof err?.code === 'string' ? err.code : null }));
     return { error: 'stripe_error', status: 502 };
   }
@@ -446,19 +459,35 @@ export function billingRoutes<E extends { Bindings: Env }>(
     return c.json({ rows: await paymentHistory(c.env, user.id) }, 200, noStore);
   });
 
+  // The contact e-mail of an account that has none, saved before the QR shows. Typing it again replaces it.
+  app.put('/billing/email', async (c) => {
+    const user = await requireUser(c, { fresh: true });
+    if (!user || user.isAnonymous) return c.json({ error: 'unauthorized' }, 401, noStore);
+    if (!(await c.env.BILLING_LIMIT.limit({ key: `email:${user.id}` })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+    const parsed = await readJsonLimited<{ email?: unknown }>(c.req.raw, JSON_MAX_BYTES);
+    const email = parsed.ok && typeof parsed.data?.email === 'string' ? parsed.data.email.trim() : '';
+    if (email.length > 254 || !EMAIL_RE.test(email) || /\.invalid$/i.test(email)) return c.json({ error: 'invalid_email' }, 400, noStore);
+    await c.env.DB.prepare(
+      `INSERT INTO pay_email (user_id, email, updated_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1)
+       ON CONFLICT (user_id) DO UPDATE SET email = excluded.email, updated_at = excluded.updated_at`,
+    ).bind(user.id, email, Date.now()).run();
+    return c.json({ ok: true }, 200, noStore);
+  });
+
   app.post('/billing/intent', async (c) => {
     if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
     const user = await requireUser(c, { fresh: true });
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
     if (!(await c.env.BILLING_LIMIT.limit({ key: user.id })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
-    const parsed = await readJsonLimited<{ plan?: unknown; userId?: unknown; checkoutKey?: unknown }>(c.req.raw, JSON_MAX_BYTES);
+    const parsed = await readJsonLimited<{ plan?: unknown; userId?: unknown; checkoutKey?: unknown; method?: unknown }>(c.req.raw, JSON_MAX_BYTES);
     if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_plan' }, parsed.tooLarge ? 413 : 400, noStore);
     const body = parsed.data;
     if (body?.plan !== 'month' && body?.plan !== 'year') return c.json({ error: 'invalid_plan' }, 400, noStore);
     if (typeof body.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     if (body.checkoutKey !== undefined && (typeof body.checkoutKey !== 'string' || !UUID_RE.test(body.checkoutKey))) return c.json({ error: 'invalid_checkout_key' }, 400, noStore);
+    if (body.method !== undefined && body.method !== 'card') return c.json({ error: 'invalid_method' }, 400, noStore);
     if (!user.isAnonymous && !(await hasUsername(c.env.DB, user.id))) return c.json({ error: 'username_required' }, 409, noStore);
-    const result = await createCardIntent(c.env, user, body.plan, body.checkoutKey as string | undefined);
+    const result = await createCardIntent(c.env, user, body.plan, body.checkoutKey as string | undefined, body.method);
     if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
     return c.json(result, 200, noStore);
   });

@@ -611,6 +611,7 @@ export function kruRoutes(deps: KruDeps) {
         passPlan: null as 'month' | 'year' | null,
         store,
         providers: null as SignInProvider[] | null,
+        payEmail: null as string | null,
         profile: undefined as KruProfile | null | undefined,
       };
     }
@@ -642,7 +643,7 @@ export function kruRoutes(deps: KruDeps) {
       );
     }
     const providersIdx = stmts.length;
-    if (opts.withProviders) stmts.push(c.env.DB.prepare(PROVIDERS_SQL).bind(user.id));
+    if (opts.withProviders) stmts.push(c.env.DB.prepare(PROVIDERS_SQL).bind(user.id), c.env.DB.prepare('SELECT email FROM pay_email WHERE user_id = ?').bind(user.id));
 
     const [stored, rows] = await Promise.all([
       storePromise,
@@ -651,6 +652,7 @@ export function kruRoutes(deps: KruDeps) {
     mark(c.req.raw, 'data');
 
     const providers = opts.withProviders ? providersFrom((rows[providersIdx]?.results ?? []) as { provider_id: string }[]) : null;
+    const payEmail = opts.withProviders ? ((rows[providersIdx + 1]?.results[0] as { email: string } | undefined)?.email ?? null) : null;
     if (!fetchTrial) {
       return {
         user,
@@ -660,6 +662,7 @@ export function kruRoutes(deps: KruDeps) {
         passPlan: null as 'month' | 'year' | null,
         store,
         providers,
+        payEmail,
         profile: stored.profile,
       };
     }
@@ -725,7 +728,7 @@ export function kruRoutes(deps: KruDeps) {
       trial = { ...baseTrial, passUntil: validPaid, planSource };
     }
     if (opts.needAccess && !trial.hasAccess) return { error: Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore }) };
-    return { user, sessionId, enrolledAt, trial, passPlan, store, providers, profile: stored.profile };
+    return { user, sessionId, enrolledAt, trial, passPlan, store, providers, payEmail, profile: stored.profile };
   }
 
   /** An unfinished test is practice too: it can't be opened, saved or sent once the trial ended. */
@@ -750,6 +753,7 @@ export function kruRoutes(deps: KruDeps) {
         id: w.user.id,
         name: w.user.name,
         email: isPlaceholder ? null : w.user.email,
+        payEmail: isPlaceholder ? w.payEmail : null,
         createdAt: createdMs(w.user),
         provider: providers[0] ?? null,
         providers,
