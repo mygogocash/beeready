@@ -836,7 +836,14 @@ function CheckoutPageOpen({ status }: { status: ReturnType<typeof useBillingStat
   const paid = (o?: PromptPayOrder) => {
     setRedirectError(null);
     if (o?.passUntil) setUntil(o.passUntil);
-    void refreshKruMe().catch(() => undefined);
+    // The end date shown is the pass the server really stored. Without this the popup worked it out again from the
+    // refreshed account (which already holds the new pass) and added the plan's days a second time.
+    void refreshKruMe()
+      .catch(() => undefined)
+      .then(() => {
+        const real = getKruMe()?.passUntil ?? getKruMe()?.trial.passUntil;
+        if (!o?.passUntil && typeof real === 'number' && real > Date.now()) setUntil(real);
+      });
     if (!o) setPopup('paid');
   };
 
