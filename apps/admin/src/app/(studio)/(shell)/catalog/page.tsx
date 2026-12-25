@@ -1,3 +1,5 @@
+import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
+
 import { as, requireStaff } from '@/studio/server'
 import { Card, PageHeader, Table } from '@/studio/components/page'
 
@@ -5,22 +7,25 @@ export const metadata = { title: 'Catalog' }
 
 const relId = (v: unknown) => (v && typeof v === 'object' ? (v as { id: number }).id : (v as number))
 
+type Drizzle = { all: (query: unknown) => Promise<Record<string, unknown>[]> }
+
 /** Exams, subjects and topics. Read-only here: they are imported from the app's catalog. */
 export default async function CatalogPage() {
   const staff = await requireStaff()
-  const [exams, subjects, topics, questions] = await Promise.all([
-    staff.payload.find({ collection: 'exams', pagination: false, depth: 0, sort: 'examId', ...as(staff) }),
-    staff.payload.find({ collection: 'subjects', pagination: false, depth: 0, sort: 'subjectId', ...as(staff) }),
-    staff.payload.find({ collection: 'topics', pagination: false, depth: 0, sort: 'topicId', ...as(staff) }),
-    staff.payload.find({ collection: 'questions', pagination: false, depth: 0, select: { topic: true, status: true }, ...as(staff) }),
+  const drizzle = (staff.payload.db as unknown as { drizzle: Drizzle }).drizzle
+  const [exams, subjects, topics, counts] = await Promise.all([
+    staff.payload.find({ collection: 'exams', pagination: false, depth: 0, sort: 'examId', select: { examId: true, title: true }, ...as(staff) }),
+    staff.payload.find({ collection: 'subjects', pagination: false, depth: 0, sort: 'subjectId', select: { exam: true, title: true, questionCount: true, fullMarks: true, passPct: true }, ...as(staff) }),
+    staff.payload.find({ collection: 'topics', pagination: false, depth: 0, sort: 'topicId', select: { subject: true, title: true, topicId: true }, ...as(staff) }),
+    drizzle.all(sql`SELECT \`topic_id\`, COUNT(*) AS \`all_count\`, SUM(CASE WHEN \`status\` = 'published' THEN 1 ELSE 0 END) AS \`published_count\` FROM \`questions\` GROUP BY \`topic_id\``),
   ])
   const perTopic = new Map<number, { all: number; published: number }>()
-  for (const q of questions.docs) {
-    const t = relId(q.topic)
-    const row = perTopic.get(t) ?? { all: 0, published: 0 }
-    row.all++
-    if (q.status === 'published') row.published++
-    perTopic.set(t, row)
+  for (const row of counts) {
+    if (row.topic_id == null) continue
+    const t = Number(row.topic_id)
+    if (Number.isFinite(t)) {
+      perTopic.set(t, { all: Number(row.all_count) || 0, published: Number(row.published_count) || 0 })
+    }
   }
   return (
     <>

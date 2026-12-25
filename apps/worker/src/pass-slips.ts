@@ -12,6 +12,7 @@ import type { BillingUser } from './billing';
 import { receiptNo } from './billing';
 import type { Env } from './env';
 import { deleteSlipObject, SLIP_TYPES } from './promptpay';
+import { detectSlipImageType, readBytesLimited } from './http';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 const DAY = 86_400_000;
@@ -34,14 +35,15 @@ export function passSlipRoutes<E extends { Bindings: Env }>(
     if (!row) return c.json({ error: 'not_found' }, 404, noStore);
     const type = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
     if (!SLIP_TYPES.includes(type)) return c.json({ error: 'bad_image' }, 415, noStore);
-    if (Number(c.req.header('content-length') ?? '0') > SLIP_MAX_BYTES) return c.json({ error: 'payload_too_large' }, 413, noStore);
-    const image = await c.req.arrayBuffer();
-    if (image.byteLength === 0) return c.json({ error: 'bad_image' }, 400, noStore);
-    if (image.byteLength > SLIP_MAX_BYTES) return c.json({ error: 'payload_too_large' }, 413, noStore);
+    const read = await readBytesLimited(c.req.raw, SLIP_MAX_BYTES);
+    if (!read.ok) return c.json({ error: read.tooLarge ? 'payload_too_large' : 'bad_image' }, read.tooLarge ? 413 : 400, noStore);
+    if (read.bytes.byteLength === 0) return c.json({ error: 'bad_image' }, 400, noStore);
+    const detected = detectSlipImageType(read.bytes);
+    if (!detected) return c.json({ error: 'bad_image' }, 415, noStore);
 
     const now = Date.now();
     const key = `slips/${id}/${now}-${crypto.randomUUID().slice(0, 8)}`;
-    await c.env.SLIP_R2.put(key, image, { httpMetadata: { contentType: type } });
+    await c.env.SLIP_R2.put(key, read.bytes, { httpMetadata: { contentType: detected } });
     let saved = false;
     try {
       // Only over the slip read above: of two uploads at once, one wins and the other leaves no orphan file.

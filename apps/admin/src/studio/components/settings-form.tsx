@@ -2,9 +2,10 @@
 import { useRouter } from 'next/navigation.js'
 import { type ReactNode, useState, useTransition } from 'react'
 
-import { promosOverlap, type LearningSetting, type OfficialDate, type Pricing, type PromoRun, type PromoSetting, type SessionSetting } from '@beeready/shared'
+import { isSafeHttpsUrl, promosOverlap, type LearningSetting, type OfficialDate, type Pricing, type PromoRun, type PromoSetting, type SessionSetting } from '@beeready/shared'
 
 import type { FullSetTime, SettingKey } from '@/lib/kru-settings'
+import type { PushResult } from '@/lib/settings-push'
 import { saveSetting } from '@/studio/actions/content'
 import { Notice } from '@/studio/components/page'
 import { formatDate } from '@/studio/questions'
@@ -251,7 +252,7 @@ export function SettingsForm({
   const [editing, setEditing] = useState<{ index: number; row: OfficialDate } | null>(null)
 
   /** Saves one setting; true when it was stored (the app may still be unreachable). */
-  function save(key: SettingKey, value: unknown, label: string, then?: () => void) {
+  function save(key: SettingKey, value: unknown, label: string, then?: (pushed: PushResult | null) => void) {
     setMsg(null)
     start(async () => {
       let res
@@ -262,11 +263,15 @@ export function SettingsForm({
       }
       if (!res.ok) return setMsg({ tone: 'negative', text: res.error ?? 'ไม่สำเร็จ' })
       if (res.data?.version) setVersions((prev) => ({ ...prev, [key]: res.data!.version }))
-      then?.()
-      router.refresh()
       const pushed = 'pushed' in res ? res.pushed : null
-      if (pushed?.state === 'error') return setMsg({ tone: 'negative', text: `บันทึก${label}แล้ว แต่แอปยังไม่ได้รับ (${pushed.message}) กดบันทึกอีกครั้งเพื่อส่งใหม่` })
+      router.refresh()
+      if (pushed?.state === 'error') {
+        setMsg({ tone: 'negative', text: `บันทึก${label}แล้ว แต่แอปยังไม่ได้รับ (${pushed.message}) กดบันทึกอีกครั้งเพื่อส่งใหม่` })
+        then?.(pushed)
+        return
+      }
       setMsg({ tone: 'positive', text: pushed?.state === 'sent' ? `บันทึก${label}แล้ว แอปได้รับแล้ว` : `บันทึก${label}แล้ว แอปยังไม่ได้เชื่อม ผู้เรียนยังเห็นค่าเริ่มต้น` })
+      then?.(pushed)
     })
   }
 
@@ -277,7 +282,11 @@ export function SettingsForm({
       if (v === '' || v === undefined) delete subjectPassPct[sub.id]
       else subjectPassPct[sub.id] = v
     }
-    save('sessions', se, 'การเข้าระบบ', () => save('learning', { dailyPlanSize: dailyPlanSize || learning.value.dailyPlanSize, subjectPassPct }, 'การใช้งาน'))
+    save('sessions', se, 'การเข้าระบบ', (pushed) => {
+      if (pushed?.state !== 'error') {
+        save('learning', { dailyPlanSize: dailyPlanSize || learning.value.dailyPlanSize, subjectPassPct }, 'การใช้งาน')
+      }
+    })
   }
 
   const yearOff = pr.yearList > pr.year ? Math.round((1 - pr.year / pr.yearList) * 100) : 0
@@ -355,7 +364,7 @@ export function SettingsForm({
               canEdit={canEdit}
               pending={pending}
               onSave={(promos) => {
-                const next = { ...promo.value, trialDays: promo.value.trialDays, promos }
+                const next = { ...fp, promos }
                 save('promo', next, 'โปรใช้ฟรี', () => setFp((p) => ({ ...p, promos })))
               }}
             />
@@ -413,11 +422,14 @@ export function SettingsForm({
                       <td>
                         <span className="flex items-center gap-1.5">
                           {row.confirmed ? <Badge tone="positive">ยืนยันแล้ว</Badge> : <span className="rounded-full border border-fu-line-strong px-2 py-px text-[12px] text-fu-muted">ร่าง</span>}
-                          {row.source && (
-                            <a href={row.source} target="_blank" rel="noreferrer" className="rounded-full bg-[#eef8fe] px-2 py-0.5 text-[12px] text-[#1f5f86] underline underline-offset-2">
-                              link
-                            </a>
-                          )}
+                          {row.source &&
+                            (isSafeHttpsUrl(row.source) ? (
+                              <a href={row.source} target="_blank" rel="noreferrer" className="rounded-full bg-[#eef8fe] px-2 py-0.5 text-[12px] text-[#1f5f86] underline underline-offset-2">
+                                link
+                              </a>
+                            ) : (
+                              <span className="rounded-full bg-fu-sunken px-2 py-0.5 text-[12px] text-fu-muted">link</span>
+                            ))}
                         </span>
                       </td>
                       <td className="pr-5 text-right">
@@ -478,6 +490,7 @@ export function SettingsForm({
             onCancel={() => {
               setSe(sessions.value)
               setDailyPlanSize(learning.value.dailyPlanSize)
+              setPass(Object.fromEntries(LEARNING_SUBJECTS.map((sub) => [sub.id, learning.value.subjectPassPct?.[sub.id] ?? ''])))
             }}
             onSave={saveUsage}
           >

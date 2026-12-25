@@ -1,8 +1,9 @@
 import type { PassPlan } from '@beeready/shared';
 import { type Context, Hono } from 'hono';
 
-import { billingEnabled, passUntil, type BillingUser } from './billing';
+import { billingEnabled, type BillingUser } from './billing';
 import type { Env } from './env';
+import { readJsonLimited } from './http';
 
 /**
  * The plan a new account picked on a package card (L, 2026-12-23). While payment is open, an account with a
@@ -41,20 +42,27 @@ export function signupPlanRoutes<E extends { Bindings: Env }>(
     const user = await requireUser(c, { fresh: true });
     if (!user || user.isAnonymous) return c.json({ error: 'unauthorized' }, 401, noStore);
     if (!billingEnabled(c.env)) return c.json({ ok: true, active: false }, 200, noStore);
-    const body = (await c.req.json().catch(() => null)) as { plan?: unknown } | null;
-    const plan = body?.plan;
+    const parsed = await readJsonLimited<{ plan?: unknown }>(c.req.raw, 4096);
+    if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'bad_plan' }, parsed.tooLarge ? 413 : 400, noStore);
+    const plan = parsed.data?.plan;
+    if (plan !== 'free' && plan !== 'month' && plan !== 'year') return c.json({ error: 'bad_plan' }, 400, noStore);
     const now = Date.now();
-    const mine = await signupPick(c.env, user.id);
     if (plan === 'free') {
+      const mine = await signupPick(c.env, user.id);
       if (mine && mine.freeAt === null) {
         await c.env.DB.prepare('UPDATE signup_plan SET free_at = ? WHERE user_id = ? AND free_at IS NULL').bind(now, user.id).run();
       }
       return c.json({ ok: true, active: false }, 200, noStore);
     }
-    if (plan !== 'month' && plan !== 'year') return c.json({ error: 'bad_plan' }, 400, noStore);
-    if (mine) return c.json({ ok: true, active: mine.freeAt === null }, 200, noStore);
-    const paid = ((await passUntil(c.env, user.id)) ?? 0) > now;
-    const row = await c.env.DB.prepare('SELECT created_at FROM user WHERE id = ?').bind(user.id).first<{ created_at: number }>();
+    const [pickRes, passRes, userRes] = await c.env.DB.batch([
+      c.env.DB.prepare('SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?').bind(user.id),
+      c.env.DB.prepare('SELECT MAX(expires_at) AS e FROM pass WHERE user_id = ? AND revoked_at IS NULL').bind(user.id),
+      c.env.DB.prepare('SELECT created_at FROM user WHERE id = ?').bind(user.id),
+    ]);
+    const mine = (pickRes?.results[0] as { plan: PassPlan; created_at: number; free_at: number | null } | undefined) ?? null;
+    if (mine) return c.json({ ok: true, active: mine.free_at === null }, 200, noStore);
+    const paid = (((passRes?.results[0] as { e: number | null } | undefined)?.e) ?? 0) > now;
+    const row = (userRes?.results[0] as { created_at: number } | undefined) ?? null;
     if (paid || !row || now - row.created_at > SIGNUP_PICK_WINDOW_MS) return c.json({ ok: true, active: false }, 200, noStore);
     await c.env.DB.prepare('INSERT INTO signup_plan (user_id, plan, created_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1) ON CONFLICT (user_id) DO NOTHING').bind(user.id, plan, now).run();
     return c.json({ ok: true, active: true }, 200, noStore);

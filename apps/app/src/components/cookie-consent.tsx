@@ -1,10 +1,64 @@
 import { router, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, useWindowDimensions, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
-import { NoticeToast, Sticker, Text } from '@/components/bee';
+import { pick } from '@/components/bee/pick';
+import { Text } from '@/components/bee/text';
 import { setConsent, useConsent } from '@/lib/consent';
 import { onOpenCookieSettings, setCookieCardSpace } from '@/lib/cookie-card';
+
+const BEE_WAVE_SRC = pick(
+  require('../../assets/kru/stickers/bee-wave.svg'),
+  require('../../assets/kru/stickers/bee-wave.webp'),
+);
+const BEE_THUMBS_UP_SRC = pick(
+  require('../../assets/kru/stickers/bee-thumbs-up.svg'),
+  require('../../assets/kru/stickers/bee-thumbs-up.webp'),
+);
+
+function BeeWaveSticker({ size }: { size: number }) {
+  return (
+    <View style={{ width: size, height: size, maxWidth: '100%' }}>
+      <Image
+        source={BEE_WAVE_SRC}
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+        alt=""
+        resizeMode="contain"
+        style={{ width: '100%', height: '100%' }}
+      />
+    </View>
+  );
+}
+
+function CookieSavedToast() {
+  return (
+    <View
+      testID="cookie-toast"
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      style={{ boxShadow: '0 18px 34px -12px rgba(40,22,12,.45)' } as object}
+      className="max-w-full flex-row items-center gap-3 rounded-[32px] border-[1.5px] border-[#2a160b] bg-cocoa-900 px-3.5 py-3 md:gap-4 md:px-[22px] md:py-3.5"
+    >
+      <Image
+        source={BEE_THUMBS_UP_SRC}
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+        alt=""
+        resizeMode="contain"
+        style={{ width: 44, height: 44 }}
+      />
+      <View className="flex-shrink">
+        <Text variant="h4" tone="white">
+          บันทึกแล้ว
+        </Text>
+        <Text variant="small" tone="white">
+          เปลี่ยนได้ที่ ตั้งค่าคุกกี้ ท้ายหน้า
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 /**
  * Cookie consent, the approved design (L, 2026-12-19): cocoa, at the bottom. Desktop is bar A
@@ -83,11 +137,17 @@ export function useOverDark(testID: string, active: boolean) {
     queue();
     window.addEventListener('scroll', queue, { passive: true, capture: true });
     window.addEventListener('resize', queue);
-    const t = setInterval(queue, 800);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(queue) : null;
+    if (ro && document.body) ro.observe(document.body);
+    const io = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(queue, { threshold: [0, 0.25, 0.5, 0.75, 1] }) : null;
+    if (io) {
+      for (const el of document.querySelectorAll('footer, [data-testid="kru-footer"]')) io.observe(el);
+    }
     return () => {
       window.removeEventListener('scroll', queue, { capture: true });
       window.removeEventListener('resize', queue);
-      clearInterval(t);
+      ro?.disconnect();
+      io?.disconnect();
       if (raf) cancelAnimationFrame(raf);
     };
   }, [testID, active]);
@@ -168,7 +228,7 @@ function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean;
         <Pressable accessibilityLabel="ปิด" onPress={onClose} style={{ backgroundColor: 'rgba(40,22,12,.55)' }} className="absolute inset-0" />
         <View testID="cookie-prefs" style={[{ maxWidth: 640, boxShadow: '0 5px 0 rgba(74,44,28,.9),0 22px 34px -14px rgba(74,44,28,.3)' } as object]} className="w-full gap-3.5 rounded-[28px] border-[1.5px] border-cocoa-900 bg-white px-[18px] py-[22px] md:gap-5 md:rounded-[32px] md:p-8">
           <View className="flex-row items-center gap-4">
-            <Sticker name="bee-wave" size={64} />
+            <BeeWaveSticker size={64} />
             <View className="flex-1 gap-1">
               <Text variant="h4">ตั้งค่าคุกกี้</Text>
               <Text variant="small">เปิดเฉพาะที่คุณสบายใจ เปลี่ยนได้ทุกเมื่อ</Text>
@@ -265,7 +325,7 @@ export function CookieConsent() {
         >
           {wide ? (
             <>
-              <Sticker name="bee-wave" size={56} />
+              <BeeWaveSticker size={56} />
               <View className="flex-1">
                 <Copy dark={!overDark} />
               </View>
@@ -278,7 +338,7 @@ export function CookieConsent() {
           ) : (
             <>
               <View className="flex-row items-center gap-3">
-                <Sticker name="bee-wave" size={48} />
+                <BeeWaveSticker size={48} />
                 <View className="flex-1">
                   <Text variant="h4" style={{ color: overDark ? COCOA : '#fff' }}>
                     BeeReady ใช้คุกกี้
@@ -306,7 +366,7 @@ export function CookieConsent() {
       ) : null}
       {toast ? (
         <View pointerEvents="none" style={{ position: 'fixed' } as object} className="inset-x-0 top-[88px] z-50 items-center px-3 md:top-4">
-          <NoticeToast title="บันทึกแล้ว" line="เปลี่ยนได้ที่ ตั้งค่าคุกกี้ ท้ายหน้า" testID="cookie-toast" />
+          <CookieSavedToast />
         </View>
       ) : null}
       {prefs ? (

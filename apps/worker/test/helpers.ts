@@ -104,7 +104,7 @@ interface RequestOptions {
 	/** Origin header; null sends none. Defaults to the app's own origin, except on GET. */
 	origin?: string | null;
 	/** Raw body (sent as-is instead of JSON). */
-	raw?: string;
+	raw?: string | Uint8Array | ArrayBuffer;
 	/** Extra request headers, e.g. cf-connecting-ip (the client IP that Cloudflare adds). */
 	headers?: Record<string, string>;
 }
@@ -126,7 +126,7 @@ export class Client {
 			new Request(`${ORIGIN}${path}`, {
 				method,
 				headers,
-				body: opts.raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+				body: (opts.raw ?? (body === undefined ? undefined : JSON.stringify(body))) as BodyInit | undefined,
 			}),
 		);
 		this.storeCookies(res.headers);

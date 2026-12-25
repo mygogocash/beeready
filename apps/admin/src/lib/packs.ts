@@ -93,6 +93,21 @@ export function findDuplicateStems(questions: CmsQuestion[]) {
   return [...duplicateIds]
 }
 
+export function questionTableProblem(value: unknown): string | null {
+  if (value === null || value === undefined) return null
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'table must be an object with header and rows'
+  const t = value as { caption?: unknown; header?: unknown; rows?: unknown }
+  if (t.caption !== undefined && typeof t.caption !== 'string') return 'table caption must be text'
+  if (!Array.isArray(t.header) || t.header.length === 0 || !t.header.every((h) => typeof h === 'string')) {
+    return 'table header must be a non-empty array of text'
+  }
+  const headerLen = t.header.length
+  if (!Array.isArray(t.rows) || !t.rows.every((r) => Array.isArray(r) && r.length === headerLen && r.every((c) => typeof c === 'string'))) {
+    return 'table rows must be arrays of text matching header length'
+  }
+  return null
+}
+
 export function validateQuestions(questions: CmsQuestion[]) {
   const errors: string[] = []
   for (const q of questions) {
@@ -100,6 +115,8 @@ export function validateQuestions(questions: CmsQuestion[]) {
     if (!q.choices || q.choices.length < 2) errors.push(`${q.questionId}: at least two choices are required`)
     if (q.choices?.filter((c) => c.correct).length !== 1) errors.push(`${q.questionId}: exactly one choice must be correct`)
     if (!q.explanation?.trim()) errors.push(`${q.questionId}: explanation is required`)
+    const tableProblem = questionTableProblem(q.table)
+    if (tableProblem) errors.push(`${q.questionId}: ${tableProblem}`)
   }
   return errors
 }

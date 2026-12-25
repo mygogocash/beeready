@@ -598,7 +598,7 @@ async function doSync() {
     // Every sync (focus, online), so a page left open follows a change of settings, e.g. PostHog
     // being turned off for this environment. Only the latest request counts.
     const asked = ++featuresAsked;
-    api.features().then(
+    api.features({ fresh: true }).then(
       (features) => {
         if (asked > featuresAnswered && JSON.stringify(features) !== JSON.stringify(state.features)) setState({ features });
         featuresAnswered = Math.max(featuresAnswered, asked);
@@ -727,6 +727,7 @@ function flushPending(opts?: { createSession?: boolean }): Promise<{ rejected: n
             await ensureSession();
             // A guest moving to their Google account refuses sets for a moment: try again soon.
             if (e.code === 'session_moved') retryAfterMove();
+            else syncAgain = true;
             continue; // retried on the next sync
           }
           throw e;

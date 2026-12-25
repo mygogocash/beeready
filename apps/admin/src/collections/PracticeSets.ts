@@ -4,6 +4,7 @@ import { APIError, type CollectionConfig, type FieldAccess } from 'payload'
 
 import { anyRole, hasRole } from '../access'
 import { IMPORT_KRU_CONTEXT } from '../lib/kru-flags'
+import { chunkedFindByIds } from '../lib/query-chunks'
 import { fenceWrite, releaseFenced } from '../lib/record-lock'
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/
@@ -44,7 +45,8 @@ export const PracticeSets: CollectionConfig = {
   hooks: {
     beforeChange: [
       async ({ data, originalDoc, operation, req, context }) => {
-        if (context[IMPORT_KRU_CONTEXT] === true) return data
+        const imported = operation === 'create' && !req.user && context[IMPORT_KRU_CONTEXT] === true
+        if (imported) return data
         const prev = operation === 'create' ? 'draft' : (originalDoc?.status ?? 'draft')
         const next = { ...originalDoc, ...data }
         if (typeof next.setId !== 'string' || !SLUG_RE.test(next.setId)) {
@@ -70,17 +72,25 @@ export const PracticeSets: CollectionConfig = {
           if ((operation === 'create' || prev !== 'published') && !hasRole(req.user, 'admin', 'reviewer')) {
             throw new APIError('Only an admin or reviewer can publish a set.', 403, null, true)
           }
+          if (operation === 'create') {
+            throw new APIError('A new set starts as a draft.', 400, null, true)
+          }
           const ids = next.questionIds as string[]
-          const found = await req.payload.find({
-            collection: 'questions',
-            where: { questionId: { in: ids }, status: { equals: 'published' } },
-            limit: ids.length,
-            depth: 0,
-            select: { questionId: true },
-            req,
-            overrideAccess: true,
-          })
-          const have = new Set(found.docs.map((d) => d.questionId))
+          const foundDocs = await chunkedFindByIds(
+            (chunk) =>
+              req.payload.find({
+                collection: 'questions',
+                where: { questionId: { in: chunk }, status: { equals: 'published' } },
+                limit: chunk.length,
+                depth: 0,
+                select: { questionId: true },
+                req,
+                overrideAccess: true,
+              }),
+            ids,
+            80,
+          )
+          const have = new Set(foundDocs.map((d) => d.questionId))
           const missing = ids.filter((id) => !have.has(id))
           if (missing.length) throw new APIError(`Cannot publish: these questions are not published: ${missing.join(', ')}.`, 400, null, true)
           if (operation === 'update' && prev !== 'published' && req.user?.id != null) {

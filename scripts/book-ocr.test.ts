@@ -10,6 +10,7 @@ import {
   buildChapterIndex,
   formatPageBlock,
   groupPhotoFiles,
+  mapWithConcurrency,
   naturalCompare,
   parseSplitRanges,
 } from './book-ocr';
@@ -164,6 +165,51 @@ describe('groupPhotoFiles & parseSplitRanges', () => {
       { book: 'book-a', files: ['book-a/IMG_1.png'] },
       { book: 'book-b', files: ['book-b/IMG_2.HEIC', 'book-b/IMG_10.HEIC'] },
     ]);
+  });
+
+  test('disambiguates colliding root photo slug against subfolder book names', () => {
+    const files = ['root/IMG_1.jpg', 'root-2/IMG_2.jpg', 'loose.jpg'];
+    expect(groupPhotoFiles(files)).toEqual([
+      { book: 'root', files: ['root/IMG_1.jpg'] },
+      { book: 'root-2', files: ['root-2/IMG_2.jpg'] },
+      { book: 'root-3', files: ['loose.jpg'] },
+    ]);
+
+    expect(groupPhotoFiles(['alpha/1.jpg', '2.jpg'], { bookName: 'alpha' })).toEqual([
+      { book: 'alpha', files: ['alpha/1.jpg'] },
+      { book: 'alpha-2', files: ['2.jpg'] },
+    ]);
+  });
+});
+
+describe('mapWithConcurrency', () => {
+  test('bounds concurrency and preserves input order', async () => {
+    const items = [40, 5, 30, 10, 20, 1];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const out = await mapWithConcurrency(items, 3, async (delay, idx) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, delay));
+      inFlight -= 1;
+      return `page-${idx + 1}`;
+    });
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(3);
+    expect(out).toEqual(['page-1', 'page-2', 'page-3', 'page-4', 'page-5', 'page-6']);
+  });
+
+  test('stops scheduling new items and propagates the first error', async () => {
+    const started: number[] = [];
+    await expect(
+      mapWithConcurrency([0, 1, 2, 3, 4], 2, async (item) => {
+        started.push(item);
+        if (item === 0) throw new Error('ocr-fail');
+        await new Promise((r) => setTimeout(r, 15));
+        return item;
+      }),
+    ).rejects.toThrow('ocr-fail');
+    expect(started.length).toBeLessThanOrEqual(2);
   });
 });
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { accessRefusal } from '../src/lib/access-gate'
+import { ACCESS_VERIFIED_HEADER, accessRefusal, isAccessVerifiedByWorker, stampAccessVerified } from '../src/lib/access-gate'
 import { accessConfig, accessToken, verifyAccessToken } from '../src/lib/cloudflare-access'
 
 describe('access-gate fail-closed', () => {
@@ -33,6 +33,21 @@ describe('access-gate fail-closed', () => {
         CF_ACCESS_AUD: 'aud-tag',
       }),
     ).toBeNull()
+  })
+
+  it('rejects forged or missing internal worker verification headers and accepts only stamped isolate tokens', () => {
+    const forged = new Headers({ [ACCESS_VERIFIED_HEADER]: 'true' })
+    expect(isAccessVerifiedByWorker(forged)).toBe(false)
+    expect(isAccessVerifiedByWorker(new Headers())).toBe(false)
+
+    const stamped = new Headers()
+    stampAccessVerified(stamped)
+    const token = stamped.get(ACCESS_VERIFIED_HEADER)
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(isAccessVerifiedByWorker(stamped)).toBe(true)
+
+    const wrong = new Headers({ [ACCESS_VERIFIED_HEADER]: '0'.repeat(64) })
+    expect(isAccessVerifiedByWorker(wrong)).toBe(false)
   })
 })
 

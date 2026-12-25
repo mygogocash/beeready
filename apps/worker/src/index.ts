@@ -59,7 +59,7 @@ import { adminSlipRoutes } from './admin-slips';
 import { passSlipRoutes } from './pass-slips';
 import { adminBankRoutes } from './admin-bank';
 import { adminStatsRoutes } from './admin-stats';
-import { readJsonLimited } from './http';
+import { readBytesLimited, readJsonLimited } from './http';
 import { promoConfig, promoRoutes } from './promo';
 import { signupPlanRoutes } from './signup-plan';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
@@ -189,16 +189,36 @@ const rankingCache = {
 // A browser page of another site cannot add a custom header without a CORS preflight (never
 // granted), and a browser always sends its own Origin, so this does not loosen the browser check.
 app.use('/auth/*', async (c, next) => {
-  if (
+  const needsNativeOrigin =
     c.req.method !== 'GET' &&
     c.req.method !== 'HEAD' &&
     !c.req.header('origin') &&
     c.req.header('x-br-native') === '1' &&
-    c.req.header('sec-fetch-site') === undefined
-  ) {
+    c.req.header('sec-fetch-site') === undefined;
+  const origCf = (c.req.raw as Request & { cf?: unknown }).cf;
+
+  if (c.req.method === 'POST') {
+    const read = await readBytesLimited(c.req.raw, JSON_MAX_BYTES);
+    if (!read.ok) {
+      return c.json({ error: read.tooLarge ? 'payload_too_large' : 'invalid_body' }, read.tooLarge ? 413 : 400, noStore);
+    }
+    const headers = new Headers(c.req.raw.headers);
+    if (needsNativeOrigin) headers.set('origin', new URL(c.env.BETTER_AUTH_URL).origin);
+    headers.delete('content-encoding');
+    headers.set('content-length', String(read.bytes.byteLength));
+    const nextReq = new Request(c.req.raw.url, {
+      method: c.req.raw.method,
+      headers,
+      body: read.bytes.byteLength > 0 ? read.bytes : undefined,
+    });
+    if (origCf) Object.defineProperty(nextReq, 'cf', { value: origCf, configurable: true });
+    c.req.raw = nextReq;
+  } else if (needsNativeOrigin) {
     const headers = new Headers(c.req.raw.headers);
     headers.set('origin', new URL(c.env.BETTER_AUTH_URL).origin);
-    c.req.raw = new Request(c.req.raw, { headers });
+    const nextReq = new Request(c.req.raw, { headers });
+    if (origCf) Object.defineProperty(nextReq, 'cf', { value: origCf, configurable: true });
+    c.req.raw = nextReq;
   }
   await next();
 });
@@ -306,6 +326,11 @@ app.post('/auth/reset-password', async (c, next) => {
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
   await next();
 });
+app.post('/auth/change-password', async (c, next) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwchange:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+  await next();
+});
 app.post('/auth/sign-in/social', async (c, next) => {
   const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `social:${c.req.header('cf-connecting-ip') ?? 'local'}` });
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
@@ -327,9 +352,38 @@ app.post('/auth/native/exchange', async (c, next) => {
   await next();
 });
 
+const NATIVE_STATE_COOKIE = 'beeready_native_state';
+
+function readCookieValue(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    return part.slice(eq + 1).trim() || null;
+  }
+  return null;
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function randomHexNonce(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 // Native iOS/Android OAuth start (ASWebAuthenticationSession / Chrome Custom Tabs):
-// starts Better Auth's social OAuth flow and forwards all Set-Cookie state headers onto the 302.
+// starts Better Auth's social OAuth flow, binds the callback to a CSRF state cookie, and forwards
+// all Set-Cookie state headers onto the 302.
 app.get('/auth/native/start', async (c) => {
+  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `native-start:${c.req.header('cf-connecting-ip') ?? 'local'}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
   const provider = c.req.query('provider');
   if (provider !== 'google' && provider !== 'line' && provider !== 'apple') {
     return c.redirect('beeready://auth-callback?error=invalid_provider', 302);
@@ -343,13 +397,15 @@ app.get('/auth/native/start', async (c) => {
   if (!enabled) {
     return c.redirect('beeready://auth-callback?error=provider_disabled', 302);
   }
+  const nonce = randomHexNonce();
+  const secure = c.env.BETTER_AUTH_URL.startsWith('https:') ? '; Secure' : '';
   try {
     const auth = await authForRequest(c);
     const authRes = await auth.api.signInSocial({
       body: {
         provider,
-        callbackURL: '/api/auth/native/complete',
-        errorCallbackURL: '/api/auth/native/complete?error=1',
+        callbackURL: `/api/auth/native/complete?ns=${nonce}`,
+        errorCallbackURL: `/api/auth/native/complete?error=1&ns=${nonce}`,
         disableRedirect: true,
       },
       headers: c.req.raw.headers,
@@ -369,22 +425,43 @@ app.get('/auth/native/start', async (c) => {
       const single = authRes.headers.get('set-cookie');
       if (single) headers.append('Set-Cookie', single);
     }
+    headers.append(
+      'Set-Cookie',
+      `${NATIVE_STATE_COOKIE}=${nonce}; HttpOnly; SameSite=Lax; Path=/api/auth/native/complete; Max-Age=300${secure}`,
+    );
     return new Response(null, { status: 302, headers });
   } catch {
     return c.redirect('beeready://auth-callback?error=signin_failed', 302);
   }
 });
 
-// Native iOS/Android OAuth callback: trades the temporary browser session for a single-use 120s
-// handoff code, deletes the temporary session row so it never consumes a maxDevices slot, and
-// redirects back to `beeready://auth-callback?code=...`.
+// Native iOS/Android OAuth callback: verifies the CSRF state cookie, trades the temporary browser
+// session for a single-use 120s handoff code, deletes the temporary session row (marking its
+// device_log entry ended), and redirects back to `beeready://auth-callback?code=...`.
 app.get('/auth/native/complete', async (c) => {
   const noCacheHeaders = new Headers({ 'Cache-Control': 'private, no-store' });
+  const secure = c.env.BETTER_AUTH_URL.startsWith('https:') ? '; Secure' : '';
   const clearCookies = () => {
-    for (const name of ['__Secure-better-auth.session_token', 'better-auth.session_token']) {
+    for (const name of [
+      '__Secure-better-auth.session_token',
+      'better-auth.session_token',
+      '__Secure-better-auth.session_data',
+      'better-auth.session_data',
+    ]) {
       noCacheHeaders.append('Set-Cookie', `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${name.startsWith('__Secure-') ? '; Secure' : ''}`);
     }
+    noCacheHeaders.append(
+      'Set-Cookie',
+      `${NATIVE_STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/native/complete; Max-Age=0${secure}`,
+    );
   };
+  const cookieState = readCookieValue(c.req.header('cookie'), NATIVE_STATE_COOKIE);
+  const queryState = c.req.query('ns') ?? '';
+  if (!cookieState || !queryState || !constantTimeEqual(cookieState, queryState)) {
+    clearCookies();
+    noCacheHeaders.set('Location', 'beeready://auth-callback?error=invalid_state');
+    return new Response(null, { status: 302, headers: noCacheHeaders });
+  }
   if (c.req.query('error')) {
     clearCookies();
     noCacheHeaders.set('Location', 'beeready://auth-callback?error=signin_failed');
@@ -396,8 +473,15 @@ app.get('/auth/native/complete', async (c) => {
     noCacheHeaders.set('Location', 'beeready://auth-callback?error=signin_failed');
     return new Response(null, { status: 302, headers: noCacheHeaders });
   }
-  const code = await mintNativeAuthCode(c.env.DB, session.user.id);
-  await c.env.DB.prepare('DELETE FROM session WHERE id = ?1').bind(session.session.id).run();
+  const now = Date.now();
+  const code = await mintNativeAuthCode(c.env.DB, session.user.id, now);
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM session WHERE id = ?1').bind(session.session.id),
+    c.env.DB.prepare(
+      `UPDATE device_log SET ended_at = ?2, ended_by = 'native_handoff'
+       WHERE id = ?1 AND user_id = ?3 AND ended_at IS NULL`,
+    ).bind(session.session.id, now, session.user.id),
+  ]);
   clearCookies();
   noCacheHeaders.set('Location', `beeready://auth-callback?code=${code}`);
   return new Response(null, { status: 302, headers: noCacheHeaders });
@@ -409,15 +493,9 @@ app.on(['GET', 'POST'], '/auth/*', async (c) => (await authForRequest(c)).handle
 app.post('/funnel', async (c) => {
   const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `funnel:${c.req.header('cf-connecting-ip') ?? 'local'}` });
   if (!success) return c.body(null, 429);
-  let body: { event?: unknown; ref?: unknown } | null = null;
-  try {
-    const text = await c.req.text();
-    if (text.length <= 512) body = JSON.parse(text);
-  } catch {
-    body = null;
-  }
-  if (!body || !isFunnelEvent(body.event)) return c.body(null, 400);
-  await countStep(c.env.DB, body.event, cleanTag(body.ref));
+  const parsed = await readJsonLimited<{ event?: unknown; ref?: unknown }>(c.req.raw, 512);
+  if (!parsed.ok || !parsed.data || !isFunnelEvent(parsed.data.event)) return c.body(null, 400);
+  await countStep(c.env.DB, parsed.data.event, cleanTag(parsed.data.ref));
   return c.body(null, 204, { 'Cache-Control': 'no-store' });
 });
 
@@ -505,17 +583,19 @@ app.get('/progress', async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const now = Date.now();
-  const summary = await progressNs(c).getByName(user.id).getSummary(user.id, now);
-  if (paywallOn(c.env)) {
-    const access = await accessOf({
-      env: c.env,
-      user: user as { id: string; email: string; isAnonymous?: boolean | null },
-      now,
-      usedToday: async () => 0,
-    });
-    if (access.analysisLocked) {
-      return c.json({ ...summary, topics: [], readiness: null, recentMocks: [] }, 200, noStore);
-    }
+  const [summary, access] = await Promise.all([
+    progressNs(c).getByName(user.id).getSummary(user.id, now),
+    paywallOn(c.env)
+      ? accessOf({
+          env: c.env,
+          user: user as { id: string; email: string; isAnonymous?: boolean | null },
+          now,
+          usedToday: async () => 0,
+        })
+      : Promise.resolve(null),
+  ]);
+  if (access?.analysisLocked) {
+    return c.json({ ...summary, topics: [], readiness: null, recentMocks: [] }, 200, noStore);
   }
   return c.json(summary, 200, noStore);
 });
@@ -539,7 +619,7 @@ app.put('/profile', async (c) => {
  * and it answers practice questions only (never a mock exam's). Rate-limited per user.
  */
 app.get('/check', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: user.id });
   if (!success) return c.json({ error: 'too_many_checks' }, 429, { ...noStore, 'Retry-After': '60' });
@@ -548,26 +628,25 @@ app.get('/check', async (c) => {
   const raw = c.req.query('c') ?? '';
   const choice = /^\d{1,2}$/.test(raw) ? Number(raw) : -1;
   if (choice < 0 || choice >= question.choices.length) return c.json({ error: 'invalid_choice' }, 400, noStore);
+  const now = Date.now();
+  let limit: number | null = null;
   if (paywallOn(c.env)) {
-    const now = Date.now();
     const access = await accessOf({
       env: c.env,
       user: user as { id: string; email: string; isAnonymous?: boolean | null },
       now,
       usedToday: async () => 0,
     });
-    if (!access.entitled) {
-      const allowed = await progressNs(c).getByName(user.id).consumeCheck(bangkokDay(now), question.id, access.dailyLimit);
-      if (!allowed) return c.json({ error: 'daily_limit', limit: access.dailyLimit }, 402, noStore);
-    }
+    if (!access.entitled) limit = access.dailyLimit;
   }
-  // The AI tutor explains only answers the user has been shown: remember this one. A failure here
-  // must not cost the learner their feedback; the app checks again if the tutor then says 403. A
-  // deleted user's object refuses the call (USER_DELETED): there is no learner, so 401 (app.onError).
+  // Check quota (when on the free tier) and record the reveal in one UserProgress RPC.
+  // A deleted user's object refuses the call (USER_DELETED): there is no learner, so 401 (app.onError).
   try {
-    await progressNs(c).getByName(user.id).markRevealed([question.id], Date.now());
+    const allowed = await progressNs(c).getByName(user.id).consumeAndRevealCheck(bangkokDay(now), question.id, limit, now);
+    if (!allowed && limit !== null) return c.json({ error: 'daily_limit', limit }, 402, noStore);
   } catch (e) {
     if (isUserDeleted(e)) throw e;
+    if (limit !== null) throw e;
     console.log(JSON.stringify({ event: 'reveal_record_failed', questionId: question.id }));
   }
   const body: CheckResponse = {
@@ -675,7 +754,7 @@ app.post('/reports', async (c) => {
  */
 app.post('/tutor', async (c) => {
   if (!tutorEnabled(c.env)) return c.json({ error: 'tutor_disabled' }, 503, noStore);
-  const user = await requireUser(c);
+  const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   if (isAnonymous(user)) {
     const ip = c.req.header('cf-connecting-ip') ?? 'local';
@@ -685,7 +764,9 @@ app.post('/tutor', async (c) => {
   const { success } = await c.env.TUTOR_USER_LIMIT.limit({ key: user.id });
   if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
 
-  const body = (await c.req.json().catch(() => null)) as { questionId?: unknown; kind?: unknown } | null;
+  const parsed = await readJsonLimited<{ questionId?: unknown; kind?: unknown }>(c.req.raw, JSON_MAX_BYTES);
+  if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_request' }, parsed.tooLarge ? 413 : 400, noStore);
+  const body = parsed.data;
   if (!body || typeof body.questionId !== 'string' || !isTutorKind(body.kind)) {
     return c.json({ error: 'invalid_request' }, 400, noStore);
   }
@@ -796,7 +877,9 @@ export function rankingBody(
 app.put('/display-name', async (c) => {
   const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
-  const body = (await c.req.json().catch(() => null)) as DisplayNameRequest | null;
+  const parsed = await readJsonLimited<DisplayNameRequest>(c.req.raw, JSON_MAX_BYTES);
+  if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_name', ...(parsed.tooLarge ? {} : { reason: 'empty' }) }, parsed.tooLarge ? 413 : 400, noStore);
+  const body = parsed.data;
   if (!body || typeof body !== 'object' || !('name' in body)) return c.json({ error: 'invalid_name', reason: 'empty' }, 400, noStore);
   let name: string | null = null;
   if (body.name !== null) {
@@ -952,8 +1035,10 @@ app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL)
 /** Pages outside /api that the Worker answers itself (the front door). */
 const site = new Hono<AppEnv>();
 site.get('/', async (c) => {
-  const user = await requireUser(c).catch(() => null);
-  if (user && !user.isAnonymous) return c.redirect('/kru', 302);
+  if (c.req.header('cookie')) {
+    const user = await requireUser(c).catch(() => null);
+    if (user && !user.isAnonymous) return c.redirect('/kru', 302);
+  }
   // The approved landing design (L, 2026-12-21): the static page public/landing-classic.html,
   // with its motion, nav and sticker art. The Expo <LandingScreen /> stays at /landing.
   const page = await c.env.ASSETS!.fetch(new Request(new URL('/landing-classic', c.req.url), c.req.raw));
@@ -1110,19 +1195,21 @@ export default {
       // Prune stale D1 rows regardless of maintenance mode.
       try {
         const now = Date.now();
-        const [reports, verifications, bindings, evictions] = await env.DB.batch([
+        const [reports, verifications, bindings, evictions, sessions] = await env.DB.batch([
           env.DB.prepare(`DELETE FROM question_report WHERE created_at < ?`).bind(now - QUESTION_REPORT_DAYS * DAY_MS),
           env.DB.prepare(`DELETE FROM verification WHERE expires_at < ?`).bind(now),
           env.DB.prepare(`DELETE FROM email_verify_binding WHERE expires_at < ?`).bind(now),
           env.DB.prepare(`DELETE FROM session_eviction WHERE evicted_at < ?`).bind(now - DAY_MS),
+          env.DB.prepare(`DELETE FROM session WHERE expires_at < ?`).bind(now),
         ]);
         const pruned = {
           reports: reports?.meta.changes ?? 0,
           verifications: verifications?.meta.changes ?? 0,
           bindings: bindings?.meta.changes ?? 0,
           evictions: evictions?.meta.changes ?? 0,
+          sessions: sessions?.meta.changes ?? 0,
         };
-        if (pruned.reports + pruned.verifications + pruned.bindings + pruned.evictions > 0) {
+        if (pruned.reports + pruned.verifications + pruned.bindings + pruned.evictions + pruned.sessions > 0) {
           console.log(JSON.stringify({ event: 'd1_prune', ...pruned }));
         }
       } catch (e) {
@@ -1141,12 +1228,21 @@ const EXPORT_ABOUT =
   'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
   'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง รหัสข้อที่คุณเคยเห็นเฉลยแล้ว ' +
   '(ผู้ช่วย AI อธิบายได้เฉพาะข้อเหล่านี้) และชื่อกับ XP ของคุณในตารางอันดับรายสัปดาห์ ' +
+  'ประวัติการใช้อุปกรณ์ การแจ้งเตือน การตั้งค่าการแจ้งเตือน วันที่ทีมงานเพิ่มให้ และแผนที่เลือกตอนสมัคร ' +
   'ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
   'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
 
-/** The D1 part of the export: user, sign-in methods and sessions, never a token or secret. */
-async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExportedAccount | null> {
-  const [users, accounts, sessions, passRows, promoRows, ppRows] = await db.batch([
+type ExtendedExportedAccount = ExportedAccount & {
+  deviceLogs: { device: string; city: string | null; createdAt: string; endedAt: string | null; endedBy: string | null }[];
+  notices: { id: string; kind: string; title: string; body: string; go: string | null; href: string | null; createdAt: string; readAt: string | null }[];
+  noticePrefs: { prefs: unknown; studyOn: boolean; studyMin: number; quietOn: boolean; quietFromMin: number; quietToMin: number; updatedAt: string } | null;
+  dayGrants: { id: string; days: number; message: string | null; createdAt: string; until: string; seenAt: string | null }[];
+  signupPlan: { plan: string; createdAt: string; freeAt: string | null } | null;
+};
+
+/** The D1 part of the export: user, sign-in methods, sessions and learner records, never a token or secret. */
+async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExtendedExportedAccount | null> {
+  const [users, accounts, sessions, passRows, promoRows, ppRows, deviceRows, noticeRows, noticePrefRows, grantRows, signupPlanRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
@@ -1155,13 +1251,36 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     db.prepare(`SELECT plan, amount_thb, created_at, expires_at FROM pass WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(userId),
     db.prepare(`SELECT plan, amount_thb, status, created_at, paid_at FROM pp_order WHERE user_id = ? ORDER BY created_at`).bind(userId),
+    db.prepare(`SELECT device, city, created_at, ended_at, ended_by FROM device_log WHERE user_id = ? ORDER BY created_at`).bind(userId),
+    db.prepare(`SELECT id, kind, title, body, go, href, created_at, read_at FROM notice WHERE user_id = ? ORDER BY created_at`).bind(userId),
+    db
+      .prepare(`SELECT prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at FROM notice_pref WHERE user_id = ?`)
+      .bind(userId),
+    // Exclude team-only `reason` and `author`.
+    db.prepare(`SELECT id, days, message, created_at, until, seen_at FROM day_grant WHERE user_id = ? ORDER BY created_at`).bind(userId),
+    db.prepare(`SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?`).bind(userId),
   ]);
   const pr = (promoRows!.results as { kind: string; ref: string | null; claimed_at: number; expires_at: number }[])[0];
   type PassRow = { plan: string; amount_thb: number; created_at: number; expires_at: number };
   type UserRow = { id: string; name: string; email: string; image: string | null; created_at: number; updated_at: number; is_anonymous: number | null };
+  type DeviceRow = { device: string; city: string | null; created_at: number; ended_at: number | null; ended_by: string | null };
+  type NoticeRow = { id: string; kind: string; title: string; body: string; go: string | null; href: string | null; created_at: number; read_at: number | null };
+  type NoticePrefRow = { prefs: string; study_on: number; study_min: number; quiet_on: number; quiet_from_min: number; quiet_to_min: number; updated_at: number };
+  type DayGrantRow = { id: string; days: number; message: string | null; created_at: number; until: number; seen_at: number | null };
+  type SignupPlanRow = { plan: string; created_at: number; free_at: number | null };
   const u = (users!.results as UserRow[])[0];
   if (!u) return null;
   const iso = (ms: number) => new Date(ms).toISOString();
+  const np = (noticePrefRows!.results as NoticePrefRow[])[0];
+  let parsedPrefs: unknown = null;
+  if (np) {
+    try {
+      parsedPrefs = JSON.parse(np.prefs);
+    } catch {
+      parsedPrefs = null;
+    }
+  }
+  const sp = (signupPlanRows!.results as SignupPlanRow[])[0];
   return {
     id: u.id,
     name: u.name,
@@ -1194,6 +1313,43 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
       userAgent: s.user_agent,
       current: s.id === currentSessionId,
     })),
+    deviceLogs: (deviceRows!.results as DeviceRow[]).map((d) => ({
+      device: d.device,
+      city: d.city,
+      createdAt: iso(d.created_at),
+      endedAt: d.ended_at !== null ? iso(d.ended_at) : null,
+      endedBy: d.ended_by,
+    })),
+    notices: (noticeRows!.results as NoticeRow[]).map((n) => ({
+      id: n.id,
+      kind: n.kind,
+      title: n.title,
+      body: n.body,
+      go: n.go,
+      href: n.href,
+      createdAt: iso(n.created_at),
+      readAt: n.read_at !== null ? iso(n.read_at) : null,
+    })),
+    noticePrefs: np
+      ? {
+          prefs: parsedPrefs,
+          studyOn: np.study_on === 1,
+          studyMin: np.study_min,
+          quietOn: np.quiet_on === 1,
+          quietFromMin: np.quiet_from_min,
+          quietToMin: np.quiet_to_min,
+          updatedAt: iso(np.updated_at),
+        }
+      : null,
+    dayGrants: (grantRows!.results as DayGrantRow[]).map((g) => ({
+      id: g.id,
+      days: g.days,
+      message: g.message,
+      createdAt: iso(g.created_at),
+      until: iso(g.until),
+      seenAt: g.seen_at !== null ? iso(g.seen_at) : null,
+    })),
+    signupPlan: sp ? { plan: sp.plan, createdAt: iso(sp.created_at), freeAt: sp.free_at !== null ? iso(sp.free_at) : null } : null,
   };
 }
 

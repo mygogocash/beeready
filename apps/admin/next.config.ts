@@ -2,7 +2,7 @@ import { withPayload } from '@payloadcms/next/withPayload'
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: { cpus: 1 },
+  experimental: { cpus: 1, serverActions: { bodySizeLimit: '3mb' as const } },
   images: {
     localPatterns: [
       {

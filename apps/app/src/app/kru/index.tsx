@@ -72,9 +72,9 @@ function SoonBadge({ dark, narrow, testID }: { dark: boolean; narrow: boolean; t
 
 export default function KruHome() {
   const me = useKruMe();
+  const catalogState = useKruCatalog();
   // While /me loads, the first calls start for the learner this device showed last (each names its
   // owner, so another account's session is refused and HomeBody asks again for the right one).
-  useKruCatalog();
   useState(() => {
     const guess = me ? null : rememberedOwner();
     if (guess) {
@@ -98,15 +98,15 @@ export default function KruHome() {
         <Loading />
       </KruPage>
     );
-  return <HomeBody key={me.user.id} me={me} />;
+  return <HomeBody key={me.user.id} me={me} catalogState={catalogState} />;
 }
 
-function HomeBody({ me }: { me: KruMeResponse }) {
+function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: ReturnType<typeof useKruCatalog> }) {
   const width = useWindowDimensions().width;
   // Phones and iPad portrait: the part cards slide sideways, the next one peeking (L, 2026-12-24).
   const slide = width < 1024;
   const owner = me.user.id;
-  const { catalog, source: catalogSource, failed: catalogFailed, loaded: catalogLoaded, reload: reloadCatalog } = useKruCatalog();
+  const { catalog, source: catalogSource, failed: catalogFailed, loaded: catalogLoaded, reload: reloadCatalog } = catalogState;
   const analysis = useKruData(() => takeEarly('analysis', owner, () => kruApi.analysis(owner)), [], {
     toast: false,
   });

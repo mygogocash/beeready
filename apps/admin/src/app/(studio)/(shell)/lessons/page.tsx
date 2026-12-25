@@ -7,7 +7,8 @@ import { Card, Notice, PageHeader, StatCard, Table } from '@/studio/components/p
 import { Badge } from '@/studio/ui/badge'
 import { Button } from '@/studio/ui/button'
 import { Icon } from '@/studio/ui/icons'
-import { PART_TITLE, PERIODS, SUBJECT_TITLE, loadLessonStats, periodLabel, periodOf } from '@/studio/exam-sets'
+import { loadLessonStats } from '@/studio/exam-sets'
+import { PART_TITLE, PERIODS, SUBJECT_TITLE, periodLabel, periodOf } from '@/studio/exam-sets-labels'
 
 export const metadata = { title: 'บทเรียน' }
 
@@ -27,7 +28,7 @@ export default async function LessonsPage({ searchParams }: { searchParams: Sear
     return s ? `/lessons?${s}` : '/lessons'
   }
   const [found, stats] = await Promise.all([
-    staff.payload.find({ collection: 'lessons', pagination: false, depth: 0, ...as(staff) }),
+    staff.payload.find({ collection: 'lessons', pagination: false, depth: 0, select: { lessonId: true, status: true, doc: true }, ...as(staff) }),
     loadLessonStats(days),
   ])
   const reads = stats.state === 'ok' ? stats.data.reads : {}

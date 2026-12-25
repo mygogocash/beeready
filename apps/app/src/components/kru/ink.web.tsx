@@ -20,7 +20,7 @@ import {
   strokePath,
   undo as undoInk,
 } from '@beeready/shared';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, memo, useCallback, useEffect, useRef, useState } from 'react';
 
 import type { StickerName } from '@/components/bee/stickers';
 import { type PenStyle, PlacedItem, STICKER_PX, WriteButton, WriteToolbar, type WriteTool } from './ink-parts';
@@ -162,23 +162,33 @@ export function LessonInk({
   }, [enabled, writing, onWritingChange]);
 
   // Printing: the paper's width could switch the lesson's own breakpoints (a column stacking under
-  // another), moving the text from under the strokes. Each element keeps its on-screen width and
-  // flex direction while printing, and gets its own style back afterwards.
+  // another), moving the text from under the strokes. Read all geometry first, then apply styles
+  // so printing never interleaves layout reads and writes.
   useEffect(() => {
     let frozen: { el: HTMLElement; style: string | null }[] = [];
     const before = () => {
       const root = box.current;
       if (!root) return;
-      frozen = [];
+      const plans: { el: HTMLElement; style: string | null; w: number; flex: boolean; flexDirection: string; flexWrap: string }[] = [];
       for (const el of [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]) {
         if (!(el instanceof HTMLElement) || el.closest('svg')) continue;
         const cs = getComputedStyle(el);
-        frozen.push({ el, style: el.getAttribute('style') });
-        el.style.width = `${el.getBoundingClientRect().width}px`;
-        el.style.flexShrink = '0';
-        if (cs.display.includes('flex')) {
-          el.style.flexDirection = cs.flexDirection;
-          el.style.flexWrap = cs.flexWrap;
+        plans.push({
+          el,
+          style: el.getAttribute('style'),
+          w: el.getBoundingClientRect().width,
+          flex: cs.display.includes('flex'),
+          flexDirection: cs.flexDirection,
+          flexWrap: cs.flexWrap,
+        });
+      }
+      frozen = plans.map((p) => ({ el: p.el, style: p.style }));
+      for (const p of plans) {
+        p.el.style.width = `${p.w}px`;
+        p.el.style.flexShrink = '0';
+        if (p.flex) {
+          p.el.style.flexDirection = p.flexDirection;
+          p.el.style.flexWrap = p.flexWrap;
         }
       }
     };
@@ -200,12 +210,48 @@ export function LessonInk({
   // Bumped after each deletion check, so strokes held back while it was pending are saved once
   // the deletion is ruled out (a confirmed deletion keeps them out).
   const [writeCheck, setWriteCheck] = useState(0);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushNextSave = useRef(false);
+  const pendingSaveRef = useRef<{ storageKey: string; page: InkPage; userId: string } | null>(null);
+  const persistInkNow = useCallback(() => {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    const target = pendingSaveRef.current;
+    if (!target) return;
+    pendingSaveRef.current = null;
+    if (kruWritesBlocked(target.userId)) return;
+    try {
+      if (target.page.strokes.length || target.page.items.length) {
+        localStorage.setItem(
+          target.storageKey,
+          JSON.stringify({ v: 1, strokes: target.page.strokes, ...(target.page.items.length ? { items: target.page.items } : {}) }),
+        );
+      } else {
+        localStorage.removeItem(target.storageKey);
+      }
+    } catch {
+      // Storage full or blocked: the ink still works for this visit, but say it won't be kept.
+      if (!warned.current) {
+        warned.current = true;
+        showToast('บันทึกลายมือไว้ในเครื่องนี้ไม่ได้ (พื้นที่เต็มหรือถูกปิดไว้) ลายมือจะหายเมื่อปิดหน้านี้ ส่งออกเป็น PDF เก็บไว้ก่อนได้', 'error');
+      }
+    }
+  }, []);
+  useEffect(() => () => persistInkNow(), [persistInkNow]);
+
   // A deletion of this learner, known in any tab: drop the handwriting on screen too (it can no
   // longer be printed from this tab), not only the stored copy.
   useEffect(
     () =>
       onAccountDeleted(() => {
         if (!wasDeleted(userId)) return;
+        if (saveTimer.current) {
+          clearTimeout(saveTimer.current);
+          saveTimer.current = null;
+        }
+        pendingSaveRef.current = null;
         setHist({ past: [], present: EMPTY_PAGE });
         setLive(null);
         drawing.current = null;
@@ -230,21 +276,23 @@ export function LessonInk({
     // An account deleted in this browser (another tab) must not get its handwriting back.
     if (kruWritesBlocked(userId)) {
       withheld.current = true;
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      pendingSaveRef.current = null;
       return;
     }
     withheld.current = false;
-    try {
-      if (page.strokes.length || page.items.length)
-        localStorage.setItem(storageKey, JSON.stringify({ v: 1, strokes: page.strokes, ...(page.items.length ? { items: page.items } : {}) }));
-      else localStorage.removeItem(storageKey);
-    } catch {
-      // Storage full or blocked: the ink still works for this visit, but say it won't be kept.
-      if (!warned.current) {
-        warned.current = true;
-        showToast('บันทึกลายมือไว้ในเครื่องนี้ไม่ได้ (พื้นที่เต็มหรือถูกปิดไว้) ลายมือจะหายเมื่อปิดหน้านี้ ส่งออกเป็น PDF เก็บไว้ก่อนได้', 'error');
-      }
+    pendingSaveRef.current = { storageKey, page, userId };
+    if (flushNextSave.current) {
+      flushNextSave.current = false;
+      persistInkNow();
+      return;
     }
-  }, [page, storageKey, loadedFor, userId, writeCheck]);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(persistInkNow, 300);
+  }, [page, storageKey, loadedFor, userId, writeCheck, persistInkNow]);
 
   useEffect(() => {
     const el = box.current;
@@ -257,8 +305,8 @@ export function LessonInk({
     return () => ro.disconnect();
   }, []);
 
-  const pointAt = (e: React.PointerEvent): InkPoint => {
-    const r = box.current!.getBoundingClientRect();
+  const pointAt = (e: { clientX: number; clientY: number }, rect?: DOMRect): InkPoint => {
+    const r = rect ?? box.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
   const setStrokes = (strokes: InkStroke[]) => setHist((h) => ({ ...h, present: { ...h.present, strokes } }));
@@ -287,7 +335,8 @@ export function LessonInk({
     } catch {
       // Ignore if pointer capture is rejected by the browser.
     }
-    const p = pointAt(e);
+    const r = box.current!.getBoundingClientRect();
+    const p = pointAt(e, r);
     if (tool === 'text') {
       // A tap on the paper starts a new note there, in the chosen font and colour. No default
       // focus move: it would take the focus straight off the new note.
@@ -302,7 +351,6 @@ export function LessonInk({
       return;
     }
     if (tool === 'sticker') return;
-    e.currentTarget.setPointerCapture(e.pointerId);
     if (tool === 'eraser') {
       const hits = new Set(eraseHits(page.strokes, p, width, undefined, height));
       // No hit: the same array, so a drag that erases nothing adds no undo step.
@@ -341,10 +389,10 @@ export function LessonInk({
       pan.y = e.clientY;
       return;
     }
-    const p = pointAt(e);
+    const r = box.current!.getBoundingClientRect();
     const er = erasing.current;
     if (er && er.id === e.pointerId) {
-      sweep(er, p);
+      sweep(er, pointAt(e, r));
       return;
     }
     const d = drawing.current;
@@ -352,8 +400,7 @@ export function LessonInk({
     const events = 'getCoalescedEvents' in e.nativeEvent ? e.nativeEvent.getCoalescedEvents() : [];
     let pts = d.stroke.points;
     for (const ce of events.length ? events : [e.nativeEvent]) {
-      const r = box.current!.getBoundingClientRect();
-      pts = addPoint(pts, [ce.clientX - r.left, ce.clientY - r.top]);
+      pts = addPoint(pts, pointAt(ce, r));
     }
     if (pts !== d.stroke.points) {
       d.stroke = { ...d.stroke, points: pts };
@@ -370,6 +417,7 @@ export function LessonInk({
     if (er && er.id === e.pointerId) {
       sweep(er, pointAt(e));
       erasing.current = null;
+      flushNextSave.current = true;
       // One undo step for the whole eraser drag.
       setHist((h) => {
         const start = { ...h.present, strokes: er.start };
@@ -381,6 +429,7 @@ export function LessonInk({
     if (!d || d.id !== e.pointerId) return;
     drawing.current = null;
     setLive(null);
+    flushNextSave.current = true;
     // pointerup can carry a last move of its own (no pointermove before it): the stroke ends there.
     const stroke = { ...d.stroke, points: addPoint(d.stroke.points, pointAt(e)) };
     setHist((h) => commit(h, { ...h.present, strokes: [...h.present.strokes, stroke] }));
@@ -465,24 +514,12 @@ export function LessonInk({
   const exit = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     setEditing(null);
+    persistInkNow();
     onWritingChange(false);
     showToast('บันทึกแล้ว');
   };
 
   const active = isWriting && tool !== 'hand';
-  const draw = (s: InkStroke, i: number | string) => (
-    <path
-      key={i}
-      d={strokePath(s.points)}
-      fill="none"
-      stroke={s.color}
-      strokeWidth={s.size}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      opacity={s.tool === 'highlighter' ? HIGHLIGHT_OPACITY : s.style === 'pencil' ? PENCIL_OPACITY : 1}
-      style={s.tool === 'highlighter' ? { mixBlendMode: 'multiply' } : undefined}
-    />
-  );
 
   const hidden = isWriting ? page.strokes.filter((s) => !inkFits(s, width, height)).length + page.items.filter((it) => !itemFits(it, width, height)).length : 0;
   return (
@@ -550,8 +587,8 @@ export function LessonInk({
             >
               {/* Only strokes drawn at this page width sit on their text (see inkFits); the others come
                   back when the page is that wide again, e.g. the tablet turned back. */}
-              {page.strokes.map((s, i) => (inkFits(s, width, height) ? draw(s, i) : null))}
-              {live ? draw(live, 'live') : null}
+              <CommittedStrokes strokes={page.strokes} width={width} height={height} />
+              {live ? <StrokePath s={live} /> : null}
             </svg>
             <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
               {page.items.map((it) =>
@@ -606,3 +643,34 @@ function scrollerOf(el: Element): Element {
   }
   return document.scrollingElement ?? document.documentElement;
 }
+
+const StrokePath = memo(function StrokePath({ s }: { s: InkStroke }) {
+  return (
+    <path
+      d={strokePath(s.points)}
+      fill="none"
+      stroke={s.color}
+      strokeWidth={s.size}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      opacity={s.tool === 'highlighter' ? HIGHLIGHT_OPACITY : s.style === 'pencil' ? PENCIL_OPACITY : 1}
+      style={s.tool === 'highlighter' ? { mixBlendMode: 'multiply' } : undefined}
+    />
+  );
+});
+
+const CommittedStrokes = memo(function CommittedStrokes({
+  strokes,
+  width,
+  height,
+}: {
+  strokes: InkStroke[];
+  width: number;
+  height: number;
+}) {
+  return (
+    <>
+      {strokes.map((s, i) => (inkFits(s, width, height) ? <StrokePath key={i} s={s} /> : null))}
+    </>
+  );
+});

@@ -1,9 +1,11 @@
 import Link from 'next/link.js'
 import { notFound } from 'next/navigation.js'
 
+import { chunkedFindByIds } from '@/lib/query-chunks'
 import { as, requireStaff } from '@/studio/server'
 import { SetActions } from '@/studio/components/set-actions'
-import { SUBJECTS, SUBJECT_TITLE, liveSetName, loadLiveSet, loadSetStats, setInfo, setName } from '@/studio/exam-sets'
+import { loadLiveSet, loadSetStats } from '@/studio/exam-sets'
+import { SUBJECTS, SUBJECT_TITLE, isValidSetId, liveSetName, setInfo, setName } from '@/studio/exam-sets-labels'
 import { bankQuestion, bankQuestions } from '@/studio/question-bank'
 import { Icon } from '@/studio/ui/icons'
 
@@ -17,22 +19,34 @@ const pad = (n: number) => String(n).padStart(2, '0')
 export default async function SetPage({ params, searchParams }: { params: Promise<{ setId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const staff = await requireStaff()
   const { setId } = await params
+  if (!isValidSetId(setId)) notFound()
   const pick = [(await searchParams).pick].flat()[0] ?? ''
   // The set as learners get it now (live from the app); the admin's own copy only when the app has none.
-  const [found, live] = await Promise.all([
+  const [found, live, stats] = await Promise.all([
     staff.payload.find({ collection: 'practice-sets', where: { setId: { equals: setId } }, limit: 1, depth: 0, ...as(staff) }),
     loadLiveSet(setId),
+    loadSetStats('all'),
   ])
   const set = found.docs[0]
   const liveSet = live.state === 'ok' ? live.data : null
   if (!set && !liveSet) notFound()
   const ids = liveSet ? liveSet.questions.map((q) => q.id) : Array.isArray(set?.questionIds) ? (set.questionIds as string[]) : []
   const liveById = new Map(liveSet?.questions.map((q) => [q.id, q]))
-  const [cms, stats] = await Promise.all([
-    staff.payload.find({ collection: 'questions', where: { questionId: { in: ids.length ? ids : ['-'] } }, pagination: false, depth: 0, select: { questionId: true }, ...as(staff) }),
-    loadSetStats('all'),
-  ])
-  const cmsId = new Map(cms.docs.map((q) => [q.questionId, q.id]))
+  const cmsDocs = ids.length
+    ? await chunkedFindByIds(
+        (chunk) =>
+          staff.payload.find({
+            collection: 'questions',
+            where: { questionId: { in: chunk } },
+            pagination: false,
+            depth: 0,
+            select: { questionId: true },
+            ...as(staff),
+          }),
+        ids,
+      )
+    : []
+  const cmsId = new Map(cmsDocs.map((q) => [q.questionId, q.id]))
   const reports = stats.state === 'ok' ? stats.data.reports : {}
   const info = setInfo(setId)
   const questions = ids.map((id, i) => ({ id, n: i + 1, q: liveById.get(id) ?? bankQuestion(id), reported: reports[id] ?? 0 }))
@@ -121,7 +135,7 @@ export default async function SetPage({ params, searchParams }: { params: Promis
           ))}
         </ol>
         <SetActions
-          setDoc={set ? { id: set.id, version: set.updatedAt } : null}
+          setDoc={set ? { id: set.id, version: set.updatedAt, status: set.status as 'draft' | 'published', questionIds: Array.isArray(set.questionIds) ? (set.questionIds as string[]) : undefined } : null}
           setId={setId}
           title={set?.title ?? (liveSet ? liveSetName(liveSet.info) : setId)}
           ids={ids}

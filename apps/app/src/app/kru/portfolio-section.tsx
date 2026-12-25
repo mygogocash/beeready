@@ -1,12 +1,12 @@
 import { PORTFOLIO_MAJORS, type PortfolioMajorId, PORTFOLIO_NOTE, PORTFOLIO_SECTIONS, portfolioSection, sectionDone, toggleTick } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { Button, Card, Checkbox, ChoiceChips, ErrorState, Loading, NumberDot, ProgressLine, Sticker, Text, TextField } from '@/components/bee';
 import { BackLink, KruPage, SectionTitle, TrialGate } from '@/components/kru/page';
 import { useKruMe } from '@/lib/kru-hooks';
-import { useKruPortfolio } from '@/lib/kru-portfolio';
+import { flushPortfolioDraft, useKruPortfolio } from '@/lib/kru-portfolio';
 
 /** Export = the browser's print to PDF, with a BeeReady watermark and no header/footer. */
 const PRINT_CSS = `
@@ -48,7 +48,11 @@ function Bullets({ items, mark }: { items: string[]; mark?: 'num' }) {
 export default function PortfolioSectionPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const me = useKruMe();
-  const { progress, update } = useKruPortfolio(me?.user.id ?? null);
+  const ownerId = me?.user.id ?? null;
+  const ownerRef = useRef(ownerId);
+  ownerRef.current = ownerId;
+  useEffect(() => () => flushPortfolioDraft(ownerRef.current ?? undefined), []);
+  const { progress, update } = useKruPortfolio(ownerId);
   const [major, setMajor] = useState<PortfolioMajorId | 'general'>('general');
   usePrintCss();
   const s = portfolioSection(id ?? '');
@@ -132,6 +136,7 @@ export default function PortfolioSectionPage() {
         inputClassName="min-h-[140px] py-3"
         value={progress.notes[s.id] ?? ''}
         onChange={(v) => update((p) => ({ ...p, notes: { ...p.notes, [s.id]: v } }))}
+        onBlur={() => flushPortfolioDraft(ownerId ?? undefined)}
         testID="portfolio-notes"
       />
 

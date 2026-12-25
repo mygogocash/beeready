@@ -11,7 +11,9 @@ export function workerAdminUrl(env: Record<string, string | undefined>, path: st
   if (!base) return null
   const url = new URL(base)
   const [route = '', query = ''] = path.split('?', 2)
-  url.pathname = url.pathname.replace(/\/promptpay$/, '/' + route.replace(/^\/+/, ''))
+  const segments = route.replace(/^\/+/, '').split('/')
+  if (segments.some((s) => s === '..' || s === '.' || /%2e/i.test(s) || s.includes('\\'))) return null
+  url.pathname = url.pathname.replace(/\/promptpay$/, '/' + segments.join('/'))
   url.search = query
   return url.toString()
 }

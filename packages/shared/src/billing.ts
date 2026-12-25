@@ -325,7 +325,7 @@ export interface FreeRoundGradeRequest {
   profile?: FreePlayerProfile;
 }
 export interface FreeRoundGradeResponse {
-  results: { questionId: string; correct: boolean; answerIndex: number }[];
+  results: { questionId: string; correct: boolean; answerIndex?: number }[];
   /** The daily ranking after this play (when a player id was sent). */
   rank?: FreeRankResponse;
 }

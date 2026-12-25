@@ -1,7 +1,7 @@
 import { type HistoryRow, type KruPartId, formatThaiDate, bangkokDay, kruPart } from '@beeready/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { Platform, useWindowDimensions, View } from 'react-native';
 
 import { Sticker, FilterBar, Button, Card, CircleButton, EmptyState, InView, LinkCard, Loading, ErrorState, StatusTag, Text } from '@/components/bee';
 import { useCountUp } from '@/components/free/motion';
@@ -114,13 +114,19 @@ function ResultRow({ r, tab }: { r: HistoryRow; tab: Tab }) {
       accessibilityLabel={`${r.title} ${resume ? 'ทำต่อ' : 'ดูเฉลย'}`}
     >
       <View className="flex-row items-center gap-3.5">
-        {resume ? null : (
+        {resume ? null : Platform.OS === 'web' ? (
           <View style={{ backgroundImage: `conic-gradient(${ring} ${shown}%, #F4E6D4 0)` } as object} className="h-16 w-16 items-center justify-center rounded-full">
             <View className="h-12 w-12 items-center justify-center rounded-full bg-white">
               <Text variant="small" weight="bold" className="font-head">
                 {shown}%
               </Text>
             </View>
+          </View>
+        ) : (
+          <View style={{ borderWidth: 8, borderColor: ring }} className="h-16 w-16 items-center justify-center rounded-full bg-white">
+            <Text variant="small" weight="bold" className="font-head">
+              {shown}%
+            </Text>
           </View>
         )}
         <View className="min-w-0 flex-1 gap-1">

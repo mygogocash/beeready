@@ -57,6 +57,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
   // never with a refresh (which does not replace what the form shows), so a move cannot carry
   // the version of content this user has not seen.
   const [shown, setShown] = useState(version)
+  const [storedQuestionId, setStoredQuestionId] = useState(initial.questionId)
   // Fields changed since the last save, and a counter of edits: a save only counts as complete
   // for the edits it actually sent, so typing while it runs keeps the form unsaved.
   const changed = useRef(new Set<QuestionField>())
@@ -115,12 +116,14 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
     attempt(async () => {
       const sentAt = edits.current
       const sent = [...changed.current]
+      const sentQuestionId = v.questionId.trim()
       const res = await saveQuestion(id, v, sent, shown)
       if (!res.ok) return setError(res.error)
       const newId = res.data!.id as number
       const created = id == null
       setId(newId)
       setShown(res.data!.version as string)
+      if (created || sent.includes('questionId')) setStoredQuestionId(sentQuestionId)
       const stillCurrent = edits.current === sentAt
       if (stillCurrent) {
         changed.current.clear()
@@ -151,7 +154,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
 
   function remove() {
     attempt(async () => {
-      const res = await deleteQuestion(id!, v.questionId, shown ?? '')
+      const res = await deleteQuestion(id!, storedQuestionId, shown ?? '')
       if (!res.ok) return setError(res.error)
       router.replace('/questions')
       router.refresh()
@@ -241,7 +244,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
               onChange={(e) => set('table', e.target.value)}
               disabled={!open}
               inputClassName="font-fu-mono text-[13px]"
-              hint='สำหรับข้อที่มีข้อมูล เช่น {"headers":["ปี","จำนวน"],"rows":[["2566","120"]]}'
+              hint='สำหรับข้อที่มีข้อมูล เช่น {"header":["ปี","จำนวน"],"rows":[["2566","120"]]}'
             />
           </div>
         </Card>

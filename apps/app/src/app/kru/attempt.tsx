@@ -18,7 +18,7 @@ import {
   stampChanges,
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, Pressable, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { PassBar, Button, Card, color, Flag, Highlight, Loading, NoticePopup, Pop, Popup, ProgressLine, ErrorState, Sticker, type StickerName, Text, onDarkSurface } from '@/components/bee';
@@ -83,6 +83,16 @@ export default function AttemptPage() {
     if (learner && (loaded.error as Error | null)?.message === 'me_unavailable') loaded.reload();
   }, [learner, loaded.error]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleFinished = useCallback(
+    (r: KruResultResponse, byClock: boolean) => {
+      if (!learner) return;
+      setResult({ r, owner: learner });
+      setTimeUp(byClock);
+      setCelebrate(!!r.celebration);
+    },
+    [learner],
+  );
+
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
   if (!attempt.data && trialEnded(attempt.error)) return <KruPage><TrialGate /></KruPage>;
   if (!attempt.data) {
@@ -122,11 +132,7 @@ export default function AttemptPage() {
       open={openAttempt}
       sentAt={attempt.sentAt}
       receivedAt={attempt.receivedAt}
-      onFinished={(r, byClock) => {
-        setResult({ r, owner: learner });
-        setTimeUp(byClock);
-        setCelebrate(!!r.celebration);
-      }}
+      onFinished={handleFinished}
     />
   );
 }
@@ -190,7 +196,8 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   // A submit found answers saved on another page and merged them: the learner sends again, also
   // when the time is up (no automatic send of answers they haven't seen).
   const holdAuto = useRef(false);
-  const [now, setNow] = useState(Date.now());
+  const onFinishedRef = useRef(onFinished);
+  onFinishedRef.current = onFinished;
   // How far the Worker's clock is ahead of this device's (from the open answer; 0 if not sent). The
   // reading was taken somewhere between the request leaving (sentAt) and now, so it is matched to
   // sentAt: the estimate is never behind the Worker, and the countdown never shows more time than
@@ -203,7 +210,8 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   // This device's clock, advanced by elapsed time that a wall-clock change (a timezone or manual
   // adjustment) can't move, for the countdown and for edit times.
   const clock = useRef({ wall: Date.now(), mono: typeof performance !== 'undefined' ? performance.now() : 0 });
-  const nowMs = () => (typeof performance !== 'undefined' ? clock.current.wall + (performance.now() - clock.current.mono) : Date.now());
+  const nowMs = useCallback(() => (typeof performance !== 'undefined' ? clock.current.wall + (performance.now() - clock.current.mono) : Date.now()), []);
+  const [expired, setExpired] = useState(() => open.deadline !== null && remainingSeconds(open.deadline, Date.now() + skew.current) === 0);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -338,7 +346,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       (r) => {
         if (r.status === 'finished' && alive.current) {
           finished.current = true;
-          onFinished(r as KruResultResponse, byClock.current);
+          onFinishedRef.current(r as KruResultResponse, byClock.current);
         } else if (alive.current) setFinishedState('failed');
       },
       () => {
@@ -414,9 +422,6 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   }, []);
   const q = open.questions[state.current]!;
   const answered = open.questions.filter((x) => state.answers[x.id] !== undefined && state.answers[x.id] !== null).length;
-  // The deadline is on the Worker's clock: count down on it (a slow device clock would otherwise
-  // show time left after the Worker has stopped counting answers).
-  const left = open.deadline === null ? null : remainingSeconds(open.deadline, now + skew.current);
 
   const update = (next: KruAttemptState) => {
     // Sent already (a submit in flight): answers are fixed until it fails.
@@ -453,9 +458,13 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       );
       finished.current = true;
       if (userId) clearKruUnsaved(userId, open.attemptId);
-      onFinished(r, byClock.current);
+      onFinishedRef.current(r, byClock.current);
     } catch (e) {
       submitted.current = false;
+      if (open.deadline !== null && remainingSeconds(open.deadline, nowMs() + skew.current) === 0) {
+        holdAuto.current = true;
+        setExpired(true);
+      }
       if (trialEnded(e)) {
         endTrial();
         return;
@@ -492,18 +501,17 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     } finally {
       setBusy(false);
     }
-  }, [open, onFinished, flush, takenOver, trialOver, userId]);
+  }, [open, flush, takenOver, trialOver, userId, nowMs]);
 
-  useEffect(() => {
-    if (open.deadline === null) return;
-    const t = setInterval(() => setNow(nowMs()), 1000);
-    return () => clearInterval(t);
-  }, [open.deadline]);
-  useEffect(() => {
-    if (left !== 0 || holdAuto.current) return;
-    byClock.current = true;
-    void submit(); // time is up: send what was answered
-  }, [left, submit]);
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  const handleTimeUp = useCallback(() => {
+    setExpired(true);
+    if (!holdAuto.current) {
+      byClock.current = true;
+      void submitRef.current();
+    }
+  }, []);
 
   const go = (i: number) => {
     const current = Math.max(0, Math.min(open.questions.length - 1, i));
@@ -518,7 +526,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   // Keyboard (web): arrows move between questions, 1-4 or A-D pick a choice. Ignored while typing
   // in a field and with Ctrl/Alt/Cmd held, so the browser's own shortcuts keep working.
   const keys = useRef({ go, update, state, q, locked: false });
-  keys.current = { go, update, state, q, locked: busy || gone || left === 0 };
+  keys.current = { go, update, state, q, locked: busy || gone || expired };
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
     const onKey = (e: KeyboardEvent) => {
@@ -557,10 +565,11 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       </KruPage>
     );
   }
+  const testBar = <TestBar at={state.current + 1} total={open.questions.length} deadline={open.deadline} skewRef={skew} nowMs={nowMs} onTimeUp={handleTimeUp} />;
   return (
-    <KruPage testID="kru-test" noByline pinned={Platform.OS === 'web' ? undefined : <TestBar at={state.current + 1} total={open.questions.length} left={left} />}>
+    <KruPage testID="kru-test" noByline pinned={Platform.OS === 'web' ? undefined : testBar}>
       <View className="gap-5">
-      {Platform.OS === 'web' ? <TestBar at={state.current + 1} total={open.questions.length} left={left} /> : null}
+      {Platform.OS === 'web' ? testBar : null}
       <View className="flex-row flex-wrap items-start gap-10">
         <View className="min-w-full sm:min-w-[300px] flex-[2] gap-5">
           <View className="flex-row flex-wrap items-center gap-3">
@@ -571,7 +580,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
           </View>
           <KruQuestionBody question={q} testID="test-question" variant="question" />
           {/* Fixed while the submit is on its way: a change then could no longer be sent. */}
-          <ChoiceList large question={q} choice={state.answers[q.id]} onChoose={busy || gone || left === 0 ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
+          <ChoiceList large question={q} choice={state.answers[q.id]} onChoose={busy || gone || expired ? undefined : (c) => update({ ...state, answers: { ...state.answers, [q.id]: c } })} />
           {error ? <Text tone="danger">{error}</Text> : null}
           {timeUp ? (
             <Text testID="test-time-up" variant="small" tone="danger">
@@ -619,10 +628,10 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
               <Button variant="outline" size="sm" label="ลองบันทึกอีกครั้ง" onPress={() => void flush()} />
             </View>
           ) : null}
-          {/* L's rule: ส่งคำตอบ shows only on the last question; earlier ones show ย้อนกลับ / ถัดไป. */}
+          {/* L's rule: ส่งคำตอบ shows only on the last question (or once time is up so retry stays accessible). */}
           <View className="mt-2 flex-row items-center justify-between gap-3">
             <Button variant="outline" label="ย้อนกลับ" onPress={() => go(state.current - 1)} disabled={state.current === 0} />
-            {state.current === open.questions.length - 1 || timeUp ? (
+            {state.current === open.questions.length - 1 || timeUp || expired ? (
               <Button label="ส่งคำตอบ" onPress={() => setConfirm(true)} disabled={takenOver || gone || busy} testID="test-submit" />
             ) : (
               <Button label="ถัดไป" onPress={() => go(state.current + 1)} testID="test-next" />
@@ -693,8 +702,47 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
 
 const STICKY: ViewStyle = Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 5 } as unknown as ViewStyle) : {};
 
-/** Always on screen during a test: the question number and the time left. Orange in the last 10 minutes, red in the last one. */
-function TestBar({ at, total, left }: { at: number; total: number; left: number | null }) {
+/** Always on screen during a test: the question number and an isolated 1s timer. Orange in the last 10 minutes, red in the last one. */
+function TestBar({
+  at,
+  total,
+  deadline,
+  skewRef,
+  nowMs,
+  onTimeUp,
+}: {
+  at: number;
+  total: number;
+  deadline: number | null;
+  skewRef: { current: number };
+  nowMs: () => number;
+  onTimeUp: () => void;
+}) {
+  const [left, setLeft] = useState<number | null>(() => (deadline === null ? null : remainingSeconds(deadline, nowMs() + skewRef.current)));
+  const onTimeUpRef = useRef(onTimeUp);
+  onTimeUpRef.current = onTimeUp;
+  const firedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (deadline === null) {
+      setLeft(null);
+      return;
+    }
+    const tick = () => {
+      const next = remainingSeconds(deadline, nowMs() + skewRef.current);
+      setLeft(next);
+      if (next <= 0 && firedRef.current !== deadline) {
+        firedRef.current = deadline;
+        onTimeUpRef.current();
+      }
+      return next;
+    };
+    if (tick() <= 0) return;
+    const t = setInterval(() => {
+      if (tick() <= 0) clearInterval(t);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [deadline, skewRef, nowMs]);
+
   const level = left === null || left > 600 ? 0 : left > 60 ? 1 : 2;
   const look = [
     { bg: color.white, line: '#E5DDD3' },
@@ -873,7 +921,11 @@ function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultR
   const backHref = kind === 'mistakes' ? `/kru/mistakes?part=${part?.id ?? 'a'}` : kind === 'daily' ? '/kru' : part ? `/kru/part?id=${part.id}` : '/kru';
   // The attempt's score: a full set weights subjects by their marks (not correct / total).
   const pct = attemptPct(a);
-  const wrong = result.review.filter((r) => !r.correct);
+  const wrong = useMemo(() => result.review.filter((r) => !r.correct), [result.review]);
+  const questionIndexById = useMemo(
+    () => new Map(result.questions.map((q, idx) => [q.id, idx])),
+    [result.questions],
+  );
   const list = all ? result.review : wrong;
   // A full set: the topics sit under their subject, in the part's order, each subject with its marks.
   const groups =
@@ -929,7 +981,8 @@ function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultR
       </View>
       <View className="gap-5" testID="review-list">
         {list.map((r) => {
-          const i = result.questions.findIndex((q) => q.id === r.questionId);
+          const i = questionIndexById.get(r.questionId);
+          if (i === undefined) return null;
           return <NumberedQuestion key={r.questionId} n={i + 1} question={result.questions[i]!} choice={r.choice} review={r} savable />;
         })}
         {list.length === 0 ? (

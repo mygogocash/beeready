@@ -18,10 +18,18 @@ function store(): Storage | null {
 
 export function freePlayerId(): string {
   const s = store();
-  const old = s?.getItem(ID_KEY);
-  if (old && /^[A-Za-z0-9_-]{8,64}$/.test(old)) return old;
+  try {
+    const old = s?.getItem(ID_KEY);
+    if (old && /^[A-Za-z0-9_-]{8,64}$/.test(old)) return old;
+  } catch {
+    // Private mode / blocked storage: fall through to ephemeral id.
+  }
   const id = 'fp_' + randomHex(16);
-  s?.setItem(ID_KEY, id);
+  try {
+    s?.setItem(ID_KEY, id);
+  } catch {
+    // Private mode / quota exceeded: keep id for this session.
+  }
   return id;
 }
 

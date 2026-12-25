@@ -9,17 +9,31 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CookieConsent } from '@/components/cookie-consent';
 import { PageHead } from '@/components/page-head';
 import { useAppFonts } from '@/lib/fonts';
-import { startLiff } from '@/lib/liff';
+import { isLikelyLiffClient } from '@/lib/liff-client-detect';
 import { captureRef } from '@/lib/ref';
-import { hydrate, settleKruDeletions, startSync } from '@/lib/store';
 import { useAnalytics } from '@/lib/use-analytics';
 import { installNativeStorage } from '@/lib/native-storage';
 
-// Start LIFF before React mounts or Expo Router mutates history (no-op on native and non-LINE browsers).
-startLiff();
+// Start LIFF before React mounts or Expo Router mutates history (never loads @line/liff on normal browsers).
+if (Platform.OS === 'web' && isLikelyLiffClient()) {
+  void import('@/lib/liff').then((m) => m.startLiff());
+}
 
 // Native: load what the phone saved before the first screen reads it (a no-op on web).
 const storageReady = Platform.OS === 'web' ? Promise.resolve() : installNativeStorage();
+
+function hasPendingDeletionReceipt(): boolean {
+  if (Platform.OS !== 'web') return false;
+  try {
+    if (window.localStorage.getItem('bee.delete.pending')) return true;
+    for (let i = 0; i < window.localStorage.length; i++) {
+      if (window.localStorage.key(i)?.startsWith('bee.delete.pending.')) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
@@ -41,10 +55,15 @@ export default function RootLayout() {
       Platform.OS === 'web' &&
       ((pathname === '/' && !/[?&]app=gp(?:&|$)/.test(window.location.search)) || /^\/landing(\/|$)/.test(pathname));
     const isKruOrPublic = /^\/(kru|login|register|forgot-password|reset-password|phone-auth|about|faq|contact|free|free-rank)(\/|$)/.test(pathname);
-    if (Platform.OS === 'web' && !isKruOrPublic && !isLanding) startSync();
-    else {
-      if (Platform.OS !== 'web') hydrate();
-      settleKruDeletions();
+    if (Platform.OS === 'web' && !isKruOrPublic && !isLanding) {
+      void import('@/lib/store').then((m) => m.startSync());
+    } else if (Platform.OS !== 'web') {
+      void import('@/lib/store').then((m) => {
+        m.hydrate();
+        m.settleKruDeletions();
+      });
+    } else if (!isLanding && hasPendingDeletionReceipt()) {
+      void import('@/lib/store').then((m) => m.settleKruDeletions());
     }
   }, [storageLoaded]);
   // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.

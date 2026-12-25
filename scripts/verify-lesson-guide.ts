@@ -77,9 +77,62 @@ export interface LoadedLesson {
   doc: ExtendedLessonDoc;
 }
 
-const KNOWN_BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'trap', 'list']);
+const KNOWN_BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', 'tip', 'trap', 'list', 'diagram']);
 const MAX_TABLE_COLUMNS = 3;
 const EXPECTED_CHOICES = 4;
+
+/** Standalone safe-SVG validator for lesson diagram blocks. */
+export function checkSafeDiagramSvg(svg: unknown): string[] {
+  if (typeof svg !== 'string') return ['must be a string'];
+  const trimmed = svg.trim();
+  if (!/^<svg(?=[\s>])/i.test(trimmed) || !/<\/svg>$/i.test(trimmed)) {
+    return ['must start with <svg and end with </svg>'];
+  }
+  const reasons: string[] = [];
+  let depth = 0;
+  let rootClosed = false;
+  for (const m of trimmed.matchAll(/<\/?svg(?=[\s/>])[^>]*>/gi)) {
+    const tag = m[0];
+    if (rootClosed) {
+      reasons.push('contains multiple root <svg> elements');
+      break;
+    }
+    if (tag.startsWith('</')) {
+      depth -= 1;
+      if (depth === 0) rootClosed = true;
+      else if (depth < 0) {
+        reasons.push('contains unbalanced </svg>');
+        break;
+      }
+    } else if (!tag.endsWith('/>')) {
+      depth += 1;
+    }
+  }
+  if (depth !== 0) reasons.push('contains unbalanced <svg> tag');
+  if (/<(?:script|foreignObject|iframe|object|embed|link|meta|base)(?=[\s/>])/i.test(trimmed)) {
+    reasons.push('contains forbidden element');
+  }
+  if (/<style\b[^>]*>[\s\S]*?(?:@import|url\s*\(|expression\s*\()/i.test(trimmed)) {
+    reasons.push('contains unsafe <style> content');
+  }
+  if (/(?:^|[\s/])on[a-z]+\s*=/i.test(trimmed)) {
+    reasons.push('contains inline event handler attribute');
+  }
+  if (/(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/i.test(trimmed)) {
+    reasons.push('contains unsafe URI scheme');
+  }
+  for (const m of trimmed.matchAll(/(?:^|[\s/])(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+    const val = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!val.startsWith('#')) {
+      reasons.push(`contains external href "${val}"`);
+      break;
+    }
+  }
+  if (/<(?:animate|set)\b[^>]*attributeName\s*=\s*["']?(?:xlink:)?href\b/i.test(trimmed)) {
+    reasons.push('animates href attribute');
+  }
+  return reasons;
+}
 
 /** Leftover authoring/tool markers that must never ship inside lessons or quiz items. */
 const LEFTOVER_MARKERS: { label: string; pattern: RegExp }[] = [
@@ -136,6 +189,9 @@ function collectLessonStrings(doc: ExtendedLessonDoc): { path: string; text: str
           push(`${base}.label`, b.label);
           push(`${base}.text`, b.text);
           push(`${base}.gloss`, b.gloss);
+        } else if (b.type === 'diagram') {
+          push(`${base}.alt`, b.alt);
+          if (Array.isArray(b.calc)) b.calc.forEach((line, ci) => push(`${base}.calc[${ci}]`, line));
         } else {
           push(`${base}.text`, (b as { text?: unknown }).text);
         }
@@ -224,6 +280,30 @@ function validateBlock(
       issues.push({ lessonId, file, severity: 'error', code: 'empty-list', message: `section ${sectionId}: list has no items` });
     } else if (block.items.some((item) => !isNonEmptyString(item))) {
       issues.push({ lessonId, file, severity: 'error', code: 'empty-list-item', message: `section ${sectionId}: list contains empty item` });
+    }
+  } else if (block.type === 'diagram') {
+    const svg = block.svg;
+    if (!svg || typeof svg !== 'object') {
+      issues.push({ lessonId, file, severity: 'error', code: 'invalid-diagram', message: `section ${sectionId}: diagram missing svg object` });
+    } else {
+      for (const variant of ['wide', 'phone'] as const) {
+        const problems = checkSafeDiagramSvg(svg[variant]);
+        for (const reason of problems) {
+          issues.push({
+            lessonId,
+            file,
+            severity: 'error',
+            code: reason === 'must be a string' ? 'invalid-diagram' : 'unsafe-diagram-svg',
+            message: `section ${sectionId}: diagram.svg.${variant} ${reason}`,
+          });
+        }
+      }
+    }
+    if (!isNonEmptyString(block.alt)) {
+      issues.push({ lessonId, file, severity: 'error', code: 'invalid-diagram', message: `section ${sectionId}: diagram missing alt text` });
+    }
+    if (block.calc !== undefined && (!Array.isArray(block.calc) || block.calc.some((line) => !isNonEmptyString(line)))) {
+      issues.push({ lessonId, file, severity: 'error', code: 'invalid-diagram', message: `section ${sectionId}: diagram calc must be an array of non-empty strings` });
     }
   } else if (!isNonEmptyString((block as { text?: unknown }).text)) {
     issues.push({ lessonId, file, severity: 'error', code: 'empty-block', message: `section ${sectionId}: empty ${block.type} block` });

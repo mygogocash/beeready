@@ -45,7 +45,7 @@ export function computeReadiness(subjects: readonly ReadinessSubject[], stats: r
   for (const s of subjects) {
     const masteries = s.topics.map((t) => topicMastery(byTopic.get(t.id)));
     const mastery = masteries.length ? masteries.reduce((a, b) => a + b, 0) / masteries.length : 0;
-    const pct = Math.round(mastery * 100);
+    const pct = Math.round(mastery * 100 + 1e-9);
     out.push({ subjectId: s.id, pct, passPct: s.passPct, onTrack: pct >= s.passPct });
     if (totalMarks > 0) weighted += (s.fullMarks / totalMarks) * mastery;
   }

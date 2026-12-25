@@ -17,3 +17,4 @@ export * from './majors';
 export * from './r2-schema';
 export * from './notices';
 export * from './password-strength';
+export * from './svg-sanitize';

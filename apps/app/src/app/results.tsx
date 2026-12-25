@@ -38,7 +38,8 @@ export default function ResultsScreen() {
   const subjects = subjectsOf(exam);
   const mock = result ? findMock(exam, result.setId) : undefined;
   const questionIds = result?.score ? result.score.answers.map((a) => a.questionId) : [];
-  const review = useAsync<ReadonlyMap<string, Question>>(result ? `${result.id}` : null, async () => {
+  const reviewKey = result && (mock || questionIds.length > 0) ? `${result.id}:${mock ? 'mock' : questionIds.length}` : null;
+  const review = useAsync<ReadonlyMap<string, Question>>(reviewKey, async () => {
     const list = mock ? (await loadPack(mock.pack)).questions : await loadQuestions(exam, questionIds);
     return new Map(list.map((q) => [q.id, q]));
   });

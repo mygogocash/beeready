@@ -1,10 +1,10 @@
 import { type AccessResponse, FREE_DAILY_QUESTIONS, bangkokDay } from '@beeready/shared';
 import type { Context, Hono } from 'hono';
 
-import { type BillingUser, passUntil } from './billing';
+import { type BillingUser } from './billing';
 import type { Env } from './env';
 import { cleanRef, ensureClaim, hasClaim } from './promo';
-import { isChoosing, signupPick } from './signup-plan';
+import { isChoosing } from './signup-plan';
 
 /**
  * What a learner may do. Full access comes from a pass, or from the free period (launch promo or
@@ -36,13 +36,26 @@ export async function accessOf({ env, user, now, usedToday }: AccessInput): Prom
     analysisLocked: false,
   };
   if (!paywallOn(env)) return open;
-  const used = await usedToday();
+  if (!user || user.isAnonymous) {
+    const used = await usedToday();
+    return { dailyLimit: FREE_DAILY_QUESTIONS, usedToday: used, entitled: false, source: 'free', until: null, mocksLocked: true, analysisLocked: true };
+  }
+  const [used, [passRes, claimRes, pickRes]] = await Promise.all([
+    usedToday(),
+    env.DB.batch([
+      env.DB.prepare('SELECT MAX(expires_at) AS e FROM pass WHERE user_id = ? AND revoked_at IS NULL').bind(user.id),
+      env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?').bind(user.id),
+    ]),
+  ]);
   const base = { dailyLimit: FREE_DAILY_QUESTIONS, usedToday: used };
-  if (user && !user.isAnonymous) {
-    const pass = await passUntil(env, user.id);
-    if (pass && pass > now) return { ...base, entitled: true, source: 'pass', until: pass, mocksLocked: false, analysisLocked: false };
-    const claim = await env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(user.id).first<{ kind: 'promo' | 'trial'; expires_at: number }>();
-    if (claim && claim.expires_at > now && !isChoosing(env, await signupPick(env, user.id), false)) return { ...base, entitled: true, source: claim.kind, until: claim.expires_at, mocksLocked: false, analysisLocked: false };
+  const pass = ((passRes?.results[0] as { e: number | null } | undefined)?.e) ?? null;
+  if (pass && pass > now) return { ...base, entitled: true, source: 'pass', until: pass, mocksLocked: false, analysisLocked: false };
+  const claim = (claimRes?.results[0] as { kind: 'promo' | 'trial'; expires_at: number } | undefined) ?? null;
+  const pickRow = (pickRes?.results[0] as { plan: 'month' | 'year'; created_at: number; free_at: number | null } | undefined) ?? null;
+  const pick = pickRow ? { plan: pickRow.plan, createdAt: pickRow.created_at, freeAt: pickRow.free_at } : null;
+  if (claim && claim.expires_at > now && !isChoosing(env, pick, false)) {
+    return { ...base, entitled: true, source: claim.kind, until: claim.expires_at, mocksLocked: false, analysisLocked: false };
   }
   return { ...base, entitled: false, source: 'free', until: null, mocksLocked: true, analysisLocked: true };
 }

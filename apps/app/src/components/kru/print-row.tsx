@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Button, Checkbox, Text } from '@/components/bee';
 import { spaceActivates } from '@/components/bee/keys';
@@ -15,12 +15,14 @@ import { type ReadMode, setReadMode, useReadMode } from '@/lib/read-mode';
  */
 function PrintRow({ label, target, owner, paid, ready = true, testID, children }: { label: string; target: PrintTarget; owner: string; paid: boolean; ready?: boolean; testID: string; children?: ReactNode }) {
   const [busy, setBusy] = useState<'color' | 'bw' | null>(null);
+  if (Platform.OS !== 'web') return null;
   const print = (mode: 'color' | 'bw') => {
     setBusy(mode);
     openPrint(target, mode, owner)
       .then((err) => {
         if (err) showToast(err, 'error');
       })
+      .catch(() => showToast('เปิดหน้าพิมพ์ไม่สำเร็จ ลองอีกครั้ง', 'error'))
       .finally(() => setBusy(null));
   };
   const off = !paid || !ready || busy !== null;

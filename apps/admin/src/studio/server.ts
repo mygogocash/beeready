@@ -10,6 +10,7 @@ import config from '@payload-config'
 import { headers } from 'next/headers.js'
 import { redirect } from 'next/navigation.js'
 import { getPayload, type Payload } from 'payload'
+import { cache } from 'react'
 
 import { type Role, roleOf } from '@/access'
 import type { User } from '@/payload-types'
@@ -21,13 +22,13 @@ export async function getPayloadClient() {
 }
 
 /** The signed-in staff member, or null (not signed in, or a user with no known role). */
-export async function currentStaff(): Promise<Staff | null> {
+export const currentStaff = cache(async (): Promise<Staff | null> => {
   const payload = await getPayloadClient()
   const { user } = await payload.auth({ headers: await headers() })
   const role = roleOf(user)
   if (!user || !role) return null
   return { payload, user: user as User, role }
-}
+})
 
 /** For pages: the signed-in staff member, or a redirect to the sign-in page. */
 export async function requireStaff(...roles: Role[]): Promise<Staff> {

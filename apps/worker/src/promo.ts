@@ -4,8 +4,7 @@ import { type Context, Hono } from 'hono';
 import type { BillingUser } from './billing';
 import type { Env } from './env';
 import { loadSettings, savedPromo } from './kru/settings';
-import { isChoosing, signupPick } from './signup-plan';
-import { passUntil } from './billing';
+import { isChoosing } from './signup-plan';
 
 /**
  * Launch promo: the first PROMO_SPOTS sign-ups get full access free for PROMO_DAYS days (no card),
@@ -52,8 +51,13 @@ type ClaimRow = { kind: PromoKind; expires_at: number };
 export async function build(env: Env, userId: string | null, now: number): Promise<PromoResponse> {
   await loadSettings(env.DB);
   const { spots, days, trialDays, promoId } = promoConfig(env, now);
-  const taken = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM promo_claim WHERE kind = 'promo' AND promo_id IS ?`).bind(promoId).first<{ n: number }>())?.n ?? 0;
-  const mine = userId ? await env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(userId).first<ClaimRow>() : null;
+  const stmts: D1PreparedStatement[] = [
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM promo_claim WHERE kind = 'promo' AND promo_id IS ?`).bind(promoId),
+  ];
+  if (userId) stmts.push(env.DB.prepare('SELECT kind, expires_at FROM promo_claim WHERE user_id = ?').bind(userId));
+  const results = await env.DB.batch(stmts);
+  const taken = ((results[0]?.results[0] as { n: number } | undefined)?.n) ?? 0;
+  const mine = (results[1]?.results[0] as ClaimRow | undefined) ?? null;
   return {
     spots,
     left: Math.max(0, spots - taken),
@@ -72,10 +76,18 @@ export async function hasClaim(env: Env, userId: string): Promise<boolean> {
  * Only for a signed-in account that still exists (a claim racing an account deletion adds nothing).
  */
 export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<void> {
+  const [claimRes, pickRes, passRes] = await env.DB.batch([
+    env.DB.prepare('SELECT 1 FROM promo_claim WHERE user_id = ?').bind(userId),
+    env.DB.prepare('SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?').bind(userId),
+    env.DB.prepare('SELECT MAX(expires_at) AS e FROM pass WHERE user_id = ? AND revoked_at IS NULL').bind(userId),
+  ]);
   // Fast path: returning users already have a claim row, avoiding 2 D1 writes and the COUNT scan.
-  if (await hasClaim(env, userId)) return;
+  if (claimRes?.results.length) return;
+  const pickRow = (pickRes?.results[0] as { plan: 'month' | 'year'; created_at: number; free_at: number | null } | undefined) ?? null;
+  const pick = pickRow ? { plan: pickRow.plan, createdAt: pickRow.created_at, freeAt: pickRow.free_at } : null;
+  const paidUntil = ((passRes?.results[0] as { e: number | null } | undefined)?.e) ?? 0;
   // Someone who picked a paid package while payment is open has no free period until they choose it.
-  if (isChoosing(env, await signupPick(env, userId), ((await passUntil(env, userId)) ?? 0) > now)) return;
+  if (isChoosing(env, pick, paidUntil > now)) return;
   await loadSettings(env.DB);
   const { spots, days, trialDays, promoId } = promoConfig(env, now);
   const promo = await env.DB.prepare(

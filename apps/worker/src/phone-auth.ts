@@ -51,7 +51,10 @@ async function fetchFirebaseJwks(fetchImpl: typeof fetch, forceRefresh = false):
   const res = await fetchImpl(FIREBASE_JWKS_URL, {
     signal: AbortSignal.timeout(8_000),
   });
-  if (!res.ok) throw new Error('firebase_jwks_unavailable');
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error('firebase_jwks_unavailable');
+  }
   const body = (await res.json()) as { keys?: JsonWebKeyWithKid[] };
   if (!Array.isArray(body.keys) || body.keys.length === 0) throw new Error('firebase_jwks_empty');
   const maxAge = parseMaxAge(res.headers.get('cache-control'));

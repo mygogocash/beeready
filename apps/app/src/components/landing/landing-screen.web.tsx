@@ -1,5 +1,5 @@
 import { PASS_DAYS, SITE_CONFIG, copyrightLine, type PublicConfigResponse } from '@beeready/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useKruFonts } from '@/lib/fonts';
 
@@ -55,6 +55,41 @@ function getCountdownParts(targetIso: string, nowMs: number) {
   };
 }
 
+/** Leaf component so the 1-second timer never re-renders the whole landing page or JsonLdScript. */
+function LandingCountdown({ officialDates }: { officialDates: PublicConfigResponse['officialDates'] }) {
+  const [countdown, setCountdown] = useState<{ d: string; h: string; m: string; s: string } | null>(null);
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      setCountdown(getCountdownParts(countdownTargetIso(officialDates, now), now));
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [officialDates]);
+  const cd = countdown ?? { d: '--', h: '--', m: '--', s: '--' };
+  return (
+    <div className="br-flips" aria-label="นับถอยหลังวันเปิดรับสมัครสอบ">
+      <div className="br-fl">
+        <b>{cd.d}</b>
+        <span>วัน</span>
+      </div>
+      <div className="br-fl">
+        <b>{cd.h}</b>
+        <span>ชั่วโมง</span>
+      </div>
+      <div className="br-fl">
+        <b>{cd.m}</b>
+        <span>นาที</span>
+      </div>
+      <div className="br-fl">
+        <b>{cd.s}</b>
+        <span>วินาที</span>
+      </div>
+    </div>
+  );
+}
+
 /**
  * React 19 natively hoists `<link>` and `<meta>` tags rendered in the tree straight into `<head>`
  * during static SSR, ensuring canonical/hreflang/keywords appear in the exported HTML without
@@ -83,7 +118,6 @@ export function LandingScreen() {
   const [pickedChoice, setPickedChoice] = useState<number | null>(null);
   const [openFeature, setOpenFeature] = useState<number>(0);
   const [openFaq, setOpenFaq] = useState<number>(0);
-  const [countdown, setCountdown] = useState<{ d: string; h: string; m: string; s: string } | null>(null);
   const [pubCfg, setPubCfg] = useState<PublicConfigResponse>(DEFAULT_PUBLIC_CONFIG);
   // Plan buttons open LINE while the server says payment is off, and go to sign-up once it is on.
   const [payOpen, setPayOpen] = useState(false);
@@ -93,16 +127,6 @@ export function LandingScreen() {
       .then((j: { enabled?: boolean } | null) => setPayOpen(j?.enabled === true))
       .catch(() => undefined);
   }, []);
-
-  useEffect(() => {
-    const tick = () => {
-      const now = Date.now();
-      setCountdown(getCountdownParts(countdownTargetIso(pubCfg.officialDates, now), now));
-    };
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [pubCfg.officialDates]);
 
   useEffect(() => {
     let alive = true;
@@ -125,12 +149,11 @@ export function LandingScreen() {
     };
   }, []);
 
-  const scheduleItems = buildScheduleItems(pubCfg.officialDates);
+  const scheduleItems = useMemo(() => buildScheduleItems(pubCfg.officialDates), [pubCfg.officialDates]);
   const allDatesConfirmed = pubCfg.officialDates.length > 0 && pubCfg.officialDates.every((d) => d.confirmed);
-  const faqItems = buildFaqItems(pubCfg);
-  const jsonLd = buildLandingJsonLd(pubCfg);
+  const faqItems = useMemo(() => buildFaqItems(pubCfg), [pubCfg]);
+  const jsonLd = useMemo(() => buildLandingJsonLd(pubCfg), [pubCfg]);
   const pickedCorrect = pickedChoice !== null ? SAMPLE_QUESTION.choices[pickedChoice]?.correct === true : false;
-  const cd = countdown ?? { d: '--', h: '--', m: '--', s: '--' };
 
   return (
     <div className="br-land" data-testid="landing-screen">
@@ -249,24 +272,7 @@ export function LandingScreen() {
                   <H2>พร้อมลุยกันหรือยัง? เริ่มเตรียมตัวตั้งแต่วันนี้</H2>
                 </div>
               </div>
-              <div className="br-flips" aria-label="นับถอยหลังวันเปิดรับสมัครสอบ">
-                <div className="br-fl">
-                  <b>{cd.d}</b>
-                  <span>วัน</span>
-                </div>
-                <div className="br-fl">
-                  <b>{cd.h}</b>
-                  <span>ชั่วโมง</span>
-                </div>
-                <div className="br-fl">
-                  <b>{cd.m}</b>
-                  <span>นาที</span>
-                </div>
-                <div className="br-fl">
-                  <b>{cd.s}</b>
-                  <span>วินาที</span>
-                </div>
-              </div>
+              <LandingCountdown officialDates={pubCfg.officialDates} />
             </div>
           </div>
         </SemanticSection>

@@ -1,4 +1,4 @@
-import { addDays, daysBetween } from './dates';
+import { addDays, daysBetween, isDayKey } from './dates';
 
 export interface StreakInfo {
   /** Consecutive practice days ending today, or ending yesterday if today has no practice yet. */
@@ -14,7 +14,8 @@ export interface StreakInfo {
  * `activeDays` may be unsorted and contain duplicates; days after `today` are ignored.
  */
 export function computeStreak(activeDays: readonly string[], today: string): StreakInfo {
-  const days = [...new Set(activeDays)].filter((d) => daysBetween(d, today) >= 0).sort();
+  if (!isDayKey(today)) return { current: 0, longest: 0, practisedToday: false, atRisk: false };
+  const days = [...new Set(activeDays)].filter((d) => isDayKey(d) && daysBetween(d, today) >= 0).sort();
   const set = new Set(days);
 
   let longest = 0;

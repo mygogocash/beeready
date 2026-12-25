@@ -3,7 +3,8 @@
 # only and should require an approval from the owner (Settings > Environments > production).
 #
 # Promotion rule: the same commit must already be live on staging (a successful "Deploy staging"
-# run on this SHA) and the four required CI checks must have passed on it.
+# run or a "Promote (staging -> production)" run whose staging job succeeded on this SHA) and the
+# four required CI checks must have passed on it.
 name: Deploy production
 
 on:
@@ -45,11 +46,23 @@ jobs:
             exit 1
           fi
           staged="$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[].databaseId')"
+          if [[ -n "$staged" ]]; then
+            staged="deploy-staging.yml#$staged"
+          else
+            promote_runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow promote.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+            for id in $promote_runs; do
+              ok="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "success" and (.name == "deploy app to staging" or (.name | startswith("deploy app to staging /"))))] | length')"
+              if [[ "${ok:-0}" -gt 0 ]]; then
+                staged="promote.yml#$id"
+                break
+              fi
+            done
+          fi
           if [[ -z "$staged" ]]; then
-            echo "::error::$GITHUB_SHA has no successful 'Deploy staging' run. Deploy and verify staging first."
+            echo "::error::$GITHUB_SHA has no successful staging deployment from 'Deploy staging' or 'Promote (staging -> production)'. Deploy and verify staging first."
             exit 1
           fi
-          echo "CI passed and staging deployed on $GITHUB_SHA (run $staged)."
+          echo "CI passed and staging deployed on $GITHUB_SHA ($staged)."
 
   deploy:
     name: deploy app to production

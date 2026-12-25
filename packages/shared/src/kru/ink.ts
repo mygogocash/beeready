@@ -114,16 +114,48 @@ export function inkFits(stroke: InkStroke, width: number, height = 0): boolean {
   return true;
 }
 
+const renderedLineCache = new WeakMap<InkStroke, { points: InkPoint[]; line: InkPoint[] }>();
+
+function cachedRenderedLine(st: InkStroke): InkPoint[] {
+  const hit = renderedLineCache.get(st);
+  if (hit && hit.points === st.points) return hit.line;
+  const line = renderedLine(st.points, 1);
+  renderedLineCache.set(st, { points: st.points, line });
+  return line;
+}
+
+function controlBounds(points: InkPoint[]): [minX: number, minY: number, maxX: number, maxY: number] | null {
+  if (points.length === 0) return null;
+  let minX = points[0]![0];
+  let maxX = minX;
+  let minY = points[0]![1];
+  let maxY = minY;
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = points[i]!;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return [minX, minY, maxX, maxY];
+}
+
 /**
  * Indexes of strokes the eraser at `p` touches: within the radius of the line as it is drawn
  * (strokePath's curves). Strokes not shown at this page `width` (inkFits) are never touched.
  */
 export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius = ERASER_RADIUS, height = 0): number[] {
   const hits: number[] = [];
+  const px = p[0];
+  const py = p[1];
   strokes.forEach((st, i) => {
     if (!inkFits(st, width, height)) return;
     const reach = radius + st.size / 2;
-    const pts = renderedLine(st.points, 1);
+    const box = controlBounds(st.points);
+    if (!box) return;
+    // Quadratic curves stay inside their control points' convex hull, so the AABB is exact for quick-reject.
+    if (px < box[0] - reach || px > box[2] + reach || py < box[1] - reach || py > box[3] + reach) return;
+    const pts = cachedRenderedLine(st);
     for (let j = 0; j < pts.length; j++) {
       const a = pts[j];
       const b = pts[j + 1] ?? a;
@@ -143,10 +175,17 @@ export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius =
  */
 export function eraseSweep(strokes: InkStroke[], from: InkPoint, to: InkPoint, width = 0, radius = ERASER_RADIUS, height = 0): number[] {
   const hits: number[] = [];
+  const segMinX = Math.min(from[0], to[0]);
+  const segMaxX = Math.max(from[0], to[0]);
+  const segMinY = Math.min(from[1], to[1]);
+  const segMaxY = Math.max(from[1], to[1]);
   strokes.forEach((st, i) => {
     if (!inkFits(st, width, height)) return;
     const reach = radius + st.size / 2;
-    const pts = renderedLine(st.points, 1);
+    const box = controlBounds(st.points);
+    if (!box) return;
+    if (segMaxX < box[0] - reach || segMinX > box[2] + reach || segMaxY < box[1] - reach || segMinY > box[3] + reach) return;
+    const pts = cachedRenderedLine(st);
     for (let j = 0; j < pts.length; j++) {
       if (segmentsDistance(from, to, pts[j]!, pts[j + 1] ?? pts[j]!) <= reach) {
         hits.push(i);
@@ -240,14 +279,15 @@ export function parseInk(raw: unknown): InkDoc {
       (s.style === undefined || s.style === 'pen' || s.style === 'pencil' || s.style === 'marker') &&
       typeof s.color === 'string' &&
       HEX.test(s.color) &&
-      typeof s.size === 'number' &&
+      num(s.size) &&
       s.size > 0 &&
       s.size <= 64 &&
-      typeof s.w === 'number' &&
+      num(s.w) &&
       s.w > 0 &&
+      (s.h === undefined || num(s.h)) &&
       Array.isArray(s.points) &&
       s.points.length > 0 &&
-      s.points.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n))),
+      s.points.every((p) => Array.isArray(p) && p.length === 2 && p.every(num)),
   );
   const rawItems = (raw as InkDoc).items;
   const items = Array.isArray(rawItems) ? rawItems.filter(isItem) : [];

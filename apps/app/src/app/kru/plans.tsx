@@ -8,6 +8,7 @@ import { EdgeRow, LineAskBar, Loading, NoticePopup, Sticker } from '@/components
 import { BackLink, KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
 import { refreshKruMe, useKruMe } from '@/lib/kru-hooks';
+import { toastError } from '@/lib/kru-toast';
 import { useTrialDays } from '@/lib/trial-days';
 import { COMPANION_SITE_LABEL, isNativeCompanionMode, startCheckout } from '@/lib/native-checkout';
 import { chooseFreeTrial } from '@/lib/plan-pick';
@@ -105,7 +106,10 @@ export function PlanCard({
         testID={`plans-buy-${plan}`}
         accessibilityRole="button"
         disabled={disabled}
-        onPress={go}
+        onPress={(e) => {
+          e?.stopPropagation?.();
+          go();
+        }}
         className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
       >
         <PT className={`text-[15px] md:text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
@@ -295,7 +299,7 @@ export default function PlansPage() {
             phone={narrow}
             year={<PlanCard key="year" plan="year" best price={prices.year.price} list={prices.year.list} days={365} hook="ไม่ถึงวันละบาท" points={PLAN_POINTS} cta="เลือกรายปี" open={open} disabled={!!status && !canPay} username={me.profile?.username} />}
             month={<PlanCard key="month" plan="month" price={prices.month.price} days={30} hook="จ่ายครั้งเดียว ไม่ต่ออายุเอง" points={PLAN_POINTS} cta="เลือกรายเดือน" open={open} disabled={!!status && !canPay} username={me.profile?.username} />}
-            trial={<PlanCard key="free" plan="free" price={0} days={trialDays} hook="ไม่ต้องให้ข้อมูลจ่ายเงิน" points={PLAN_POINTS} cta="เริ่มใช้ฟรี" onPick={() => void chooseFreeTrial().then(() => router.replace('/kru'))} />}
+            trial={<PlanCard key="free" plan="free" price={0} days={trialDays} hook="ไม่ต้องให้ข้อมูลจ่ายเงิน" points={PLAN_POINTS} cta="เริ่มใช้ฟรี" onPick={() => void chooseFreeTrial().then(() => router.replace('/kru')).catch((e) => toastError(e, 'เริ่มทดลองใช้ฟรีไม่สำเร็จ ลองอีกครั้ง'))} />}
           />
         </View>
       ) : (

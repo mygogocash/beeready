@@ -33,6 +33,32 @@ export async function requireAdminToken<E extends { Bindings: Env }>(c: Context<
   return null;
 }
 
+export const GRANT_PLAN = 'grant';
+
+/**
+ * Single-pass join over `pass` (collapsing separate bought/grant scans) plus `promo_claim`.
+ * Expects `?1 = now` when `liveOnly` is true, and `?2 = trialFrom` in `STATE_SQL`.
+ */
+export function buildAccessJoin(liveOnly: boolean): string {
+  const filter = liveOnly ? `revoked_at IS NULL AND expires_at > ?1` : `revoked_at IS NULL`;
+  return `
+  LEFT JOIN (
+    SELECT user_id,
+           MAX(CASE WHEN plan != '${GRANT_PLAN}' THEN expires_at END) AS paid_until,
+           MAX(CASE WHEN plan = '${GRANT_PLAN}' THEN expires_at END) AS grant_until
+    FROM pass
+    WHERE ${filter}
+    GROUP BY user_id
+  ) ap ON ap.user_id = u.id
+  LEFT JOIN promo_claim pc ON pc.user_id = u.id`;
+}
+
+/** Shared learner state expression (`?1 = now`, `?2 = Bangkok trial cut-off`). */
+export const STATE_SQL = `CASE
+    WHEN ap.paid_until > ?1 THEN 'paid'
+    WHEN ap.grant_until > ?1 OR (pc.kind = 'promo' AND pc.expires_at > ?1) OR u.created_at >= ?2 THEN 'trial'
+    ELSE 'expired' END`;
+
 export type AdminOverview = {
   users: { total: number; today: number; month: number; trial: number; paid: number; expired: number };
   revenue: { month: number; orders: number; byPlan: { plan: string; orders: number; amount: number }[] };
@@ -48,42 +74,44 @@ export async function adminOverview(env: Env, now = Date.now()): Promise<AdminOv
   // A trial that started on or after this moment still has days left (whole Bangkok days, like trialStatus).
   const trialFrom = day - (trialDays - 1) * DAY;
   const db = env.DB;
-  const [users, plans, revenue, slips, free] = await Promise.all([
+  const [summaryRes, revenueRes, slipsRes, freeRes] = await db.batch([
     db
       .prepare(
-        `SELECT COUNT(*) AS total, SUM(created_at >= ?1) AS today, SUM(created_at >= ?2) AS month
-         FROM user WHERE COALESCE(is_anonymous, 0) = 0`,
-      )
-      .bind(day, month)
-      .first<{ total: number; today: number | null; month: number | null }>(),
-    db
-      .prepare(
-        `SELECT SUM(p.e IS NOT NULL) AS paid,
-                SUM(p.e IS NULL AND u.created_at >= ?2) AS trial,
-                SUM(p.e IS NULL AND u.created_at < ?2) AS expired
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN u.created_at >= ?3 THEN 1 ELSE 0 END), 0) AS today,
+                COALESCE(SUM(CASE WHEN u.created_at >= ?4 THEN 1 ELSE 0 END), 0) AS month,
+                COALESCE(SUM(CASE WHEN ${STATE_SQL} = 'paid' THEN 1 ELSE 0 END), 0) AS paid,
+                COALESCE(SUM(CASE WHEN ${STATE_SQL} = 'trial' THEN 1 ELSE 0 END), 0) AS trial,
+                COALESCE(SUM(CASE WHEN ${STATE_SQL} = 'expired' THEN 1 ELSE 0 END), 0) AS expired
          FROM user u
-         LEFT JOIN (SELECT user_id, MAX(expires_at) AS e FROM pass WHERE revoked_at IS NULL AND plan != 'grant' AND expires_at > ?1 GROUP BY user_id) p
-           ON p.user_id = u.id
+         ${buildAccessJoin(true)}
          WHERE COALESCE(u.is_anonymous, 0) = 0`,
       )
-      .bind(now, trialFrom)
-      .first<{ paid: number | null; trial: number | null; expired: number | null }>(),
+      .bind(now, trialFrom, day, month),
     db
-      .prepare(`SELECT plan, COUNT(*) AS orders, SUM(amount_thb) AS amount FROM pass WHERE created_at >= ?1 AND revoked_at IS NULL AND plan != 'grant' GROUP BY plan`)
-      .bind(month)
-      .all<{ plan: string; orders: number; amount: number }>(),
-    db.prepare(`SELECT COUNT(*) AS n FROM pp_order WHERE status = 'review'`).first<{ n: number }>(),
-    db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(roundAt(now)).first<{ n: number }>(),
+      .prepare(`SELECT plan, COUNT(*) AS orders, SUM(amount_thb) AS amount FROM pass WHERE created_at >= ?1 AND revoked_at IS NULL AND plan != '${GRANT_PLAN}' GROUP BY plan`)
+      .bind(month),
+    db.prepare(`SELECT COUNT(*) AS n FROM pp_order WHERE status = 'review'`),
+    db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(roundAt(now)),
   ]);
-  const byPlan = (revenue.results ?? []).map((r) => ({ plan: r.plan, orders: r.orders, amount: r.amount ?? 0 }));
+  const summary = summaryRes!.results[0] as
+    | { total: number; today: number; month: number; paid: number; trial: number; expired: number }
+    | undefined;
+  const byPlan = (revenueRes!.results as { plan: string; orders: number; amount: number | null }[]).map((r) => ({
+    plan: r.plan,
+    orders: r.orders,
+    amount: r.amount ?? 0,
+  }));
+  const slips = slipsRes!.results[0] as { n: number } | undefined;
+  const free = freeRes!.results[0] as { n: number } | undefined;
   return {
     users: {
-      total: users?.total ?? 0,
-      today: users?.today ?? 0,
-      month: users?.month ?? 0,
-      trial: plans?.trial ?? 0,
-      paid: plans?.paid ?? 0,
-      expired: plans?.expired ?? 0,
+      total: summary?.total ?? 0,
+      today: summary?.today ?? 0,
+      month: summary?.month ?? 0,
+      trial: summary?.trial ?? 0,
+      paid: summary?.paid ?? 0,
+      expired: summary?.expired ?? 0,
     },
     revenue: { month: byPlan.reduce((s, r) => s + r.amount, 0), orders: byPlan.reduce((s, r) => s + r.orders, 0), byPlan },
     slipsWaiting: slips?.n ?? 0,

@@ -58,12 +58,17 @@ describe("notifications", () => {
 		const first = await client.get("/api/kru/notices/prefs");
 		expect(first.body.prefs).toEqual(DEFAULT_NOTICE_PREFS);
 		expect(first.body.has).toEqual({ line: false, email: true });
-		const row = await env.DB.prepare("SELECT study_on, study_min FROM notice_pref WHERE user_id = ?").bind(userId).first();
-		expect(row).toEqual({ study_on: 1, study_min: 19 * 60 + 30 });
-		const put = await client.put("/api/kru/notices/prefs", { studyAt: "7.5", nudge: false });
+		const row = await env.DB.prepare("SELECT study_on, study_min, quiet_on, quiet_from_min, quiet_to_min FROM notice_pref WHERE user_id = ?").bind(userId).first();
+		expect(row).toEqual({ study_on: 1, study_min: 19 * 60 + 30, quiet_on: 1, quiet_from_min: 21 * 60, quiet_to_min: 8 * 60 });
+		const put = await client.put("/api/kru/notices/prefs", { studyAt: "7.5", nudge: false, quietFrom: "09:00", quietTo: "17:00" });
 		expect(put.status).toBe(200);
 		expect(put.body.prefs.studyAt).toBe("07:05");
 		expect(put.body.prefs.nudge).toBe(false);
+		expect(await env.DB.prepare("SELECT quiet_on, quiet_from_min, quiet_to_min FROM notice_pref WHERE user_id = ?").bind(userId).first()).toEqual({
+			quiet_on: 1,
+			quiet_from_min: 9 * 60,
+			quiet_to_min: 17 * 60,
+		});
 		expect((await client.put("/api/kru/notices/prefs", { studyAt: "25:00" })).status).toBe(400);
 		expect((await client.put("/api/kru/notices/prefs", { push: "yes" })).status).toBe(400);
 		expect((await client.post("/api/kru/notices/push", { token: "nope" })).status).toBe(400);
@@ -90,6 +95,59 @@ describe("notifications", () => {
 		await savePrefs(env.DB, late.userId, { ...DEFAULT_NOTICE_PREFS, studyAt: "22:00" });
 		await runNoticeJob(env, ns, bkk(day, "22:00"));
 		expect((await inbox(late.userId)).filter((x) => x.kind === "study")).toHaveLength(0);
+	});
+
+	it("job: quiet-hours SQL filtering does not starve an eligible learner behind 155 quiet users", async () => {
+		const now = Date.now();
+		const day = "2026-12-30";
+		const stmts: D1PreparedStatement[] = [];
+		for (let i = 0; i < 155; i++) {
+			const id = `quiet_starve_${i}`;
+			stmts.push(
+				env.DB.prepare("INSERT INTO user (id, name, email, email_verified, created_at, updated_at, is_anonymous) VALUES (?, 'Q', ?, 1, ?, ?, 0)").bind(
+					id,
+					`${id}@example.com`,
+					now - 10_000,
+					now - 10_000,
+				),
+				env.DB.prepare(
+					"INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at) VALUES (?, ?, 1, ?, 1, ?, ?, ?)",
+				).bind(
+					id,
+					JSON.stringify({ ...DEFAULT_NOTICE_PREFS, studyAt: "10:00", quiet: true, quietFrom: "09:00", quietTo: "12:00" }),
+					10 * 60,
+					9 * 60,
+					12 * 60,
+					now,
+				),
+			);
+		}
+		// Place the eligible user alphabetically after all 155 quiet users (zz_...).
+		const activeId = "zz_quiet_active";
+		stmts.push(
+			env.DB.prepare("INSERT INTO user (id, name, email, email_verified, created_at, updated_at, is_anonymous) VALUES (?, 'A', ?, 1, ?, ?, 0)").bind(
+				activeId,
+				`${activeId}@example.com`,
+				now - 10_000,
+				now - 10_000,
+			),
+			env.DB.prepare(
+				"INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at) VALUES (?, ?, 1, ?, 0, ?, ?, ?)",
+			).bind(
+				activeId,
+				JSON.stringify({ ...DEFAULT_NOTICE_PREFS, studyAt: "10:00", quiet: false, quietFrom: "09:00", quietTo: "12:00" }),
+				10 * 60,
+				9 * 60,
+				12 * 60,
+				now,
+			),
+		);
+		// Batch in chunks to stay comfortably within D1 statement limits.
+		for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
+
+		await runNoticeJob(env, ns, bkk(day, "10:00"));
+		expect((await inbox(activeId)).filter((x) => x.kind === "study")).toHaveLength(1);
+		expect((await inbox("quiet_starve_0")).filter((x) => x.kind === "study")).toHaveLength(0);
 	});
 
 	it("job: official dates 7 days before, from 08:00, once", async () => {

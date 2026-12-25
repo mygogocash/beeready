@@ -31,11 +31,11 @@ import { TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-ba
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { openCookieSettings } from '@/lib/cookie-card';
 import { openLineOa } from '@/lib/support';
-import { clearKruSessionEvicted, refreshKruMe, setKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
+import { clearKruSessionEvicted, refreshKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { useNotices } from '@/lib/kru-notices';
 import { hideToast, useKruToast } from '@/lib/kru-toast';
-import { usePushRouting } from '@/lib/push';
-import { markLiffSignedOut } from '@/lib/liff-auto-login';
+import { unregisterPushToken, usePushRouting } from '@/lib/push';
+import { signOutKru } from '@/lib/sign-out';
 import { useMaxDevices } from '@/lib/max-devices';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { isTabPage } from '@/lib/tab-layout';
@@ -185,6 +185,7 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
     setSigningOut(true);
     setSignOutFailed(null);
     try {
+      await unregisterPushToken();
       await kruApi.signOut();
     } catch (e) {
       setSignOutFailed(errorMessage(e, 'ออกจากระบบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง'));
@@ -193,8 +194,7 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
       setSigningOut(false);
     }
     onClose();
-    markLiffSignedOut();
-    setKruMe(null);
+    signOutKru({ skipPush: true });
     router.replace('/login');
   };
   return (
@@ -397,9 +397,19 @@ function TrialEndedPopup() {
   const me = useKruMe({ redirect: false, requireProfile: false });
   const path = usePathname();
   const trialDays = useTrialDays();
-  const [seen, setSeen] = useState(() => typeof sessionStorage !== 'undefined' && sessionStorage.getItem(LOCK_SEEN) === '1');
+  const [seen, setSeen] = useState(() => {
+    try {
+      return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(LOCK_SEEN) === '1';
+    } catch {
+      return false;
+    }
+  });
   const close = () => {
-    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(LOCK_SEEN, '1');
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(LOCK_SEEN, '1');
+    } catch {
+      // ignore storage errors in private mode
+    }
     setSeen(true);
   };
   const show = !!me && me.trial.state === 'expired' && !me.trial.choosingPlan && !seen && !NO_LOCK.includes(path);

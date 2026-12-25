@@ -33,22 +33,41 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    let alive = true;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     setMounted(true);
     // One retry: a failed features call used to leave LINE, Google and Apple as "เร็ว ๆ นี้" for good.
-    api.features().then(setFeatures, () => {
-      setFeatures(null);
-      setTimeout(() => api.features().then(setFeatures, () => undefined), 3000);
-    });
+    api.features().then(
+      (f) => {
+        if (alive) setFeatures(f);
+      },
+      () => {
+        if (!alive) return;
+        setFeatures(null);
+        retryTimer = setTimeout(() => {
+          api.features().then(
+            (f) => {
+              if (alive) setFeatures(f);
+            },
+            () => undefined,
+          );
+        }, 3000);
+      },
+    );
     // Already signed in (an old bookmark, the back button): go home instead of showing the form.
     // A visit that carries a notice (just verified, just deleted, sign-in error) stays.
     if (!signin && !deleted && !verified) {
       void refreshKruMe().then(
         () => {
-          if (getKruMe()?.profile) router.replace('/kru');
+          if (alive && getKruMe()?.profile) router.replace('/kru');
         },
         () => undefined,
       );
     }
+    return () => {
+      alive = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   useEffect(() => {

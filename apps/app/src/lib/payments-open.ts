@@ -4,26 +4,51 @@
  * LINE OA with the plan typed in and the team activates the pass by hand; when it turns true, plan buttons go to
  * the checkout. So switching payment on is a worker setting only, with no app release.
  */
+import type { BillingStatus } from '@beeready/shared';
 import { useEffect, useState } from 'react';
 import { api } from './api';
 
-let cached: boolean | null = null;
+let cachedStatus: BillingStatus | null = null;
+let inFlight: Promise<BillingStatus> | null = null;
 
-/** null while loading, then true/false. A failed call counts as off, so buyers are sent to LINE, never to a broken checkout. */
-export function usePaymentsOpen(): boolean | null {
-  const [open, setOpen] = useState<boolean | null>(cached);
+function loadBillingStatus(): Promise<BillingStatus> {
+  if (inFlight) return inFlight;
+  const p = api
+    .billingStatus()
+    .then((s) => {
+      cachedStatus = s;
+      return s;
+    })
+    .finally(() => {
+      if (inFlight === p) inFlight = null;
+    });
+  inFlight = p;
+  return p;
+}
+
+/** Shared billing status hook so checkout gates and form share one `/api/billing/status` fetch. */
+export function useBillingStatus(): { open: boolean | null; status: BillingStatus | null } {
+  const [state, setState] = useState<{ open: boolean | null; status: BillingStatus | null }>(() => ({
+    open: cachedStatus ? cachedStatus.enabled === true : null,
+    status: cachedStatus,
+  }));
   useEffect(() => {
     let alive = true;
-    api
-      .billingStatus()
+    loadBillingStatus()
       .then((s) => {
-        cached = s.enabled === true;
-        if (alive) setOpen(cached);
+        if (alive) setState({ open: s.enabled === true, status: s });
       })
-      .catch(() => alive && setOpen(false));
+      .catch(() => {
+        if (alive) setState({ open: false, status: null });
+      });
     return () => {
       alive = false;
     };
   }, []);
-  return open;
+  return state;
+}
+
+/** null while loading, then true/false. A failed call counts as off, so buyers are sent to LINE, never to a broken checkout. */
+export function usePaymentsOpen(): boolean | null {
+  return useBillingStatus().open;
 }

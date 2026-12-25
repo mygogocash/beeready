@@ -1,7 +1,7 @@
 import type { KruSaveRequest, KruSavedKind, KruSavedResponse } from '@beeready/shared';
 import { useEffect, useSyncExternalStore } from 'react';
 
-import { kruApi } from './kru-api';
+import { getKruExpectedUser, kruApi } from './kru-api';
 import { toastError } from './kru-toast';
 
 /**
@@ -11,6 +11,8 @@ import { toastError } from './kru-toast';
  */
 let keys = new Set<string>();
 let loaded: Promise<void> | null = null;
+let inFlight: Promise<void> | null = null;
+let savedGen = 0;
 const listeners = new Set<() => void>();
 const key = (kind: KruSavedKind, id: string) => `${kind}:${id}`;
 const emit = () => {
@@ -19,21 +21,42 @@ const emit = () => {
 
 /** Takes the server's list (the saved page calls this after its own load). */
 export function setSavedFrom(r: KruSavedResponse) {
+  inFlight = null;
+  loaded = Promise.resolve();
   keys = new Set([...r.lessons.map((l) => key('lesson', l.lessonId)), ...r.questions.map((q) => key('question', q.questionId))]);
   emit();
 }
 
-function load() {
-  loaded ??= kruApi.saved().then(setSavedFrom, () => {
-    loaded = null;
-  });
-  return loaded;
+function load(owner?: string) {
+  if (loaded) return loaded;
+  const gen = savedGen;
+  const reqOwner = owner ?? getKruExpectedUser() ?? undefined;
+  const p = kruApi
+    .saved(reqOwner)
+    .then(
+      (r) => {
+        if (gen !== savedGen || inFlight !== p) return;
+        setSavedFrom(r);
+      },
+      () => {
+        if (gen !== savedGen || inFlight !== p) return;
+        loaded = null;
+      },
+    )
+    .finally(() => {
+      if (inFlight === p) inFlight = null;
+    });
+  inFlight = p;
+  loaded = p;
+  return p;
 }
 
 /** Forgets the list (sign-out or another account). */
 export function resetSaved() {
+  savedGen += 1;
   keys = new Set();
   loaded = null;
+  inFlight = null;
   emit();
 }
 
@@ -51,7 +74,9 @@ export function useIsSaved(kind: KruSavedKind, id: string): boolean {
   );
 }
 
-export async function toggleSaved(req: Omit<KruSaveRequest, 'saved'>, saved: boolean) {
+export async function toggleSaved(req: Omit<KruSaveRequest, 'saved'>, saved: boolean, owner?: string) {
+  const gen = savedGen;
+  const reqOwner = owner ?? getKruExpectedUser() ?? undefined;
   const k = key(req.kind, req.id);
   const next = new Set(keys);
   if (saved) next.add(k);
@@ -59,8 +84,9 @@ export async function toggleSaved(req: Omit<KruSaveRequest, 'saved'>, saved: boo
   keys = next;
   emit();
   try {
-    await kruApi.setSaved({ ...req, saved });
+    await kruApi.setSaved({ ...req, saved }, reqOwner);
   } catch (e) {
+    if (gen !== savedGen) return;
     const back = new Set(keys);
     if (saved) back.delete(k);
     else back.add(k);

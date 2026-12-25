@@ -80,7 +80,6 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
   const [phase, setPhase] = useState<Phase>('checking');
   const [session, setSession] = useState<ExamSession | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [now, setNow] = useState(() => Date.now());
   // The running exam renders only after mount (it needs localStorage), so the width is known here.
   // One grid at a time keeps the grid-cell testIDs unique: side panel on tablet, sheet on phone.
   const { isTablet } = useLayout();
@@ -108,7 +107,6 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
       sessionRef.current = saved;
       enteredAtRef.current = Date.now();
       setSession(saved);
-      setNow(Date.now());
       setPhase('running');
     } else {
       // An expired exam with nothing answered is simply dropped.
@@ -116,19 +114,6 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
       setPhase('intro');
     }
   }, [mock.id, pack, hydrated, userId]);
-
-  // 1 s tick; the remaining time is always derived from the deadline.
-  useEffect(() => {
-    if (phase !== 'running') return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    const onVisible = () => setNow(Date.now());
-    if (Platform.OS === 'web') document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      if (Platform.OS === 'web') document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [phase]);
 
   // A running exam belongs to the account that started it. If that account is deleted (here or in
   // another tab) or another account takes over this tab, the exam is dropped: nothing more of it is
@@ -176,7 +161,6 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
     enteredAtRef.current = startedAt;
     writeSession(mock.id, s);
     setSession(s);
-    setNow(startedAt);
     setPhase('running');
     track('mock_start', { mock: mock.id });
   };
@@ -268,16 +252,11 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
     [exam.id, limitSec, mock.id, mock.title, questions, abandon],
   );
 
-  const remaining = session ? remainingSeconds(session.deadline, now) : limitSec;
+  const handleTimeUp = useCallback(() => finish('timeup'), [finish]);
 
   useEffect(() => {
     if (isTablet) setDialog((d) => (d === 'grid' ? null : d));
   }, [isTablet]);
-
-  // Time is up: submit what there is, show "หมดเวลา" briefly, then the results.
-  useEffect(() => {
-    if (phase === 'running' && session && remaining <= 0) finish('timeup');
-  }, [phase, session, remaining, finish]);
 
   useEffect(() => {
     if (phase !== 'timeup') return;
@@ -354,7 +333,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
             <IconButton testID="exam-close" accessibilityLabel="ออกจากการสอบ" onPress={() => setDialog('leave')}>
               <Icon name="close" />
             </IconButton>
-            <ExamTimer remaining={remaining} total={limitSec} />
+            <LiveExamTimer deadline={session.deadline} total={limitSec} active={phase === 'running'} onExpire={handleTimeUp} />
             <View className="flex-1" />
             <IconButton
               testID="exam-grid-button"
@@ -464,11 +443,11 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
         </View>
       </Sheet>
 
-      <SubmitDialog
+      <LiveSubmitDialog
         visible={dialog === 'submit'}
+        deadline={session.deadline}
         answers={session.answers}
         flags={session.flags}
-        remaining={remaining}
         onConfirm={() => finish('submit')}
         onCancel={() => setDialog(null)}
         onJump={jumpAndClose}
@@ -479,6 +458,68 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
         onContinue={() => resultHrefRef.current && router.replace(resultHrefRef.current)}
       />
     </Screen>
+  );
+}
+
+function useDeadlineSeconds(deadline: number, active: boolean, onExpire?: () => void): number {
+  const [remaining, setRemaining] = useState(() => remainingSeconds(deadline, Date.now()));
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+  const expiredRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    const tick = () => {
+      const next = remainingSeconds(deadline, Date.now());
+      setRemaining(next);
+      if (next <= 0 && expiredRef.current !== deadline) {
+        expiredRef.current = deadline;
+        onExpireRef.current?.();
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    if (Platform.OS === 'web') document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(timer);
+      if (Platform.OS === 'web') document.removeEventListener('visibilitychange', tick);
+    };
+  }, [deadline, active]);
+  return remaining;
+}
+
+function LiveExamTimer({ deadline, total, active, onExpire }: { deadline: number; total: number; active: boolean; onExpire: () => void }) {
+  const remaining = useDeadlineSeconds(deadline, active, onExpire);
+  return <ExamTimer remaining={remaining} total={total} />;
+}
+
+function LiveSubmitDialog({
+  visible,
+  deadline,
+  answers,
+  flags,
+  onConfirm,
+  onCancel,
+  onJump,
+}: {
+  visible: boolean;
+  deadline: number;
+  answers: readonly (number | null)[];
+  flags: readonly boolean[];
+  onConfirm: () => void;
+  onCancel: () => void;
+  onJump: (index: number) => void;
+}) {
+  const remaining = useDeadlineSeconds(deadline, visible);
+  return (
+    <SubmitDialog
+      visible={visible}
+      answers={answers}
+      flags={flags}
+      remaining={remaining}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      onJump={onJump}
+    />
   );
 }
 

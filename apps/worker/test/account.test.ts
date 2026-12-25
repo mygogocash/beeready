@@ -659,4 +659,31 @@ describe("download my data", () => {
 		expect(s.metaKeys).toEqual(["schema_version"]);
 		expect(s.rows.attempts).toBe(0);
 	});
+
+	it("includes deviceLogs, notices, noticePrefs, dayGrants (without team-only reason/author), and signupPlan", async () => {
+		const client = new Client();
+		const id = await signInGoogle(client, "export-ext");
+		const now = Date.now();
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO device_log (id, user_id, device, city, created_at) VALUES (?, ?, 'Mac · Chrome', 'Bangkok', ?)").bind(`dev-${id}`, id, now),
+			env.DB.prepare("INSERT INTO notice (id, user_id, kind, title, body, created_at) VALUES (?, ?, 'trial', 'Title', 'Body', ?)").bind(`ntc-${id}`, id, now),
+			env.DB.prepare("INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at) VALUES (?, '{}', 1, 1200, 1, 1320, 420, ?)").bind(id, now),
+			env.DB.prepare("INSERT INTO day_grant (id, user_id, days, reason, message, author, created_at, until) VALUES (?, ?, 7, 'internal-secret-reason', 'Welcome gift', 'admin-bob', ?, ?)").bind(`gr-${id}`, id, now, now + 7 * 86_400_000),
+			env.DB.prepare("INSERT INTO signup_plan (user_id, plan, created_at) VALUES (?, 'year', ?)").bind(id, now),
+		]);
+		const res = await client.get<any>(exportPath(id));
+		expect(res.status).toBe(200);
+		expect(res.body.account.deviceLogs.length).toBeGreaterThanOrEqual(2);
+		expect(res.body.account.deviceLogs).toEqual(
+			expect.arrayContaining([expect.objectContaining({ device: "Mac · Chrome", city: "Bangkok" })]),
+		);
+		expect(res.body.account.notices).toHaveLength(1);
+		expect(res.body.account.noticePrefs).toMatchObject({ studyOn: true, studyMin: 1200, quietOn: true, quietFromMin: 1320, quietToMin: 420 });
+		expect(res.body.account.dayGrants).toEqual([
+			expect.objectContaining({ id: `gr-${id}`, days: 7, message: "Welcome gift" }),
+		]);
+		expect(JSON.stringify(res.body)).not.toContain("internal-secret-reason");
+		expect(JSON.stringify(res.body)).not.toContain("admin-bob");
+		expect(res.body.account.signupPlan).toMatchObject({ plan: "year", freeAt: null });
+	});
 });

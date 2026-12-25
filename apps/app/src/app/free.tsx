@@ -58,7 +58,6 @@ export default function FreeRoundScreen() {
   const [data, setData] = useState<FreeRoundResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [skew, setSkew] = useState(0);
-  const [left, setLeft] = useState(0);
   const [stage, setStage] = useState<Stage>('intro');
   const [starting, setStarting] = useState(false);
   const [answers, setAnswers] = useState<(number | null)[]>([]);
@@ -70,7 +69,7 @@ export default function FreeRoundScreen() {
     funnel('free_start');
     setStartedAt(Date.now());
     setToken(undefined);
-    api.freeRoundStart().then((t) => setToken(t.token), () => undefined);
+    api.freeRoundStart(player || undefined).then((t) => setToken(t.token), () => undefined);
   };
   const [profile, setProfile] = useState<FreePlayerProfile>({});
   const [rank, setRank] = useState<FreeRankResponse | null>(null);
@@ -96,7 +95,7 @@ export default function FreeRoundScreen() {
           setIndex(kept.index);
           setStartedAt(kept.startedAt);
           setProfile(profileKept);
-          api.freeRoundStart().then((t) => setToken(t.token), () => undefined);
+          api.freeRoundStart(player || undefined).then((t) => setToken(t.token), () => undefined);
           setStage((s) => (s === 'intro' ? 'test' : s));
         }
       })
@@ -114,25 +113,25 @@ export default function FreeRoundScreen() {
   }
   useEffect(load, []);
 
-
-  // Countdown to the end of the open round; at zero the next round is fetched and the visitor starts over.
+  // Expire the open round without re-rendering the entire screen every second.
   const endsAt = data?.current.endsAt ?? 0;
   useEffect(() => {
     if (!endsAt) return;
-    let reloaded = false;
-    const tick = () => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
       const ms = endsAt - (Date.now() + skew);
-      setLeft(ms);
-      if (ms <= 0 && !reloaded) {
-        reloaded = true;
+      if (ms <= 0) {
         setStage('intro');
         setIndex(0);
         load();
+        return;
       }
+      timer = setTimeout(schedule, Math.min(ms, 2_147_483_647));
     };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
+    schedule();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
   }, [endsAt, skew]);
 
   const round = data?.current ?? null;
@@ -170,7 +169,7 @@ export default function FreeRoundScreen() {
         ) : stage === 'intro' && !(starting && !round) ? (
           // Shown before the round loads, so the page has its text in the exported HTML: search
           // engines read that, and robots.txt keeps them away from /api.
-          <Intro left={round ? left : null} onStart={() => (round ? start(round) : setStarting(true))} />
+          <Intro endsAt={round ? endsAt : null} skew={skew} onStart={() => (round ? start(round) : setStarting(true))} />
         ) : !round ? (
           <Loading />
         ) : stage === 'pre' ? (
@@ -196,14 +195,40 @@ export default function FreeRoundScreen() {
             }}
           />
         ) : stage === 'return' && rank?.me ? (
-          <Result round={round} answers={rank.me.answers} rank={rank} returning left={left} />
+          <Result round={round} answers={rank.me.answers} rank={rank} returning endsAt={endsAt} skew={skew} />
         ) : (
-          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile, token }} left={left} />
+          <Result round={round} answers={answers} play={{ player, durationMs: Date.now() - startedAt, profile, token }} endsAt={endsAt} skew={skew} />
         )}
         {!failed && (round || (stage === 'intro' && !starting)) && stage !== 'pre' && stage !== 'test' ? <><Byline className={stage === 'intro' ? 'pb-1' : 'pt-10'} />{Platform.OS === 'web' ? <CookieLink /> : null}</> : null}
       </View>
     </Screen>
   );
+}
+
+/** Leaf 1-second timer hook so countdown displays never re-render parent screens. */
+function useRoundCountdown(endsAt: number | null, skew: number): string {
+  const [text, setText] = useState(() => (endsAt ? countdown(endsAt - (Date.now() + skew)) : '--:--:--'));
+  useEffect(() => {
+    if (!endsAt) {
+      setText('--:--:--');
+      return;
+    }
+    const tick = () => setText(countdown(endsAt - (Date.now() + skew)));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [endsAt, skew]);
+  return text;
+}
+
+function RoundCountdown({ endsAt, skew }: { endsAt: number | null; skew: number }) {
+  const text = useRoundCountdown(endsAt, skew);
+  return <T className="text-sm" style={{ color: C.muted }} testID="free-round-countdown">⏱ ชุดใหม่เปิดใน {text}</T>;
+}
+
+function LiveRankHead({ endsAt, skew }: { endsAt: number; skew: number }) {
+  const text = useRoundCountdown(endsAt, skew);
+  return <RankHead resetIn={text} />;
 }
 
 /** The way back to the cookie choice: at the end of the page. */
@@ -225,7 +250,7 @@ function Tile({ big, small }: { big: string; small: string }) {
   );
 }
 
-function Intro({ left, onStart }: { left: number | null; onStart: () => void }) {
+function Intro({ endsAt, skew, onStart }: { endsAt: number | null; skew: number; onStart: () => void }) {
   // First visit: the cookie card is open at the bottom. The page keeps its button above the card.
   const card = useCookieCardSpace();
   const phone = useWindowDimensions().width < 700;
@@ -266,7 +291,7 @@ function Intro({ left, onStart }: { left: number | null; onStart: () => void }) 
         <Fx kind="rise" delay={980} style={{ width: '100%' }}>
           <FreeButton label="เริ่มทำ" onPress={onStart} testID="free-round-start" className="w-full" shine />
         </Fx>
-        <T className="text-sm" style={{ color: C.muted }} testID="free-round-countdown">⏱ ชุดใหม่เปิดใน {left === null ? '--:--:--' : countdown(left)}</T>
+        <RoundCountdown endsAt={endsAt} skew={skew} />
       </View>
     </View>
   );
@@ -335,7 +360,8 @@ function Result({
   play,
   rank: given,
   returning,
-  left,
+  endsAt,
+  skew,
 }: {
   round: FreeRound;
   answers: (number | null)[];
@@ -344,7 +370,8 @@ function Result({
   rank?: FreeRankResponse;
   /** Same-day return: the ranking first, then this result. */
   returning?: boolean;
-  left: number;
+  endsAt: number;
+  skew: number;
 }) {
   const signedIn = !!useKruMe({ redirect: false, requireProfile: false });
   const [graded, setGraded] = useState<FreeRoundGradeResponse | null>(null);
@@ -390,7 +417,7 @@ function Result({
 
   const ranking = rank ? (
     <View className={returning ? 'pt-1' : 'mt-9'} testID="free-rank-section">
-      <RankHead resetIn={countdown(left)} />
+      <LiveRankHead endsAt={endsAt} skew={skew} />
       <Fx kind="card" delay={returning ? 150 : 700}>{rank.open ? <RankBoard rank={rank} /> : <RankLock rank={rank} />}</Fx>
     </View>
   ) : null;
@@ -462,7 +489,7 @@ function Result({
                   className="text-xs"
                   style={{ color: C.muted }}
                   {...mathText(
-                    `${!r.correct ? `คำตอบของคุณ: ${mine == null ? '—' : CHOICE_LETTERS[mine]} · ` : ''}คำตอบที่ถูก: ${CHOICE_LETTERS[r.answerIndex]}. ${q.choices[r.answerIndex]}`,
+                    `${!r.correct ? `คำตอบของคุณ: ${mine == null ? '—' : CHOICE_LETTERS[mine]}` : ''}${r.answerIndex !== undefined ? `${!r.correct ? ' · ' : ''}คำตอบที่ถูก: ${CHOICE_LETTERS[r.answerIndex]}. ${q.choices[r.answerIndex]}` : ''}`,
                     'text-xs',
                     { color: C.muted },
                   )}
@@ -539,6 +566,17 @@ const SUBJECT_DOTS = [C.sky, '#FFC7A1', '#C9B6F2', '#8FE0AE', '#FF9FB2'];
 /** The round score ring: honey arc (green once passed) on a soft track, the % counting up inside. */
 function ScoreRing({ pct, sparks }: { pct: number; sparks: boolean }) {
   const col = pct >= 60 ? '#3FA66B' : C.honey;
+  if (Platform.OS !== 'web') {
+    return (
+      <View
+        className="relative h-[104px] w-[104px] items-center justify-center rounded-full md:h-[140px] md:w-[140px]"
+        style={{ borderWidth: 10, borderColor: col, backgroundColor: C.cocoa }}
+      >
+        <Score pct={pct} className="text-[28px] font-bold md:text-[40px]" testID="free-round-score" />
+        {sparks ? <Sparks /> : null}
+      </View>
+    );
+  }
   return (
     <View className="relative h-[104px] w-[104px] items-center justify-center rounded-full md:h-[140px] md:w-[140px]" style={{ backgroundImage: `conic-gradient(${col} 0 ${pct}%, #ffffff26 ${pct}% 100%)` } as object}>
       <View className="absolute inset-[10px] rounded-full md:inset-[12px]" style={{ backgroundColor: C.cocoa }} />

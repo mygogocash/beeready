@@ -77,7 +77,7 @@ async function adminBank(env: Env): Promise<BankCache> {
     const byTrack = new Map<string, { id: string; subjectId: string }[]>();
     for (let i = 0; i < live.length; i += 10) {
       const batch = live.slice(i, i + 10);
-      const shards = await Promise.all(batch.map((t) => loadKruR2Track(env, t.id, t)));
+      const shards = await Promise.all(batch.map((t) => loadKruR2Track(env, t.id, t, Date.now(), { cache: false })));
       shards.forEach((shard, j) => {
         const qs = shard?.questions ?? [];
         byTrack.set(batch[j]!.id, qs.map((q) => ({ id: q.id, subjectId: q.subjectId })));

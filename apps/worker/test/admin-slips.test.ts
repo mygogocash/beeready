@@ -131,6 +131,30 @@ describe("admin slips", () => {
 		const r = await admin("GET", `/admin/slips/${under2}`);
 		expect(r.body).toMatchObject({ status: "rejected", reason: "refunded", refundThb: 30 });
 		expect((await admin("GET", "/admin/slips?tab=mismatch")).body.counts.mismatch).toBe(0);
+
+		// Reject spoofed non-image bytes even when Content-Type says image/jpeg.
+		const badForm = new FormData();
+		badForm.set("action", "topup");
+		badForm.set("author", "L");
+		badForm.set("file", new File([new TextEncoder().encode("not-a-jpeg")], "fake.jpg", { type: "image/jpeg" }));
+		const underBad = await order(user, "rejected", "amount", 35);
+		expect((await admin("POST", `/admin/slips/${underBad}/resolve`, badForm)).status).toBe(415);
+
+		// Replay protection via slip_ref_hash on grant and refund.
+		const hashConsumed = "a".repeat(64);
+		await env.DB.prepare("INSERT INTO used_slip (trans_ref_hash, created_at) VALUES (?, ?)").bind(hashConsumed, Date.now()).run();
+		const replayOrder = await order(user, "rejected", "amount", 50);
+		await env.DB.prepare("UPDATE pp_order SET slip_ref_hash = ? WHERE id = ?").bind(hashConsumed, replayOrder).run();
+		const dupRes = await admin("POST", `/admin/slips/${replayOrder}/resolve`, form("grant", false));
+		expect(dupRes.status).toBe(409);
+		expect(dupRes.body).toEqual({ error: "duplicate" });
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM pass WHERE id = ?").bind(replayOrder).first("n")).toBe(0);
+
+		const hashFresh = "b".repeat(64);
+		const freshRefund = await order(user, "rejected", "amount", 20);
+		await env.DB.prepare("UPDATE pp_order SET slip_ref_hash = ? WHERE id = ?").bind(hashFresh, freshRefund).run();
+		expect((await admin("POST", `/admin/slips/${freshRefund}/resolve`, form("refund"))).status).toBe(200);
+		expect(await env.DB.prepare("SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?").bind(hashFresh).first()).not.toBeNull();
 	});
 
 	it("counts people per exam set and reports per question for the set table", async () => {

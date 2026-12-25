@@ -9,8 +9,15 @@ import type { LearningSetting, OfficialDate, Pricing, PromoSetting, SessionSetti
 export const metadata = { title: 'ตั้งค่าธุรกิจ' }
 
 export default async function SettingsPage() {
-  const staff = await requireStaff()
-  const rows = await staff.payload.find({ collection: 'kru-settings', pagination: false, depth: 0, ...as(staff) })
+  const staff = await requireStaff('admin')
+  const [rows, usage] = await Promise.all([
+    staff.payload.find({ collection: 'kru-settings', pagination: false, depth: 0, ...as(staff) }),
+    workerAdmin(
+      process.env as Record<string, string | undefined>,
+      'promos/usage',
+      (b): b is { taken: Record<string, number> } => !!b && typeof b === 'object' && !!(b as { taken?: unknown }).taken && typeof (b as { taken?: unknown }).taken === 'object',
+    ),
+  ])
   const byKey = new Map(rows.docs.map((r) => [r.key, r]))
   const get = <T,>(key: (typeof SETTING_KEYS)[number]) => ({ value: (byKey.get(key)?.value ?? defaultSetting(key)) as T, version: byKey.get(key)?.updatedAt ?? null, saved: byKey.has(key) })
   const dates = get<OfficialDate[]>('official-dates')
@@ -23,11 +30,6 @@ export default async function SettingsPage() {
   const promo = get<PromoSetting>('promo')
   const sessions = get<SessionSetting>('sessions')
   const learning = get<LearningSetting>('learning')
-  const usage = await workerAdmin(
-    process.env as Record<string, string | undefined>,
-    'promos/usage',
-    (b): b is { taken: Record<string, number> } => !!b && typeof b === 'object' && !!(b as { taken?: unknown }).taken && typeof (b as { taken?: unknown }).taken === 'object',
-  )
   return (
     <>
       <PageHeader icon="sliders" title="ตั้งค่าธุรกิจ" description="ตัวเลขที่ผู้ใช้เห็น แก้ที่นี่ได้เลยไม่ต้องแก้โค้ด ถ้ายังไม่บันทึก แอปใช้ค่าเริ่มต้น" />

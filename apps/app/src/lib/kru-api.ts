@@ -56,6 +56,11 @@ export function setKruExpectedUser(id: string | null) {
   expectedUser = id;
 }
 
+/** Current expected learner id for X-Kru-User (avoids circular imports with kru-hooks). */
+export function getKruExpectedUser(): string | null {
+  return expectedUser;
+}
+
 /** Subscribed by kru-hooks so any 401 session_evicted across /api/kru/* opens the popup. */
 export function onKruSessionEvicted(fn: () => void): () => void {
   sessionEvictedListeners.add(fn);
@@ -225,8 +230,8 @@ export const kruApi = {
   recordSource: (src: { ref?: string; utmSource?: string; utmMedium?: string; utmCampaign?: string }) =>
     request<{ saved: boolean }>('POST', `${K}/source`, src, undefined, WRITE_DEADLINE_MS),
   /** บันทึกไว้: saved lessons and questions. */
-  saved: () => request<KruSavedResponse>('GET', `${K}/saved`, undefined, undefined, READ_DEADLINE_MS),
-  setSaved: (b: KruSaveRequest) => request<{ saved: boolean }>('PUT', `${K}/saved`, b, undefined, WRITE_DEADLINE_MS),
+  saved: (owner?: string) => request<KruSavedResponse>('GET', `${K}/saved`, undefined, owner, READ_DEADLINE_MS),
+  setSaved: (b: KruSaveRequest, owner?: string) => request<{ saved: boolean }>('PUT', `${K}/saved`, b, owner, WRITE_DEADLINE_MS),
   /** Live username check while typing (public): `available` false with `error` when malformed. */
   usernameAvailable: (u: string) =>
     request<{ username: string; available: boolean; error?: string }>('GET', `${K}/username?u=${encodeURIComponent(u)}`, undefined, undefined, READ_DEADLINE_MS),
@@ -236,10 +241,10 @@ export const kruApi = {
   // `owner`: the learner the page shows; refused (409 account_changed) if the session is someone else's.
   analysis: (owner?: string) => request<KruAnalysisResponse>('GET', `${K}/analysis`, undefined, owner, READ_DEADLINE_MS),
   // Notifications (L, 2026-12-21): inbox, settings, this phone's push token.
-  notices: () => request<KruNoticesResponse>('GET', `${K}/notices`, undefined, undefined, READ_DEADLINE_MS),
-  readNotices: (ids?: string[]) => request<null>('POST', `${K}/notices/read`, ids ? { ids } : {}, undefined, WRITE_DEADLINE_MS),
-  noticePrefs: () => request<NoticeSettings>('GET', `${K}/notices/prefs`, undefined, undefined, READ_DEADLINE_MS),
-  saveNoticePrefs: (p: Partial<NoticePrefs>) => request<NoticeSettings>('PUT', `${K}/notices/prefs`, p, undefined, WRITE_DEADLINE_MS),
+  notices: (owner?: string) => request<KruNoticesResponse>('GET', `${K}/notices`, undefined, owner, READ_DEADLINE_MS),
+  readNotices: (ids?: string[], owner?: string) => request<null>('POST', `${K}/notices/read`, ids ? { ids } : {}, owner, WRITE_DEADLINE_MS),
+  noticePrefs: (owner?: string) => request<NoticeSettings>('GET', `${K}/notices/prefs`, undefined, owner, READ_DEADLINE_MS),
+  saveNoticePrefs: (p: Partial<NoticePrefs>, owner?: string) => request<NoticeSettings>('PUT', `${K}/notices/prefs`, p, owner, WRITE_DEADLINE_MS),
   savePushToken: (token: string, platform: string) => request<null>('POST', `${K}/notices/push`, { token, platform }, undefined, WRITE_DEADLINE_MS),
   deletePushToken: (token: string) => request<null>('DELETE', `${K}/notices/push`, { token }, undefined, WRITE_DEADLINE_MS),
   calendar: (owner?: string) => request<KruCalendarResponse>('GET', `${K}/calendar`, undefined, owner, READ_DEADLINE_MS),
