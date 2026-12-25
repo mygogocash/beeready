@@ -63,8 +63,8 @@ describe('drive-mapper: category/subtype & major mappings', () => {
     expect(topics).toEqual(new Set(['a-teacher-admin', 'a-teacher-governance', 'a-teacher-procedure', 'a-teacher-conduct']));
   });
 
-  it('maps all 14 MAJOR_01..MAJOR_14 codes to major-01..major-14 and b-major-01..b-major-14', () => {
-    expect(KRU_MAJORS).toHaveLength(14);
+  it('maps all MAJOR_01..MAJOR_15 codes to major-01..major-15 and b-major-01..b-major-15', () => {
+    expect(KRU_MAJORS).toHaveLength(15);
     for (const major of KRU_MAJORS) {
       const mapped = resolveDriveMapping(major.code, `${major.id}_any_subtype`);
       expect(mapped).toEqual({
@@ -267,11 +267,11 @@ describe('drive-mapper: bundle generation & R2 schema guards', () => {
     expect(isKruR2Manifest({ ...bundle.manifest, sets: [{ ...s0, order: 0 }] })).toBe(true);
     expect(isKruR2Manifest({ ...bundle.manifest, sets: [{ ...s0, order: -1 }] })).toBe(false);
     expect(isKruR2Manifest({ ...bundle.manifest, sets: [{ ...s0, order: 1.5 }] })).toBe(false);
-    expect(bundle.tracks.length).toBe(21);
+    expect(bundle.tracks.length).toBe(7 + KRU_MAJORS.length);
     for (const shard of bundle.tracks) {
       expect(isKruR2TrackShard(shard)).toBe(true);
     }
-    expect(bundle.manifest.totalQuestions).toBe(38);
+    expect(bundle.manifest.totalQuestions).toBe(24 + KRU_MAJORS.length);
     expect(bundle.manifest.flashcardCount).toBe(1);
     expect(verifyDriveImportBundle(bundle)).toEqual([]);
 
@@ -281,7 +281,7 @@ describe('drive-mapper: bundle generation & R2 schema guards', () => {
     }
 
     const majorSets = bundle.manifest.sets.filter((s) => s.majorId !== undefined);
-    expect(majorSets).toHaveLength(14);
+    expect(majorSets).toHaveLength(KRU_MAJORS.length);
     expect(validateKruCatalog({ ...KRU_CATALOG, sets: [...KRU_CATALOG.sets, ...bundle.manifest.sets] })).toEqual([]);
   });
 
