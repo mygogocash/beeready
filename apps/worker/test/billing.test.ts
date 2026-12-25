@@ -296,6 +296,16 @@ describe("webhook", () => {
 });
 
 describe("in-app Payment Element", () => {
+	it("leaves PromptPay out of the card form and keeps its own idempotency key", async () => {
+		const { client, id } = await signedInUser("card0");
+		const checkoutKey = crypto.randomUUID();
+		expect((await client.post("/api/billing/intent", { plan: "month", userId: id, checkoutKey })).status).toBe(200);
+		expect((await client.post("/api/billing/intent", { plan: "month", userId: id, checkoutKey, method: "card" })).status).toBe(200);
+		expect(state.checkoutParams.at(-1)).toMatchObject({ automatic_payment_methods: { enabled: true }, excluded_payment_method_types: ["promptpay"] });
+		expect(state.checkoutParams.at(-1).payment_method_types).toBeUndefined();
+		expect((await client.post("/api/billing/intent", { plan: "month", userId: id, method: "promptpay" })).status).toBe(400);
+	});
+
 	it("creates an automatic_payment_methods intent (card & Stripe PromptPay) and the webhook grants the pass once", async () => {
 		const { client, id } = await signedInUser("card1");
 		const res = await client.post("/api/billing/intent", { plan: "year", userId: id });
@@ -307,6 +317,7 @@ describe("in-app Payment Element", () => {
 			metadata: { user_id: id, plan: "year", source: "element" },
 		});
 		expect(state.checkoutParams[0].allowed_payment_method_types).toBeUndefined();
+		expect(state.checkoutParams[0].excluded_payment_method_types).toBeUndefined();
 		const pi = {
 			id: "pi_promptpay_1",
 			object: "payment_intent",

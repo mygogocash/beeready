@@ -290,19 +290,22 @@ export async function createCardIntent(
   user: BillingUser,
   plan: PassPlan,
   checkoutKey?: string,
+  method?: 'card',
 ): Promise<{ clientSecret: string; publishableKey: string; price: number } | { error: string; status: 400 | 502 | 503 }> {
   if (user.isAnonymous) return { error: 'account_required', status: 400 };
   if (!env.STRIPE_PUBLISHABLE_KEY) return { error: 'card_off', status: 503 };
   await loadSettings(env.DB);
   const price = plan === 'year' ? activePricing().year : activePricing().month;
   const keySuffix = checkoutKey && UUID_RE.test(checkoutKey) ? checkoutKey.toLowerCase() : crypto.randomUUID();
-  const idempotencyKey = `beeready-intent-${user.id}-${plan}-${price}-${keySuffix}`;
+  const idempotencyKey = `beeready-intent-${user.id}-${plan}-${price}-${keySuffix}${method ? `-${method}` : ''}`;
   try {
     const pi = await stripeFor(env).paymentIntents.create(
       {
         amount: price * 100,
         currency: 'thb',
         automatic_payment_methods: { enabled: true },
+        // The checkout shows the PromptPay QR itself, so its card form must not offer PromptPay again.
+        ...(method === 'card' ? { excluded_payment_method_types: ['promptpay' as const] } : {}),
         description: NAMES[plan],
         ...(user.email && !PLACEHOLDER_EMAIL.test(user.email) ? { receipt_email: user.email } : {}),
         metadata: { user_id: user.id, plan, source: 'element' },
@@ -451,14 +454,15 @@ export function billingRoutes<E extends { Bindings: Env }>(
     const user = await requireUser(c, { fresh: true });
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
     if (!(await c.env.BILLING_LIMIT.limit({ key: user.id })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
-    const parsed = await readJsonLimited<{ plan?: unknown; userId?: unknown; checkoutKey?: unknown }>(c.req.raw, JSON_MAX_BYTES);
+    const parsed = await readJsonLimited<{ plan?: unknown; userId?: unknown; checkoutKey?: unknown; method?: unknown }>(c.req.raw, JSON_MAX_BYTES);
     if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_plan' }, parsed.tooLarge ? 413 : 400, noStore);
     const body = parsed.data;
     if (body?.plan !== 'month' && body?.plan !== 'year') return c.json({ error: 'invalid_plan' }, 400, noStore);
     if (typeof body.userId === 'string' && body.userId !== user.id) return c.json({ error: 'account_changed' }, 409, noStore);
     if (body.checkoutKey !== undefined && (typeof body.checkoutKey !== 'string' || !UUID_RE.test(body.checkoutKey))) return c.json({ error: 'invalid_checkout_key' }, 400, noStore);
+    if (body.method !== undefined && body.method !== 'card') return c.json({ error: 'invalid_method' }, 400, noStore);
     if (!user.isAnonymous && !(await hasUsername(c.env.DB, user.id))) return c.json({ error: 'username_required' }, 409, noStore);
-    const result = await createCardIntent(c.env, user, body.plan, body.checkoutKey as string | undefined);
+    const result = await createCardIntent(c.env, user, body.plan, body.checkoutKey as string | undefined, body.method);
     if ('error' in result) return c.json({ error: result.error }, result.status, noStore);
     return c.json(result, 200, noStore);
   });

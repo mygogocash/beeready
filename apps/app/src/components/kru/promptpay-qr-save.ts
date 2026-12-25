@@ -1,11 +1,14 @@
 export const PROMPTPAY_CARD_WIDTH = 720;
 export const PROMPTPAY_CARD_HEIGHT = 992;
+const LOGO_URL = '/brand/BeeReady-Color.svg';
 
 export interface PromptPayCardOptions {
   qrSvg: string;
   amount: number;
   orderId: string;
-  /** Optional logo URL drawn inside the header badge (never over the QR matrix). */
+  /** The receiver the bank app shows. Given for a Stripe QR, which has no fixed 15-minute life. */
+  receiver?: string;
+  /** Another logo for the header (the BeeReady logo when left out), 11:3. Never over the QR matrix. */
   logoUrl?: string;
 }
 
@@ -131,7 +134,7 @@ function extractEmbeddedQr(qrSvg: string): { viewBox: string; inner: string } {
  * Builds a crisp, branded BeeReady PromptPay SVG card suitable for high-DPI PNG export.
  * All dynamic text values are XML-escaped and embedded QR markup is sanitized.
  */
-export function buildPromptPayCardSvg(opts: { qrSvg: string; amount: number; orderId: string }): string {
+export function buildPromptPayCardSvg(opts: { qrSvg: string; amount: number; orderId: string; receiver?: string }): string {
   const { viewBox, inner } = extractEmbeddedQr(opts.qrSvg);
   const amountText = escapeXml(formatPromptPayAmount(opts.amount));
   const orderRefText = escapeXml(formatOrderRef(opts.orderId));
@@ -159,7 +162,7 @@ export function buildPromptPayCardSvg(opts: { qrSvg: string; amount: number; ord
     `<text x="360" y="832" text-anchor="middle" fill="#2B1A10" font-family="${font}" font-size="56" font-weight="700">${amountText}</text>`,
     `<line x1="160" y1="858" x2="560" y2="858" stroke="#DCC5B6" stroke-width="2" stroke-dasharray="8 8"/>`,
     `<text x="360" y="892" text-anchor="middle" fill="#5E3B26" font-family="${font}" font-size="22" font-weight="700">Ref: ${orderRefText}</text>`,
-    `<text x="360" y="924" text-anchor="middle" fill="#8A5A3B" font-family="${font}" font-size="18" font-weight="700">สแกนและชำระภายใน 15 นาที</text>`,
+    `<text x="360" y="924" text-anchor="middle" fill="#8A5A3B" font-family="${font}" font-size="18" font-weight="700">${opts.receiver ? `ผู้รับ ${escapeXml(opts.receiver)}` : 'สแกนและชำระภายใน 15 นาที'}</text>`,
     `<text x="360" y="952" text-anchor="middle" fill="#8A7767" font-family="${font}" font-size="18" font-weight="400">เปิดแอปธนาคาร &gt; สแกนจากรูป</text>`,
     `</svg>`,
   ].join('');
@@ -173,20 +176,6 @@ function loadImage(src: string, crossOrigin?: string): Promise<HTMLImageElement>
     img.onerror = () => reject(new Error('image-load-failed'));
     img.src = src;
   });
-}
-
-function drawRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
 }
 
 /** Converts a Blob to a base64 data URL (used for long-press `<img>` preview in WebViews). */
@@ -204,7 +193,7 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
 
 /**
  * Renders the branded PromptPay SVG card to a high-DPI PNG Blob on an offscreen `<canvas>`.
- * Optional `logoUrl` overlays cleanly inside the header badge so the QR stays 100% scannable.
+ * The logo sits in the header only, so the QR stays 100% scannable.
  */
 export async function renderPromptPayPngBlob(opts: PromptPayCardOptions): Promise<Blob> {
   const svg = buildPromptPayCardSvg(opts);
@@ -220,17 +209,14 @@ export async function renderPromptPayPngBlob(opts: PromptPayCardOptions): Promis
     if (!ctx) throw new Error('canvas-2d-unavailable');
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    if (opts.logoUrl) {
-      try {
-        const logo = await loadImage(opts.logoUrl, 'anonymous');
-        ctx.save();
-        drawRoundedRect(ctx, 216 * scale, 48 * scale, 60 * scale, 60 * scale, 18 * scale);
-        ctx.clip();
-        ctx.drawImage(logo, 216 * scale, 48 * scale, 60 * scale, 60 * scale);
-        ctx.restore();
-      } catch {
-        // Keep the built-in vector mark if the optional logo cannot be loaded.
-      }
+    try {
+      // The real logo over the drawn stand-in, which stays only when the file cannot be loaded.
+      const logo = await loadImage(opts.logoUrl ?? LOGO_URL, 'anonymous');
+      ctx.fillStyle = '#FFF6DC';
+      ctx.fillRect(200 * scale, 34 * scale, 340 * scale, 90 * scale);
+      ctx.drawImage(logo, 210 * scale, 38 * scale, 300 * scale, 82 * scale);
+    } catch {
+      // Keep the stand-in.
     }
 
     return await new Promise<Blob>((resolve, reject) => {

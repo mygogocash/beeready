@@ -14,6 +14,14 @@ const SAMPLE_QR =
   '<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 198 198" preserveAspectRatio="xMinYMin meet"><rect width="100%" height="100%" fill="white" cx="0" cy="0"/><path d="M0,0l6,0 0,6 -6,0 0,-6z" stroke="transparent" fill="black"/></svg>';
 
 describe('buildPromptPayCardSvg', () => {
+  it('names the receiver of a Stripe QR instead of the 15-minute line', () => {
+    const base = { qrSvg: SAMPLE_QR, amount: 45, orderId: 'pi_1' };
+    const svg = buildPromptPayCardSvg({ ...base, receiver: 'A & B LTD' });
+    expect(svg).toContain('ผู้รับ A &amp; B LTD');
+    expect(svg).not.toContain('15 นาที');
+    expect(buildPromptPayCardSvg(base)).toContain('15 นาที');
+  });
+
   it('returns a valid branded SVG card containing the embedded QR and exact THB amount', () => {
     const svg = buildPromptPayCardSvg({
       qrSvg: SAMPLE_QR,
