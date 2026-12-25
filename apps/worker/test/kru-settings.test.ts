@@ -6,7 +6,7 @@ import { KRU_CATALOG, kruSet } from "@beeready/shared";
 import worker from "../src/index";
 import { activeLearning, activeOfficialDates, activePricing, forgetSettings, loadSettings, maxDevices, parseSetting, saveSetting, withSetting } from "../src/kru/settings";
 import { promoConfig } from "../src/promo";
-import { ORIGIN } from "./helpers";
+import { Client, ORIGIN } from "./helpers";
 
 type Env = Parameters<typeof worker.fetch>[1];
 type IncomingRequest = Parameters<typeof worker.fetch>[0];
@@ -115,5 +115,20 @@ describe("exam settings from the admin", () => {
 
 		await env.DB.prepare("DELETE FROM kru_setting WHERE key IN ('sessions', 'learning')").run();
 		forgetSettings();
+	});
+
+	it("handles concurrent requests on settings cache miss without cross-request I/O errors", async () => {
+		forgetSettings();
+		const responses = await Promise.all([
+			new Client().get("/api/promo?guest=1"),
+			new Client().get("/api/billing/status"),
+			new Client().get("/api/promo?guest=1"),
+			new Client().get("/api/billing/status"),
+			new Client().get("/api/promo?guest=1"),
+			new Client().get("/api/billing/status"),
+		]);
+		for (const res of responses) {
+			expect(res.status).toBe(200);
+		}
 	});
 });
