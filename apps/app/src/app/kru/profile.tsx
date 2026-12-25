@@ -309,12 +309,14 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   const [username, setUsername] = useState(profile.username ?? '');
   const uname = useUsernameCheck(username, profile.username ?? '');
   const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
-  // A major with no ภาค ข set yet shows as "coming soon" (only once the live catalog is in).
+  // A major with no ภาค ข set yet shows as "coming soon", only once the live catalog is in and at least
+  // one major has sets (a catalog with no major sets at all, e.g. a fresh dev setup, locks nothing).
   const { catalog, loaded: catalogLoaded } = useKruCatalog();
-  const readyMajors = useMemo(
-    () => (catalogLoaded ? new Set(catalog.sets.filter((x) => x.partId === 'b' && x.majorId).map((x) => x.majorId as string)) : undefined),
-    [catalog, catalogLoaded],
-  );
+  const readyMajors = useMemo(() => {
+    if (!catalogLoaded) return undefined;
+    const ready = new Set(catalog.sets.filter((x) => x.partId === 'b' && x.majorId).map((x) => x.majorId as string));
+    return ready.size > 0 ? ready : undefined;
+  }, [catalog, catalogLoaded]);
   const [bd, setBd] = useState(() => {
     if (!profile.birthday) return { d: '', m: '', y: '' };
     const [y, m, d] = profile.birthday.split('-').map(Number) as [number, number, number];
