@@ -59,12 +59,9 @@ interface CachedTrackEntry {
 let cacheGen = 0;
 let manifestCache: TimedEntry<KruR2Manifest | null> | null = null;
 let flashcardsCache: TimedEntry<KruR2FlashcardsFile | null> | null = null;
-let manifestInFlight: Promise<KruR2Manifest | null> | null = null;
-let flashcardsInFlight: Promise<KruR2FlashcardsFile | null> | null = null;
+// Cache resolved plain values only: never share in-flight R2 promises across Workers request I/O contexts.
 const trackCache = new Map<string, CachedTrackEntry>();
-const trackInFlight = new Map<string, Promise<KruR2TrackShard | null>>();
 const lessonCache = new Map<string, TimedEntry<KruR2LessonFile>>();
-const lessonInFlight = new Map<string, Promise<KruR2LessonFile | null>>();
 const questionTrackIndex = new Map<string, string>();
 
 export interface ResolvedKruCatalog {
@@ -119,12 +116,8 @@ export function resetKruR2Cache(): void {
   cacheGen++;
   manifestCache = null;
   flashcardsCache = null;
-  manifestInFlight = null;
-  flashcardsInFlight = null;
   trackCache.clear();
-  trackInFlight.clear();
   lessonCache.clear();
-  lessonInFlight.clear();
   questionTrackIndex.clear();
 }
 
@@ -236,31 +229,24 @@ export async function loadKruR2Manifest(env: Env, now = Date.now()): Promise<Kru
   const bucket = env.KRU_CONTENT_R2;
   if (!bucket) return null;
   if (manifestCache && manifestCache.expiresAt > now) return manifestCache.value;
-  if (manifestInFlight) return manifestInFlight;
 
   const gen = cacheGen;
-  const p = (async () => {
-    const res = await readJsonKey(bucket, KRU_R2_MANIFEST_KEY);
-    if (res.found === false) {
-      if (gen === cacheGen) manifestCache = { value: null, expiresAt: now + MANIFEST_TTL_MS };
-      return null;
-    }
-    if (res.found === 'error') {
-      if (gen === cacheGen) manifestCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
-      return null;
-    }
-    if (!isKruR2Manifest(res.data)) {
-      logWarn('kru_r2_invalid_manifest', { key: KRU_R2_MANIFEST_KEY });
-      if (gen === cacheGen) manifestCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
-      return null;
-    }
-    if (gen === cacheGen) manifestCache = { value: res.data, expiresAt: now + MANIFEST_TTL_MS };
-    return res.data;
-  })().finally(() => {
-    if (gen === cacheGen) manifestInFlight = null;
-  });
-  manifestInFlight = p;
-  return p;
+  const res = await readJsonKey(bucket, KRU_R2_MANIFEST_KEY);
+  if (res.found === false) {
+    if (gen === cacheGen) manifestCache = { value: null, expiresAt: now + MANIFEST_TTL_MS };
+    return null;
+  }
+  if (res.found === 'error') {
+    if (gen === cacheGen) manifestCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
+    return null;
+  }
+  if (!isKruR2Manifest(res.data)) {
+    logWarn('kru_r2_invalid_manifest', { key: KRU_R2_MANIFEST_KEY });
+    if (gen === cacheGen) manifestCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
+    return null;
+  }
+  if (gen === cacheGen) manifestCache = { value: res.data, expiresAt: now + MANIFEST_TTL_MS };
+  return res.data;
 }
 
 /** Loads and caches one R2 track shard (LRU max 6 entries, 60 s TTL). Returns null when missing or invalid. */
@@ -282,30 +268,15 @@ export async function loadKruR2Track(
   const key = trackSummary ? safeTrackKey(trackSummary) : kruTrackKey(trackId);
   if (!key) return null;
 
-  if (useCache) {
-    const pending = trackInFlight.get(trackId);
-    if (pending) return pending;
-  }
-
   const gen = cacheGen;
-  const load = (async () => {
-    const res = await readJsonKey(bucket, key);
-    if (res.found !== true) return null;
-    if (!isKruR2TrackShard(res.data)) {
-      logWarn('kru_r2_invalid_track', { trackId, key });
-      return null;
-    }
-    if (useCache && gen === cacheGen) setTrackCache(trackId, res.data, now);
-    return res.data;
-  })();
-
-  if (!useCache) return load;
-
-  const p = load.finally(() => {
-    if (gen === cacheGen && trackInFlight.get(trackId) === p) trackInFlight.delete(trackId);
-  });
-  trackInFlight.set(trackId, p);
-  return p;
+  const res = await readJsonKey(bucket, key);
+  if (res.found !== true) return null;
+  if (!isKruR2TrackShard(res.data)) {
+    logWarn('kru_r2_invalid_track', { trackId, key });
+    return null;
+  }
+  if (useCache && gen === cacheGen) setTrackCache(trackId, res.data, now);
+  return res.data;
 }
 
 function touchLessonCache(lessonId: string, now: number): KruR2LessonFile | null {
@@ -339,25 +310,16 @@ export async function loadKruR2Lesson(env: Env, lessonId: string, now = Date.now
   const cached = touchLessonCache(lessonId, now);
   if (cached) return cached;
 
-  const pending = lessonInFlight.get(lessonId);
-  if (pending) return pending;
-
   const key = kruLessonKey(lessonId);
   const gen = cacheGen;
-  const p = (async () => {
-    const res = await readJsonKey(bucket, key);
-    if (res.found !== true) return null;
-    if (!isKruR2LessonFile(res.data) || res.data.lessonId !== lessonId) {
-      logWarn('kru_r2_invalid_lesson', { lessonId, key });
-      return null;
-    }
-    if (gen === cacheGen) setLessonCache(lessonId, res.data, now);
-    return res.data;
-  })().finally(() => {
-    if (gen === cacheGen && lessonInFlight.get(lessonId) === p) lessonInFlight.delete(lessonId);
-  });
-  lessonInFlight.set(lessonId, p);
-  return p;
+  const res = await readJsonKey(bucket, key);
+  if (res.found !== true) return null;
+  if (!isKruR2LessonFile(res.data) || res.data.lessonId !== lessonId) {
+    logWarn('kru_r2_invalid_lesson', { lessonId, key });
+    return null;
+  }
+  if (gen === cacheGen) setLessonCache(lessonId, res.data, now);
+  return res.data;
 }
 
 /** Resolves a lesson's metadata and structured LessonDoc (R2 first, bundled fallback). */
@@ -379,31 +341,24 @@ export async function loadKruR2Flashcards(env: Env, now = Date.now()): Promise<K
   const bucket = env.KRU_CONTENT_R2;
   if (!bucket) return null;
   if (flashcardsCache && flashcardsCache.expiresAt > now) return flashcardsCache.value;
-  if (flashcardsInFlight) return flashcardsInFlight;
 
   const gen = cacheGen;
-  const p = (async () => {
-    const res = await readJsonKey(bucket, KRU_R2_FLASHCARDS_KEY);
-    if (res.found === false) {
-      if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + FLASHCARDS_TTL_MS };
-      return null;
-    }
-    if (res.found === 'error') {
-      if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
-      return null;
-    }
-    if (!isKruR2FlashcardsFile(res.data)) {
-      logWarn('kru_r2_invalid_flashcards', { key: KRU_R2_FLASHCARDS_KEY });
-      if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
-      return null;
-    }
-    if (gen === cacheGen) flashcardsCache = { value: res.data, expiresAt: now + FLASHCARDS_TTL_MS };
-    return res.data;
-  })().finally(() => {
-    if (gen === cacheGen) flashcardsInFlight = null;
-  });
-  flashcardsInFlight = p;
-  return p;
+  const res = await readJsonKey(bucket, KRU_R2_FLASHCARDS_KEY);
+  if (res.found === false) {
+    if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + FLASHCARDS_TTL_MS };
+    return null;
+  }
+  if (res.found === 'error') {
+    if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
+    return null;
+  }
+  if (!isKruR2FlashcardsFile(res.data)) {
+    logWarn('kru_r2_invalid_flashcards', { key: KRU_R2_FLASHCARDS_KEY });
+    if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
+    return null;
+  }
+  if (gen === cacheGen) flashcardsCache = { value: res.data, expiresAt: now + FLASHCARDS_TTL_MS };
+  return res.data;
 }
 
 /** Resolves the active catalog: bundled sets & lessons merged with R2 manifest (deduplicated by id). */

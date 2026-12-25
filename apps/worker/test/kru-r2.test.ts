@@ -775,7 +775,7 @@ describe("kru R2 content backend", () => {
     expect(broken.status).toBe(404);
   });
 
-  it("rejects invalid track.id without throwing, skips cache on cache:false, and dedupes concurrent manifest reads", async () => {
+  it("rejects invalid track.id without throwing, caches resolved manifest safely across concurrent requests, and skips cache on cache:false", async () => {
     resetKruR2Cache();
     // Non-slug track ids return null instead of throwing from kruTrackKey.
     expect(await loadKruR2Track(env as never, "../evil")).toBeNull();
@@ -790,7 +790,7 @@ describe("kru R2 content backend", () => {
       }),
     ).toBeNull();
 
-    // Concurrent manifest loads share one R2 get call.
+    // Sequential manifest loads reuse the resolved manifest cache (one R2 get call).
     await env.KRU_CONTENT_R2!.put(KRU_R2_MANIFEST_KEY, JSON.stringify(SAMPLE_MANIFEST));
     let gets = 0;
     const origGet = env.KRU_CONTENT_R2!.get.bind(env.KRU_CONTENT_R2);
@@ -806,15 +806,24 @@ describe("kru R2 content backend", () => {
       },
     });
     const fakeEnv = { ...env, KRU_CONTENT_R2: wrappedBucket } as never;
-    const [m1, m2, m3] = await Promise.all([
-      loadKruR2Manifest(fakeEnv),
-      loadKruR2Manifest(fakeEnv),
-      loadKruR2Manifest(fakeEnv),
-    ]);
+    const m1 = await loadKruR2Manifest(fakeEnv);
+    const m2 = await loadKruR2Manifest(fakeEnv);
     expect(m1).toBeTruthy();
     expect(m2).toEqual(m1);
-    expect(m3).toEqual(m1);
     expect(gets).toBe(1);
+
+    // Concurrent HTTP requests on an empty R2 cache must each use their own I/O context (never 500).
+    resetKruR2Cache();
+    const { client } = await signUp();
+    const responses = await Promise.all([
+      client.get("/api/kru/catalog"),
+      client.get("/api/kru/catalog"),
+      client.get("/api/kru/catalog"),
+      client.get("/api/kru/catalog"),
+    ]);
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+    }
 
     // cache: false loads the shard without populating trackCache (a second call hits R2 again).
     await env.KRU_CONTENT_R2!.put(TEST_TRACK_KEY, JSON.stringify(SAMPLE_SHARD));

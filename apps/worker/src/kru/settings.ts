@@ -72,62 +72,57 @@ let sessions: SessionSetting | null = null;
 let learning: LearningSetting | null = null;
 let loadedAt = 0;
 let settingsGen = 0;
-let loadInFlight: Promise<void> | null = null;
 const TTL_MS = 30_000;
 
-/** Reads the settings (at most every 30 s per isolate). A failed read keeps what was loaded. */
+/**
+ * Reads the settings (at most every 30 s per isolate). A failed read keeps what was loaded.
+ * Never coalesce in-flight D1 promises at module scope: Cloudflare Workers reject awaiting
+ * another request's I/O context ("Cannot perform I/O on behalf of a different request").
+ */
 export async function loadSettings(db: D1Database, now = Date.now()) {
   if (now - loadedAt < TTL_MS) return;
-  if (loadInFlight) return loadInFlight;
   const gen = settingsGen;
-  const p = (async () => {
-    try {
-      const { results } = await db.prepare(`SELECT key, value FROM kru_setting`).all<{ key: string; value: string }>();
-      let nextDates: OfficialDate[] | null = null;
-      let nextSets = new Map<string, FullSetTime>();
-      let nextPricing: Pricing | null = null;
-      let nextPromo: PromoSetting | null = null;
-      let nextSessions: SessionSetting | null = null;
-      let nextLearning: LearningSetting | null = null;
-      for (const row of results) {
-        let raw: unknown;
-        try {
-          raw = JSON.parse(row.value);
-        } catch {
-          continue;
-        }
-        const parsed = parseSetting(row.key, raw);
-        if (!parsed) continue;
-        if (row.key === 'official-dates') nextDates = parsed as OfficialDate[];
-        else if (row.key === 'promo') nextPromo = parsed as PromoSetting;
-        else if (row.key === 'sessions') nextSessions = parsed as SessionSetting;
-        else if (row.key === 'learning') nextLearning = parsed as LearningSetting;
-        else if (row.key === 'pricing') nextPricing = parsed as Pricing;
-        else if (row.key === 'full-sets') nextSets = new Map((parsed as FullSetTime[]).map((t) => [t.setId, t]));
+  try {
+    const { results } = await db.prepare(`SELECT key, value FROM kru_setting`).all<{ key: string; value: string }>();
+    let nextDates: OfficialDate[] | null = null;
+    let nextSets = new Map<string, FullSetTime>();
+    let nextPricing: Pricing | null = null;
+    let nextPromo: PromoSetting | null = null;
+    let nextSessions: SessionSetting | null = null;
+    let nextLearning: LearningSetting | null = null;
+    for (const row of results) {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(row.value);
+      } catch {
+        continue;
       }
-      if (gen === settingsGen) {
-        dates = nextDates;
-        fullSets = nextSets;
-        pricing = nextPricing;
-        promo = nextPromo;
-        sessions = nextSessions;
-        learning = nextLearning;
-        loadedAt = now;
-      }
-    } catch {
-      if (gen === settingsGen) loadedAt = now - TTL_MS + 5_000; // try again in 5 s
-    } finally {
-      if (gen === settingsGen) loadInFlight = null;
+      const parsed = parseSetting(row.key, raw);
+      if (!parsed) continue;
+      if (row.key === 'official-dates') nextDates = parsed as OfficialDate[];
+      else if (row.key === 'promo') nextPromo = parsed as PromoSetting;
+      else if (row.key === 'sessions') nextSessions = parsed as SessionSetting;
+      else if (row.key === 'learning') nextLearning = parsed as LearningSetting;
+      else if (row.key === 'pricing') nextPricing = parsed as Pricing;
+      else if (row.key === 'full-sets') nextSets = new Map((parsed as FullSetTime[]).map((t) => [t.setId, t]));
     }
-  })();
-  loadInFlight = p;
-  return p;
+    if (gen === settingsGen) {
+      dates = nextDates;
+      fullSets = nextSets;
+      pricing = nextPricing;
+      promo = nextPromo;
+      sessions = nextSessions;
+      learning = nextLearning;
+      loadedAt = now;
+    }
+  } catch {
+    if (gen === settingsGen) loadedAt = now - TTL_MS + 5_000; // try again in 5 s
+  }
 }
 
 export const forgetSettings = () => {
   settingsGen++;
   loadedAt = 0;
-  loadInFlight = null;
 };
 
 /** The free-period numbers saved in the admin, or null (then the Worker's own variables apply). */
