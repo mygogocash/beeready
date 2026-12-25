@@ -193,7 +193,7 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
     db.batch([
       db.prepare(`SELECT provider_id, password IS NOT NULL AS has_password, created_at, updated_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(id),
       db.prepare(`SELECT handle FROM kru_username WHERE user_id = ?`).bind(id),
-      db.prepare(`SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, p.slip_key IS NOT NULL AS has_slip, s.rowid AS seq FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT 50`).bind(id),
+      db.prepare(`SELECT p.id, p.plan, p.amount_thb, p.created_at, p.starts_at, p.expires_at, p.revoked_at, p.method, p.slip_key IS NOT NULL AS has_slip, s.rowid AS seq FROM pass p LEFT JOIN pass_sale s ON s.id = p.id WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT 50`).bind(id),
       db.prepare(`SELECT id, plan, amount_thb, status, reason, slip_amount, slip_key IS NOT NULL AS has_slip, created_at, paid_at, checked_at FROM pp_order WHERE user_id = ? AND status != 'open' ORDER BY created_at DESC LIMIT 50`).bind(id),
       db.prepare(`SELECT kind, ref, claimed_at, expires_at FROM promo_claim WHERE user_id = ?`).bind(id),
       db.prepare(`SELECT id, device, city, created_at, ended_at, ended_by FROM device_log WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id),
@@ -242,7 +242,7 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
     password: cred ? { set: !!cred.has_password, changedAt: cred.updated_at } : null,
     profile: profile !== null ? { birthday: profile.birthday ?? null, majorId: profile.majorId ?? null, avatar: (profile.avatar as { id?: string; color?: string } | undefined) ?? null } : null,
     access,
-    passes: (passes!.results as { id: string; plan: string; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; has_slip: number; seq: number | null }[]).map((p) => ({
+    passes: (passes!.results as { id: string; plan: string; amount_thb: number; created_at: number; starts_at: number; expires_at: number; revoked_at: number | null; method: string | null; has_slip: number; seq: number | null }[]).map((p) => ({
       id: p.id,
       // Same number as the learner's receipt (billing.paymentHistory).
       receiptNo: p.plan === GRANT_PLAN ? null : `BR-${new Date(p.created_at + BKK).getUTCFullYear() + 543}-${String(p.seq ?? 0).padStart(6, '0')}`,
@@ -253,6 +253,8 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
       expiresAt: p.expires_at,
       refunded: p.revoked_at !== null,
       hasSlip: !!p.has_slip,
+      // Null on older Stripe rows: the admin says so rather than guessing.
+      method: p.id.startsWith('pp_') ? 'promptpay' : p.method,
     })),
     orders: (orders!.results as { id: string; plan: string; amount_thb: number; status: string; reason: string | null; slip_amount: number | null; has_slip: number; created_at: number; paid_at: number | null; checked_at: number | null }[]).map((o) => ({
       id: o.id,
