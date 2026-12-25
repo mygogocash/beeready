@@ -1228,7 +1228,7 @@ const EXPORT_ABOUT =
   'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
   'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง รหัสข้อที่คุณเคยเห็นเฉลยแล้ว ' +
   '(ผู้ช่วย AI อธิบายได้เฉพาะข้อเหล่านี้) และชื่อกับ XP ของคุณในตารางอันดับรายสัปดาห์ ' +
-  'ประวัติการใช้อุปกรณ์ การแจ้งเตือน การตั้งค่าการแจ้งเตือน วันที่ทีมงานเพิ่มให้ และแผนที่เลือกตอนสมัคร ' +
+  'ประวัติการใช้อุปกรณ์ การแจ้งเตือน การตั้งค่าการแจ้งเตือน วันที่ทีมงานเพิ่มให้ แผนที่เลือกตอนสมัคร และอีเมลที่กรอกตอนชำระเงิน ' +
   'ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
   'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
 
@@ -1238,11 +1238,13 @@ type ExtendedExportedAccount = ExportedAccount & {
   noticePrefs: { prefs: unknown; studyOn: boolean; studyMin: number; quietOn: boolean; quietFromMin: number; quietToMin: number; updatedAt: string } | null;
   dayGrants: { id: string; days: number; message: string | null; createdAt: string; until: string; seenAt: string | null }[];
   signupPlan: { plan: string; createdAt: string; freeAt: string | null } | null;
+  /** Typed at checkout for the receipt and refunds. */
+  paymentEmail: string | null;
 };
 
 /** The D1 part of the export: user, sign-in methods, sessions and learner records, never a token or secret. */
 async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExtendedExportedAccount | null> {
-  const [users, accounts, sessions, passRows, promoRows, ppRows, deviceRows, noticeRows, noticePrefRows, grantRows, signupPlanRows] = await db.batch([
+  const [users, accounts, sessions, passRows, promoRows, ppRows, deviceRows, noticeRows, noticePrefRows, grantRows, signupPlanRows, payEmailRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
@@ -1259,6 +1261,7 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     // Exclude team-only `reason` and `author`.
     db.prepare(`SELECT id, days, message, created_at, until, seen_at FROM day_grant WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db.prepare(`SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?`).bind(userId),
+    db.prepare(`SELECT email FROM pay_email WHERE user_id = ?`).bind(userId),
   ]);
   const pr = (promoRows!.results as { kind: string; ref: string | null; claimed_at: number; expires_at: number }[])[0];
   type PassRow = { plan: string; amount_thb: number; created_at: number; expires_at: number };
@@ -1350,6 +1353,7 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
       seenAt: g.seen_at !== null ? iso(g.seen_at) : null,
     })),
     signupPlan: sp ? { plan: sp.plan, createdAt: iso(sp.created_at), freeAt: sp.free_at !== null ? iso(sp.free_at) : null } : null,
+    paymentEmail: (payEmailRows!.results as { email: string }[])[0]?.email ?? null,
   };
 }
 

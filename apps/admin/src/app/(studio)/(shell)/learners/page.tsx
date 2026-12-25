@@ -80,7 +80,7 @@ export default async function LearnersPage({ searchParams }: { searchParams: Pro
                     <LearnerAvatar id={art} color={color} />
                     <div className="min-w-0 leading-5">
                       <div className="font-medium text-fu-ink">{r.username ?? <span className="text-fu-muted">ยังไม่ตั้ง username</span>}</div>
-                      <div className="truncate text-[12px] text-fu-muted">{r.email ?? `บัญชี ${PROVIDER_TH[r.providers[0] ?? ''] ?? ''}`}</div>
+                      <div className="truncate text-[12px] text-fu-muted">{r.email ?? r.payEmail ?? `บัญชี ${PROVIDER_TH[r.providers[0] ?? ''] ?? ''}`}</div>
                     </div>
                   </div>
                 </td>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PENDING_MS, clearPendingPromptPay, pendingPromptPay, savePayEmail, savedPayEmail } from './promptpay-pending';
+import { PENDING_MS, QR_MS, clearPendingPromptPay, pendingPromptPay, qrEndsAt } from './promptpay-pending';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -37,11 +37,17 @@ describe('pendingPromptPay', () => {
   });
 });
 
-describe('pay e-mail', () => {
-  it('is kept per account', () => {
+describe('qrEndsAt', () => {
+  it('keeps the time left after a refresh, then gives a full round for the same payment', () => {
     const s = memory();
-    savePayEmail('u1', 'a@b.co', s);
-    expect(savedPayEmail('u1', s)).toBe('a@b.co');
-    expect(savedPayEmail('u2', s)).toBe('');
+    const key = pendingPromptPay('u1', 'month', 45, 1000, s).key;
+    expect(qrEndsAt(1000, s)).toBe(1000 + QR_MS);
+    expect(qrEndsAt(61_000, s)).toBe(1000 + QR_MS);
+    expect(qrEndsAt(1000 + QR_MS, s)).toBe(1000 + 2 * QR_MS);
+    expect(pendingPromptPay('u1', 'month', 45, 1000 + QR_MS, s).key).toBe(key);
+  });
+
+  it('works without a store', () => {
+    expect(qrEndsAt(1000, null)).toBe(1000 + QR_MS);
   });
 });

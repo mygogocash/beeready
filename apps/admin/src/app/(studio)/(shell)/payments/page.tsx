@@ -75,7 +75,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       (!q || [r.id, r.username, r.email, r.userId].some((v) => v?.toLowerCase().includes(q))),
   )
   const keptRows = (keptData?.rows ?? []).filter(
-    (r) => (!sp.plan || r.plan === sp.plan) && (!q || [r.id, r.receiptNo, r.username, r.email, r.userId].some((v) => v?.toLowerCase().includes(q))),
+    (r) => (!sp.plan || r.plan === sp.plan) && (!q || [r.id, r.receiptNo, r.username, r.email, r.payEmail, r.userId].some((v) => v?.toLowerCase().includes(q))),
   )
   const reasons = [...new Set((data?.rows ?? []).map((r) => r.reason).filter((x): x is string => !!x))]
   const m = data?.month
@@ -174,7 +174,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                   </td>
                   <td className="leading-5">
                     <div className="font-medium text-fu-ink">{r.username ?? <span className="text-fu-muted">ยังไม่ตั้ง username</span>}</div>
-                    <div className="truncate text-[12px] text-fu-muted">{r.email ?? '–'}</div>
+                    <div className="truncate text-[12px] text-fu-muted">{r.email ?? r.payEmail ?? '–'}</div>
                   </td>
                   <td className="font-fu-mono text-[13px]">{r.receiptNo}</td>
                   <td>{PLAN_TH[r.plan] ?? r.plan}</td>

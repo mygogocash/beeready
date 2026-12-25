@@ -5,6 +5,8 @@ export type LearnerRow = {
   id: string
   username: string | null
   email: string | null
+  /** Typed at checkout by an account without an e-mail (receipt, refunds); not verified. */
+  payEmail?: string | null
   providers: string[]
   avatar: string | null
   state: LearnerState
@@ -35,6 +37,8 @@ export type LearnerDetail = {
   id: string
   username: string | null
   email: string | null
+  /** Typed at checkout by an account without an e-mail (receipt, refunds); not verified. */
+  payEmail?: string | null
   createdAt: number
   providers: string[]
   password: { set: boolean; changedAt: number } | null

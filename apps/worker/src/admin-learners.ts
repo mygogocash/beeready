@@ -89,6 +89,8 @@ export type LearnerRow = {
   id: string;
   username: string | null;
   email: string | null;
+  /** Typed at checkout by an account without an e-mail; not verified. */
+  payEmail: string | null;
   providers: string[];
   avatar: string | null;
   state: State;
@@ -112,16 +114,16 @@ export async function listLearners(env: Env, q: { search?: string; state?: strin
   if (search) {
     binds.push(`%${search.replace(/[%_\\]/g, (m) => `\\${m}`)}%`);
     const n = binds.length;
-    where.push(`(LOWER(u.email) LIKE ?${n} ESCAPE '\\' OR ku.handle LIKE ?${n} ESCAPE '\\' OR EXISTS (SELECT 1 FROM pp_order o WHERE o.user_id = u.id AND LOWER(o.id) LIKE ?${n} ESCAPE '\\'))`);
+    where.push(`(LOWER(u.email) LIKE ?${n} ESCAPE '\\' OR ku.handle LIKE ?${n} ESCAPE '\\' OR LOWER(pe.email) LIKE ?${n} ESCAPE '\\' OR EXISTS (SELECT 1 FROM pp_order o WHERE o.user_id = u.id AND LOWER(o.id) LIKE ?${n} ESCAPE '\\'))`);
   }
   if (q.provider && /^[a-z]{2,20}$/.test(q.provider)) {
     binds.push(q.provider === 'email' ? 'credential' : q.provider);
     where.push(`EXISTS (SELECT 1 FROM account a WHERE a.user_id = u.id AND a.provider_id = ?${binds.length})`);
   }
-  const base = `FROM user u LEFT JOIN kru_username ku ON ku.user_id = u.id ${ACCESS_JOIN} WHERE ${where.join(' AND ')}`;
+  const base = `FROM user u LEFT JOIN kru_username ku ON ku.user_id = u.id LEFT JOIN pay_email pe ON pe.user_id = u.id ${ACCESS_JOIN} WHERE ${where.join(' AND ')}`;
   const stateFilter = q.state === 'paid' || q.state === 'trial' || q.state === 'expired' ? q.state : null;
   const page = Math.max(1, Math.min(10_000, Math.floor(q.page ?? 1)));
-  const sql = `SELECT u.id, u.email, u.image, u.created_at, ku.handle, ${STATE_SQL} AS state, ${UNTIL_SQL} AS until,
+  const sql = `SELECT u.id, u.email, pe.email AS pay_email, u.image, u.created_at, ku.handle, ${STATE_SQL} AS state, ${UNTIL_SQL} AS until,
       (SELECT plan FROM pass WHERE user_id = u.id AND revoked_at IS NULL AND plan != '${GRANT_PLAN}' AND expires_at > ?1 ORDER BY expires_at DESC LIMIT 1) AS plan,
       (SELECT GROUP_CONCAT(provider_id) FROM account a WHERE a.user_id = u.id) AS providers,
       (SELECT MAX(updated_at) FROM session s WHERE s.user_id = u.id) AS seen_s,
@@ -139,11 +141,12 @@ export async function listLearners(env: Env, q: { search?: string; state?: strin
     tally[r.s] = r.n;
     tally.all += r.n;
   }
-  const results = rowsRes!.results as { id: string; email: string; image: string | null; created_at: number; handle: string | null; state: State; until: number; plan: string | null; providers: string | null; seen_s: number | null; seen_d: number | null; devices: number }[];
+  const results = rowsRes!.results as { id: string; email: string; pay_email: string | null; image: string | null; created_at: number; handle: string | null; state: State; until: number; plan: string | null; providers: string | null; seen_s: number | null; seen_d: number | null; devices: number }[];
   const rows: LearnerRow[] = results.map((r) => ({
     id: r.id,
     username: r.handle,
     email: PLACEHOLDER.test(r.email) ? null : r.email,
+    payEmail: r.pay_email,
     providers: (r.providers ?? '').split(',').filter(Boolean).map((p) => (p === 'credential' ? 'email' : p)),
     avatar: r.image,
     state: r.state,
@@ -186,7 +189,7 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
     }
   };
 
-  const [[accounts, handle, passes, orders, claim, devices, live, notes, grants, passAgg], storeData] = await Promise.all([
+  const [[accounts, handle, passes, orders, claim, devices, live, notes, grants, passAgg, payMail], storeData] = await Promise.all([
     db.batch([
       db.prepare(`SELECT provider_id, password IS NOT NULL AS has_password, created_at, updated_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(id),
       db.prepare(`SELECT handle FROM kru_username WHERE user_id = ?`).bind(id),
@@ -202,6 +205,7 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
                 MAX(CASE WHEN plan = '${GRANT_PLAN}' THEN expires_at END) AS granted
          FROM pass WHERE user_id = ? AND revoked_at IS NULL`,
       ).bind(id),
+      db.prepare(`SELECT email FROM pay_email WHERE user_id = ?`).bind(id),
     ]),
     loadStore(),
   ]);
@@ -232,6 +236,7 @@ export async function learnerDetail(env: Env, progress: DurableObjectNamespace<U
     id: user.id,
     username: (handle!.results[0] as { handle: string } | undefined)?.handle ?? null,
     email: PLACEHOLDER.test(user.email) ? null : user.email,
+    payEmail: (payMail!.results[0] as { email: string } | undefined)?.email ?? null,
     createdAt: user.created_at,
     providers: accs.map((a) => (a.provider_id === 'credential' ? 'email' : a.provider_id)),
     password: cred ? { set: !!cred.has_password, changedAt: cred.updated_at } : null,

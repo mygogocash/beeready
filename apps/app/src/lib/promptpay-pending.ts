@@ -11,12 +11,16 @@ export interface PendingPromptPay {
   price: number;
   key: string;
   at: number;
+  /** When the timer under the QR ends. */
+  qrUntil?: number;
 }
 
 const STORE = 'bee.promptpay.pending';
-const EMAIL = 'bee.promptpay.email';
 /** Under Stripe's 24 hours, so an old key never makes a second PaymentIntent by surprise. */
 export const PENDING_MS = 23 * 3_600_000;
+
+/** How long one showing of the QR lasts, the same 15 minutes as our own PromptPay orders. */
+export const QR_MS = 15 * 60_000;
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const browserStore = (): Store | null => {
@@ -53,20 +57,23 @@ export function pendingPromptPay(userId: string, plan: PassPlan, price: number, 
   return fresh;
 }
 
+/**
+ * When the QR on the page runs out. A refresh keeps the time left; once it is over, the next showing
+ * gets a full round. Stripe gives no expiry of its own, and the payment behind the QR stays the same one,
+ * so a new round can never charge twice.
+ */
+export function qrEndsAt(now = Date.now(), store = browserStore()): number {
+  const p = read<PendingPromptPay>(store, STORE);
+  if (p && typeof p.qrUntil === 'number' && p.qrUntil > now && p.qrUntil <= now + QR_MS) return p.qrUntil;
+  const end = now + QR_MS;
+  if (p) write(store, STORE, { ...p, qrUntil: end });
+  return end;
+}
+
 export function clearPendingPromptPay(store = browserStore()) {
   try {
     store?.removeItem(STORE);
   } catch {
     // Nothing saved to clear.
   }
-}
-
-/** The e-mail typed for PromptPay by an account that has none, so it is asked for once per browser. */
-export function savedPayEmail(userId: string, store = browserStore()): string {
-  const e = read<{ userId: string; email: string }>(store, EMAIL);
-  return e?.userId === userId && typeof e.email === 'string' ? e.email : '';
-}
-
-export function savePayEmail(userId: string, email: string, store = browserStore()) {
-  write(store, EMAIL, { userId, email });
 }

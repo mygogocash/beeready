@@ -306,6 +306,7 @@ function Main({
   const info: [string, ReactNode][] = [
     ['Username', d.username ? <span className="font-fu-mono">{d.username}</span> : <span className="text-fu-muted">ยังไม่ตั้ง</span>],
     ['อีเมล', d.email ?? <span className="text-fu-muted">ไม่มี (บัญชี {PROVIDER_TH[d.providers[0] ?? ''] ?? '–'})</span>],
+    ...(d.payEmail ? ([['อีเมลชำระเงิน', <span key="pay">{d.payEmail} <span className="text-fu-muted">(ยังไม่ยืนยัน)</span></span>]] as [string, ReactNode][]) : []),
     ['เข้าระบบด้วย', providers],
     ['รหัสผ่าน', d.password ? (d.password.set ? `ตั้งแล้ว · เปลี่ยนล่าสุด ${formatDay(d.password.changedAt)}` : 'ยังไม่ตั้ง') : 'ไม่ใช้รหัสผ่าน'],
     ['วันเกิด', d.profile?.birthday ? formatDay(d.profile.birthday) : '–'],

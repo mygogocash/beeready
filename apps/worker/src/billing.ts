@@ -284,6 +284,13 @@ export async function grantPassRecord(env: Env, g: PassGrant, now = Date.now()):
   return (res!.meta.changes ?? 0) === 1 ? 'granted' : 'no_user';
 }
 
+const EMAIL_RE = /^[^\s@<>"(),:;]+@[^\s@<>"(),:;]+\.[^\s@<>"(),:;]{2,}$/;
+
+/** The contact e-mail typed at checkout (receipt and refunds), or null. It is not verified: never sign in or match accounts with it. */
+export async function savedPayEmail(env: Env, userId: string): Promise<string | null> {
+  return (await env.DB.prepare('SELECT email FROM pay_email WHERE user_id = ?').bind(userId).first<{ email: string }>())?.email ?? null;
+}
+
 /** In-app Payment Element: enables Dashboard-configured payment methods (card, Stripe PromptPay, etc.); the webhook grants on payment_intent.succeeded. */
 export async function createCardIntent(
   env: Env,
@@ -297,6 +304,7 @@ export async function createCardIntent(
   await loadSettings(env.DB);
   const price = plan === 'year' ? activePricing().year : activePricing().month;
   const keySuffix = checkoutKey && UUID_RE.test(checkoutKey) ? checkoutKey.toLowerCase() : crypto.randomUUID();
+  const receipt = user.email && !PLACEHOLDER_EMAIL.test(user.email) ? user.email : await savedPayEmail(env, user.id);
   const idempotencyKey = `beeready-intent-${user.id}-${plan}-${price}-${keySuffix}${method ? `-${method}` : ''}`;
   try {
     const pi = await stripeFor(env).paymentIntents.create(
@@ -307,7 +315,7 @@ export async function createCardIntent(
         // The checkout shows the PromptPay QR itself, so its card form must not offer PromptPay again.
         ...(method === 'card' ? { excluded_payment_method_types: ['promptpay' as const] } : {}),
         description: NAMES[plan],
-        ...(user.email && !PLACEHOLDER_EMAIL.test(user.email) ? { receipt_email: user.email } : {}),
+        ...(receipt ? { receipt_email: receipt } : {}),
         metadata: { user_id: user.id, plan, source: 'element' },
       },
       { idempotencyKey },
@@ -316,6 +324,8 @@ export async function createCardIntent(
     return { clientSecret: pi.client_secret, publishableKey: env.STRIPE_PUBLISHABLE_KEY, price };
   } catch (e) {
     const err = e as { type?: unknown; code?: unknown } | null;
+    // The typed address passed our check but not Stripe's: the page asks for another one.
+    if (err?.code === 'email_invalid') return { error: 'invalid_email', status: 400 };
     console.error(JSON.stringify({ event: 'stripe_intent_failed', type: typeof err?.type === 'string' ? err.type : null, code: typeof err?.code === 'string' ? err.code : null }));
     return { error: 'stripe_error', status: 502 };
   }
@@ -447,6 +457,21 @@ export function billingRoutes<E extends { Bindings: Env }>(
     const user = await requireUser(c, { fresh: true });
     if (!user || user.isAnonymous) return c.json({ error: 'unauthorized' }, 401, noStore);
     return c.json({ rows: await paymentHistory(c.env, user.id) }, 200, noStore);
+  });
+
+  // The contact e-mail of an account that has none, saved before the QR shows. Typing it again replaces it.
+  app.put('/billing/email', async (c) => {
+    const user = await requireUser(c, { fresh: true });
+    if (!user || user.isAnonymous) return c.json({ error: 'unauthorized' }, 401, noStore);
+    if (!(await c.env.BILLING_LIMIT.limit({ key: `email:${user.id}` })).success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+    const parsed = await readJsonLimited<{ email?: unknown }>(c.req.raw, JSON_MAX_BYTES);
+    const email = parsed.ok && typeof parsed.data?.email === 'string' ? parsed.data.email.trim() : '';
+    if (email.length > 254 || !EMAIL_RE.test(email) || /\.invalid$/i.test(email)) return c.json({ error: 'invalid_email' }, 400, noStore);
+    await c.env.DB.prepare(
+      `INSERT INTO pay_email (user_id, email, updated_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1)
+       ON CONFLICT (user_id) DO UPDATE SET email = excluded.email, updated_at = excluded.updated_at`,
+    ).bind(user.id, email, Date.now()).run();
+    return c.json({ ok: true }, 200, noStore);
   });
 
   app.post('/billing/intent', async (c) => {

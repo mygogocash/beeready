@@ -14,7 +14,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, View } from 'react-native';
 
-import { Loading, NoticePopup, Sticker, SupportLink, TextField } from '@/components/bee';
+import { Art, Loading, NoticePopup, Sticker, SupportLink, TextField } from '@/components/bee';
 import { Icon } from '@/components/icons';
 import { LiffBrowserFallback } from '@/components/kru/liff-browser-fallback';
 import { BackLink, KruPage } from '@/components/kru/page';
@@ -23,7 +23,7 @@ import { ApiError, api } from '@/lib/api';
 import { getKruMe, refreshKruMe, useKruMe } from '@/lib/kru-hooks';
 import { copyText } from '@/lib/share';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
-import { clearPendingPromptPay, pendingPromptPay, savePayEmail, savedPayEmail } from '@/lib/promptpay-pending';
+import { clearPendingPromptPay, pendingPromptPay, qrEndsAt } from '@/lib/promptpay-pending';
 import { buildSafeQrSvgDataUri } from '@/lib/qr-svg';
 import { lineOaMessageUrl } from '@/lib/support';
 
@@ -316,14 +316,18 @@ function InfoRow({ label, value, testID }: { label: string; value: string; testI
  * opens the plan; the slip is a record for the team and never holds the plan back. A slip picked before
  * Stripe confirms waits here and is sent the moment the payment is in.
  */
-function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { plan: PassPlan; price: number; userId: string; email?: string; until: number; paid: boolean; onPaid: (resumed: boolean) => void }) {
-  const [payEmail, setPayEmail] = useState(() => email ?? savedPayEmail(userId));
-  const [typed, setTyped] = useState('');
+function StripePromptPay({ plan, price, userId, email, savedEmail, until, paid, onPaid }: { plan: PassPlan; price: number; userId: string; email?: string; savedEmail?: string; until: number; paid: boolean; onPaid: (resumed: boolean) => void }) {
+  const [payEmail, setPayEmail] = useState(email ?? savedEmail ?? '');
+  const [typed, setTyped] = useState(savedEmail ?? '');
+  const [editing, setEditing] = useState(false);
+  const [savingEmail, setSavingEmail] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [phase, setPhase] = useState<'loading' | 'qr' | 'expired' | 'failed'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
+  const [qrEnd, setQrEnd] = useState(0);
+  const [left, setLeft] = useState(0);
   const [round, setRound] = useState(0);
   const [file, setFile] = useState<File | null>(null);
   const [slip, setSlip] = useState<'idle' | 'waiting' | 'sending' | 'sent' | 'failed'>('idle');
@@ -378,7 +382,6 @@ function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { 
           if (!res.paymentIntent) {
             // An address Stripe refuses: let the learner type another one.
             if (!email && res.error?.code === 'email_invalid') {
-              savePayEmail(userId, '');
               setEmailError('อีเมลนี้ใช้ไม่ได้ ลองอีกครั้ง');
               setPayEmail('');
               return;
@@ -400,6 +403,9 @@ function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { 
           if (!alive) return;
           setQr(svg);
         }
+        const end = qrEndsAt();
+        setQrEnd(end);
+        setLeft(end - Date.now());
         setPhase('qr');
 
         let checking = false;
@@ -433,6 +439,12 @@ function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { 
           router.replace('/register?step=1');
           return;
         }
+        if (!email && e instanceof ApiError && e.code === 'invalid_email') {
+          clearPendingPromptPay();
+          setEmailError('อีเมลนี้ใช้ไม่ได้ ลองอีกครั้ง');
+          setPayEmail('');
+          return;
+        }
         // A key Stripe will not take again (say the account's e-mail changed since) must not block the next try.
         clearPendingPromptPay();
         setError('สร้าง QR ไม่สำเร็จ ลองอีกครั้ง');
@@ -446,6 +458,17 @@ function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { 
       document.removeEventListener('visibilitychange', wake);
     };
   }, [plan, price, userId, email, payEmail, round]);
+
+  // The timer under the QR. Stripe is still asked after it ends, so a late payment is never missed.
+  useEffect(() => {
+    if (phase !== 'qr' || paid) return;
+    const t = setInterval(() => {
+      const ms = qrEnd - Date.now();
+      setLeft(ms);
+      if (ms <= 0) setPhase('expired');
+    }, 1000);
+    return () => clearInterval(t);
+  }, [phase, paid, qrEnd]);
 
   const upload = useCallback(async (f: File, id: string) => {
     setSlip('sending');
@@ -510,16 +533,35 @@ function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { 
 
   const qrDataUri = useMemo(() => (qr ? buildSafeQrSvgDataUri(qr) : null), [qr]);
 
-  if (!payEmail) {
-    const submit = () => {
+  if (!paid && (!payEmail || editing)) {
+    const submit = async () => {
+      if (savingEmail) return;
       const v = typed.trim();
       if (!EMAIL_RE.test(v)) {
         setEmailError('อีเมลไม่ถูกต้อง');
         return;
       }
       setEmailError(null);
-      savePayEmail(userId, v);
-      setPayEmail(v);
+      if (v !== payEmail) {
+        // Saved before the QR shows, so the team can reach the learner even when the payment is never finished.
+        setSavingEmail(true);
+        try {
+          await api.savePayEmail(v);
+        } catch (e) {
+          if (aliveRef.current) {
+            setSavingEmail(false);
+            setEmailError(e instanceof ApiError && e.code === 'invalid_email' ? 'อีเมลไม่ถูกต้อง' : 'บันทึกไม่สำเร็จ ลองอีกครั้ง');
+          }
+          return;
+        }
+        void refreshKruMe().catch(() => undefined);
+        if (!aliveRef.current) return;
+        setSavingEmail(false);
+        // The old QR carries the old address: the new address gets a payment of its own.
+        clearPendingPromptPay();
+        setPayEmail(v);
+      }
+      setEditing(false);
     };
     return (
       <View className="mt-[18px]" testID="checkout-spp-email">
@@ -527,16 +569,16 @@ function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { 
           label="อีเมล"
           value={typed}
           onChange={setTyped}
-          onSubmitEditing={submit}
+          onSubmitEditing={() => void submit()}
           inputMode="email"
           autoComplete="email"
           autoCapitalize="none"
           placeholder="name@email.com"
-          hint="ใช้ติดต่อคุณเมื่อต้องคืนเงิน"
+          hint="ใช้ส่งใบเสร็จและติดต่อเรื่องคืนเงิน"
           error={emailError ?? undefined}
           testID="checkout-spp-email-input"
         />
-        <Btn className="mt-[18px]" label="แสดง QR" onPress={submit} testID="checkout-spp-email-ok" />
+        <Btn className="mt-[18px]" label="แสดง QR" busy={savingEmail} onPress={() => void submit()} testID="checkout-spp-email-ok" />
       </View>
     );
   }
@@ -576,6 +618,14 @@ function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { 
                 <InfoRow label="ยอดโอน" value={baht(price)} />
                 <InfoRow label="ชื่อผู้รับ" value={STRIPE_RECEIVER} testID="checkout-receiver" />
                 <PT className="text-[13px] text-[#6A5646] md:text-[14px]">Stripe คือระบบรับเงินของ BeeReady</PT>
+                {!email ? (
+                  <View className="flex-row items-baseline justify-between gap-3 border-t border-[#EADBBE] pt-2">
+                    <PT className="min-w-0 flex-shrink text-[13px] text-[#6A5646] md:text-[14px]" testID="checkout-spp-email-shown">{`อีเมล ${payEmail}`}</PT>
+                    <Pressable accessibilityRole="button" hitSlop={12} onPress={() => { setTyped(payEmail); setEditing(true); }} testID="checkout-spp-email-edit">
+                      <PT className="text-[13px] font-bold underline md:text-[14px]">แก้ไข</PT>
+                    </Pressable>
+                  </View>
+                ) : null}
               </View>
               <Btn label="บันทึก QR" solid={false} busy={savingQr} disabled={phase !== 'qr'} onPress={() => void saveQr()} className="w-full px-4" testID="checkout-pp-save-qr" />
               <PT className="text-center text-[13px] text-[#6A5646] md:text-[14px]">บันทึกรูป แล้วเปิดแอปธนาคาร &gt; สแกนจากรูป</PT>
@@ -585,10 +635,7 @@ function StripePromptPay({ plan, price, userId, email, until, paid, onPaid }: { 
                 </PT>
               ) : null}
               {phase === 'qr' ? (
-                <View className="flex-row items-center justify-center gap-2" testID="checkout-spp-waiting">
-                  <ActivityIndicator size="small" color={COCOA} />
-                  <PT className="text-[15px] font-bold md:text-[16px]">รอเงินเข้า จ่ายแล้วหน้านี้เปลี่ยนเอง</PT>
-                </View>
+                <PT className="text-center text-[17px] font-bold" testID="checkout-spp-timer">{`⏱ QR หมดอายุใน ${mmss(Math.max(0, left))}`}</PT>
               ) : null}
             </>
           ) : null}
@@ -1191,7 +1238,8 @@ function CheckoutPageOpen({ status }: { status: ReturnType<typeof useBillingStat
       <View>
       <BackLink href="/kru/plans" label="เปลี่ยนแพ็กเกจ" />
       <View className="mt-5 gap-5 md:mt-7 md:flex-row md:gap-8">
-        <View testID="checkout-summary" className="rounded-[28px] border-[1.5px] border-cocoa-900 bg-[#FFF6DC] md:flex-1 p-5 md:p-7">
+        <View className="md:flex-1">
+        <View testID="checkout-summary" className="rounded-[28px] border-[1.5px] border-cocoa-900 bg-[#FFF6DC] p-5 md:p-7">
           <PT className="font-head text-[18px] font-bold">สรุปคำสั่งซื้อ</PT>
           <View className="mt-[18px] flex-row items-center justify-between gap-3">
             <PT className="flex-shrink text-[15px] md:text-[16px]">{`แพ็กเกจ${plan === 'year' ? 'รายปี · 365' : 'รายเดือน · 30'} วัน`}</PT>
@@ -1207,12 +1255,13 @@ function CheckoutPageOpen({ status }: { status: ReturnType<typeof useBillingStat
             <PT className="font-head text-[28px] font-bold md:text-[32px]" testID="checkout-total">{baht(price)}</PT>
           </View>
           <PT className="mt-[10px] text-[15px] text-[#8A7767]">{`ใช้ได้ถึง ${thaiDate(newUntil)}`}</PT>
-          <View className="my-auto hidden items-center pt-4 md:flex">
-            <Sticker name="bee-thumbs-up" size={tab === 'card' ? 130 : 220} />
+        </View>
+          <View className="my-auto hidden items-center pt-6 md:flex">
+            <Art name="login" width={tab === 'card' ? 300 : 420} motion testID="checkout-art" />
           </View>
         </View>
 
-        <View testID="checkout-form" className="rounded-[28px] border-[1.5px] border-cocoa-900 bg-white p-5 md:flex-1 md:p-7">
+        <View testID="checkout-form" className="rounded-[28px] border-[1.5px] border-cocoa-900 bg-white p-5 md:flex-1 md:self-start md:p-7">
           <PT className="font-head text-[18px] font-bold">ชำระเงิน</PT>
           {redirectError ? (
             <View testID="checkout-redirect-error" className="mt-4 rounded-[16px] border-[1.5px] border-[#E5484D] bg-[#FDEEEE] px-4 py-3">
@@ -1241,6 +1290,7 @@ function CheckoutPageOpen({ status }: { status: ReturnType<typeof useBillingStat
               price={price}
               userId={me.user.id}
               email={realEmail}
+              savedEmail={me.user.payEmail ?? undefined}
               until={newUntil}
               paid={qrPaid}
               onPaid={(resumed) => {

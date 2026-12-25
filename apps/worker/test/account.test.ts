@@ -670,6 +670,7 @@ describe("download my data", () => {
 			env.DB.prepare("INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at) VALUES (?, '{}', 1, 1200, 1, 1320, 420, ?)").bind(id, now),
 			env.DB.prepare("INSERT INTO day_grant (id, user_id, days, reason, message, author, created_at, until) VALUES (?, ?, 7, 'internal-secret-reason', 'Welcome gift', 'admin-bob', ?, ?)").bind(`gr-${id}`, id, now, now + 7 * 86_400_000),
 			env.DB.prepare("INSERT INTO signup_plan (user_id, plan, created_at) VALUES (?, 'year', ?)").bind(id, now),
+			env.DB.prepare("INSERT INTO pay_email (user_id, email, updated_at) VALUES (?, 'pay@example.com', ?)").bind(id, now),
 		]);
 		const res = await client.get<any>(exportPath(id));
 		expect(res.status).toBe(200);
@@ -684,6 +685,7 @@ describe("download my data", () => {
 		]);
 		expect(JSON.stringify(res.body)).not.toContain("internal-secret-reason");
 		expect(JSON.stringify(res.body)).not.toContain("admin-bob");
+		expect(res.body.account.paymentEmail).toBe("pay@example.com");
 		expect(res.body.account.signupPlan).toMatchObject({ plan: "year", freeAt: null });
 	});
 });
