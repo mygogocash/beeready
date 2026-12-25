@@ -9,7 +9,7 @@ import { Button, Highlight, Loading, Pill, TimerRow, ErrorState, StickyNote, Tex
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { SetPrintRow } from '@/components/kru/print-row';
 import { ApiError } from '@/lib/api';
-import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
+import { errorMessage, kruApi, paidOnly, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
 import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
 import { accountGone, clearKruUnsaved, kruWritesBlocked, onAccountDeleted } from '@/lib/store';
@@ -173,6 +173,8 @@ export default function SetIntro() {
   };
 
   if (trialEnded(error)) return <KruPage><TrialGate /></KruPage>;
+  // ภาค ข is for paid plans only: the gate shows before the learner tries to start.
+  if (paidOnly(error) || (set.partId === 'b' && me && me.trial.state !== 'paid')) return <KruPage><BackLink href="/kru/part?id=b" label="กลับ" /><TrialGate paidPart /></KruPage>;
 
   return (
     <KruPage testID="kru-set-intro">

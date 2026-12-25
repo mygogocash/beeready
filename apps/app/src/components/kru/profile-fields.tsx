@@ -161,12 +161,16 @@ export function MajorPicker({
   onChange,
   error,
   disabled,
+  readyMajors,
   testID = 'major-picker',
 }: {
   value: KruMajorId | null | undefined;
   onChange: (id: KruMajorId | null) => void;
   error?: string;
   disabled?: boolean;
+  /** Majors that have practice sets. Others show as "coming soon" and can't be
+   * picked (a major already saved stays selectable so it can be cleared). */
+  readyMajors?: ReadonlySet<string>;
   testID?: string;
 }) {
   const [query, setQuery] = useState('');
@@ -237,22 +241,26 @@ export function MajorPicker({
         ) : (
           filtered.map((m) => {
             const active = value === m.id;
+            const soon = !!readyMajors && !readyMajors.has(m.id) && !active;
+            const off = !!disabled || soon;
             return (
               <Pressable
                 key={m.id}
                 testID={`major-option-${m.id}`}
                 accessibilityRole="radio"
-                accessibilityLabel={m.title}
-                accessibilityState={{ checked: active, disabled: !!disabled }}
+                accessibilityLabel={soon ? `${m.title} (เร็ว ๆ นี้)` : m.title}
+                accessibilityState={{ checked: active, disabled: off }}
                 aria-checked={active}
-                disabled={disabled}
+                disabled={off}
                 onPress={() => onChange(active ? null : m.id)}
-                {...spaceActivates(() => onChange(active ? null : m.id), disabled)}
+                {...spaceActivates(() => onChange(active ? null : m.id), off)}
                 className={`min-h-[44px] w-full flex-row items-center justify-between gap-2 rounded-[14px] border-[1.5px] px-3.5 py-2.5 sm:w-[48%] ${
                   active
                     ? 'border-sky-700 bg-sky-100'
-                    : 'border-cocoa-200 bg-white active:bg-hive-100'
-                } ${disabled ? 'opacity-60' : ''}`}
+                    : soon
+                      ? 'border-dashed border-cocoa-200 bg-cream'
+                      : 'border-cocoa-200 bg-white active:bg-hive-100'
+                } ${off ? 'opacity-60' : ''}`}
               >
                 <Text
                   variant="small"
@@ -262,6 +270,13 @@ export function MajorPicker({
                 >
                   {m.title}
                 </Text>
+                {soon ? (
+                  <Pill tone="cream" testID={`major-soon-${m.id}`}>
+                    <Text variant="caption" weight="bold" tone="muted">
+                      เร็ว ๆ นี้
+                    </Text>
+                  </Pill>
+                ) : null}
                 {active ? (
                   <View className="h-3 w-3 rounded-full border-[1.5px] border-cocoa-900 bg-sky-500" />
                 ) : null}

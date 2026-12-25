@@ -1,6 +1,6 @@
 import { DELETE_CONFIRM_WORD, type Avatar, type KruMajorId, type KruProfile, type KruSessionItem, type Notebook, type PaymentRow, bangkokDay, birthdayFromThai, formatThaiDate, isNotebookEmpty, kruMajor, normalizeUsername } from '@beeready/shared';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Button, Card, Divider, Download, ErrorState, Highlight, LineAskBar, Loading, Pencil, NotebookPaper, NumberBox, Pill, Popup, ProgressLine, Text, TextField, TextLink, webTransition } from '@/components/bee';
@@ -16,7 +16,7 @@ import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { saveFile } from '@/lib/save-file';
 import { signOutKru } from '@/lib/sign-out';
 import { deleteAccount, exportMyData } from '@/lib/store';
-import { getKruMe, refreshKruMe, setKruMe, useKruData, useKruMe } from '@/lib/kru-hooks';
+import { getKruMe, refreshKruMe, setKruMe, useKruCatalog, useKruData, useKruMe } from '@/lib/kru-hooks';
 
 const PROVIDER_TEXT = { email: 'อีเมล', line: 'LINE', google: 'Google', phone: 'เบอร์โทรศัพท์', apple: 'Apple' } as const;
 
@@ -310,6 +310,14 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
   const [username, setUsername] = useState(profile.username ?? '');
   const uname = useUsernameCheck(username, profile.username ?? '');
   const [majorId, setMajorId] = useState<KruMajorId | null>(profile.majorId ?? null);
+  // A major with no ภาค ข set yet shows as "coming soon", only once the live catalog is in and at least
+  // one major has sets (a catalog with no major sets at all, e.g. a fresh dev setup, locks nothing).
+  const { catalog, loaded: catalogLoaded } = useKruCatalog();
+  const readyMajors = useMemo(() => {
+    if (!catalogLoaded) return undefined;
+    const ready = new Set(catalog.sets.filter((x) => x.partId === 'b' && x.majorId).map((x) => x.majorId as string));
+    return ready.size > 0 ? ready : undefined;
+  }, [catalog, catalogLoaded]);
   const [bd, setBd] = useState(() => {
     if (!profile.birthday) return { d: '', m: '', y: '' };
     const [y, m, d] = profile.birthday.split('-').map(Number) as [number, number, number];
@@ -365,7 +373,7 @@ function InfoEditor({ profile, onSave, onCancel, disabled }: { profile: KruProfi
         <Text variant="small" weight="medium">
           วิชาเอกเป้าหมาย
         </Text>
-        <MajorPicker value={majorId} onChange={when(setMajorId)} error={errors.majorId} disabled={busy || disabled} />
+        <MajorPicker value={majorId} onChange={when(setMajorId)} error={errors.majorId} disabled={busy || disabled} readyMajors={readyMajors} />
       </View>
       {errors.form ? (
         <Text variant="small" tone="danger" testID="info-form-error">

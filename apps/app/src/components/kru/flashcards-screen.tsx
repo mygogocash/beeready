@@ -6,12 +6,12 @@ import { View } from 'react-native';
 import { Button, Card, EmptyState, ErrorState, Loading, Sticker, Text, TextField, TextLink } from '@/components/bee';
 import { ReviewCallouts } from '@/components/kru/choices';
 import { DeckTile, StartBox } from '@/components/kru/deck-pick';
-import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
+import { BackLink, KruPage, SectionTitle, TrialGate } from '@/components/kru/page';
 import { TablePrintRow } from '@/components/kru/print-row';
 import { StudyFilter } from '@/components/kru/study-filter';
 import { CardTable } from '@/components/kru/study-table';
 import { type Round, setRound, type StudyCard, useRoundSize } from '@/lib/card-round';
-import { errorMessage, kruApi } from '@/lib/kru-api';
+import { errorMessage, kruApi, paidOnly } from '@/lib/kru-api';
 import { useKruCatalog, useKruData, useKruMe } from '@/lib/kru-hooks';
 
 interface Deck {
@@ -62,6 +62,8 @@ export function FlashcardsScreen() {
 
   const state = feed.loading && !feed.data ? <Loading /> : feed.error && !feed.data ? <ErrorState message={errorMessage(feed.error, 'โหลดแฟลชการ์ดไม่สำเร็จ ลองอีกครั้ง')} onRetry={feed.reload} /> : null;
   const home = `/kru/flashcards?part=${partId}` as const;
+  // ภาค ข cards are for paid plans only (the server refuses them to the trial).
+  if (paidOnly(feed.error) && !feed.data) return <KruPage><BackLink href={`/kru/part?id=${partId}`} label="กลับ" /><TrialGate paidPart /></KruPage>;
 
   if (params.lesson) {
     const at = decks.findIndex((d) => d.id === params.lesson);

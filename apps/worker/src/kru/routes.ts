@@ -129,6 +129,8 @@ export interface KruDeps {
   progress(ctx: ExecutionContext): DurableObjectNamespace<UserProgress>;
 }
 
+/** Parts open only to paid plans (a pass), never to the free trial or the launch promo. */
+export const PAID_ONLY_PARTS: ReadonlySet<string> = new Set(['b']);
 const noStore = { 'Cache-Control': 'private, no-store' };
 
 /**
@@ -729,6 +731,11 @@ export function kruRoutes(deps: KruDeps) {
   /** An unfinished test is practice too: it can't be opened, saved or sent once the trial ended. */
   const trialEnded = (w: { trial: { hasAccess: boolean } | null }) =>
     w.trial?.hasAccess ? null : Response.json({ error: 'trial_ended' }, { status: 403, headers: noStore });
+  // ภาค ข is for paid plans only, not the free trial or the launch promo (L, 2026-12-25): its
+  // lessons, sets, flashcards and mistake practice answer 403 paid_only to an account without a pass.
+  const paidOnlyPart = (w: { trial: { state: string } | null }, partId: string | undefined) =>
+    partId && PAID_ONLY_PARTS.has(partId) && w.trial?.state !== 'paid' ? Response.json({ error: 'paid_only' }, { status: 403, headers: noStore }) : null;
+  const opensPart = (w: { trial: { state: string } | null }, partId: string | undefined) => !partId || !PAID_ONLY_PARTS.has(partId) || w.trial?.state === 'paid';
 
   app.get('/me', async (c) => {
     // Everything /me needs comes in the one trip who() already makes (database batch + the store).
@@ -1062,6 +1069,8 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const partRaw = c.req.query('part')?.trim() || undefined;
     if (partRaw && !catalog.parts.some((p) => p.id === partRaw)) return c.json({ error: 'not_found' }, 404, noStore);
+    const lockedPart = paidOnlyPart(w, partRaw);
+    if (lockedPart) return lockedPart;
     const limitRaw = c.req.query('limit');
     const offsetRaw = c.req.query('offset');
     const limit = limitRaw !== undefined && Number.isFinite(Number(limitRaw)) ? Number(limitRaw) : undefined;
@@ -1082,6 +1091,10 @@ export function kruRoutes(deps: KruDeps) {
       total: resolved.total,
       cards: resolved.cards,
     };
+    if (!partRaw && body.cards.some((card) => !opensPart(w, partOfSubject(card.subjectId)))) {
+      body.cards = body.cards.filter((card) => opensPart(w, partOfSubject(card.subjectId)));
+      body.total = Math.min(body.total, body.cards.length);
+    }
     return c.json(body, 200, noStore);
   });
 
@@ -1113,6 +1126,8 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const content = await resolveLessonContent(c.env, c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const lockedLesson = paidOnlyPart(w, content.info.partId);
+    if (lockedLesson) return lockedLesson;
     const [resolvedQuiz, lessonState] = await Promise.all([
       resolveLessonQuiz(c.env, content.info, content.doc.quiz),
       w.store.lessonData({ lessonId: content.info.id }),
@@ -1244,6 +1259,8 @@ export function kruRoutes(deps: KruDeps) {
     const w = signedIn;
     const content = await resolveLessonContent(c.env, c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const lockedQuiz = paidOnlyPart(w, content.info.partId);
+    if (lockedQuiz) return lockedQuiz;
     const resolvedQuiz = await resolveLessonQuiz(c.env, content.info, content.doc.quiz);
     if (!resolvedQuiz) return c.json({ error: 'not_found' }, 404, noStore);
     // Answers given to an earlier version of the quiz (the page was open across an update) would be
@@ -1292,6 +1309,8 @@ export function kruRoutes(deps: KruDeps) {
     if ('error' in w) return w.error;
     const content = await resolveSetContent(c.env, c.req.param('id'));
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const lockedSet = paidOnlyPart(w, content.info.partId);
+    if (lockedSet) return lockedSet;
     return c.json(
       {
         set: content.info,
@@ -1336,6 +1355,8 @@ export function kruRoutes(deps: KruDeps) {
     ]);
     if (!rawBody.ok) return rawBody.error;
     if (!content) return c.json({ error: 'not_found' }, 404, noStore);
+    const lockedStart = paidOnlyPart(w, content.info.partId);
+    if (lockedStart) return lockedStart;
     // discardId: "เริ่มใหม่" over the unfinished attempt the learner saw (only that one is dropped).
     // No body means the defaults; a body that is not JSON (or too large) is refused, not guessed.
     const body = rawBody.data;
@@ -1449,7 +1470,7 @@ export function kruRoutes(deps: KruDeps) {
         topicId: m.topicId,
         wrongCount: m.wrongCount,
         updatedAt: m.updatedAt,
-        ...(q ? { prompt: q.prompt, ...(w.trial?.hasAccess ? { ...(q.passage ? { passage: q.passage } : {}), choices: q.choices } : {}) } : {}),
+        ...(q ? { prompt: q.prompt, ...(w.trial?.hasAccess && opensPart(w, m.partId) ? { ...(q.passage ? { passage: q.passage } : {}), choices: q.choices } : {}) } : {}),
       };
     });
     const body: KruMistakesResponse = { total: all.length, byPart, bySubject, items };
@@ -1467,12 +1488,14 @@ export function kruRoutes(deps: KruDeps) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ error: 'invalid_request' }, 400, noStore);
     const partId = body.partId;
     if (partId !== undefined && !catalog.parts.some((p) => p.id === partId)) return c.json({ error: 'invalid_request' }, 400, noStore);
+    const lockedMistakes = paidOnlyPart(w, partId);
+    if (lockedMistakes) return lockedMistakes;
     const subjectId = body.subjectId;
     if (subjectId !== undefined && (typeof subjectId !== 'string' || !subjectId)) return c.json({ error: 'invalid_request' }, 400, noStore);
     const only = body.questionId;
     if (only !== undefined && (typeof only !== 'string' || !only)) return c.json({ error: 'invalid_request' }, 400, noStore);
     const limit = typeof body.limit === 'number' && Number.isFinite(body.limit) ? Math.max(1, Math.min(50, Math.floor(body.limit))) : 20;
-    const mistakes = (await w.store.listMistakes({ partId, subjectId })).filter((m) => only === undefined || m.questionId === only);
+    const mistakes = (await w.store.listMistakes({ partId, subjectId })).filter((m) => (only === undefined || m.questionId === only) && opensPart(w, m.partId));
     const questionMap = await findKruQuestions(
       c.env,
       mistakes.map((m) => ({ id: m.questionId, partId: m.partId, subjectId: m.subjectId })),
@@ -1629,6 +1652,8 @@ export function kruRoutes(deps: KruDeps) {
     if (limited) return limited;
     const ended = trialEnded(w);
     if (ended) return ended;
+    const lockedOpen = paidOnlyPart(w, a.partId);
+    if (lockedOpen) return lockedOpen;
     // Opening an unfinished attempt makes this page the one whose saves count (see openPage).
     // The answers and the page number come from the same transaction, so a save that the previous
     // page made just before is in the answers this page starts from.
@@ -1654,6 +1679,8 @@ export function kruRoutes(deps: KruDeps) {
     if (a.finishedAt !== null) return c.json({ error: 'already_finished' }, 409, noStore);
     const ended = trialEnded(w);
     if (ended) return ended;
+    const lockedSave = paidOnlyPart(w, a.partId);
+    if (lockedSave) return lockedSave;
     const rawBody = await readJson<{ state?: Partial<KruAttemptState>; epoch?: unknown; seq?: unknown; base?: unknown }>(c.req.raw);
     if (!rawBody.ok) return rawBody.error;
     const body = rawBody.data;

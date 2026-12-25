@@ -115,6 +115,7 @@ function PartCPortfolio({ part, catalog }: { part: NonNullable<ReturnType<typeof
 
 function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof kruPart>>; catalog: ReturnType<typeof useKruCatalog>['catalog'] }) {
   const me = useKruMe();
+  const { loaded: catalogLoaded } = useKruCatalog();
   const analysis = useKruOwnedData((o) => kruApi.analysis(o));
   const history = useKruOwnedData((o) => kruApi.history(part.id as KruPartId, o), [part.id], { toast: false });
   const lessons = useKruOwnedData((o) => kruApi.lessons(o));
@@ -200,6 +201,11 @@ function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof k
               <Text variant="body" weight="bold">
                 {learnerMajor.title}
               </Text>
+              {catalogLoaded && partSets.some((x) => !!x.majorId) && !partSets.some((x) => x.majorId === learnerMajorId) ? (
+                <Text variant="small" tone="muted" testID="part-b-major-soon">
+                  ชุดฝึกวิชาเอกนี้กำลังจัดทำ เร็ว ๆ นี้ ระหว่างนี้ฝึกการจัดการเรียนการสอนและกฎหมายได้เลย
+                </Text>
+              ) : null}
             </View>
             <Button href="/kru/profile" variant="outline" size="sm" label="เปลี่ยนวิชาเอก" testID="part-b-change-major-link" />
           </Card>
@@ -214,6 +220,15 @@ function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof k
             <Button href="/kru/profile" variant="dark" size="sm" label="เลือกวิชาเอกที่โปรไฟล์" testID="part-b-pick-major-link" />
           </Card>
         )
+      ) : null}
+      {part.id === 'b' && me && me.trial.state !== 'paid' ? (
+        <Card tone="honey" size="box" className="flex-row flex-wrap items-center justify-between gap-4" testID="part-b-paid-note">
+          <View className="min-w-[200px] flex-1 gap-1">
+            <Text variant="h4">ภาค ข. พร้อมให้ฝึกเมื่อเลือกแพ็กเกจ</Text>
+            <Text variant="small">ดูรายการบทเรียนและชุดฝึกได้เลย เมื่อเลือกแพ็กเกจก็เริ่มฝึกได้ทุกชุด</Text>
+          </View>
+          <Button href="/kru/plans" variant="dark" size="sm" label="ดูแพ็กเกจ" testID="part-b-paid-plans" />
+        </Card>
       ) : null}
       {!partReady ? (
         <Card tone="white" size="card">
