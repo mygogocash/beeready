@@ -1,3 +1,4 @@
+import { funnel } from '@/lib/funnel';
 import { MAX_SET_MINUTES, type KruPartId, SUGGESTED_MINUTES_PER_QUESTION, kruMajor, kruPart, kruSet, kruSubject, parseMinutes, timerPlan } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -6,6 +7,7 @@ import { Platform, View } from 'react-native';
 import { Button, Highlight, Loading, Pill, TimerRow, ErrorState, StickyNote, Text, TextLink } from '@/components/bee';
 
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
+import { SetPrintRow } from '@/components/kru/print-row';
 import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, trialEnded } from '@/lib/kru-api';
 import { holdStarted } from '@/lib/kru-handoff';
@@ -47,7 +49,7 @@ export default function SetIntro() {
   }, []);
 
   if (!set && (catalogLoading || !catalogLoaded)) return <KruPage><Loading /></KruPage>;
-  if (!set || !plan) return <KruPage><ErrorState message="ไม่พบชุดฝึกนี้" backTo="/kru" /></KruPage>;
+  if (!set || !plan) return <KruPage><BackLink href="/kru" label="กลับหน้าแรก" /><ErrorState message="ไม่พบชุดฝึกนี้" /></KruPage>;
   const part = kruPart(catalog, set.partId)!;
   const subject = set.subjectId ? kruSubject(catalog, set.subjectId) : undefined;
   const major = set.majorId ? kruMajor(set.majorId) : undefined;
@@ -62,6 +64,7 @@ export default function SetIntro() {
     // Restart drops a try: only once the page knows whose account it shows, and only that one's.
     const owner = me?.user.id;
     if (!owner) return;
+    funnel('set_start');
     // The same timer check for both buttons: no request with minutes the page shows as invalid.
     if (timerOn && plan?.mode === 'adjustable' && minutes === null && (restart || !hasOpen)) return;
     if (inFlight.current) return;
@@ -234,7 +237,11 @@ export default function SetIntro() {
         invalid={minutes === null}
         lockedNote={plan.mode === 'locked' ? 'เวลาเท่าสอบจริง ปรับไม่ได้' : undefined}
         hint={
-          plan.mode === 'adjustable' ? (
+          plan.mode === 'adjustable' && timerOn && minutes === null ? (
+            <Text variant="small" weight="medium" tone="danger" testID="timer-error" accessibilityRole="alert">
+              ใส่เวลา 1 ถึง 300 นาที
+            </Text>
+          ) : plan.mode === 'adjustable' ? (
             <View className="flex-row flex-wrap items-center gap-2">
               <Text variant="caption" tone="muted">
                 แนะนำ {plan.suggestedMinutes} นาที ({SUGGESTED_MINUTES_PER_QUESTION} นาทีต่อข้อ)
@@ -275,6 +282,7 @@ export default function SetIntro() {
           มีชุดนี้ที่ทำค้างไว้ "ต่อชุดเดิม" ใช้เวลาเดิมของชุดนั้น ส่วน "เริ่มชุดใหม่" จะทิ้งชุดนั้นแล้วเริ่มใหม่ตามเวลาที่ตั้งไว้
         </Text>
       ) : null}
+      {me ? <SetPrintRow setId={set.id} owner={me.user.id} paid={me.trial.state === 'paid'} /> : null}
     </KruPage>
   );
 }

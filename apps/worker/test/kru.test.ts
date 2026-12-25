@@ -8,6 +8,7 @@ import type {
 	KruPrintResponse,
 	KruMeResponse,
 	KruOpenAttemptResponse,
+	KruSetPrintResponse,
 	KruQuizResponse,
 	KruResultResponse,
 } from "@beeready/shared";
@@ -263,11 +264,31 @@ describe("kru print", () => {
 		// A trial learner can print neither one lesson nor the whole set (PDF export is paid only).
 		expect((await client.get("/api/kru/lessons/a-en-grammar/print")).body).toEqual({ error: "paid_only" });
 		expect((await client.get("/api/kru/print/all")).body).toEqual({ error: "paid_only" });
+		expect((await client.get("/api/kru/sets/a-english-1/print")).body).toEqual({ error: "paid_only" });
 	});
 
 	it("needs the profile, like the lesson itself", async () => {
 		const { client } = await signUp({ profile: false });
 		expect((await client.get("/api/kru/lessons/a-en-grammar/print")).body).toEqual({ error: "profile_required" });
+		expect((await client.get("/api/kru/sets/a-english-1/print")).body).toEqual({ error: "profile_required" });
+	});
+
+	it("gives a paid learner a set's questions for paper, never the answers", async () => {
+		const { client } = await signUp();
+		const userId = (await client.get<KruMeResponse>("/api/kru/me")).body.user.id;
+		const now = Date.now();
+		await env.DB.prepare(
+			`INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, revoked_at) VALUES (?, ?, 'month', 45, ?, ?, ?, NULL)`,
+		).bind(`cs_print_${userId}`, userId, now, now, now + 86_400_000).run();
+		const res = await client.get<KruSetPrintResponse>("/api/kru/sets/a-english-1/print");
+		expect(res.status).toBe(200);
+		expect(res.body.set).toMatchObject({ id: "a-english-1", kind: "subject", sections: [] });
+		noAnswers(res.body);
+		expect(JSON.stringify(res.body)).not.toMatch(/answerIndex|explanation/);
+		// The same questions in the same order as the set on screen, so the sheet's numbers match.
+		const start = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
+		expect(res.body.set.questions.map((q) => q.id)).toEqual(start.body.questions.map((q) => q.id));
+		expect((await client.get("/api/kru/sets/nope/print")).status).toBe(404);
 	});
 });
 
@@ -604,6 +625,21 @@ describe("kru practice", () => {
 });
 
 describe("kru account guard", () => {
+	it("refuses a read sent for another learner or with no session: Home's early calls never show someone else's data", async () => {
+		const { client, userId } = await signUp();
+		for (const path of ["/api/kru/analysis", "/api/kru/calendar"]) {
+			// A device that last showed another learner starts the call for them: refused, no data.
+			const other = await client.get(path, { headers: { "x-kru-user": "someone-else" } });
+			expect(other.status, path).toBe(409);
+			expect(other.body).toEqual({ error: "account_changed" });
+			// The right learner is served.
+			expect((await client.get(path, { headers: { "x-kru-user": userId } })).status, path).toBe(200);
+			// Signed out: nothing, whoever the device remembers.
+			const out = await new Client().get(path, { headers: { "x-kru-user": userId } });
+			expect(out.status, path).toBe(401);
+		}
+	});
+
 	it("refuses a write sent for another learner (X-Kru-User)", async () => {
 		const { client, userId } = await signUp();
 		const mark = { day: "2027-01-02", type: "todo", note: "x", repeat: "none" };

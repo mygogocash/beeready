@@ -12,6 +12,7 @@ export * from './ink';
 export * from './errors';
 export * from './portfolio';
 export * from './print';
+export * from './print-set';
 export * from './majors';
 export * from './r2-schema';
 export * from './notices';

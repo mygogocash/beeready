@@ -176,20 +176,6 @@ export function lessonOutline(doc: LessonDoc): { id: string; title: string }[] {
 }
 
 /**
- * "อ่านไปแล้ว N%": how far down the lesson the reader got, from the sections seen. The quiz
- * counts as one more section, so the bar reaches 100% only at the quiz.
- */
-export function readingProgress(doc: LessonDoc, seenSectionIds: Iterable<string>): number {
-  const outline = lessonOutline(doc);
-  const seen = new Set(seenSectionIds);
-  let last = -1;
-  outline.forEach((s, i) => {
-    if (seen.has(s.id)) last = i;
-  });
-  return outline.length > 0 ? Math.round(((last + 1) * 100) / outline.length) : 0;
-}
-
-/**
  * "ความเข้าใจ" on a lesson card: the percentage right in the latest ลองทำ quiz of that lesson,
  * or null ("ยังไม่ประเมิน") before the first try. The latest try counts, not the best, so the card
  * follows what the learner knows now.

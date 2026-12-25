@@ -106,10 +106,11 @@ describe("free round", () => {
 		const start = await client.post<{ round: number; token: string }>("/api/free-round/start", { player: "player-fast-01" });
 		expect(start.status).toBe(200);
 		expect(start.body.round).toBe(current.round);
-		// Sent at once after starting: no answers given back, nothing ranked.
-		const fast = await client.post("/api/free-round/grade", { round: current.round, answers: right, player: "player-fast-01", token: start.body.token, durationMs: 1 });
-		expect(fast.status).toBe(400);
-		expect(fast.body).toEqual({ error: "too_fast" });
+		// Sent at once after starting: graded (the visitor still sees the score), nothing ranked, no answerIndex leaked.
+		const fast = await client.post<FreeRoundGradeResponse>("/api/free-round/grade", { round: current.round, answers: right, player: "player-fast-01", token: start.body.token, durationMs: 1 });
+		expect(fast.status).toBe(200);
+		expect(fast.body.rank).toBeUndefined();
+		expect(fast.body.results.every((r) => r.answerIndex === undefined)).toBe(true);
 		// A play with no token, a forged one, an unbound token, or another player's token is never ranked and omits answerIndex.
 		const aliceTok = await tokenAgo(current.round, 40_000, "player-alice-1");
 		const unboundTok = await tokenAgo(current.round, 40_000);

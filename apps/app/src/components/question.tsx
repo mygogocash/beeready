@@ -2,6 +2,7 @@ import type { Question } from '@beeready/shared';
 import { Pressable, View } from 'react-native';
 
 import { Icon } from './icons';
+import { mathText } from './math-text';
 import { RichText, T } from './ui';
 
 /** Thai choice letters, as on the real exam sheet. */
@@ -16,7 +17,7 @@ export function QuestionBody({ question, testID = 'question' }: { question: Ques
     <View className="gap-4" testID={testID}>
       {question.passage ? (
         <View className="rounded-2xl border border-ink-100 bg-white p-4">
-          <T className="text-base text-ink-700">{question.passage}</T>
+          <T className="text-base text-ink-700" {...mathText(question.passage, 'text-base text-ink-700')} />
         </View>
       ) : null}
       {question.table ? <DataTable table={question.table} /> : null}
@@ -39,9 +40,7 @@ function DataTable({ table }: { table: NonNullable<Question['table']> }) {
       {table.rows.map((row, r) => (
         <View key={r} className={`flex-row ${r % 2 ? 'bg-cream' : 'bg-white'}`}>
           {row.map((cell, c) => (
-            <T key={c} className="flex-1 px-2 py-2 text-center text-sm">
-              {cell}
-            </T>
+            <T key={c} className="flex-1 px-2 py-2 text-center text-sm" {...mathText(cell, 'text-sm')} />
           ))}
         </View>
       ))}
@@ -111,7 +110,7 @@ export function AnswerCard({
       <View className={`h-9 w-9 items-center justify-center rounded-xl ${BADGE_BOX[state]}`}>
         <T className={`font-bold ${BADGE_TEXT[state]}`}>{CHOICE_LETTERS[index]}</T>
       </View>
-      <T className="flex-1 text-lg text-ink-900">{text}</T>
+      <T className="flex-1 text-lg text-ink-900" {...mathText(text, 'text-lg text-ink-900')} />
       {icon ? <Icon name={icon} size={22} color={state === 'wrong' ? '#D64545' : '#12805C'} /> : null}
     </Pressable>
   );

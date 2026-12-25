@@ -24,12 +24,12 @@
 <link rel="canonical" href="https://beeready.ing/"/>
 <meta name="keywords" content="เตรียมสอบครูผู้ช่วย, สอบครูผู้ช่วย, ข้อสอบครูผู้ช่วย, แนวข้อสอบครูผู้ช่วย, ข้อสอบครูผู้ช่วยฟรี, สอบครูผู้ช่วย ภาค ก, ภาค ข, ภาค ค, ติวสอบครูผู้ช่วย, แอปเตรียมสอบครู, BeeReady"/>
 <script>(function(){try{var h=location.hash,q=location.search,u=navigator.userAgent||'';if(sessionStorage.getItem('bee.liff.signedOut')==='1')return;var inLiff=/Line\/\d+\.\d+\.\d+\s+LIFF/.test(u)||(/Line\/\d+\.\d+\.\d+/.test(u)&&/[#&](access_token|context_token|id_token)=/.test(h))||/[?&]liff\.state=/.test(q)||sessionStorage.getItem('LIFF_STORE:isInClient')==='1';if(inLiff)location.replace((/[?&]liff\.state=(%2F|\/)plans/i.test(q)?'/plans':'/login')+q+h)}catch(e){}})();</script>
-<link rel="icon" href="/favicon.ico"><link rel="manifest" href="/manifest.webmanifest"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Sarabun:wght@400;500;700&family=Mali:wght@500;600&display=swap" rel="stylesheet"><style>
+<link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Sarabun:wght@400;500;700&family=Mali:wght@500;600&display=swap" rel="stylesheet"><style>
 /* ============ Positivus tokens (from Figma styles) ============ */
 :root{color-scheme:light;--green:#FFC93C;--dark:#191A23;--grey:#F3F3F3;--muted:#898989}
 *{box-sizing:border-box;margin:0;padding:0}
 html{background:#fff}
-body{font-family:'Space Grotesk','Sarabun',sans-serif;color:#000;min-width:1440px}
+body{font-family:'Space Grotesk','Sarabun',sans-serif;color:#2B1A10;min-width:1440px}
 p{line-height:normal}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
@@ -42,7 +42,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 /* ============ shared elements ============ */
 .wrap{padding:0 100px}
-.label{display:inline-block;background:var(--green);border-radius:7px;padding:0 7px;font-weight:500;white-space:nowrap;color:#000}
+.label{display:inline-block;background:var(--green);border-radius:7px;padding:0 7px;font-weight:500;white-space:nowrap;color:#2B1A10}
 .label.white{background:#fff}
 .stack{display:flex;flex-direction:column;align-items:flex-start}
 .h1{font-size:42px;font-weight:500}
@@ -53,7 +53,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .btn{display:inline-flex;align-items:center;justify-content:center;padding:20px 35px;border-radius:14px;font-size:18px;line-height:23px;white-space:nowrap;border:1px solid transparent}
 .btn.dark{background:var(--dark);color:#fff}
 .btn.outline{border-color:var(--dark)}
-.btn.green{background:var(--green);color:#000}
+.btn.green{background:var(--green);color:#2B1A10}
 .card{border:1px solid var(--dark);border-radius:45px;box-shadow:0 5px 0 0 var(--dark);overflow:hidden}
 .link{display:inline-flex;align-items:center;gap:15px;font-size:18px;line-height:23px}
 .link .ic{width:41px;height:41px;border-radius:50%;background:var(--dark);display:grid;place-items:center;flex:none}
@@ -184,7 +184,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .adder{display:flex;align-items:center;gap:10px;margin-top:18px;flex-wrap:wrap}
 .adder .when{font-weight:500;margin-right:6px}
 .tagbtn{border:1px solid var(--dark);border-radius:14px;padding:8px 14px;font-size:15px;background:#fff}
-.tagbtn.apply{background:var(--green);color:#000}.tagbtn.exam{background:var(--dark);color:#fff}
+.tagbtn.apply{background:var(--green);color:#2B1A10}.tagbtn.exam{background:var(--dark);color:#fff}
 
 /* Calendar: B layout in A colours */
 .calB{margin-top:140px;background:var(--grey);border-radius:45px;padding:60px;display:flex;gap:60px;align-items:flex-start}
@@ -217,7 +217,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .hbar{display:flex;gap:20px;align-items:stretch;margin-top:30px}
 .hl{flex:1;display:flex;align-items:center;gap:16px;background:#fff;border:1px solid var(--dark);border-radius:14px;padding:12px 14px 12px 24px}
 .hlt{font-size:18px;font-weight:500}
-.hlc{font-size:17px;color:#000;margin-left:auto}
+.hlc{font-size:17px;color:#2B1A10;margin-left:auto}
 .hla{width:40px;height:40px;border-radius:50%;background:var(--dark);display:grid;place-items:center;flex:none}
 .hla svg{width:20px;height:20px;stroke:var(--green)}
 .hl.zero{opacity:.55}
@@ -251,15 +251,15 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .authc{padding:50px;display:flex;flex-direction:column;gap:16px;background:#fff}
 .authc .h3{margin-bottom:14px}
 .btn.wide{width:100%}
-.or{display:flex;align-items:center;gap:14px;color:#000;font-size:17px}.or::before,.or::after{content:"";flex:1;border-top:1px solid #000}
-.small{font-size:16px;line-height:21px;color:#000}
+.or{display:flex;align-items:center;gap:14px;color:#2B1A10;font-size:17px}.or::before,.or::after{content:"";flex:1;border-top:1px solid #000}
+.small{font-size:16px;line-height:21px;color:#2B1A10}
 .small a{text-decoration:underline}
 /* pick */
 .part.pick{text-align:left;cursor:pointer;position:relative}
 .part.pick .chk{align-self:flex-start;border:1px solid currentColor;border-radius:14px;padding:12px 22px;font-size:18px}
 .part.pick.sel{outline:4px solid var(--dark);outline-offset:4px}
 .part.pick.sel .chk{background:var(--dark);color:#fff;border-color:var(--dark)}
-.part.dark.pick.sel .chk{background:var(--green);color:#000}
+.part.dark.pick.sel .chk{background:var(--green);color:#2B1A10}
 .part.dark .chk{color:#fff}
 .pickf{margin-top:80px;display:flex;align-items:center;gap:30px;background:var(--grey);border-radius:45px;padding:40px 60px}
 .pickf>div{flex:1}
@@ -329,7 +329,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .sfopts{margin-top:80px;display:flex;flex-direction:column;gap:44px}
 .sfo{position:relative;padding-left:60px}
 .sfl{position:absolute;left:0;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;border:1px dashed #000;display:grid;place-items:center;font-size:17px;font-weight:500}
-.sfb{font-family:inherit;cursor:pointer;color:#000}
+.sfb{font-family:inherit;cursor:pointer;color:#2B1A10}
 /* A: chunky Positivus buttons with hard shadow */
 .sfA{display:flex;gap:18px}
 .sfA .sfb{font-size:22px;font-weight:500;padding:22px 40px;border:1px solid var(--dark);border-radius:20px;background:#fff;box-shadow:0 5px 0 var(--dark);transition:transform .12s,box-shadow .12s}
@@ -339,14 +339,14 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .sfB{display:flex;gap:6px;background:var(--dark);border-radius:45px;padding:12px}
 .sfB .sfb{flex:1;font-size:21px;font-weight:500;padding:22px 20px;border-radius:34px;background:transparent;color:#fff}
 .sfB .sfb:hover{background:#2c2d38}
-.sfB .sfb.on{background:var(--green);color:#000}
+.sfB .sfb.on{background:var(--green);color:#2B1A10}
 /* C: big tiles with lesson and set counts */
 .sfC{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
 .sfC .sfb{display:flex;flex-direction:column;align-items:flex-start;gap:12px;text-align:left;padding:28px 30px;border:1px solid var(--dark);border-radius:30px;background:var(--grey);box-shadow:0 5px 0 var(--dark)}
 .sfC .sfb .h4{font-size:22px}
 .sfC .sfm{font-size:17px;line-height:21px}
 .sfC .sfb.on{background:var(--dark);color:#fff}
-.sfC .sfb.on .h4{background:var(--green);color:#000;border-radius:7px;padding:0 7px;margin-left:-7px}
+.sfC .sfb.on .h4{background:var(--green);color:#2B1A10;border-radius:7px;padding:0 7px;margin-left:-7px}
 
 .sf1{margin-top:80px}
 
@@ -362,7 +362,7 @@ body.all .canvas{position:fixed;left:0;top:0;display:flex;gap:120px;align-items:
 body.all.panning .canvas,body.all.space .canvas{cursor:grabbing}
 body.all.space .page{pointer-events:none}
 body.all .fr-name{display:block;font:500 calc(13px / var(--z,.35)) system-ui,sans-serif;color:#666;margin-bottom:calc(6px / var(--z,.35));text-decoration:none;white-space:nowrap}
-body.all .fr-name:hover{color:#000;text-decoration:underline}
+body.all .fr-name:hover{color:#2B1A10;text-decoration:underline}
 body.all .page{display:block;box-shadow:0 0 0 1px #d0d0d0;cursor:auto}
 body:not(.all) .back-all{display:inline-flex}
 .back-all{display:none;position:fixed;left:18px;bottom:18px;z-index:9;font:14px system-ui,sans-serif;background:#fff;border:1px solid #ccc;border-radius:10px;padding:10px 14px;color:#222}
@@ -449,7 +449,7 @@ select.cin{appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns=
 
 /* real header, footer, register, profile (2026-12-13) */
 .nav.bn{padding:40px 100px 0}
-.brand{display:inline-flex;align-items:center;gap:12px;font:700 26px 'Space Grotesk',sans-serif;color:#000}
+.brand{display:inline-flex;align-items:center;gap:12px;font:700 26px 'Space Grotesk',sans-serif;color:#2B1A10}
 .bmark{width:58px;height:58px;border-radius:50%;background:#FFC945 var(--bee) center 60%/78% no-repeat;border:1px solid #000;box-shadow:0 3px 0 #000}
 .brand.w{color:#fff}.brand.w .bmark{box-shadow:none}
 .nr{display:flex;align-items:center;gap:18px}
@@ -464,13 +464,13 @@ select.cin{appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns=
 .acct.open .menu{display:block}
 .mhd{display:flex;align-items:center;gap:14px;padding:12px 12px 16px;border-bottom:1px solid #ddd;margin-bottom:6px}
 .mhd b{display:block;font-size:18px}.mhd span{font-size:15px;color:#666}
-.menu a{display:flex;align-items:center;gap:14px;padding:13px 14px;border-radius:14px;font-size:17px;color:#000}
+.menu a{display:flex;align-items:center;gap:14px;padding:13px 14px;border-radius:14px;font-size:17px;color:#2B1A10}
 .menu a:hover{background:var(--grey)}
 .menu hr{border:0;border-top:1px solid #ddd;margin:6px 0}
 .mpage{min-height:720px}
 .mghost{height:380px;margin-top:80px;border-radius:45px;background:var(--grey)}.mghost.s{height:160px;margin-top:30px;opacity:.6}
 .footer.bf .top{gap:80px}
-.footer.bf .line{margin-left:auto;background:var(--green);color:#000;border-radius:100px;padding:12px 22px;font-size:17px;font-weight:500}
+.footer.bf .line{margin-left:auto;background:var(--green);color:#2B1A10;border-radius:100px;padding:12px 22px;font-size:17px;font-weight:500}
 .footer.bf .fq{font-size:20px;line-height:1.5;color:#ddd}
 .footer.bf .mid{margin-top:50px}
 /* register */
@@ -579,7 +579,7 @@ body{min-width:0}
 .ld .agt h3{font-size:24px;font-weight:500}.ld .agt p{font-size:17px;line-height:1.6;color:#F0E4CC;margin-top:10px}
 .ld .agl{display:inline-flex;align-items:center;justify-content:flex-end;gap:14px;font-size:18px;color:#fff;text-decoration:underline;text-underline-offset:5px;text-decoration-color:#7CCBF5}
 .ld .agl .ic{width:41px;height:41px;border-radius:50%;background:var(--green);display:grid;place-items:center;flex:none}
-.ld .agb .mre{margin-top:20px;display:flex}.ld .btn.honey{background:var(--green);color:#000}
+.ld .agb .mre{margin-top:20px;display:flex}.ld .btn.honey{background:var(--green);color:#2B1A10}
 .ld .mk{margin-top:100px;background:var(--grey);border-radius:45px;padding:60px 70px;display:grid;grid-template-columns:1fr 330px;gap:40px;align-items:center}
 .ld .mk h2{font-size:30px;line-height:1.3;font-weight:500}.ld .mk .p{margin-top:20px;font-size:18px;line-height:1.6;max-width:640px}
 .ld .mk ul{list-style:none;margin:24px 0 30px;display:flex;flex-direction:column;gap:12px;font-size:18px}
@@ -608,7 +608,7 @@ body{min-width:0}
 .ld .footer{margin-top:100px;padding:60px 100px 50px;border-radius:0}
 </style><style>
 .frm{width:1440px;padding:50px 100px;background:#fff;font-family:'Space Grotesk','Sarabun',sans-serif;position:relative}
-.stk{position:absolute;display:block}.frm .btn.honey{background:#FFC93C;color:#000}
+.stk{position:absolute;display:block}.frm .btn.honey{background:#FFC93C;color:#2B1A10}
 .frm h1,.frm h2,.frm h3,.frm p{margin:0}
 .ld,.frm{--c:#FFC93C}
 .ctas{display:flex;gap:20px}.frm .p{font-size:18px;line-height:1.6}
@@ -619,7 +619,7 @@ body{min-width:0}
 .o1b{display:grid;grid-template-columns:1fr 600px;gap:30px;align-items:center}.o1b h1,.o1c h1,.o1e h1{font-size:42px;line-height:1.25;font-weight:500}.o1b .p{margin:24px 0 28px;max-width:560px}
 .o1b .r{position:relative;height:520px}.o1b .pan{position:absolute;inset:0;background:#FFC93C;border-radius:60px 200px 60px 200px;border:1px solid #4A2C1C;box-shadow:0 6px 0 #4A2C1C}
 .o1c{text-align:center;display:flex;flex-direction:column;align-items:center;gap:22px}.o1c h1{max-width:1000px}.o1c .p{max-width:680px}.o1c .orb{position:relative;width:760px;height:420px;display:grid;place-items:center;margin-top:10px}.o1c .orb:before{content:"";position:absolute;inset:30px 90px;background:#FFF1D0;border-radius:50%;border:1px solid #4A2C1C;box-shadow:0 6px 0 #4A2C1C}
-.o1d{display:grid;grid-template-columns:1fr 560px;align-items:center;overflow:hidden;position:relative;min-height:560px}.o1d .l{padding:70px 40px 70px 70px;display:flex;flex-direction:column;gap:24px}.o1d h1{font-size:42px;line-height:1.25;font-weight:500}.o1d h1 span{color:#FFC93C}.o1d .p{color:#F0E4CC;max-width:560px}.o1d .r{position:relative;height:100%;display:grid;place-items:center}.o1d .btn{color:#fff}.o1d .btn.honey{color:#000}
+.o1d{display:grid;grid-template-columns:1fr 560px;align-items:center;overflow:hidden;position:relative;min-height:560px}.o1d .l{padding:70px 40px 70px 70px;display:flex;flex-direction:column;gap:24px}.o1d h1{font-size:42px;line-height:1.25;font-weight:500}.o1d h1 span{color:#FFC93C}.o1d .p{color:#F0E4CC;max-width:560px}.o1d .r{position:relative;height:100%;display:grid;place-items:center}.o1d .btn{color:#fff}.o1d .btn.honey{color:#2B1A10}
 .o1e{display:grid;grid-template-columns:1fr 480px;gap:20px;align-items:center}.o1e .paper{background:#fff;border:1px solid #4A2C1C;border-radius:24px;box-shadow:0 6px 0 #4A2C1C;padding:70px 60px 60px;position:relative;background-image:repeating-linear-gradient(#fff 0 47px,#E7F1F8 47px 48px);display:flex;flex-direction:column;gap:22px}
 .o1e .tape{position:absolute;top:-16px;width:130px;height:34px;background:repeating-linear-gradient(45deg,#7CCBF5 0 8px,#fff 8px 16px);opacity:.9}.o1e .tape.t2{background:#FFC4D3}.o1e .side{position:relative;height:520px}.o1e .sn{position:absolute;font:700 24px/1.2 'Sarabun';color:#4A2C1C;z-index:3;text-align:center;width:200px}.o1e .sn.s2{width:170px;font-size:27px}
 /* countdown */
@@ -643,7 +643,7 @@ body{min-width:0}
 /* accordion */
 .o5b{display:grid;grid-template-columns:420px 1fr;gap:60px}.o5b .L{position:relative}.o5b .sh.v{flex-direction:column;align-items:flex-start;gap:16px}.o5b .L .stk{position:static}.o5b .R{display:flex;flex-direction:column}.o5b .it{display:flex;gap:26px;padding:26px 0;border-top:1px solid #4A2C1C}.o5b .it:last-child{border-bottom:1px solid #4A2C1C}.o5b .n{width:56px;height:56px;border-radius:50%;background:#FFF1D0;border:1px solid #4A2C1C;display:grid;place-items:center;font-size:21px;flex:none}.o5b .it.on .n{background:#FFC93C}.o5b h3{font-size:23px;font-weight:500;padding-top:6px}.o5b .it p{font-size:18px;line-height:1.6;margin-top:10px;color:#444}
 .o5c{display:flex;flex-direction:column;gap:20px}.o5c .rw{display:flex;align-items:center;gap:26px;background:#FFF1D0;border:1px solid #4A2C1C;border-radius:30px;box-shadow:0 5px 0 #4A2C1C;padding:16px 34px}.o5c .rw.on{background:#FFC93C}.o5c .rw .stk{position:static}.o5c .rw>div{flex:1}.o5c h3{font-size:23px;font-weight:500}.o5c p{font-size:18px;line-height:1.6;margin-top:6px}.o5c .pm{width:52px;height:52px;border-radius:50%;border:1px solid #000;background:#fff;display:grid;place-items:center;flex:none}
-.o5d{padding:44px 60px;position:relative}.o5d .sh{margin-bottom:20px}.o5d .label.hl{background:#FFC93C;color:#000}.o5d .sh .p{color:#E8D5B5}.o5d .draft{color:#E8D5B5;border-color:#E8D5B5}.o5d .ar{border-top:1px solid rgba(255,255,255,.3);padding:26px 0}.o5d .ar .h{display:flex;align-items:center;gap:26px}.o5d .n{font-size:35px;color:#FFC93C;font-weight:500;width:80px}.o5d h3{font-size:23px;font-weight:500;flex:1}.o5d .pm{width:52px;height:52px;border-radius:50%;background:#FFC93C;display:grid;place-items:center}.o5d .ar p{font-size:18px;line-height:1.6;color:#F0E4CC;margin:14px 0 0 106px;max-width:760px}
+.o5d{padding:44px 60px;position:relative}.o5d .sh{margin-bottom:20px}.o5d .label.hl{background:#FFC93C;color:#2B1A10}.o5d .sh .p{color:#E8D5B5}.o5d .draft{color:#E8D5B5;border-color:#E8D5B5}.o5d .ar{border-top:1px solid rgba(255,255,255,.3);padding:26px 0}.o5d .ar .h{display:flex;align-items:center;gap:26px}.o5d .n{font-size:35px;color:#FFC93C;font-weight:500;width:80px}.o5d h3{font-size:23px;font-weight:500;flex:1}.o5d .pm{width:52px;height:52px;border-radius:50%;background:#FFC93C;display:grid;place-items:center}.o5d .ar p{font-size:18px;line-height:1.6;color:#F0E4CC;margin:14px 0 0 106px;max-width:760px}
 .o5e{display:grid;grid-template-columns:repeat(3,1fr);gap:34px;padding:10px 0}.o5e .nt{position:relative;padding:44px 30px 30px;border-radius:6px;box-shadow:0 10px 0 rgba(74,44,28,.18);min-height:280px;display:flex;flex-direction:column;gap:10px}.o5e .nt .stk{position:static}.o5e .pk{background:#FFC4D3}.o5e .yl{background:#FFE680}.o5e .hn{background:#FFC93C}.o5e .tp{position:absolute;top:-14px;left:50%;margin-left:-60px;width:120px;height:32px;background:repeating-linear-gradient(45deg,#7CCBF5 0 8px,#fff 8px 16px);opacity:.9}.o5e h3{font-size:22px;font-weight:600}.o5e p{font-size:17px;line-height:1.55;color:#3a2a20}
 /* lessons */
 .c6b{padding:0;overflow:hidden}.c6b .tn{height:130px;display:grid;place-items:center;border-bottom:1px solid #4A2C1C}.c6b .tn .stk{position:static}.c6b .bx{padding:22px 26px 26px}.frm .lpc{display:flex;flex-direction:column;min-height:230px;background:#fff;text-decoration:none;color:inherit}.frm .lpc .lsub{font-size:17px;line-height:1.55;color:#333;margin-top:8px;flex:1}.frm .lpgo{display:inline-flex;align-items:center;gap:10px;margin-top:16px;font-size:17px;font-weight:500}.frm .sj{font-size:15px;color:#555;margin-bottom:6px}.frm .h4{font-size:18px;font-weight:500}.frm .lg4{display:grid;grid-template-columns:repeat(4,1fr);gap:30px}
@@ -660,7 +660,7 @@ body{min-width:0}
 /* register */
 .frm .fld{display:flex;flex-direction:column;gap:8px;margin-bottom:16px;font-size:17px}.frm .fld input{height:54px;border:1px solid #000;border-radius:14px;padding:0 18px;font:inherit;font-size:17px;background:#fff}.frm .alt{display:flex;gap:14px;margin-top:14px}.frm .alt a{flex:1;display:flex;align-items:center;justify-content:center;height:50px;border:1px solid #000;border-radius:14px;background:#fff;font-size:17px;color:inherit;text-decoration:none}.frm .fine{font-size:15px;color:#555;margin-top:14px}.frm .btn{text-decoration:none}
 .o8b{background:#FFC93C;border:1px solid #4A2C1C;box-shadow:0 6px 0 #4A2C1C;border-radius:45px;padding:50px 60px;display:grid;grid-template-columns:520px 1fr;gap:60px;align-items:center}.o8b .fm{background:#fff;border-radius:30px;padding:36px 36px 30px;border:1px solid #4A2C1C}.o8b h2{font-size:29px;font-weight:500;margin-bottom:6px}.o8b .p{font-size:17px;margin-bottom:20px}.o8b .sd{position:relative;height:460px;display:grid;place-items:center}.o8b .sd .stk{position:absolute}.o8b .sd>.stk:first-child{position:relative}
-.o8c{padding:56px 60px;display:grid;grid-template-columns:1fr 520px;gap:60px;align-items:center;position:relative}.o8c h2{font-size:33px;font-weight:500}.o8c .p{color:#F0E4CC;margin-top:10px}.o8c .tx .stk{position:static}.o8c .cr{background:#FFF1D0;color:#000;border-radius:30px;padding:36px;border:1px solid #fff3}
+.o8c{padding:56px 60px;display:grid;grid-template-columns:1fr 520px;gap:60px;align-items:center;position:relative}.o8c h2{font-size:33px;font-weight:500}.o8c .p{color:#F0E4CC;margin-top:10px}.o8c .tx .stk{position:static}.o8c .cr{background:#FFF1D0;color:#2B1A10;border-radius:30px;padding:36px;border:1px solid #fff3}
 .o8d{display:flex;justify-content:center;padding:20px 0}.o8d .tkt{display:grid;grid-template-columns:560px 340px;background:#fff;border:1px solid #4A2C1C;border-radius:36px;box-shadow:0 6px 0 #4A2C1C;position:relative;background:#FFF1D0}.o8d .lf{padding:44px 44px 36px}.o8d h2{font-size:29px;font-weight:500;margin-bottom:20px}.o8d .stub{background:#FFC93C;border-left:3px dashed #4A2C1C;border-radius:0 35px 35px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:30px;text-align:center;position:relative}.o8d .stub .stk{position:static}.o8d .stub b{font-size:27px}.o8d .stub span{font-size:20px}.o8d .draft2{font-size:13px;border:1px dashed #4A2C1C;border-radius:100px;padding:2px 10px}.o8d .tkt:before,.o8d .tkt:after{content:"";position:absolute;left:545px;width:34px;height:34px;border-radius:50%;background:#fff;border:1px solid #4A2C1C}.o8d .tkt:before{top:-18px}.o8d .tkt:after{bottom:-18px}
 .o8e{background:#F3F3F3;border-radius:45px;padding:50px 70px;display:grid;grid-template-columns:520px 1fr;gap:60px;align-items:center;background:#FFF1D0}.o8e .tg{display:flex;gap:26px;margin-bottom:22px;font-size:17px}.o8e .tg span{display:flex;gap:10px;align-items:center}.o8e .tg span:before{content:"";width:22px;height:22px;border-radius:50%;border:1px solid #000;background:#fff}.o8e .tg .on:before{background:#FFC93C}.o8e h2{font-size:29px;font-weight:500;margin-bottom:20px}.o8e .bs{position:relative;height:480px;display:grid;place-items:center;overflow:hidden}.o8e .bs svg{position:absolute;width:560px;height:560px;opacity:.9}.o8e .bs .stk{position:absolute}.o8e .bs .stk:first-of-type{position:relative}
 </style><style>body{min-width:0;background:#fff;overflow-x:clip}.pg2{max-width:1440px;margin:0 auto;overflow-x:clip}
@@ -677,7 +677,7 @@ body{min-width:0}
 .wp{position:relative;height:420px;display:grid;place-items:center}.wp .pad{width:520px;height:370px;background:#2B1A10;border-radius:34px;padding:16px;transform:rotate(-3deg);box-shadow:0 10px 0 rgba(74,44,28,.25);position:relative}.wp .scr{width:100%;height:100%;background:#fff repeating-linear-gradient(#fff 0 41px,#DDEBF5 41px 42px);border-radius:20px;position:relative;overflow:hidden}.hw{position:absolute;font-family:'Mali',cursive;color:#2D4A9A;font-weight:600}.hw.h1{left:34px;top:24px;font-size:27px}.hw.h2{left:50px;top:100px;font-size:30px}.hw.h2 u{text-decoration:none;background:linear-gradient(transparent 60%,#FFC93C 60%)}.hw.h3{left:34px;top:190px;font-size:22px;color:#E5484D}.hw.h4{left:240px;top:260px;font-size:22px;color:#8A5A3B}.circ{position:absolute;left:36px;top:84px;width:300px;height:80px}.und{position:absolute;left:30px;top:228px;width:300px}
 .wp .sn{position:absolute;right:-10px;bottom:-30px;background:#FFE680;padding:14px 20px;font:700 18px/1.3 'Sarabun';color:#4A2C1C;transform:rotate(5deg);box-shadow:0 6px 0 rgba(74,44,28,.25);z-index:5;text-align:center}
 .s-acc{padding-top:90px}.s-acc .sh{margin:0 0 36px}.s-acc .rw.on p{display:block}.s-acc .rw p{display:none}.s-acc .rw.on .pm .v{display:none}.s-acc .rw{cursor:pointer}
-.s-les{padding-top:90px}.s-les .sh{margin:0 0 36px}.col6 .more6{display:flex;align-items:center;gap:12px;margin:6px 24px 12px;padding:14px 20px;background:#FFC93C;border:1px solid #4A2C1C;border-radius:100px;font-size:18px;font-weight:500;color:#000;text-decoration:none;justify-content:center}.col6 .more6 b{font-size:22px}
+.s-les{padding-top:90px}.s-les .sh{margin:0 0 36px}.col6 .more6{display:flex;align-items:center;gap:12px;margin:6px 24px 12px;padding:14px 20px;background:#FFC93C;border:1px solid #4A2C1C;border-radius:100px;font-size:18px;font-weight:500;color:#2B1A10;text-decoration:none;justify-content:center}.col6 .more6 b{font-size:22px}
 .s-q{padding-top:90px}.s-reg{padding-top:20px;padding-bottom:90px}
 .reg{background:#FFF1D0;border-radius:45px;padding:60px 70px;display:grid;grid-template-columns:520px 1fr;gap:80px;align-items:center}.reg h2{font-size:30px;font-weight:500;margin-bottom:8px}.reg .p{font-size:17px;margin-bottom:26px}.reg .btn{width:100%}.reg .rgs{position:relative;height:460px;display:grid;place-items:center}.reg .rgr{position:absolute;width:420px;height:420px;border-radius:50%;background:#FFC93C;border:1px solid #4A2C1C;box-shadow:0 5px 0 #4A2C1C}.fr60{position:absolute;z-index:4;font:700 23px Sarabun;color:#4A2C1C;left:0;right:0;top:50%;margin-top:12px;text-align:center}
 .nav{padding:40px 100px 0}
@@ -743,7 +743,7 @@ body{min-width:0}
 .cdx .fl{background:#fff;color:#4A2C1C;border:1px solid #4A2C1C;box-shadow:0 4px 0 #4A2C1C;padding:18px 0 12px;border-radius:20px}.cdx .fl:after{border-color:rgba(74,44,28,.15)}
 .cdx .fl b{font-size:42px}.cdx .fl span{color:#4A2C1C;font-size:16px}.cdx .col{font-size:33px;margin-top:-24px}
 .cdx>.stk{width:70px!important}
-.ag3 .cd{background:#fff!important;color:#000}.ag3 .c2 p{color:#444}.ag3 .c2 .agl2{color:inherit}.ag3 .c2 h3{color:#000}
+.ag3 .cd{background:#fff!important;color:#2B1A10}.ag3 .c2 p{color:#444}.ag3 .c2 .agl2{color:inherit}.ag3 .c2 h3{color:#2B1A10}
 .ag3 .cd .stk{border-radius:50%;padding:14px;width:100px!important;border:1px solid #4A2C1C}
 .ag3 .c0 .stk{background:#FFE7A0}.ag3 .c1 .stk{background:#D6EFFC}.ag3 .c2 .stk{background:#FFD9E2}
 .ag3 .nd:nth-child(2) .dot{background:#FFD24D!important}.ag3 .nd:nth-child(3) .dot{background:#7CCBF5!important}.ag3 .nd:nth-child(4) .dot{background:#FFC4D3!important}
@@ -762,7 +762,7 @@ body{min-width:0}
 @media (max-width:700px){.shc .label{white-space:normal;font-size:22px;line-height:1.3}.wp>.stk:nth-of-type(3){display:none}}
 /* v5: L feedback 13:02 */
 .hband{background:linear-gradient(180deg,#FFEFBF 0,#FFF8E7 65%,#fff 100%)}.s-hero{background:none;padding-top:40px}
-.nav.bn{padding:28px 100px 0!important;display:flex;align-items:center;justify-content:space-between}.nav .logo{height:64px;display:block}.nav .gq{font-size:17px;color:#555}.nav .nr{gap:16px}.nav .btn.green{background:#FFC93C;color:#000;border:1px solid #4A2C1C}
+.nav.bn{padding:28px 100px 0!important;display:flex;align-items:center;justify-content:space-between}.nav .logo{height:64px;display:block}.nav .gq{font-size:17px;color:#555}.nav .nr{gap:16px}.nav .btn.green{background:#FFC93C;color:#2B1A10;border:1px solid #4A2C1C}
 .footer .logo{height:56px;display:block}
 .s-cd{padding-bottom:24px}
 .s-ag .ag3{max-width:1000px;margin:0 auto}.ag3 .nd{grid-template-columns:200px 1fr}.ag3 .cd{padding:22px 30px}.s-ag .note{margin-bottom:24px}
@@ -843,13 +843,11 @@ section.frm.ld{overflow:visible!important}.pg2{overflow-x:clip!important}
 .ck p a{color:#FFD24D;font-weight:700;text-decoration:underline}.ck .bt{display:flex;align-items:center;gap:10px}
 .ck button{font:700 15px 'Sarabun',sans-serif;min-height:40px;border-radius:999px;padding:0 18px;border:1.5px solid #fff;color:#fff;background:transparent;cursor:pointer;transition:transform .16s,background .16s}
 .ck button:active{transform:scale(.97)}.ck .y{background:#FFD24D;border-color:#FFD24D;color:#4A2C1C}.ck .g{border-color:transparent;text-decoration:underline;padding:0 8px}
-@media (max-width:700px){.ck{left:12px;right:12px;bottom:12px;width:auto;transform:none;flex-direction:column;align-items:stretch;gap:12px;padding:16px;border-radius:22px}.ck .hd{display:flex;gap:12px;align-items:flex-start}.ck img{width:48px;height:48px}.ck .bt{display:grid;grid-template-columns:1fr 1fr}.ck .g{grid-column:1/3;order:3}}
+@media (max-width:700px){.ck{left:12px;right:12px;bottom:12px;width:auto;transform:none;flex-direction:column;align-items:stretch;gap:12px;padding:16px;border-radius:22px}.ck .hd{display:flex;gap:12px;align-items:flex-start}.ck img{width:48px;height:48px}.ck .bt{display:grid;grid-template-columns:1fr 1fr}.ck .bt{grid-template-columns:auto 1fr 1.25fr!important;gap:8px}.ck button{min-height:44px;padding:0 8px}.ck{padding:14px!important}.ck .hd{align-items:center!important}.ck .cklong{display:none}.ck .tx,.ck p{text-align:left}}
 @media (min-width:701px){.ck .hd{display:contents}}
 .ck,.ck *{transition:background-color .35s ease,border-color .35s ease,color .35s ease,transform .16s}
 .ck.lt{background:#fff;border-color:#4A2C1C;color:#4A2C1C}.ck.lt p a{color:#4A2C1C}.ck.lt button{border-color:#4A2C1C;color:#4A2C1C}.ck.lt .y{background:#4A2C1C;border-color:#4A2C1C;color:#fff}.ck.lt .g{border-color:transparent}
 @keyframes ckIn{from{opacity:0;translate:0 16px}to{opacity:1;translate:0 0}}
-.ckchip{position:fixed;left:24px;bottom:24px;z-index:55;min-height:40px;border:1.5px solid #4A2C1C;border-radius:999px;background:#fff;padding:0 16px;font:700 15px 'Sarabun',sans-serif;color:#4A2C1C;box-shadow:0 4px 0 rgba(74,44,28,.9);cursor:pointer}
-@media (max-width:700px){.ckchip{left:12px;bottom:12px}}
 .cktoast{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:70;background:#4A2C1C;color:#fff;border-radius:16px;padding:12px 18px;font:15px 'Sarabun',sans-serif;box-shadow:0 10px 24px -10px rgba(40,22,12,.5);animation:ckIn .3s cubic-bezier(.2,.8,.2,1)}
 .cktoast b{margin-right:8px}
 .ckm{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:16px;background:rgba(40,22,12,.55);animation:fade .2s}
@@ -945,6 +943,7 @@ section.ld a.btn,section.ld button.btn{font-size:16px!important}
 .o6c>.card,.prg>.prc{flex:0 0 84%;scroll-snap-align:center;min-width:0}
 .prg>.prc.best{margin-top:0}
 }
+.nav.bn .btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
 </style><style id="responsive-fix">
 /* 1. Full-bleed containers + centered 1120px content column at every desktop/tablet width */
 html,body{overflow-x:clip!important;max-width:100%!important}
@@ -1079,8 +1078,9 @@ html,body{overflow-x:clip!important;max-width:100%!important}
   .col6 .li{padding:16px clamp(16px,2vw,26px)!important;gap:12px!important}
 }
 @media (min-width:701px) and (max-width:960px){
-  .o6c{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:20px!important}
-  .o6c>.card:nth-child(3){grid-column:1/-1;max-width:520px;width:100%;justify-self:center}
+  .o6c{display:flex!important;gap:20px!important;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 calc(50% - 50vw) -18px;padding:10px calc(50vw - 50%) 34px;scroll-padding:0 28px}
+  .o6c::-webkit-scrollbar{display:none}
+  .o6c>.card{flex:0 0 44%;min-width:0;scroll-snap-align:start}
   .col6 .ch{padding:20px 24px!important}
   .col6 .li{padding:16px 24px!important}
 }
@@ -1127,6 +1127,24 @@ html,body{overflow-x:clip!important;max-width:100%!important}
 @media (max-width:700px){
   .reg,.reg .fcard{width:100%!important;min-width:0!important}
 }
+/* Free 30 days card: two equal columns, bee and words left, the two boxes filling the right (L, 2026-12-24) */
+@media (min-width:701px){
+  .cdx.frx{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:center!important;text-align:left;gap:32px!important}
+  .frx .cdh{flex-direction:row!important;justify-content:flex-start!important;gap:clamp(8px,1.6vw,20px)!important}
+  .frx .cdh .stk{flex:none;width:clamp(80px,11vw,130px)!important}
+  .frx .cdh h2{white-space:nowrap;font-size:clamp(20px,2.9vw,26px)}
+  .cdx.frx .flips{grid-template-columns:repeat(2,minmax(0,1fr))!important;width:100%!important;gap:16px!important}
+}
+/* The same two columns on a phone: bee and words left, the two boxes one above the other on the right */
+@media (max-width:700px){
+  .cdx.frx{display:grid!important;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)!important;align-items:center!important;text-align:left;gap:14px!important;padding:22px 18px 26px!important}
+  .frx .cdh{flex-direction:column!important;align-items:flex-start!important;text-align:left!important;gap:6px!important}
+  .frx .cdh .stk{width:92px!important;margin:-8px 0 0 -8px}
+  .frx .cdh .t{font-size:15px;margin:6px 0 2px}
+  .pg2 .s-cd .cdx.frx .cdh h2{font-size:clamp(14px,4.4vw,22px)!important;line-height:1.35!important;white-space:nowrap}
+  .cdx.frx .flips{grid-template-columns:minmax(0,1fr)!important;width:100%!important;gap:12px!important}
+  .frx .fl b{font-size:34px}
+}
 </style><style id="round-1246">
 /* L 2026-12-20 12:46 */
 /* register card: perks make the reason to sign up clear; button matches the 44px inputs; fine print centred */
@@ -1142,7 +1160,7 @@ html,body{overflow-x:clip!important;max-width:100%!important}
 /* price + lesson swipe rows reach both screen edges, cards a bit narrower so the next one peeks */
 .o6c,.prg{margin:0 -20px -18px!important;padding:22px 20px 40px!important;scroll-padding:0 20px}
 .o6c>.card,.prg>.prc{flex:0 0 76%!important;scroll-snap-align:start!important}
-/* footer: logo + LINE on one row, links below, smaller text, room for the cookie chip */
+/* footer: logo + LINE on one row, links below, smaller text */
 .footer .top{display:grid!important;grid-template-columns:1fr auto;align-items:center;gap:20px 12px!important}
 .footer .logo{height:34px}
 .footer.bf .line{margin:0;padding:8px 14px;font-size:14px;line-height:20px;white-space:nowrap}
@@ -1150,15 +1168,14 @@ html,body{overflow-x:clip!important;max-width:100%!important}
 .footer .mid{margin-top:20px!important;gap:0!important;display:block!important}
 .footer .mid>*{margin:0!important}
 .footer .fq{font-size:15px!important;line-height:1.55}
-.footer .bot{font-size:14px!important;gap:8px 18px!important;padding-top:18px!important;margin-top:20px!important;padding-bottom:56px}
+.footer .bot{font-size:14px!important;gap:8px 18px!important;padding-top:18px!important;margin-top:20px!important}
 .footer .bot span{flex-basis:100%}
 }
 </style>
 <style id="byline">
 /* L 2026-12-22: the maker's line, small and gray. */
 .footer .bot .by{font-size:12px;color:#D3C5BA}
-/* Room for the cookie button at the bottom left. */
-@media (min-width:701px) and (max-width:1199px){.footer.bf .bot{padding-bottom:40px}}
+.footer button[data-cookies]{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline}
 </style>
 <style id="phone-shadow">
 /* L 2026-12-20: on phones the offset shadow under outlined cards is thinner (3px instead of 5-6px). */
@@ -1177,15 +1194,11 @@ html,body{overflow-x:clip!important;max-width:100%!important}
 .lnk{display:block;width:28px;height:28px;flex:none}
 .lnk1 p{margin:12px 0 0;text-align:center;font-size:15px;line-height:1.55;color:#5E3B26}
 .lnpr{display:flex;justify-content:center;margin-top:20px}.s-pr .lnpr span{font-size:17px!important}
-.lnbee{position:fixed;right:32px;bottom:24px;z-index:50;display:flex;flex-direction:column;align-items:center;text-decoration:none;color:#2B1A10;font:700 16px/1.5 Sarabun,sans-serif;transition:opacity .2s,transform .2s,visibility .2s}
-.lnbee.off{opacity:0;visibility:hidden;transform:translateY(16px)}
-.lnbee img{display:block;width:78px;height:78px;margin-bottom:-17px}.lnbee span{position:relative;display:flex;align-items:center;gap:8px;height:48px;padding:0 14px 0 9px;background:#fff;border:1.5px solid #4A2C1C;border-radius:16px;box-shadow:0 3px 0 #4A2C1C}
-.lnq:active,.lnbar:active,.lnbee:active{opacity:.8}.lnq:focus-visible,.lnbar:focus-visible,.lnbee:focus-visible{outline:3px solid #7CCBF5;outline-offset:3px}
+.lnq:active,.lnbar:active{opacity:.8}.lnq:focus-visible,.lnbar:focus-visible{outline:3px solid #7CCBF5;outline-offset:3px}
 @media (min-width:701px) and (max-width:1023px){.lnk1{padding:36px;border-radius:30px;grid-template-columns:minmax(0,1fr) minmax(0,400px)}.lntx h2{font-size:26px}.lntx img{width:180px;height:180px}.lnq{font-size:16px;padding:10px 18px}}
 @media (max-width:700px){.s-ln{padding-top:40px;padding-bottom:40px}.lnk1{display:block;border-radius:30px;padding:26px 20px 22px}.lntx{display:flex;align-items:center;justify-content:space-between}.lntx h2{font-size:26px}.lntx img{width:104px;height:104px;margin:-6px -4px -10px 0}.lnqs{margin:20px 8px 24px 0}.lnq{font-size:16px;padding:10px 18px}.lnk1 .lnbar{margin:0 auto}}
-@media (max-width:700px){.lnph{padding-left:16px;font-size:15px}.s-pr .lnpr .lnph{font-size:15px!important}.lngo{padding:0 18px 0 12px}.lnk1 p{font-size:14px}.lnbee{right:16px;bottom:16px}}
-@media (prefers-reduced-motion:reduce){.lnbee{transition:none}}
-</style></head><body><div class="pg2" data-testid="landing-screen"><div class="hband"><nav class="nav bn ld"><a class="brand" href="/"><img class="logo" src="/landing-img/BeeReady-Color.svg" alt="BeeReady"></a><div class="nr"><a class="gq" href="/login">เข้าสู่ระบบ</a><a class="btn green sm" href="/register">สมัครฟรี 30 วัน</a></div></nav><section class="frm ld s-hero"><div class="hlt"><h1>เตรียมสอบครูผู้ช่วย<br>แบบง่าย ๆ ทีละก้าว</h1><p class="p">เรียนสั้น ๆ ทำข้อสอบ แล้วอ่านเฉลยพร้อมเหตุผล ครบทั้งภาค ก ข และ ค ในที่เดียว เริ่มวันนี้ ฟรี</p><div class="ctas"><a class="btn dark" href="/free"><span class="lg">ลองทำข้อสอบฟรี 10 ข้อ</span><span class="sm2">ลองฟรี 1 ชุดเต็ม</span></a><a class="btn outline" href="/register">ลงทะเบียน</a></div></div>
+@media (max-width:700px){.lnph{padding-left:16px;font-size:15px}.s-pr .lnpr .lnph{font-size:15px!important}.lngo{padding:0 18px 0 12px}.lnk1 p{font-size:14px}}
+@media (min-width:701px){.ck .ckshort{display:none}}</style></head><body><div class="pg2" data-testid="landing-screen"><div class="hband"><nav class="nav bn ld"><a class="brand" href="/"><img class="logo" src="/landing-img/BeeReady-Color.svg" alt="BeeReady"></a><div class="nr"><a class="gq" href="/login">เข้าสู่ระบบ</a><a class="btn green sm" href="/register">สมัครฟรี 30 วัน</a></div></nav><section class="frm ld s-hero"><div class="hlt"><h1>เตรียมสอบครูผู้ช่วย<br>แบบง่าย ๆ ทีละก้าว</h1><p class="p">เรียนสั้น ๆ ทำข้อสอบ แล้วอ่านเฉลยพร้อมเหตุผล ครบทั้งภาค ก ข และ ค ในที่เดียว เริ่มวันนี้ ฟรี</p><div class="ctas"><a class="btn dark" href="/free"><span class="lg">ลองทำข้อสอบฟรี 10 ข้อ</span><span class="sm2">ลองฟรี 10 ข้อ</span></a><a class="btn outline" href="/register">ลงทะเบียน</a></div></div>
 <div class="art"><div class="blob"></div><img class="bee" src="/landing-img/bee.svg" alt=""><img class="stk " src="/landing-img/s/prop-book-open.svg" style="left:-10px;top:30px;width:120px;transform:rotate(-12deg);z-index:3" alt=""><img class="stk " src="/landing-img/s/prop-lightbulb.svg" style="right:50px;top:-6px;width:100px;z-index:3" alt=""><img class="stk " src="/landing-img/s/prop-pencil.svg" style="left:-20px;bottom:60px;width:110px;transform:rotate(18deg);z-index:3" alt=""></div></section></div><section class="frm ld s-tq"><div class="tqc"><div class="tqh"><span class="tqtag">ข้อสอบตัวอย่าง</span><h2>ลองทำสักข้อ<br>ดูว่าพร้อมแค่ไหน</h2></div><div class="tqb"><p class="tqq">สมุด 20 เล่ม เล่มละ 50 บาท ลด 10% แล้วใช้คูปองหักอีก 50 บาท จ่ายเท่าไร</p><div class="tqo" id="tqo"><button data-k="0"><i>ก</i>900 บาท</button><button data-k="1" data-ok="1"><i>ข</i>850 บาท</button><button data-k="2"><i>ค</i>950 บาท</button><button data-k="3"><i>ง</i>800 บาท</button></div><div class="tqr" id="tqr"><b></b><span>อยากรู้ว่าคิดยังไง? เฉลยพร้อมเหตุผลอยู่ข้างในหลังลงทะเบียน</span><a class="btn dark" href="/register">ดูเฉลยทีละขั้น</a></div></div></div></section><section class="frm ld s-cd"><div class="cdx"><div class="cdh"><img class="stk " src="/landing-img/s/bee-cheer-confetti.svg" style="width:190px;animation:wig 1.4s ease-in-out infinite" alt=""><div><span class="soon">ใกล้แล้ว!</span><p class="t">เปิดรับสมัครสอบครูผู้ช่วยในอีก</p><h2>พร้อมลุยกันหรือยัง?<br>เริ่มเตรียมตัวตั้งแต่วันนี้</h2></div></div><div class="flips" id="cd"><div class="fl"><b id="d">--</b><span>วัน</span></div><div class="fl"><b id="h">--</b><span>ชั่วโมง</span></div><div class="fl"><b id="m">--</b><span>นาที</span></div><div class="fl live"><b id="s">--</b><span>วินาที</span></div></div><img class="stk " src="/landing-img/s/reward-confetti.svg" style="left:20px;top:20px;width:110px;animation:flt 3s ease-in-out infinite" alt=""><img class="stk " src="/landing-img/s/reward-stars.svg" style="right:30px;top:20px;width:110px;animation:flt 2.6s ease-in-out infinite" alt=""><img class="stk " src="/landing-img/s/reward-sparkles.svg" style="right:60px;bottom:24px;width:90px;animation:flt 2.2s ease-in-out infinite" alt=""><img class="stk " src="/landing-img/s/prop-alarm-clock.svg" style="left:30px;bottom:20px;width:90px;transform:rotate(-12deg);animation:ring .9s ease-in-out infinite" alt=""></div><div class="cdx frx"><div class="cdh"><img class="stk " src="/landing-img/s/bee-present-star.svg" style="width:190px" alt=""><div><span class="soon">ฟรี 30 วัน</span><p class="t">ทุกคนที่สมัครใหม่</p><h2>ลองใช้ได้ครบทุกอย่าง<br>ไม่ต้องใส่บัตร</h2></div></div><div class="flips"><div class="fl"><b id="left">30</b><span>วันแรกฟรี</span></div><div class="fl"><b id="taken">0</b><span>บาท ไม่ต้องใส่บัตร</span></div></div></div></section><section class="frm ld s-ag"><div class="shc"><span class="label h2">กำหนดการสมัครและสอบ</span></div><p class="note">กำหนดการตามประกาศทางการล่าสุด</p><div class="ag3"><div class="line"></div><div class="nd"><span class="dot" style="background:#FFD24D"></span><div class="dt"><b></b></div><div class="cd c0" style="background:#FFD24D"><img class="stk " src="/landing-img/s/prop-calendar-circled.svg" style="width:110px;flex:none" alt=""><div><h3>เปิดรับสมัครสอบครูผู้ช่วย</h3><p>เริ่มสมัครได้วันนี้ ดูขั้นตอนและเอกสารที่ต้องเตรียมไว้ก่อน</p><a class="agl2" href="/register">ดูขั้นตอนการสมัคร ↗</a></div></div></div><div class="nd"><span class="dot" style="background:#FFD9BF"></span><div class="dt"><b></b></div><div class="cd c1" style="background:#FFD9BF"><img class="stk " src="/landing-img/s/prop-checklist.svg" style="width:110px;flex:none" alt=""><div><h3>ปิดรับสมัคร</h3><p>วันสุดท้ายของการสมัคร เช็กให้ครบก่อนกดส่งนะ</p><a class="agl2" href="/register">ดูรายการเช็กก่อนส่ง ↗</a></div></div></div><div class="nd"><span class="dot" style="background:#4A2C1C"></span><div class="dt"><b></b></div><div class="cd c2" style="background:#4A2C1C"><img class="stk " src="/landing-img/s/prop-exam-paper.svg" style="width:110px;flex:none" alt=""><div><h3>วันสอบ ภาค ก และ ข</h3><p>เตรียมบัตรและของที่ต้องใช้ให้พร้อม</p><a class="agl2" href="/register">ดูวิธีเตรียมตัววันสอบ ↗</a></div></div></div></div></section><section class="frm ld s-wr"><div class="wr"><div class="wl"><h2>ปัญหาของคนเตรียมสอบ<br>เราจัดการให้แล้ว</h2><p class="p">เขียนบน iPad ได้เหมือนกระดาษจริง ไม่ต้องหอบหนังสือ ไม่ต้องสลับไปหยิบกระดาษทด</p><ul><li><i><svg viewBox="0 0 24 24" width="16" fill="none" stroke="#4A2C1C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></i>ไม่เปลืองกระดาษ เขียน จด คิดเลขบนจอได้เลย</li><li><i><svg viewBox="0 0 24 24" width="16" fill="none" stroke="#4A2C1C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></i>ฝึกได้ไม่หยุด ทำต่อได้ทุกเวลา ไม่ต้องรอชุดใหม่</li><li><i><svg viewBox="0 0 24 24" width="16" fill="none" stroke="#4A2C1C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></i>ฝึกได้จากทุกที่ ทั้ง iPad มือถือ และคอมพิวเตอร์</li><li><i><svg viewBox="0 0 24 24" width="16" fill="none" stroke="#4A2C1C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></i>เซฟโน้ตพร้อมลายมือ กลับมาทวนได้ทุกข้อ</li></ul><a class="btn dark" href="/register">ลงทะเบียนเลย</a></div>
 <div class="wp"><div class="pad"><div class="scr"><span class="hw h1">ข้อ 3</span><span class="hw h2">12 × 5 = <u>60</u></span><span class="hw h3">เฉลย: จำสูตรนี้ไว้!</span><span class="hw h4">★ ออกสอบบ่อย</span><svg class="circ" viewBox="0 0 120 60"><ellipse cx="60" cy="30" rx="54" ry="22" fill="none" stroke="#E5484D" stroke-width="3" stroke-linecap="round" stroke-dasharray="300"/></svg><svg class="und" viewBox="0 0 200 14"><path d="M4 8 Q50 0 100 8 T196 6" fill="none" stroke="#7CCBF5" stroke-width="5" stroke-linecap="round"/></svg></div></div><img class="stk " src="/landing-img/s/prop-apple-pencil.svg" style="right:-14px;top:-30px;width:210px;transform:rotate(18deg);z-index:4" alt=""><img class="stk " src="/landing-img/s/bee-hold-pencil.svg" style="left:-70px;bottom:-40px;width:230px;z-index:4" alt=""><div class="sn">จด ขีด คิดเลข<br>ได้เหมือนกระดาษ</div><img class="stk " src="/landing-img/s/reward-sparkles.svg" style="left:40px;top:-24px;width:80px" alt=""></div></div></section><section class="frm ld s-acc"><div class="acc2"><div class="accl"><div class="sh"><span class="label h2">จุดเด่นของเรา</span><p class="p">สิ่งที่คุณได้ตั้งแต่วันแรก</p></div><img class="stk " src="/landing-img/s/bee-lightbulb.svg" style="position:static;width:220px" alt=""></div><div class="o5c"><div class="rw on"><img class="stk " src="/landing-img/s/prop-lightbulb.svg" style="width:84px;flex:none" alt=""><div><h3>เฉลยละเอียด พร้อมเหตุผลทุกข้อ</h3><p>ไม่ใช่แค่รู้ว่าข้อไหนถูก แต่เข้าใจว่าทำไมถึงถูก อ่านเฉลยแล้วข้อที่เคยพลาดจะไม่พลาดอีกในห้องสอบ</p></div><span class="pm"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke="#000" width="22"><path d="M5 12h14"/><path class="v" d="M12 5v14"/></svg></span></div><div class="rw"><img class="stk " src="/landing-img/s/prop-honeycomb-cluster.svg" style="width:84px;flex:none" alt=""><div><h3>3 แบบต่อโจทย์ ไม่จำข้อ</h3><p>โจทย์เดียวมี 3 แบบ เปลี่ยนตัวเลข เปลี่ยนสิ่งที่ถาม เปลี่ยนเรื่องราว ฝึกจนเข้าใจหลักการจริง ไม่ใช่จำข้อเดิม</p></div><span class="pm"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke="#000" width="22"><path d="M5 12h14"/><path class="v" d="M12 5v14"/></svg></span></div><div class="rw"><img class="stk " src="/landing-img/s/prop-calendar-page.svg" style="width:84px;flex:none" alt=""><div><h3>แผนอ่านรายวัน + ปฏิทินวันสอบจริง</h3><p>มีแผนอ่านแต่ละวันให้ทันวันสอบ พร้อมวันสมัครและวันสอบตามประกาศในปฏิทิน ไม่ต้องจดเอง</p></div><span class="pm"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke="#000" width="22"><path d="M5 12h14"/><path class="v" d="M12 5v14"/></svg></span></div><div class="rw"><img class="stk " src="/landing-img/s/prop-magnifying-glass.svg" style="width:84px;flex:none" alt=""><div><h3>วิเคราะห์จุดอ่อนรายภาค</h3><p>ดูผลแยกตามภาคและวิชา รู้ทันทีว่าเรื่องไหนยังอ่อน แล้วไปฝึกเฉพาะเรื่องนั้น</p></div><span class="pm"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke="#000" width="22"><path d="M5 12h14"/><path class="v" d="M12 5v14"/></svg></span></div><div class="rw"><img class="stk " src="/landing-img/s/prop-stopwatch.svg" style="width:84px;flex:none" alt=""><div><h3>สอบจำลองชุดเต็ม จับเวลาจริง</h3><p>ทำข้อสอบเต็มชุดแบบจับเวลาเหมือนสอบจริง ดูคะแนนและเปอร์เซ็นต์เทียบเกณฑ์ผ่านทันที</p></div><span class="pm"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke="#000" width="22"><path d="M5 12h14"/><path class="v" d="M12 5v14"/></svg></span></div><div class="rw"><img class="stk " src="/landing-img/s/prop-paper-sheet.svg" style="width:84px;flex:none" alt=""><div><h3>พิมพ์ชุดข้อสอบได้ ประหยัดหมึก</h3><p>พิมพ์บทเรียนและข้อสอบเป็นไฟล์ขาวดำประหยัดหมึก เอาไปอ่านต่อที่ไหนก็ได้</p></div><span class="pm"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke="#000" width="22"><path d="M5 12h14"/><path class="v" d="M12 5v14"/></svg></span></div><div class="rw"><img class="stk " src="/landing-img/s/prop-book-stack.svg" style="width:84px;flex:none" alt=""><div><h3>ครบ ภาค ก ข ค รวมพอร์ตและสัมภาษณ์</h3><p>เรียนและฝึกครบทุกภาคในที่เดียว ภาค ก ความรู้ทั่วไป ภาค ข วิชาเอก และภาค ค เตรียมแฟ้มผลงานกับการสัมภาษณ์</p></div><span class="pm"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke="#000" width="22"><path d="M5 12h14"/><path class="v" d="M12 5v14"/></svg></span></div></div></div></section><section class="frm ld s-les" id="lessons"><div class="sh shc"><span class="label h2">บทเรียนที่มี</span><p class="p">ภาค ก ครบ 3 วิชา 22 บทเรียน</p></div><div class="o6c"><div class="card col6"><div class="ch" style="background:#D6EFFC"><img class="stk " src="/landing-img/s/prop-book-open.svg" style="width:92px" alt=""><div><b>English</b><small>5 บทเรียน</small></div></div><a class="li" href="/register"><span class="nn">01</span><div><b>Grammar</b><small>Tense และ Passive ที่ออกสอบบ่อย</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">02</span><div><b>Reading</b><small>อ่านจับใจความให้ทันใน 3 นาที</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">03</span><div><b>Vocabulary</b><small>คำศัพท์ราชการและครูที่เจอบ่อย</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">04</span><div><b>Writing</b><small>เติมคำและเรียงประโยคให้ถูก</small></div><i>→</i></a><a class="more6" href="/register">ดูบทเรียนทั้งหมด</a></div><div class="card col6"><div class="ch" style="background:#FFEDB8"><img class="stk " src="/landing-img/s/icon-part-a-brain.svg" style="width:92px" alt=""><div><b>Analysis</b><small>9 บทเรียน</small></div></div><a class="li" href="/register"><span class="nn">01</span><div><b>อนุกรมและตัวเลข</b><small>หาแพทเทิร์นของตัวเลขที่หายไป</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">02</span><div><b>โจทย์คณิตพื้นฐาน</b><small>ร้อยละ อัตราส่วน และโจทย์ปัญหา</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">03</span><div><b>เงื่อนไขภาษา</b><small>สรุปจากข้อความให้ไม่หลงเงื่อนไข</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">04</span><div><b>สรุปความ</b><small>จับประเด็นหลักจากบทความสั้น</small></div><i>→</i></a><a class="more6" href="/register">ดูบทเรียนทั้งหมด</a></div><div class="card col6"><div class="ch" style="background:#FFD9E2"><img class="stk " src="/landing-img/s/prop-graduation-cap.svg" style="width:92px" alt=""><div><b>Good teacher</b><small>8 บทเรียน</small></div></div><a class="li" href="/register"><span class="nn">01</span><div><b>กฎหมายการศึกษา</b><small>พ.ร.บ.การศึกษาแห่งชาติ ฉบับย่อ</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">02</span><div><b>จรรยาบรรณครู</b><small>มาตรฐานวิชาชีพที่ครูต้องรู้</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">03</span><div><b>ระเบียบข้าราชการครู</b><small>วินัย การลา และสิทธิที่ควรรู้</small></div><i>→</i></a><a class="li" href="/register"><span class="nn">04</span><div><b>ความรู้รอบตัว</b><small>ข่าวการศึกษาและนโยบายล่าสุด</small></div><i>→</i></a><a class="more6" href="/register">ดูบทเรียนทั้งหมด</a></div></div></section><section class="frm ld s-q"><div class="o7b"><div><h2>better <u>1%</u><br>everyday</h2><p class="th">เก่งขึ้นวันละ 1%</p><p class="sm">วันละนิด ก็ไปถึงวันสอบได้</p></div><img class="stk " src="/landing-img/s/prop-calendar-circled.svg" style="width:300px" alt=""><img class="stk " src="/landing-img/s/reward-sparkles.svg" style="left:52%;top:44px;width:90px" alt=""><img class="stk " src="/landing-img/s/reward-star.svg" style="right:60px;top:40px;width:70px" alt=""></div></section><section class="frm ld s-pr"><div class="sh shc"><span class="label h2">เตรียมสอบง่ายๆ สบายกระเป๋า</span><p class="p">จ่ายครั้งเดียว ไม่ต่ออายุเอง ชำระด้วยบัตรหรือพร้อมเพย์</p></div><div class="prg"><div class="prc"><h3>รายเดือน</h3><div class="prp"><b data-price="month">฿45</b><span>/ 30 วัน</span></div><p class="prd">ลองเริ่มเดือนเดียวก็ได้</p><ul><li>ฝึกไม่จำกัด ภาค ก ข และ ค</li><li>เฉลยพร้อมเหตุผลทุกข้อ</li><li>เขียนบน iPad ได้</li></ul><a class="btn outline plan-line" data-plan="month" data-name="รายเดือน" href="https://line.me/R/ti/p/@614mmwyf" target="_blank" rel="noopener">เริ่มด้วยรายเดือน</a></div><div class="prc best"><span class="prb">คุ้มสุด</span><h3>รายปี</h3><div class="prp"><b data-price="year">฿245</b><s data-list="year">฿540</s><span>/ 365 วัน</span></div><p class="prd">ไม่ถึงวันละบาท</p><ul><li>ทุกอย่างเหมือนรายเดือน</li><li>ประหยัดกว่าจ่ายรายเดือนเกือบครึ่ง</li><li>ใช้ได้ยาวถึงวันสอบ</li></ul><a class="btn dark plan-line" data-plan="year" data-name="รายปี" href="https://line.me/R/ti/p/@614mmwyf" target="_blank" rel="noopener">เลือกรายปี</a></div></div><p class="prn">ลงทะเบียนแล้วใช้ฟรี 30 วันก่อน ไม่ต้องใส่บัตร</p>
 <div class="lnpr"><a class="lnbar" href="https://line.me/R/ti/p/@614mmwyf" target="_blank" rel="noopener noreferrer" data-q="จ่ายแบบไหนเหมาะกับเรา" data-testid="landing-line-bar"><span class="lnph">พิมพ์คำถามเอง</span><span class="lngo"><svg class="lnk" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#06C755"/><path fill="#fff" d="M39 22.1C39 15.4 32.3 10 24 10S9 15.4 9 22.1c0 6 5.3 11 12.5 11.9.5.1 1.1.3 1.3.7.2.4.1 1 .1 1.4l-.2 1.3c-.1.4-.3 1.6 1.4.9 1.7-.7 9.3-5.5 12.7-9.4 2.2-2.4 2.2-4.8 2.2-6.8z"/><path fill="#06C755" d="M19.8 25.6h-3.4a.6.6 0 0 1-.6-.6v-5.7a.6.6 0 0 1 1.2 0v5.1h2.8a.6.6 0 0 1 0 1.2zm2-.6a.6.6 0 0 1-1.2 0v-5.7a.6.6 0 0 1 1.2 0V25zm5.8 0a.6.6 0 0 1-.4.6h-.2a.6.6 0 0 1-.5-.2l-2.6-3.6V25a.6.6 0 0 1-1.2 0v-5.7a.6.6 0 0 1 .4-.6h.2a.6.6 0 0 1 .5.2l2.6 3.6v-3.2a.6.6 0 0 1 1.2 0V25zm4.6-3.4a.6.6 0 0 1 0 1.2h-2.2v1.6h2.2a.6.6 0 0 1 0 1.2h-2.8a.6.6 0 0 1-.6-.6v-5.7a.6.6 0 0 1 .6-.6h2.8a.6.6 0 0 1 0 1.2H30v1.7h2.2z"/></svg>ถามในไลน์</span></a></div>
@@ -1194,7 +1207,7 @@ html,body{overflow-x:clip!important;max-width:100%!important}
 <section class="frm ld s-reg" id="register"><div class="reg"><div class="fcard"><h2>ลงทะเบียนฟรี</h2><p class="p">สมัครแล้วเริ่มได้ทันที ฟรี 30 วัน</p><ul class="rperk"><li>ฝึกไม่จำกัด ครบภาค ก ข ค</li><li>เฉลยพร้อมเหตุผลทุกข้อ</li><li>ไม่ต้องใส่บัตร ไม่ตัดเงินอัตโนมัติ</li></ul><img class="rbm" src="/landing-img/s/bee-thumbs-up.svg" alt=""><form id="lreg" action="/register" method="get" style="display:contents" onsubmit="try{var f=this;sessionStorage.setItem('br-landing-reg',JSON.stringify({name:f.name.value,email:f.email.value}));window.location.assign('/register');return false}catch(e){return true}"><label class="fld">ชื่อ<input name="name" autocomplete="nickname" placeholder="ชื่อเล่นหรือชื่อจริง"></label><label class="fld">อีเมล<input name="email" type="email" autocomplete="email" placeholder="you@email.com"></label><button class="btn dark" type="submit">สมัครใช้ฟรี</button></form><p class="fine">ไม่ต้องใช้บัตรเครดิต</p></div><div class="rgs"><div class="rgr"></div><img class="rbee" src="/landing-img/s/bee-thumbs-up.svg" alt="" style="position:relative;width:300px"><img class="stk " src="/landing-img/s/state-gift.svg" style="left:40px;bottom:40px;width:120px;transform:rotate(-10deg);z-index:3" alt=""><img class="stk " src="/landing-img/s/reward-sparkles.svg" style="right:60px;top:30px;width:90px;z-index:3" alt=""><b class="fr60"><small>ใช้ฟรี</small>30 วัน</b></div></div></section><footer class="footer bf"><div class="top"><a class="brand w" href="/"><img class="logo" src="/landing-img/BeeReady-White.svg" alt="BeeReady"></a>
 <nav class="fnav"><a href="/about">เกี่ยวกับเรา</a><a href="/faq">คำถามที่พบบ่อย</a><a href="/contact">ติดต่อเรา</a></nav><a class="line" href="https://line.me/R/ti/p/@614mmwyf" target="_blank" rel="noopener noreferrer">แอดไลน์ @614mmwyf</a></div>
 <div class="mid"><p class="fq">เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว<br>เรียน ฝึก และดูว่าต้องเน้นตรงไหน</p></div>
-<div class="bot"><span class="by">© 2026 BeeReady by Formula L</span><a href="/privacy">นโยบายความเป็นส่วนตัว</a><a href="/terms">เงื่อนไขการใช้งาน</a></div></footer></div><script>
+<div class="bot"><span class="by">© 2026 BeeReady by Formula L</span><a href="/kru/privacy">นโยบายความเป็นส่วนตัว</a><a href="/kru/terms">เงื่อนไขการใช้งาน</a><button type="button" data-cookies>ตั้งค่าคุกกี้</button></div></footer></div><script>
 document.querySelectorAll('#tqo button').forEach(b=>b.onclick=()=>{const ok=b.dataset.ok==='1';document.querySelectorAll('#tqo button').forEach(x=>{x.disabled=true;if(x.dataset.ok==='1')x.classList.add('ok')});if(!ok)b.classList.add('no');const r=document.getElementById('tqr');r.classList.add('on');r.querySelector('b').textContent=ok?'ถูกต้อง! เก่งมาก':'ใกล้แล้ว คำตอบที่ถูกคือ ข. 850 บาท'});
 document.querySelectorAll('.o5c .rw').forEach(r=>{r.setAttribute('role','button');r.setAttribute('tabindex','0');r.setAttribute('aria-expanded',r.classList.contains('on')?'true':'false');const toggle=()=>{const o=r.classList.contains('on');[...r.parentElement.children].forEach(x=>{x.classList.remove('on');x.setAttribute('aria-expanded','false')});if(!o){r.classList.add('on');r.setAttribute('aria-expanded','true')}};r.onclick=toggle;r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}}});
 let T=new Date('2026-12-22T09:00:00+07:00');const p=n=>String(n).padStart(2,'0');
@@ -1220,17 +1233,16 @@ function read(){try{return JSON.parse(localStorage.getItem(K)||'null')}catch(e){
 function shared(){try{var c=JSON.parse(localStorage.getItem(P)||'null');return c&&c.v===1?c:null}catch(e){return null}}
 function save(a,m){try{localStorage.setItem(K,JSON.stringify({necessary:true,analytics:a,marketing:m,at:Date.now()}));localStorage.setItem(P,JSON.stringify({v:1,choice:a?'all':'essential',at:Date.now()}))}catch(e){}}
 function el(h){var d=document.createElement('div');d.innerHTML=h;return d.firstChild}
-var bar,chip;
-function toast(){var t=el('<div class="cktoast" role="status"><b>บันทึกแล้ว</b>เปลี่ยนได้ที่ปุ่มคุกกี้มุมซ้ายล่าง</div>');document.body.appendChild(t);setTimeout(function(){t.remove()},4000)}
-function decide(a,m){save(a,m);if(bar)bar.remove();bar=null;showChip();toast()}
+var bar;[].forEach.call(document.querySelectorAll('[data-cookies]'),function(b){b.onclick=prefs});
+function toast(){var t=el('<div class="cktoast" role="status"><b>บันทึกแล้ว</b>เปลี่ยนได้ที่ ตั้งค่าคุกกี้ ท้ายหน้า</div>');document.body.appendChild(t);setTimeout(function(){t.remove()},4000)}
+function decide(a,m){save(a,m);if(bar)bar.remove();bar=null;toast()}
 function prefs(){var c=read()||{analytics:true,marketing:false};var m=el('<div class="ckm" role="dialog" aria-modal="true" aria-label="ตั้งค่าคุกกี้"><div class="bx"><h3>ตั้งค่าคุกกี้</h3><div class="r"><div><b>จำเป็น</b><small>เข้าสู่ระบบและเก็บความคืบหน้า ปิดไม่ได้</small></div><input type="checkbox" checked disabled></div><div class="r"><div><b>วิเคราะห์การใช้งาน</b><small>นับการใช้งานแบบไม่ระบุตัวตน เพื่อปรับปรุงเว็บ</small></div><input type="checkbox" id="cka"></div><div class="r"><div><b>การตลาด</b><small>วัดผลโฆษณา เช่น Facebook</small></div><input type="checkbox" id="ckm"></div><div class="a"><button id="cks">บันทึกการตั้งค่า</button><button class="y" id="ckall">ยอมรับทั้งหมด</button></div></div></div>');
 document.body.appendChild(m);m.querySelector('#cka').checked=!!c.analytics;m.querySelector('#ckm').checked=!!c.marketing;
 m.addEventListener('click',function(e){if(e.target===m)m.remove()});
 m.querySelector('#cks').onclick=function(){decide(m.querySelector('#cka').checked,m.querySelector('#ckm').checked);m.remove()};
 m.querySelector('#ckall').onclick=function(){decide(true,true);m.remove()}}
-function showChip(){if(chip)return;chip=el('<button class="ckchip" aria-label="ตั้งค่าคุกกี้">🍪 คุกกี้</button>');chip.onclick=prefs;document.body.appendChild(chip)}
-if(read()||shared()){showChip();return}
-bar=el('<div class="ck" role="region" aria-label="คุกกี้" data-testid="cookie-banner"><div class="hd"><img src="/landing-img/s/bee-wave.svg" alt=""><div class="tx"><b>BeeReady ใช้คุกกี้</b><p>คุกกี้ที่จำเป็นช่วยให้คุณเข้าสู่ระบบและเก็บความคืบหน้าไว้ ส่วนคุกกี้เสริมช่วยให้เรารู้ว่าอะไรควรปรับปรุง คุณเลือกได้ว่าจะเปิดอะไร <a href="/privacy">อ่านนโยบายความเป็นส่วนตัว</a></p></div></div><div class="bt"><button class="g" id="ckset">ตั้งค่า</button><button id="ckno">ไม่ยอมรับ</button><button class="y" id="ckyes">ยอมรับทั้งหมด</button></div></div>');
+if(read()||shared())return;
+bar=el('<div class="ck" role="region" aria-label="คุกกี้" data-testid="cookie-banner"><div class="hd"><img src="/landing-img/s/bee-wave.svg" alt=""><div class="tx"><b>BeeReady ใช้คุกกี้</b><p class="ckshort">ช่วยให้เข้าสู่ระบบและปรับปรุงเว็บ <a href="/kru/privacy">อ่านนโยบาย</a></p><p class="cklong">คุกกี้ที่จำเป็นช่วยให้คุณเข้าสู่ระบบและเก็บความคืบหน้าไว้ ส่วนคุกกี้เสริมช่วยให้เรารู้ว่าอะไรควรปรับปรุง คุณเลือกได้ว่าจะเปิดอะไร <a href="/kru/privacy">อ่านนโยบายความเป็นส่วนตัว</a></p></div></div><div class="bt"><button class="g" id="ckset">ตั้งค่า</button><button id="ckno">ไม่ยอมรับ</button><button class="y" id="ckyes">ยอมรับทั้งหมด</button></div></div>');
 document.body.appendChild(bar);
 bar.querySelector('#ckyes').onclick=function(){decide(true,true)};bar.querySelector('#ckno').onclick=function(){decide(false,false)};bar.querySelector('#ckset').onclick=prefs;
 /* L 2026-12-20: keep the cocoa bar, but turn it white while it sits over a dark band (the cocoa footer). */
@@ -1262,13 +1274,10 @@ window.addEventListener('hashchange',function(){setTimeout(revealVisible,120)});
 setTimeout(function(){els.forEach(function(e){e.classList.add('in')})},2500);
 // prices count up once in view, then the number pops
 [].forEach.call(document.querySelectorAll('[data-price]'),function(b){var io2=new IntersectionObserver(function(es){if(!es[0].isIntersecting)return;io2.disconnect();var to=parseInt(b.textContent.replace(/[^0-9]/g,''),10);if(!to)return;var t0=performance.now()+250;(function f(t){var k=Math.min(1,Math.max(0,(t-t0)/1100));b.textContent='฿'+Math.round(to*(1-Math.pow(1-k,3))).toLocaleString('th-TH');if(k<1)requestAnimationFrame(f);else{b.style.display='inline-block';b.animate([{scale:1},{scale:1.25},{scale:1}],{duration:520,easing:'cubic-bezier(.34,1.56,.64,1)'})}})(performance.now())},{threshold:.5});io2.observe(b)})})();
-</script><a class="lnbee off" href="https://line.me/R/ti/p/@614mmwyf" target="_blank" rel="noopener noreferrer" data-testid="line-bee"><img src="/landing-img/bee.svg" alt=""><span><svg class="lnk" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#06C755"/><path fill="#fff" d="M39 22.1C39 15.4 32.3 10 24 10S9 15.4 9 22.1c0 6 5.3 11 12.5 11.9.5.1 1.1.3 1.3.7.2.4.1 1 .1 1.4l-.2 1.3c-.1.4-.3 1.6 1.4.9 1.7-.7 9.3-5.5 12.7-9.4 2.2-2.4 2.2-4.8 2.2-6.8z"/><path fill="#06C755" d="M19.8 25.6h-3.4a.6.6 0 0 1-.6-.6v-5.7a.6.6 0 0 1 1.2 0v5.1h2.8a.6.6 0 0 1 0 1.2zm2-.6a.6.6 0 0 1-1.2 0v-5.7a.6.6 0 0 1 1.2 0V25zm5.8 0a.6.6 0 0 1-.4.6h-.2a.6.6 0 0 1-.5-.2l-2.6-3.6V25a.6.6 0 0 1-1.2 0v-5.7a.6.6 0 0 1 .4-.6h.2a.6.6 0 0 1 .5.2l2.6 3.6v-3.2a.6.6 0 0 1 1.2 0V25zm4.6-3.4a.6.6 0 0 1 0 1.2h-2.2v1.6h2.2a.6.6 0 0 1 0 1.2h-2.8a.6.6 0 0 1-.6-.6v-5.7a.6.6 0 0 1 .6-.6h2.8a.6.6 0 0 1 0 1.2H30v1.7h2.2z"/></svg>ถามทีมงาน</span></a>
+</script>
 <script>
 (function(){/* A ready question opens the LINE chat with it typed in. LINE for computers ignores that link, so a computer keeps the add-friend page. */
 if(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))[].forEach.call(document.querySelectorAll('a[data-q]'),function(e){e.href='https://line.me/R/oaMessage/@614mmwyf/?'+encodeURIComponent(e.getAttribute('data-q'))});
-/* The bee: after the first screen, and away while the cookie bar, the price cards, the LINE section, the sign-up form or the footer is on screen. */
-var b=document.querySelector('.lnbee'),ln=[].slice.call(document.querySelectorAll('.s-pr,.s-ln,.s-reg,.footer')),q=0;
-function chk(){q=0;var h=innerHeight;b.classList.toggle('off',scrollY<h*.6||!!document.querySelector('.ck')||ln.some(function(e){var r=e.getBoundingClientRect();return r.height>0&&r.top<h-20&&r.bottom>20}))}
-function go(){if(!q)q=requestAnimationFrame(chk)}
-addEventListener('scroll',go,{passive:true});addEventListener('resize',go);document.addEventListener('click',function(){setTimeout(go,60)});go()})();
-</script></body></html>
+})();
+</script><script>(function(){try{var q=new URLSearchParams(location.search),ls=localStorage,P=/^[a-z0-9_-]{1,40}$/;var r=(q.get('ref')||'').trim().toLowerCase();if(r&&P.test(r)&&!ls.getItem('beeready.ref'))ls.setItem('beeready.ref',r);if(!ls.getItem('beeready.utm')){var u={};['utm_source','utm_medium','utm_campaign'].forEach(function(k){var v=(q.get(k)||'').trim().toLowerCase();if(v&&P.test(v))u[k]=v});if(Object.keys(u).length)ls.setItem('beeready.utm',JSON.stringify(u))}var ref=ls.getItem('beeready.ref');function send(e){try{fetch('/api/funnel',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(ref?{event:e,ref:ref}:{event:e}),keepalive:true}).catch(function(){})}catch(x){}}document.querySelectorAll('a[href]').forEach(function(a){var h=a.getAttribute('href');if(ref&&/^\/(register|free|login)(\?|$)/.test(h)&&h.indexOf('ref=')<0)a.setAttribute('href',h+(h.indexOf('?')<0?'?':'&')+'ref='+encodeURIComponent(ref))});document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a&&/^\/(register|free)(\?|$|#)/.test(a.getAttribute('href')))send('landing_cta')});document.addEventListener('submit',function(e){if(e.target&&e.target.id==='lreg')send('landing_cta')})}catch(e){}})();</script>
+</body></html>

@@ -1,12 +1,13 @@
-import { splitHighlights } from '@beeready/shared';
+import { mathRuns } from '@beeready/shared';
 import { Link } from 'expo-router';
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useState } from 'react';
 import { Image, Platform, Pressable, Text, View } from 'react-native';
 
 import { webTransition } from '@/components/bee/motion';
 import { pick } from '@/components/bee/pick';
 import { Fx, Shine } from '@/components/free/motion';
 import { T } from '@/components/free/text';
+import { drawMath, mathText } from '@/components/math-text';
 
 import { C } from './tokens';
 
@@ -95,15 +96,15 @@ export function Prompt({ passage, prompt }: { passage?: string; prompt: string }
     <View className="gap-3">
       {passage ? (
         <View style={{ backgroundColor: C.card }} className="rounded-2xl p-4">
-          <T className="text-base" style={{ color: C.cocoa }}>{passage}</T>
+          <T className="text-base" style={{ color: C.cocoa }} {...mathText(passage, 'text-base', { color: C.cocoa })} />
         </View>
       ) : null}
       <T className="text-lg font-bold" style={{ color: C.cocoa }} testID="free-prompt">
-        {splitHighlights(prompt).map((run, i) =>
+        {mathRuns(prompt).map((run, i) =>
           run.highlight ? (
-            <Text key={i} style={{ backgroundColor: C.honeySoft, borderRadius: 4 }} className="px-1 font-bold">{run.text}</Text>
+            <Text key={i} style={{ backgroundColor: C.honeySoft, borderRadius: 4 }} className="px-1 font-bold">{drawMath(run.parts, 'text-lg font-bold', { color: C.cocoa })}</Text>
           ) : (
-            run.text
+            <Fragment key={i}>{drawMath(run.parts, 'text-lg font-bold', { color: C.cocoa })}</Fragment>
           ),
         )}
       </T>
@@ -125,13 +126,13 @@ export function ChoiceRow({ letter, text, picked, onPress, testID }: { letter: s
       <T className="w-6 text-base font-bold" style={{ color: C.muted }}>{letter}</T>
       {picked ? (
         <Fx key="picked" kind="pick" style={{ flex: 1, flexDirection: 'row' }}>
-          <View style={{ position: 'relative' }}>
-            <T className="rounded-lg px-3 py-1.5 text-base font-bold" style={{ color: C.cocoa, backgroundColor: C.skyPale, ...webTransition('background-color', 200) }}>{text}</T>
+          <View style={{ position: 'relative', flexShrink: 1 }}>
+            <T className="rounded-lg px-3 py-1.5 text-base font-bold" style={{ color: C.cocoa, backgroundColor: C.skyPale, ...webTransition('background-color', 200) }} {...mathText(text, 'text-base', { color: C.cocoa })} />
           </View>
         </Fx>
       ) : (
         <View style={{ flex: 1, flexDirection: 'row' }}>
-          <T className="rounded-lg px-3 py-1.5 text-base" style={{ color: C.cocoa, backgroundColor: 'transparent', ...webTransition('background-color', 200) }}>{text}</T>
+          <T className="rounded-lg px-3 py-1.5 text-base" style={{ color: C.cocoa, backgroundColor: 'transparent', ...webTransition('background-color', 200) }} {...mathText(text, 'text-base', { color: C.cocoa })} />
         </View>
       )}
     </Pressable>

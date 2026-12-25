@@ -13,7 +13,6 @@ import {
   Card,
   FooterBar,
   HeaderBar,
-  LineBee,
   MenuPanel,
   NoticePopup,
   NoticeToast,
@@ -26,12 +25,11 @@ import {
   Text,
   ToastView,
   TrialPill,
-  useLineBee,
 } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
-import { useConsent } from '@/lib/consent';
 import { errorMessage, kruApi } from '@/lib/kru-api';
+import { openCookieSettings } from '@/lib/cookie-card';
 import { openLineOa } from '@/lib/support';
 import { clearKruSessionEvicted, refreshKruMe, useKruMe, useKruMeFailed, useKruSessionEvicted } from '@/lib/kru-hooks';
 import { useNotices } from '@/lib/kru-notices';
@@ -74,11 +72,11 @@ function BellButton({ unread }: { unread: number }) {
       accessibilityRole="link"
       accessibilityLabel={unread > 0 ? `การแจ้งเตือน ${unread} รายการใหม่` : 'การแจ้งเตือน'}
       onPress={() => router.push('/kru/notifications')}
-      className="h-11 w-11 items-center justify-center rounded-full border border-cocoa-900 bg-white active:bg-hive-200"
+      className="h-11 w-11 items-center justify-center rounded-full border-[1.5px] border-cocoa-900 bg-white active:bg-hive-200"
     >
       <Icon name="bell" size={20} color="#2B1A10" />
       {unread > 0 ? (
-        <View pointerEvents="none" className="absolute -right-2 -top-1.5 h-[22px] min-w-[22px] items-center justify-center rounded-full border border-cocoa-900 bg-hive-500 px-1">
+        <View pointerEvents="none" className="absolute -right-2 -top-1.5 h-[22px] min-w-[22px] items-center justify-center rounded-full border-[1.5px] border-cocoa-900 bg-hive-500 px-1">
           <Text variant="caption" weight="bold" style={{ fontSize: 12, lineHeight: 16 }}>
             {unread > 99 ? '99+' : String(unread)}
           </Text>
@@ -94,7 +92,7 @@ function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?:
   const [open, setOpen] = useState(false);
   const narrow = useNarrowWeb();
   // The app and the LINE mini app have the แจ้งเตือน tab instead of the bell.
-  const bell = !!me && !tabs && Platform.OS === 'web';
+  const bell = !!me?.profile && !tabs && Platform.OS === 'web';
   const notices = useNotices(bell ? me.user.id : null);
   usePushRouting(me?.user.id);
   const pill = me ? paidPill(me) ?? trialPillText(me.trial) : null;
@@ -113,7 +111,7 @@ function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?:
             </Text>
             <Button href="/register" variant="honey" size="sm" label={`สมัครฟรี ${trialDays} วัน`} />
           </>
-        ) : auth === 'register' ? (
+        ) : auth === 'register' && !me ? (
           <>
             <Text variant="small" tone="muted" className="hidden md:flex">
               มีบัญชีแล้ว?
@@ -131,7 +129,7 @@ function Header({ auth, tabs }: { auth?: 'login' | 'register' | 'public'; tabs?:
             ) : null}
             {bell ? <BellButton unread={notices.unread} /> : null}
             <View>
-              <AvatarButton avatar={me.profile ? <AvatarBadge avatar={me.profile.avatar} size={34} /> : null} name={name} open={open} onPress={() => setOpen((o) => !o)} />
+              <AvatarButton avatar={<AvatarBadge avatar={me.profile?.avatar ?? { id: 'bee', color: '#F6B23E' }} size={34} />} name={name} open={open} onPress={() => setOpen((o) => !o)} />
               {open && Platform.OS === 'web' ? (
                 <>
                   <AccountMenu name={me.profile?.username || me.profile?.nickname || name} provider={me.user.provider} trial={pill} onClose={() => setOpen(false)} />
@@ -224,6 +222,17 @@ function AccountMenu({ name, provider, trial, onClose }: { name: string; provide
   );
 }
 
+/** Where the page has no footer (the LINE mini app): the way back to the cookie choice, small and quiet. */
+function CookieLink() {
+  return (
+    <Pressable accessibilityRole="button" onPress={openCookieSettings} testID="cookie-link" className="min-h-[44px] justify-center px-3">
+      <Text variant="caption" tone="muted" className="underline">
+        ตั้งค่าคุกกี้
+      </Text>
+    </Pressable>
+  );
+}
+
 function Footer({ auth }: { auth?: 'login' | 'register' | 'public' }) {
   const me = useKruMe({ redirect: false, requireProfile: false, enabled: auth !== 'login' });
   const toLanding = Platform.OS === 'web' && !me;
@@ -238,6 +247,7 @@ function Footer({ auth }: { auth?: 'login' | 'register' | 'public' }) {
         { label: 'นโยบายความเป็นส่วนตัว', href: '/kru/privacy' },
         { label: 'เงื่อนไขการใช้งาน', href: '/kru/terms' },
       ]}
+      onCookies={Platform.OS === 'web' ? openCookieSettings : undefined}
       tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
       copyright={copyrightLine()}
     />
@@ -280,12 +290,6 @@ function blocks(children: ReactNode, prefix = ''): { key: string; node: ReactNod
   });
 }
 
-/**
- * Pages with the floating LINE bee: browsing pages only. Never a lesson, a test or its answers (their
- * own buttons sit at the bottom), nor plans, checkout and profile (they have the ask bar or a guide).
- */
-const BEE_PAGES = ['/kru', '/kru/part', '/kru/lessons', '/kru/history', '/kru/mistakes', '/kru/saved'];
-
 export function KruPage({
   children,
   auth,
@@ -293,6 +297,7 @@ export function KruPage({
   testID,
   onScroll,
   noByline = false,
+  pinned,
 }: {
   children: ReactNode;
   /**
@@ -306,6 +311,8 @@ export function KruPage({
   onScroll?: (y: number, height: number) => void;
   /** Phone app: leave out the maker's line (a test in progress, or a page that places it itself). */
   noByline?: boolean;
+  /** Phone app: stays at the top of the screen while the page scrolls (the web uses position: sticky instead). */
+  pinned?: ReactNode;
 }) {
   // Pages read the query string (?id=) and the session, which the static HTML cannot know: render
   // the content after mount only unless `ssr` is explicitly enabled for static-safe public pages.
@@ -315,10 +322,6 @@ export function KruPage({
   const tabs = mounted && auth === undefined && showTabBar();
   const insets = useSafeAreaInsets();
   const path = usePathname();
-  // Website pages end with the footer (it has its own LINE button); home ends with the question section too.
-  const bee = useLineBee((path === '/kru' ? 520 : 0) + (tabs ? 160 : 420));
-  const consent = useConsent();
-  const showBee = mounted && auth === undefined && BEE_PAGES.includes(path) && !bee.hidden && (Platform.OS !== 'web' || !!consent);
   // A step or lesson that swaps content on the same screen (register step 1 -> 2, ?id= changes) must open at the top,
   // not at the old scroll offset.
   const scroller = useRef<ScrollViewInstance>(null);
@@ -328,6 +331,7 @@ export function KruPage({
   }, [where]);
   const page = (
     <View className="flex-1 bg-white">
+      {pinned ? <View style={{ paddingTop: insets.top }}>{pinned}</View> : null}
       <ScrollView
         ref={scroller}
         testID={testID}
@@ -341,12 +345,11 @@ export function KruPage({
         contentContainerClassName={PAGE_COLUMN}
         // Native: the page runs under the status bar (L, 2026-12-21: "content fill up all the way up"); the header starts below it.
         contentContainerStyle={{
-          ...(Platform.OS === 'web' ? null : { paddingTop: insets.top }),
+          ...(Platform.OS === 'web' ? null : { paddingTop: pinned ? 0 : insets.top }),
           ...(tabs ? { flexGrow: 1, paddingBottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 24 } : null),
         }}
         scrollEventThrottle={200}
         onScroll={(e) => {
-          bee.onScroll(e);
           onScroll?.(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height);
         }}
       >
@@ -370,9 +373,8 @@ export function KruPage({
               : null}
         </View>
         {/* The phone app has the tab bar only (L, 2026-12-21: "why 2 nav bars"): no web footer there. */}
-        {!tabs ? <Footer auth={auth} /> : noByline ? null : <Byline className="mt-auto pt-10" />}
+        {!tabs ? <Footer auth={auth} /> : noByline ? null : <View className="mt-auto items-center pt-10"><Byline />{Platform.OS === 'web' ? <CookieLink /> : null}</View>}
       </ScrollView>
-      {showBee ? <LineBee bottom={tabs ? TAB_BAR_HEIGHT + Math.max(insets.bottom, TAB_BAR_GAP) + 12 : 16} /> : null}
       <KruToast top={Platform.OS === 'web' ? 0 : insets.top} />
       {mounted && auth !== 'login' && auth !== 'register' ? <SessionEvictedPopup /> : null}
       {mounted && auth === undefined ? <TrialEndedPopup /> : null}

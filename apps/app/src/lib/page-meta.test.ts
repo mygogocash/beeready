@@ -16,6 +16,13 @@ describe('page meta', () => {
     expect(metaFor('/landing').url).toBe('https://beeready.ing/');
     expect(metaFor('/about/').url).toBe('https://beeready.ing/about');
   });
+  test('shell pages stay out of search results and robots.txt blocks the plans page', () => {
+    expect(metaFor('/free-rank').meta.noindex).toBe(true);
+    expect(metaFor('/kru/plans').meta.noindex).toBe(true);
+    expect(metaFor('/about').meta.noindex).toBeUndefined();
+    expect(read('robots.txt')).toContain('Disallow: /kru/plans');
+    expect(read('_headers')).toMatch(/\/kru\/plans\n\s+X-Robots-Tag: noindex/);
+  });
   test('no exam dates in any title or description', () => {
     for (const p of ['/landing', '/free', '/about', '/faq', '/contact', '/login', '/register']) {
       const { title, description } = metaFor(p).meta;

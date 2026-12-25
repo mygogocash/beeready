@@ -6,7 +6,7 @@
  */
 import { INK_FONTS, INK_PALETTE, ITEM_SCALE, type InkFont, type InkItem, isInkColor } from '@beeready/shared';
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Image } from 'react-native';
+import { Image, useWindowDimensions } from 'react-native';
 
 import { STICKERS, type StickerName } from '@/components/bee/stickers';
 import { TAB_BAR_GAP, TAB_BAR_HEIGHT, showTabBar } from '@/components/kru/tab-bar';
@@ -287,6 +287,8 @@ export function WriteToolbar(p: ToolbarProps) {
   const [popup, setPopup] = useState<Popup>(null);
   const [group, setGroup] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
+  // iPad portrait: two rows, so every tool and the exit button stay on screen.
+  const two = useWindowDimensions().width < 1100;
   const toggle = (k: Popup) => setPopup((o) => (o === k ? null : k));
 
   // A tap anywhere outside the toolbar closes its popup.
@@ -345,9 +347,7 @@ export function WriteToolbar(p: ToolbarProps) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        // Narrow tablet (iPad portrait, 820 px): the file actions and exit drop to a second row
-        // instead of running off the screen, where they could not be reached.
-        flexWrap: 'wrap',
+        flexWrap: two ? 'wrap' : 'nowrap',
         gap: 10,
         whiteSpace: 'nowrap',
         background: '#fff',
@@ -361,6 +361,7 @@ export function WriteToolbar(p: ToolbarProps) {
       }}
     >
       <Timer open={popup === 'timer'} toggle={() => toggle('timer')} onDone={p.timerDone} />
+      <div style={two ? { order: 3, flexBasis: '100%', display: 'flex', justifyContent: 'center', borderTop: `1px solid ${C.line}`, paddingTop: 8 } : { display: 'contents' }}>
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, position: 'relative' }}>
         {toolBtn('hand', 'เลื่อนหน้า')}
         {toolBtn('pen', 'ปากกา', 'pen')}
@@ -505,6 +506,7 @@ export function WriteToolbar(p: ToolbarProps) {
             <div style={{ textAlign: 'center', fontSize: 12, marginTop: 8, opacity: 0.7 }}>แตะเพื่อวาง แล้วลากย้ายหรือใช้สองนิ้วย่อขยายได้</div>
           </Pop>
         ) : null}
+      </div>
       </div>
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
         {action('save', 'บันทึกเป็น PDF', p.save, !!p.exportLocked)}

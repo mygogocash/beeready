@@ -5,7 +5,7 @@ import { Button, type ButtonVariant } from './button';
 import { Sticker } from './art';
 import type { StickerName } from './stickers';
 import { Text } from './text';
-import { color, hardShadow } from './tokens';
+import { color, useHardShadow } from './tokens';
 
 /**
  * Approved popup (L, 2026-12-19): Thai users don't like reading, so a popup is a bee, a headline,
@@ -36,6 +36,7 @@ export function NoticePopup({
   children?: ReactNode;
   testID?: string;
 }) {
+  const drop = useHardShadow();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} accessibilityLabel={title}>
       <View className="flex-1 items-center justify-center p-4">
@@ -44,7 +45,7 @@ export function NoticePopup({
           testID={testID}
           accessibilityViewIsModal
           aria-label={title}
-          style={[{ maxWidth: 520 }, hardShadow(7), children ? ({ maxHeight: '100%', overflowY: 'auto' } as object) : null]}
+          style={[{ maxWidth: 520 }, drop(7), children ? ({ maxHeight: '100%', overflowY: 'auto' } as object) : null]}
           className="w-full items-center gap-2.5 rounded-[32px] border-[1.5px] border-cocoa-900 bg-white px-5 pb-5 pt-7 md:px-8 md:pb-6 md:pt-9"
         >
           {art ?? (sticker ? <Sticker name={sticker} size={128} /> : null)}

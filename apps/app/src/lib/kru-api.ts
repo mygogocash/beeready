@@ -14,12 +14,12 @@ import type {
   KruLessonsResponse,
   KruMajorId,
   KruMeResponse,
-  KruMistakeItem,
   KruMistakesResponse,
   KruNoticesResponse,
   NoticePrefs,
   KruOpenAttemptResponse,
   KruPrintResponse,
+  KruSetPrintResponse,
   KruPartId,
   KruProfile,
   KruQuizRequest,
@@ -84,8 +84,6 @@ function notifyIfSessionsEvicted(headers: Headers) {
 }
 
 /** Mistake item extended with optional server-supplied prompt text (no answer key). */
-export type KruMistakeRow = KruMistakeItem & { prompt?: string };
-export type KruMistakesViewResponse = Omit<KruMistakesResponse, 'items'> & { items: KruMistakeRow[] };
 
 async function requestWithHeaders<T>(
   method: string,
@@ -118,6 +116,8 @@ async function requestWithHeaders<T>(
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: ctl?.signal,
+        // An answer save may still be on its way when the tab closes: let the browser finish it.
+        keepalive: method === 'PUT' && path.endsWith('/state'),
       });
       return { r, t: await r.text() };
     })();
@@ -226,6 +226,9 @@ export const kruApi = {
   /** Register step 1: creates the profile only if none exists yet (else the stored one comes back). */
   createProfile: (userId: string, p: KruProfile) =>
     request<{ profile: KruProfile }>('PUT', `${K}/profile`, { ...p, ifAbsent: true, expectUserId: userId }, undefined, WRITE_DEADLINE_MS),
+  /** Where this account came from (ref/UTM tags the page kept); saved once on the server. */
+  recordSource: (src: { ref?: string; utmSource?: string; utmMedium?: string; utmCampaign?: string }) =>
+    request<{ saved: boolean }>('POST', `${K}/source`, src, undefined, WRITE_DEADLINE_MS),
   /** บันทึกไว้: saved lessons and questions. */
   saved: (owner?: string) => request<KruSavedResponse>('GET', `${K}/saved`, undefined, owner, READ_DEADLINE_MS),
   setSaved: (b: KruSaveRequest, owner?: string) => request<{ saved: boolean }>('PUT', `${K}/saved`, b, owner, WRITE_DEADLINE_MS),
@@ -275,6 +278,8 @@ export const kruApi = {
   /** epoch: the page sending it (pageEpoch); refused with stale_page if another page took over. */
   submit: (id: string, answers: KruSubmitRequest['answers'], epoch: number, base: KruSnapshotRef, owner?: string) =>
     request<KruResultResponse>('POST', `${K}/attempts/${encodeURIComponent(id)}/submit`, { answers, epoch, base } satisfies KruSubmitRequest, owner, WRITE_DEADLINE_MS),
+  /** A set's questions, without answers, for its printable question paper and answer sheet. */
+  printSet: (id: string, owner?: string) => request<KruSetPrintResponse>('GET', `${K}/sets/${encodeURIComponent(id)}/print`, undefined, owner, READ_DEADLINE_MS),
   /** The lesson with its quiz answers, for the printable A4 pages (lib/kru-print.ts). */
   printLesson: (id: string, owner?: string) => request<KruPrintResponse>('GET', `${K}/lessons/${encodeURIComponent(id)}/print`, undefined, owner, READ_DEADLINE_MS),
   /** Every ready lesson (optionally filtered by part) in one printable file: paid plans only (403 paid_only otherwise). */
@@ -286,7 +291,7 @@ export const kruApi = {
     if (filter?.part) q.set('part', filter.part);
     if (filter?.subject) q.set('subject', filter.subject);
     const qs = q.toString();
-    return request<KruMistakesViewResponse>('GET', `${K}/mistakes${qs ? `?${qs}` : ''}`, undefined, owner, READ_DEADLINE_MS);
+    return request<KruMistakesResponse>('GET', `${K}/mistakes${qs ? `?${qs}` : ''}`, undefined, owner, READ_DEADLINE_MS);
   },
   startMistakes: (req: KruStartMistakesRequest = {}, owner?: string) =>
     request<KruOpenAttemptResponse>('POST', `${K}/mistakes/start`, req, owner, WRITE_DEADLINE_MS),
@@ -296,7 +301,7 @@ export const kruApi = {
   revokeSession: (id: string, owner?: string) =>
     request<null>('DELETE', `${K}/sessions/${encodeURIComponent(id)}`, undefined, owner, WRITE_DEADLINE_MS),
   catalog: () => request<KruCatalogResponse>('GET', `${K}/catalog`, undefined, undefined, READ_DEADLINE_MS),
-  flashcards: async (params?: { subjectId?: string; topicId?: string; majorId?: KruMajorId; partId?: KruPartId }) => {
+  flashcards: async (params?: { subjectId?: string; topicId?: string; majorId?: KruMajorId; partId?: KruPartId; lessonId?: string }) => {
     const PAGE = 200; // the most the Worker returns in one answer
     const page = (offset: number) => {
       const q = new URLSearchParams();
@@ -304,6 +309,7 @@ export const kruApi = {
       if (params?.subjectId) q.set('subjectId', params.subjectId);
       if (params?.topicId) q.set('topicId', params.topicId);
       if (params?.majorId) q.set('majorId', params.majorId);
+      if (params?.lessonId) q.set('categoryId', `lesson:${params.lessonId}`);
       q.set('limit', String(PAGE));
       if (offset > 0) q.set('offset', String(offset));
       return request<KruFlashcardsResponse>('GET', `${K}/flashcards?${q.toString()}`, undefined, undefined, READ_DEADLINE_MS);

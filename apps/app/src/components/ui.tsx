@@ -1,5 +1,5 @@
-import { splitHighlights } from '@beeready/shared';
-import type { ReactNode } from 'react';
+import { mathRuns } from '@beeready/shared';
+import { Fragment, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -12,6 +12,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { drawMath } from './math-text';
 
 /**
  * BeeReady UI kit. Rules: Thai-first text through <T>, sentence-case labels (never ALL CAPS),
@@ -43,13 +45,13 @@ export function T({ className = '', ...props }: TextProps & { className?: string
 export function RichText({ text, className = '', testID }: { text: string; className?: string; testID?: string }) {
   return (
     <T className={className} testID={testID}>
-      {splitHighlights(text).map((run, i) =>
+      {mathRuns(text).map((run, i) =>
         run.highlight ? (
           <Text key={i} className="rounded bg-honey-200 px-1 font-bold text-navy-900">
-            {run.text}
+            {drawMath(run.parts, className)}
           </Text>
         ) : (
-          run.text
+          <Fragment key={i}>{drawMath(run.parts, className)}</Fragment>
         ),
       )}
     </T>

@@ -4,6 +4,7 @@ import type { KruCatalog, KruLessonInfo, KruPartId, KruSetInfo } from './catalog
 import type { LessonDoc } from './lesson';
 import type { KruMajorId } from './majors';
 import type { PrintLesson } from './print';
+import type { PrintSet } from './print-set';
 import type { KruAttempt, KruAttemptKind, PassBadge, PracticeHistory } from './practice';
 import type { KruProfile } from './profile';
 import type { TrialStatus } from './trial';
@@ -55,7 +56,7 @@ export interface KruLessonResponse {
   quiz: Question[];
   /** Which version of those questions this is: sent back with the answers, so a changed quiz is never scored. */
   quizRev: string;
-  /** Section ids already read ("อ่านไปแล้ว N%"). */
+  /** Section ids already read. */
   seen: string[];
   understanding: number | null;
 }
@@ -210,6 +211,10 @@ export interface KruMistakeItem {
   topicId?: string;
   wrongCount: number;
   updatedAt: number;
+  /** The question itself, never its answer. The passage and the choices need access (trial or paid). */
+  prompt?: string;
+  passage?: string;
+  choices?: string[];
 }
 
 export interface KruMistakesResponse {
@@ -220,6 +225,8 @@ export interface KruMistakesResponse {
 }
 
 export interface KruStartMistakesRequest {
+  /** Redo this one question only (it must be in the learner's list). */
+  questionId?: string;
   partId?: KruPartId;
   subjectId?: string;
   limit?: number;
@@ -306,6 +313,16 @@ export interface KruDataExport {
  */
 export interface KruPrintResponse {
   lessons: PrintLesson[];
+  /** For the footer: "ใช้ส่วนตัวสำหรับ <name>". */
+  userName: string;
+}
+
+/**
+ * GET /api/kru/sets/:id/print: a set's questions for the printed question paper and answer sheet.
+ * Paid plans only (403 paid_only otherwise). Never the answers: เฉลย stays behind a submitted try.
+ */
+export interface KruSetPrintResponse {
+  set: PrintSet;
   /** For the footer: "ใช้ส่วนตัวสำหรับ <name>". */
   userName: string;
 }

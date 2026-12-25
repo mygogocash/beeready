@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./kru/print": "./src/kru/print.ts",
+    "./kru/print-set": "./src/kru/print-set.ts",
     "./kru/portfolio": "./src/kru/portfolio.ts"
   },
   "scripts": {

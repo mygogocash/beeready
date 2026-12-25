@@ -17,6 +17,7 @@ export function PageHead() {
       <title>{meta.title}</title>
       <meta name="description" content={meta.description} />
       <link rel="canonical" href={url} />
+      {meta.noindex ? <meta name="robots" content="noindex" /> : null}
       <meta property="og:title" content={meta.title} />
       <meta property="og:description" content={meta.description} />
       <meta property="og:url" content={url} />

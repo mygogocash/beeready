@@ -1,3 +1,4 @@
+import { funnel } from './funnel';
 import { SITE_CONFIG } from '@beeready/shared';
 import { Linking, Platform } from 'react-native';
 
@@ -21,6 +22,7 @@ function hasLineApp(): boolean {
 
 /** Opens the LINE OA chat (a new tab on the web, the LINE app on a phone), with `text` typed in if given. Never throws. */
 export function openLineOa(text?: string): void {
+  funnel('line_click');
   Linking.openURL(text && hasLineApp() ? lineOaMessageUrl(text) : LINE_OA_URL).catch(() => undefined);
 }
 

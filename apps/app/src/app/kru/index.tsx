@@ -4,7 +4,7 @@ import {
   greeting,
 } from "@beeready/shared";
 import { Link, router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
 import {
@@ -34,10 +34,12 @@ import {
 import { ApiError } from "@/lib/api";
 import {
   refreshKruMe,
+  rememberedOwner,
   useKruCatalog,
   useKruData,
   useKruMe,
 } from "@/lib/kru-hooks";
+import { startEarly, takeEarly } from "@/lib/early-calls";
 import { usePlanIntent } from "@/lib/plan-intent";
 import { payForPick } from "@/lib/plan-pick";
 
@@ -58,7 +60,7 @@ function SoonBadge({ dark, narrow, testID }: { dark: boolean; narrow: boolean; t
     <View
       testID={testID}
       pointerEvents="none"
-      style={[{ transform: [{ rotate: "8deg" }] }, hardShadow(4, color.ink)]}
+      style={[{ transform: [{ rotate: "8deg" }] }, hardShadow(narrow ? 3 : 4, color.ink)]}
       className={`absolute border-[1.5px] border-cocoa-900 ${narrow ? "right-4 top-4 rounded-[12px] px-3 py-1" : "right-8 top-8 rounded-[14px] px-4 py-2"} ${dark ? "bg-hive-500" : "bg-white"}`}
     >
       <Text variant={narrow ? "small" : "h4"} weight="bold">
@@ -71,6 +73,16 @@ function SoonBadge({ dark, narrow, testID }: { dark: boolean; narrow: boolean; t
 export default function KruHome() {
   const me = useKruMe();
   const catalogState = useKruCatalog();
+  // While /me loads, the first calls start for the learner this device showed last (each names its
+  // owner, so another account's session is refused and HomeBody asks again for the right one).
+  useState(() => {
+    const guess = me ? null : rememberedOwner();
+    if (guess) {
+      startEarly('analysis', guess, () => kruApi.analysis(guess));
+      startEarly('calendar', guess, () => kruApi.calendar(guess));
+    }
+    return null;
+  });
   // Signed in after picking a plan on /plans (every sign-in lands here): on to paying for it.
   const buying = usePlanIntent();
   const toCheckout = !!me?.profile && buying !== null;
@@ -90,10 +102,12 @@ export default function KruHome() {
 }
 
 function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: ReturnType<typeof useKruCatalog> }) {
-  const narrow = useWindowDimensions().width < 700;
+  const width = useWindowDimensions().width;
+  // Phones and iPad portrait: the part cards slide sideways, the next one peeking (L, 2026-12-24).
+  const slide = width < 1024;
   const owner = me.user.id;
-  const { catalog, source: catalogSource, failed: catalogFailed, reload: reloadCatalog } = catalogState;
-  const analysis = useKruData(() => kruApi.analysis(owner), [], {
+  const { catalog, source: catalogSource, failed: catalogFailed, loaded: catalogLoaded, reload: reloadCatalog } = catalogState;
+  const analysis = useKruData(() => takeEarly('analysis', owner, () => kruApi.analysis(owner)), [], {
     toast: false,
   });
   // Home stays mounted under the screens opened from it: coming back (a set finished meanwhile)
@@ -108,7 +122,7 @@ function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: Retur
       seen.current = true;
     }, [reloadAnalysis]),
   );
-  const calendar = useKruData(() => kruApi.calendar(owner), [], {
+  const calendar = useKruData(() => takeEarly('calendar', owner, () => kruApi.calendar(owner)), [], {
     toast: false,
   });
   // A failed reload (after a save) keeps the calendar shown, with an open popup and its draft; the
@@ -182,7 +196,7 @@ function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: Retur
           <TextLink size="caption" label="ลองอีกครั้ง" onPress={reloadCatalog} />
         </View>
       ) : null}
-      <PartRow narrow={narrow}>
+      <PartRow slide={slide}>
         {catalog.parts.map((p) => {
           const look = PART_LOOK[p.id];
           const dark = look.tone === "cocoa";
@@ -196,7 +210,7 @@ function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: Retur
               tone={look.tone}
               size="panel"
               shadow
-              className={`relative justify-between gap-4 ${narrow ? "min-h-[360px] w-[272px]" : "min-h-[440px] lg:min-h-[515px]"}`}
+              className={`relative justify-between gap-4 ${slide ? "min-h-[392px] w-[272px]" : "min-h-[515px]"}`}
               outline
             >
               <View className="gap-1">
@@ -223,7 +237,7 @@ function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: Retur
                 ) : null}
               </View>
               <View className="items-center">
-                <Art name={look.art} width={narrow ? 210 : 280} />
+                <Art name={look.art} width={slide ? 210 : 280} />
               </View>
               <View className="flex-row items-center gap-3">
                 <View
@@ -235,8 +249,9 @@ function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: Retur
                   เข้าไปดู
                 </Text>
               </View>
-              {isReady ? null : (
-                <SoonBadge dark={dark} narrow={narrow} testID={`part-soon-${p.id}`} />
+              {/* Not before the list is in: the built-in list has no sets for ข and ค, so it would flash. */}
+              {isReady || !catalogLoaded ? null : (
+                <SoonBadge dark={dark} narrow={slide} testID={`part-soon-${p.id}`} />
               )}
             </Card>
           );
@@ -292,10 +307,13 @@ function HomeBody({ me, catalogState }: { me: KruMeResponse; catalogState: Retur
   );
 }
 
-function PartRow({ narrow, children }: { narrow: boolean; children: React.ReactNode }) {
-  return narrow ? (
-    <EdgeRow testID="part-row">{children}</EdgeRow>
+function PartRow({ slide, children }: { slide: boolean; children: React.ReactNode }) {
+  return slide ? (
+    // iPad: the row runs to the screen edges, as on phones (the page's side margin is 32 px there).
+    <View className="md:-mx-8">
+      <EdgeRow testID="part-row" bleed>{children}</EdgeRow>
+    </View>
   ) : (
-    <View className="flex-col gap-6 lg:flex-row lg:gap-10">{children}</View>
+    <View className="flex-row gap-10">{children}</View>
   );
 }

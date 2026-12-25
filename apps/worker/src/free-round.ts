@@ -245,13 +245,13 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const ids = roundIds(body.round);
     const answers = body.answers;
     if (!Array.isArray(answers) || answers.length !== ids.length) return c.json({ error: 'invalid_answers' }, 400);
-    // With a valid player-bound start token the time is the Worker's own, and a set sent faster
-    // than a person can read it is refused (no answers given back). Without one, `answerIndex` is
-    // omitted and the play is never ranked.
+    // With a valid player-bound start token the time is the Worker's own. A set sent faster than a
+    // person can read it (or with no valid player-bound token) is graded but never ranked and omits
+    // answerIndex, so tapping through to see the score still works without leaking keys.
     const player = cleanPlayer(body.player);
     const startedAt = await freeStartedAt(c.env.BETTER_AUTH_SECRET, body.round, body.token, player);
-    const takenMs = startedAt === null ? null : now - startedAt;
-    if (takenMs !== null && takenMs < MIN_MS_PER_QUESTION * ids.length) return c.json({ error: 'too_fast' }, 400);
+    const elapsed = startedAt === null ? null : now - startedAt;
+    const takenMs = elapsed !== null && elapsed >= MIN_MS_PER_QUESTION * ids.length ? elapsed : null;
     const includeKey = takenMs !== null;
     const results: FreeGradeResultItem[] = [];
     for (let i = 0; i < ids.length; i++) {

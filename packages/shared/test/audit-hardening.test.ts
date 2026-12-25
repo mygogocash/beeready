@@ -36,7 +36,6 @@ import {
   percent,
   practiceHistory,
   proportionalMinutes,
-  readingProgress,
   sanitizeSafeSvg,
   stampChanges,
   timeLimitSec,
@@ -289,7 +288,6 @@ describe('kru lesson, r2-schema, and print hardening', () => {
     expect(errs.some((e) => e.includes('diagram wide svg'))).toBe(true);
 
     expect(lessonUnderstanding([{ finishedAt: 1, correct: 115, total: 200 }])).toBe(58);
-    expect(readingProgress({ ...baseLesson, sections: Array.from({ length: 199 }, (_, i) => ({ id: `s${i}`, title: `S${i}`, blocks: [{ type: 'paragraph', text: 'x' }] })) }, ['s114'])).toBe(58);
   });
 
   it('enforces KRU_TRACK_SLUG_RE, canonical track keys, and optional KeyedQuestion fields', () => {

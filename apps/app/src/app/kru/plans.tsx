@@ -1,3 +1,4 @@
+import { funnel } from '@/lib/funnel';
 import { type BillingStatus, DEFAULT_PRICING, KRU_CATALOG, type PassPlan, bangkokDay, formatThaiDate } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -28,7 +29,7 @@ export function PT({ className = '', children, testID }: { className?: string; c
 }
 
 function Tick({ children }: { children: string }) {
-  return <PT className="text-[16px] leading-[26px]">{`✓  ${children}`}</PT>;
+  return <PT className="text-[15px] md:text-[16px] leading-[26px]">{`✓  ${children}`}</PT>;
 }
 
 const LESSONS_A = KRU_CATALOG.lessons.filter((l) => l.partId === 'a').length;
@@ -67,6 +68,7 @@ export function PlanCard({
   onPick?: () => void;
 }) {
   const go = () => {
+    funnel('plan_click');
     if (onPick) onPick();
     else if (plan === 'free') router.push('/register');
     else if (open) startCheckout(plan, (href) => router.push(href as never));
@@ -83,18 +85,18 @@ export function PlanCard({
     >
       {best ? (
         <View className="absolute right-6 top-[-16px] rounded-full bg-cocoa-900 px-[14px] py-1">
-          <PT className="text-[16px] font-bold text-[#FFD24D]">คุ้มสุด</PT>
+          <PT className="text-[15px] md:text-[16px] font-bold text-[#FFD24D]">คุ้มสุด</PT>
         </View>
       ) : null}
-      <PT className="text-[16px] font-bold">{PLAN_NAMES[plan]}</PT>
+      <PT className="text-[15px] md:text-[16px] font-bold">{PLAN_NAMES[plan]}</PT>
       <View className="mt-[18px] flex-row flex-wrap items-baseline gap-[10px]">
         <PT testID={`plans-${plan}-price`} className="font-head text-[30px] font-bold leading-[38px] md:text-[34px] md:leading-[42px]">
           {plan === 'free' ? 'ฟรี' : baht(price)}
         </PT>
         {list && list > price ? <PT className="text-[15px] text-[#5D441B] line-through">{baht(list)}</PT> : null}
-        <PT className="text-[16px]">{`/ ${days} วัน`}</PT>
+        <PT className="text-[15px] md:text-[16px]">{`/ ${days} วัน`}</PT>
       </View>
-      <PT className="mt-4 text-[16px] font-bold">{hook}</PT>
+      <PT className="mt-4 text-[15px] md:text-[16px] font-bold">{hook}</PT>
       <View className="mt-3 gap-[6px]">
         {points.map((p) => (
           <Tick key={p}>{p}</Tick>
@@ -110,7 +112,7 @@ export function PlanCard({
         }}
         className={`mt-5 min-h-[44px] items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 ${best ? 'bg-cocoa-900' : 'bg-white'} ${disabled ? 'opacity-40' : ''}`}
       >
-        <PT className={`text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
+        <PT className={`text-[15px] md:text-[16px] font-bold ${best ? 'text-white' : ''}`}>{disabled ? 'เร็ว ๆ นี้' : cta}</PT>
       </Pressable>
     </Pressable>
   );
@@ -199,12 +201,12 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
           <PT className="mt-2 text-center font-head text-[24px] font-bold leading-[34px]">{title}</PT>
         </View>
         <View className="mt-6 rounded-[24px] border-[1.5px] border-cocoa-900 bg-[#FFF1CC] px-5 py-5" testID={`${testID}-status`}>
-          <PT className="text-[16px] font-bold leading-[26px]">{accessStatusLine(me)}</PT>
+          <PT className="text-[15px] md:text-[16px] font-bold leading-[26px]">{accessStatusLine(me)}</PT>
         </View>
-        <PT className="mt-5 text-[16px] leading-[26px]">
+        <PT className="mt-5 text-[15px] md:text-[16px] leading-[26px]">
           BeeReady บน iOS และ Android เป็นแอปสำหรับเรียนและฝึกเตรียมสอบ สิทธิ์การใช้งานที่เปิดใช้บนเว็บไซต์ {COMPANION_SITE_LABEL} จะซิงก์มายังบัญชีนี้โดยอัตโนมัติ
         </PT>
-        <PT className="mt-2 text-[16px] leading-[26px]">หลังอัปเดตสิทธิ์ที่เว็บไซต์แล้ว กลับมาที่แอปนี้หรือกดรีเฟรชเพื่อตรวจสอบสถานะล่าสุด</PT>
+        <PT className="mt-2 text-[15px] md:text-[16px] leading-[26px]">หลังอัปเดตสิทธิ์ที่เว็บไซต์แล้ว กลับมาที่แอปนี้หรือกดรีเฟรชเพื่อตรวจสอบสถานะล่าสุด</PT>
         <Pressable
           testID={`${page}-native-refresh`}
           accessibilityRole="button"
@@ -213,7 +215,7 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
           className={`mt-6 min-h-[44px] flex-row items-center justify-center gap-2 rounded-[12px] border-[1.5px] border-cocoa-900 bg-cocoa-900 ${busy ? 'opacity-60' : ''}`}
         >
           {busy ? <ActivityIndicator color="#fff" /> : null}
-          <PT className="text-[16px] font-bold text-white">รีเฟรชสถานะสิทธิ์</PT>
+          <PT className="text-[15px] md:text-[16px] font-bold text-white">รีเฟรชสถานะสิทธิ์</PT>
         </Pressable>
         {feedback ? (
           <PT testID={`${page}-native-feedback`} className={`mt-3 text-center text-[15px] ${feedback.ok ? 'text-[#1F7A43]' : 'text-[#B42318]'}`}>
@@ -226,7 +228,7 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
           onPress={() => router.push('/kru/profile')}
           className="mt-3 min-h-[44px] items-center justify-center rounded-[12px] border-[1.5px] border-cocoa-900 bg-white"
         >
-          <PT className="text-[16px] font-bold">กลับโปรไฟล์</PT>
+          <PT className="text-[15px] md:text-[16px] font-bold">กลับโปรไฟล์</PT>
         </Pressable>
       </View>
     </KruPage>
@@ -236,9 +238,13 @@ export function NativeCompanionNotice({ me, page, title }: { me: CompanionMe; pa
 /** One-time pass plans (approved design P): two cards, then the in-app checkout. */
 export default function PlansPage() {
   const me = useKruMe();
-  const { checkout } = useLocalSearchParams<{ checkout?: string }>();
+  useEffect(() => funnel('plans_view', { once: true }), []);
+  const { checkout, plan } = useLocalSearchParams<{ checkout?: string; plan?: string }>();
+  // The package picked before coming here (the landing page, the package page): never asked for twice.
+  const picked: PassPlan | null = plan === 'year' || plan === 'month' ? plan : null;
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [cancelled, setCancelled] = useState(checkout === 'cancel');
+  const [notice, setNotice] = useState((checkout === 'off' && picked) || checkout === 'returned' ? checkout : null);
   const narrow = useWindowDimensions().width < 700;
   const trialDays = useTrialDays();
 
@@ -327,7 +333,7 @@ export default function PlansPage() {
 
       <PayMethods promptPayFirst />
       <View className="mt-7 gap-2 md:mt-9">
-        <PT className="text-center text-[16px]">มีคำถามเรื่องการชำระเงิน?</PT>
+        <PT className="text-center text-[15px] md:text-[16px]">มีคำถามเรื่องการชำระเงิน?</PT>
         <LineAskBar testID="plans-support" />
       </View>
       </View>
@@ -340,6 +346,27 @@ export default function PlansPage() {
         line="ไม่มีการตัดเงิน เลือกใหม่ได้ทุกเมื่อ"
         action={{ label: 'กลับไปเลือกแพ็กเกจ', onPress: () => setCancelled(false), testID: 'plans-cancel-ok' }}
         testID="checkout-cancel"
+      />
+      {/* The checkout sent the learner here: payment on the web is off, so the picked package goes on in LINE. */}
+      <NoticePopup
+        visible={notice === 'off'}
+        onClose={() => setNotice(null)}
+        sticker="bee-wave"
+        title={`แพ็กเกจ${picked ? PLAN_NAMES[picked] : ''} ${baht(picked ? prices[picked].price : 0)}`}
+        line="จ่ายผ่านไลน์ แล้วทีมงานเปิดสิทธิ์ให้"
+        action={{ label: 'ไปที่ไลน์', onPress: () => picked && openLineOa(planInterestMessage(picked, prices[picked].price, me.profile?.username)), testID: 'plans-off-line' }}
+        testID="checkout-off"
+      />
+      {/* Back from the bank or card page. */}
+      <NoticePopup
+        visible={notice === 'returned'}
+        onClose={() => setNotice(null)}
+        sticker="bee-hourglass"
+        title="รอยืนยันการชำระเงิน"
+        line="ถ้าตัดเงินแล้ว ไม่ต้องจ่ายซ้ำ"
+        action={{ label: 'ทักไลน์ทีมงาน', onPress: () => openLineOa('จ่ายเงินแล้ว ช่วยเปิดสิทธิ์ให้หน่อย'), testID: 'plans-returned-line' }}
+        secondary={{ label: 'กลับหน้าแรก', href: '/kru' }}
+        testID="checkout-returned"
       />
     </KruPage>
   );

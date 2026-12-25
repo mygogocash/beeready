@@ -130,7 +130,17 @@ describe("Issue #44: mistake notebook", () => {
 
 		const bumped = list.body.items.find((i) => i.questionId === anWrongId)!;
 		expect(bumped.wrongCount).toBe(2);
-		expect((bumped as { prompt?: string }).prompt).toBe(key.get(anWrongId)!.prompt);
+		expect(bumped.prompt).toBe(key.get(anWrongId)!.prompt);
+		expect(bumped.choices).toEqual(key.get(anWrongId)!.choices);
+		expect(bumped.passage).toBe(key.get(anWrongId)!.passage);
+
+		// Redo of one question only; one that is not in the notebook is refused.
+		const one = await client.post<KruOpenAttemptResponse>("/api/kru/mistakes/start", { questionId: anWrongId });
+		expect(one.status).toBe(201);
+		expect(one.body.questions.map((q) => q.id)).toEqual([anWrongId]);
+		noAnswers(one.body);
+		expect((await client.post("/api/kru/mistakes/start", { questionId: quizIds[2]! })).body).toEqual({ error: "no_mistakes" });
+		expect((await client.post("/api/kru/mistakes/start", { questionId: 7 })).status).toBe(400);
 
 		// Filter by part and subject
 		const filtered = await client.get<KruMistakesResponse>("/api/kru/mistakes?part=a&subject=a-english");
@@ -188,6 +198,13 @@ describe("Issue #44: mistake notebook", () => {
 		expect(after.body.total).toBe(3);
 		expect(after.body.items.some((i) => i.questionId === quizIds[0])).toBe(false);
 		expect(after.body.items.find((i) => i.questionId === quizIds[1])?.wrongCount).toBe(2);
+
+		// The trial is over: the list stays, but the passage and the choices don't, and no redo starts.
+		await joinedDaysAgo(userId, 400);
+		const ended = await client.get<KruMistakesResponse>("/api/kru/mistakes");
+		expect(ended.body.total).toBe(3);
+		expect(ended.body.items.some((i) => i.choices || i.passage)).toBe(false);
+		expect((await client.post("/api/kru/mistakes/start", { questionId: anWrongId })).status).toBe(403);
 	});
 });
 

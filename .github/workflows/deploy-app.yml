@@ -141,6 +141,19 @@ jobs:
       - if: env.DEPLOY == 'true' && inputs.mode != 'prod'
         uses: ./.github/actions/playwright
 
+      # Right after a deploy the Worker, its database and the page bundle are cold, and the first
+      # tests (run in parallel) can wait past their 10 s limit. Touch the pages and APIs they use a
+      # few times first. The tests themselves are unchanged.
+      - name: Warm up the deployed Worker
+        if: env.DEPLOY == 'true' && inputs.mode != 'prod'
+        run: |
+          url="https://beeready-${{ inputs.mode }}.myinternal.workers.dev"
+          for round in 1 2 3; do
+            for path in / /kru /kru/privacy /kru/terms /api/features /api/kru/catalog /api/kru/notices; do
+              curl -s -o /dev/null --max-time 30 "$url$path" || true
+            done
+          done
+
       # Live smoke check on the deployed Worker. CI already ran the full 4-shard suite against the
       # built bundle; by default live deploys run the fast core specs (smoke + kru), or pass
       # smoke-scope: full for the entire suite. Guests are deleted after 90 days without activity.

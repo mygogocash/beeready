@@ -6,7 +6,8 @@ import { View } from 'react-native';
 import { Button, Card, EdgeRow, FilterBar, Highlight, Loading, NumberedRow, Pill, QuoteSlider, ErrorState, Sticker, Text, TextLink } from '@/components/bee';
 import { AnalysisBlock, FocusChips } from '@/components/kru/analysis';
 import { LessonCard } from '@/components/kru/lesson-card';
-import { FLASH_DECKS, FlashDecks } from '@/components/kru/flash-decks';
+import { StudyDoors } from '@/components/kru/study-doors';
+import { VOCAB_TOTAL } from '@/lib/vocab-count';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
@@ -181,6 +182,10 @@ function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof k
     </View>
   );
 
+  const partLessons = lessonsOf(catalog, part.id as KruPartId);
+  const learnt = partLessons.filter((l) => (lessons.data?.understanding[l.id] ?? null) !== null).length;
+  const partFlash = (flash.data?.cards ?? []).filter((c) => c.subjectId.startsWith(`${part.id}-`) && (!c.majorId || !learnerMajorId || c.majorId === learnerMajorId)).length;
+
   return (
     <KruPage testID="kru-part">
       <BackLink href="/kru" label="กลับ" />
@@ -240,6 +245,22 @@ function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof k
       ) : null}
 
       {part.subjects.length ? (
+        <>
+          <SectionTitle title="เรียนและทบทวน" sub="อ่านบทเรียนก่อน แล้วทวนด้วยการ์ดสั้น ๆ วันละรอบ" />
+          <StudyDoors
+            doors={[
+              { id: 'lessons', art: 'prop-book-open', title: 'บทเรียน', line: 'ดูทุกบท กรองตามวิชา ประเภท หรือบทที่ยังไม่ได้เรียน', count: `${partLessons.length} บท${learnt ? ` · เรียนแล้ว ${learnt}` : ''}`, href: `/kru/lessons?part=${part.id}` },
+              { id: 'flashcards', art: 'prop-sticky-note-yellow', title: 'แฟลชการ์ด', line: 'คละทุกบท หรือเลือกบทเอง รอบละ 10 ถึง 50 ใบ', count: flash.data ? `${partFlash.toLocaleString('en-US')} ใบ` : undefined, href: `/kru/flashcards?part=${part.id}` },
+              ...(part.id === 'a' ? [{ id: 'vocab', art: 'bee-lightbulb' as const, title: 'คำศัพท์', line: 'ตารางคำและคำแปลแยกหมวด ฝึกต่อด้วยการ์ดได้', count: `${VOCAB_TOTAL.toLocaleString('en-US')} คำ`, href: '/kru/vocab' as const }] : []),
+            ]}
+          />
+        </>
+      ) : null}
+
+      {partReady ? (
+        <>
+          <SectionTitle title={`ชุดฝึก${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
+      {part.subjects.length ? (
         <FilterBar
           testID="subject-filter"
           items={[{ id: 'overall', label: 'ภาพรวม' }, ...part.subjects.map((x) => ({ id: x.id, label: x.shortTitle }))]}
@@ -248,39 +269,6 @@ function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof k
         />
       ) : null}
 
-      {list.length ? (
-        <>
-          <SectionTitle
-            title={`บทเรียน${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`}
-            sub="บทเรียนสั้น ๆ เรียงจากบทแรกถึงบทสุดท้าย"
-            right={<TextLink href={`/kru/lessons?part=${part.id}`} label="ดูบทเรียนทั้งหมด" size="body" />}
-          />
-          <EdgeRow>
-            {list.slice(0, 8).map((l) => (
-              <LessonCard
-                key={l.id}
-                lesson={l}
-                understanding={lessons.data?.understanding[l.id] ?? null}
-                highlightMajor={part.id === 'b' && isMyMajorLesson(l)}
-              />
-            ))}
-          </EdgeRow>
-        </>
-      ) : null}
-
-      {FLASH_DECKS.some((d) => d.subjectId.startsWith(`${part.id}-`)) ? (
-        <>
-          <SectionTitle title="แฟลชการ์ด" sub="ทบทวนก่อนสอบ แยกตามวิชาและบทเรียน" />
-          <FlashDecks
-            subjectIds={filter === 'overall' ? part.subjects.map((x) => x.id) : [filter]}
-            cards={flash.data?.cards ?? []}
-          />
-        </>
-      ) : null}
-
-      {partReady ? (
-        <>
-          <SectionTitle title={`ชุดฝึก${filter === 'overall' ? 'ภาพรวม' : part.subjects.find((s) => s.id === filter)?.shortTitle}`} sub="ทำให้ครบทั้งชุดก่อน แล้วค่อยดูเฉลย เฉลยของชุดที่ทำแล้วดูย้อนหลังได้เสมอ" />
           {h ? (
             <View testID="practice-summary" className="gap-6 md:gap-[30px]">
               {nextSet ? (

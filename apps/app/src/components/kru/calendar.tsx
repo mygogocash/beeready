@@ -66,7 +66,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
   return (
     <View testID="calendar" className="mt-10 flex-col gap-8 rounded-[32px] bg-hive-200 p-4 md:mt-[70px] md:gap-10 md:rounded-[45px] md:p-[60px] lg:flex-row lg:flex-wrap">
       {/* Phones and tablets stack (no 100% min-width: the iPhone app let it run past the cream box, L 2026-12-21). */}
-      <View className="gap-3 rounded-[20px] border border-cocoa-900 bg-white p-4 md:p-6 lg:min-w-[300px] lg:flex-[1.6]">
+      <View className="gap-3 rounded-[20px] border-[1.5px] border-cocoa-900 bg-white p-4 md:p-6 lg:min-w-[300px] lg:flex-[1.6]">
         <View className="flex-row items-center justify-between">
           <Text variant="h3">
             {THAI_MONTHS[ym.m - 1]} {ym.y + 543}
@@ -110,9 +110,12 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
               <Text variant="caption">{MARK_TYPE_TEXT[t]}</Text>
             </View>
           ))}
-          <Text variant="caption" tone="muted">
-            ขอบประ = แผนแนะนำ
-          </Text>
+          {data.marks.some((m) => m.source === 'plan') ? (
+            <View className="flex-row items-center gap-1.5" testID="legend-plan">
+              <MarkSwatch kind="study" plan size={11} />
+              <Text variant="caption">แผนแนะนำ</Text>
+            </View>
+          ) : null}
         </View>
         <View testID="selected-day" className="gap-1 border-t border-cocoa-200 pt-3">
           <Text variant="small" weight="bold">
@@ -129,7 +132,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
               disabled={m.source !== 'user'}
               accessibilityRole={m.source === 'user' ? 'button' : undefined}
               onPress={() => setEditing({ mark: m, input: { ...m } })}
-              className="min-h-[32px] flex-row items-center gap-2"
+              className="min-h-[44px] flex-row items-center gap-2"
             >
               <Dot mark={m} />
               <Text variant="small" className="flex-1">
@@ -158,7 +161,7 @@ export function CalendarBlock({ data, onChanged }: { data: KruCalendarResponse; 
               key={t}
               accessibilityRole="button"
               onPress={() => setEditing({ input: { day: selected, type: t, repeat: 'none' } })}
-              className={`min-h-[40px] justify-center rounded-[12px] border px-3.5 ${ADD_STYLE[t]}`}
+              className={`min-h-[40px] justify-center rounded-[12px] border-[1.5px] px-3.5 ${ADD_STYLE[t]}`}
             >
               <Text variant="small" tone={t === 'exam' ? 'white' : 'ink'}>
                 + {MARK_TYPE_TEXT[t]}

@@ -13,7 +13,7 @@ import { Text } from './text';
 export function Pill({ children, tone = 'white', className = '', testID }: { children: ReactNode; tone?: 'white' | 'honey' | 'cream'; className?: string; testID?: string }) {
   const bg = { white: 'bg-white', honey: 'bg-hive-500', cream: 'bg-hive-200' }[tone];
   return (
-    <View testID={testID} className={`max-w-full flex-row flex-wrap items-center gap-1.5 self-start rounded-full border border-cocoa-900 px-3.5 py-1 ${bg} ${className}`}>
+    <View testID={testID} className={`max-w-full flex-row flex-wrap items-center gap-1.5 self-start rounded-full border-[1.5px] border-cocoa-900 px-3.5 py-1 ${bg} ${className}`}>
       {typeof children === 'string' ? <Text variant="small">{children}</Text> : children}
     </View>
   );
@@ -53,7 +53,7 @@ export function NumberDot({ n, size = 24 }: { n: number | string; size?: number 
 
 export function NumberChip({ n, label, value }: { n: number; label: string; value: string }) {
   return (
-    <View className="flex-row items-center gap-2 rounded-[14px] border border-cocoa-900 bg-white px-3 py-1.5">
+    <View className="flex-row items-center gap-2 rounded-[14px] border-[1.5px] border-cocoa-900 bg-white px-3 py-1.5">
       <NumberDot n={n} />
       <Text variant="small">{label}</Text>
       <Text variant="small" weight="bold">
@@ -65,7 +65,7 @@ export function NumberChip({ n, label, value }: { n: number; label: string; valu
 
 export function TrialPill({ text, testID }: { text: string; testID?: string }) {
   return (
-    <View testID={testID} className="flex-row items-center gap-2 rounded-full border border-cocoa-900 bg-hive-500 px-3.5 py-1.5">
+    <View testID={testID} className="flex-row items-center gap-2 rounded-full border-[1.5px] border-cocoa-900 bg-hive-500 px-3.5 py-1.5">
       {text.startsWith('⭐') ? null : <View className="h-2 w-2 rounded-full bg-cocoa-ink" />}
       <Text variant="small" weight="medium">
         {text}

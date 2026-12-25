@@ -122,7 +122,7 @@ export default function Profile() {
                 </Text>
               </View>
             </View>
-            <View className="rounded-full border border-cocoa-900 bg-white p-1">
+            <View className="rounded-full border-[1.5px] border-cocoa-900 bg-white p-1">
               <ProgressLine pct={Math.round(((me.trial.totalDays - me.trial.daysLeft) / Math.max(1, me.trial.totalDays)) * 100)} />
             </View>
           </View>

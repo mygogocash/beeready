@@ -11,7 +11,7 @@ const END = 34;
 
 const TAB_PATHS = [['/kru'], ['/kru/saved'], ['/kru/notifications', '/kru/notification-settings'], ['/kru/profile']];
 /** Study pages opened from home keep หน้าแรก blue (L, 2026-12-23). */
-const HOME_CHILDREN = ['part', 'lessons', 'lesson', 'flashcards', 'vocab', 'set', 'attempt', 'mistakes', 'history', 'portfolio', 'portfolio-section'].map((p) => `/kru/${p}`);
+const HOME_CHILDREN = ['part', 'lessons', 'lesson', 'flashcards', 'round', 'vocab', 'set', 'attempt', 'mistakes', 'history', 'portfolio', 'portfolio-section'].map((p) => `/kru/${p}`);
 /** /kru pages that never had the tab bar: sign-in, public pages, the printable receipt. */
 const NO_TABS = ['login', 'register', 'forgot-password', 'reset-password', 'phone-auth', 'about', 'faq', 'contact', 'privacy', 'terms', 'receipt', 'ui-kit'].map((p) => `/kru/${p}`);
 

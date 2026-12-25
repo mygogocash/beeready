@@ -42,6 +42,42 @@ async function signUp(page: import('@playwright/test').Page, baseURL: string) {
   return headers;
 }
 
+test('the print settings are on the set page and locked without a paid plan', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/set?id=a-full-1');
+  await expect(page.getByTestId('set-print')).toBeVisible();
+  await expect(page.getByTestId('set-print-color')).toBeDisabled();
+  await expect(page.getByTestId('set-print-bw')).toBeDisabled();
+  expect((await page.request.get('/api/kru/sets/a-full-1/print')).status()).toBe(403);
+});
+
+test('a lesson reads plain or highlighted, and the choice is kept', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/lesson?id=a-en-grammar');
+  const marked = () => page.getByTestId('key-term').evaluateAll((els) => els.filter((e) => getComputedStyle(e).backgroundImage !== 'none').length);
+  await expect(page.getByTestId('read-mark')).toBeChecked();
+  expect(await marked()).toBeGreaterThan(0);
+  await page.getByTestId('read-plain').click();
+  await expect(page.getByTestId('read-plain')).toBeChecked();
+  expect(await marked()).toBe(0);
+  await page.reload();
+  await expect(page.getByTestId('read-plain')).toBeChecked();
+  expect(await marked()).toBe(0);
+});
+
+test('fractions are stacked in a lesson and its quiz, and nothing floats a reading percentage', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/lesson?id=a-an-fraction');
+  const lesson = page.getByTestId('kru-lesson');
+  const quarter = lesson.getByRole('img', { name: 'เศษ 1 ส่วน 4', exact: true }).first();
+  await expect(quarter).toBeVisible();
+  // Both numbers in one measurement: the page may still be sliding in.
+  const gap = await quarter.evaluate((el) => el.children[1]!.getBoundingClientRect().top - el.children[0]!.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(-1);
+  await expect(page.getByTestId('lesson-quiz').getByTestId('fraction').first()).toBeVisible();
+  expect(await lesson.innerText()).not.toMatch(/\d\/\d+ ของ|x\/\d|อ่านไปแล้ว/);
+});
+
 test('a full set shows its score by subject marks on the results screen', async ({ page, baseURL }) => {
   const headers = await signUp(page, baseURL!);
   const open = (await (await page.request.post('/api/kru/sets/a-full-1/start', { headers, data: {} })).json()) as KruOpenAttemptResponse;
@@ -58,8 +94,20 @@ test('a full set shows its score by subject marks on the results screen', async 
 
   await page.goto(`/kru/attempt?id=${open.attemptId}`);
   await expect(page.getByTestId('result-pct')).toHaveText('50%');
-  await expect(page.getByTestId('result-score')).toContainText('ถูก 20 จาก 30 ข้อ');
+  await expect(page.getByTestId('result-score')).toContainText('ได้ 100 จาก 200 คะแนน');
   await expect(page.getByTestId('result-score')).toContainText('ยังไม่ผ่าน');
+  // Each subject shows its total; its topics open on a tap on a phone and always show on wider screens. An old result never says that the time ran out.
+  const analysis = page.getByTestId('result-subject-a-analysis');
+  await expect(analysis).toContainText('0/100');
+  const topic = analysis.getByText('0/', { exact: false }).nth(1);
+  if (page.viewportSize()!.width < 768) {
+    await expect(topic).toHaveCount(0);
+    await page.getByTestId('result-fold-a-analysis').click();
+  } else {
+    await expect(page.getByTestId('result-fold-a-analysis')).toHaveCount(0);
+  }
+  await expect(topic).toBeVisible();
+  await expect(page.getByTestId('time-out')).toHaveCount(0);
 });
 
 test('a part of a page that fails to load says why in a toast', async ({ page, baseURL }) => {
@@ -82,10 +130,12 @@ test('answers whose save never arrived come back when the test is opened again',
   await page.getByTestId(`choice-${q.id}-2`).click();
   await expect(page.getByTestId('test-unsaved')).toBeVisible();
   await page.unroute('**/api/kru/attempts/*/state');
-  // The reopened page saves the kept answer as its own.
-  const saved = page.waitForResponse((r) => r.url().endsWith(`/attempts/${open.attemptId}/state`) && r.request().method() === 'PUT');
+  // Leaving the page sends the answer (or the reopened page does, from its device copy): either way
+  // the server ends up holding it.
   await page.reload();
-  expect((await saved).status()).toBeLessThan(300);
+  await expect(page.getByTestId(`choice-${q.id}-2`)).toBeVisible();
+  // The page's own retry runs within 5 s; opening the attempt earlier would take the page over.
+  await page.waitForTimeout(8000);
   const res = await page.request.post(`/api/kru/attempts/${open.attemptId}/open`, { headers, data: {} });
   expect(((await res.json()) as KruOpenAttemptResponse).state?.answers[q.id]).toBe(2);
 });
@@ -125,20 +175,25 @@ test('All lessons searches, filters with live counts, and clears an empty result
   await page.goto('/kru/lessons?part=a');
   const cards = page.getByTestId('kru-lessons').locator('[data-testid^="lesson-card-"]');
   await expect(cards.first()).toBeVisible();
-  const total = await cards.count();
-  expect(total).toBeGreaterThan(1);
+  const before = await cards.count();
+  expect(before).toBeGreaterThan(1);
   // Phones show search + subject chips only (L's pick 3A, no filter button), so the filter popup is checked on wider screens.
   if (testInfo.project.name !== 'phone-360') {
     // Nothing is rated yet: the popup's button says how many it will show before applying.
+    // The built-in list shows first and the server's longer list replaces it a moment later, so the
+    // cards are checked against the popup's number (they follow it once the list has settled).
     await page.getByTestId('lesson-filter').click();
     await page.getByTestId('filter-status-understood').click();
     await expect(page.getByTestId('lesson-filter-apply')).toHaveText('แสดง 0 บท');
     await page.getByTestId('filter-status-unrated').click();
+    await expect(page.getByTestId('lesson-filter-apply')).toHaveText(/^แสดง [1-9]\d* บท$/);
+    const total = Number(/\d+/.exec((await page.getByTestId('lesson-filter-apply').textContent()) ?? '')![0]);
     await expect(page.getByTestId('lesson-filter-apply')).toHaveText(`แสดง ${total} บท`);
     await page.getByTestId('filter-status-understood').click();
     await page.getByTestId('lesson-filter-apply').click();
     await expect(page.getByTestId('lessons-empty')).toBeVisible();
     await page.getByTestId('lessons-empty').getByRole('button', { name: 'ล้างตัวกรอง' }).click();
+    await expect(page.getByTestId('lessons-empty')).toHaveCount(0);
     await expect(cards).toHaveCount(total);
   }
   // A search that matches nothing shows the no-results state too.
@@ -190,10 +245,60 @@ test('Flashcards page loads cleanly without errors', async ({ page, baseURL }) =
   expect(res?.status()).toBe(200);
   await expect(page.getByTestId('kru-flashcards')).toBeVisible();
   // Bundled mode serves an empty state; R2-seeded mode renders interactive flashcards.
-  const readyState = page.getByTestId('flashcards-empty').or(page.getByTestId('flashcard-card'));
+  const readyState = page.getByTestId('flashcards-empty').or(page.getByTestId('start-box'));
   await expect(readyState).toBeVisible();
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
+});
+
+test('Flashcards: one tap on a pack starts a round, and every back button returns to the page it names', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  // Made-up cards: the real ones are not in this repository.
+  const deck = (lesson: string, subjectId: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `t-${lesson}-${i}`, subjectId, front: `คำถาม ${lesson} ${i}`, back: `ตอบ ${i}`, difficulty: 1, tags: [`lesson:${lesson}`] }));
+  const cards = [...deck('a-en-grammar', 'a-english', 12), ...deck('a-gt-law', 'a-teacher', 45)];
+  await page.route('**/api/kru/flashcards*', (r) => r.fulfill({ json: { cards } }));
+
+  await page.goto('/kru/part?id=a');
+  await page.getByTestId('door-flashcards').click();
+  await expect(page.getByTestId('pack-50')).toBeVisible();
+  await page.getByTestId('pack-10').click();
+  await expect(page.getByTestId('round-count')).toHaveText('1 / 10');
+  await page.getByTestId('study-card').click();
+  await expect(page.getByTestId('study-card')).toContainText('คำตอบ');
+  await page.goBack();
+  await expect(page.getByTestId('pack-50')).toBeVisible();
+
+  // Picked lessons only: 12 cards give a pack of 10 and a pack of all 12.
+  await page.getByTestId('scope-pick').click();
+  await page.getByTestId('scope-a-en-grammar').click();
+  await page.getByTestId('scope-apply').click();
+  await expect(page.getByTestId('pack-12')).toBeVisible();
+  await expect(page.getByTestId('pack-20')).toHaveCount(0);
+
+  // A lesson's summary: read, practise, come back to the same summary.
+  await page.getByTestId('deck-a-en-grammar').click();
+  await expect(page).toHaveURL(/lesson=a-en-grammar/);
+  await page.getByTestId('pack-12').last().click();
+  await expect(page.getByTestId('round-count')).toHaveText('1 / 12');
+  await page.getByTestId('round-exit').click();
+  await expect(page).toHaveURL(/lesson=a-en-grammar/);
+
+  // A round lives in memory: a reload has no cards and goes to the flashcards page.
+  await page.goto('/kru/round');
+  await expect(page).toHaveURL(/\/kru\/flashcards/);
+});
+
+test('Vocabulary: filter the word table, then practise those words', async ({ page, baseURL }) => {
+  await signUp(page, baseURL!);
+  await page.goto('/kru/vocab');
+  await page.getByTestId('vocab-search').fill('policy');
+  await expect(page.getByTestId('vocab-list')).toContainText('policy');
+  await page.getByTestId('vocab-search').fill('');
+  await page.getByTestId('pack-10').click();
+  await expect(page.getByTestId('round-count')).toHaveText('1 / 10');
+  await page.getByTestId('round-exit').click();
+  await expect(page).toHaveURL(/\/kru\/vocab/);
 });
 
 test('the site root is the landing page, and a signed-in member goes straight into the app', async ({ page, baseURL }) => {

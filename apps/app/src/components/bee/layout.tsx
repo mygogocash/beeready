@@ -9,7 +9,7 @@ import { Art, type ArtName, BrandMark } from './art';
 import { ChevronDown } from './icons';
 import { spaceActivates } from './keys';
 import { Text } from './text';
-import { color, hardShadow, onDarkSurface } from './tokens';
+import { color, onDarkSurface, useHardShadow } from './tokens';
 
 /**
  * Page-level pieces: header bar, avatar menu, footer, section heading, the ภาค banner, the lesson
@@ -61,7 +61,7 @@ export function AvatarButton({ avatar, name, open, onPress }: { avatar: ReactNod
       accessibilityState={{ expanded: open }}
       aria-expanded={open}
       onPress={onPress}
-      className="min-h-[44px] flex-row items-center gap-2 rounded-full border border-cocoa-900 bg-white py-1 pl-1 pr-3 active:bg-hive-200"
+      className="min-h-[44px] flex-row items-center gap-2 rounded-full border-[1.5px] border-cocoa-900 bg-white py-1 pl-1 pr-3 active:bg-hive-200"
     >
       {avatar}
       <Text variant="small" weight="medium" numberOfLines={1} className="hidden max-w-[120px] md:flex">
@@ -87,8 +87,9 @@ export function MenuPanel({
   items: { label: string; onPress: () => void; danger?: boolean }[];
   footer?: ReactNode;
 }) {
+  const drop = useHardShadow();
   return (
-    <View testID="account-menu" style={hardShadow(5)} className="absolute right-0 top-14 z-50 w-64 rounded-[24px] border border-cocoa-900 bg-white p-2">
+    <View testID="account-menu" style={drop(5)} className="absolute right-0 top-14 z-50 w-64 rounded-[24px] border-[1.5px] border-cocoa-900 bg-white p-2">
       <View className="border-b border-cocoa-200 px-3 pb-2 pt-1">
         <Text weight="bold">{title}</Text>
         {subtitle ? (
@@ -121,6 +122,7 @@ export function FooterBar({
   lineLabel = `แอดไลน์ ${SITE_CONFIG.lineOaHandle}`,
   tagline,
   copyright = copyrightLine(),
+  onCookies,
 }: {
   links: { label: string; href: Href }[];
   homeHref?: Href;
@@ -128,12 +130,13 @@ export function FooterBar({
   lineLabel?: string;
   tagline: string;
   copyright?: string;
+  /** Web: opens the cookie settings. */
+  onCookies?: () => void;
 }) {
   return (
-    // Phones and iPad: room under the last line for the cookie button, which floats at the bottom left.
-    <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-[72px] pt-10 md:mt-[140px] lg:pb-10 md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
+    <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
       <View className="flex-row flex-wrap items-center justify-between gap-6">
-        <View className="min-w-0 flex-shrink flex-row flex-wrap items-center gap-x-8 gap-y-3">
+        <View className="min-w-0 flex-shrink flex-row flex-wrap items-center gap-x-8 gap-y-0">
           {homeHref ? (
             <LogoLink homeHref={homeHref} fullReload={fullReload}>
               <BrandMark onDark />
@@ -143,7 +146,7 @@ export function FooterBar({
           )}
           {links.map((l) => (
             <Link key={l.label} href={l.href} asChild>
-              <Pressable accessibilityRole="link" hitSlop={6}>
+              <Pressable accessibilityRole="link" className="min-h-[44px] justify-center">
                 <Text tone="white" className="underline">
                   {l.label}
                 </Text>
@@ -158,10 +161,17 @@ export function FooterBar({
       <Text variant="lead" tone="white" className="max-w-[420px]">
         {tagline}
       </Text>
-      <View className="border-t border-white/40 pt-6">
+      <View className="flex-row flex-wrap items-center gap-x-6 border-t border-white/40 pt-4">
         <Text variant="caption" style={{ color: '#D3C5BA' }} testID="byline">
           {copyright}
         </Text>
+        {onCookies ? (
+          <Pressable accessibilityRole="button" onPress={onCookies} testID="footer-cookies" className="min-h-[44px] justify-center">
+            <Text variant="small" tone="white" className="underline">
+              ตั้งค่าคุกกี้
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
       {/* Pulling past the end of the page (iOS bounce) shows more cocoa, not a white band under the footer
           (L, 2026-12-21). Native only: on the web the page turns the bounce off instead (KruPage). */}
@@ -203,8 +213,9 @@ export function SectionHeading({ title, sub, right, testID, tight }: { title: st
 
 /** The ภาค banner (grey storybook card in the designs, cream here): kicker, title, line, extras, art. */
 export function PartBannerCard({ kicker, title, subtitle, children, art = 'part-a', testID }: { kicker: string; title: string; subtitle: string; children?: ReactNode; art?: ArtName; testID?: string }) {
+  const drop = useHardShadow();
   return (
-    <View testID={testID} style={hardShadow(5)} className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] border border-cocoa-900 bg-hive-200 px-6 py-6 md:rounded-[45px] md:px-[60px] md:py-8">
+    <View testID={testID} style={drop(5)} className="flex-row flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[32px] border-[1.5px] border-cocoa-900 bg-hive-200 px-6 py-6 md:rounded-[45px] md:px-[60px] md:py-8">
       <View className="min-w-full sm:min-w-[260px] flex-1 gap-2">
         <Text variant="small" tone="muted">
           {kicker}

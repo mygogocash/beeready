@@ -117,6 +117,12 @@ export interface KruSetInfo {
   lessonId?: string;
   /** Number shown as "ชุดที่ N" inside its subject (or among the part's full sets). */
   number: number;
+  /**
+   * Optional list position: sets with a lower `order` come first, sets without one follow by
+   * number. Lets the best sets lead the list without changing their number (the number stays
+   * the set's name).
+   */
+  order?: number;
   title: string;
   questionCount: number;
   topicIds: string[];
@@ -157,7 +163,14 @@ export function lessonsOf(catalog: KruCatalog, partId: KruPartId, subjectId?: st
     .sort((a, b) => a.order - b.order);
 }
 
-/** A part's sets: full sets first, then subject sets by subject order and number. */
+/** List order inside one group: an `order` first (lowest leads), then the rest by number. */
+function byListOrder(a: KruSetInfo, b: KruSetInfo): number {
+  const ao = a.order ?? Number.POSITIVE_INFINITY;
+  const bo = b.order ?? Number.POSITIVE_INFINITY;
+  return ao === bo ? a.number - b.number : ao < bo ? -1 : 1;
+}
+
+/** A part's sets: full sets first, then subject sets by subject order; inside a group by `order`, then number. */
 export function setsOf(catalog: KruCatalog, partId: KruPartId, subjectId?: string): KruSetInfo[] {
   const part = kruPart(catalog, partId);
   const subjectOrder = new Map(part?.subjects.map((s, i) => [s.id, i]) ?? []);
@@ -166,13 +179,13 @@ export function setsOf(catalog: KruCatalog, partId: KruPartId, subjectId?: strin
     .sort(
       (a, b) =>
         (a.kind === 'full' ? -1 : subjectOrder.get(a.subjectId ?? '') ?? 99) -
-          (b.kind === 'full' ? -1 : subjectOrder.get(b.subjectId ?? '') ?? 99) || a.number - b.number,
+          (b.kind === 'full' ? -1 : subjectOrder.get(b.subjectId ?? '') ?? 99) || byListOrder(a, b),
     );
 }
 
 /** A lesson's own practice sets (kind 'lesson'), in order. They are listed on the lesson page, not with the part's sets. */
 export function lessonSetsOf(catalog: KruCatalog, lessonId: string): KruSetInfo[] {
-  return catalog.sets.filter((s) => s.kind === 'lesson' && s.lessonId === lessonId).sort((a, b) => a.number - b.number);
+  return catalog.sets.filter((s) => s.kind === 'lesson' && s.lessonId === lessonId).sort(byListOrder);
 }
 
 /** Structural problems in a catalog (empty when fine). Used by tests and by the content build. */

@@ -2,7 +2,7 @@ import { desc, sql } from 'drizzle-orm';
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { user } from './auth-schema';
 
-/** Free daily exam ranking (migration 0012 + 0024). */
+/** Free daily exam ranking (migration 0012 + 0025). */
 export const freePlay = sqliteTable(
   'free_play',
   {
@@ -89,7 +89,7 @@ export const dayGrant = sqliteTable(
   (t) => [index('day_grant_user_idx').on(t.userId, t.createdAt)],
 );
 
-/** Exam-set completion counts for admin analytics (migrations 0019 + 0024). */
+/** Exam-set completion counts for admin analytics (migrations 0019 + 0025). */
 export const setRun = sqliteTable(
   'set_run',
   {
@@ -106,7 +106,7 @@ export const setRun = sqliteTable(
   ],
 );
 
-/** Lesson open counts for admin analytics (migrations 0019 + 0024). */
+/** Lesson open counts for admin analytics (migrations 0019 + 0025). */
 export const lessonRead = sqliteTable(
   'lesson_read',
   {
@@ -123,7 +123,7 @@ export const lessonRead = sqliteTable(
   ],
 );
 
-/** Learner inbox notifications (migrations 0020 + 0024). */
+/** Learner inbox notifications (migrations 0020 + 0025). */
 export const notice = sqliteTable(
   'notice',
   {
@@ -149,7 +149,7 @@ export const notice = sqliteTable(
   ],
 );
 
-/** Learner notification preferences (migrations 0020 + 0024). */
+/** Learner notification preferences (migrations 0020 + 0025). */
 export const noticePref = sqliteTable(
   'notice_pref',
   {
@@ -180,3 +180,28 @@ export const pushToken = sqliteTable(
   },
   (t) => [index('push_token_user_idx').on(t.userId)],
 );
+
+/** Acquisition attribution saved once when profile is first saved (migration 0024). */
+export const signupSource = sqliteTable('signup_source', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  ref: text('ref'),
+  utmSource: text('utm_source'),
+  utmMedium: text('utm_medium'),
+  utmCampaign: text('utm_campaign'),
+  createdAt: integer('created_at').notNull(),
+});
+
+/** Cookieless sign-up funnel step counts per day, event, and ref tag (migration 0024). */
+export const funnelCount = sqliteTable(
+  'funnel_count',
+  {
+    day: text('day').notNull(),
+    event: text('event').notNull(),
+    ref: text('ref').notNull().default(''),
+    n: integer('n').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.event, t.ref] })],
+);
+

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, ScrollView, View } from 'react-native';
 
 import { Icon } from '@/components/icons';
+import { mathText } from '@/components/math-text';
 import { CHOICE_LETTERS } from '@/components/question';
 import { TutorButtons } from '@/components/tutor';
 import { Button } from '@/components/ui';
@@ -95,7 +96,7 @@ export function FeedbackPanel({
 
         {correct ? null : (
           <Txt className="text-base text-ink-900">
-            คำตอบที่ถูก: <Txt className="font-bold text-ok-700">{answer}</Txt>
+            คำตอบที่ถูก: <Txt className="font-bold text-ok-700" {...mathText(answer, 'text-base font-bold text-ok-700')} />
           </Txt>
         )}
 

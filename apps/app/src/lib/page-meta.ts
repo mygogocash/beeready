@@ -14,6 +14,8 @@ export interface PageMeta {
   description: string;
   /** Path of the canonical URL when it is not the page itself. */
   canonical?: string;
+  /** A page that should stay out of search results (shell pages, private or changing pages). */
+  noindex?: boolean;
   /** What the page is, for search engines (schema.org). Only what the page really shows. */
   jsonLd?: Record<string, unknown>;
 }
@@ -36,6 +38,16 @@ const META: Record<string, PageMeta> = {
       about: ['ภาษาอังกฤษ', 'คิดวิเคราะห์', 'ข้าราชการที่ดี'].map((name) => ({ '@type': 'Thing', name })),
       provider: { '@type': 'Organization', name: 'BeeReady', url: `${SITE_CONFIG.prodOrigin}/` },
     },
+  },
+  '/free-rank': {
+    title: 'อันดับผู้ทำข้อสอบวันนี้ · BeeReady',
+    description: 'อันดับคะแนนของผู้ทำชุดฟรีประจำวันของ BeeReady เปลี่ยนใหม่ทุกวัน',
+    noindex: true,
+  },
+  '/kru/plans': {
+    title: 'แพ็กเกจ · BeeReady',
+    description: 'แพ็กเกจของ BeeReady เตรียมสอบครูผู้ช่วย',
+    noindex: true,
   },
   '/about': {
     title: 'เกี่ยวกับ BeeReady · เตรียมสอบครูผู้ช่วย',

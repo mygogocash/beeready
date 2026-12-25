@@ -1,5 +1,8 @@
-import { splitHighlights } from '@beeready/shared';
+import { mathRuns } from '@beeready/shared';
+import { Fragment } from 'react';
 import { Text, type TextProps } from 'react-native';
+
+import { drawMath } from '@/components/math-text';
 
 /**
  * <T> without its built-in `text-base text-ink-900`. On web the generated CSS lists utilities of a
@@ -14,13 +17,13 @@ export function Txt({ className = '', ...props }: TextProps & { className?: stri
 export function RichTxt({ text, className = '' }: { text: string; className?: string }) {
   return (
     <Txt className={className}>
-      {splitHighlights(text).map((run, i) =>
+      {mathRuns(text).map((run, i) =>
         run.highlight ? (
           <Txt key={i} className="rounded bg-honey-200 px-1 font-bold text-navy-900">
-            {run.text}
+            {drawMath(run.parts, className)}
           </Txt>
         ) : (
-          run.text
+          <Fragment key={i}>{drawMath(run.parts, className)}</Fragment>
         ),
       )}
     </Txt>

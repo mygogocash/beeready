@@ -1,18 +1,21 @@
 /**
- * Opens the printable A4 pages of one lesson (or every lesson, paid plans) in a new tab and starts
+ * Opens the printable A4 pages of one lesson, every lesson, or a practice set (question paper and
+ * answer sheet), all on paid plans, in a new tab and starts
  * the print dialog, where the learner prints or saves a PDF. The pages themselves come from
- * renderPrintHtml (packages/shared/src/kru/print.ts); this file only fetches the data and writes
+ * renderPrintHtml and renderSetPrintHtml (packages/shared/src/kru/print.ts, print-set.ts); this file only fetches the data and writes
  * the document. Web only: the app is a web export.
  *
  * The tab is opened at once, inside the tap, so a popup blocker lets it through; it shows a short
  * "กำลังเตรียม…" note until the lesson arrives.
  */
-import type { KruPrintResponse } from '@beeready/shared';
 import { PRINT_BEES, type PrintAssets, type PrintBee, type PrintMode, renderPrintHtml } from '@beeready/shared/kru/print';
+import { type PrintSetParts, renderSetPrintHtml } from '@beeready/shared/kru/print-set';
 import { Platform } from 'react-native';
 
 import { ApiError } from './api';
 import { kruApi, loadErrorMessage } from './kru-api';
+import { isLikelyLiffClient } from './liff-client-detect';
+import { type PrintTable, renderTableHtml } from './table-print';
 
 /** Static files served from apps/app/public/print/ (fonts, colour logo, bee stickers). */
 export function printAssets(origin: string = window.location.origin): PrintAssets {
@@ -36,16 +39,35 @@ function writeDoc(w: Window, html: string) {
   w.document.close();
 }
 
-export type PrintTarget = { lessonId: string } | { all: true; part?: 'a' | 'b' | 'c' };
+export type PrintTarget =
+  /** `highlight: false` prints the plain version of the lesson pages. */
+  { lessonId: string; highlight?: boolean } | { all: true; part?: 'a' | 'b' | 'c'; highlight?: boolean } | { setId: string; parts: PrintSetParts }
+  /** A word list or flashcard table that is already on screen. */
+  | { table: PrintTable; userName: string };
+
+/** Fetches what `target` needs and returns how to draw it (kept apart, so each failure has its own message). */
+async function loadPrint(target: PrintTarget, mode: PrintMode, owner?: string): Promise<() => string> {
+  if ('table' in target) return () => renderTableHtml(target.table, mode, printAssets(), target.userName);
+  if ('setId' in target) {
+    const data = await kruApi.printSet(target.setId, owner);
+    const setUrl = `${window.location.host}/kru/set?id=${encodeURIComponent(target.setId)}`;
+    return () => renderSetPrintHtml(data.set, { mode, userName: data.userName, assets: printAssets(), parts: target.parts, setUrl });
+  }
+  const data = 'all' in target ? await kruApi.printAll(owner, target.part) : await kruApi.printLesson(target.lessonId, owner);
+  return () => renderPrintHtml(data.lessons, { mode, userName: data.userName, assets: printAssets(), highlight: target.highlight });
+}
 
 /**
  * Prints `target` in `mode`. Returns an error message for the page to show (popup blocked, no
  * access, paid only), or null when the print tab opened.
  */
 export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: string): Promise<string | null> {
+  // The phone app has a `window` without `open`.
   if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.open !== 'function') {
-    return 'พิมพ์ได้บนเว็บเท่านั้น';
+    return 'พิมพ์ได้บนเว็บ เปิด beeready.ing ในเบราว์เซอร์';
   }
+  // LINE's in-app browser has no print dialog.
+  if (isLikelyLiffClient()) return 'ในแอป LINE พิมพ์ไม่ได้ เปิด beeready.ing ในเบราว์เซอร์';
   const w = window.open('', '_blank');
   if (!w) return 'เบราว์เซอร์บล็อกหน้าต่างใหม่ อนุญาตป๊อปอัปแล้วลองอีกครั้ง';
   try {
@@ -54,18 +76,17 @@ export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: st
     // Some browsers refuse; the tab only shows our own document anyway.
   }
   if (!w.closed) writeDoc(w, WAIT_HTML);
-  let data: KruPrintResponse;
+  let render: () => string;
   try {
-    data = 'all' in target ? await kruApi.printAll(owner, target.part) : await kruApi.printLesson(target.lessonId, owner);
+    render = await loadPrint(target, mode, owner);
   } catch (e) {
     if (!w.closed) w.close();
-    if (e instanceof ApiError && e.code === 'paid_only') return 'พิมพ์ทั้งชุดได้เฉพาะแพ็กเกจแบบชำระเงิน';
+    if (e instanceof ApiError && e.code === 'paid_only') return 'พิมพ์ได้เฉพาะแพ็กเกจแบบชำระเงิน';
     return loadErrorMessage(e, 'เปิดหน้าพิมพ์ไม่สำเร็จ ลองอีกครั้ง');
   }
   if (w.closed) return 'หน้าต่างพิมพ์ถูกปิดก่อนข้อมูลโหลดเสร็จ ลองอีกครั้ง';
   try {
-    const html = renderPrintHtml(data.lessons, { mode, userName: data.userName, assets: printAssets() });
-    writeDoc(w, html.replace('</body>', `${PRINT_GUARD}</body>`));
+    writeDoc(w, render().replace('</body>', `${PRINT_GUARD}</body>`));
   } catch (e) {
     try {
       if (!w.closed) w.close();
