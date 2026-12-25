@@ -190,7 +190,7 @@ export function LandingScreen() {
                   แบบง่าย ๆ ทีละก้าว
                 </H1>
                 <P className="br-lead">
-                  เรียนสั้น ๆ ทำข้อสอบ แล้วอ่านเฉลยพร้อมเหตุผล ครบทั้งภาค ก ข และ ค ในที่เดียว เริ่มวันนี้ ฟรี {pubCfg.trialDays} วัน ไม่ต้องใช้บัตรเครดิต
+                  เรียนสั้น ๆ ทำข้อสอบ แล้วอ่านเฉลยพร้อมเหตุผล ครบทั้งภาค ก ข และ ค ในที่เดียว เริ่มภาค ก ฟรี {pubCfg.trialDays} วัน ไม่ต้องใช้บัตรเครดิต
                 </P>
                 <div className="br-ctas">
                   <SemanticLink href="/free" className="br-btn br-btn-dark">
