@@ -598,7 +598,7 @@ async function doSync() {
     // Every sync (focus, online), so a page left open follows a change of settings, e.g. PostHog
     // being turned off for this environment. Only the latest request counts.
     const asked = ++featuresAsked;
-    api.features().then(
+    api.features({ fresh: true }).then(
       (features) => {
         if (asked > featuresAnswered && JSON.stringify(features) !== JSON.stringify(state.features)) setState({ features });
         featuresAnswered = Math.max(featuresAnswered, asked);

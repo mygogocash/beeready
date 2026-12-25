@@ -107,6 +107,7 @@ const UPLOAD_TIMEOUT_MS = 30_000;
 const PUBLIC_CACHE_TTL_MS = 60_000;
 let featuresCache: { value: FeaturesResponse; expiresAt: number } | null = null;
 let featuresInFlight: Promise<FeaturesResponse> | null = null;
+let featuresGen = 0;
 let guestPromoCache: { value: PromoResponse; expiresAt: number } | null = null;
 let guestPromoInFlight: Promise<PromoResponse> | null = null;
 
@@ -153,12 +154,17 @@ async function download(path: string, timeoutMs = UPLOAD_TIMEOUT_MS): Promise<{ 
 
 export const api = {
   me: () => request<MeResponse>('GET', '/api/me'),
-  features: (): Promise<FeaturesResponse> => {
-    if (featuresCache && Date.now() < featuresCache.expiresAt) return Promise.resolve(featuresCache.value);
-    if (featuresInFlight) return featuresInFlight;
+  features: (opts?: { fresh?: boolean }): Promise<FeaturesResponse> => {
+    if (!opts?.fresh) {
+      if (featuresCache && Date.now() < featuresCache.expiresAt) return Promise.resolve(featuresCache.value);
+      if (featuresInFlight) return featuresInFlight;
+    }
+    const gen = ++featuresGen;
     const p = request<FeaturesResponse>('GET', '/api/features')
       .then((value) => {
-        featuresCache = { value, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
+        if (gen === featuresGen) {
+          featuresCache = { value, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
+        }
         return value;
       })
       .finally(() => {
