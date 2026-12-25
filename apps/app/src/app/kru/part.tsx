@@ -38,7 +38,7 @@ function streakCheer(streak: number): { title: string; line: string; sticker: 'b
 
 export default function PartPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { catalog } = useKruCatalog();
+  const { catalog, loaded: catalogLoaded } = useKruCatalog();
   const me = useKruMe();
   const part = kruPart(catalog, id ?? '');
   const analysis = useKruOwnedData((o) => kruApi.analysis(o));
@@ -191,6 +191,11 @@ export default function PartPage() {
               <Text variant="body" weight="bold">
                 {learnerMajor.title}
               </Text>
+              {catalogLoaded && !partSets.some((x) => x.majorId === learnerMajorId) ? (
+                <Text variant="small" tone="muted" testID="part-b-major-soon">
+                  ชุดฝึกวิชาเอกนี้กำลังจัดทำ เร็ว ๆ นี้ ระหว่างนี้ฝึกการจัดการเรียนการสอนและกฎหมายได้เลย
+                </Text>
+              ) : null}
             </View>
             <Button href="/kru/profile" variant="outline" size="sm" label="เปลี่ยนวิชาเอก" testID="part-b-change-major-link" />
           </Card>
@@ -209,8 +214,8 @@ export default function PartPage() {
       {part.id === 'b' && me && me.trial.state !== 'paid' ? (
         <Card tone="honey" size="box" className="flex-row flex-wrap items-center justify-between gap-4" testID="part-b-paid-note">
           <View className="min-w-[200px] flex-1 gap-1">
-            <Text variant="h4">ภาค ข. เปิดให้ฝึกกับแพ็กเกจแบบชำระเงิน</Text>
-            <Text variant="small">ดูรายการบทเรียนและชุดฝึกได้ เลือกแพ็กเกจเพื่อเริ่มฝึกวิชาเอก การสอน และกฎหมาย</Text>
+            <Text variant="h4">ภาค ข. พร้อมให้ฝึกเมื่อเลือกแพ็กเกจ</Text>
+            <Text variant="small">ดูรายการบทเรียนและชุดฝึกได้เลย เมื่อเลือกแพ็กเกจก็เริ่มฝึกได้ทุกชุด</Text>
           </View>
           <Button href="/kru/plans" variant="dark" size="sm" label="ดูแพ็กเกจ" testID="part-b-paid-plans" />
         </Card>

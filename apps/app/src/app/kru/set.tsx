@@ -174,7 +174,7 @@ export default function SetIntro() {
 
   if (trialEnded(error)) return <KruPage><TrialGate /></KruPage>;
   // ภาค ข is for paid plans only: the gate shows before the learner tries to start.
-  if (paidOnly(error) || (set.partId === 'b' && me && me.trial.state !== 'paid')) return <KruPage><TrialGate paidPart /></KruPage>;
+  if (paidOnly(error) || (set.partId === 'b' && me && me.trial.state !== 'paid')) return <KruPage><BackLink href="/kru/part?id=b" label="กลับ" /><TrialGate paidPart /></KruPage>;
 
   return (
     <KruPage testID="kru-set-intro">

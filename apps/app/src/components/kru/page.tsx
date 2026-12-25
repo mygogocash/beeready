@@ -486,11 +486,11 @@ export function TrialGate({ paidPart = false }: { paidPart?: boolean } = {}) {
     return (
       <Card testID="part-b-gate" tone="cream" size="panel" className="items-center gap-4">
         <Sticker name="state-lock" size={104} />
-        <Text variant="h3" className="text-center">ภาค ข. เปิดให้ฝึกกับแพ็กเกจแบบชำระเงิน</Text>
+        <Text variant="h3" className="text-center">ภาค ข. พร้อมให้ฝึกเมื่อเลือกแพ็กเกจ</Text>
         <Text className="max-w-[520px] text-center">
           {isNativeCompanionMode()
-            ? 'ตรวจสอบสิทธิ์การใช้งานของคุณเพื่อฝึกวิชาเอก การจัดการเรียนการสอน และกฎหมาย ภาค ก. ยังฝึกได้ตามเดิม'
-            : 'เลือกแพ็กเกจเพื่อฝึกวิชาเอก การจัดการเรียนการสอน และกฎหมาย ภาค ก. ยังฝึกได้ตามเดิม'}
+            ? 'ตรวจสอบสิทธิ์การใช้งาน แล้วฝึกวิชาเอก การสอน และกฎหมายได้ครบทุกชุด ส่วน ภาค ก. ยังฝึกได้ตามปกติ'
+            : 'ฝึกวิชาเอก การสอน และกฎหมายได้ครบทุกชุด ส่วน ภาค ก. ยังฝึกได้ตามปกติ'}
         </Text>
         <Button href="/kru/plans" label={isNativeCompanionMode() ? 'ตรวจสอบสิทธิ์การใช้งาน' : 'ดูแพ็กเกจ'} className="self-center" testID="part-b-gate-plans" />
       </Card>
