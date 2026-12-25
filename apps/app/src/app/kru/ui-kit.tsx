@@ -305,7 +305,7 @@ export default function UiKit() {
           <Button label="Start practice" />
         </NumberedRow>
         <NumberedRow n="02" title="ผ่านแล้ว" meta="8 ชุด" href="/kru/ui-kit" />
-        <FaqItem q={`ทดลองใช้ฟรี ${DEFAULT_PROMO.trialDays} วัน ได้อะไรบ้าง`} a={`ใช้ได้ทุกบทเรียนและชุดฝึกตลอด ${DEFAULT_PROMO.trialDays} วัน`} open={faq === 0} onPress={() => setFaq(faq === 0 ? -1 : 0)} />
+        <FaqItem q={`ทดลองใช้ฟรี ${DEFAULT_PROMO.trialDays} วัน ได้อะไรบ้าง`} a={`ใช้บทเรียนและชุดฝึก ภาค ก ได้ครบตลอด ${DEFAULT_PROMO.trialDays} วัน ส่วน ภาค ข เปิดให้ฝึกกับแพ็กเกจแบบชำระเงิน`} open={faq === 0} onPress={() => setFaq(faq === 0 ? -1 : 0)} />
       </Section>
 
       <Section title="Bars and score chart">

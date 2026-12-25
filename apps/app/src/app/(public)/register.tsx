@@ -212,7 +212,7 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
       <Card tone="white" size="card" className="min-w-full sm:min-w-[300px] flex-1 gap-4 md:max-w-[560px] md:p-12">
         <Text variant="h3">{pack ? `สมัครแพ็กเกจ${pack.name} ${pack.days} วัน` : `สมัครเพื่อทดลองใช้ฟรี ${trialDays} วัน`}</Text>
         <Text variant="small" tone="muted">
-          {`ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${pack?.days ?? trialDays} วัน`}
+          {pack ? `ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${pack.days} วัน` : `ใช้บทเรียนและชุดฝึก ภาค ก ได้ครบ ${trialDays} วัน`}
         </Text>
         <UsernameField
           value={nickname}
