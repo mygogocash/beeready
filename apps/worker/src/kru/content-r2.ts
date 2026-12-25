@@ -473,7 +473,10 @@ export function selectQuestionsForSet(
 }
 
 function matchingTracksForSet(manifest: KruR2Manifest, set: KruSetInfo): KruR2TrackSummary[] {
-  const live = { ...manifest, tracks: manifest.tracks.filter((t) => !t.retired) };
+  // A set with no track of its own draws from the shared pools only. A track that is another set's
+  // own track (setTracks) belongs to that set, so adding new sets never changes an older set's questions.
+  const owned = new Set(Object.values(manifest.setTracks ?? {}));
+  const live = { ...manifest, tracks: manifest.tracks.filter((t) => !t.retired && !owned.has(t.id)) };
   return matchingTracksIn(live, set);
 }
 

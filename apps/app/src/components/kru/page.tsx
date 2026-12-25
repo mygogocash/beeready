@@ -474,11 +474,28 @@ export function BackLink({ href, label = 'กลับ' }: { href: Href; label?:
   return <BackButton href={href} label={label} />;
 }
 
-/** Shown instead of a lesson or set after the free trial ends. */
-export function TrialGate() {
+/**
+ * Shown instead of a lesson or set after the free trial ends; with `paidPart`, instead of ภาค ข
+ * content, which only paid plans open (the trial and the launch promo cover ภาค ก and ค).
+ */
+export function TrialGate({ paidPart = false }: { paidPart?: boolean } = {}) {
   const trialDays = useTrialDays();
   const me = useKruMe({ redirect: false, requireProfile: false });
   const choosing = !!me?.trial.choosingPlan;
+  if (paidPart && !choosing) {
+    return (
+      <Card testID="part-b-gate" tone="cream" size="panel" className="items-center gap-4">
+        <Sticker name="state-lock" size={104} />
+        <Text variant="h3" className="text-center">ภาค ข. เปิดให้ฝึกกับแพ็กเกจแบบชำระเงิน</Text>
+        <Text className="max-w-[520px] text-center">
+          {isNativeCompanionMode()
+            ? 'ตรวจสอบสิทธิ์การใช้งานของคุณเพื่อฝึกวิชาเอก การจัดการเรียนการสอน และกฎหมาย ภาค ก. ยังฝึกได้ตามเดิม'
+            : 'เลือกแพ็กเกจเพื่อฝึกวิชาเอก การจัดการเรียนการสอน และกฎหมาย ภาค ก. ยังฝึกได้ตามเดิม'}
+        </Text>
+        <Button href="/kru/plans" label={isNativeCompanionMode() ? 'ตรวจสอบสิทธิ์การใช้งาน' : 'ดูแพ็กเกจ'} className="self-center" testID="part-b-gate-plans" />
+      </Card>
+    );
+  }
   return (
     <Card testID="trial-gate" tone="cream" size="panel" className="items-center gap-4">
       <Sticker name="state-lock" size={104} />

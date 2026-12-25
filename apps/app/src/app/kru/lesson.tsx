@@ -20,7 +20,7 @@ import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { showTabBar } from '@/components/kru/tab-bar';
 import { VOCAB_TOTAL } from '@/lib/vocab-count';
 import { ApiError } from '@/lib/api';
-import { kruApi, loadErrorMessage, needsSignIn, newClientId, trialEnded } from '@/lib/kru-api';
+import { kruApi, loadErrorMessage, needsSignIn, newClientId, paidOnly, trialEnded } from '@/lib/kru-api';
 import { useCaptureGuard } from '@/lib/capture-guard';
 import { toastError } from '@/lib/kru-toast';
 import { LessonMarks, useReadMode } from '@/lib/read-mode';
@@ -273,6 +273,7 @@ function LessonView({ id }: { id: string }) {
   }
   if (lesson.loading || !me) return <KruPage><Loading /></KruPage>;
   if (trialEnded(lesson.error) || trialOver) return <KruPage><TrialGate /></KruPage>;
+  if (paidOnly(lesson.error)) return <KruPage><TrialGate paidPart /></KruPage>;
   if (!lesson.data) return <KruPage><ErrorState message={loadErrorMessage(lesson.error, 'ไม่พบบทเรียนนี้ หรือยังเขียนไม่เสร็จ')} onRetry={lesson.reload} /></KruPage>;
 
   const { info, doc, quiz, quizRev } = lesson.data;

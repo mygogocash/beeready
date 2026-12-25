@@ -208,6 +208,11 @@ export function trialEnded(e: unknown): boolean {
   return e instanceof ApiError && e.code === 'trial_ended';
 }
 
+/** ภาค ข (and anything else paid-only) refused to an account without a paid plan: show the paid-plan gate. */
+export function paidOnly(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'paid_only';
+}
+
 const K = '/api/kru';
 /** A test's save or submit that has not been answered by then counts as a lost reply (retried as such). */
 const WRITE_DEADLINE_MS = 25_000;

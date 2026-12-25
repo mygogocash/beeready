@@ -192,6 +192,16 @@ async function signUp({ profile = true } = {}): Promise<{ client: Client; userId
   return { client, userId };
 }
 
+/** ภาค ข is for paid plans only: tests that open ภาค ข content give the learner a pass first. */
+async function grantPass(userId: string) {
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, revoked_at) VALUES (?, ?, 'month', 45, ?, ?, ?, NULL)",
+  )
+    .bind(`test-partb-${userId}`, userId, now - 1000, now - 1000, now + 86_400_000)
+    .run();
+}
+
 async function joinedDaysAgo(userId: string, days: number) {
   await runInDurableObject(ns.getByName(kruObjectName(userId)), async (_o, state) => {
     state.storage.sql.exec(`UPDATE kru_meta SET value = ? WHERE key = 'enrolled_at'`, String(Date.now() - days * 86_400_000));
@@ -263,7 +273,8 @@ describe("kru R2 content backend", () => {
 
   it("serves merged R2 catalog, stripped public questions, and review refRule/trapNote", async () => {
     await seedR2();
-    const { client } = await signUp();
+    const { client, userId } = await signUp();
+    await grantPass(userId);
 
     const cat = await client.get<KruCatalogResponse>("/api/kru/catalog");
     expect(cat.status).toBe(200);
@@ -453,7 +464,8 @@ describe("kru R2 content backend", () => {
 
   it("filters flashcards by part, majorId, categoryId, limit and offset", async () => {
     await seedR2();
-    const { client } = await signUp();
+    const { client, userId } = await signUp();
+    await grantPass(userId);
 
     const all = await client.get<KruFlashcardsResponse>("/api/kru/flashcards");
     expect(all.status).toBe(200);
@@ -675,6 +687,7 @@ describe("kru R2 content backend", () => {
     resetKruR2Cache();
 
     const { client, userId } = await signUp();
+    await grantPass(userId);
     await client.put("/api/kru/profile", { expectUserId: userId, partial: true, majorId: "major-06" });
 
     // Catalog merges R2 lessons and exposes lessonCount.
@@ -733,8 +746,10 @@ describe("kru R2 content backend", () => {
     });
     expect(calRes.status).toBe(201);
 
-    // Trial: single lesson PDF export is paid only.
-    expect((await client.get(`/api/kru/lessons/${lessonId}/print`)).status).toBe(403);
+    // Trial: a ภาค ข lesson (and its PDF export) is paid only.
+    const trial = await signUp();
+    expect((await trial.client.get(`/api/kru/lessons/${lessonId}`)).body).toEqual({ error: "paid_only" });
+    expect((await trial.client.get(`/api/kru/lessons/${lessonId}/print`)).status).toBe(403);
 
     // Grant paid pass and verify /print/all?part=b filters to learner's majorId (major-06, not major-01).
     const now = Date.now();
@@ -742,7 +757,8 @@ describe("kru R2 content backend", () => {
       "INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, revoked_at) VALUES (?, ?, 'month', 45, ?, ?, ?, NULL)",
     )
       .bind(`test-paid-${userId}`, userId, now - 1000, now - 1000, now + 86_400_000)
-      .run();
+      .run()
+      .catch(() => undefined);
     // Paid: single lesson print returns R2 lesson + answers.
     const printOne = await client.get<KruPrintResponse>(`/api/kru/lessons/${lessonId}/print`);
     expect(printOne.status).toBe(200);

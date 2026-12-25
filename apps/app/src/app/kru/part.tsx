@@ -206,6 +206,15 @@ export default function PartPage() {
           </Card>
         )
       ) : null}
+      {part.id === 'b' && me && me.trial.state !== 'paid' ? (
+        <Card tone="honey" size="box" className="flex-row flex-wrap items-center justify-between gap-4" testID="part-b-paid-note">
+          <View className="min-w-[200px] flex-1 gap-1">
+            <Text variant="h4">ภาค ข. เปิดให้ฝึกกับแพ็กเกจแบบชำระเงิน</Text>
+            <Text variant="small">ดูรายการบทเรียนและชุดฝึกได้ เลือกแพ็กเกจเพื่อเริ่มฝึกวิชาเอก การสอน และกฎหมาย</Text>
+          </View>
+          <Button href="/kru/plans" variant="dark" size="sm" label="ดูแพ็กเกจ" testID="part-b-paid-plans" />
+        </Card>
+      ) : null}
       {!partReady ? (
         <Card tone="white" size="card">
           <Text variant="lead">เนื้อหาภาคนี้กำลังเตรียม เร็ว ๆ นี้</Text>

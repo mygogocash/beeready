@@ -26,7 +26,7 @@ import { ChoiceList, KruQuestionBody, NumberedQuestion } from '@/components/kru/
 import { Icon } from '@/components/bee/icons';
 import { BackLink, KruPage, TrialGate } from '@/components/kru/page';
 import { ApiError } from '@/lib/api';
-import { errorMessage, kruApi, loadErrorMessage, trialEnded } from '@/lib/kru-api';
+import { errorMessage, kruApi, loadErrorMessage, paidOnly, trialEnded } from '@/lib/kru-api';
 import { takeStarted } from '@/lib/kru-handoff';
 import { kruMeReady, refreshKruMe, useKruCatalog, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
 import { clearKruUnsaved, kruWritesBlocked, onKruWritesChange, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
@@ -85,6 +85,7 @@ export default function AttemptPage() {
 
   if (attempt.loading) return <KruPage><Loading /></KruPage>;
   if (!attempt.data && trialEnded(attempt.error)) return <KruPage><TrialGate /></KruPage>;
+  if (!attempt.data && paidOnly(attempt.error)) return <KruPage><TrialGate paidPart /></KruPage>;
   if (!attempt.data) {
     // Another account signed in on this browser: learn which one first, then load for it.
     const retry = () =>
