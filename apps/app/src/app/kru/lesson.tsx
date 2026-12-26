@@ -385,6 +385,7 @@ function LessonView({ id }: { id: string }) {
     if (submission.current?.key !== key) submission.current = { key, id: newClientId() };
     try {
       setResult(await kruApi.quiz(info.id, quiz.map((q) => ({ questionId: q.id, choice: answers[q.id] ?? null })), submission.current.id, quizRev));
+      funnel('quiz_done');
       submission.current = null;
     } catch (e) {
       if (trialEnded(e)) {

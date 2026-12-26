@@ -8,6 +8,7 @@ import { Button, Sticker } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
+import { funnel } from '@/lib/funnel';
 import { useKruMe } from '@/lib/kru-hooks';
 import { openExternalUrl } from '@/lib/liff';
 import { isLikelyLiffClient } from '@/lib/liff-client-detect';
@@ -42,6 +43,7 @@ function Packages() {
   const phone = useWindowDimensions().width < 768;
   const trialDays = useTrialDays();
 
+  useEffect(() => funnel('plans_view', { once: true }), []);
   useEffect(() => {
     let alive = true;
     api

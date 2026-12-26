@@ -530,6 +530,7 @@ function NextStep({ title, sub, button, safe, spots, href }: { title: string; su
             label={button}
             variant="honey"
             onPress={() => {
+              if (href === '/register') funnel('free_to_register');
               // The free start: a package looked at earlier must not send them to the checkout after signing up.
               clearPlanIntent();
               router.push(href);
