@@ -1,0 +1,72 @@
+name: Uptime
+
+# Watches the live site from outside Cloudflare. A blip does not alert: the check retries
+# 3 times, 30 s apart, and only a failure on all three opens an issue (which e-mails and
+# pushes to the assignee). The issue closes itself when the site is back.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: 'Probe a path that fails on purpose, to prove the alert works (opens a [TEST] issue, then closes it)'
+        type: boolean
+        default: false
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SITE: https://beeready.ing
+      SIMULATE: ${{ inputs.simulate_failure && 'true' || 'false' }}
+    steps:
+      - name: Probe
+        id: probe
+        run: |
+          deep=/api/health/deep
+          [ "$SIMULATE" = "true" ] && deep=/api/health/simulated-failure
+          ok=false
+          for i in 1 2 3; do
+            body=$(curl -s -m 20 -w '\n%{http_code}' "$SITE$deep" || true)
+            code=$(echo "$body" | tail -n1)
+            home=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$SITE/" || true)
+            echo "try $i: health=$code home=$home"
+            if [ "$code" = "200" ] && echo "$body" | grep -q '"ok":true' && [ "$home" = "200" ]; then ok=true; break; fi
+            [ "$i" -lt 3 ] && sleep 30
+          done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+      - name: Open or close the alert issue
+        run: |
+          label=site-down
+          [ "$SIMULATE" = "true" ] && label=site-down-test
+          gh label create "$label" --repo "$GITHUB_REPOSITORY" --color B60205 2>/dev/null || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$label" --state open --json number --jq '.[0].number // empty')
+          if [ "${{ steps.probe.outputs.ok }}" = "true" ]; then
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "Site is answering again ($(date -u +%H:%M) UTC). Closing."
+              gh issue close "$open" --repo "$GITHUB_REPOSITORY"
+            fi
+          else
+            title="Site is down: $SITE"
+            [ "$SIMULATE" = "true" ] && title="[TEST] alert check, the site is fine"
+            if [ -z "$open" ]; then
+              gh issue create --repo "$GITHUB_REPOSITORY" --label "$label" --assignee ladykirsah \
+                --title "$title" \
+                --body "The uptime check failed 3 times in a row (about 1 minute) at $(date -u +%H:%M) UTC. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            fi
+          fi
+          if [ "$SIMULATE" = "true" ]; then
+            n=$(gh issue list --repo "$GITHUB_REPOSITORY" --label site-down-test --state open --json number --jq '.[0].number // empty')
+            [ -n "$n" ] && gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "Test finished."
+          fi
+          [ "${{ steps.probe.outputs.ok }}" = "true" ] || [ "$SIMULATE" = "true" ]
