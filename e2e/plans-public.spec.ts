@@ -121,7 +121,9 @@ test('the free exam result has one next step, no prices, and leads to a full set
   await expect(done).not.toContainText('฿');
   await expect(page.getByTestId('free-about-link')).toHaveAttribute('href', '/');
 
+  const counted = page.waitForRequest((r) => r.url().endsWith('/api/funnel') && r.postDataJSON()?.event === 'free_to_register');
   await page.getByTestId('free-round-signup').click();
+  await counted;
   await expect(page).toHaveURL(/\/register/);
   await expect(page.getByText(/สมัครเพื่อทดลองใช้ฟรี \d+ วัน/)).toBeVisible();
   const visited: string[] = [];
