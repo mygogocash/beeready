@@ -3,6 +3,7 @@ import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
+import { Icon } from '@/components/icons';
 import { openLineOa } from '@/lib/support';
 
 import { Art, type ArtName, BrandMark } from './art';
@@ -119,7 +120,7 @@ export function FooterBar({
   links,
   homeHref,
   fullReload = false,
-  lineLabel = `แอดไลน์ ${SITE_CONFIG.lineOaHandle}`,
+  lineLabel = 'สอบถามเพิ่มเติม',
   tagline,
   copyright = copyrightLine(),
   onCookies,
@@ -154,8 +155,18 @@ export function FooterBar({
             </Link>
           ))}
         </View>
-        <Pressable accessibilityRole="link" accessibilityLabel={lineLabel} onPress={() => openLineOa()} testID="footer-line" className="min-h-[44px] justify-center rounded-full bg-hive-500 px-5 py-2.5 active:bg-hive-700">
-          <Text weight="medium">{lineLabel}</Text>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`${lineLabel} ทาง LINE ${SITE_CONFIG.lineOaHandle}`}
+          onPress={() => openLineOa()}
+          testID="footer-line"
+          style={{ backgroundColor: '#06C755' }}
+          className="min-h-[44px] flex-row items-center gap-1.5 rounded-full py-2 pl-3 pr-5 active:opacity-80"
+        >
+          <Icon name="line" size={26} />
+          <Text tone="white" weight="bold">
+            {lineLabel}
+          </Text>
         </Pressable>
       </View>
       <Text variant="lead" tone="white" className="max-w-[420px]">
