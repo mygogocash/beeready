@@ -168,7 +168,9 @@ body #root div:has(.br-land){position:relative;top:auto;right:auto;bottom:auto;l
 .br-ft-logo img{height:42px;width:auto}
 .br-ft-nav{display:flex;flex-wrap:wrap;gap:12px 24px}
 .br-ft-nav a{display:inline-flex;align-items:center;min-height:44px;color:#FFFFFF;font-size:16px;text-decoration:underline;text-underline-offset:4px}
-.br-ft-line{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:999px;background:#FFD24D;color:#2B1A10;font-weight:700;font-size:16px;white-space:nowrap}
+.br-ft-line{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 20px 8px 14px;border-radius:999px;background:#06C755;color:#FFFFFF;font-weight:700;font-size:16px;white-space:nowrap;transition:background-color .14s ease}
+.br-ft-line:hover{background:#05B34C}
+.br-ft-line svg{display:block;width:26px;height:26px;flex:none}
 .br-ft-tag{margin-top:24px;font-size:17px;line-height:1.6;color:#FFF1D0;max-width:480px}
 .br-ft-bot{margin-top:24px;padding-top:20px;border-top:1px solid rgba(255,255,255,.28);display:flex;flex-wrap:wrap;gap:10px 24px;font-size:15px;color:#FFFFFF}
 .br-ft-bot span{font-size:12px;color:#D3C5BA}

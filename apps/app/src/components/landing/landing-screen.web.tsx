@@ -556,8 +556,12 @@ export function LandingScreen() {
                 <SemanticLink href="/contact">ติดต่อเรา</SemanticLink>
               </SemanticNav>
             </div>
-            <SemanticLink href={LINE_OA_URL} external className="br-ft-line">
-              แอดไลน์ {SITE_CONFIG.lineOaHandle}
+            <SemanticLink href={LINE_OA_URL} external className="br-ft-line" ariaLabel={`สอบถามเพิ่มเติมทาง LINE ${SITE_CONFIG.lineOaHandle}`}>
+              <svg viewBox="0 0 48 48" aria-hidden="true">
+                <path fill="#FFFFFF" d="M39 22.1C39 15.4 32.3 10 24 10S9 15.4 9 22.1c0 6 5.3 11 12.5 11.9.5.1 1.1.3 1.3.7.2.4.1 1 .1 1.4l-.2 1.3c-.1.4-.3 1.6 1.4.9 1.7-.7 9.3-5.5 12.7-9.4 2.2-2.4 2.2-4.8 2.2-6.8z" />
+                <path fill="#06C755" d="M19.8 25.6h-3.4a.6.6 0 0 1-.6-.6v-5.7a.6.6 0 0 1 1.2 0v5.1h2.8a.6.6 0 0 1 0 1.2zm2-.6a.6.6 0 0 1-1.2 0v-5.7a.6.6 0 0 1 1.2 0V25zm5.8 0a.6.6 0 0 1-.4.6h-.2a.6.6 0 0 1-.5-.2l-2.6-3.6V25a.6.6 0 0 1-1.2 0v-5.7a.6.6 0 0 1 .4-.6h.2a.6.6 0 0 1 .5.2l2.6 3.6v-3.2a.6.6 0 0 1 1.2 0V25zm4.6-3.4a.6.6 0 0 1 0 1.2h-2.2v1.6h2.2a.6.6 0 0 1 0 1.2h-2.8a.6.6 0 0 1-.6-.6v-5.7a.6.6 0 0 1 .6-.6h2.8a.6.6 0 0 1 0 1.2H30v1.7h2.2z" />
+              </svg>
+              สอบถามเพิ่มเติม
             </SemanticLink>
           </div>
           <P className="br-ft-tag">
