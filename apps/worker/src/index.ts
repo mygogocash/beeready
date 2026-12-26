@@ -58,6 +58,7 @@ import { adminLearnerRoutes } from './admin-learners';
 import { adminSlipRoutes } from './admin-slips';
 import { passSlipRoutes } from './pass-slips';
 import { adminBankRoutes } from './admin-bank';
+import { adminInsightsRoutes } from './admin-insights';
 import { adminStatsRoutes } from './admin-stats';
 import { readBytesLimited, readJsonLimited } from './http';
 import { promoConfig, promoRoutes } from './promo';
@@ -273,6 +274,7 @@ accessRoutes(
 freeRoundRoutes(app);
 
 adminStatsRoutes(app);
+adminInsightsRoutes(app);
 adminBankRoutes(app);
 adminLearnerRoutes(app, progressNs);
 adminSlipRoutes(app);

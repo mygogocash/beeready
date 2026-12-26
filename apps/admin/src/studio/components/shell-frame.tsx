@@ -128,6 +128,7 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
 
 /** Where am I: menu group, page, and the record when one is open. */
 const CRUMBS: [string, string[]][] = [
+  ['/insights', ['อินไซต์']],
   ['/questions/sets', ['เนื้อหา', 'ข้อสอบ']],
   ['/questions', ['เนื้อหา', 'ข้อสอบ']],
   ['/review', ['เนื้อหา', 'ตรวจข้อสอบ']],
