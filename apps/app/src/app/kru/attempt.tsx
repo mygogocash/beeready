@@ -12,7 +12,9 @@ import {
   attemptPct,
   formatClock,
   holdsNewer,
+  type KruPartId,
   kruPart,
+  lessonsOf,
   mergeAttemptStates,
   remainingSeconds,
   stampChanges,
@@ -29,6 +31,7 @@ import { ApiError } from '@/lib/api';
 import { errorMessage, kruApi, loadErrorMessage, paidOnly, trialEnded } from '@/lib/kru-api';
 import { takeStarted } from '@/lib/kru-handoff';
 import { kruMeReady, refreshKruMe, useKruCatalog, useKruData, useKruMe, useKruMeFailed } from '@/lib/kru-hooks';
+import { lessonForWeakest } from '@/lib/lesson-groups';
 import { clearKruUnsaved, kruWritesBlocked, onKruWritesChange, readKruUnsavedAll, writeKruUnsaved } from '@/lib/store';
 
 /** One attempt: the test while open, then the celebration (on a pass) and the results. */
@@ -912,6 +915,9 @@ function SubjectFold({ group: g, index, passPct }: { group: SubjectScore; index:
   );
 }
 
+/** Answers shown at a time: a full set can have 80 wrong ones. */
+const REVIEW_STEP = 10;
+
 function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultResponse; openAll: boolean; /** The clock just ran out on this page and sent the answers. */ timeUp: boolean; onTimeUpSeen: () => void }) {
   const { catalog } = useKruCatalog();
   const [all, setAll] = useState(openAll);
@@ -927,7 +933,11 @@ function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultR
     () => new Map(result.questions.map((q, idx) => [q.id, idx])),
     [result.questions],
   );
+  // One next step after a set: the lesson for the topic that went worst.
+  const next = isSpecial || !part ? null : lessonForWeakest(result.byTopic, lessonsOf(catalog, part.id as KruPartId));
   const list = all ? result.review : wrong;
+  const [shownCount, setShownCount] = useState(REVIEW_STEP);
+  const left = list.length - shownCount;
   // A full set: the topics sit under their subject, in the part's order, each subject with its marks.
   const groups =
     result.set.kind === 'full' && part
@@ -978,10 +988,10 @@ function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultR
       {subjects}
       <View className="mt-6 flex-row flex-wrap items-center justify-between gap-3">
         <Highlight size="h2">{all ? `เฉลยทั้งหมด (${result.review.length} ข้อ)` : `เฉลยข้อที่ผิด (${wrong.length} ข้อ)`}</Highlight>
-        <Button variant="outline" label={all ? 'ดูเฉพาะข้อที่ผิด' : 'ดูเฉลยทั้งหมด'} onPress={() => setAll((x) => !x)} testID="toggle-all" />
+        <Button variant="outline" label={all ? 'ดูเฉพาะข้อที่ผิด' : 'ดูเฉลยทั้งหมด'} onPress={() => { setAll((x) => !x); setShownCount(REVIEW_STEP); }} testID="toggle-all" />
       </View>
       <View className="gap-5" testID="review-list">
-        {list.map((r) => {
+        {list.slice(0, shownCount).map((r) => {
           const i = questionIndexById.get(r.questionId);
           if (i === undefined) return null;
           return <NumberedQuestion key={r.questionId} n={i + 1} question={result.questions[i]!} choice={r.choice} review={r} savable />;
@@ -991,7 +1001,28 @@ function Results({ result, openAll, timeUp, onTimeUpSeen }: { result: KruResultR
             <Text variant="h4">ถูกทุกข้อ เก่งมาก!</Text>
           </Card>
         ) : null}
+        {left > 0 ? (
+          <Button
+            block
+            variant="outline"
+            label={`ดูต่ออีก ${Math.min(REVIEW_STEP, left)} ข้อ${left > REVIEW_STEP ? ` (เหลือ ${left} ข้อ)` : ''}`}
+            onPress={() => setShownCount((n) => n + REVIEW_STEP)}
+            testID="review-more"
+          />
+        ) : null}
       </View>
+      {next ? (
+        <Card testID="result-next" tone="honey" size="card" className="flex-row flex-wrap items-center gap-5">
+          <Sticker name="bee-hold-pencil" size={88} />
+          <View className="min-w-[200px] flex-1 gap-1">
+            <Text variant="h4">{`ทบทวนเรื่อง ${next.lesson.title} ก่อนเลย`}</Text>
+            <Text variant="small">{`หัวข้อนี้ถูก ${next.topic.correct} จาก ${next.topic.total} ข้อ อ่านจบแล้วกลับมาลองใหม่นะ`}</Text>
+          </View>
+          <View className="min-w-full md:min-w-0">
+            <Button block href={`/kru/lesson?id=${next.lesson.id}`} label="อ่านบทนี้" testID="result-next-lesson" />
+          </View>
+        </Card>
+      ) : null}
       <View className="flex-row flex-wrap gap-3">
         {!isSpecial ? (
           <Button label="ฝึกชุดนี้อีกครั้ง" onPress={() => router.push(`/kru/set?id=${result.set.id}`)} />

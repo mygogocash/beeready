@@ -34,6 +34,7 @@ import { useKruMe } from '@/lib/kru-hooks';
 import { clearFreeRoundProgress, freePlayerId, saveFreeProfile, saveFreeRoundProgress, savedFreeProfile, savedFreeRoundProgress } from '@/lib/free-player';
 import { clearPlanIntent } from '@/lib/plan-intent';
 import { captureRef } from '@/lib/ref';
+import { saveStartIntent } from '@/lib/start-intent';
 import { useTrialDays, withDays } from '@/lib/trial-days';
 
 /** "04:05:09" until the round ends. */
@@ -530,9 +531,13 @@ function NextStep({ title, sub, button, safe, spots, href }: { title: string; su
             label={button}
             variant="honey"
             onPress={() => {
-              if (href === '/register') funnel('free_to_register');
               // The free start: a package looked at earlier must not send them to the checkout after signing up.
               clearPlanIntent();
+              if (href === '/register') {
+                funnel('free_to_register');
+                // The button promises a full set: signing up opens the first one, not Home.
+                saveStartIntent();
+              }
               router.push(href);
             }}
             testID="free-round-signup"

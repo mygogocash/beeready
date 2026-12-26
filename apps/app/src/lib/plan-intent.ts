@@ -1,6 +1,8 @@
 import type { PassPlan } from '@beeready/shared';
 import { useEffect, useState } from 'react';
 
+import { clearStartIntent } from './start-intent';
+
 /**
  * The plan a visitor picked on /plans before having an account (L, 2026-12-23: pick a plan > register > pay).
  * Kept in this browser for an hour, so it survives the LINE, Google, Apple and phone sign-in round trips. Every
@@ -23,6 +25,8 @@ export function parsePlanIntent(raw: string | null, now: number): PassPlan | nul
 }
 
 export function savePlanIntent(plan: PassPlan): void {
+  // The last choice wins: a package picked after "start a full set" leads to paying.
+  clearStartIntent();
   try {
     globalThis.localStorage?.setItem(KEY, JSON.stringify({ plan, at: Date.now() }));
   } catch {

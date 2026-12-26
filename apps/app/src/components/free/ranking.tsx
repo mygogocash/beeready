@@ -108,19 +108,24 @@ export function RankLock({ rank }: { rank: FreeRankResponse }) {
 /** Your place (B's card): #37/214, how many you beat, and what one more right answer is worth. */
 function YouCard({ rank }: { rank: FreeRankResponse }) {
   const me = rank.me!;
+  // Alone, "/1" and "better than 0%" say nothing; last place gets a cheer instead of "0%".
+  const alone = rank.total === 1;
+  const line = alone ? 'คุณคือคนแรกของวันนี้!' : me.beatPct > 0 ? `เก่งกว่า ${me.beatPct}% ของคนวันนี้` : 'ทำครบทุกข้อแล้ว เก่งมาก!';
   return (
     <View testID="free-rank-you" style={{ borderColor: C.cocoa }} className="mb-3.5 flex-row items-center gap-3.5 rounded-[24px] border-[1.5px] bg-white p-4 md:gap-5 md:px-6 md:py-5">
       <View className="flex-row items-baseline">
         <T className="text-[34px] font-bold leading-none md:text-[40px]" style={{ color: C.cocoa }}>
           #{me.rank}
         </T>
-        <T className="ml-1 text-lg font-bold md:text-[18px]" style={{ color: C.cocoa }}>
-          /{rank.total}
-        </T>
+        {alone ? null : (
+          <T className="ml-1 text-lg font-bold md:text-[18px]" style={{ color: C.cocoa }}>
+            /{rank.total}
+          </T>
+        )}
       </View>
       <View className="flex-1 items-start">
         <T className="text-[15px] md:text-[17px]" style={{ color: C.cocoa }}>
-          เก่งกว่า {me.beatPct}% ของคนวันนี้
+          {line}
         </T>
         {rank.gainForOneMore > 0 ? (
           <View className="mt-1.5 rounded-full px-3 py-0.5" style={{ backgroundColor: C.honeySoft }}>
@@ -195,6 +200,13 @@ export function RankBoard({ rank }: { rank: FreeRankResponse }) {
   const rest = rank.top.slice(3, 7);
   const me = rank.me;
   const meInTop = !!me && me.rank <= rank.top.length;
+  // A podium needs three people: before that, just your place.
+  if (me && rank.total < 3)
+    return (
+      <View testID="free-rank-board">
+        <YouCard rank={rank} />
+      </View>
+    );
   return (
     <View testID="free-rank-board">
       {me ? <YouCard rank={rank} /> : null}

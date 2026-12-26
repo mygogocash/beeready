@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { Button, ChoiceChips, EmptyState, ErrorState, Loading, Popup, Text, TextField, TextLink } from '@/components/bee';
+import { Button, ChoiceChips, EmptyState, ErrorState, Loading, NumberedRow, Popup, Sticker, Text, TextField, TextLink } from '@/components/bee';
 
 import { LessonCard } from '@/components/kru/lesson-card';
 import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
@@ -11,6 +11,7 @@ import { LessonSettings } from '@/components/kru/print-row';
 import { StudyFilter } from '@/components/kru/study-filter';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
+import { splitLessons } from '@/lib/lesson-groups';
 
 /**
  * All lessons of a part. Search and filters follow the picked "Airbnb" option: a search box, subject
@@ -84,10 +85,13 @@ export default function AllLessons() {
   };
   const currentFilter: FilterState = { subject, status, tier, onlyMyMajor };
   const shown = all.filter((l) => matches(l, currentFilter));
+  const { first, main, extras } = splitLessons(all);
   const groups = [
     { id: 'main', title: 'บทเรียนรายหัวข้อ', items: shown.filter((l) => !l.tier) },
-    ...(['prestudy', 'textbook', 'atlas'] as const).map((t) => ({ id: t as string, title: TIER_TEXT[t], items: shown.filter((l) => l.tier === t) })),
+    ...(['prestudy', 'textbook', 'atlas'] as const).map((t) => ({ id: t as string, title: TIER_TEXT[t], items: shown.filter((l) => l.tier === t && l.id !== first?.id) })),
   ].filter((g) => g.items.length);
+  // The file that says "read me first" is first, on a row of its own.
+  const firstShown = !!first && shown.includes(first);
   // Chip counts follow the search and status, so a chip never promises lessons it won't show.
   // With a status filter the counts need the ratings: none shown until they load (an empty map
   // that loaded fine counts every lesson as unrated).
@@ -107,7 +111,7 @@ export default function AllLessons() {
   return (
     <KruPage testID="kru-lessons">
       <BackLink href={`/kru/part?id=${part.id}`} label={`กลับ${part.title}`} />
-      <SectionTitle tight title="บทเรียน" sub={`${part.title} มี ${all.length} บท`} />
+      <SectionTitle tight title="บทเรียน" sub={`${part.title} มี ${main.length} บทเรียน${extras.length ? ` และตัวช่วยอ่าน ${extras.length} เล่ม` : ''}`} />
       {/* One block, so the sticky bar has the whole list to stick across. */}
       <View className="gap-5">
         <View className="flex-row items-center gap-3">
@@ -149,9 +153,21 @@ export default function AllLessons() {
           lessons.loading ? <Loading /> : null
         ) : shown.length ? (
           <View className="gap-8 md:gap-10">
+            {firstShown ? (
+              <View className="gap-3 md:gap-5" testID="lesson-group-first">
+                <Text variant="h3">เริ่มจากเล่มนี้</Text>
+                <NumberedRow
+                  art={<Sticker name="prop-book-open" size={72} />}
+                  title={first.title}
+                  meta={understanding(first.id) === null ? STATUS_TEXT.unrated : STATUS_TEXT.understood}
+                  href={`/kru/lesson?id=${first.id}`}
+                  testID={`lesson-card-${first.id}`}
+                />
+              </View>
+            ) : null}
             {groups.map((g) => (
               <View key={g.id} className="gap-3 md:gap-5" testID={`lesson-group-${g.id}`}>
-                {groups.length > 1 ? (
+                {groups.length > 1 || firstShown ? (
                   <View className="flex-row items-baseline gap-2">
                     <Text variant="h3">{g.title}</Text>
                     <Text variant="small" tone="muted">{`${g.items.length} บท`}</Text>
@@ -159,7 +175,7 @@ export default function AllLessons() {
                 ) : null}
                 <View className="flex-row flex-wrap gap-3 md:gap-6">
                   {g.items.map((l) => (
-                    <LessonCard key={l.id} wide hideTier={groups.length > 1} lesson={l} understanding={understanding(l.id)} highlightMajor={part.id === 'b' && isMyMajor(l)} />
+                    <LessonCard key={l.id} wide hideTier={groups.length > 1 || firstShown} lesson={l} understanding={understanding(l.id)} highlightMajor={part.id === 'b' && isMyMajor(l)} />
                   ))}
                 </View>
               </View>

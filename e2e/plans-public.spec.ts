@@ -135,10 +135,13 @@ test('the free exam result has one next step, no prices, and leads to a full set
   await page.getByTestId('reg-consent').click();
   await page.getByTestId('reg-guardian').click();
   await page.getByTestId('reg-next').click();
-  await expect(page).toHaveURL(/\/kru\/?$/, { timeout: 20_000 });
-  await expect(page.getByTestId('kru-home')).toBeVisible();
-  await page.goto('/kru/set?id=a-full-1');
+  // The button promised a full set: sign-up opens the first one, ready to start, not Home.
+  await expect(page).toHaveURL(/\/kru\/set\/?\?id=a-full-1$/, { timeout: 20_000 });
   await page.getByTestId('set-start').click();
   await expect(page).toHaveURL(/\/kru\/(practice|exam|attempt|play)/, { timeout: 20_000 });
   expect(visited.filter((u) => /plans|checkout/.test(u))).toEqual([]);
+  // Once only: later visits open Home as usual.
+  await page.goto('/kru');
+  await expect(page.getByTestId('kru-home')).toBeVisible();
+  await expect(page).toHaveURL(/\/kru\/?$/);
 });

@@ -42,6 +42,8 @@ import {
 import { startEarly, takeEarly } from "@/lib/early-calls";
 import { usePlanIntent } from "@/lib/plan-intent";
 import { payForPick } from "@/lib/plan-pick";
+import { openFirstFullSet } from "@/lib/start-first-set";
+import { useStartIntent } from "@/lib/start-intent";
 
 /** Parts cards: one tone per ภาค (cream, honey, cocoa) with its art and Thai subtitle. */
 const PART_LOOK: Record<
@@ -89,10 +91,18 @@ export default function KruHome() {
   useEffect(() => {
     if (toCheckout && buying) void payForPick(buying);
   }, [toCheckout, buying]);
+  // Signed in to an account that already existed, after "เริ่มทำชุดเต็มฟรี" on the free set: on to a full set.
+  const [starting, endStarting] = useStartIntent();
+  const startFor = me?.profile && !toCheckout && starting ? me.user.id : null;
+  useEffect(() => {
+    // Ends either way: if the set could not be opened, this page shows Home again.
+    if (startFor) void openFirstFullSet(startFor).finally(endStarting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startFor]);
   // The learner's data loads for the learner shown, and only once known: another learner signing in
   // (another tab) remounts the page, so nothing of the one before stays on screen (an open
   // calendar popup closes with it).
-  if (!me || toCheckout)
+  if (!me || toCheckout || startFor)
     return (
       <KruPage testID="kru-home">
         <Loading />
