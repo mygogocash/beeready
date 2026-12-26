@@ -108,6 +108,22 @@ test('a full set shows its score by subject marks on the results screen', async 
   }
   await expect(topic).toBeVisible();
   await expect(page.getByTestId('time-out')).toHaveCount(0);
+
+  // The answers come 10 at a time, and one next step (a lesson) follows them.
+  const cards = page.getByTestId('review-list').locator(':scope > *:not([data-testid="review-more"])');
+  await expect(cards).toHaveCount(10);
+  await expect(page.getByTestId('review-more')).toHaveCount(0);
+  await page.getByTestId('toggle-all').click();
+  await expect(cards).toHaveCount(10);
+  await expect(page.getByTestId('review-more')).toHaveText('ดูต่ออีก 10 ข้อ (เหลือ 20 ข้อ)');
+  await page.getByTestId('review-more').click();
+  await expect(cards).toHaveCount(20);
+  await page.getByTestId('review-more').click();
+  await expect(cards).toHaveCount(30);
+  await expect(page.getByTestId('review-more')).toHaveCount(0);
+  await expect(page.getByTestId('result-next')).toHaveCount(1);
+  await page.getByTestId('result-next-lesson').click();
+  await expect(page).toHaveURL(/\/kru\/lesson\/?\?id=a-an-/);
 });
 
 test('a part of a page that fails to load says why in a toast', async ({ page, baseURL }) => {

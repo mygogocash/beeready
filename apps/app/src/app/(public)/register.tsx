@@ -10,7 +10,7 @@ import {
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { AuthIntro, OrDivider, Field, SocialButtons } from '@/components/kru/auth';
 import { KruPage } from '@/components/kru/page';
@@ -24,6 +24,8 @@ import { cancelLiffAutoLogin } from '@/lib/liff-auto-login';
 import { getPlanIntent, usePlanIntent } from '@/lib/plan-intent';
 import { payForPick } from '@/lib/plan-pick';
 import { storedSource } from '@/lib/ref';
+import { openFirstFullSet } from '@/lib/start-first-set';
+import { hasStartIntent } from '@/lib/start-intent';
 import { useTrialDays } from '@/lib/trial-days';
 
 /**
@@ -31,6 +33,8 @@ import { useTrialDays } from '@/lib/trial-days';
  * password + consent, then straight into the app, or to paying for the package picked before. A LINE or Google
  * sign-up comes back here signed in and fills in the username and birthday only. The notebook, the avatar and the
  * major are in the profile.
+ * On phones the page is shorter: LINE on top, and no birthday boxes (it can be added in the profile), so everyone
+ * there confirms being 20 or older, or a guardian's consent.
  */
 function takeLandingCarry(): { name?: string; email?: string } {
   try {
@@ -55,14 +59,17 @@ export default function Register() {
   const me = useKruMe({ redirect: false, requireProfile: false });
   useEffect(() => funnel('register_start', { once: true }), []);
   // Someone who already joined never sees the form again: it would replace their saved profile.
-  const done = !!me?.profile;
+  const doneFor = me?.profile ? me.user.id : null;
+  const done = doneFor !== null;
   useEffect(() => {
-    if (!done) return;
+    if (!doneFor) return;
     // Picked a paid package before signing up: on to paying for it.
     const plan = getPlanIntent();
     if (plan) void payForPick(plan);
+    // Came from the free set's "เริ่มทำชุดเต็มฟรี": on to the first full set.
+    else if (hasStartIntent()) void openFirstFullSet(doneFor);
     else router.replace('/kru');
-  }, [done]);
+  }, [doneFor]);
   return (
     <KruPage auth="register" testID="kru-register">
       {/* Keyed by learner: another learner signing in (another tab) gets a fresh form, never the
@@ -109,6 +116,8 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
   const plan = usePlanIntent();
   const pack = plan && { year: { name: 'รายปี', days: 365 }, month: { name: 'รายเดือน', days: 30 } }[plan];
   const signedIn = signedInAs !== null;
+  // Same width as the `sm:` classes of this page.
+  const phone = useWindowDimensions().width < 640;
   // Username (unique): starts from the sign-up name only when that is already a valid one.
   const [nickname, setNickname] = useState(suggestedUsername(defaultName));
   const uname = useUsernameCheck(nickname);
@@ -214,6 +223,12 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
         <Text variant="small" tone="muted">
           {pack ? `ใช้ได้ทุกบทเรียนและชุดฝึก ครบ ${pack.days} วัน` : `ใช้บทเรียนและชุดฝึก ภาค ก ได้ครบ ${trialDays} วัน`}
         </Text>
+        {phone && !signedIn ? (
+          <>
+            <SocialButtons verb="สมัคร" part="line" />
+            <OrDivider />
+          </>
+        ) : null}
         <UsernameField
           value={nickname}
           onChange={(v) => {
@@ -225,21 +240,24 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
           error={errors.username ?? errors.nickname}
           testID="reg-username"
         />
-        <View className="gap-1.5">
-          <Text variant="small" weight="medium">
-            วันเกิด
-          </Text>
-          <View className="flex-row flex-wrap gap-2">
-            <NumberBox value={day} onChange={setDay} placeholder="วัน" width={72} accessibilityLabel="วัน" testID="reg-bday-d" />
-            <NumberBox value={month} onChange={setMonth} placeholder="เดือน" width={88} accessibilityLabel="เดือน" testID="reg-bday-m" />
-            <NumberBox value={year} onChange={setYear} placeholder="ปี พ.ศ." width={120} accessibilityLabel="ปี พ.ศ." testID="reg-bday-y" />
-          </View>
-          {errors.birthday ? (
-            <Text variant="small" tone="danger">
-              {errors.birthday}
+        {/* A birthday already typed stays in sight when the window gets narrow. */}
+        {phone && !(day || month || year) ? null : (
+          <View className="gap-1.5">
+            <Text variant="small" weight="medium">
+              วันเกิด
             </Text>
-          ) : null}
-        </View>
+            <View className="flex-row flex-wrap gap-2">
+              <NumberBox value={day} onChange={setDay} placeholder="วัน" width={72} accessibilityLabel="วัน" testID="reg-bday-d" />
+              <NumberBox value={month} onChange={setMonth} placeholder="เดือน" width={88} accessibilityLabel="เดือน" testID="reg-bday-m" />
+              <NumberBox value={year} onChange={setYear} placeholder="ปี พ.ศ." width={120} accessibilityLabel="ปี พ.ศ." testID="reg-bday-y" />
+            </View>
+            {errors.birthday ? (
+              <Text variant="small" tone="danger">
+                {errors.birthday}
+              </Text>
+            ) : null}
+          </View>
+        )}
         {signedIn ? null : (
           <>
             <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" error={errors.email} testID="reg-email" />
@@ -247,10 +265,10 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
           </>
         )}
         <Checkbox checked={consent} onChange={setConsent} label="ฉันยอมรับเงื่อนไขการใช้งาน และรับทราบนโยบายความเป็นส่วนตัว" testID="reg-consent" />
-        {/* New tab, so the form keeps what was typed. */}
+        {/* New tab, so the form keeps what was typed. Short names on phones keep the two on one line. */}
         <View className="-my-3 flex-row flex-wrap gap-x-4 pl-9">
-          <LegalLink href="/kru/terms" label="อ่านเงื่อนไขการใช้งาน" />
-          <LegalLink href="/kru/privacy" label="อ่านนโยบายความเป็นส่วนตัว" />
+          <LegalLink href="/kru/terms" label={phone ? 'อ่านเงื่อนไข' : 'อ่านเงื่อนไขการใช้งาน'} />
+          <LegalLink href="/kru/privacy" label={phone ? 'อ่านนโยบาย' : 'อ่านนโยบายความเป็นส่วนตัว'} />
         </View>
         {errors.consent ? (
           <Text variant="small" tone="danger">
@@ -282,7 +300,7 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
         {signedIn ? null : (
           <>
             <OrDivider />
-            <SocialButtons verb="สมัคร" showPhone />
+            <SocialButtons verb="สมัคร" showPhone part={phone ? 'rest' : 'all'} />
           </>
         )}
         {signedIn ? null : (

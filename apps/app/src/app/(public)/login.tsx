@@ -26,6 +26,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [mounted, setMounted] = useState(false);
   const [error, setError] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [unverified, setUnverified] = useState(false);
   const [resendBusy, setResendBusy] = useState(false);
   const resendUntil = useRef(0);
@@ -93,6 +94,14 @@ export default function Login() {
   };
   const submit = async () => {
     cancelLiffAutoLogin();
+    // Sign-up asks for a username first, so people type it here too: say what goes in this box.
+    if (!email.includes('@')) {
+      setError('');
+      setUnverified(false);
+      setResendMsg(null);
+      setEmailError(email.trim() ? 'ใช้อีเมลที่สมัครไว้นะ ไม่ใช่ชื่อผู้ใช้' : 'ใส่อีเมลที่สมัครไว้นะ');
+      return;
+    }
     setBusy(true);
     setError('');
     setUnverified(false);
@@ -192,7 +201,17 @@ export default function Login() {
           {mode === 'email' ? (
             <>
               <Fx kind="rise" delay={300} style={{ gap: 12 }}>
-                <Field label="อีเมล" value={email} onChange={setEmail} placeholder="you@example.com" testID="login-email" />
+                <Field
+                  label="อีเมล"
+                  value={email}
+                  onChange={(v) => {
+                    setEmail(v);
+                    setEmailError('');
+                  }}
+                  placeholder="you@example.com"
+                  error={emailError}
+                  testID="login-email"
+                />
               </Fx>
               <Fx kind="rise" delay={400} style={{ gap: 12 }}>
                 <Field

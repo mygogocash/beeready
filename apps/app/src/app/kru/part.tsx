@@ -1,5 +1,5 @@
 import { type KruPartId, attemptPct, gapText, kruMajor, kruPart, lessonsOf } from '@beeready/shared';
-import { useLocalSearchParams } from 'expo-router';
+import { type Href, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -12,6 +12,7 @@ import { BackLink, KruPage, SectionTitle } from '@/components/kru/page';
 import { PartBanner } from '@/components/kru/part-banner';
 import { kruApi, loadErrorMessage } from '@/lib/kru-api';
 import { useKruCatalog, useKruMe, useKruOwnedData } from '@/lib/kru-hooks';
+import { nextLesson, splitLessons } from '@/lib/lesson-groups';
 
 /** Cheer-up quotes for the dark slider at the bottom of a ภาค page. */
 const CHEERS = [
@@ -183,7 +184,13 @@ function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof k
     </View>
   );
 
-  const partLessons = lessonsOf(catalog, part.id as KruPartId);
+  const partAll = lessonsOf(catalog, part.id as KruPartId);
+  // The lessons only, as the landing page counts them (the reading aids are listed with them, not counted).
+  const partLessons = splitLessons(partAll).main;
+  // ภาค ก with nothing scored yet: one place to start instead of an empty analysis.
+  const isNew = part.id === 'a' && pa?.pct === null;
+  const openSet = h?.inProgress[0] ?? null;
+  const startLesson = nextLesson(partAll, (id) => (lessons.data?.understanding[id] ?? null) !== null);
   const learnt = partLessons.filter((l) => (lessons.data?.understanding[l.id] ?? null) !== null).length;
   const partFlash = (flash.data?.cards ?? []).filter((c) => c.subjectId.startsWith(`${part.id}-`) && (!c.majorId || !learnerMajorId || c.majorId === learnerMajorId)).length;
 
@@ -236,7 +243,24 @@ function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof k
         </Card>
       ) : null}
 
-      {pa && pa.subjects.length ? (
+      {isNew ? (
+        // Waits for both, so the step shown is the right one from the start; a failed load still shows one.
+        history.loading || lessons.loading ? (
+          <Loading />
+        ) : openSet ? (
+          <StartCard title="ทำชุดที่ค้างไว้ต่อเลย" line={openSet.title} button="ทำต่อ" href={`/kru/attempt?id=${openSet.attemptId}`} />
+        ) : startLesson ? (
+          <StartCard
+            title={partAll.some((l) => (lessons.data?.understanding[l.id] ?? null) !== null) ? 'บทต่อไปของคุณ' : 'เริ่มจากตรงนี้'}
+            line={startLesson.title}
+            button="เริ่มอ่าน"
+            href={`/kru/lesson?id=${startLesson.id}`}
+            other={h?.nextSet ? { label: 'หรือลองทำข้อสอบก่อน', href: `/kru/set?id=${h.nextSet.id}` } : undefined}
+          />
+        ) : h?.nextSet ? (
+          <StartCard title="อ่านครบแล้ว ลองทำข้อสอบเลย" line={h.nextSet.title} button="เริ่มทำ" href={`/kru/set?id=${h.nextSet.id}`} />
+        ) : null
+      ) : pa && pa.subjects.length ? (
         <>
           <Text variant="h1" className="mt-6">
             {pa.pct === null ? `${part.title} ยังไม่มีผลวิเคราะห์` : (() => {
@@ -335,5 +359,22 @@ function PartPractice({ part, catalog }: { part: NonNullable<ReturnType<typeof k
         <QuoteSlider quotes={CHEERS.map(([q, w]) => [q, w] as const)} testID="cheer" />
       </View>
     </KruPage>
+  );
+}
+
+/** One clear first step for someone with no results yet. */
+function StartCard({ title, line, button, href, other }: { title: string; line: string; button: string; href: Href; other?: { label: string; href: Href } }) {
+  return (
+    <Card testID="part-start" tone="honey" size="card" className="flex-row flex-wrap items-center gap-5">
+      <Sticker name="bee-ready" size={88} />
+      <View className="min-w-[200px] flex-1 gap-1">
+        <Text variant="h2">{title}</Text>
+        <Text variant="body">{line}</Text>
+      </View>
+      <View className="min-w-full items-center gap-2 md:min-w-0">
+        <Button block href={href} label={button} testID="part-start-go" />
+        {other ? <TextLink href={other.href} label={other.label} testID="part-start-set" /> : null}
+      </View>
+    </Card>
   );
 }

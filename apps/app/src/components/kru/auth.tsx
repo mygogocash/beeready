@@ -222,8 +222,11 @@ export function PhoneLoginForm({
   );
 }
 
-/** Shared by log-in and register step 1: LINE, Google, optional Phone, and Sign in with Apple on all platforms. */
-export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้าสู่ระบบ' | 'สมัคร'; showPhone?: boolean }) {
+/**
+ * Shared by log-in and register: LINE, Google, optional Phone, and Sign in with Apple on all platforms.
+ * `part` splits them on the phone sign-up page: LINE above the form, the rest under it.
+ */
+export function SocialButtons({ verb, showPhone = false, part = 'all' }: { verb: 'เข้าสู่ระบบ' | 'สมัคร'; showPhone?: boolean; part?: 'all' | 'line' | 'rest' }) {
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const inApp = useInAppGate();
@@ -350,51 +353,58 @@ export function SocialButtons({ verb, showPhone = false }: { verb: 'เข้า
 
   return (
     <View className="gap-2">
-      <Button
-        block
-        size="md"
-        icon={<Icon name="line" size={20} />}
-        label={`${verb}ด้วย LINE${lineOn ? '' : ' (เร็ว ๆ นี้)'}`}
-        disabled={!lineOn}
-        busy={busy === 'line'}
-        onPress={() => void go('line')}
-        testID="signin-line"
-      />
-      <Button
-        block
-        size="md"
-        variant="outline"
-        icon={<Icon name="google" size={18} />}
-        label={`${verb}ด้วย Google${googleOn ? '' : ' (เร็ว ๆ นี้)'}`}
-        disabled={!googleOn}
-        busy={busy === 'google'}
-        onPress={() => void go('google')}
-        testID="signin-google"
-      />
-      {showPhone ? (
+      {part === 'rest' ? null : (
         <Button
           block
           size="md"
-          variant="outline"
-          icon={<Icon name="phone" size={18} color="#2B1A10" />}
-          label={`${verb}ด้วยเบอร์โทรศัพท์${phoneOn ? '' : ' (เร็ว ๆ นี้)'}`}
-          disabled={!phoneOn}
-          busy={busy === 'phone'}
-          onPress={() => void goPhone()}
-          testID="signin-phone"
+          icon={<Icon name="line" size={20} />}
+          // At the top of the phone sign-up it is the first thing seen: no "soon" while the settings are still loading.
+          label={`${verb}ด้วย LINE${lineOn || (part === 'line' && !features) ? '' : ' (เร็ว ๆ นี้)'}`}
+          disabled={!lineOn}
+          busy={busy === 'line'}
+          onPress={() => void go('line')}
+          testID="signin-line"
         />
-      ) : null}
-      <Button
-        block
-        size="md"
-        variant="outline"
-        icon={<Icon name="apple" size={18} color="#2B1A10" />}
-        label={`${verb}ด้วย Apple${appleOn ? '' : ' (เร็ว ๆ นี้)'}`}
-        disabled={!appleOn}
-        busy={busy === 'apple'}
-        onPress={() => void goApple()}
-        testID="signin-apple"
-      />
+      )}
+      {part === 'line' ? null : (
+        <>
+          <Button
+            block
+            size="md"
+            variant="outline"
+            icon={<Icon name="google" size={18} />}
+            label={`${verb}ด้วย Google${googleOn ? '' : ' (เร็ว ๆ นี้)'}`}
+            disabled={!googleOn}
+            busy={busy === 'google'}
+            onPress={() => void go('google')}
+            testID="signin-google"
+          />
+          {showPhone ? (
+            <Button
+              block
+              size="md"
+              variant="outline"
+              icon={<Icon name="phone" size={18} color="#2B1A10" />}
+              label={`${verb}ด้วยเบอร์โทรศัพท์${phoneOn ? '' : ' (เร็ว ๆ นี้)'}`}
+              disabled={!phoneOn}
+              busy={busy === 'phone'}
+              onPress={() => void goPhone()}
+              testID="signin-phone"
+            />
+          ) : null}
+          <Button
+            block
+            size="md"
+            variant="outline"
+            icon={<Icon name="apple" size={18} color="#2B1A10" />}
+            label={`${verb}ด้วย Apple${appleOn ? '' : ' (เร็ว ๆ นี้)'}`}
+            disabled={!appleOn}
+            busy={busy === 'apple'}
+            onPress={() => void goApple()}
+            testID="signin-apple"
+          />
+        </>
+      )}
       {inApp.sheet}
     </View>
   );
