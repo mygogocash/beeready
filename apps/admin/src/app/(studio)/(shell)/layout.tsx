@@ -16,7 +16,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
 
   const isAdmin = role === 'admin'
   const groups: NavGroup[] = [
-    { group: '', items: [{ href: '/', label: 'ภาพรวม', icon: 'home' }] },
+    { group: '', items: [{ href: '/', label: 'ภาพรวม', icon: 'home' }, ...(isAdmin ? [{ href: '/insights', label: 'อินไซต์', icon: 'chart' as const }] : [])] },
     {
       group: 'เนื้อหา',
       items: [

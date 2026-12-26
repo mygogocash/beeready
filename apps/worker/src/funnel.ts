@@ -38,7 +38,7 @@ export function isFunnelEvent(v: unknown): v is FunnelEvent {
 }
 
 /** Bangkok calendar day (UTC+7) of a time, YYYY-MM-DD. */
-function bangkokDay(ms: number): string {
+export function bangkokDay(ms: number): string {
   return new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
 }
 
