@@ -24,22 +24,19 @@ const ig = {
 	publishFails: false,
 	created: [] as Record<string, string>[],
 	published: [] as string[],
-	refreshed: [] as string[],
 };
 
 beforeEach(async () => {
-	Object.assign(ig, { username: "beeready.ing", status: "FINISHED", publishFails: false, created: [], published: [], refreshed: [] });
+	Object.assign(ig, { username: "beeready.ing", status: "FINISHED", publishFails: false, created: [], published: [] });
 	for (const o of (await env.SOCIAL.list()).objects) await env.SOCIAL.delete(o.key);
 	await env.SOCIAL.put("schedule.json", JSON.stringify([reel]));
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 		const url = new URL(String(input));
 		const body = new URLSearchParams(String(init?.body ?? ""));
 		const path = url.pathname;
-		if (path === "/refresh_access_token") {
-			ig.refreshed.push(url.searchParams.get("access_token")!);
-			return Response.json({ access_token: `fresh-${ig.refreshed.length}`, expires_in: 5_184_000 });
+		if (path.endsWith("/me/assigned_instagram_accounts")) {
+			return Response.json({ data: [{ id: "11", username: "other" }, { id: "99", username: ig.username }] });
 		}
-		if (path.endsWith("/me")) return Response.json({ data: [{ user_id: "99", username: ig.username }] });
 		if (path.endsWith("/99/media")) {
 			ig.created.push(Object.fromEntries(body));
 			return Response.json({ id: `c${ig.created.length}` });
@@ -88,7 +85,7 @@ describe("posting", () => {
 		await tick(env, AT - 15 * MIN);
 		await tick(env, AT);
 		expect(ig.created).toHaveLength(0);
-		expect((await readState(env)).lastError?.message).toContain("another Instagram account");
+		expect((await readState(env)).lastError?.message).toContain("no access to the Instagram account beeready.ing");
 	});
 
 	it("retries a failed publish with the same upload only", async () => {
@@ -138,7 +135,7 @@ describe("posting", () => {
 				if (name !== "get") return Reflect.get(target, name).bind(target);
 				return async (key: string) => {
 					const object = await target.get(key);
-					if (key === "token.json" && !opened) {
+					if (key === "state.json" && !opened) {
 						opened = true;
 						await target.put("state.json", JSON.stringify(await readState(env)));
 						await target.put("state.json", JSON.stringify({ ...(await readState(env)), lastRun: "other" }));
@@ -161,21 +158,6 @@ describe("posting", () => {
 	});
 });
 
-describe("token", () => {
-	it("refreshes weekly, stores it encrypted, and starts over with a new secret", async () => {
-		await tick(env, AT - 20 * DAY);
-		await tick(env, AT - 19 * DAY);
-		expect(ig.refreshed).toEqual([]);
-		await tick(env, AT - 12 * DAY);
-		await tick(env, AT - 4 * DAY);
-		expect(ig.refreshed).toEqual(["seed-token", "fresh-1"]);
-		expect(await (await env.SOCIAL.get("token.json"))!.text()).not.toMatch(/seed-token|fresh-/);
-		await tick({ ...env, IG_TOKEN: "second-seed" }, AT - 3 * DAY);
-		await tick({ ...env, IG_TOKEN: "second-seed" }, AT + 5 * DAY);
-		expect(ig.refreshed[2]).toBe("second-seed");
-	});
-});
-
 describe("web", () => {
 	const get = (path: string, init?: RequestInit) =>
 		worker.fetch(new Request(`https://poster.test${path}`, init) as never, env);
@@ -187,7 +169,7 @@ describe("web", () => {
 		expect([part.status, part.headers.get("content-range"), await part.text()]).toEqual([206, "bytes 2-4/10", "234"]);
 		const head = await get("/media/k3y-a.mp4", { method: "HEAD" });
 		expect([head.status, head.headers.get("content-length")]).toEqual([200, "10"]);
-		for (const path of ["/schedule.json", "/media/schedule.json", "/media/../token.json", "/media/none.mp4", "/"]) {
+		for (const path of ["/schedule.json", "/media/schedule.json", "/media/../state.json", "/media/none.mp4", "/"]) {
 			expect((await get(path)).status).toBe(404);
 		}
 	});

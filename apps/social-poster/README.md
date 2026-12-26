@@ -11,17 +11,16 @@ Every 5 minutes the Worker reads `schedule.json` from its private R2 bucket `bee
 - **Never twice:** one upload can only be published once, and after a publish call the Worker never makes another upload for that reel.
 - **Late:** a reel that is still not out 2 hours after its time is marked `missed`, not posted at an odd hour.
 - **Test:** when nothing is due, it test-uploads future files one by one (never published), so a file Instagram refuses shows up days before.
-- **One account only:** nothing is posted unless the token belongs to `IG_USERNAME`.
+- **One account only:** it posts only to `IG_USERNAME`, and only if the token has access to that account.
 
 `GET /status` shows the result per reel. The bucket is private; the Worker serves only `media/` files, by random name, because Instagram downloads the video from a web address.
 
 ## Setup (once)
 
 1. `cf r2 buckets create --name beeready-social --location-hint apac`, then `bun run deploy:prod`. Without a token the Worker posts nothing.
-2. In [Meta for Developers](https://developers.facebook.com/apps), the account owner creates a Business app, adds Instagram, adds the account under **API setup with Instagram login** and clicks **Generate token**. An app that serves only your own account needs no App Review.
-3. The owner saves the token as the secret `IG_TOKEN` on the Worker (Cloudflare dashboard > Workers > `beeready-social` > Settings > Variables and Secrets). It is never committed.
-
-The Worker refreshes the token weekly and keeps the new one encrypted in the bucket. To start over, save a new `IG_TOKEN`.
+2. In [Meta for Developers](https://developers.facebook.com/apps), the account owner creates an app with the use case **Manage messaging & content on Instagram** and connects the business portfolio that owns the Instagram account. New apps use Meta's [Unified login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started). An app that serves only your own account needs no App Review.
+3. In [Business settings](https://business.facebook.com/latest/settings/system_users), the owner adds a system user, assigns it the app and the Instagram account (content only), and generates a token: expiration **Never**, permissions `instagram_basic` and `instagram_content_publish` only.
+4. The owner saves the token as the secret `IG_TOKEN` on the Worker (Cloudflare dashboard > Workers > `beeready-social` > Settings > Variables and Secrets). It is never committed. To revoke it, remove the system user's tokens in Business settings.
 
 ## Add reels
 

@@ -1,6 +1,5 @@
-/** The few calls of Meta's "Instagram API with Instagram Login" that publishing a reel needs. */
-const HOST = "https://graph.instagram.com";
-const API = `${HOST}/v27.0`;
+/** The few calls of Meta's "Instagram API with Unified Login" that publishing a reel needs. */
+const API = "https://graph.facebook.com/v27.0";
 
 export type ContainerStatus = "IN_PROGRESS" | "FINISHED" | "PUBLISHED" | "ERROR" | "EXPIRED";
 
@@ -26,21 +25,16 @@ async function call<T>(url: string, params: Record<string, string>, method: "GET
 	return json;
 }
 
-export async function refreshToken(token: string): Promise<{ token: string; expiresInSeconds: number }> {
-	const r = await call<{ access_token: string; expires_in: number }>(
-		`${HOST}/refresh_access_token`,
-		{ grant_type: "ig_refresh_token", access_token: token },
+/** The id of the Instagram account with this name, if the token's system user is assigned to it. */
+export async function accountId(token: string, username: string): Promise<string> {
+	const r = await call<{ data?: { id: string; username: string }[] }>(
+		`${API}/me/assigned_instagram_accounts`,
+		{ fields: "id,username", limit: "100", access_token: token },
 		"GET",
 	);
-	return { token: r.access_token, expiresInSeconds: r.expires_in };
-}
-
-export async function account(token: string): Promise<{ id: string; username: string }> {
-	type Me = { user_id: string; username: string };
-	const r = await call<Partial<Me> & { data?: Me[] }>(`${API}/me`, { fields: "user_id,username", access_token: token }, "GET");
-	const me = r.data?.[0] ?? r;
-	if (!me.user_id || !me.username) throw new InstagramError("the account answer has no id or name");
-	return { id: String(me.user_id), username: me.username };
+	const found = r.data?.find((a) => a.username === username);
+	if (!found) throw new InstagramError(`the token has no access to the Instagram account ${username}`);
+	return found.id;
 }
 
 export async function createReel(

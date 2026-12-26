@@ -31,7 +31,6 @@ async function status(env: Env): Promise<Response> {
 		connected: Boolean(env.IG_TOKEN),
 		lastRun: state.lastRun ?? null,
 		lastError: state.lastError ?? null,
-		tokenExpiresAt: state.tokenExpiresAt ?? null,
 		reels: Object.fromEntries(
 			Object.entries(state.reels).map(([id, s]) => [
 				id,

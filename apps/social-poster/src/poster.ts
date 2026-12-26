@@ -1,6 +1,5 @@
 import type { Env } from "./env";
-import { account, containerStatus, createReel, publish, readBack } from "./instagram";
-import { currentToken } from "./token";
+import { accountId, containerStatus, createReel, publish, readBack } from "./instagram";
 
 /** One entry of schedule.json, written when a batch of reels is uploaded (README.md). */
 export interface Reel {
@@ -33,7 +32,6 @@ export interface State {
 	reels: Record<string, ReelState>;
 	lastRun?: string;
 	lastError?: { at: string; message: string };
-	tokenExpiresAt?: string | null;
 }
 
 const STATE_KEY = "state.json";
@@ -86,17 +84,15 @@ export async function tick(env: Env, now: number): Promise<void> {
 
 	state.lastRun = new Date(now).toISOString();
 	try {
-		const current = await currentToken(env, now);
-		if (current) {
-			state.tokenExpiresAt = current.expiresAt ? new Date(current.expiresAt).toISOString() : null;
+		const token = env.IG_TOKEN?.trim();
+		if (token) {
 			await store.save();
 			const step = due.length > 0 ? due : open.filter((r) => !stateOf(r).result && !stateOf(r).test?.result).slice(0, 1);
 			if (step.length > 0) {
-				const me = await account(current.token);
-				if (me.username !== env.IG_USERNAME) throw new Error("the token belongs to another Instagram account");
+				const account = await accountId(token, env.IG_USERNAME);
 				for (const reel of step) {
 					const run = due.length > 0 ? post : testUpload;
-					await run(env, store, reel, stateOf(reel), current.token, me.id, now);
+					await run(env, store, reel, stateOf(reel), token, account, now);
 				}
 			}
 		}
@@ -109,14 +105,14 @@ export async function tick(env: Env, now: number): Promise<void> {
 	await store.save();
 }
 
-function upload(env: Env, reel: Reel, token: string, accountId: string): Promise<string> {
+function upload(env: Env, reel: Reel, token: string, account: string): Promise<string> {
 	const url = (key: string) => `${env.PUBLIC_URL}/media/${key}`;
-	return createReel(token, accountId, { videoUrl: url(reel.video), coverUrl: url(reel.cover), caption: reel.caption });
+	return createReel(token, account, { videoUrl: url(reel.video), coverUrl: url(reel.cover), caption: reel.caption });
 }
 
-async function post(env: Env, store: Store, reel: Reel, s: ReelState, token: string, accountId: string, now: number) {
+async function post(env: Env, store: Store, reel: Reel, s: ReelState, token: string, account: string, now: number) {
 	if (!s.container) {
-		s.container = await upload(env, reel, token, accountId);
+		s.container = await upload(env, reel, token, account);
 		s.uploads = (s.uploads ?? 0) + 1;
 		await store.save();
 		return;
@@ -137,7 +133,7 @@ async function post(env: Env, store: Store, reel: Reel, s: ReelState, token: str
 
 	s.publishStartedAt = new Date(now).toISOString();
 	await store.save();
-	s.mediaId = await publish(token, accountId, s.container);
+	s.mediaId = await publish(token, account, s.container);
 	s.result = "published";
 	await store.save();
 
@@ -146,10 +142,10 @@ async function post(env: Env, store: Store, reel: Reel, s: ReelState, token: str
 	s.captionOk = (live.caption ?? "").trim() === reel.caption.trim();
 }
 
-async function testUpload(env: Env, store: Store, reel: Reel, s: ReelState, token: string, accountId: string) {
+async function testUpload(env: Env, store: Store, reel: Reel, s: ReelState, token: string, account: string) {
 	s.test ??= {};
 	if (!s.test.container) {
-		s.test.container = await upload(env, reel, token, accountId);
+		s.test.container = await upload(env, reel, token, account);
 		await store.save();
 		return;
 	}
