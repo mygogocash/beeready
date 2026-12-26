@@ -1,0 +1,30 @@
+# Social poster
+
+A small Cloudflare Worker (`beeready-social`) that publishes scheduled reels to BeeReady's own Instagram account through Meta's official [content publishing API](https://developers.facebook.com/docs/instagram-platform/content-publishing). It is separate from the app: no user data, no app binding.
+
+## How it works
+
+Every 5 minutes the Worker reads `schedule.json` from its private R2 bucket `beeready-social`.
+
+- **20 minutes before a reel's time** it gives Instagram the video, cover and caption. Nobody can see this upload.
+- **At the time** it publishes that upload, then reads the live reel back and compares the caption.
+- **Never twice:** one upload can only be published once, and after a publish call the Worker never makes another upload for that reel.
+- **Late:** a reel that is still not out 2 hours after its time is marked `missed`, not posted at an odd hour.
+- **Test:** when nothing is due, it test-uploads future files one by one (never published), so a file Instagram refuses shows up days before.
+- **One account only:** nothing is posted unless the token belongs to `IG_USERNAME`.
+
+`GET /status` shows the result per reel. The bucket is private; the Worker serves only `media/` files, by random name, because Instagram downloads the video from a web address.
+
+## Setup (once)
+
+1. `cf r2 buckets create --name beeready-social --location-hint apac`, then `bun run deploy:prod`. Without a token the Worker posts nothing.
+2. In [Meta for Developers](https://developers.facebook.com/apps), the account owner creates a Business app, adds Instagram, adds the account under **API setup with Instagram login** and clicks **Generate token**. An app that serves only your own account needs no App Review.
+3. The owner saves the token as the secret `IG_TOKEN` on the Worker (Cloudflare dashboard > Workers > `beeready-social` > Settings > Variables and Secrets). It is never committed.
+
+The Worker refreshes the token weekly and keeps the new one encrypted in the bucket. To start over, save a new `IG_TOKEN`.
+
+## Add reels
+
+Upload each video and cover as `media/<random>-<date>.mp4` / `.jpg`, then replace `schedule.json`: a list of `{ id, at, video, cover, caption }` (see `Reel` in `src/poster.ts`; `at` carries `+07:00`). Keep `state.json`: it records what is already posted. To stop everything, delete `IG_TOKEN`; to stop one reel, remove it from `schedule.json`.
+
+Captions must not contain a web address, and the videos and captions stay out of this public repository.

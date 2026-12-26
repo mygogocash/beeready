@@ -70,6 +70,9 @@ jobs:
       - name: Worker API tests (Vitest pool on workerd, local D1 and Durable Objects)
         working-directory: apps/worker
         run: bun run test
+      - name: Social poster tests (Vitest pool on workerd, local R2)
+        working-directory: apps/social-poster
+        run: bun run test
 
   test-admin:
     name: test (admin)
