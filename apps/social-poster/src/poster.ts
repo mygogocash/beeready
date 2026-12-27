@@ -1,21 +1,36 @@
 import type { Env } from "./env";
-import { accountId, containerStatus, createReel, publish, readBack } from "./instagram";
+import { accountId, containerStatus, createCarousel, createPicture, createReel, publish, readBack } from "./instagram";
 
-/** One entry of schedule.json, written when a batch of reels is uploaded (README.md). */
-export interface Reel {
-	/** The posting day, e.g. "2026-12-29". */
+interface Planned {
+	/** Unique and never reused, e.g. "2026-12-29" for that day's reel, "2026-12-29-trick" for its pictures. */
 	id: string;
 	/** Posting time with its offset, e.g. "2026-12-29T19:00:00+07:00". */
 	at: string;
-	/** Keys under media/ in the bucket; each starts with a random part, so nobody can guess it. */
-	video: string;
-	cover: string;
 	caption: string;
 }
 
-interface ReelState {
-	/** Instagram's upload of the video, not visible to anyone until it is published. */
+/** Media are keys under media/ in the bucket; each starts with a random part, so nobody can guess it. */
+export interface Reel extends Planned {
+	video: string;
+	cover: string;
+}
+
+/** Several pictures in one post: JPEG, all the same shape, in the order people swipe them. */
+export interface Pictures extends Planned {
+	images: string[];
+}
+
+/** One entry of schedule.json, written when a batch is uploaded (README.md). */
+export type Entry = Reel | Pictures;
+
+/** What Instagram holds of an entry, not visible to anyone until it is published. */
+interface Upload {
+	/** The pictures of a set, uploaded one step before the post that joins them. */
+	pictures?: string[];
 	container?: string;
+}
+
+interface EntryState extends Upload {
 	uploads?: number;
 	/** Set just before the publish call: from here on, no second upload is ever made. */
 	publishStartedAt?: string;
@@ -25,11 +40,12 @@ interface ReelState {
 	/** Whether the live caption equals the planned one. */
 	captionOk?: boolean;
 	/** The early test upload that proves Instagram accepts the file. It is never published. */
-	test?: { container?: string; result?: "ok" | "failed" };
+	test?: Upload & { result?: "ok" | "failed" };
 }
 
 export interface State {
-	reels: Record<string, ReelState>;
+	/** Every entry by id, pictures too; the name is from when there were only reels. */
+	reels: Record<string, EntryState>;
 	lastRun?: string;
 	lastError?: { at: string; message: string };
 }
@@ -38,7 +54,7 @@ const STATE_KEY = "state.json";
 const MINUTE = 60_000;
 /** Instagram needs a minute or so to process a video; upload this long before the posting time. */
 const UPLOAD_LEAD = 20 * MINUTE;
-/** After this, a reel is marked missed rather than posted at an odd hour. */
+/** After this, an entry is marked missed rather than posted at an odd hour. */
 const LATE_LIMIT = 120 * MINUTE;
 const MAX_UPLOADS = 4;
 
@@ -70,19 +86,25 @@ export async function readState(env: Env): Promise<State> {
 	return (await Store.open(env.SOCIAL)).state;
 }
 
-/** One cron run: moves the due reel one step forward, or tests one future file when none is due. */
+/** One cron run: moves the due entries one step forward, or tests one future file when none is due. */
 export async function tick(env: Env, now: number): Promise<void> {
-	const schedule = await (await env.SOCIAL.get("schedule.json"))?.json<Reel[]>();
+	const schedule = await (await env.SOCIAL.get("schedule.json"))?.json<Entry[]>();
 	if (!schedule) return;
 	const store = await Store.open(env.SOCIAL);
 	const { state } = store;
-	const stateOf = (reel: Reel) => (state.reels[reel.id] ??= {});
+	const stateOf = (entry: Entry) => (state.reels[entry.id] ??= {});
 
 	const open = schedule.filter((r) => !state.reels[r.id]?.result);
-	for (const reel of open.filter((r) => now > Date.parse(r.at) + LATE_LIMIT)) stateOf(reel).result = "missed";
+	for (const entry of open.filter((r) => now > Date.parse(r.at) + LATE_LIMIT)) stateOf(entry).result = "missed";
 	const due = open.filter((r) => !stateOf(r).result && now >= Date.parse(r.at) - UPLOAD_LEAD);
 
 	state.lastRun = new Date(now).toISOString();
+	// Kept until the next one, so a check hours later still sees what went wrong.
+	const failed = (e: unknown) => {
+		const message = e instanceof Error ? e.message : String(e);
+		state.lastError = { at: new Date(now).toISOString(), message };
+		console.error("social poster", message);
+	};
 	try {
 		const token = env.IG_TOKEN?.trim();
 		if (token) {
@@ -90,30 +112,47 @@ export async function tick(env: Env, now: number): Promise<void> {
 			const step = due.length > 0 ? due : open.filter((r) => !stateOf(r).result && !stateOf(r).test?.result).slice(0, 1);
 			if (step.length > 0) {
 				const account = await accountId(token, env.IG_USERNAME);
-				for (const reel of step) {
+				for (const entry of step) {
 					const run = due.length > 0 ? post : testUpload;
-					await run(env, store, reel, stateOf(reel), token, account, now);
+					// One entry's trouble must not hold up another one that is due.
+					await run(env, store, entry, stateOf(entry), token, account, now).catch(failed);
 				}
 			}
 		}
 	} catch (e) {
-		// Kept until the next one, so a check hours later still sees what went wrong.
-		const message = e instanceof Error ? e.message : String(e);
-		state.lastError = { at: new Date(now).toISOString(), message };
-		console.error("social poster", message);
+		failed(e);
 	}
 	await store.save();
 }
 
-function upload(env: Env, reel: Reel, token: string, account: string): Promise<string> {
+/** Takes the upload one step further. Pictures need two steps: each picture, then the post that joins them. */
+async function upload(env: Env, entry: Entry, u: Upload, token: string, account: string): Promise<void> {
 	const url = (key: string) => `${env.PUBLIC_URL}/media/${key}`;
-	return createReel(token, account, { videoUrl: url(reel.video), coverUrl: url(reel.cover), caption: reel.caption });
+	if ("video" in entry) {
+		u.container = await createReel(token, account, {
+			videoUrl: url(entry.video),
+			coverUrl: url(entry.cover),
+			caption: entry.caption,
+		});
+	} else if (!u.pictures) {
+		u.pictures = await Promise.all(entry.images.map((key) => createPicture(token, account, url(key))));
+	} else {
+		const states = await Promise.all(u.pictures.map((id) => containerStatus(token, id)));
+		const bad = states.find((s) => s !== "FINISHED" && s !== "IN_PROGRESS");
+		if (bad) {
+			delete u.pictures;
+			throw new Error(`${entry.id}: picture upload ${bad}`);
+		}
+		if (states.every((s) => s === "FINISHED")) {
+			u.container = await createCarousel(token, account, u.pictures, entry.caption);
+		}
+	}
 }
 
-async function post(env: Env, store: Store, reel: Reel, s: ReelState, token: string, account: string, now: number) {
+async function post(env: Env, store: Store, entry: Entry, s: EntryState, token: string, account: string, now: number) {
 	if (!s.container) {
-		s.container = await upload(env, reel, token, account);
-		s.uploads = (s.uploads ?? 0) + 1;
+		await upload(env, entry, s, token, account);
+		if (s.container) s.uploads = (s.uploads ?? 0) + 1;
 		await store.save();
 		return;
 	}
@@ -124,12 +163,15 @@ async function post(env: Env, store: Store, reel: Reel, s: ReelState, token: str
 		return;
 	}
 	if (status === "ERROR" || status === "EXPIRED") {
-		// After a publish call the reel may be live, so a new upload could post it twice: stop.
+		// After a publish call the post may be live, so a new upload could post it twice: stop.
 		if (s.publishStartedAt || (s.uploads ?? 0) >= MAX_UPLOADS) s.result = "failed";
-		else delete s.container;
-		throw new Error(`reel ${reel.id}: upload ${status}`);
+		else {
+			delete s.container;
+			delete s.pictures;
+		}
+		throw new Error(`${entry.id}: upload ${status}`);
 	}
-	if (status !== "FINISHED" || now < Date.parse(reel.at)) return;
+	if (status !== "FINISHED" || now < Date.parse(entry.at)) return;
 
 	s.publishStartedAt = new Date(now).toISOString();
 	await store.save();
@@ -139,13 +181,13 @@ async function post(env: Env, store: Store, reel: Reel, s: ReelState, token: str
 
 	const live = await readBack(token, s.mediaId);
 	s.permalink = live.permalink;
-	s.captionOk = (live.caption ?? "").trim() === reel.caption.trim();
+	s.captionOk = (live.caption ?? "").trim() === entry.caption.trim();
 }
 
-async function testUpload(env: Env, store: Store, reel: Reel, s: ReelState, token: string, account: string) {
+async function testUpload(env: Env, store: Store, entry: Entry, s: EntryState, token: string, account: string) {
 	s.test ??= {};
 	if (!s.test.container) {
-		s.test.container = await upload(env, reel, token, account);
+		await upload(env, entry, s.test, token, account);
 		await store.save();
 		return;
 	}
@@ -153,6 +195,6 @@ async function testUpload(env: Env, store: Store, reel: Reel, s: ReelState, toke
 	if (status === "FINISHED") s.test.result = "ok";
 	else if (status !== "IN_PROGRESS") {
 		s.test.result = "failed";
-		throw new Error(`reel ${reel.id}: test upload ${status}`);
+		throw new Error(`${entry.id}: test upload ${status}`);
 	}
 }
