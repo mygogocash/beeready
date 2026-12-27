@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Env } from "../src/env";
 import worker from "../src/index";
-import { type Reel, readState, tick } from "../src/poster";
+import { type Pictures, type Reel, readState, tick } from "../src/poster";
 
 const env: Env = { ...(testEnv as unknown as Env), IG_TOKEN: "seed-token" };
 const AT = Date.parse("2026-12-29T19:00:00+07:00");
@@ -22,12 +22,14 @@ const ig = {
 	username: "beeready.ing",
 	status: "FINISHED",
 	publishFails: false,
+	/** A media key Instagram refuses to take. */
+	refuse: "",
 	created: [] as Record<string, string>[],
 	published: [] as string[],
 };
 
 beforeEach(async () => {
-	Object.assign(ig, { username: "beeready.ing", status: "FINISHED", publishFails: false, created: [], published: [] });
+	Object.assign(ig, { username: "beeready.ing", status: "FINISHED", publishFails: false, refuse: "", created: [], published: [] });
 	for (const o of (await env.SOCIAL.list()).objects) await env.SOCIAL.delete(o.key);
 	await env.SOCIAL.put("schedule.json", JSON.stringify([reel]));
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -38,6 +40,9 @@ beforeEach(async () => {
 			return Response.json({ data: [{ id: "11", username: "other" }, { id: "99", username: ig.username }] });
 		}
 		if (path.endsWith("/99/media")) {
+			if (ig.refuse && body.get("video_url")?.endsWith(ig.refuse)) {
+				return Response.json({ error: { code: 9004, message: "refused" } }, { status: 400 });
+			}
 			ig.created.push(Object.fromEntries(body));
 			return Response.json({ id: `c${ig.created.length}` });
 		}
@@ -155,6 +160,67 @@ describe("posting", () => {
 		expect(ig.created).toHaveLength(1);
 		expect(ig.published).toEqual([]);
 		expect((await stateOf())?.test?.result).toBe("ok");
+	});
+});
+
+describe("two pictures in one post", () => {
+	const trick: Pictures = {
+		id: "2026-12-29-trick",
+		at: "2026-12-29T20:00:00+07:00",
+		images: ["k3y-trick-1.jpg", "k3y-trick-2.jpg"],
+		caption: reel.caption,
+	};
+	const TRICK_AT = Date.parse(trick.at);
+	const trickState = async () => (await readState(env)).reels[trick.id];
+	beforeEach(() => env.SOCIAL.put("schedule.json", JSON.stringify([trick])));
+
+	it("uploads the pictures, joins them in order, and posts once at the time", async () => {
+		await tick(env, TRICK_AT - 20 * MIN);
+		expect(ig.created.map((c) => [c.image_url, c.is_carousel_item, c.caption])).toEqual([
+			["https://poster.test/media/k3y-trick-1.jpg", "true", undefined],
+			["https://poster.test/media/k3y-trick-2.jpg", "true", undefined],
+		]);
+		await tick(env, TRICK_AT - 15 * MIN);
+		expect(ig.created[2]).toMatchObject({ media_type: "CAROUSEL", children: "c1,c2", caption: trick.caption });
+		await tick(env, TRICK_AT - 10 * MIN);
+		expect(ig.published).toEqual([]);
+		await tick(env, TRICK_AT);
+		await tick(env, TRICK_AT + 5 * MIN);
+		expect(ig.created).toHaveLength(3);
+		expect(ig.published).toEqual(["c3"]);
+		expect(await trickState()).toMatchObject({ result: "published", captionOk: true });
+	});
+
+	it("waits for unfinished pictures and starts over after a refused one", async () => {
+		await tick(env, TRICK_AT - 20 * MIN);
+		ig.status = "IN_PROGRESS";
+		await tick(env, TRICK_AT - 15 * MIN);
+		expect(ig.created).toHaveLength(2);
+		ig.status = "ERROR";
+		await tick(env, TRICK_AT - 10 * MIN);
+		expect((await readState(env)).lastError?.message).toContain("picture upload ERROR");
+		ig.status = "FINISHED";
+		await tick(env, TRICK_AT - 5 * MIN);
+		await tick(env, TRICK_AT);
+		expect(ig.created[4]).toMatchObject({ children: "c3,c4" });
+		await tick(env, TRICK_AT + 5 * MIN);
+		expect(ig.published).toEqual(["c5"]);
+	});
+
+	it("tests a future set without publishing it", async () => {
+		for (const minutes of [0, 5, 10, 15]) await tick(env, TRICK_AT - DAY + minutes * MIN);
+		expect(ig.created).toHaveLength(3);
+		expect(ig.published).toEqual([]);
+		expect((await trickState())?.test?.result).toBe("ok");
+	});
+
+	it("still posts when another due entry keeps failing", async () => {
+		const broken = { ...reel, id: "broken", at: trick.at, video: "refused.mp4" };
+		await env.SOCIAL.put("schedule.json", JSON.stringify([broken, trick]));
+		ig.refuse = "refused.mp4";
+		for (const minutes of [-20, -15, 0]) await tick(env, TRICK_AT + minutes * MIN);
+		expect((await trickState())?.result).toBe("published");
+		expect((await readState(env)).reels.broken?.result).toBeUndefined();
 	});
 });
 

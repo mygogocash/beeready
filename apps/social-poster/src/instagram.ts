@@ -1,4 +1,4 @@
-/** The few calls of Meta's "Instagram API with Unified Login" that publishing a reel needs. */
+/** The few calls of Meta's "Instagram API with Unified Login" that publishing a reel or a set of pictures needs. */
 const API = "https://graph.facebook.com/v27.0";
 
 export type ContainerStatus = "IN_PROGRESS" | "FINISHED" | "PUBLISHED" | "ERROR" | "EXPIRED";
@@ -54,6 +54,26 @@ export async function createReel(
 			is_ai_generated: "true",
 			access_token: token,
 		},
+		"POST",
+	);
+	return r.id;
+}
+
+/** One picture of a set. It gets its caption and becomes visible only through createCarousel. */
+export async function createPicture(token: string, accountId: string, imageUrl: string): Promise<string> {
+	const r = await call<{ id: string }>(
+		`${API}/${accountId}/media`,
+		{ image_url: imageUrl, is_carousel_item: "true", access_token: token },
+		"POST",
+	);
+	return r.id;
+}
+
+/** One post out of several finished pictures, in this order. */
+export async function createCarousel(token: string, accountId: string, pictures: string[], caption: string): Promise<string> {
+	const r = await call<{ id: string }>(
+		`${API}/${accountId}/media`,
+		{ media_type: "CAROUSEL", children: pictures.join(","), caption, access_token: token },
 		"POST",
 	);
 	return r.id;
