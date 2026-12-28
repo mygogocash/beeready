@@ -57,11 +57,15 @@ export interface State {
 	lastError?: { at: string; message: string };
 	/** What the Facebook side found: Page name, its scheduled posts, and the one-time check. */
 	fb?: FbState;
+	/** Read-only Instagram check every 30 minutes, so a blocked key shows up in /status before a post is due. */
+	igHealth?: { at: string; ok: boolean; message?: string };
 }
 
 export interface FbState {
 	page?: string;
 	scheduled?: { at: string; pictures: number; kind: string; mine: boolean; pairLine: boolean }[];
+	/** After a Facebook error the Worker leaves Facebook alone until then, so a block is not hit every 5 minutes. */
+	pausedUntil?: string;
 	selfTest?: { v?: number; attempts: number; result?: "ok" | "failed"; message?: string; leftover?: string[] };
 	lastError?: { at: string; message: string };
 }
@@ -141,10 +145,21 @@ export async function tick(env: Env, now: number): Promise<void> {
 	} catch (e) {
 		failed(e);
 	}
+	const igToken = env.IG_TOKEN?.trim();
+	if (igToken && (!state.igHealth || now - Date.parse(state.igHealth.at) >= 29 * MINUTE)) {
+		const at = new Date(now).toISOString();
+		state.igHealth = await accountId(igToken, env.IG_USERNAME).then(
+			() => ({ at, ok: true }),
+			(e: unknown) => ({ at, ok: false, message: e instanceof Error ? e.message : String(e) }),
+		);
+	}
 	try {
-		await facebookTick(env, store, everything.filter(isFacebook) as Pictures[], now);
+		if (!state.fb?.pausedUntil || now >= Date.parse(state.fb.pausedUntil)) {
+			await facebookTick(env, store, everything.filter(isFacebook) as Pictures[], now);
+		}
 	} catch (e) {
 		state.fb ??= {};
+		state.fb.pausedUntil = new Date(now + 30 * MINUTE).toISOString();
 		state.fb.lastError = { at: new Date(now).toISOString(), message: e instanceof Error ? e.message : String(e) };
 		console.error("social poster facebook", state.fb.lastError.message);
 	}
