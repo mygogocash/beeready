@@ -22,6 +22,7 @@ export default defineConfig((ctx) => {
 					SOCIAL: bindings.r2({ name: "beeready-social-test" }),
 					PUBLIC_URL: bindings.text("https://poster.test"),
 					IG_USERNAME: bindings.text("beeready.ing"),
+					FB_PAGE_NAME: bindings.text("BeeReady"),
 				},
 			},
 		};
@@ -41,6 +42,8 @@ export default defineConfig((ctx) => {
 				PUBLIC_URL: bindings.text("https://beeready-social.myinternal.workers.dev"),
 				// Nothing is posted if the token belongs to any other account.
 				IG_USERNAME: bindings.text("beeready.ing"),
+				// Facebook is scheduled only on the one Page whose name contains this.
+				FB_PAGE_NAME: bindings.text("BeeReady"),
 			},
 			triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })],
 		},

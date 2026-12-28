@@ -5,7 +5,7 @@ import type { Env } from "../src/env";
 import worker from "../src/index";
 import { type Pictures, type Reel, readState, tick } from "../src/poster";
 
-const env: Env = { ...(testEnv as unknown as Env), IG_TOKEN: "seed-token" };
+const env: Env = { ...(testEnv as unknown as Env), IG_TOKEN: "seed-token", FB_PAGE_NAME: "BeeReady" };
 const AT = Date.parse("2026-12-29T19:00:00+07:00");
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -246,5 +246,78 @@ describe("web", () => {
 		const text = await (await get("/status")).text();
 		expect(JSON.parse(text)).toMatchObject({ connected: true, reels: { [reel.id]: { result: "published" } } });
 		expect(text).not.toMatch(/k3y|seed-token|คำถาม/);
+	});
+});
+
+describe("facebook", () => {
+	const NOW = Date.parse("2026-12-28T20:00:00+07:00");
+	const trick: Pictures = {
+		id: "2027-01-05-trick-fb",
+		at: "2027-01-05T20:00:00+07:00",
+		images: ["k3y-trick-1.jpg", "k3y-trick-2.jpg"],
+		caption: "คำถามวันนี้ 🐝",
+		target: "facebook",
+	};
+	const fbEnv: Env = { ...env, IG_TOKEN: undefined, FB_TOKEN: "fb-seed", FB_PAGE_NAME: "BeeReady" };
+	const fb = { calls: [] as string[], scheduled: [] as { id: string; message?: string; scheduled_publish_time: number }[], deleted: [] as string[], deleteFails: false };
+
+	beforeEach(async () => {
+		Object.assign(fb, { calls: [], scheduled: [], deleted: [], deleteFails: false });
+		await env.SOCIAL.put("schedule.json", JSON.stringify([trick]));
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+			const url = new URL(String(input));
+			const body = new URLSearchParams(String(init?.body ?? ""));
+			const method = init?.method ?? "GET";
+			fb.calls.push(`${method} ${url.pathname}`);
+			if (url.pathname.endsWith("/me/accounts")) {
+				return Response.json({ data: [{ id: "7", name: "Other page", access_token: "x" }, { id: "5", name: "BeeReady ครู", access_token: "page-token" }] });
+			}
+			if (url.pathname.endsWith("/5/scheduled_posts")) return Response.json({ data: fb.scheduled });
+			if (url.pathname.endsWith("/5/photos")) return Response.json({ id: `ph${fb.calls.length}` });
+			if (url.pathname.endsWith("/5/feed")) {
+				const id = `5_post${fb.calls.length}`;
+				fb.scheduled.push({ id, message: body.get("message") ?? "", scheduled_publish_time: Number(body.get("scheduled_publish_time")) });
+				return Response.json({ id });
+			}
+			if (method === "DELETE") {
+				if (fb.deleteFails) return Response.json({ error: { code: 200, message: "no permission" } }, { status: 403 });
+				fb.deleted.push(url.pathname.slice(1).replace(/^v27\.0\//, ""));
+				return Response.json({ success: true });
+			}
+			return Response.json({ error: { code: 1, message: "unexpected" } }, { status: 400 });
+		});
+	});
+
+	it("proves the key once with a far-off test post it deletes, then schedules the pair", async () => {
+		await tick(fbEnv, NOW);
+		const state = await readState(fbEnv);
+		expect(state.fb?.selfTest).toMatchObject({ result: "ok" });
+		expect(fb.deleted).toHaveLength(2);
+		expect(state.reels[trick.id]).toMatchObject({ result: "scheduled" });
+		expect(fb.scheduled.filter((p) => p.message === trick.caption)).toHaveLength(1);
+		await tick(fbEnv, NOW + 5 * MIN);
+		expect(fb.scheduled.filter((p) => p.message === trick.caption)).toHaveLength(1);
+	});
+
+	it("schedules nothing more than 25 days ahead and never touches Instagram", async () => {
+		await env.SOCIAL.put("schedule.json", JSON.stringify([{ ...trick, at: "2027-03-01T20:00:00+07:00" }]));
+		await tick({ ...fbEnv, IG_TOKEN: "seed-token" }, NOW);
+		expect(fb.scheduled.filter((p) => p.message === trick.caption)).toHaveLength(0);
+		expect(ig.created).toHaveLength(0);
+	});
+
+	it("does not schedule when the test post cannot be deleted, and says why", async () => {
+		fb.deleteFails = true;
+		await tick(fbEnv, NOW);
+		const state = await readState(fbEnv);
+		expect(state.fb?.selfTest?.message).toContain("no permission");
+		expect(state.fb?.selfTest?.leftover?.length).toBeGreaterThan(0);
+		expect(state.reels[trick.id]?.result).toBeUndefined();
+	});
+
+	it("does nothing without a token and leaves Instagram entries alone", async () => {
+		await tick({ ...fbEnv, FB_TOKEN: undefined }, NOW);
+		expect(fb.calls).toEqual([]);
+		expect((await readState(env)).reels[trick.id]).toBeUndefined();
 	});
 });

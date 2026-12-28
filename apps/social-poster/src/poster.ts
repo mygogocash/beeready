@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { findPage, listScheduled, type Page, remove, schedulePost, uploadPhoto } from "./facebook";
 import { accountId, containerStatus, createCarousel, createPicture, createReel, publish, readBack } from "./instagram";
 
 interface Planned {
@@ -18,6 +19,8 @@ export interface Reel extends Planned {
 /** Several pictures in one post: JPEG, all the same shape, in the order people swipe them. */
 export interface Pictures extends Planned {
 	images: string[];
+	/** "facebook" = scheduled on the Facebook Page (Meta publishes it by itself); absent = Instagram. */
+	target?: "facebook";
 }
 
 /** One entry of schedule.json, written when a batch is uploaded (README.md). */
@@ -34,7 +37,11 @@ interface EntryState extends Upload {
 	uploads?: number;
 	/** Set just before the publish call: from here on, no second upload is ever made. */
 	publishStartedAt?: string;
-	result?: "published" | "missed" | "failed";
+	result?: "published" | "missed" | "failed" | "scheduled";
+	/** Facebook only: set just before the schedule call, so a retry looks for the post before making another. */
+	fbStartedAt?: string;
+	/** Facebook only: the scheduled post, which Meta publishes at the time. */
+	fbPost?: string;
 	mediaId?: string;
 	permalink?: string;
 	/** Whether the live caption equals the planned one. */
@@ -47,6 +54,15 @@ export interface State {
 	/** Every entry by id, pictures too; the name is from when there were only reels. */
 	reels: Record<string, EntryState>;
 	lastRun?: string;
+	lastError?: { at: string; message: string };
+	/** What the Facebook side found: Page name, its scheduled posts, and the one-time check. */
+	fb?: FbState;
+}
+
+export interface FbState {
+	page?: string;
+	scheduled?: { at: string; pictures: number }[];
+	selfTest?: { attempts: number; result?: "ok" | "failed"; message?: string; leftover?: string[] };
 	lastError?: { at: string; message: string };
 }
 
@@ -88,8 +104,10 @@ export async function readState(env: Env): Promise<State> {
 
 /** One cron run: moves the due entries one step forward, or tests one future file when none is due. */
 export async function tick(env: Env, now: number): Promise<void> {
-	const schedule = await (await env.SOCIAL.get("schedule.json"))?.json<Entry[]>();
-	if (!schedule) return;
+	const everything = await (await env.SOCIAL.get("schedule.json"))?.json<Entry[]>();
+	if (!everything) return;
+	const isFacebook = (e: Entry) => "target" in e && e.target === "facebook";
+	const schedule = everything.filter((e) => !isFacebook(e));
 	const store = await Store.open(env.SOCIAL);
 	const { state } = store;
 	const stateOf = (entry: Entry) => (state.reels[entry.id] ??= {});
@@ -122,6 +140,89 @@ export async function tick(env: Env, now: number): Promise<void> {
 	} catch (e) {
 		failed(e);
 	}
+	try {
+		await facebookTick(env, store, everything.filter(isFacebook) as Pictures[], now);
+	} catch (e) {
+		state.fb ??= {};
+		state.fb.lastError = { at: new Date(now).toISOString(), message: e instanceof Error ? e.message : String(e) };
+		console.error("social poster facebook", state.fb.lastError.message);
+	}
+	await store.save();
+}
+
+/** Facebook schedules by itself: pictures go up unpublished, then one post with a publish time, up to 25 days ahead. */
+async function facebookTick(env: Env, store: Store, entries: Pictures[], now: number): Promise<void> {
+	const token = env.FB_TOKEN?.trim();
+	if (!token) return;
+	const { state } = store;
+	const fb = (state.fb ??= {});
+	const page = await findPage(token, env.FB_PAGE_NAME);
+	fb.page = page.name;
+	const url = (key: string) => `${env.PUBLIC_URL}/media/${key}`;
+	const waiting = await listScheduled(page);
+	fb.scheduled = waiting.map((p) => ({ at: new Date(p.at * 1000).toISOString(), pictures: p.pictures }));
+
+	// One-time proof that this key can schedule and delete, with a far-off post that is removed at once.
+	const sample = (await (await env.SOCIAL.get("schedule.json"))?.json<Entry[]>())?.find((e): e is Pictures => "images" in e);
+	const t = (fb.selfTest ??= { attempts: 0 });
+	if (!t.result && t.attempts < 3 && sample) {
+		t.attempts++;
+		await store.save();
+		const made: string[] = [];
+		try {
+			const photo = await uploadPhoto(page, url(sample.images[0]));
+			made.push(photo);
+			const post = await schedulePost(page, [photo], "test, please ignore", now + 20 * 86_400_000);
+			made.push(post);
+			for (const id of [post, photo]) {
+				await remove(page, id);
+				made.splice(made.indexOf(id), 1);
+			}
+			t.result = "ok";
+			delete t.leftover;
+		} catch (e) {
+			t.result = t.attempts >= 3 ? "failed" : undefined;
+			t.message = e instanceof Error ? e.message : String(e);
+			if (made.length > 0) t.leftover = made;
+		}
+		await store.save();
+	}
+
+	for (const entry of entries) {
+		const s = (state.reels[entry.id] ??= {});
+		if (s.result) continue;
+		const at = Date.parse(entry.at);
+		if (at - now < 12 * MINUTE) {
+			s.result = "missed";
+			continue;
+		}
+		if (at - now > 25 * 86_400_000 || t.result !== "ok") continue;
+		await scheduleEntry(page, store, entry, s, waiting, at, url);
+	}
+}
+
+async function scheduleEntry(
+	page: Page,
+	store: Store,
+	entry: Pictures,
+	s: EntryState,
+	waiting: { id: string; at: number; message: string }[],
+	at: number,
+	url: (key: string) => string,
+): Promise<void> {
+	if (s.fbStartedAt && !s.fbPost) {
+		// An earlier run may have scheduled it without hearing back: adopt that post instead of making a second one.
+		const same = waiting.find((p) => p.at === Math.floor(at / 1000) && p.message.trim() === entry.caption.trim());
+		if (same) s.fbPost = same.id;
+	}
+	if (!s.fbPost) {
+		s.pictures ??= await Promise.all(entry.images.map((key) => uploadPhoto(page, url(key))));
+		await store.save();
+		s.fbStartedAt = new Date().toISOString();
+		await store.save();
+		s.fbPost = await schedulePost(page, s.pictures, entry.caption, at);
+	}
+	s.result = "scheduled";
 	await store.save();
 }
 
