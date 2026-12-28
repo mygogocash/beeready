@@ -174,10 +174,11 @@ async function facebookTick(env: Env, store: Store, entries: Pictures[], now: nu
 			made.push(photo);
 			const post = await schedulePost(page, [photo], "test, please ignore", now + 20 * 86_400_000);
 			made.push(post);
-			for (const id of [post, photo]) {
-				await remove(page, id);
-				made.splice(made.indexOf(id), 1);
-			}
+			await remove(page, post);
+			made.splice(made.indexOf(post), 1);
+			// Deleting the post already takes its unpublished picture with it, and Meta then refuses the picture's own delete.
+			await remove(page, photo).catch(() => undefined);
+			made.splice(0);
 			t.result = "ok";
 			delete t.leftover;
 		} catch (e) {
