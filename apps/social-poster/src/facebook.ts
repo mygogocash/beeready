@@ -73,6 +73,8 @@ export interface ScheduledPost {
 	/** Unix seconds. */
 	at: number;
 	pictures: number;
+	/** What the first attachment is, e.g. "album" or "photo", to tell a pair from a single picture. */
+	kind: string;
 	message: string;
 }
 
@@ -82,14 +84,14 @@ export async function listScheduled(page: Page): Promise<ScheduledPost[]> {
 	let url: string | undefined;
 	for (let i = 0; i < 5; i++) {
 		const r: {
-			data?: { id: string; message?: string; scheduled_publish_time?: number | string; attachments?: { data?: { subattachments?: { data?: unknown[] } }[] } }[];
+			data?: { id: string; message?: string; scheduled_publish_time?: number | string; attachments?: { data?: { media_type?: string; subattachments?: { data?: unknown[] } }[] } }[];
 			paging?: { next?: string };
 		} = url
 			? await fetch(url, { signal: AbortSignal.timeout(25_000) }).then((x) => x.json())
 			: await call(
 					`${page.id}/scheduled_posts`,
 					{
-						fields: "id,message,scheduled_publish_time,attachments{subattachments.limit(10){id}}",
+						fields: "id,message,scheduled_publish_time,attachments{media_type,subattachments.limit(10){media_type}}",
 						limit: "50",
 						access_token: page.token,
 					},
@@ -101,6 +103,7 @@ export async function listScheduled(page: Page): Promise<ScheduledPost[]> {
 				id: p.id,
 				at: Number(p.scheduled_publish_time ?? 0),
 				pictures: first?.subattachments?.data?.length ?? (first ? 1 : 0),
+				kind: first?.media_type ?? "none",
 				message: p.message ?? "",
 			});
 		}
