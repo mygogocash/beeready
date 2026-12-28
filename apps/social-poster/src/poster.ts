@@ -61,7 +61,7 @@ export interface State {
 
 export interface FbState {
 	page?: string;
-	scheduled?: { at: string; pictures: number }[];
+	scheduled?: { at: string; pictures: number; kind: string; mine: boolean; pairLine: boolean }[];
 	selfTest?: { v?: number; attempts: number; result?: "ok" | "failed"; message?: string; leftover?: string[] };
 	lastError?: { at: string; message: string };
 }
@@ -161,7 +161,15 @@ async function facebookTick(env: Env, store: Store, entries: Pictures[], now: nu
 	fb.page = page.name;
 	const url = (key: string) => `${env.PUBLIC_URL}/media/${key}`;
 	const waiting = await listScheduled(page);
-	fb.scheduled = waiting.map((p) => ({ at: new Date(p.at * 1000).toISOString(), pictures: p.pictures }));
+	const mine = new Set(Object.values(state.reels).flatMap((r) => (r.fbPost ? [r.fbPost] : [])));
+	// "pairLine" = the caption says the answer is on picture 2, i.e. it is one of the new two-picture posts.
+	fb.scheduled = waiting.map((p) => ({
+		at: new Date(p.at * 1000).toISOString(),
+		pictures: p.pictures,
+		kind: p.kind,
+		mine: mine.has(p.id),
+		pairLine: p.message.includes("ภาพที่ 2"),
+	}));
 
 	// One-time proof that this key can schedule and delete, with a far-off post that is removed at once.
 	const sample = (await (await env.SOCIAL.get("schedule.json"))?.json<Entry[]>())?.find((e): e is Pictures => "images" in e);
