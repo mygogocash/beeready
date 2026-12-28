@@ -62,7 +62,7 @@ export interface State {
 export interface FbState {
 	page?: string;
 	scheduled?: { at: string; pictures: number }[];
-	selfTest?: { attempts: number; result?: "ok" | "failed"; message?: string; leftover?: string[] };
+	selfTest?: { v?: number; attempts: number; result?: "ok" | "failed"; message?: string; leftover?: string[] };
 	lastError?: { at: string; message: string };
 }
 
@@ -73,6 +73,7 @@ const UPLOAD_LEAD = 20 * MINUTE;
 /** After this, an entry is marked missed rather than posted at an odd hour. */
 const LATE_LIMIT = 120 * MINUTE;
 const MAX_UPLOADS = 4;
+const SELF_TEST_VERSION = 2;
 
 class Store {
 	private constructor(
@@ -164,7 +165,9 @@ async function facebookTick(env: Env, store: Store, entries: Pictures[], now: nu
 
 	// One-time proof that this key can schedule and delete, with a far-off post that is removed at once.
 	const sample = (await (await env.SOCIAL.get("schedule.json"))?.json<Entry[]>())?.find((e): e is Pictures => "images" in e);
-	const t = (fb.selfTest ??= { attempts: 0 });
+	// Bumped when the test itself was wrong, so an earlier "failed" does not stand.
+	if (fb.selfTest?.v !== SELF_TEST_VERSION) fb.selfTest = { v: SELF_TEST_VERSION, attempts: 0 };
+	const t = fb.selfTest;
 	if (!t.result && t.attempts < 3 && sample) {
 		t.attempts++;
 		await store.save();
