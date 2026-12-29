@@ -88,6 +88,16 @@ export async function containerStatus(token: string, containerId: string): Promi
 	return r.status_code;
 }
 
+/** Meta's own words for why a container is in ERROR. Only the text, never the request. */
+export async function containerReason(token: string, containerId: string): Promise<string> {
+	try {
+		const r = await call<{ status?: string }>(`${API}/${containerId}`, { fields: "status", access_token: token }, "GET");
+		return (r.status ?? "no reason given").slice(0, 300);
+	} catch (error) {
+		return `reason not readable (${error instanceof Error ? error.message : "error"})`.slice(0, 300);
+	}
+}
+
 export async function publish(token: string, accountId: string, containerId: string): Promise<string> {
 	const r = await call<{ id: string }>(
 		`${API}/${accountId}/media_publish`,

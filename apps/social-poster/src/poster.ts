@@ -13,7 +13,7 @@ import {
 	uploadPhoto,
 	uploadReelFile,
 } from "./facebook";
-import { accountId, containerStatus, createCarousel, createPicture, createReel, publish, readBack } from "./instagram";
+import { accountId, containerReason, containerStatus, createCarousel, createPicture, createReel, publish, readBack } from "./instagram";
 
 interface Planned {
 	/** Unique and never reused, e.g. "2026-12-29" for that day's reel, "2026-12-29-trick" for its pictures. */
@@ -53,6 +53,8 @@ interface EntryState extends Upload {
 	/** Set just before the publish call: from here on, no second upload is ever made. */
 	publishStartedAt?: string;
 	result?: "published" | "missed" | "failed" | "scheduled";
+	/** Why it went wrong, in Meta's words (no key, no caption). Shown in /status. */
+	error?: string;
 	/** Facebook only: set just before the schedule call, so a retry looks for the post before making another. */
 	fbStartedAt?: string;
 	/** Facebook only: the scheduled post, which Meta publishes at the time. */
@@ -442,18 +444,27 @@ async function post(env: Env, store: Store, entry: Entry, s: EntryState, token: 
 	}
 	if (status === "ERROR" || status === "EXPIRED") {
 		// After a publish call the post may be live, so a new upload could post it twice: stop.
-		if (s.publishStartedAt || (s.uploads ?? 0) >= MAX_UPLOADS) s.result = "failed";
+		const reason = await containerReason(token, s.container);
+		const publishing = Boolean(s.publishStartedAt);
+		if (publishing || (s.uploads ?? 0) >= MAX_UPLOADS) s.result = "failed";
 		else {
 			delete s.container;
 			delete s.pictures;
 		}
-		throw new Error(`${entry.id}: upload ${status}`);
+		s.error = `${status} after ${s.uploads ?? 0} upload(s)${publishing ? ", publish had started" : ""}: ${reason}`;
+		throw new Error(`${entry.id}: upload ${status} (${reason})`);
 	}
 	if (status !== "FINISHED" || now < Date.parse(entry.at)) return;
 
 	s.publishStartedAt = new Date(now).toISOString();
 	await store.save();
-	s.mediaId = await publish(token, account, s.container);
+	try {
+		s.mediaId = await publish(token, account, s.container);
+	} catch (e) {
+		s.error = `publish: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+		await store.save();
+		throw e;
+	}
 	s.result = "published";
 	await store.save();
 
