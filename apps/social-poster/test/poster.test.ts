@@ -222,7 +222,7 @@ describe("two pictures in one post", () => {
 
 	it("on a retry, looks first and does not post a pair that is already live; otherwise posts it", async () => {
 		await env.SOCIAL.put("state.json", JSON.stringify({ reels: { [trick.id]: { recheck: true } } }));
-		ig.newest = [{ permalink: "https://www.instagram.com/p/live/", timestamp: "2026-12-29T20:10:00+07:00", media_type: "CAROUSEL_ALBUM" }];
+		ig.newest = [{ permalink: "https://www.instagram.com/p/live/", timestamp: "2026-12-29T20:10:00+07:00", media_type: "CAROUSEL_ALBUM", caption: trick.caption }];
 		await tick(env, TRICK_AT - 15 * MIN);
 		expect(ig.created).toHaveLength(0);
 		expect((await trickState())?.result).toBe("published");
@@ -231,6 +231,26 @@ describe("two pictures in one post", () => {
 		await tick(env, TRICK_AT - 15 * MIN);
 		expect(ig.created.length).toBeGreaterThan(0);
 		expect((await trickState())?.recheck).toBeUndefined();
+	});
+
+	it("does not count another picture post with a different caption as this pair", async () => {
+		await env.SOCIAL.put("state.json", JSON.stringify({ reels: { [trick.id]: { recheck: true } } }));
+		ig.newest = [{ permalink: "https://www.instagram.com/p/other/", timestamp: "2026-12-29T20:10:00+07:00", media_type: "CAROUSEL_ALBUM", caption: "something else" }];
+		await tick(env, TRICK_AT - 15 * MIN);
+		expect(ig.created.length).toBeGreaterThan(0);
+	});
+
+	it("calls the pair published when Meta shows the container as ERROR after a publish whose answer was lost", async () => {
+		await tick(env, TRICK_AT - 20 * MIN);
+		await tick(env, TRICK_AT - 15 * MIN);
+		ig.publishFails = true;
+		await tick(env, TRICK_AT);
+		ig.status = "ERROR";
+		ig.publishFails = false;
+		ig.newest = [{ permalink: "https://www.instagram.com/p/live/", timestamp: "2026-12-29T20:00:30+07:00", media_type: "CAROUSEL_ALBUM", caption: trick.caption }];
+		await tick(env, TRICK_AT + 5 * MIN);
+		expect((await trickState())?.result).toBe("published");
+		expect(ig.published).toHaveLength(1);
 	});
 
 	it("still posts when another due entry keeps failing", async () => {
