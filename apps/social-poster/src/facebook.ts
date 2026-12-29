@@ -117,3 +117,79 @@ export async function listScheduled(page: Page): Promise<ScheduledPost[]> {
 export async function remove(page: Page, id: string): Promise<void> {
 	await call<{ success: boolean }>(id, { access_token: page.token }, "DELETE");
 }
+
+/** Reels: start a session, hand Meta the video's address, wait until it has it, then finish as a draft or a scheduled reel. */
+export async function startReel(page: Page): Promise<{ id: string; uploadUrl: string }> {
+	const r = await call<{ video_id: string; upload_url: string }>(
+		`${page.id}/video_reels`,
+		{ upload_phase: "start", access_token: page.token },
+		"POST",
+	);
+	return { id: r.video_id, uploadUrl: r.upload_url };
+}
+
+/** Meta downloads the file from `fileUrl` itself; nothing is sent from here but the address. */
+export async function uploadReelFile(page: Page, uploadUrl: string, fileUrl: string): Promise<void> {
+	let response: Response;
+	try {
+		response = await fetch(uploadUrl, {
+			method: "POST",
+			headers: { Authorization: `OAuth ${page.token}`, file_url: fileUrl },
+			signal: AbortSignal.timeout(25_000),
+		});
+	} catch (error) {
+		throw new FacebookError(`no answer from Facebook upload (${error instanceof Error ? error.name : "error"})`);
+	}
+	const json = (await response.json().catch(() => null)) as { success?: boolean; debug_info?: { message?: string } } | null;
+	if (!response.ok || !json?.success) {
+		throw new FacebookError(`upload HTTP ${response.status}: ${json?.debug_info?.message ?? "not accepted"}`);
+	}
+}
+
+export type ReelUpload = "complete" | "waiting" | "error";
+
+export async function reelUpload(page: Page, videoId: string): Promise<ReelUpload> {
+	const r = await call<{ status?: { video_status?: string; uploading_phase?: { status?: string } } }>(
+		videoId,
+		{ fields: "status", access_token: page.token },
+		"GET",
+	);
+	if (r.status?.video_status === "error" || r.status?.uploading_phase?.status === "error") return "error";
+	return r.status?.uploading_phase?.status === "complete" ? "complete" : "waiting";
+}
+
+/** `DRAFT` is never shown to anyone; `SCHEDULED` publishes at `at` (more than 10 minutes and at most 29 days ahead). */
+export async function finishReel(page: Page, videoId: string, state: "DRAFT" | "SCHEDULED", caption: string, at: number): Promise<void> {
+	await call<{ success: boolean }>(
+		`${page.id}/video_reels`,
+		{
+			upload_phase: "finish",
+			video_id: videoId,
+			video_state: state,
+			description: caption,
+			// The voices are AI, so the reels carry the AI label here too, as on Instagram.
+			is_ai_generated: "true",
+			...(state === "SCHEDULED" ? { scheduled_publish_time: String(Math.floor(at / 1000)) } : {}),
+			access_token: page.token,
+		},
+		"POST",
+	);
+}
+
+/** Our own cover picture for a reel (JPEG, up to 10 MB). */
+export async function setCover(page: Page, videoId: string, jpeg: ArrayBuffer): Promise<void> {
+	const form = new FormData();
+	form.set("source", new Blob([jpeg], { type: "image/jpeg" }), "cover.jpg");
+	form.set("is_preferred", "true");
+	form.set("access_token", page.token);
+	let response: Response;
+	try {
+		response = await fetch(`${API}/${videoId}/thumbnails`, { method: "POST", body: form, signal: AbortSignal.timeout(25_000) });
+	} catch (error) {
+		throw new FacebookError(`no answer from Facebook (${error instanceof Error ? error.name : "error"})`);
+	}
+	const json = (await response.json().catch(() => null)) as { success?: boolean; error?: { code?: number; message?: string } } | null;
+	if (!response.ok || json?.error || !json?.success) {
+		throw new FacebookError(`cover HTTP ${response.status}, code ${json?.error?.code ?? "none"}: ${json?.error?.message ?? "not accepted"}`);
+	}
+}

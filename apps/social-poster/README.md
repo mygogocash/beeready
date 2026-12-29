@@ -27,3 +27,12 @@ Every 5 minutes the Worker reads `schedule.json` from its private R2 bucket `bee
 Upload each video and cover as `media/<random>-<date>.mp4` / `.jpg`, then replace `schedule.json`: a list of `{ id, at, video, cover, caption }` (see `Reel` in `src/poster.ts`; `at` carries `+07:00`). For several pictures in one post, upload each as `media/<random>-<name>.jpg` (JPEG, all the same shape) and use `{ id, at, images: [first, second], caption }` with an `id` no reel uses, such as `2026-12-29-trick`. Keep `state.json`: it records what is already posted. To stop everything, delete `IG_TOKEN`; to stop one post, remove it from `schedule.json`.
 
 Captions must not contain a web address, and the videos and captions stay out of this public repository.
+
+## Facebook (pictures and reels)
+
+A second secret, `FB_TOKEN` (system user token with `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`), lets the Worker schedule posts on the one Page whose name contains `FB_PAGE_NAME`. Meta publishes them by itself, so they are scheduled up to 25 days ahead.
+
+- Pictures: an entry `{ id, at, images, caption, target: "facebook" }` (one picture or several, the same R2 keys as Instagram).
+- Reels: an entry `{ id, at, video, cover, caption, target: "facebook" }`. The Worker gives Meta the video's address, waits until Meta has it, schedules the reel with the AI label, then sets our own cover. One reel moves per run.
+- Before the first real post of each kind the Worker proves itself once: pictures with a far-off post that is deleted at once, reels with a draft reel (never shown) that is deleted. The result is in `/status` (`facebook.selfTest`, `facebook.reelTest`).
+- After a Facebook error it leaves Facebook alone for 30 minutes; `/status` also shows a read-only `instagramCheck` every 30 minutes.

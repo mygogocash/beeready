@@ -259,10 +259,10 @@ describe("facebook", () => {
 		target: "facebook",
 	};
 	const fbEnv: Env = { ...env, IG_TOKEN: undefined, FB_TOKEN: "fb-seed", FB_PAGE_NAME: "BeeReady" };
-	const fb = { calls: [] as string[], scheduled: [] as { id: string; message?: string; scheduled_publish_time: number }[], deleted: [] as string[], deleteFails: false };
+	const fb = { calls: [] as string[], scheduled: [] as { id: string; message?: string; scheduled_publish_time: number }[], deleted: [] as string[], deleteFails: false, reel: [] as string[] };
 
 	beforeEach(async () => {
-		Object.assign(fb, { calls: [], scheduled: [], deleted: [], deleteFails: false });
+		Object.assign(fb, { calls: [], scheduled: [], deleted: [], deleteFails: false, reel: [] });
 		await env.SOCIAL.put("schedule.json", JSON.stringify([trick]));
 		vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 			const url = new URL(String(input));
@@ -279,7 +279,21 @@ describe("facebook", () => {
 				fb.scheduled.push({ id, message: body.get("message") ?? "", scheduled_publish_time: Number(body.get("scheduled_publish_time")) });
 				return Response.json({ id });
 			}
+			if (url.pathname.endsWith("/5/video_reels")) {
+				fb.reel.push(`${body.get("upload_phase")}:${body.get("video_state") ?? ""}:${body.get("description") ?? ""}`);
+				return Response.json(body.get("upload_phase") === "start" ? { video_id: `v${fb.reel.length}`, upload_url: "https://rupload.test/up" } : { success: true });
+			}
+			if (url.hostname === "rupload.test") {
+				fb.reel.push(`upload:${new Headers(init?.headers).get("file_url")}`);
+				return Response.json({ success: true });
+			}
+			if (url.pathname.endsWith("/thumbnails")) {
+				fb.reel.push("cover");
+				return Response.json({ success: true });
+			}
+			if (method === "GET" && /\/v\d+$/.test(url.pathname)) return Response.json({ status: { uploading_phase: { status: "complete" } } });
 			if (method === "DELETE") {
+				if (method === "DELETE") fb.reel.push("delete");
 				if (fb.deleteFails) return Response.json({ error: { code: 200, message: "no permission" } }, { status: 403 });
 				fb.deleted.push(url.pathname.slice(1).replace(/^v27\.0\//, ""));
 				return Response.json({ success: true });
@@ -313,6 +327,23 @@ describe("facebook", () => {
 		expect(state.fb?.selfTest?.message).toContain("no permission");
 		expect(state.fb?.selfTest?.leftover?.length).toBeGreaterThan(0);
 		expect(state.reels[trick.id]?.result).toBeUndefined();
+	});
+
+	it("proves reels with a draft, then schedules one real reel with its cover, one at a time", async () => {
+		const reelFb: Reel = { id: "2027-01-10-reel-fb", at: "2027-01-10T17:30:00+07:00", video: "k3y-r.mp4", cover: "k3y-r.jpg", caption: "reel text", target: "facebook" };
+		await env.SOCIAL.put("media/k3y-r.jpg", new Uint8Array([1, 2, 3]));
+		await env.SOCIAL.put("schedule.json", JSON.stringify([reelFb]));
+		const calls = fb.reel;
+		for (let i = 0; i < 8; i++) await tick(fbEnv, NOW + i * 5 * MIN);
+		const state = await readState(fbEnv);
+		expect(state.fb?.reelTest).toMatchObject({ result: "ok", cover: "ok" });
+		expect(calls.filter((c) => c.startsWith("finish:DRAFT"))).toHaveLength(1);
+		expect(calls).toContain("delete");
+		expect(calls.filter((c) => c.startsWith("finish:SCHEDULED:reel text"))).toHaveLength(1);
+		expect(calls).toContain("upload:https://poster.test/media/k3y-r.mp4");
+		expect(state.reels[reelFb.id]).toMatchObject({ result: "scheduled", fbCover: "ok" });
+		await tick(fbEnv, NOW + 60 * MIN);
+		expect((await readState(fbEnv)).reels[reelFb.id]?.fbUploads).toBe(1);
 	});
 
 	it("does nothing without a token and leaves Instagram entries alone", async () => {

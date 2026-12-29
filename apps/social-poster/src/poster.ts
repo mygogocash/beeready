@@ -1,5 +1,17 @@
 import type { Env } from "./env";
-import { findPage, listScheduled, type Page, remove, schedulePost, uploadPhoto } from "./facebook";
+import {
+	finishReel,
+	findPage,
+	listScheduled,
+	type Page,
+	reelUpload,
+	remove,
+	schedulePost,
+	setCover,
+	startReel,
+	uploadPhoto,
+	uploadReelFile,
+} from "./facebook";
 import { accountId, containerStatus, createCarousel, createPicture, createReel, publish, readBack } from "./instagram";
 
 interface Planned {
@@ -12,6 +24,8 @@ interface Planned {
 
 /** Media are keys under media/ in the bucket; each starts with a random part, so nobody can guess it. */
 export interface Reel extends Planned {
+	/** "facebook" = a reel scheduled on the Facebook Page by Meta itself; absent = Instagram. */
+	target?: "facebook";
 	video: string;
 	cover: string;
 }
@@ -42,6 +56,14 @@ interface EntryState extends Upload {
 	fbStartedAt?: string;
 	/** Facebook only: the scheduled post, which Meta publishes at the time. */
 	fbPost?: string;
+	/** Facebook reels only: Meta's video id and upload address, how often an upload was started, and the cover result. */
+	fbVideo?: string;
+	fbUploadUrl?: string;
+	fbUploaded?: boolean;
+	fbUploads?: number;
+	fbCover?: "ok" | "failed";
+	fbCoverTries?: number;
+	fbCoverError?: string;
 	mediaId?: string;
 	permalink?: string;
 	/** Whether the live caption equals the planned one. */
@@ -66,6 +88,8 @@ export interface FbState {
 	scheduled?: { at: string; pictures: number; kind: string; mine: boolean; pairLine: boolean }[];
 	/** After a Facebook error the Worker leaves Facebook alone until then, so a block is not hit every 5 minutes. */
 	pausedUntil?: string;
+	/** One-time proof for reels: a draft reel with our cover is made and deleted. Nothing is shown to anyone. */
+	reelTest?: { attempts: number; step?: ReelStep; result?: "ok" | "failed"; cover?: "ok" | "failed"; message?: string; leftover?: string };
 	selfTest?: { v?: number; attempts: number; result?: "ok" | "failed"; message?: string; leftover?: string[] };
 	lastError?: { at: string; message: string };
 }
@@ -155,7 +179,7 @@ export async function tick(env: Env, now: number): Promise<void> {
 	}
 	try {
 		if (!state.fb?.pausedUntil || now >= Date.parse(state.fb.pausedUntil)) {
-			await facebookTick(env, store, everything.filter(isFacebook) as Pictures[], now);
+			await facebookTick(env, store, everything.filter(isFacebook), now);
 		}
 	} catch (e) {
 		state.fb ??= {};
@@ -167,7 +191,7 @@ export async function tick(env: Env, now: number): Promise<void> {
 }
 
 /** Facebook schedules by itself: pictures go up unpublished, then one post with a publish time, up to 25 days ahead. */
-async function facebookTick(env: Env, store: Store, entries: Pictures[], now: number): Promise<void> {
+async function facebookTick(env: Env, store: Store, entries: Entry[], now: number): Promise<void> {
 	const token = env.FB_TOKEN?.trim();
 	if (!token) return;
 	const { state } = store;
@@ -215,6 +239,14 @@ async function facebookTick(env: Env, store: Store, entries: Pictures[], now: nu
 		await store.save();
 	}
 
+	// Reels are proven the same way before any real one is scheduled, and only one reel moves per run.
+	const reels = entries.filter((e): e is Reel => "video" in e);
+	const rt = (fb.reelTest ??= { attempts: 0 });
+	const sampleReel = reels[0] ?? (await (await env.SOCIAL.get("schedule.json"))?.json<Entry[]>())?.find((e): e is Reel => "video" in e);
+	if (!rt.result && sampleReel) {
+		await reelTest(env, store, page, rt, sampleReel, now);
+	}
+	let reelBusy = false;
 	for (const entry of entries) {
 		const s = (state.reels[entry.id] ??= {});
 		if (s.result) continue;
@@ -223,9 +255,115 @@ async function facebookTick(env: Env, store: Store, entries: Pictures[], now: nu
 			s.result = "missed";
 			continue;
 		}
-		if (at - now > 25 * 86_400_000 || t.result !== "ok") continue;
+		if (at - now > 25 * 86_400_000) continue;
+		if ("video" in entry) {
+			if (rt.result !== "ok" || reelBusy) continue;
+			reelBusy = true;
+			if (await advanceReel(env, store, page, s, entry, "SCHEDULED", at, now)) s.result = "scheduled";
+			continue;
+		}
+		if (t.result !== "ok") continue;
 		await scheduleEntry(page, store, entry, s, waiting, at, url);
 	}
+}
+
+export interface ReelStep {
+	fbVideo?: string;
+	fbUploadUrl?: string;
+	fbUploaded?: boolean;
+	fbUploads?: number;
+	fbStartedAt?: string;
+	fbPost?: string;
+	fbCover?: "ok" | "failed";
+	fbCoverTries?: number;
+	fbCoverError?: string;
+}
+
+/** Moves one reel one step on: start and hand over the address, wait until Meta has the file, finish, then the cover. True when all done. */
+async function advanceReel(
+	env: Env,
+	store: Store,
+	page: Page,
+	s: ReelStep,
+	src: { video: string; cover: string; caption: string },
+	mode: "DRAFT" | "SCHEDULED",
+	at: number,
+	now: number,
+): Promise<boolean> {
+	const url = (key: string) => `${env.PUBLIC_URL}/media/${key}`;
+	if (!s.fbPost) {
+		if (!s.fbVideo) {
+			if ((s.fbUploads ?? 0) >= MAX_UPLOADS) throw new Error("reel: too many upload tries");
+			s.fbUploads = (s.fbUploads ?? 0) + 1;
+			const started = await startReel(page);
+			s.fbVideo = started.id;
+			s.fbUploadUrl = started.uploadUrl;
+			await store.save();
+		}
+		if (!s.fbUploaded) {
+			await uploadReelFile(page, s.fbUploadUrl as string, url(src.video));
+			s.fbUploaded = true;
+			await store.save();
+			return false;
+		}
+		const upload = await reelUpload(page, s.fbVideo);
+		if (upload === "waiting") return false;
+		if (upload === "error") {
+			delete s.fbVideo;
+			delete s.fbUploadUrl;
+			delete s.fbUploaded;
+			throw new Error("reel: Facebook could not take the video");
+		}
+		s.fbStartedAt = new Date(now).toISOString();
+		await store.save();
+		await finishReel(page, s.fbVideo, mode, src.caption, at);
+		s.fbPost = s.fbVideo;
+		await store.save();
+	}
+	if (!s.fbCover && (s.fbCoverTries ?? 0) < 3) {
+		s.fbCoverTries = (s.fbCoverTries ?? 0) + 1;
+		try {
+			const cover = await env.SOCIAL.get(`media/${src.cover}`);
+			if (!cover) throw new Error("cover file not found");
+			await setCover(page, s.fbVideo as string, await cover.arrayBuffer());
+			s.fbCover = "ok";
+		} catch (e) {
+			s.fbCoverError = e instanceof Error ? e.message : String(e);
+			if (s.fbCoverTries >= 3) s.fbCover = "failed";
+		}
+		await store.save();
+	}
+	return Boolean(s.fbCover);
+}
+
+/** A draft reel with our cover, then deleted: proves upload, finish, cover and delete before a real reel is scheduled. */
+async function reelTest(env: Env, store: Store, page: Page, t: NonNullable<FbState["reelTest"]>, sample: Reel, now: number): Promise<void> {
+	if (t.attempts >= 3 && !t.step) return;
+	const step = (t.step ??= {});
+	if (!step.fbVideo && !step.fbPost) {
+		t.attempts++;
+		await store.save();
+	}
+	try {
+		if (!(await advanceReel(env, store, page, step, { ...sample, caption: "test, please ignore" }, "DRAFT", now, now))) return;
+		await remove(page, step.fbPost as string).catch((e: unknown) => {
+			t.leftover = step.fbPost;
+			throw e;
+		});
+		t.cover = step.fbCover;
+		t.message = step.fbCoverError;
+		t.result = "ok";
+		delete t.step;
+		delete t.leftover;
+	} catch (e) {
+		t.message = e instanceof Error ? e.message : String(e);
+		if (step.fbPost) t.leftover = step.fbPost;
+		delete t.step;
+		if (t.attempts >= 3) t.result = "failed";
+		// A failed try is not repeated at once.
+		(store.state.fb ??= {}).pausedUntil = new Date(now + 30 * MINUTE).toISOString();
+	}
+	await store.save();
 }
 
 async function scheduleEntry(
