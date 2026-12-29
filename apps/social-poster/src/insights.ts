@@ -42,7 +42,8 @@ interface Work {
 function insightsDue(env: Env, last: InsightsState | undefined, now: number): boolean {
 	if (!env.META_READ_TOKEN?.trim()) return false;
 	if (!last) return true;
-	const wait = last.problems[0] === "running" ? HOUR : 22 * HOUR;
+	// a report held up by a rate limit is tried again after an hour, a clean one after 22 hours
+	const wait = last.problems.some((p) => /rate limit|HTTP 429|running/i.test(p)) ? HOUR : 22 * HOUR;
 	return now - Date.parse(last.at) >= wait;
 }
 
