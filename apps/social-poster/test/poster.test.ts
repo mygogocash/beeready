@@ -352,3 +352,53 @@ describe("facebook", () => {
 		expect((await readState(env)).reels[trick.id]).toBeUndefined();
 	});
 });
+
+describe("daily numbers (read only)", () => {
+	const NOW = Date.parse("2026-12-29T23:30:00Z"); // 06:30 Bangkok
+	const readEnv: Env = { ...env, IG_TOKEN: undefined, META_READ_TOKEN: "read-seed", FB_PAGE_NAME: "BeeReady" };
+	const writes: string[] = [];
+
+	beforeEach(async () => {
+		writes.length = 0;
+		await env.SOCIAL.put("schedule.json", JSON.stringify([]));
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+			const u = new URL(String(input));
+			if ((init?.method ?? "GET") !== "GET") writes.push(`${init?.method} ${u.pathname}`);
+			const p = u.pathname;
+			if (p.endsWith("/me/accounts")) return Response.json({ data: [{ id: "5", name: "BeeReady ครู", access_token: "page-token" }] });
+			if (p.endsWith("/me/assigned_instagram_accounts")) return Response.json({ data: [{ id: "99", username: "beeready.ing" }] });
+			if (p.endsWith("/5")) return Response.json({ followers_count: 12, fan_count: 10 });
+			if (p.endsWith("/5/insights") || p.endsWith("/insights")) {
+				if (u.searchParams.get("metric") === "page_post_engagements") return Response.json({ error: { code: 100, message: "retired" } }, { status: 400 });
+				return Response.json({ data: [{ name: u.searchParams.get("metric"), values: [{ value: 3 }] }] });
+			}
+			if (p.endsWith("/5/posts")) return Response.json({ data: [{ id: "5_1", created_time: "2026-12-28T10:00:00+0000", comments: { summary: { total_count: 1 } } }] });
+			if (p.endsWith("/5_1/comments")) return Response.json({ data: [{ id: "c1", message: "hello" }] });
+			if (p.endsWith("/99")) return Response.json({ followers_count: 7 });
+			if (p.endsWith("/99/media")) return Response.json({ data: [{ id: "m1", timestamp: "2026-12-28T10:00:00+0000", comments_count: 0 }] });
+			return Response.json({ error: { code: 1, message: "unexpected" } }, { status: 400 });
+		});
+	});
+
+	it("reads Page and Instagram numbers once a day, writes only to the private bucket, and survives a retired metric", async () => {
+		await tick(readEnv, NOW);
+		const state = await readState(readEnv);
+		expect(state.insights?.ok).toBe(false);
+		expect(state.insights?.problems.join()).toContain("page_post_engagements");
+		const latest = await env.SOCIAL.get("insights/latest.json");
+		const report = await latest?.json<{ facebook: { info: { followers_count: number }; posts: { comments: { message: string }[] }[] }; instagram: { info: { followers_count: number } } }>();
+		expect(report?.facebook.info.followers_count).toBe(12);
+		expect(report?.facebook.posts[0].comments[0].message).toBe("hello");
+		expect(report?.instagram.info.followers_count).toBe(7);
+		expect(writes).toEqual([]);
+		const before = vi.mocked(globalThis.fetch).mock.calls.length;
+		await tick(readEnv, NOW + 5 * 60_000);
+		expect(vi.mocked(globalThis.fetch).mock.calls.length).toBe(before);
+	});
+
+	it("does not run during the posting evenings or without the token", async () => {
+		await tick(readEnv, Date.parse("2026-12-29T12:00:00Z")); // 19:00 Bangkok
+		await tick({ ...readEnv, META_READ_TOKEN: undefined }, NOW);
+		expect((await readState(readEnv)).insights).toBeUndefined();
+	});
+});

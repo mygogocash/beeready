@@ -193,3 +193,8 @@ export async function setCover(page: Page, videoId: string, jpeg: ArrayBuffer): 
 		throw new FacebookError(`cover HTTP ${response.status}, code ${json?.error?.code ?? "none"}: ${json?.error?.message ?? "not accepted"}`);
 	}
 }
+
+/** A plain read of any Graph API address. Only used by the numbers job, which never writes. */
+export function graphGet<T>(path: string, params: Record<string, string>): Promise<T> {
+	return call<T>(path, params, "GET");
+}

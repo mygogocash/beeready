@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { type InsightsState, insightsDue, readInsights, saveInsights } from "./insights";
 import {
 	finishReel,
 	findPage,
@@ -80,6 +81,7 @@ export interface State {
 	/** What the Facebook side found: Page name, its scheduled posts, and the one-time check. */
 	fb?: FbState;
 	/** Read-only Instagram check every 30 minutes, so a blocked key shows up in /status before a post is due. */
+	insights?: InsightsState;
 	igHealth?: { at: string; ok: boolean; message?: string };
 }
 
@@ -186,6 +188,18 @@ export async function tick(env: Env, now: number): Promise<void> {
 		state.fb.pausedUntil = new Date(now + 30 * MINUTE).toISOString();
 		state.fb.lastError = { at: new Date(now).toISOString(), message: e instanceof Error ? e.message : String(e) };
 		console.error("social poster facebook", state.fb.lastError.message);
+	}
+	try {
+		if (insightsDue(env, state.insights, now)) {
+			// Marked first, so a failure is not repeated at once.
+			state.insights = { at: new Date(now).toISOString(), ok: false, problems: ["running"] };
+			await store.save();
+			const { state: done, report } = await readInsights(env, now);
+			await saveInsights(env, report, now);
+			state.insights = done;
+		}
+	} catch (e) {
+		state.insights = { at: new Date(now).toISOString(), ok: false, problems: [e instanceof Error ? e.message : String(e)] };
 	}
 	await store.save();
 }
