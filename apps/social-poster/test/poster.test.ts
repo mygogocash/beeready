@@ -399,6 +399,25 @@ describe("daily numbers (read only)", () => {
 		expect(vi.mocked(globalThis.fetch).mock.calls.length).toBe(before);
 	});
 
+	it("stops for an hour when Meta says it is rate limited, and carries on afterwards", async () => {
+		let limited = true;
+		const normal = vi.mocked(globalThis.fetch).getMockImplementation() as typeof fetch;
+		vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+			if (limited && String(input).includes("/5/insights")) {
+				return Response.json({ error: { code: 4, message: "Page Insights is temporarily rate limited." } }, { status: 429 });
+			}
+			return normal(input, init);
+		});
+		await tick(readEnv, NOW);
+		const calls = vi.mocked(globalThis.fetch).mock.calls.length;
+		await tick(readEnv, NOW + 5 * 60_000);
+		expect(vi.mocked(globalThis.fetch).mock.calls.length).toBe(calls); // nothing at all is asked
+		expect(await env.SOCIAL.head("insights/latest.json")).toBeNull();
+		limited = false;
+		for (let i = 0; i < 20; i++) await tick(readEnv, NOW + 61 * 60_000 + i * 5 * 60_000);
+		expect(await env.SOCIAL.head("insights/latest.json")).not.toBeNull();
+	});
+
 	it("does not run during the posting evenings or without the token", async () => {
 		await tick(readEnv, Date.parse("2026-12-29T12:00:00Z")); // 19:00 Bangkok
 		await tick({ ...readEnv, META_READ_TOKEN: undefined }, NOW);

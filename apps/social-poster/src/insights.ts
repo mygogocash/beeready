@@ -33,6 +33,8 @@ interface Task {
 interface Work {
 	startedAt: string;
 	queue: Task[];
+	/** Set when Meta says "slow down": nothing is read before this time. */
+	retryAt?: string;
 	/** key -> data, or {error} */
 	results: Record<string, unknown>;
 }
@@ -102,13 +104,16 @@ export async function insightsStep(env: Env, previous: InsightsState | undefined
 	if (bangkokHour >= 18 && bangkokHour <= 21) return undefined;
 	const stored = await env.SOCIAL.get(WORK);
 	if (!stored && !insightsDue(env, previous, now)) return undefined;
+	const kept = stored ? await stored.json<Work>() : null;
+	if (kept?.retryAt && now < Date.parse(kept.retryAt)) return { at: kept.startedAt, ok: false, problems: ["running"] };
 	const page = await findPage(token, env.FB_PAGE_NAME);
 	let work: Work;
-	if (stored) work = await stored.json<Work>();
+	if (kept) work = kept;
 	else {
 		const ig = await accountId(token, env.IG_USERNAME).catch(() => null);
 		work = { startedAt: new Date(now).toISOString(), queue: plan(page, ig), results: {} };
 	}
+	delete work.retryAt;
 	for (let i = 0; i < CALLS_PER_RUN && work.queue.length > 0; i++) {
 		const task = work.queue.shift() as Task;
 		try {
@@ -116,7 +121,14 @@ export async function insightsStep(env: Env, previous: InsightsState | undefined
 			work.results[task.key] = data;
 			work.queue.push(...followUp(task, data));
 		} catch (e) {
-			work.results[task.key] = { error: e instanceof Error ? e.message : String(e) };
+			const message = e instanceof Error ? e.message : String(e);
+			if (/rate limit|code (4|17|32|613):|HTTP 429/i.test(message)) {
+				// Meta asked us to slow down: keep the read for later and leave it alone for an hour.
+				work.queue.unshift(task);
+				work.retryAt = new Date(now + HOUR).toISOString();
+				break;
+			}
+			work.results[task.key] = { error: message };
 		}
 	}
 	if (work.queue.length > 0) {
