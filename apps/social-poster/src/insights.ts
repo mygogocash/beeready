@@ -47,6 +47,19 @@ function insightsDue(env: Env, last: InsightsState | undefined, now: number): bo
 	return now - Date.parse(last.at) >= wait;
 }
 
+/** Meta's paging links carry the access key in the address, so they never go into the report. */
+function withoutPaging(v: unknown): unknown {
+	if (Array.isArray(v)) return v.map(withoutPaging);
+	if (v && typeof v === "object") {
+		return Object.fromEntries(
+			Object.entries(v as Record<string, unknown>)
+				.filter(([k]) => k !== "paging")
+				.map(([k, x]) => [k, withoutPaging(x)]),
+		);
+	}
+	return v;
+}
+
 const first = (n: number) => String(n);
 
 /** Plans the reads of one run. Lists come first; the per-post reads are added once the lists are known. */
@@ -119,7 +132,7 @@ export async function insightsStep(env: Env, previous: InsightsState | undefined
 		const task = work.queue.shift() as Task;
 		try {
 			const data = await graphGet<unknown>(task.path, { ...task.params, access_token: task.who === "page" ? page.token : token });
-			work.results[task.key] = data;
+			work.results[task.key] = withoutPaging(data);
 			work.queue.push(...followUp(task, data));
 		} catch (e) {
 			const message = e instanceof Error ? e.message : String(e);
