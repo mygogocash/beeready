@@ -129,6 +129,9 @@ describe("posting", () => {
 		await tick(env, AT + 10 * MIN);
 		expect(ig.created).toHaveLength(2);
 		expect((await stateOf())?.result).toBe("failed");
+		expect((await stateOf())?.error).toContain("publish had started");
+		const shown = (await (await worker.fetch(new Request("https://poster.test/status") as never, env)).json()) as { attention: { id: string; result: string }[] };
+		expect(shown.attention).toEqual([expect.objectContaining({ id: reel.id, result: "failed" })]);
 	});
 
 	it("stops when another run changed the state meanwhile", async () => {

@@ -32,12 +32,16 @@ async function status(env: Env): Promise<Response> {
 		numbers: { connected: Boolean(env.META_READ_TOKEN), ...(state.insights ? { at: state.insights.at, ok: state.insights.ok, problems: state.insights.problems } : {}) },
 		instagramCheck: state.igHealth ?? null,
 		facebook: { connected: Boolean(env.FB_TOKEN), ...(state.fb ?? {}) },
+		// Look here right after each posting time: anything that is not published, scheduled or still waiting.
+		attention: Object.entries(state.reels)
+			.filter(([, s]) => s.result === "failed" || s.result === "missed" || (s.error && !s.result))
+			.map(([id, s]) => ({ id, result: s.result ?? "trying", reason: s.error ?? null })),
 		lastRun: state.lastRun ?? null,
 		lastError: state.lastError ?? null,
 		reels: Object.fromEntries(
 			Object.entries(state.reels).map(([id, s]) => [
 				id,
-				{ result: s.result ?? null, test: s.test?.result ?? null, permalink: s.permalink ?? null, captionOk: s.captionOk ?? null },
+				{ result: s.result ?? null, test: s.test?.result ?? null, permalink: s.permalink ?? null, captionOk: s.captionOk ?? null, ...(s.error ? { reason: s.error } : {}) },
 			]),
 		),
 	}, { headers: { "cache-control": "no-store" } });
