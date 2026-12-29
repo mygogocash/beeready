@@ -389,10 +389,10 @@ describe("daily numbers (read only)", () => {
 		expect(state.insights?.ok).toBe(false);
 		expect(state.insights?.problems.join()).toContain("page_post_engagements");
 		const latest = await env.SOCIAL.get("insights/latest.json");
-		const report = await latest?.json<{ facebook: { info: { followers_count: number }; posts: { comments: { message: string }[] }[] }; instagram: { info: { followers_count: number } } }>();
-		expect(report?.facebook.info.followers_count).toBe(12);
-		expect(report?.facebook.posts[0].comments[0].message).toBe("hello");
-		expect(report?.instagram.info.followers_count).toBe(7);
+		const report = await latest?.json<{ results: Record<string, { followers_count?: number; data?: { message: string }[] }> }>();
+		expect(report?.results["fb:info"].followers_count).toBe(12);
+		expect(report?.results["fb:post:5_1:comments"].data?.[0].message).toBe("hello");
+		expect(report?.results["ig:info"].followers_count).toBe(7);
 		expect(writes).toEqual([]);
 		const before = vi.mocked(globalThis.fetch).mock.calls.length;
 		await tick(readEnv, NOW + 13 * 5 * 60_000);
