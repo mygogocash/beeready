@@ -431,11 +431,22 @@ async function upload(env: Env, entry: Entry, u: Upload, token: string, account:
 	}
 }
 
+/** Read only: is this entry already live? A publish call can go through while its answer is lost. */
+async function findLive(token: string, account: string, entry: Entry) {
+	const from = Date.parse(entry.at) - 10 * MINUTE;
+	const to = Date.parse(entry.at) + LATE_LIMIT + 30 * MINUTE;
+	const same = (a?: string) => (a ?? "").trim() === entry.caption.trim();
+	// Time, kind and the whole caption must all match, so an unrelated recent post never counts as this one.
+	return (await newestMedia(token, account)).find((m) => {
+		const t = Date.parse(m.timestamp);
+		const kind = "video" in entry ? m.media_product_type === "REELS" : m.media_type === "CAROUSEL_ALBUM";
+		return t >= from && t <= to && kind && same(m.caption);
+	});
+}
+
 async function post(env: Env, store: Store, entry: Entry, s: EntryState, token: string, account: string, now: number) {
 	if (!s.container && s.recheck) {
-		// Read only. A picture post of this account at or after the planned time means it is already live: do not post it again.
-		const since = Date.parse(entry.at) - 10 * MINUTE;
-		const live = "video" in entry ? undefined : (await newestMedia(token, account)).find((m) => m.media_type === "CAROUSEL_ALBUM" && Date.parse(m.timestamp) >= since);
+		const live = await findLive(token, account, entry);
 		if (live) {
 			s.result = "published";
 			s.permalink = live.permalink;
@@ -462,6 +473,17 @@ async function post(env: Env, store: Store, entry: Entry, s: EntryState, token: 
 		// After a publish call the post may be live, so a new upload could post it twice: stop.
 		const reason = await containerReason(token, s.container);
 		const publishing = Boolean(s.publishStartedAt);
+		if (publishing) {
+			// The publish call may have gone through with its answer lost; Meta then shows the container as ERROR.
+			const live = await findLive(token, account, entry);
+			if (live) {
+				s.result = "published";
+				s.permalink = live.permalink;
+				s.error = `live although the container read ${status} (${reason})`;
+				await store.save();
+				return;
+			}
+		}
 		if (publishing || (s.uploads ?? 0) >= MAX_UPLOADS) s.result = "failed";
 		else {
 			delete s.container;
@@ -472,6 +494,18 @@ async function post(env: Env, store: Store, entry: Entry, s: EntryState, token: 
 	}
 	if (status !== "FINISHED" || now < Date.parse(entry.at)) return;
 
+	if (s.publishStartedAt) {
+		const live = await findLive(token, account, entry);
+		if (live) {
+			s.result = "published";
+			s.permalink = live.permalink;
+			s.error = "live already; not published a second time";
+			await store.save();
+			return;
+		}
+		// Meta's list can lag behind a post that just went out: wait before trying a second publish.
+		if (now - Date.parse(s.publishStartedAt) < 5 * MINUTE) return;
+	}
 	s.publishStartedAt = new Date(now).toISOString();
 	await store.save();
 	try {
