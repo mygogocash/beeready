@@ -13,7 +13,7 @@ import {
 	uploadPhoto,
 	uploadReelFile,
 } from "./facebook";
-import { accountId, containerReason, containerStatus, createCarousel, createPicture, createReel, publish, readBack } from "./instagram";
+import { accountId, containerReason, newestMedia, containerStatus, createCarousel, createPicture, createReel, publish, readBack } from "./instagram";
 
 interface Planned {
 	/** Unique and never reused, e.g. "2026-12-29" for that day's reel, "2026-12-29-trick" for its pictures. */
@@ -53,6 +53,8 @@ interface EntryState extends Upload {
 	/** Set just before the publish call: from here on, no second upload is ever made. */
 	publishStartedAt?: string;
 	result?: "published" | "missed" | "failed" | "scheduled";
+	/** Set by hand before a retry: look at the account's newest posts first and do not upload if this one is already live. */
+	recheck?: boolean;
 	/** Why it went wrong, in Meta's words (no key, no caption). Shown in /status. */
 	error?: string;
 	/** Facebook only: set just before the schedule call, so a retry looks for the post before making another. */
@@ -430,6 +432,20 @@ async function upload(env: Env, entry: Entry, u: Upload, token: string, account:
 }
 
 async function post(env: Env, store: Store, entry: Entry, s: EntryState, token: string, account: string, now: number) {
+	if (!s.container && s.recheck) {
+		// Read only. A picture post of this account at or after the planned time means it is already live: do not post it again.
+		const since = Date.parse(entry.at) - 10 * MINUTE;
+		const live = "video" in entry ? undefined : (await newestMedia(token, account)).find((m) => m.media_type === "CAROUSEL_ALBUM" && Date.parse(m.timestamp) >= since);
+		if (live) {
+			s.result = "published";
+			s.permalink = live.permalink;
+			s.error = "already live when the retry looked; not posted again";
+			await store.save();
+			return;
+		}
+		delete s.recheck;
+		await store.save();
+	}
 	if (!s.container) {
 		await upload(env, entry, s, token, account);
 		if (s.container) s.uploads = (s.uploads ?? 0) + 1;

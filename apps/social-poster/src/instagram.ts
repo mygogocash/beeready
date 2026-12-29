@@ -110,3 +110,13 @@ export async function publish(token: string, accountId: string, containerId: str
 export function readBack(token: string, mediaId: string): Promise<{ permalink: string; caption?: string }> {
 	return call(`${API}/${mediaId}`, { fields: "permalink,caption", access_token: token }, "GET");
 }
+
+/** Read only: the newest posts of the account, so a retry can see whether the post is already live (posted by hand or by an earlier try). */
+export async function newestMedia(token: string, accountId: string): Promise<{ permalink: string; timestamp: string; media_product_type?: string; media_type?: string }[]> {
+	const r = await call<{ data?: { permalink: string; timestamp: string; media_product_type?: string; media_type?: string }[] }>(
+		`${API}/${accountId}/media`,
+		{ fields: "permalink,timestamp,media_product_type,media_type", limit: "5", access_token: token },
+		"GET",
+	);
+	return r.data ?? [];
+}

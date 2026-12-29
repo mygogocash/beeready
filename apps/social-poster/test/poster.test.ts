@@ -26,10 +26,12 @@ const ig = {
 	refuse: "",
 	created: [] as Record<string, string>[],
 	published: [] as string[],
+	/** What the account's newest-posts list answers. */
+	newest: [] as Record<string, string>[],
 };
 
 beforeEach(async () => {
-	Object.assign(ig, { username: "beeready.ing", status: "FINISHED", publishFails: false, refuse: "", created: [], published: [] });
+	Object.assign(ig, { username: "beeready.ing", status: "FINISHED", publishFails: false, refuse: "", created: [], published: [], newest: [] });
 	for (const o of (await env.SOCIAL.list()).objects) await env.SOCIAL.delete(o.key);
 	await env.SOCIAL.put("schedule.json", JSON.stringify([reel]));
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -39,6 +41,7 @@ beforeEach(async () => {
 		if (path.endsWith("/me/assigned_instagram_accounts")) {
 			return Response.json({ data: [{ id: "11", username: "other" }, { id: "99", username: ig.username }] });
 		}
+		if (path.endsWith("/99/media") && init?.method !== "POST") return Response.json({ data: ig.newest });
 		if (path.endsWith("/99/media")) {
 			if (ig.refuse && body.get("video_url")?.endsWith(ig.refuse)) {
 				return Response.json({ error: { code: 9004, message: "refused" } }, { status: 400 });
@@ -215,6 +218,19 @@ describe("two pictures in one post", () => {
 		expect(ig.created).toHaveLength(3);
 		expect(ig.published).toEqual([]);
 		expect((await trickState())?.test?.result).toBe("ok");
+	});
+
+	it("on a retry, looks first and does not post a pair that is already live; otherwise posts it", async () => {
+		await env.SOCIAL.put("state.json", JSON.stringify({ reels: { [trick.id]: { recheck: true } } }));
+		ig.newest = [{ permalink: "https://www.instagram.com/p/live/", timestamp: "2026-12-29T20:10:00+07:00", media_type: "CAROUSEL_ALBUM" }];
+		await tick(env, TRICK_AT - 15 * MIN);
+		expect(ig.created).toHaveLength(0);
+		expect((await trickState())?.result).toBe("published");
+		await env.SOCIAL.put("state.json", JSON.stringify({ reels: { [trick.id]: { recheck: true } } }));
+		ig.newest = [{ permalink: "https://www.instagram.com/reel/r/", timestamp: "2026-12-29T19:00:00+07:00", media_type: "VIDEO" }];
+		await tick(env, TRICK_AT - 15 * MIN);
+		expect(ig.created.length).toBeGreaterThan(0);
+		expect((await trickState())?.recheck).toBeUndefined();
 	});
 
 	it("still posts when another due entry keeps failing", async () => {
