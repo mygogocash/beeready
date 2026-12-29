@@ -381,7 +381,10 @@ describe("daily numbers (read only)", () => {
 	});
 
 	it("reads Page and Instagram numbers once a day, writes only to the private bucket, and survives a retired metric", async () => {
+		// A run is done in small steps of a few reads per 5 minutes.
 		await tick(readEnv, NOW);
+		expect(vi.mocked(globalThis.fetch).mock.calls.length).toBeLessThanOrEqual(30);
+		for (let i = 1; i < 12; i++) await tick(readEnv, NOW + i * 5 * 60_000);
 		const state = await readState(readEnv);
 		expect(state.insights?.ok).toBe(false);
 		expect(state.insights?.problems.join()).toContain("page_post_engagements");
@@ -392,7 +395,7 @@ describe("daily numbers (read only)", () => {
 		expect(report?.instagram.info.followers_count).toBe(7);
 		expect(writes).toEqual([]);
 		const before = vi.mocked(globalThis.fetch).mock.calls.length;
-		await tick(readEnv, NOW + 5 * 60_000);
+		await tick(readEnv, NOW + 13 * 5 * 60_000);
 		expect(vi.mocked(globalThis.fetch).mock.calls.length).toBe(before);
 	});
 
