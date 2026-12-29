@@ -11,4 +11,6 @@ export interface Env {
 	FB_PAGE_NAME: string;
 	/** Secret: a system user token with pages_show_list, pages_read_engagement and pages_manage_posts. Absent = Facebook is off. */
 	FB_TOKEN?: string;
+	/** Secret: a separate system user token that can only READ numbers and comments (read_insights, pages_read_engagement, pages_read_user_content, instagram_manage_insights, instagram_manage_comments). Absent = no numbers job. */
+	META_READ_TOKEN?: string;
 }

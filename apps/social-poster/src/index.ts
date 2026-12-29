@@ -29,6 +29,7 @@ async function status(env: Env): Promise<Response> {
 	const state = await readState(env);
 	return Response.json({
 		connected: Boolean(env.IG_TOKEN),
+		numbers: { connected: Boolean(env.META_READ_TOKEN), ...(state.insights ? { at: state.insights.at, ok: state.insights.ok, problems: state.insights.problems } : {}) },
 		instagramCheck: state.igHealth ?? null,
 		facebook: { connected: Boolean(env.FB_TOKEN), ...(state.fb ?? {}) },
 		lastRun: state.lastRun ?? null,
