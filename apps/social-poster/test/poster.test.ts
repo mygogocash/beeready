@@ -381,19 +381,41 @@ describe("daily numbers (read only)", () => {
 	});
 
 	it("reads Page and Instagram numbers once a day, writes only to the private bucket, and survives a retired metric", async () => {
+		// A run is done in small steps of a few reads per 5 minutes.
 		await tick(readEnv, NOW);
+		expect(vi.mocked(globalThis.fetch).mock.calls.length).toBeLessThanOrEqual(30);
+		for (let i = 1; i < 12; i++) await tick(readEnv, NOW + i * 5 * 60_000);
 		const state = await readState(readEnv);
 		expect(state.insights?.ok).toBe(false);
 		expect(state.insights?.problems.join()).toContain("page_post_engagements");
 		const latest = await env.SOCIAL.get("insights/latest.json");
-		const report = await latest?.json<{ facebook: { info: { followers_count: number }; posts: { comments: { message: string }[] }[] }; instagram: { info: { followers_count: number } } }>();
-		expect(report?.facebook.info.followers_count).toBe(12);
-		expect(report?.facebook.posts[0].comments[0].message).toBe("hello");
-		expect(report?.instagram.info.followers_count).toBe(7);
+		const report = await latest?.json<{ results: Record<string, { followers_count?: number; data?: { message: string }[] }> }>();
+		expect(report?.results["fb:info"].followers_count).toBe(12);
+		expect(report?.results["fb:post:5_1:comments"].data?.[0].message).toBe("hello");
+		expect(report?.results["ig:info"].followers_count).toBe(7);
 		expect(writes).toEqual([]);
 		const before = vi.mocked(globalThis.fetch).mock.calls.length;
-		await tick(readEnv, NOW + 5 * 60_000);
+		await tick(readEnv, NOW + 13 * 5 * 60_000);
 		expect(vi.mocked(globalThis.fetch).mock.calls.length).toBe(before);
+	});
+
+	it("stops for an hour when Meta says it is rate limited, and carries on afterwards", async () => {
+		let limited = true;
+		const normal = vi.mocked(globalThis.fetch).getMockImplementation() as typeof fetch;
+		vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+			if (limited && String(input).includes("/5/insights")) {
+				return Response.json({ error: { code: 4, message: "Page Insights is temporarily rate limited." } }, { status: 429 });
+			}
+			return normal(input, init);
+		});
+		await tick(readEnv, NOW);
+		const calls = vi.mocked(globalThis.fetch).mock.calls.length;
+		await tick(readEnv, NOW + 5 * 60_000);
+		expect(vi.mocked(globalThis.fetch).mock.calls.length).toBe(calls); // nothing at all is asked
+		expect(await env.SOCIAL.head("insights/latest.json")).toBeNull();
+		limited = false;
+		for (let i = 0; i < 20; i++) await tick(readEnv, NOW + 61 * 60_000 + i * 5 * 60_000);
+		expect(await env.SOCIAL.head("insights/latest.json")).not.toBeNull();
 	});
 
 	it("does not run during the posting evenings or without the token", async () => {

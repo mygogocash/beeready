@@ -1,8 +1,8 @@
 import type { Env } from "./env";
-import { FacebookError, findPage, graphGet } from "./facebook";
+import { findPage, graphGet, type Page } from "./facebook";
 import { accountId } from "./instagram";
 
-/** Daily numbers for the Facebook Page and Instagram, read only. Written to the private bucket, never shown in /status. */
+/** Daily numbers for the Facebook Page and Instagram, read only. The report goes to the private bucket, never into /status. */
 export interface InsightsState {
 	at: string;
 	ok: boolean;
@@ -10,111 +10,135 @@ export interface InsightsState {
 	problems: string[];
 }
 
-const KEY = "insights/latest.json";
+const LATEST = "insights/latest.json";
+const WORK = "insights/work.json";
 const HOUR = 3_600_000;
 const POSTS = 20;
+/** A Worker run may make only so many outside calls, and Meta should be asked gently: a few calls per 5 minutes. */
+const CALLS_PER_RUN = 25;
 
-/** Page-level and post-level metrics are tried one by one, because Meta renames and retires them. */
 const PAGE_METRICS = ["page_media_view", "page_total_media_view_unique", "page_post_engagements", "page_follows", "page_daily_follows_unique", "page_daily_unfollows_unique"];
-const POST_METRICS = ["post_media_view", "post_total_media_view_unique", "post_reactions_by_type_total", "post_clicks"];
 const IG_ACCOUNT_METRICS = ["views", "reach", "profile_views", "accounts_engaged", "total_interactions"];
-const IG_MEDIA_METRICS = ["views", "reach", "likes", "comments", "shares", "saved", "total_interactions"];
+const POST_METRICS = "post_media_view,post_total_media_view_unique,post_reactions_by_type_total,post_clicks";
+const IG_MEDIA_METRICS = "views,reach,likes,comments,shares,saved,total_interactions";
 
-/** Runs once a day outside the posting evenings (Bangkok 18:00 to 21:59), at most 22 hours after the last run. */
-export function insightsDue(env: Env, last: InsightsState | undefined, now: number): boolean {
+/** One read. `who` says which token: the Page's own or the system user's. */
+interface Task {
+	key: string;
+	who: "page" | "user";
+	path: string;
+	params: Record<string, string>;
+}
+
+interface Work {
+	startedAt: string;
+	queue: Task[];
+	/** Set when Meta says "slow down": nothing is read before this time. */
+	retryAt?: string;
+	/** key -> data, or {error} */
+	results: Record<string, unknown>;
+}
+
+function insightsDue(env: Env, last: InsightsState | undefined, now: number): boolean {
 	if (!env.META_READ_TOKEN?.trim()) return false;
-	const bangkokHour = new Date(now + 7 * HOUR).getUTCHours();
-	if (bangkokHour >= 18 && bangkokHour <= 21) return false;
-	return !last || now - Date.parse(last.at) >= 22 * HOUR;
+	if (!last) return true;
+	const wait = last.problems[0] === "running" ? HOUR : 22 * HOUR;
+	return now - Date.parse(last.at) >= wait;
 }
 
-async function metric(path: string, name: string, extra: Record<string, string>, token: string, problems: string[]): Promise<unknown> {
-	try {
-		const r = await graphGet<{ data?: unknown[] }>(path, { metric: name, ...extra, access_token: token });
-		return r.data ?? [];
-	} catch (e) {
-		problems.push(`${path.split("/").pop()} ${name}: ${e instanceof Error ? e.message : String(e)}`);
-		return null;
-	}
-}
+const first = (n: number) => String(n);
 
-export async function readInsights(env: Env, now: number): Promise<{ state: InsightsState; report: unknown }> {
-	const token = env.META_READ_TOKEN?.trim() as string;
-	const problems: string[] = [];
-	const guard = async <T>(what: string, run: () => Promise<T>): Promise<T | null> => {
-		try {
-			return await run();
-		} catch (e) {
-			problems.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
-			return null;
-		}
-	};
-
-	const page = await findPage(token, env.FB_PAGE_NAME);
-	const pageInfo = await guard("page", () =>
-		graphGet<{ followers_count?: number; fan_count?: number }>(page.id, { fields: "followers_count,fan_count", access_token: page.token }),
-	);
-	const pageInsights: Record<string, unknown> = {};
-	for (const m of PAGE_METRICS) pageInsights[m] = await metric(`${page.id}/insights`, m, { period: "day" }, page.token, problems);
-
-	const posts = await guard("posts", () =>
-		graphGet<{ data?: { id: string; created_time: string; message?: string; permalink_url?: string; comments?: { summary?: { total_count?: number } }; shares?: { count?: number } }[] }>(
-			`${page.id}/posts`,
-			{ fields: "id,created_time,message,permalink_url,comments.summary(true).limit(0),shares", limit: String(POSTS), access_token: page.token },
-		),
-	);
-	const facebook = [];
-	for (const p of posts?.data ?? []) {
-		const insights: Record<string, unknown> = {};
-		for (const m of POST_METRICS) insights[m] = await metric(`${p.id}/insights`, m, {}, page.token, problems);
-		const comments =
-			(p.comments?.summary?.total_count ?? 0) > 0
-				? await guard(`fb comments ${p.id}`, () =>
-						graphGet<{ data?: unknown[] }>(`${p.id}/comments`, { fields: "id,message,created_time,like_count", limit: "50", access_token: page.token }),
-					)
-				: null;
-		facebook.push({ id: p.id, created: p.created_time, permalink: p.permalink_url, shares: p.shares?.count ?? 0, insights, comments: comments?.data ?? [] });
-	}
-
-	const ig = await guard("instagram account", () => accountId(token, env.IG_USERNAME));
-	let instagram: unknown = null;
+/** Plans the reads of one run. Lists come first; the per-post reads are added once the lists are known. */
+function plan(page: Page, ig: string | null): Task[] {
+	const t: Task[] = [
+		{ key: "fb:info", who: "page", path: page.id, params: { fields: "followers_count,fan_count" } },
+		...PAGE_METRICS.map((m): Task => ({ key: `fb:page:${m}`, who: "page", path: `${page.id}/insights`, params: { metric: m, period: "day" } })),
+		{
+			key: "fb:posts",
+			who: "page",
+			path: `${page.id}/posts`,
+			params: { fields: "id,created_time,permalink_url,shares,comments.summary(true).limit(0)", limit: first(POSTS) },
+		},
+	];
 	if (ig) {
-		const info = await guard("ig info", () => graphGet<unknown>(ig, { fields: "followers_count,follows_count,media_count", access_token: token }));
-		const account: Record<string, unknown> = {};
-		for (const m of IG_ACCOUNT_METRICS) account[m] = await metric(`${ig}/insights`, m, { period: "day", metric_type: "total_value" }, token, problems);
-		const media = await guard("ig media", () =>
-			graphGet<{ data?: { id: string; timestamp: string; media_product_type?: string; permalink?: string; like_count?: number; comments_count?: number }[] }>(
-				`${ig}/media`,
-				{ fields: "id,timestamp,media_product_type,permalink,like_count,comments_count", limit: String(POSTS), access_token: token },
-			),
+		t.push(
+			{ key: "ig:info", who: "user", path: ig, params: { fields: "followers_count,follows_count,media_count" } },
+			...IG_ACCOUNT_METRICS.map((m): Task => ({ key: `ig:account:${m}`, who: "user", path: `${ig}/insights`, params: { metric: m, period: "day", metric_type: "total_value" } })),
+			{
+				key: "ig:media",
+				who: "user",
+				path: `${ig}/media`,
+				params: { fields: "id,timestamp,media_product_type,permalink,like_count,comments_count", limit: first(POSTS) },
+			},
 		);
-		const items = [];
-		for (const m of media?.data ?? []) {
-			const insights: Record<string, unknown> = {};
-			for (const name of IG_MEDIA_METRICS) insights[name] = await metric(`${m.id}/insights`, name, {}, token, problems);
-			const comments =
-				(m.comments_count ?? 0) > 0
-					? await guard(`ig comments ${m.id}`, () =>
-							graphGet<{ data?: unknown[] }>(`${m.id}/comments`, { fields: "id,text,timestamp,username,like_count", limit: "50", access_token: token }),
-						)
-					: null;
-			items.push({ ...m, insights, comments: comments?.data ?? [] });
-		}
-		instagram = { info, account, media: items };
 	}
-
-	const at = new Date(now).toISOString();
-	return {
-		state: { at, ok: problems.length === 0, problems: problems.slice(0, 20) },
-		report: { at, facebook: { page: page.name, info: pageInfo, insights: pageInsights, posts: facebook }, instagram },
-	};
+	return t;
 }
 
-export async function saveInsights(env: Env, report: unknown, now: number): Promise<void> {
-	const body = JSON.stringify(report);
-	const day = new Date(now + 7 * HOUR).toISOString().slice(0, 10);
-	await env.SOCIAL.put(`insights/${day}.json`, body);
-	await env.SOCIAL.put(KEY, body);
+/** When a list has been read, the reads for each of its items are queued. */
+function followUp(task: Task, data: unknown): Task[] {
+	const rows = (data as { data?: { id: string; comments?: { summary?: { total_count?: number } }; comments_count?: number }[] } | null)?.data ?? [];
+	if (task.key === "fb:posts") {
+		return rows.flatMap((p): Task[] => [
+			{ key: `fb:post:${p.id}:insights`, who: "page", path: `${p.id}/insights`, params: { metric: POST_METRICS } },
+			...((p.comments?.summary?.total_count ?? 0) > 0
+				? [{ key: `fb:post:${p.id}:comments`, who: "page", path: `${p.id}/comments`, params: { fields: "id,message,created_time,like_count", limit: "50" } } as Task]
+				: []),
+		]);
+	}
+	if (task.key === "ig:media") {
+		return rows.flatMap((m): Task[] => [
+			{ key: `ig:media:${m.id}:insights`, who: "user", path: `${m.id}/insights`, params: { metric: IG_MEDIA_METRICS } },
+			...((m.comments_count ?? 0) > 0
+				? [{ key: `ig:media:${m.id}:comments`, who: "user", path: `${m.id}/comments`, params: { fields: "id,text,timestamp,username,like_count", limit: "50" } } as Task]
+				: []),
+		]);
+	}
+	return [];
 }
 
-export { FacebookError };
+/** One step of the daily read: starts a run, or does the next few reads of the run in progress. Only GET calls are made. */
+export async function insightsStep(env: Env, previous: InsightsState | undefined, now: number): Promise<InsightsState | undefined> {
+	const token = env.META_READ_TOKEN?.trim() as string;
+	const bangkokHour = new Date(now + 7 * HOUR).getUTCHours();
+	if (bangkokHour >= 18 && bangkokHour <= 21) return undefined;
+	const stored = await env.SOCIAL.get(WORK);
+	if (!stored && !insightsDue(env, previous, now)) return undefined;
+	const kept = stored ? await stored.json<Work>() : null;
+	if (kept?.retryAt && now < Date.parse(kept.retryAt)) return { at: kept.startedAt, ok: false, problems: ["running"] };
+	const page = await findPage(token, env.FB_PAGE_NAME);
+	let work: Work;
+	if (kept) work = kept;
+	else {
+		const ig = await accountId(token, env.IG_USERNAME).catch(() => null);
+		work = { startedAt: new Date(now).toISOString(), queue: plan(page, ig), results: {} };
+	}
+	delete work.retryAt;
+	for (let i = 0; i < CALLS_PER_RUN && work.queue.length > 0; i++) {
+		const task = work.queue.shift() as Task;
+		try {
+			const data = await graphGet<unknown>(task.path, { ...task.params, access_token: task.who === "page" ? page.token : token });
+			work.results[task.key] = data;
+			work.queue.push(...followUp(task, data));
+		} catch (e) {
+			const message = e instanceof Error ? e.message : String(e);
+			if (/rate limit|code (4|17|32|613):|HTTP 429/i.test(message)) {
+				// Meta asked us to slow down: keep the read for later and leave it alone for an hour.
+				work.queue.unshift(task);
+				work.retryAt = new Date(now + HOUR).toISOString();
+				break;
+			}
+			work.results[task.key] = { error: message };
+		}
+	}
+	if (work.queue.length > 0) {
+		await env.SOCIAL.put(WORK, JSON.stringify(work));
+		return { at: work.startedAt, ok: false, problems: ["running"] };
+	}
+	const problems = Object.entries(work.results).flatMap(([k, v]) => (v && typeof v === "object" && "error" in v ? [`${k}: ${(v as { error: string }).error}`] : []));
+	const body = JSON.stringify({ at: work.startedAt, page: page.name, results: work.results });
+	await env.SOCIAL.put(`insights/${new Date(Date.parse(work.startedAt) + 7 * HOUR).toISOString().slice(0, 10)}.json`, body);
+	await env.SOCIAL.put(LATEST, body);
+	await env.SOCIAL.delete(WORK);
+	return { at: work.startedAt, ok: problems.length === 0, problems: problems.slice(0, 20) };
+}

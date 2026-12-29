@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { type InsightsState, insightsDue, readInsights, saveInsights } from "./insights";
+import { type InsightsState, insightsStep } from "./insights";
 import {
 	finishReel,
 	findPage,
@@ -190,16 +190,14 @@ export async function tick(env: Env, now: number): Promise<void> {
 		console.error("social poster facebook", state.fb.lastError.message);
 	}
 	try {
-		if (insightsDue(env, state.insights, now)) {
-			// Marked first, so a failure is not repeated at once.
-			state.insights = { at: new Date(now).toISOString(), ok: false, problems: ["running"] };
-			await store.save();
-			const { state: done, report } = await readInsights(env, now);
-			await saveInsights(env, report, now);
-			state.insights = done;
+		// A few reads per run, so Meta is asked gently and a run never makes too many outside calls.
+		if (env.META_READ_TOKEN?.trim() && !(state.fb?.pausedUntil && now < Date.parse(state.fb.pausedUntil))) {
+			const next = await insightsStep(env, state.insights, now);
+			if (next) state.insights = next;
 		}
 	} catch (e) {
 		state.insights = { at: new Date(now).toISOString(), ok: false, problems: [e instanceof Error ? e.message : String(e)] };
+		(state.fb ??= {}).pausedUntil = new Date(now + 30 * MINUTE).toISOString();
 	}
 	await store.save();
 }
