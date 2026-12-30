@@ -91,6 +91,8 @@ export interface State {
 
 export interface FbState {
 	page?: string;
+	/** When Facebook was last looked at; see facebookDue. */
+	checkedAt?: string;
 	scheduled?: { at: string; pictures: number; kind: string; mine: boolean; pairLine: boolean }[];
 	/** After a Facebook error the Worker leaves Facebook alone until then, so a block is not hit every 5 minutes. */
 	pausedUntil?: string;
@@ -184,7 +186,8 @@ export async function tick(env: Env, now: number): Promise<void> {
 		);
 	}
 	try {
-		if (!state.fb?.pausedUntil || now >= Date.parse(state.fb.pausedUntil)) {
+		if ((!state.fb?.pausedUntil || now >= Date.parse(state.fb.pausedUntil)) && facebookDue(state, now)) {
+			(state.fb ??= {}).checkedAt = new Date(now).toISOString();
 			await facebookTick(env, store, everything.filter(isFacebook), now);
 		}
 	} catch (e) {
@@ -204,6 +207,23 @@ export async function tick(env: Env, now: number): Promise<void> {
 		(state.fb ??= {}).pausedUntil = new Date(now + 30 * MINUTE).toISOString();
 	}
 	await store.save();
+}
+
+/**
+ * Facebook posts are scheduled inside Meta days ahead, so nothing there is urgent: look every 30 minutes, not every 5
+ * (the list of about 120 scheduled posts took 4 calls each time and helped use up the app's hourly limit on 30 Dec),
+ * and not at all while Instagram is posting (Bangkok 18:50 to 20:30). A reel that is mid-upload still moves every run.
+ */
+function facebookDue(state: State, now: number): boolean {
+	if (Object.values(state.reels).some((r) => r.fbVideo && !r.result)) return true;
+	// The one-time proofs and the first looks move every run until they are done.
+	const fb = state.fb;
+	if (!fb?.selfTest?.result || (fb.reelTest && fb.reelTest.attempts > 0 && !fb.reelTest.result)) return true;
+	const bangkok = new Date(now + 7 * 3_600_000);
+	const minutes = bangkok.getUTCHours() * 60 + bangkok.getUTCMinutes();
+	if (minutes >= 18 * 60 + 50 && minutes <= 20 * 60 + 30) return false;
+	const last = state.fb?.checkedAt;
+	return !last || now - Date.parse(last) >= 25 * MINUTE;
 }
 
 /** Facebook schedules by itself: pictures go up unpublished, then one post with a publish time, up to 25 days ahead. */
