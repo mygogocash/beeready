@@ -352,6 +352,26 @@ describe("facebook", () => {
 		expect(fb.scheduled.filter((p) => p.message === trick.caption)).toHaveLength(1);
 	});
 
+	it("looks at Facebook every 30 minutes, not every 5, and not while Instagram posts", async () => {
+		const listed = () => fb.calls.filter((c) => c.endsWith("/5/scheduled_posts")).length;
+		for (const m of [0, 1, 2, 3]) await tick(fbEnv, NOW + m * MIN);
+		const first = listed();
+		await tick(fbEnv, NOW + 8 * MIN);
+		await tick(fbEnv, NOW + 13 * MIN);
+		expect(listed()).toBe(first);
+		await tick(fbEnv, NOW + 40 * MIN);
+		expect(listed()).toBe(first + 1);
+		const NIGHT = Date.parse("2026-12-30T19:30:00+07:00");
+		await tick(fbEnv, NIGHT - 40 * MIN);
+		const before = listed();
+		expect(before).toBeGreaterThan(first);
+		await tick(fbEnv, NIGHT);
+		await tick(fbEnv, NIGHT + 5 * MIN);
+		expect(listed()).toBe(before);
+		await tick(fbEnv, Date.parse("2026-12-30T21:00:00+07:00"));
+		expect(listed()).toBe(before + 1);
+	});
+
 	it("schedules nothing more than 25 days ahead and never touches Instagram", async () => {
 		await env.SOCIAL.put("schedule.json", JSON.stringify([{ ...trick, at: "2027-03-01T20:00:00+07:00" }]));
 		await tick({ ...fbEnv, IG_TOKEN: "seed-token" }, NOW);
