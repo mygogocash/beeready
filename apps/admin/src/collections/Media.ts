@@ -48,6 +48,7 @@ function parseMediaId(id: unknown): number {
 
 export const Media: CollectionConfig = {
   slug: 'media',
+  disableDuplicate: true,
   access: {
     // Only authenticated staff can read media files.
     read: anyRole,

@@ -3,7 +3,7 @@ import type { KeyedPack, KeyedQuestion } from '@beeready/shared'
 
 import { REPO_ROOT, readCatalog, readSourcePack } from '../src/lib/pack-files'
 import { type CmsQuestion, ExportError, formatPackJson, planExport, toCmsFields, toKeyedPack, validateQuestions } from '../src/lib/packs'
-import { SOURCE_PACKS } from '../src/lib/source-packs'
+import { SOURCE_PACK_PATHS, loadSourcePacks } from '../src/lib/source-packs'
 
 const question: CmsQuestion = { questionId: 'q1', stem: { root: { children: [{ type: 'paragraph', children: [{ text: 'คำถาม' }] }] } }, choices: [{ text: 'ใช่', correct: true }, { text: 'ไม่', correct: false }], explanation: 'เหตุผล', subject: { subjectId: 'math' }, topic: { topicId: 'math.x' } }
 
@@ -129,8 +129,10 @@ describe('source pack import/export round trip (content/packs)', () => {
 })
 
 describe('GET /api/export source packs', () => {
-  it('are the current content/packs files of every catalog subject and mock exam', () => {
-    expect(Object.keys(SOURCE_PACKS).sort()).toEqual([...packPaths].sort())
-    for (const path of packPaths) expect(SOURCE_PACKS[path], path).toEqual(source(path))
+  it('are the current content/packs files of every catalog subject and mock exam', async () => {
+    const sourcePacks = await loadSourcePacks()
+    expect([...SOURCE_PACK_PATHS].sort()).toEqual([...packPaths].sort())
+    expect(Object.keys(sourcePacks).sort()).toEqual([...packPaths].sort())
+    for (const path of packPaths) expect(sourcePacks[path], path).toEqual(source(path))
   })
 })

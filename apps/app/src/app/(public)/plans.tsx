@@ -1,7 +1,7 @@
 import { type BillingStatus, DEFAULT_PRICING, type PassPlan } from '@beeready/shared';
 import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { Platform, View, useWindowDimensions } from 'react-native';
 
 import { PLAN_POINTS as POINTS, PT, PayMethods, PlanCard, PlanTrio } from '@/app/kru/plans';
 import { Button, Sticker } from '@/components/bee';
@@ -10,8 +10,7 @@ import { KruPage } from '@/components/kru/page';
 import { api } from '@/lib/api';
 import { funnel } from '@/lib/funnel';
 import { useKruMe } from '@/lib/kru-hooks';
-import { openExternalUrl } from '@/lib/liff';
-import { isLikelyLiffClient } from '@/lib/liff-client-detect';
+import { isLikelyLiffClient, loadLiff } from '@/lib/liff-state';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
 import { checkoutHref, clearPlanIntent, savePlanIntent } from '@/lib/plan-intent';
 import { openLineOa } from '@/lib/support';
@@ -89,7 +88,19 @@ function Packages() {
         <View className="mt-7 w-full max-w-[780px] gap-3 self-center md:mt-9 md:flex-row">
           <View className="md:flex-1">
             {/* Outside LINE: inside the mini app "/" leads to signing in, not to the landing page. */}
-            <Button block variant="outline" label="ดูเว็บไซต์ BeeReady" onPress={() => openExternalUrl('/')} testID="public-plans-landing" />
+            <Button
+              block
+              variant="outline"
+              label="ดูเว็บไซต์ BeeReady"
+              onPress={() => {
+                if (Platform.OS === 'web' && isLikelyLiffClient()) {
+                  void loadLiff().then((m) => m.openExternalUrl('/'));
+                } else if (typeof window !== 'undefined') {
+                  window.open('/', '_blank', 'noopener,noreferrer');
+                }
+              }}
+              testID="public-plans-landing"
+            />
           </View>
           <View className="md:flex-1">
             <Button block variant="outline" icon={<Icon name="line" size={20} />} label="ทักไลน์ทีมงาน" onPress={() => openLineOa()} testID="public-plans-line" />

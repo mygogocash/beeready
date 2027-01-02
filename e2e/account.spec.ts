@@ -232,7 +232,8 @@ test('a delete request with no outcome yet: syncing waits for it, then carries o
   page.on('request', (r) => calls.push(new URL(r.url()).pathname));
   await page.goto('/?app=gp');
   await expect.poll(() => calls.filter((p) => p === '/api/account/deletion').length).toBeGreaterThan(0);
-  await page.waitForTimeout(1000);
+  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   expect(calls.filter((p) => p === '/api/me' || p === '/api/attempts' || p === '/api/progress')).toEqual([]);
   const [pendingKey] = await pendingDeletionKeys(page);
   expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.userId, pendingKey!)).toBe(before.id);
@@ -243,7 +244,7 @@ test('a delete request with no outcome yet: syncing waits for it, then carries o
   await id(page, 'goal-30').click();
   await id(page, 'onboarding-next').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('bee.profile.v1') ?? 'null')?.dailyGoal)).toBe(30);
-  await page.waitForTimeout(500);
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   expect(calls.filter((p) => p === '/api/profile' || p === '/api/me' || p === '/api/attempts' || p === '/api/progress')).toEqual([]);
 
   // Another tab retries just as this tab is about to get a negative receipt for the old timestamp.
@@ -427,7 +428,7 @@ test("a guest's unsent sets are not handed to the account that replaces its sess
     const s = await savedStore(page);
     return s.user?.id === second.id && !!s.server && (s.pending?.length ?? 0) === 0;
   }).toBe(true);
-  await page.waitForTimeout(500);
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   const progress = (await (await page.request.get('/api/progress')).json()) as { totals: { attempts: number }; profile: { dailyGoal: number } | null };
   expect(progress.totals.attempts).toBe(0);
   // Exam settings stay, as device preferences.
@@ -537,7 +538,8 @@ test('download my data with a gone session does not create a replacement guest o
   expect((await savedStore(page)).pending).toHaveLength(1);
 });
 
-test('the home-screen manifest is served, with valid icons', async ({ page, request }) => {
+test('the home-screen manifest is served, with valid icons', async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone-360', 'same manifest and icons on every screen');
   const res = await request.get('/manifest.webmanifest');
   expect(res.status()).toBe(200);
   expect(res.headers()['content-type']).toContain('application/manifest+json');

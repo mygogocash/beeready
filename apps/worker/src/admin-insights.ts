@@ -10,7 +10,7 @@
  */
 import type { Hono } from 'hono';
 
-import { bangkokStarts, GRANT_PLAN, requireAdminToken } from './admin-stats';
+import { bangkokStarts, GRANT_PLAN, logAdminAudit, requireAdminToken } from './admin-stats';
 import type { Env } from './env';
 import { bangkokDay, FUNNEL_EVENTS, type FunnelEvent } from './funnel';
 
@@ -52,8 +52,16 @@ export type AdminInsights = {
   tests: { taps: number; tags: TestTag[]; payments: { plan: string; amount: number; method: string | null; at: number }[] };
 };
 
+/** Payments before 2026-12-26 00:00 Bangkok (UTC+7) are legacy live payment tests. */
+const PAID_TESTS_BEFORE = Date.UTC(2026, 11, 25, 17, 0, 0);
+/** Safety bounds on grouped/detail scans returned to the admin insights endpoint. */
+const MAX_FUNNEL_GROUPS = 10_000;
+const MAX_PASS_REFS = 5_000;
+const MAX_TEST_PAYMENTS = 500;
+
 type CountRow = { event: string; ref: string; n: number };
-type PassRow = { plan: string; amount: number; method: string | null; at: number; ref: string };
+type PassAggRow = { ref: string; n: number };
+type TestPassRow = { plan: string; amount: number; method: string | null; at: number; ref: string };
 
 const zero = (): SourceCounts => ({ freeStart: 0, registerStart: 0, registerDone: 0, paid: 0 });
 const total = (c: SourceCounts) => c.freeStart + c.registerStart + c.registerDone + c.paid;
@@ -63,17 +71,32 @@ const TEST_COLUMN: Partial<Record<string, Exclude<keyof TestTag, 'ref'>>> = { fr
 export async function adminInsights(env: Env, days: number, now = Date.now()): Promise<AdminInsights> {
   // Whole Bangkok days, today included.
   const from = days ? bangkokStarts(now).day - (days - 1) * DAY : 0;
-  const [first, counts, passes] = await env.DB.batch([
+  const realFrom = Math.max(from, PAID_TESTS_BEFORE);
+  const [first, counts, passAgg, testPasses] = await env.DB.batch([
     env.DB.prepare(`SELECT MIN(day) AS day FROM funnel_count`),
-    env.DB.prepare(`SELECT event, ref, SUM(n) AS n FROM funnel_count WHERE day >= ?1 GROUP BY event, ref`).bind(bangkokDay(from)),
+    env.DB
+      .prepare(`SELECT event, ref, SUM(n) AS n FROM funnel_count WHERE day >= ?1 GROUP BY event, ref ORDER BY n DESC LIMIT ?2`)
+      .bind(bangkokDay(from), MAX_FUNNEL_GROUPS),
+    env.DB
+      .prepare(
+        `SELECT COALESCE(s.ref, '') AS ref, COUNT(*) AS n
+         FROM pass p LEFT JOIN signup_source s ON s.user_id = p.user_id
+         WHERE p.revoked_at IS NULL AND p.created_at >= ?1 AND p.plan != '${GRANT_PLAN}'
+         GROUP BY COALESCE(s.ref, '')
+         ORDER BY n DESC
+         LIMIT ?2`,
+      )
+      .bind(realFrom, MAX_PASS_REFS),
     env.DB
       .prepare(
         `SELECT p.plan, p.amount_thb AS amount, p.method, p.created_at AS at, COALESCE(s.ref, '') AS ref
          FROM pass p LEFT JOIN signup_source s ON s.user_id = p.user_id
-         WHERE p.created_at >= ?1 AND p.revoked_at IS NULL AND p.plan != '${GRANT_PLAN}'
-         ORDER BY p.created_at DESC`,
+         WHERE p.revoked_at IS NULL AND p.created_at >= ?1 AND p.plan != '${GRANT_PLAN}'
+           AND (p.created_at < ?2 OR s.ref LIKE '%test%')
+         ORDER BY p.created_at DESC
+         LIMIT ?3`,
       )
-      .bind(from),
+      .bind(from, PAID_TESTS_BEFORE, MAX_TEST_PAYMENTS),
   ]);
 
   const steps = { ...Object.fromEntries(FUNNEL_EVENTS.map((e) => [e, 0])), paid: 0 } as AdminInsights['steps'];
@@ -99,14 +122,17 @@ export async function adminInsights(env: Env, days: number, now = Date.now()): P
     if (column) tagRow(ref)[column] += n;
   }
 
+  for (const { ref, n } of passAgg!.results as PassAggRow[]) {
+    if (isTestTag(ref)) continue;
+    steps.paid += n;
+    tagRow(ref).paid += n;
+  }
+
   const payments: AdminInsights['tests']['payments'] = [];
-  for (const { plan, amount, method, at, ref } of passes!.results as PassRow[]) {
+  for (const { plan, amount, method, at, ref } of testPasses!.results as TestPassRow[]) {
     if (isTestTag(ref) || bangkokDay(at) <= PAID_TESTS_UNTIL) {
       payments.push({ plan, amount, method, at });
-      continue;
     }
-    steps.paid += 1;
-    tagRow(ref).paid += 1;
   }
 
   const sources = SOURCES.map((key): SourceRow => {
@@ -132,9 +158,11 @@ export async function adminInsights(env: Env, days: number, now = Date.now()): P
 
 export function adminInsightsRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
   app.get('/admin/insights', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
     const d = Number(c.req.query('days'));
-    return c.json(await adminInsights(c.env, d === 7 || d === 30 || d === 90 ? d : 0), 200, { 'Cache-Control': 'private, no-store' });
+    const days = d === 7 || d === 30 || d === 90 ? d : 0;
+    logAdminAudit(c, 'insights.read', { days: days || null });
+    return c.json(await adminInsights(c.env, days), 200, { 'Cache-Control': 'private, no-store' });
   });
 }

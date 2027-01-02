@@ -7,6 +7,7 @@ import { APIError, type Access, type CollectionConfig, type Field, type FieldAcc
 import catalogJson from '../../../app/public/packs/catalog.v1.json'
 import { adminField, anyRole, hasRole, roleOf } from '../access'
 import { lexicalText, questionTableProblem } from '../lib/packs'
+import { fenceWrite, lockRecord, releaseFenced, unlockRecord } from '../lib/record-lock'
 
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
@@ -59,39 +60,21 @@ export const EXPECT_VERSION_CONTEXT = 'studioExpectVersion'
 export const REQUIRE_DRAFT_CONTEXT = 'studioRequireDraft'
 
 export const LOCK_TOKEN_CONTEXT = 'studioLockToken'
-const LOCK_MS = 15_000
 
 const CHANGED = 'This question changed after you opened it. Reload the page to see the latest version.'
 const NOT_DRAFT = 'This question is no longer a draft, so your changes were not saved. Reload the page to see it.'
-const BUSY = 'Someone else is saving this question right now. Try again in a moment.'
 
-type Drizzle = { all: (query: unknown) => Promise<Record<string, unknown>[]>; run: (query: unknown) => Promise<unknown> }
+type Drizzle = { all: (query: unknown) => Promise<Record<string, unknown>[]> }
 const drizzleOf = (req: PayloadRequest) => (req.payload.db as unknown as { drizzle: Drizzle }).drizzle
 
 /**
- * D1 has no transactions, so a studio write holds a short lock on the question (table
- * question_locks) from this check until the caller releases it after Payload has written the
- * content and read it back. With the lock held, the stored version and status are checked again;
- * no other studio write can commit in between, and the version only changes when the content does.
- * An abandoned lock (a crashed request) expires after LOCK_MS.
+ * D1 has no transactions, so question writes share the write_locks table via record-lock.ts.
+ * With the lock held, the stored version and status are checked again; no other write can commit
+ * in between, and the version only changes when the content does.
  */
-/** Takes the question's lock for this write, or throws BUSY while another write holds it. */
-async function acquireLock(db: Drizzle, context: Record<string, unknown>, id: number) {
-  const token = crypto.randomUUID()
-  const now = Date.now()
-  const got = await db.all(
-    sql`INSERT INTO \`question_locks\` (\`question_id\`, \`token\`, \`expires_at\`) VALUES (${id}, ${token}, ${now + LOCK_MS})
-        ON CONFLICT(\`question_id\`) DO UPDATE SET \`token\` = excluded.\`token\`, \`expires_at\` = excluded.\`expires_at\`
-        WHERE \`question_locks\`.\`expires_at\` < ${now} RETURNING \`token\``,
-  )
-  if (got.length !== 1) throw new APIError(BUSY, 409, null, true)
-  context[LOCK_TOKEN_CONTEXT] = { id, token }
-}
-
 async function claimQuestionLock(req: PayloadRequest, context: Record<string, unknown>, id: number, expected: string, draftOnly: boolean) {
-  const db = drizzleOf(req)
-  await acquireLock(db, context, id)
-  const [row] = await db.all(sql`SELECT \`updated_at\` AS \`version\`, \`status\` FROM \`questions\` WHERE \`id\` = ${id}`)
+  await fenceWrite(req.payload, context, 'questions', id)
+  const [row] = await drizzleOf(req).all(sql`SELECT \`updated_at\` AS \`version\`, \`status\` FROM \`questions\` WHERE \`id\` = ${id}`)
   if (draftOnly && row?.status !== 'draft') throw new APIError(NOT_DRAFT, 409, null, true)
   if (row?.version !== expected) throw new APIError(CHANGED, 409, null, true)
 }
@@ -102,23 +85,20 @@ async function claimQuestionLock(req: PayloadRequest, context: Record<string, un
  * The caller releases it with releaseQuestionLock.
  */
 export async function lockQuestionForDelete(payload: PayloadRequest['payload'], context: Record<string, unknown>, id: number) {
-  await acquireLock((payload.db as unknown as { drizzle: Drizzle }).drizzle, context, id)
+  await lockRecord(payload, context, 'questions', id)
+  context[LOCK_TOKEN_CONTEXT] = id
 }
 
 /**
- * Releases the lock a studio write took (if any). Call it after the write, whether it worked or
- * not. It never throws: the write's own result stands, and a lock that could not be deleted
- * expires after LOCK_MS.
+ * Releases any lock held by a studio write or delete (hook-taken or caller-taken). Never throws:
+ * the write's own result stands, and a lock that could not be deleted expires on its own.
  */
 export async function releaseQuestionLock(payload: PayloadRequest['payload'], context: Record<string, unknown>) {
-  const lock = context[LOCK_TOKEN_CONTEXT] as { id: number; token: string } | undefined
-  if (!lock) return
-  delete context[LOCK_TOKEN_CONTEXT]
-  try {
-    const db = (payload.db as unknown as { drizzle: Drizzle }).drizzle
-    await db.run(sql`DELETE FROM \`question_locks\` WHERE \`question_id\` = ${lock.id} AND \`token\` = ${lock.token}`)
-  } catch (error) {
-    payload.logger.warn({ err: error, questionId: lock.id }, 'Could not release the studio lock; it expires on its own')
+  await releaseFenced(payload, context, 'questions')
+  const id = context[LOCK_TOKEN_CONTEXT]
+  if (typeof id === 'number') {
+    delete context[LOCK_TOKEN_CONTEXT]
+    await unlockRecord(payload, context, 'questions', id)
   }
 }
 
@@ -129,10 +109,12 @@ export const MOCK_OPTIONS = (catalogJson as unknown as Catalog).exams.flatMap((e
 
 const idOf = (value: unknown) => (value && typeof value === 'object' ? (value as { id?: unknown }).id : value)
 const stemKey = (stem: unknown) => lexicalText(stem).trim().replace(/\s+/g, ' ').toLocaleLowerCase('th')
+const REL_FIELDS = new Set<string>(['exam', 'subject', 'topic'])
 const CONTENT_FIELDS = ['questionId', 'stem', 'passage', 'table', 'choices', 'explanation', 'hint', 'difficulty', 'exam', 'subject', 'topic', 'mock', 'tags', 'sample'] as const
 
 export const Questions: CollectionConfig = {
   slug: 'questions',
+  disableDuplicate: true,
   admin: { useAsTitle: 'questionId', defaultColumns: ['questionId', 'status', 'subject', 'topic', 'mock', 'updatedAt'] },
   access: {
     read: anyRole,
@@ -142,13 +124,13 @@ export const Questions: CollectionConfig = {
   },
   hooks: {
     beforeChange: [
-      async ({ context, data, operation, originalDoc, req }) => {
+      async ({ data, operation, originalDoc, req }) => {
         const role = roleOf(req.user)
         const prev: Status = operation === 'create' ? 'draft' : (originalDoc?.status ?? 'draft')
         const next: Status = data.status ?? prev
         if (operation === 'update') {
-          const expected = context[EXPECT_VERSION_CONTEXT]
-          const draftOnly = context[REQUIRE_DRAFT_CONTEXT] === true
+          const expected = req.context[EXPECT_VERSION_CONTEXT]
+          const draftOnly = req.context[REQUIRE_DRAFT_CONTEXT] === true
           if (draftOnly && prev !== 'draft') throw new APIError(NOT_DRAFT, 409, null, true)
           if (typeof expected === 'string') {
             if (originalDoc?.updatedAt !== expected) throw new APIError(CHANGED, 409, null, true)
@@ -162,11 +144,15 @@ export const Questions: CollectionConfig = {
         } else if (
           prev === 'draft' &&
           hasRole(req.user, 'admin', 'editor') &&
-          CONTENT_FIELDS.some((field) => data[field] !== undefined && !isDeepStrictEqual(idOf(data[field]), idOf(originalDoc?.[field])))
+          CONTENT_FIELDS.some((field) => {
+            if (data[field] === undefined) return false
+            if (REL_FIELDS.has(field)) return !isDeepStrictEqual(idOf(data[field]), idOf(originalDoc?.[field]))
+            return !isDeepStrictEqual(data[field], originalDoc?.[field])
+          })
         ) {
           data.lastEditedBy = req.user?.id ?? null
         }
-        const imported = operation === 'create' && next === 'published' && !req.user && context[IMPORT_PACKS_CONTEXT] === true
+        const imported = operation === 'create' && next === 'published' && !req.user && req.context[IMPORT_PACKS_CONTEXT] === true
         if (operation === 'create' && next === 'published' && !imported) throw new APIError('A new question starts as a draft.', 400, null, true)
 
         if (next !== prev && !imported) {
@@ -177,7 +163,11 @@ export const Questions: CollectionConfig = {
           }
           const author = idOf(operation === 'create' ? data.createdBy : originalDoc?.createdBy)
           const lastEditor = idOf(operation === 'create' ? data.lastEditedBy : (data.lastEditedBy ?? originalDoc?.lastEditedBy))
-          if (next === 'published' && req.user?.id != null && ((author != null && author === req.user.id) || (lastEditor != null && lastEditor === req.user.id))) {
+          if (
+            next === 'published' &&
+            req.user?.id != null &&
+            ((author != null && String(author) === String(req.user.id)) || (lastEditor != null && String(lastEditor) === String(req.user.id)))
+          ) {
             throw new APIError('Nobody can publish a question they wrote or last edited; another reviewer or admin must approve it.', 403, null, true)
           }
         }
@@ -217,13 +207,45 @@ export const Questions: CollectionConfig = {
             stemHash = null
           }
         }
-        // Last, after every check that can refuse the write: lock the question and confirm, under
-        // the lock, that it still has the version the user saw. The caller releases the lock.
-        const expected = context[EXPECT_VERSION_CONTEXT]
-        if (operation === 'update' && typeof expected === 'string') {
-          await claimQuestionLock(req, context, Number(originalDoc.id), expected, context[REQUIRE_DRAFT_CONTEXT] === true)
+        // Last, after every check that can refuse the write: lock on req.context (NOT the stale
+        // destructured `context`, because req.payload.find above calls createLocalReq which
+        // replaces req.context with a shallow copy).
+        const expected = req.context[EXPECT_VERSION_CONTEXT]
+        if (operation === 'update' && originalDoc?.id != null) {
+          if (typeof expected === 'string') {
+            await claimQuestionLock(req, req.context, Number(originalDoc.id), expected, req.context[REQUIRE_DRAFT_CONTEXT] === true)
+          } else {
+            await fenceWrite(req.payload, req.context, 'questions', Number(originalDoc.id))
+          }
         }
         return { ...data, ...(stemHash !== undefined ? { stemHash } : {}), source: 'original' }
+      },
+    ],
+    afterChange: [
+      async ({ doc, operation, req }) => {
+        if (operation === 'update') await releaseFenced(req.payload, req.context, 'questions')
+        return doc
+      },
+    ],
+    beforeDelete: [
+      async ({ id, req }) => {
+        if (id != null) await fenceWrite(req.payload, req.context, 'questions', Number(id))
+      },
+    ],
+    afterDelete: [
+      async ({ req }) => {
+        await releaseFenced(req.payload, req.context, 'questions')
+      },
+    ],
+    afterError: [
+      async ({ req }) => {
+        await releaseFenced(req.payload, req.context, 'questions')
+      },
+    ],
+    afterOperation: [
+      async ({ req, result }) => {
+        await releaseFenced(req.payload, req.context, 'questions')
+        return result
       },
     ],
   },

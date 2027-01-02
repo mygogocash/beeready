@@ -23,7 +23,7 @@ import {
   type SlipRow,
   type SlipTab,
 } from './slips-labels'
-import { workerAdminUrl } from './worker-admin'
+import { resolveScopedToken, resolveWorkerFetcher, sanitizeAdminOperator, workerAdminUrl, type WorkerEnvLike } from './worker-admin'
 
 export {
   RESOLVE_ACTIONS,
@@ -105,16 +105,17 @@ export function isSlipDetail(v: unknown): v is SlipDetail {
   )
 }
 
-const tokenOf = (env: Record<string, string | undefined>) => env.SETTINGS_WRITE_TOKEN?.trim() || null
+const tokenOf = (env: WorkerEnvLike) => resolveScopedToken(env, 'slips') ?? null
 
 /** Sends one of the team's actions with its slip image (multipart) to the Worker. */
 export async function resolveSlipOrder(
-  env: Record<string, string | undefined>,
+  env: WorkerEnvLike,
   id: string,
   action: ResolveAction,
   author: string,
   file: File | null,
   fetcher: typeof fetch = fetch,
+  operator?: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   if (!isValidOrderId(id)) return { ok: false, message: 'รหัสคำสั่งซื้อไม่ถูกต้อง' }
   if (!(RESOLVE_ACTIONS as readonly string[]).includes(action)) return { ok: false, message: 'ไม่รู้จักคำสั่งนี้' }
@@ -126,8 +127,19 @@ export async function resolveSlipOrder(
   form.set('action', action)
   form.set('author', author)
   if (file) form.set('file', file)
+  const op = sanitizeAdminOperator(operator)
+  const dispatch = resolveWorkerFetcher(env, fetcher)
   try {
-    const res = await fetcher(url, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form, redirect: 'manual', signal: AbortSignal.timeout(15_000) })
+    const res = await dispatch(url, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(op ? { 'X-Admin-Operator': op } : {}),
+      },
+      body: form,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15_000),
+    })
     if (res.ok) return { ok: true }
     if (res.status === 409) return { ok: false, message: 'รายการนี้เปลี่ยนไปแล้ว โหลดหน้าใหม่' }
     if (res.status === 413) return { ok: false, message: 'รูปใหญ่เกิน 2 MB' }
@@ -141,17 +153,28 @@ export async function resolveSlipOrder(
 
 /** One stored slip image (the learner's, their extra slip, or our refund slip). */
 export async function fetchSlipFile(
-  env: Record<string, string | undefined>,
+  env: WorkerEnvLike,
   id: string,
   kind: SlipFileKind,
   fetcher: typeof fetch = fetch,
+  operator?: string,
 ): Promise<{ ok: true; bytes: ArrayBuffer; type: string } | { ok: false; status: number }> {
   if (!isValidOrderId(id) || !(SLIP_FILE_KINDS as readonly string[]).includes(kind)) return { ok: false, status: 400 }
   const token = tokenOf(env)
   const url = workerAdminUrl(env, `slips/${id}/file/${kind}`)
   if (!token || !url) return { ok: false, status: 503 }
+  const op = sanitizeAdminOperator(operator)
+  const dispatch = resolveWorkerFetcher(env, fetcher)
   try {
-    const res = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+    const res = await dispatch(url, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(op ? { 'X-Admin-Operator': op } : {}),
+      },
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10_000),
+    })
     if (!res.ok) return { ok: false, status: res.status === 404 ? 404 : 502 }
     const headerType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
     if (!SLIP_FILE_TYPES.has(headerType) && headerType !== 'image/heif') {

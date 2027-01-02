@@ -42,10 +42,28 @@ export function bangkokDay(ms: number): string {
   return new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
 }
 
+/** Max distinct `ref` rows per (day, event) in `funnel_count`; extra tags roll into `'other'`. */
+export const MAX_DAILY_FUNNEL_REFS = 200;
+
 export async function countStep(db: D1Database, event: FunnelEvent, ref: string | null, now = Date.now()): Promise<void> {
+  const day = bangkokDay(now);
+  const tag = ref ?? '';
   await db
-    .prepare(`INSERT INTO funnel_count (day, event, ref, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT(day, event, ref) DO UPDATE SET n = n + 1`)
-    .bind(bangkokDay(now), event, ref ?? '')
+    .prepare(
+      `INSERT INTO funnel_count (day, event, ref, n)
+       SELECT ?1, ?2,
+         CASE
+           WHEN ?3 = '' OR ?3 = 'other'
+             OR EXISTS (SELECT 1 FROM funnel_count WHERE day = ?1 AND event = ?2 AND ref = ?3)
+             OR (SELECT COUNT(*) FROM funnel_count WHERE day = ?1 AND event = ?2) < ?4
+           THEN ?3
+           ELSE 'other'
+         END,
+         1
+       WHERE 1 = 1
+       ON CONFLICT(day, event, ref) DO UPDATE SET n = n + 1`,
+    )
+    .bind(day, event, tag, MAX_DAILY_FUNNEL_REFS)
     .run();
 }
 

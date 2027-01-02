@@ -52,8 +52,13 @@ export default function Register() {
   // name / email: carried from the landing page's sign-up card (/landing).
   const { name: nameParam, email: emailParam } = useLocalSearchParams<{ name?: string; email?: string }>();
   // The landing card hands name and email over in the browser's session storage, not in the URL
-  // (an address in a URL lands in history and logs). Old links with ?name=&email= still work.
-  const [carried] = useState(takeLandingCarry);
+  // (an address in a URL lands in history and logs). Read after mount so SSR and hydration match.
+  // Old links with ?name=&email= still work.
+  const [carried, setCarried] = useState<{ name?: string; email?: string }>({});
+  useEffect(() => {
+    const next = takeLandingCarry();
+    if (next.name || next.email) setCarried(next);
+  }, []);
   const name = nameParam ?? carried.name;
   const email = emailParam ?? carried.email;
   const me = useKruMe({ redirect: false, requireProfile: false });
@@ -71,7 +76,7 @@ export default function Register() {
     else router.replace('/kru');
   }, [doneFor]);
   return (
-    <KruPage auth="register" testID="kru-register">
+    <KruPage auth="register" ssr testID="kru-register">
       {/* Keyed by learner: another learner signing in (another tab) gets a fresh form, never the
           draft typed for the one before. It keeps its draft while it makes its own account. */}
       {done ? null : (
@@ -116,8 +121,11 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
   const plan = usePlanIntent();
   const pack = plan && { year: { name: 'รายปี', days: 365 }, month: { name: 'รายเดือน', days: 30 } }[plan];
   const signedIn = signedInAs !== null;
-  // Same width as the `sm:` classes of this page.
-  const phone = useWindowDimensions().width < 640;
+  // Same width as the `sm:` classes of this page; applied after mount so SSR and hydration match.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const { width } = useWindowDimensions();
+  const phone = mounted && width < 640;
   // Username (unique): starts from the sign-up name only when that is already a valid one.
   const [nickname, setNickname] = useState(suggestedUsername(defaultName));
   const uname = useUsernameCheck(nickname);
@@ -136,6 +144,9 @@ function RegisterForm({ signedInAs, defaultName, defaultEmail, onCreated }: { si
     const d = suggestedUsername(defaultName);
     if (d && !nickname) setNickname(d);
   }, [defaultName, nickname]);
+  useEffect(() => {
+    if (defaultEmail && !email) setEmail(defaultEmail);
+  }, [defaultEmail, email]);
 
   const submit = async () => {
     const e: Record<string, string> = {};

@@ -95,7 +95,12 @@ export async function markRead(db: D1Database, userId: string, ids: string[] | n
     return;
   }
   if (!ids.length) return;
-  await db.batch(ids.slice(0, 100).map((id) => db.prepare(`UPDATE notice SET read_at = ? WHERE user_id = ? AND id = ? AND read_at IS NULL`).bind(now, userId, id)));
+  const slice = ids.slice(0, 100);
+  const ph = slice.map(() => '?').join(',');
+  await db
+    .prepare(`UPDATE notice SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND id IN (${ph})`)
+    .bind(now, userId, ...slice)
+    .run();
 }
 
 export function parseStoredPrefs(rawJson: string | null | undefined): { prefs: NoticePrefs; saved: boolean } {
@@ -120,8 +125,8 @@ export async function savePrefs(db: D1Database, userId: string, prefs: NoticePre
   const quietToMin = minutesOf(prefs.quietTo) ?? 0;
   await db
     .prepare(
-      `INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1)
+      `INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, nudge_on, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1)
        ON CONFLICT (user_id) DO UPDATE SET
          prefs = excluded.prefs,
          study_on = excluded.study_on,
@@ -129,9 +134,20 @@ export async function savePrefs(db: D1Database, userId: string, prefs: NoticePre
          quiet_on = excluded.quiet_on,
          quiet_from_min = excluded.quiet_from_min,
          quiet_to_min = excluded.quiet_to_min,
+         nudge_on = excluded.nudge_on,
          updated_at = excluded.updated_at`,
     )
-    .bind(userId, JSON.stringify(prefs), prefs.study ? 1 : 0, minutesOf(prefs.studyAt) ?? 0, prefs.quiet ? 1 : 0, quietFromMin, quietToMin, now)
+    .bind(
+      userId,
+      JSON.stringify(prefs),
+      prefs.study ? 1 : 0,
+      minutesOf(prefs.studyAt) ?? 0,
+      prefs.quiet ? 1 : 0,
+      quietFromMin,
+      quietToMin,
+      prefs.nudge ? 1 : 0,
+      now,
+    )
     .run();
 }
 
@@ -139,21 +155,25 @@ export async function savePrefs(db: D1Database, userId: string, prefs: NoticePre
  * Saves only the switches in `patch` on top of what is stored, in one statement, so two quick
  * changes (two requests at once) never overwrite each other. `full` is the whole preferences
  * object the patch gives on top of the old ones (used when nothing is stored yet).
+ * Returns the merged stored preferences via `RETURNING prefs`.
  */
-export async function patchPrefs(db: D1Database, userId: string, full: NoticePrefs, patch: Partial<NoticePrefs>, now = Date.now()): Promise<void> {
+export async function patchPrefs(db: D1Database, userId: string, full: NoticePrefs, patch: Partial<NoticePrefs>, now = Date.now()): Promise<NoticePrefs> {
   const study = 'study' in patch ? (patch.study ? 1 : 0) : null;
   const studyMin = 'studyAt' in patch ? (minutesOf(patch.studyAt as string) ?? 0) : null;
   const quiet = 'quiet' in patch ? (patch.quiet ? 1 : 0) : null;
   const quietFromMin = 'quietFrom' in patch ? (minutesOf(patch.quietFrom as string) ?? 0) : null;
   const quietToMin = 'quietTo' in patch ? (minutesOf(patch.quietTo as string) ?? 0) : null;
-  await db
+  const nudge = 'nudge' in patch ? (patch.nudge ? 1 : 0) : null;
+  const row = await db
     .prepare(
-      `INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1)
-       ON CONFLICT (user_id) DO UPDATE SET prefs = json_patch(notice_pref.prefs, ?9),
-         study_on = COALESCE(?10, notice_pref.study_on), study_min = COALESCE(?11, notice_pref.study_min),
-         quiet_on = COALESCE(?12, notice_pref.quiet_on), quiet_from_min = COALESCE(?13, notice_pref.quiet_from_min),
-         quiet_to_min = COALESCE(?14, notice_pref.quiet_to_min), updated_at = ?8`,
+      `INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, nudge_on, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1)
+       ON CONFLICT (user_id) DO UPDATE SET prefs = json_patch(notice_pref.prefs, ?10),
+         study_on = COALESCE(?11, notice_pref.study_on), study_min = COALESCE(?12, notice_pref.study_min),
+         quiet_on = COALESCE(?13, notice_pref.quiet_on), quiet_from_min = COALESCE(?14, notice_pref.quiet_from_min),
+         quiet_to_min = COALESCE(?15, notice_pref.quiet_to_min), nudge_on = COALESCE(?16, notice_pref.nudge_on),
+         updated_at = ?9
+       RETURNING prefs`,
     )
     .bind(
       userId,
@@ -163,6 +183,7 @@ export async function patchPrefs(db: D1Database, userId: string, full: NoticePre
       full.quiet ? 1 : 0,
       minutesOf(full.quietFrom) ?? 0,
       minutesOf(full.quietTo) ?? 0,
+      full.nudge ? 1 : 0,
       now,
       JSON.stringify(patch),
       study,
@@ -170,26 +191,38 @@ export async function patchPrefs(db: D1Database, userId: string, full: NoticePre
       quiet,
       quietFromMin,
       quietToMin,
+      nudge,
     )
-    .run();
+    .first<{ prefs: string }>();
+  return row ? parseStoredPrefs(row.prefs).prefs : full;
 }
 
 const EXPO_TOKEN = /^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]{10,200}\]$/;
+const MAX_PUSH_TOKENS_PER_USER = 10;
 
 export function validPushToken(t: unknown): t is string {
   return typeof t === 'string' && EXPO_TOKEN.test(t);
 }
 
 export async function savePushToken(db: D1Database, userId: string, token: string, platform: string, now = Date.now()): Promise<void> {
-  // A phone moves to the account that signed in last.
-  await db
-    .prepare(
-      `INSERT INTO push_token (token, user_id, platform, updated_at)
-       SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
-       ON CONFLICT (token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform, updated_at = excluded.updated_at`,
-    )
-    .bind(token, userId, platform === 'android' ? 'android' : 'ios', now)
-    .run();
+  // A phone moves to the account that signed in last; keep at most MAX_PUSH_TOKENS_PER_USER per user.
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO push_token (token, user_id, platform, updated_at)
+         SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
+         ON CONFLICT (token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform, updated_at = excluded.updated_at`,
+      )
+      .bind(token, userId, platform === 'android' ? 'android' : 'ios', now),
+    db
+      .prepare(
+        `DELETE FROM push_token
+         WHERE user_id = ?1 AND token NOT IN (
+           SELECT token FROM push_token WHERE user_id = ?1 ORDER BY updated_at DESC, token DESC LIMIT ?2
+         )`,
+      )
+      .bind(userId, MAX_PUSH_TOKENS_PER_USER),
+  ]);
 }
 
 export async function deletePushToken(db: D1Database, userId: string, token: string): Promise<void> {
@@ -212,26 +245,88 @@ function appUrl(env: Env, href = '/kru'): string {
   }
 }
 
+const EXPO_BATCH_MAX = 100;
+const NOTIFY_CONCURRENCY = 10;
+
+type PushItem = { token: string; draft: NoticeDraft };
+
+async function sendExpoPushBatch(env: Env, items: PushItem[]): Promise<{ sent: number; requests: number }> {
+  if (!items.length) return { sent: 0, requests: 0 };
+  let sent = 0;
+  let requests = 0;
+  const gone: string[] = [];
+  for (let i = 0; i < items.length; i += EXPO_BATCH_MAX) {
+    const chunk = items.slice(i, i + EXPO_BATCH_MAX);
+    requests += 1;
+    try {
+      const res = await fetch(EXPO_PUSH_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(
+          chunk.map(({ token, draft }) => ({
+            to: token,
+            title: draft.title,
+            body: draft.body,
+            sound: 'default',
+            data: { href: draft.href ?? '/kru/notifications' },
+          })),
+        ),
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error(`expo ${res.status}`);
+      }
+      const out = (await res.json().catch(() => null)) as { data?: { status?: string; details?: { error?: string } }[] } | null;
+      // A phone that uninstalled the app: forget its token.
+      let chunkGone = 0;
+      for (let j = 0; j < chunk.length; j++) {
+        if (out?.data?.[j]?.details?.error === 'DeviceNotRegistered') {
+          gone.push(chunk[j]!.token);
+          chunkGone += 1;
+        }
+      }
+      sent += chunk.length - chunkGone;
+    } catch (e) {
+      console.warn(JSON.stringify({ event: 'notice_send_failed', channel: 'push', kind: chunk[0]!.draft.kind, error: String(e).slice(0, 120) }));
+    }
+  }
+  if (gone.length) {
+    const uniqueGone = Array.from(new Set(gone));
+    await env.DB.batch(uniqueGone.map((t) => env.DB.prepare(`DELETE FROM push_token WHERE token = ?`).bind(t)));
+  }
+  return { sent, requests };
+}
+
 async function sendPush(env: Env, userId: string, n: NoticeDraft, preloadedTokens?: string[]): Promise<number> {
   const tokens =
     preloadedTokens ??
     (await env.DB.prepare(`SELECT token FROM push_token WHERE user_id = ?`).bind(userId).all<{ token: string }>()).results.map((r) => r.token);
   if (!tokens.length) return 0;
-  const res = await fetch(EXPO_PUSH_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(tokens.map((to) => ({ to, title: n.title, body: n.body, sound: 'default', data: { href: n.href ?? '/kru/notifications' } }))),
-    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => {});
-    throw new Error(`expo ${res.status}`);
+  let sent = 0;
+  const gone: string[] = [];
+  for (let i = 0; i < tokens.length; i += EXPO_BATCH_MAX) {
+    const chunk = tokens.slice(i, i + EXPO_BATCH_MAX);
+    const res = await fetch(EXPO_PUSH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(chunk.map((to) => ({ to, title: n.title, body: n.body, sound: 'default', data: { href: n.href ?? '/kru/notifications' } }))),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`expo ${res.status}`);
+    }
+    const out = (await res.json().catch(() => null)) as { data?: { status?: string; details?: { error?: string } }[] } | null;
+    for (let j = 0; j < chunk.length; j++) {
+      if (out?.data?.[j]?.details?.error === 'DeviceNotRegistered') gone.push(chunk[j]!);
+    }
   }
-  const out = (await res.json().catch(() => null)) as { data?: { status?: string; details?: { error?: string } }[] } | null;
-  // A phone that uninstalled the app: forget its token.
-  const gone = (out?.data ?? []).map((t, i) => (t?.details?.error === 'DeviceNotRegistered' ? tokens[i] : null)).filter((t): t is string => !!t);
-  if (gone.length) await env.DB.batch(gone.map((t) => env.DB.prepare(`DELETE FROM push_token WHERE token = ?`).bind(t)));
-  return tokens.length - gone.length;
+  if (gone.length) {
+    await env.DB.batch(Array.from(new Set(gone)).map((t) => env.DB.prepare(`DELETE FROM push_token WHERE token = ?`).bind(t)));
+  }
+  sent = tokens.length - gone.length;
+  return sent;
 }
 
 /** A card like the canvas: the sticker on cream, the title, the line, a cocoa button. */
@@ -312,7 +407,15 @@ export async function notify(
   env: Env,
   userId: string,
   n: NoticeDraft,
-  opts: { dedupe?: string; now?: number; prefs?: NoticePrefs; inboxOnly?: boolean; team?: TeamExtra; targets?: ChannelTargets } = {},
+  opts: {
+    dedupe?: string;
+    now?: number;
+    prefs?: NoticePrefs;
+    inboxOnly?: boolean;
+    team?: TeamExtra;
+    targets?: ChannelTargets;
+    pushCollector?: PushItem[];
+  } = {},
 ): Promise<NotifyResult> {
   const now = opts.now ?? Date.now();
   const id = `ntc_${crypto.randomUUID()}`;
@@ -326,17 +429,126 @@ export async function notify(
   const out: NotifyResult = { created: (ins.meta.changes ?? 0) > 0, push: 0, line: false, email: false };
   if (!out.created || opts.inboxOnly) return out;
   const prefs = opts.prefs ?? (await loadPrefs(env.DB, userId)).prefs;
-  for (const ch of channelsFor(prefs, n.kind)) {
-    try {
-      if (ch === 'push') out.push = await sendPush(env, userId, n, opts.targets?.tokens);
-      else if (ch === 'line') out.line = await sendLine(env, userId, n, opts.targets?.lineAccountId);
-      else out.email = await sendEmail(env, userId, n, opts.team, opts.targets?.emailUser);
-    } catch (e) {
-      // Counts only in logs: no user id, address or text.
-      console.warn(JSON.stringify({ event: 'notice_send_failed', channel: ch, kind: n.kind, error: String(e).slice(0, 120) }));
+  const channels = channelsFor(prefs, n.kind);
+  const activeChannels: typeof channels = [];
+  for (const ch of channels) {
+    if (ch === 'push' && opts.pushCollector && opts.targets) {
+      for (const token of opts.targets.tokens) opts.pushCollector.push({ token, draft: n });
+      out.push = opts.targets.tokens.length;
+    } else {
+      activeChannels.push(ch);
     }
   }
+  const settled = await Promise.allSettled(
+    activeChannels.map(async (ch) => {
+      if (ch === 'push') return sendPush(env, userId, n, opts.targets?.tokens);
+      if (ch === 'line') return sendLine(env, userId, n, opts.targets?.lineAccountId);
+      return sendEmail(env, userId, n, opts.team, opts.targets?.emailUser);
+    }),
+  );
+  settled.forEach((s, i) => {
+    const ch = activeChannels[i]!;
+    if (s.status === 'fulfilled') {
+      if (ch === 'push') out.push = s.value as number;
+      else if (ch === 'line') out.line = s.value as boolean;
+      else out.email = s.value as boolean;
+    } else {
+      // Counts only in logs: no user id, address or text.
+      console.warn(JSON.stringify({ event: 'notice_send_failed', channel: ch, kind: n.kind, error: String(s.reason).slice(0, 120) }));
+    }
+  });
   return out;
+}
+
+export type NoticeQueueMessage = {
+  userId: string;
+  draft: NoticeDraft;
+  dedupe?: string;
+  now: number;
+  prefs: NoticePrefs;
+  inboxOnly?: boolean;
+  needsTodaysLesson?: boolean;
+  today?: string;
+  team?: TeamExtra;
+};
+
+const QUEUE_BATCH_MAX = 100;
+
+async function enqueueNoticeBatch(queue: Queue<NoticeQueueMessage>, messages: NoticeQueueMessage[]): Promise<number> {
+  if (!messages.length) return 0;
+  let sent = 0;
+  for (let i = 0; i < messages.length; i += QUEUE_BATCH_MAX) {
+    const chunk = messages.slice(i, i + QUEUE_BATCH_MAX);
+    await queue.sendBatch(chunk.map((body) => ({ body })));
+    sent += chunk.length;
+  }
+  return sent;
+}
+
+/**
+ * Queue consumer for `env.NOTICE_QUEUE`: batches channel target reads and Expo push delivery,
+ * resolves today's lesson for study reminders when `ns` is supplied, and acks/retries per message.
+ */
+export async function handleNoticeQueue(
+  batch: MessageBatch<NoticeQueueMessage>,
+  env: Env,
+  ns?: DurableObjectNamespace<UserProgress>,
+): Promise<void> {
+  if (!batch.messages.length) return;
+  await loadSettings(env.DB).catch(() => undefined);
+
+  const valid: { message: Message<NoticeQueueMessage>; body: NoticeQueueMessage }[] = [];
+  for (const message of batch.messages) {
+    const body = message.body;
+    if (!body || typeof body.userId !== 'string' || !body.draft || typeof body.draft.kind !== 'string' || !body.prefs) {
+      console.warn(JSON.stringify({ event: 'notice_queue_invalid_message' }));
+      message.ack();
+      continue;
+    }
+    valid.push({ message, body });
+  }
+  if (!valid.length) return;
+
+  let targetsMap: Map<string, ChannelTargets>;
+  try {
+    const targetUserIds = Array.from(new Set(valid.filter((v) => !v.body.inboxOnly).map((v) => v.body.userId)));
+    targetsMap = (await loadChannelTargets(env, targetUserIds)).map;
+  } catch (e) {
+    console.warn(JSON.stringify({ event: 'notice_queue_targets_failed', error: String(e).slice(0, 120) }));
+    for (const { message } of valid) message.retry();
+    return;
+  }
+
+  const pushQueue: PushItem[] = [];
+  for (let i = 0; i < valid.length; i += NOTIFY_CONCURRENCY) {
+    const slice = valid.slice(i, i + NOTIFY_CONCURRENCY);
+    await Promise.all(
+      slice.map(async ({ message, body }) => {
+        try {
+          const draft =
+            body.needsTodaysLesson && ns && body.today
+              ? studyNotice(await todaysLesson(ns, body.userId, body.today))
+              : body.draft;
+          await notify(env, body.userId, draft, {
+            dedupe: body.dedupe,
+            now: body.now,
+            prefs: body.prefs,
+            inboxOnly: body.inboxOnly,
+            team: body.team,
+            targets: targetsMap.get(body.userId),
+            pushCollector: pushQueue,
+          });
+          message.ack();
+        } catch (e) {
+          console.warn(JSON.stringify({ event: 'notice_queue_failed', kind: body.draft.kind, error: String(e).slice(0, 120) }));
+          message.retry();
+        }
+      }),
+    );
+  }
+  if (pushQueue.length > 0) {
+    await sendExpoPushBatch(env, pushQueue);
+  }
 }
 
 // ---- the scheduled job --------------------------------------------------------------------------------
@@ -429,17 +641,67 @@ export async function runNoticeJob(env: Env, ns: DurableObjectNamespace<UserProg
   const defaultAllowed = inQuietHours(DEFAULT_NOTICE_PREFS, minute) ? 0 : 1;
   let subrequests = 1; // loadSettings
 
-  const estimateChannelCost = (p: NoticePrefs, kind: NoticeKind, targets?: ChannelTargets): number => {
+  const estimateDirectChannelCost = (p: NoticePrefs, kind: NoticeKind, targets?: ChannelTargets): number => {
     let cost = 0;
     for (const ch of channelsFor(p, kind)) {
-      if (ch === 'push' && (targets?.tokens.length ?? 0) > 0) cost += 1;
-      else if (ch === 'line' && env.LINE_MESSAGING_TOKEN && targets?.lineAccountId) cost += 1;
+      if (ch === 'line' && env.LINE_MESSAGING_TOKEN && targets?.lineAccountId) cost += 1;
       else if (ch === 'email' && env.RESEND_API_KEY && targets?.emailUser?.email && !targets.emailUser.is_anonymous && !PLACEHOLDER_EMAIL.test(targets.emailUser.email)) cost += 1;
     }
     return cost;
   };
+  const estimatePushTokens = (p: NoticePrefs, kind: NoticeKind, targets?: ChannelTargets): number =>
+    channelsFor(p, kind).includes('push') ? (targets?.tokens.length ?? 0) : 0;
+
+  const dispatchBatch = async <T extends { user_id: string; prefs: NoticePrefs }>(
+    items: T[],
+    kind: NoticeKind,
+    targetsMap: Map<string, ChannelTargets>,
+    perUserExtraCost: number,
+    enabled: (prefs: NoticePrefs) => boolean,
+    runOne: (item: T, targets: ChannelTargets | undefined, pushCollector: PushItem[]) => Promise<boolean>,
+  ): Promise<{ created: number; exhausted: boolean }> => {
+    let created = 0;
+    let exhausted = false;
+    const pushQueue: PushItem[] = [];
+    for (let i = 0; i < items.length; i += NOTIFY_CONCURRENCY) {
+      const slice = items.slice(i, i + NOTIFY_CONCURRENCY);
+      const runnable: { item: T; targets: ChannelTargets | undefined }[] = [];
+      let reserved = 0;
+      let pendingTokens = pushQueue.length;
+      for (const item of slice) {
+        const targets = targetsMap.get(item.user_id);
+        const on = enabled(item.prefs);
+        const directCost = on ? estimateDirectChannelCost(item.prefs, kind, targets) : 0;
+        const addedTokens = on ? estimatePushTokens(item.prefs, kind, targets) : 0;
+        const pushBudgetAfter = Math.ceil((pendingTokens + addedTokens) / EXPO_BATCH_MAX);
+        const est = 1 + perUserExtraCost + directCost;
+        if (subrequests + reserved + est + pushBudgetAfter > MAX_CRON_SUBREQUESTS) {
+          exhausted = true;
+          break;
+        }
+        reserved += est;
+        pendingTokens += addedTokens;
+        runnable.push({ item, targets });
+      }
+      if (runnable.length > 0) {
+        subrequests += reserved;
+        const settled = await Promise.allSettled(runnable.map(({ item, targets }) => runOne(item, targets, pushQueue)));
+        for (const s of settled) {
+          if (s.status === 'fulfilled' && s.value) created += 1;
+        }
+      }
+      if (exhausted) break;
+    }
+    if (pushQueue.length > 0) {
+      const { requests } = await sendExpoPushBatch(env, pushQueue);
+      subrequests += requests;
+    }
+    return { created, exhausted };
+  };
 
   type DueRow = { user_id: string; prefs: string | null };
+
+  const queue = env.NOTICE_QUEUE;
 
   // 1. Study reminders whose time fell in the last hour and were not sent today (a missed run catches up).
   const from = minute - 59;
@@ -457,16 +719,37 @@ export async function runNoticeJob(env: Env, ns: DurableObjectNamespace<UserProg
   const studyEligible = due.results
     .map((r) => ({ user_id: r.user_id, prefs: parseStoredPrefs(r.prefs).prefs }))
     .filter((r) => !quiet(r.prefs));
-  const studyTargets = await loadChannelTargets(env, studyEligible.map((r) => r.user_id));
-  subrequests += studyTargets.queries;
-  for (const { user_id, prefs } of studyEligible) {
-    const targets = studyTargets.map.get(user_id);
-    const est = 2 + estimateChannelCost(prefs, 'study', targets); // DO calendarData + INSERT notice + fetches
-    if (subrequests + est > MAX_CRON_SUBREQUESTS) return stats;
-    const lesson = await todaysLesson(ns, user_id, today);
-    subrequests += 1;
-    if ((await notify(env, user_id, studyNotice(lesson), { dedupe: `study:${today}`, now, prefs, targets })).created) stats.study++;
-    subrequests += 1 + estimateChannelCost(prefs, 'study', targets);
+  if (queue) {
+    const msgs: NoticeQueueMessage[] = studyEligible.map(({ user_id, prefs }) => ({
+      userId: user_id,
+      draft: studyNotice(null),
+      dedupe: `study:${today}`,
+      now,
+      prefs,
+      needsTodaysLesson: true,
+      today,
+    }));
+    const batchCalls = Math.ceil(msgs.length / QUEUE_BATCH_MAX);
+    if (msgs.length > 0 && subrequests + batchCalls <= MAX_CRON_SUBREQUESTS) {
+      subrequests += batchCalls;
+      stats.study += await enqueueNoticeBatch(queue, msgs);
+    }
+  } else {
+    const studyTargets = await loadChannelTargets(env, studyEligible.map((r) => r.user_id));
+    subrequests += studyTargets.queries;
+    const studyRes = await dispatchBatch(
+      studyEligible,
+      'study',
+      studyTargets.map,
+      1, // DO calendarData
+      () => true,
+      async ({ user_id, prefs }, targets, pushCollector) => {
+        const lesson = await todaysLesson(ns, user_id, today);
+        return (await notify(env, user_id, studyNotice(lesson), { dedupe: `study:${today}`, now, prefs, targets, pushCollector })).created;
+      },
+    );
+    stats.study += studyRes.created;
+    if (studyRes.exhausted) return stats;
   }
 
   if (minute < DAILY_FROM_MIN || minute >= DAILY_TO_MIN) return stats;
@@ -490,16 +773,38 @@ export async function runNoticeJob(env: Env, ns: DurableObjectNamespace<UserProg
     const eligible = rows.results
       .map((r) => ({ user_id: r.user_id, prefs: parseStoredPrefs(r.prefs).prefs }))
       .filter((r) => !quiet(r.prefs));
+    const draft = datesNotice(d, n);
+    if (queue) {
+      const msgs: NoticeQueueMessage[] = eligible.map(({ user_id, prefs }) => ({
+        userId: user_id,
+        draft,
+        dedupe: key,
+        now,
+        prefs,
+        // Switched off: still record it (inbox only), so it is not picked again every run.
+        inboxOnly: !prefs.dates,
+      }));
+      const batchCalls = Math.ceil(msgs.length / QUEUE_BATCH_MAX);
+      if (msgs.length > 0 && subrequests + batchCalls <= MAX_CRON_SUBREQUESTS) {
+        subrequests += batchCalls;
+        stats.dates += await enqueueNoticeBatch(queue, msgs);
+      }
+      continue;
+    }
     const dateTargets = await loadChannelTargets(env, eligible.filter((r) => r.prefs.dates).map((r) => r.user_id));
     subrequests += dateTargets.queries;
-    for (const { user_id, prefs } of eligible) {
-      const targets = dateTargets.map.get(user_id);
-      const sendCost = prefs.dates ? estimateChannelCost(prefs, 'dates', targets) : 0;
-      if (subrequests + 1 + sendCost > MAX_CRON_SUBREQUESTS) return stats;
+    const res = await dispatchBatch(
+      eligible,
+      'dates',
+      dateTargets.map,
+      0,
+      (p) => p.dates,
       // Switched off: still record it (inbox only), so it is not picked again every run.
-      if ((await notify(env, user_id, datesNotice(d, n), { dedupe: key, now, prefs, inboxOnly: !prefs.dates, targets })).created) stats.dates++;
-      subrequests += 1 + sendCost;
-    }
+      async ({ user_id, prefs }, targets, pushCollector) =>
+        (await notify(env, user_id, draft, { dedupe: key, now, prefs, inboxOnly: !prefs.dates, targets, pushCollector })).created,
+    );
+    stats.dates += res.created;
+    if (res.exhausted) return stats;
   }
 
   // 3. The free trial's last days (3 days left, then its last day), unless a pass covers them.
@@ -530,15 +835,36 @@ export async function runNoticeJob(env: Env, ns: DurableObjectNamespace<UserProg
     const eligible = rows.results
       .map((r) => ({ user_id: r.user_id, prefs: parseStoredPrefs(r.prefs).prefs }))
       .filter((r) => !quiet(r.prefs));
+    const draft = trialNotice(left, lastDay, price);
+    if (queue) {
+      const msgs: NoticeQueueMessage[] = eligible.map(({ user_id, prefs }) => ({
+        userId: user_id,
+        draft,
+        dedupe: key,
+        now,
+        prefs,
+        inboxOnly: !prefs.trial,
+      }));
+      const batchCalls = Math.ceil(msgs.length / QUEUE_BATCH_MAX);
+      if (msgs.length > 0 && subrequests + batchCalls <= MAX_CRON_SUBREQUESTS) {
+        subrequests += batchCalls;
+        stats.trial += await enqueueNoticeBatch(queue, msgs);
+      }
+      continue;
+    }
     const trialTargets = await loadChannelTargets(env, eligible.filter((r) => r.prefs.trial).map((r) => r.user_id));
     subrequests += trialTargets.queries;
-    for (const { user_id, prefs } of eligible) {
-      const targets = trialTargets.map.get(user_id);
-      const sendCost = prefs.trial ? estimateChannelCost(prefs, 'trial', targets) : 0;
-      if (subrequests + 1 + sendCost > MAX_CRON_SUBREQUESTS) return stats;
-      if ((await notify(env, user_id, trialNotice(left, lastDay, price), { dedupe: key, now, prefs, inboxOnly: !prefs.trial, targets })).created) stats.trial++;
-      subrequests += 1 + sendCost;
-    }
+    const res = await dispatchBatch(
+      eligible,
+      'trial',
+      trialTargets.map,
+      0,
+      (p) => p.trial,
+      async ({ user_id, prefs }, targets, pushCollector) =>
+        (await notify(env, user_id, draft, { dedupe: key, now, prefs, inboxOnly: !prefs.trial, targets, pushCollector })).created,
+    );
+    stats.trial += res.created;
+    if (res.exhausted) return stats;
   }
 
   // 4. Nudge: practised or read within the last 30 days, but nothing for NUDGE_AFTER_DAYS days (and no nudge in as many days).
@@ -558,7 +884,7 @@ export async function runNoticeJob(env: Env, ns: DurableObjectNamespace<UserProg
      WHERE a.last < ?1 AND a.last > ?2
        AND EXISTS (SELECT 1 FROM user u WHERE u.id = a.user_id)
        AND NOT EXISTS (SELECT 1 FROM notice n WHERE n.user_id = a.user_id AND n.kind = 'nudge' AND n.created_at > ?1)
-       AND (p.user_id IS NULL OR COALESCE(json_extract(p.prefs, '$.nudge'), 1) != 0)
+       AND (p.user_id IS NULL OR p.nudge_on = 1)
        AND ${notQuietJoinSql('?3', '?4')}
      ORDER BY a.last ASC, a.user_id ASC
      LIMIT ?5`,
@@ -569,14 +895,33 @@ export async function runNoticeJob(env: Env, ns: DurableObjectNamespace<UserProg
   const eligible = rows.results
     .map((r) => ({ user_id: r.user_id, prefs: parseStoredPrefs(r.prefs).prefs }))
     .filter((r) => r.prefs.nudge && !quiet(r.prefs));
+  const draft = nudgeNotice();
+  if (queue) {
+    const msgs: NoticeQueueMessage[] = eligible.map(({ user_id, prefs }) => ({
+      userId: user_id,
+      draft,
+      dedupe: `nudge:${today}`,
+      now,
+      prefs,
+    }));
+    const batchCalls = Math.ceil(msgs.length / QUEUE_BATCH_MAX);
+    if (msgs.length > 0 && subrequests + batchCalls <= MAX_CRON_SUBREQUESTS) {
+      subrequests += batchCalls;
+      stats.nudge += await enqueueNoticeBatch(queue, msgs);
+    }
+    return stats;
+  }
   const nudgeTargets = await loadChannelTargets(env, eligible.map((r) => r.user_id));
   subrequests += nudgeTargets.queries;
-  for (const { user_id, prefs } of eligible) {
-    const targets = nudgeTargets.map.get(user_id);
-    const sendCost = estimateChannelCost(prefs, 'nudge', targets);
-    if (subrequests + 1 + sendCost > MAX_CRON_SUBREQUESTS) return stats;
-    if ((await notify(env, user_id, nudgeNotice(), { dedupe: `nudge:${today}`, now, prefs, targets })).created) stats.nudge++;
-    subrequests += 1 + sendCost;
-  }
+  const nudgeRes = await dispatchBatch(
+    eligible,
+    'nudge',
+    nudgeTargets.map,
+    0,
+    () => true,
+    async ({ user_id, prefs }, targets, pushCollector) =>
+      (await notify(env, user_id, draft, { dedupe: `nudge:${today}`, now, prefs, targets, pushCollector })).created,
+  );
+  stats.nudge += nudgeRes.created;
   return stats;
 }

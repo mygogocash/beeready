@@ -88,6 +88,10 @@ const MODES = {
 		url: "https://beeready-dev.myinternal.workers.dev",
 		d1: { name: "beeready-dev", id: "e64fae69-196a-4beb-86d1-6989512ccbab" },
 		r2: { name: "beeready-kru-content-dev" },
+		slipsR2: { name: "beeready-slips-dev" },
+		noticeQueue: "beeready-notices-dev",
+		noticeDlq: "beeready-notices-dev-dlq",
+		d1ReadReplication: "off" as string,
 		// The LINE Login channel ID is public (it is the ID-token audience).
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
 		lineMiniAppChannelId: (process.env.LINE_MINI_APP_CHANNEL_ID_DEV || "2013293537") as string,
@@ -116,6 +120,10 @@ const MODES = {
 		url: "https://beeready-staging.myinternal.workers.dev",
 		d1: { name: "beeready-staging", id: "1ee1a693-c37e-461d-b448-b0e43fd29dc0" },
 		r2: { name: "beeready-kru-content-staging" },
+		slipsR2: { name: "beeready-slips-staging" },
+		noticeQueue: "beeready-notices-staging",
+		noticeDlq: "beeready-notices-staging-dlq",
+		d1ReadReplication: "off" as string,
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
 		lineMiniAppChannelId: (process.env.LINE_MINI_APP_CHANNEL_ID_STAGING || "2013293538") as string,
 		googleClientId: GOOGLE_CLIENT_ID as string,
@@ -141,6 +149,10 @@ const MODES = {
 		url: `https://${PROD_HOST}`,
 		d1: { name: "beeready-prod", id: "5db75a5e-5064-48a6-86c1-df0b3d9738e0" },
 		r2: { name: "beeready-kru-content-prod" },
+		slipsR2: { name: "beeready-slips-prod" },
+		noticeQueue: "beeready-notices-prod",
+		noticeDlq: "beeready-notices-prod-dlq",
+		d1ReadReplication: "on" as string,
 		lineChannelId: LINE_LOGIN_CHANNEL_ID as string,
 		lineMiniAppChannelId: (process.env.LINE_MINI_APP_CHANNEL_ID_PROD || "2013293539") as string,
 		googleClientId: GOOGLE_CLIENT_ID as string,
@@ -230,7 +242,10 @@ const RUN_WORKER_FIRST = [
 	"!/llms.txt",
 	"!/llms-full.txt",
 	"!/favicon.ico",
+	"!/apple-touch-icon.png",
 	"!/manifest.webmanifest",
+	"!/mail/*",
+	"!/free/*.pdf",
 ];
 
 
@@ -398,9 +413,10 @@ export default defineConfig((ctx) => {
 				...appleSecret,
 				DB: bindings.d1(mode.d1),
 				KRU_CONTENT_R2: bindings.r2(mode.r2),
-				// PromptPay slips waiting for the team (promptpay.ts, admin-slips.ts) live under slips/ in the
-				// same private bucket; nothing serves it publicly, and a slip is deleted once its order settles.
-				SLIP_R2: bindings.r2(mode.r2),
+				// PromptPay slips waiting for the team (promptpay.ts, admin-slips.ts) live under slips/ in a
+				// dedicated private bucket (30-day lifecycle); SLIP_R2_BUCKET can still override per build.
+				SLIP_R2: bindings.r2({ name: process.env.SLIP_R2_BUCKET || mode.slipsR2.name }),
+				...(local ? {} : { NOTICE_QUEUE: bindings.queue({ name: mode.noticeQueue }) }),
 				ASSETS: bindings.assets(),
 				GUEST_SIGNUP_LIMIT: bindings.rateLimit({
 					namespace: mode.rateLimitNamespace,
@@ -417,6 +433,7 @@ export default defineConfig((ctx) => {
 				PROMO_DAYS: bindings.text("60"),
 				// Free-tier limits (10 questions a day, mocks and analysis locked): "on" switches them on.
 				PAYWALL: bindings.text("off"),
+				D1_READ_REPLICATION: bindings.text(local ? "off" : mode.d1ReadReplication),
 				GUEST_CLEANUP_DRY_RUN: bindings.text(local ? "true" : mode.guestCleanupDryRun),
 				TUTOR_GATEWAY_URL: bindings.text(TUTOR_GATEWAY_URL),
 				TUTOR_USER_LIMIT: bindings.rateLimit({ namespace: mode.tutorUserLimitNamespace, simple: TUTOR_USER_LIMIT }),
@@ -426,7 +443,23 @@ export default defineConfig((ctx) => {
 				POSTHOG_HOST: bindings.text(local ? (devVars.POSTHOG_HOST ?? mode.posthogHost) : mode.posthogHost),
 			},
 			exports: WORKER_EXPORTS,
-			triggers: [triggers.scheduled({ schedule: GUEST_CLEANUP_CRON }), triggers.scheduled({ schedule: PURGE_QUEUE_CRON }), triggers.scheduled({ schedule: NOTICE_CRON })],
+			triggers: [
+				triggers.scheduled({ schedule: GUEST_CLEANUP_CRON }),
+				triggers.scheduled({ schedule: PURGE_QUEUE_CRON }),
+				triggers.scheduled({ schedule: NOTICE_CRON }),
+				...(local
+					? []
+					: [
+							triggers.queue({
+								name: mode.noticeQueue,
+								deadLetterQueue: mode.noticeDlq,
+								maxBatchSize: 50,
+								maxBatchTimeout: 5,
+								maxRetries: 3,
+								retryDelay: 30,
+							}),
+						]),
+			],
 		},
 	};
 });

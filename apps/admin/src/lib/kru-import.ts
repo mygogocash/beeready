@@ -15,6 +15,7 @@ import { REPO_ROOT } from './pack-files'
 import { toCmsFields } from './packs'
 
 const KRU_DIR = path.join(REPO_ROOT, 'content', 'kru')
+const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/
 
 type SetsFile = { version: number; sets: Record<string, string[]> }
 type KruQuestionsFile = { id: string; version: number; sample?: boolean; questions: KeyedQuestion[] }
@@ -97,6 +98,9 @@ export async function importKruContent(payload: Payload, options: ImportKruOptio
     for (const file of readdirSync(questionsDir).filter((f) => f.endsWith('.json')).sort()) {
       const parsed = JSON.parse(readFileSync(path.join(questionsDir, file), 'utf8')) as KruQuestionsFile
       for (const q of parsed.questions) {
+        if (typeof q.id !== 'string' || !SLUG_RE.test(q.id)) {
+          throw new Error(`${file}: invalid question id ${String(q.id)} (must match ${SLUG_RE})`)
+        }
         if (existingQuestionIds.has(q.id)) {
           report.existing++
           continue
@@ -142,6 +146,9 @@ export async function importKruContent(payload: Payload, options: ImportKruOptio
     for (const file of readdirSync(lessonDir).filter((f) => f.endsWith('.json')).sort()) {
       const parsed = JSON.parse(readFileSync(path.join(lessonDir, file), 'utf8')) as LessonDoc | { doc: LessonDoc }
       const doc = 'doc' in parsed && parsed.doc && typeof parsed.doc === 'object' ? parsed.doc : (parsed as LessonDoc)
+      if (typeof doc.id !== 'string' || !SLUG_RE.test(doc.id)) {
+        throw new Error(`${file}: invalid lesson id ${String(doc.id)} (must match ${SLUG_RE})`)
+      }
       const problems = validateLesson(doc)
       if (problems.length > 0) {
         throw new Error(`${file}: invalid lesson doc: ${problems.join('; ')}`)
@@ -160,6 +167,9 @@ export async function importKruContent(payload: Payload, options: ImportKruOptio
   const existingSets = await payload.find({ collection: 'practice-sets', pagination: false, depth: 0, select: { setId: true }, overrideAccess: true })
   const existingSetIds = new Set(existingSets.docs.map((d) => d.setId))
   for (const [setId, questionIds] of Object.entries(sets)) {
+    if (!SLUG_RE.test(setId)) {
+      throw new Error(`sets.json: invalid set id ${setId} (must match ${SLUG_RE})`)
+    }
     if (existingSetIds.has(setId)) {
       report.existing++
       continue

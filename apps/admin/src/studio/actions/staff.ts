@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache.js'
 
 import { ROLES, type Role } from '@/access'
+import { PASSWORD_PROVEN_CONTEXT } from '@/collections/Users'
 import type { RequestContext } from 'payload'
 
 import { provePassword } from '@/lib/password-proof'
@@ -128,6 +129,7 @@ export async function updateMyAccount(input: { name: string; currentPassword: st
         if (proof === 'locked') throw new Error('ใส่รหัสผ่านผิดหลายครั้ง บัญชีถูกล็อกชั่วคราว ลองใหม่ภายหลัง')
         if (proof !== 'ok') throw new Error('รหัสผ่านปัจจุบันไม่ถูกต้อง')
         data.password = input.newPassword
+        context[PASSWORD_PROVEN_CONTEXT] = true
       }
       await staff.payload.update({ collection: 'users', id: me.id, data, context, ...as(staff) })
     })

@@ -97,13 +97,23 @@ export function fullSetPct(
 ): number {
   const part = catalog.parts.find((p) => p.id === partId);
   if (!part || answers.length === 0) return 0;
+  const counts = new Map<string, { count: number; correct: number }>();
+  for (const a of answers) {
+    let bucket = counts.get(a.subjectId);
+    if (!bucket) {
+      bucket = { count: 0, correct: 0 };
+      counts.set(a.subjectId, bucket);
+    }
+    bucket.count += 1;
+    if (a.correct) bucket.correct += 1;
+  }
   let earned = 0;
   let total = 0;
   for (const s of part.subjects) {
-    const mine = answers.filter((a) => a.subjectId === s.id);
-    if (mine.length === 0) continue;
+    const mine = counts.get(s.id);
+    if (!mine) continue;
     const full = marks?.[s.id] ?? s.fullMarks;
-    earned += (full * mine.filter((a) => a.correct).length) / mine.length;
+    earned += (full * mine.correct) / mine.count;
     total += full;
   }
   if (total <= 0) return 0;
@@ -222,3 +232,23 @@ export function celebration(attempt: KruAttempt, earlier: KruAttempt[], set: Kru
 
 /** How long the celebration plays before the results page (tap skips it). */
 export const CELEBRATION_MS = 3000;
+
+/** Questions `from` to `to` (1-based, inclusive) of one subject. */
+export interface PrintSection {
+  title: string;
+  from: number;
+  to: number;
+}
+
+/** One section per subject, or none when a subject comes back after another (mixed order) or is alone. */
+export function printSections(questions: { subjectId: string }[], titleOf: (subjectId: string) => string | undefined): PrintSection[] {
+  const out: (PrintSection & { id: string })[] = [];
+  questions.forEach((q, i) => {
+    const last = out[out.length - 1];
+    if (last?.id === q.subjectId) last.to = i + 1;
+    else out.push({ id: q.subjectId, title: titleOf(q.subjectId) ?? '', from: i + 1, to: i + 1 });
+  });
+  const mixed = new Set(out.map((s) => s.id)).size !== out.length;
+  if (out.length < 2 || mixed || out.some((s) => !s.title)) return [];
+  return out.map(({ title, from, to }) => ({ title, from, to }));
+}

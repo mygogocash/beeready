@@ -65,9 +65,13 @@ export async function readBoundedSlipImage(
     (isHeicMime(mime) && (allowedMimes.has('image/heic') || allowedMimes.has('image/heif')))
   if (!allowed) return { ok: false, reason: 'invalid_type' }
 
+  const buffer =
+    bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+      ? (bytes.buffer as ArrayBuffer)
+      : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
   return {
     ok: true,
-    bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+    bytes: buffer,
     contentType: mime,
   }
 }

@@ -1,19 +1,58 @@
 # BeeReady: first free version (v1)
 
-Date: 2026-12-11 (status updated 2026-12-19). This report covers the ก.พ. ภาค ก v1 as it was built then; later changes are listed under "Since v1" and in the pull requests.
+Date: 2026-12-11 (status updated 2027-01-02; baseline commit `e58d012` from 2026-12-30). This report covers the ก.พ. ภาค ก v1 as it was built then; later changes are listed under "Since v1", "Wave 0–3 hardening & performance audit", and in the pull requests.
 
-**Since v1 (as of 2026-12-19):**
+**Since v1 (as of 2026-12-30, commit `e58d012`):**
 - The code is on GitHub (`mygogocash/beeready`) and lands through pull requests with CI and CodeRabbit, then auto-merges ([CONTRIBUTING.md](CONTRIBUTING.md)). Dev deploys from `main` through GitHub Actions.
-- Merged: CI/CD (#1), admin fixes and pack import (#2, #3), dependency patches (#4), delete my account, download my data, in-app browsers, home screen and maintenance mode (#10, below), private question batch import (#13), ครูผู้ช่วย product with Honey & Cocoa UI kit and legal pages (#16), security headers and admin media hardening (#17, #20), proprietary license (#19), domain and email plan (#21, #22; see README), Loopo admin studio behind Cloudflare Access (#23), bee illustration updates (#24/#43), one-time passes and daily free round (#28), production mode and runbook (#29), A4 lesson printing (#32), admin kru content & settings studio (#33–#40), and login/register polish (#41).
+- Merged: CI/CD (#1), admin fixes and pack import (#2, #3), dependency patches (#4), delete my account, download my data, in-app browsers, home screen and maintenance mode (#10, below), private question batch import (#13), ครูผู้ช่วย product with Honey & Cocoa UI kit and legal pages (#16), security headers and admin media hardening (#17, #20), proprietary license (#19), domain and email plan (#21, #22; see README), Loopo admin studio behind Cloudflare Access (#23), bee illustration updates (#24/#43), one-time passes and daily free round (#28), production mode and runbook (#29), A4 lesson printing (#32), admin kru content & settings studio (#33–#40), login/register polish (#41), and social-poster scheduling/insights hardening (through #301, `e58d012`).
 - Sprint 1 hardening & open tickets (`#44`–`#50`): mistake notebook (`#44`), per-subject pass lines (`#45`), daily plan & strict Bangkok streak (`#46`), email verification & password reset (`#47`), LINE login (`#48`), Stripe one-time pass checkout UI on `/kru/plans` (`#49`), 2-device session limit & active devices (`#50`), email-verification binding fix, streaming body caps, separate `SETTINGS_WRITE_TOKEN`, admin media/RBAC/CSRF/Access fail-closed hardening, Worker/admin observability traces, and CI built-bundle + admin build checks. See README for the current status.
 - Wave 2 (private R2 question bank & syllabus expansion):
-  - **Private R2 content (`KRU_CONTENT_R2`):** `beeready-kru-content-{dev,staging,prod}` holding `kru/live/manifest.json`, `kru/live/tracks/<id>.json`, and `kru/live/flashcards.json`, with cached in-memory loading and safe fallback to the 4 bundled sets when missing or invalid. `apps/worker/scripts/provision.sh` performs a non-destructive bucket check and prints create/upload commands.
-  - **Importer CLI (`scripts/import-drive-qbank.ts`):** converts Drive Golden Seed JSONL + `engine_600m.py` + `flashcards.jsonl` into verified R2 shards (`bun run qbank:fixture`, `--source`, `--engine`, `--major-count`, `--verify`, `--seed-local`, explicit `--upload --bucket`). Raw Drive files and `.cache/` output are never committed.
+  - **Private R2 content (`KRU_CONTENT_R2`):** `beeready-kru-content-{dev,staging,prod}` holding `kru/live/manifest.json` (pointer) and immutable `kru/releases/<version>/...` shards (updated in Wave 3), with cached in-memory loading and safe fallback to the 4 bundled sets when missing or invalid. `apps/worker/scripts/provision.sh` performs a non-destructive bucket check and prints create/upload commands.
+  - **Importer CLI (`scripts/import-drive-qbank.ts`):** converts Drive Golden Seed JSONL + `engine_600m.py` + `flashcards.jsonl` into verified R2 shards (`bun run qbank:fixture`, `--source`, `--engine`, `--engine-sha256`, `--major-count`, `--verify`, `--seed-local`, `--dry-run`, explicit `--upload --bucket --confirm-remote-upload`). Raw Drive files and `.cache/` output are never committed.
   - **14 teaching majors & syllabus:** `major-01`–`major-14` (`MAJOR_01`–`MAJOR_14`) stored in `profile.majorId`; expanded topics for `CAT01`, `CAT03` (keeping legacy `a-teacher-*`), `CAT04`, `CAT05`, and Part C `c-sjt`.
   - **Review field separation & flashcards:** `difficulty` (1–5) is public; `refRule` and `trapNote` are answer-only (`ANSWER_FIELDS`) and verified absent from public packs and built HTML payloads in `packages/shared/test/answer-key.test.ts` (along with `ref_rule` / `trap_note` aliases). New API routes `GET /api/kru/catalog`, `GET /api/kru/flashcards`, and UI route `/kru/flashcards`.
-  - **External secrets & manual R2 upload:** `RESEND_API_KEY`, `EMAIL_VERIFY_SINCE`, `SETTINGS_WRITE_TOKEN`, `REPORTS_READ_TOKEN`, `STRIPE_*`, `LINE_CHANNEL_SECRET`, and `GOOGLE_CLIENT_SECRET` stay outside git as Cloudflare Worker secrets; remote R2 bucket creation and shard uploads remain manual steps via `cf r2 buckets create` and `scripts/import-drive-qbank.ts --upload --bucket`.
+  - **External secrets & manual R2 upload:** `RESEND_API_KEY`, `EMAIL_VERIFY_SINCE`, `SETTINGS_WRITE_TOKEN`, `REPORTS_READ_TOKEN`, scoped admin tokens, `STRIPE_*`, `LINE_CHANNEL_SECRET`, and `GOOGLE_CLIENT_SECRET` stay outside git as Cloudflare Worker secrets; remote R2 bucket creation and shard uploads remain manual steps via `cf r2 buckets create` and `scripts/import-drive-qbank.ts --upload --bucket`.
 
-**Status:** live on dev and staging (with production redirecting root ก.พ. pages to `/kru`). The Playwright smoke tests pass on both at 360x800 and 820x1180. Google and LINE sign-in are implemented and gated by their respective OAuth client credentials.
+**Wave 0–3 hardening & performance audit (local working tree on top of `e58d012`; not yet committed/deployed):**
+
+Measured asset & bundle reductions (exact bytes measured in repo):
+| Asset / Surface | Before | After | Delta |
+| --- | ---: | ---: | ---: |
+| `apps/app/public/landing-classic.html` (Brotli-11, Wave 0/1 prior to inline WOFF2 `@font-face`) | `105,342 B` (`272,555 B` raw) | `33,808 B` | **`-67.91%`** |
+| `apps/app/public/landing-classic.html` (Brotli-11, current working tree with inline `/fonts/*.woff2` `@font-face`, zero Google Fonts) | `105,342 B` (`272,555 B` raw) | `33,914 B` (`175,372 B` raw) | **`-67.80%`** |
+| App web fonts (`apps/app/public/fonts/*.woff2`, 8 subsetted Thai+Latin files vs `.ttf`) | `603,432 B` | `139,840 B` | **`-463,592 B` (`-76.8%`)** |
+| Admin web fonts (`apps/admin/src/studio/fonts/*.woff2`, 3 subsetted Thai+Latin files vs `.ttf`) | `248,752 B` | `60,356 B` | **`-188,396 B` (`-75.7%`)** |
+| Combined web fonts (11 WOFF2 files, valid `wOF2`) | `852,184 B` | `200,196 B` | **`-651,988 B` (`-76.5%`)** |
+| Admin static brand SVGs (`apps/admin/public/brand/`) | base64 JS module | `logo-color.svg` (`6,479 B`) + `logo-square.svg` (`6,515 B`) | static cached SVG |
+
+Key Wave 0–3 changes by area:
+- **Worker security & auth:**
+  - Migration `0028_security_hardening.sql` (29 SQL migrations total: `0000`–`0028`): `revoked_payment_intent` closes out-of-order Stripe refund/dispute races; `r2_purge` + `r2_purge_retry_at_idx` queues failed/overflow `SLIP_R2` deletions in `user-deletion.ts` and drains them in `finishPurges()`.
+  - `auth.ts`: fast WebCrypto+D1 `verifySessionFast()` matching Better Auth 1.7.30 signed cookies (single `session JOIN user` query, cached `CryptoKey`, constant-time HMAC compare), 4-table `authSchema` in `createAuth()`, `push_token` purge on password reset/change, and strict `isValidCallbackURL()`.
+  - `auth-options.ts` / `auth-extensions.ts` / `index.ts`: S256 PKCE required for native auth handoff (`/api/auth/native/{start,complete,exchange}` and optional `codeChallenge` on `/api/auth/phone/firebase`), `L9` cookie-clearing fix, `disabledPaths` (`/list-sessions`, `/get-access-token`, `/refresh-token`), `encryptOAuthTokens: true`, global `WSEC-23` CSRF origin/header check, LINE `iss` validation, Firebase JWKS refresh cooldown/single-flight, and `kru/mail.ts` `bee` slug + safe-URL enforcement.
+  - `security-headers.ts` & `maintenance.ts`: enforced HTML CSP (`frame-ancestors 'none'; object-src 'none'; base-uri 'self'`), staged `HTML_CSP_REPORT_ONLY` (self-hosted fonts only, zero Google Fonts), and `MAINTENANCE_CSP`.
+  - `apps/social-poster/src/security.ts`: `STATUS_TOKEN` Bearer gate (fails closed `404`), optional `MEDIA_SIGNING_SECRET` expiring URLs, and optional `META_APP_SECRET` `appsecret_proof`.
+- **Worker performance & scale:**
+  - Migration `0027_perf_indexes.sql`: composite/covering/partial indexes, redundant index cleanup, `notice_pref.nudge_on`, and `is_anonymous` backfill.
+  - Wave 3: `KRU_R2_PREFIX_RE` + `releasePrefix` support (`packages/shared/src/kru/r2-schema.ts`, `content-r2.ts`); lazy initialization of bundled JSON maps (`apps/worker/src/content.ts`, `kru/content.ts`); `kru_question_blobs` content-deduplicated attempt snapshots (`kru/store.ts`, `KRU_SCHEMA_VERSION = 3`, no `PRAGMA user_version`); streaming `ReadableStream` output on `/api/kru/print/all`; optional `NOTICE_QUEUE` batching and `D1_READ_REPLICATION` (`d1Read` `withSession`); `provision.sh` `--confirm-remote-upload` guard and dedicated `beeready-slips-*` provisioning.
+- **Admin security, strictness & bundle:**
+  - `strictNullChecks: true` in `apps/admin/tsconfig.json`, `isAllowedWorkerUrl` host/origin pinning + credential/fragment rejection, `SLUG_RE` in `kru-import.ts`, `disableDuplicate: true` on all 9 collections, `20270102_000000_questions_composite_indexes.ts` migration, and `mkdtempSync` temp dir in `smoke-admin.ts`.
+  - Wave 3: `APP_WORKER` service binding in `apps/admin/wrangler.jsonc` with transparent HTTPS fallback, scoped admin tokens (`ADMIN_READ_TOKEN`, `ADMIN_SLIPS_TOKEN`, `ADMIN_LEARNER_MUTATE_TOKEN`) + `X-Admin-Operator` audit logging, `NEXT_BUILD_CPUS` build parameterization (default `1`), `WeakMap` 60s TTL cache for `loadCatalog(staff)`, bounded concurrency (`maxConcurrency = 5`) in `chunkedFindByIds`, regenerated `importMap.js`, and `/brand/` cache header in `apps/admin/worker.mjs`.
+- **App performance, code-splitting & security:**
+  - Zero `fonts.googleapis.com` / `fonts.gstatic.com` / `Mali` references across app HTML/CSS/print/checkout; `/fonts/*` cached 30 days (`max-age=2592000, s-maxage=2592000`) with `nosniff`; WOFF2 `<link rel="preload">` in `+html.tsx`.
+  - Reset-password token moved to `sessionStorage['br-reset-token']` and scrubbed from the URL before analytics/React boot (`+html.tsx`, `reset-password.tsx`).
+  - Client S256 PKCE in `components/kru/auth.tsx` and `phone-auth.tsx` (with FIPS 180-4 fallback for Hermes).
+  - Decoupled `kru-device-state.ts` and `liff-state.ts`, lazy `LegacyHome`, dynamic `kru-print` import, `native-storage.ts` `LAZY_PREFIXES` (`br:bee.kru-ink.`, `br:bee.kru-portfolio.`), `BrandMark` replacing 74 KB `logo.png`, shared `matchMedia` / `IntersectionObserver`, compositor-only CSS `@keyframes`, `ink.ts` cached AABB bounds, and narrowed `@beeready/shared` barrel exports.
+  - Wave 3 follow-ups: `kru-portfolio.ts` async native storage hydration + `./kru-device-state` imports, dynamic `import('@/lib/liff')` in `components/kru/auth.tsx`, and `Platform.OS === 'web'` branch in `cookie-consent.tsx`.
+- **Tooling, scripts & governance:**
+  - `scripts/import-drive-qbank.ts`: uploads immutable shards under `kru/releases/<version>/...` first and swaps `kru/live/manifest.json` last, adds `--dry-run` and `--engine-sha256 <hex>`, and invokes local `node_modules/.bin/wrangler` directly.
+  - `scripts/book-ocr-vision.swift` + `scripts/book-ocr.ts` + `scripts/book-ocr.test.ts`: `--batch-stdin` NDJSON mode with `autoreleasepool` and flushed stdout, single-process multi-page OCR with automatic per-page fallback.
+  - `tsconfig.tooling.json` (`exclude: ["scripts/**/*.test.ts"]`) wired into root `package.json` `"typecheck"` (fixed `scripts/build-scenes.ts` TS2322 and `scripts/verify-lesson-guide.ts` TS2430; `bunx tsc --noEmit -p tsconfig.tooling.json` exits `0`).
+  - `tools/{screens,probe-url,measure,browser-path}.mjs`: ported from uninstalled `puppeteer-core` to `@playwright/test` with `try/finally` browser/context cleanup (`node --check tools/*.mjs` exits `0`).
+  - Governance: `.github/CODEOWNERS`, `.github/dependabot.yml`, `SECURITY.md`, and `biome.json`.
+  - See [PRODUCTION.md](PRODUCTION.md) ("Wave 0–3 manual cloud-ops cutover checklist") for dedicated `beeready-slips-*` R2 buckets, scoped tokens, Access service tokens, `STATUS_TOKEN`, GitHub `preview`/`production` environment secrets, optional `NOTICE_QUEUE`/`D1_READ_REPLICATION`, `EMAIL_VERIFICATION=on`, and CSP rollout.
+
+**Status:** live on dev and staging (with production redirecting root ก.พ. pages to `/kru`) as of commit `e58d012`; Wave 0–3 changes above await PR review, merge, and manual cloud-ops cutover. Google and LINE sign-in are implemented and gated by their respective OAuth client credentials.
 
 **Hardening (same day, commits `856103d`, `dc2f027`, `a4e508c`):** the answer key now stays on the server, the exam format is checked against the official OCSC announcement, and a daily job deletes guests inactive for 90 days. See "Hardening" below.
 
@@ -21,7 +60,7 @@ Date: 2026-12-11 (status updated 2026-12-19). This report covers the ก.พ. �
 |---|---|---|
 | App | https://beeready-dev.myinternal.workers.dev/ | https://beeready-staging.myinternal.workers.dev/ |
 | Worker / D1 | `beeready-dev` / `beeready-dev` (`e64fae69-…`) | `beeready-staging` / `beeready-staging` (`1ee1a693-…`) |
-| D1 migrations | `0000_init` through `0010_sprint1_hardening` (11 migrations) | `0000_init` through `0009_kru_setting` (plus `0010_sprint1_hardening` in Sprint 1) |
+| D1 migrations (repo) | `0000_init` through `0028_security_hardening` (29 files; baseline v1 snapshot had 11) | same |
 | Deployed version | `8c93a6b5` (baseline v1 snapshot) | `545c7df1` (baseline v1 snapshot) |
 | Cron Triggers | `17 20 * * *` (03:17 Bangkok, daily cleanup), `47 * * * *` (hourly purge queue) | same |
 

@@ -29,12 +29,13 @@ export const pass = sqliteTable(
     slipAt: integer('slip_at'),
   },
   (t) => [
-    index('pass_user_id_idx').on(t.userId),
-    index('pass_plan_idx').on(t.plan),
     index('pass_payment_intent_idx').on(t.paymentIntentId),
     index('pass_user_revoked_expires_idx').on(t.userId, t.revokedAt, t.expiresAt),
     index('pass_slip_at_idx').on(t.slipAt).where(sql`${t.slipKey} IS NOT NULL`),
     index('pass_created_at_idx').on(t.createdAt),
+    index('pass_live_expires_idx').on(t.revokedAt, t.expiresAt, t.userId, t.plan),
+    index('pass_active_created_plan_idx').on(t.revokedAt, t.createdAt, t.plan, t.amountThb),
+    index('pass_user_created_idx').on(t.userId, t.createdAt),
   ],
 );
 
@@ -62,7 +63,6 @@ export const promoClaim = sqliteTable(
     promoId: text('promo_id'),
   },
   (t) => [
-    index('promo_claim_kind_idx').on(t.kind),
     index('promo_claim_promo_idx').on(t.promoId),
     index('promo_claim_kind_promo_idx').on(t.kind, t.promoId),
   ],
@@ -101,8 +101,13 @@ export const ppOrder = sqliteTable(
   (t) => [
     uniqueIndex('pp_order_trans_ref_idx').on(t.transRef),
     index('pp_order_user_idx').on(t.userId),
-    index('pp_order_status_idx').on(t.status),
     index('pp_order_status_created_idx').on(t.status, t.createdAt),
+    index('pp_order_created_status_idx')
+      .on(t.createdAt, t.status, t.amountThb, t.decidedBy, t.reason)
+      .where(sql`${t.status} != 'open'`),
+    index('pp_order_user_created_idx')
+      .on(t.userId, t.createdAt)
+      .where(sql`${t.status} != 'open'`),
   ],
 );
 
@@ -137,4 +142,13 @@ export const payEmail = sqliteTable('pay_email', {
     .references(() => user.id, { onDelete: 'cascade' }),
   email: text('email').notNull(),
   updatedAt: integer('updated_at').notNull(),
+});
+
+/**
+ * Revoked Stripe PaymentIntent IDs (billing.ts): blocks out-of-order checkout completion after a
+ * refund/dispute event arrives before the pass row exists. No user ID or PII.
+ */
+export const revokedPaymentIntent = sqliteTable('revoked_payment_intent', {
+  paymentIntentId: text('payment_intent_id').primaryKey(),
+  revokedAt: integer('revoked_at').notNull(),
 });

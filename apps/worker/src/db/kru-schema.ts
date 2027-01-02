@@ -21,6 +21,7 @@ export const freePlay = sqliteTable(
     primaryKey({ columns: [t.round, t.player] }),
     index('free_play_rank').on(t.round, desc(t.score), t.ms, t.createdAt),
     index('free_play_round_major_rank_idx').on(t.round, t.major, desc(t.score), t.ms, t.createdAt),
+    index('free_play_created_at_idx').on(t.createdAt),
   ],
 );
 
@@ -51,7 +52,10 @@ export const deviceLog = sqliteTable(
     endedAt: integer('ended_at'),
     endedBy: text('ended_by'),
   },
-  (t) => [index('device_log_user_idx').on(t.userId, t.createdAt)],
+  (t) => [
+    index('device_log_user_idx').on(t.userId, t.createdAt),
+    index('device_log_ended_at_idx').on(t.endedAt).where(sql`${t.endedAt} IS NOT NULL`),
+  ],
 );
 
 /** Team notes on a learner (migrations 0016 + 0017). */
@@ -67,7 +71,10 @@ export const adminNote = sqliteTable(
     createdAt: integer('created_at').notNull(),
     ref: text('ref'),
   },
-  (t) => [index('admin_note_user_idx').on(t.userId, t.createdAt)],
+  (t) => [
+    index('admin_note_user_idx').on(t.userId, t.createdAt),
+    index('admin_note_user_ref_created_idx').on(t.userId, t.ref, t.createdAt),
+  ],
 );
 
 /** Support day grants (migration 0016). */
@@ -89,7 +96,7 @@ export const dayGrant = sqliteTable(
   (t) => [index('day_grant_user_idx').on(t.userId, t.createdAt)],
 );
 
-/** Exam-set completion counts for admin analytics (migrations 0019 + 0025). */
+/** Exam-set completion counts for admin analytics (migrations 0019 + 0025 + 0027). */
 export const setRun = sqliteTable(
   'set_run',
   {
@@ -101,12 +108,12 @@ export const setRun = sqliteTable(
   },
   (t) => [
     primaryKey({ columns: [t.setId, t.userId] }),
-    index('set_run_finished_idx').on(t.finishedAt),
+    index('set_run_finished_set_idx').on(t.finishedAt, t.setId, t.userId),
     index('set_run_user_finished_idx').on(t.userId, t.finishedAt),
   ],
 );
 
-/** Lesson open counts for admin analytics (migrations 0019 + 0025). */
+/** Lesson open counts for admin analytics (migrations 0019 + 0025 + 0027). */
 export const lessonRead = sqliteTable(
   'lesson_read',
   {
@@ -118,12 +125,12 @@ export const lessonRead = sqliteTable(
   },
   (t) => [
     primaryKey({ columns: [t.lessonId, t.userId] }),
-    index('lesson_read_at_idx').on(t.readAt),
+    index('lesson_read_at_lesson_idx').on(t.readAt, t.lessonId, t.userId),
     index('lesson_read_user_read_idx').on(t.userId, t.readAt),
   ],
 );
 
-/** Learner inbox notifications (migrations 0020 + 0025). */
+/** Learner inbox notifications (migrations 0020 + 0025 + 0027). */
 export const notice = sqliteTable(
   'notice',
   {
@@ -146,10 +153,11 @@ export const notice = sqliteTable(
     uniqueIndex('notice_dedupe_idx').on(t.userId, t.dedupe),
     index('notice_user_unread_idx').on(t.userId).where(sql`${t.readAt} IS NULL`),
     index('notice_user_kind_created_idx').on(t.userId, t.kind, t.createdAt),
+    index('notice_created_at_idx').on(t.createdAt),
   ],
 );
 
-/** Learner notification preferences (migrations 0020 + 0025). */
+/** Learner notification preferences (migrations 0020 + 0025 + 0027). */
 export const noticePref = sqliteTable(
   'notice_pref',
   {
@@ -162,6 +170,7 @@ export const noticePref = sqliteTable(
     quietOn: integer('quiet_on').notNull().default(1),
     quietFromMin: integer('quiet_from_min').notNull().default(1320),
     quietToMin: integer('quiet_to_min').notNull().default(420),
+    nudgeOn: integer('nudge_on').notNull().default(1),
     updatedAt: integer('updated_at').notNull(),
   },
   (t) => [index('notice_pref_study_idx').on(t.studyOn, t.studyMin)],

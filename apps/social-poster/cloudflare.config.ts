@@ -27,8 +27,25 @@ export default defineConfig((ctx) => {
 			},
 		};
 	}
+	if (ctx.mode === "development" || ctx.mode === undefined) {
+		return {
+			accountId: ACCOUNT_ID,
+			worker: {
+				name: "beeready-social-dev",
+				...COMPAT,
+				env: {
+					SOCIAL: bindings.r2({ name: "beeready-social-test" }),
+					PUBLIC_URL: bindings.text("https://poster.test"),
+					IG_USERNAME: bindings.text("beeready.ing"),
+					FB_PAGE_NAME: bindings.text("BeeReady"),
+				},
+			},
+		};
+	}
 	// cf's default mode is "production": a bare `cf deploy` must not reach the live Worker.
-	if (ctx.mode === "production") throw new Error("Pass --mode prod.");
+	if (ctx.mode !== "prod") {
+		throw new Error(`Unknown mode "${String(ctx.mode)}". Pass --mode prod.`);
+	}
 	return {
 		accountId: ACCOUNT_ID,
 		worker: {
@@ -36,7 +53,11 @@ export default defineConfig((ctx) => {
 			...COMPAT,
 			workersDev: true,
 			previewUrls: false,
-			observability: { enabled: true, logs: { enabled: true } },
+			observability: {
+				enabled: true,
+				logs: { enabled: true },
+				traces: { enabled: true, headSamplingRate: 1 },
+			},
 			env: {
 				SOCIAL: bindings.r2({ name: "beeready-social" }),
 				PUBLIC_URL: bindings.text("https://beeready-social.myinternal.workers.dev"),

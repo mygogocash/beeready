@@ -12,6 +12,7 @@ import { fenceWrite, releaseFenced } from '../lib/record-lock'
  */
 export const KruSettings: CollectionConfig = {
   slug: 'kru-settings',
+  disableDuplicate: true,
   admin: { useAsTitle: 'key' },
   access: { read: anyRole, create: adminOnly, update: adminOnly, delete: adminOnly },
   hooks: {

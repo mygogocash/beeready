@@ -1,12 +1,11 @@
 import Link from 'next/link.js'
 import { notFound } from 'next/navigation.js'
 
-import { chunkedFindByIds } from '@/lib/query-chunks'
 import { as, requireStaff } from '@/studio/server'
 import { SetActions } from '@/studio/components/set-actions'
 import { loadLiveSet, loadSetStats } from '@/studio/exam-sets'
 import { SUBJECTS, SUBJECT_TITLE, isValidSetId, liveSetName, setInfo, setName } from '@/studio/exam-sets-labels'
-import { bankQuestion, bankQuestions } from '@/studio/question-bank'
+import { bankQuestions } from '@/studio/question-bank'
 import { Icon } from '@/studio/ui/icons'
 
 export const metadata = { title: 'ชุดข้อสอบ' }
@@ -32,28 +31,29 @@ export default async function SetPage({ params, searchParams }: { params: Promis
   if (!set && !liveSet) notFound()
   const ids = liveSet ? liveSet.questions.map((q) => q.id) : Array.isArray(set?.questionIds) ? (set.questionIds as string[]) : []
   const liveById = new Map(liveSet?.questions.map((q) => [q.id, q]))
-  const cmsDocs = ids.length
-    ? await chunkedFindByIds(
-        (chunk) =>
-          staff.payload.find({
-            collection: 'questions',
-            where: { questionId: { in: chunk } },
-            pagination: false,
-            depth: 0,
-            select: { questionId: true },
-            ...as(staff),
-          }),
-        ids,
-      )
-    : []
-  const cmsId = new Map(cmsDocs.map((q) => [q.questionId, q.id]))
   const reports = stats.state === 'ok' ? stats.data.reports : {}
   const info = setInfo(setId)
-  const questions = ids.map((id, i) => ({ id, n: i + 1, q: liveById.get(id) ?? bankQuestion(id), reported: reports[id] ?? 0 }))
-  const picked = questions.find((x) => x.id === pick) ?? null
   const inSet = new Set(ids)
+  const needBankFallback = ids.some((id) => !liveById.has(id))
+  const [pickedCms, bank] = await Promise.all([
+    pick && inSet.has(pick)
+      ? staff.payload.find({
+          collection: 'questions',
+          where: { questionId: { equals: pick } },
+          limit: 1,
+          depth: 0,
+          select: { questionId: true },
+          ...as(staff),
+        })
+      : Promise.resolve(null),
+    pick || needBankFallback ? bankQuestions() : Promise.resolve([] as Awaited<ReturnType<typeof bankQuestions>>),
+  ])
+  const pickedEditId = pickedCms?.docs[0]?.id ?? null
+  const bankById = needBankFallback ? new Map(bank.map((q) => [q.id, q])) : null
+  const questions = ids.map((id, i) => ({ id, n: i + 1, q: liveById.get(id) ?? bankById?.get(id), reported: reports[id] ?? 0 }))
+  const picked = questions.find((x) => x.id === pick) ?? null
   const candidates = picked?.q
-    ? bankQuestions()
+    ? bank
         .filter((q) => q.subjectId === picked.q!.subjectId && !inSet.has(q.id))
         .map((q) => ({ id: q.id, prompt: q.prompt, topic: TOPIC_TITLE[q.topicId] ?? q.topicId, sameTopic: q.topicId === picked.q!.topicId }))
         .sort((a, b) => Number(b.sameTopic) - Number(a.sameTopic))
@@ -140,7 +140,7 @@ export default async function SetPage({ params, searchParams }: { params: Promis
           title={set?.title ?? (liveSet ? liveSetName(liveSet.info) : setId)}
           ids={ids}
           groups={groups.map((g) => ({ title: g.title, items: g.items.map((x) => ({ id: x.id, n: x.n, reported: x.reported > 0 })) }))}
-          picked={picked ? { id: picked.id, n: picked.n, editId: cmsId.get(picked.id) ?? null } : null}
+          picked={picked ? { id: picked.id, n: picked.n, editId: pickedEditId } : null}
           candidates={candidates}
           canWrite={canWrite}
           canRetire={staff.role === 'admin'}

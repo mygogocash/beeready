@@ -1,5 +1,5 @@
 import { type Avatar, bangkokDay, copyrightLine, formatThaiDate, trialPillText } from '@beeready/shared';
-import { type Href, router, useGlobalSearchParams, usePathname } from 'expo-router';
+import { type Href, router, useLocalSearchParams, usePathname } from 'expo-router';
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -325,7 +325,7 @@ export function KruPage({
   // A step or lesson that swaps content on the same screen (register step 1 -> 2, ?id= changes) must open at the top,
   // not at the old scroll offset.
   const scroller = useRef<ScrollViewInstance>(null);
-  const where = `${path}?${JSON.stringify(useGlobalSearchParams())}`;
+  const where = `${path}?${JSON.stringify(useLocalSearchParams())}`;
   useEffect(() => {
     scroller.current?.scrollTo({ y: 0, animated: false });
   }, [where]);

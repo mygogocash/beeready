@@ -8,21 +8,22 @@
  *   - rag_curriculum_chunks.jsonl    (optional structured lessons markdown corpus across 44 books)
  *
  * Writes gitignored R2-ready shards into `.cache/kru-r2/` (never commits them, never touches remote):
- *   - <out>/manifest.json                -> R2 key `kru/live/manifest.json`
- *   - <out>/flashcards.json              -> R2 key `kru/live/flashcards.json`
- *   - <out>/tracks/<trackId>.json        -> R2 key `kru/live/tracks/<trackId>.json`
- *   - <out>/lessons/<lessonId>.json      -> R2 key `kru/live/lessons/<lessonId>.json`
+ *   - <out>/manifest.json                -> R2 key `kru/live/manifest.json` (pointer with `releasePrefix`)
+ *   - <out>/flashcards.json              -> R2 key `kru/releases/<version>/flashcards.json`
+ *   - <out>/tracks/<trackId>.json        -> R2 key `kru/releases/<version>/tracks/<trackId>.json`
+ *   - <out>/lessons/<lessonId>.json      -> R2 key `kru/releases/<version>/lessons/<lessonId>.json`
  *
  * Usage:
  *   bun run qbank:fixture
  *   bun run qbank:verify
  *   bun run qbank:seed:local
- *   bun run scripts/import-drive-qbank.ts --source <golden.jsonl> [--engine <engine_600m.py>] [--lessons <rag_curriculum_chunks.jsonl>] [--major-count 100] [--seed 42] [--out .cache/kru-r2] [--verify]
- *   bun run scripts/import-drive-qbank.ts --upload --bucket <name> [--confirm-remote-upload]
+ *   bun run scripts/import-drive-qbank.ts --source <golden.jsonl> [--engine <engine_600m.py> [--engine-sha256 <hex>]] [--lessons <rag_curriculum_chunks.jsonl>] [--major-count 100] [--seed 42] [--out .cache/kru-r2] [--verify]
+ *   bun run scripts/import-drive-qbank.ts --upload --bucket <name> [--dry-run] [--confirm-remote-upload]
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { KruFlashcard } from '../packages/shared/src/kru/api';
@@ -43,19 +44,23 @@ import {
 } from '../packages/shared/src/kru/drive-mapper';
 import { KRU_MAJORS } from '../packages/shared/src/kru/majors';
 import {
-  KRU_R2_FLASHCARDS_KEY,
   KRU_R2_MANIFEST_KEY,
+  KRU_R2_PREFIX,
   type KruR2FlashcardsFile,
   type KruR2LessonFile,
   type KruR2Manifest,
   type KruR2TrackShard,
-  kruLessonKey,
   kruTrackKey,
 } from '../packages/shared/src/kru/r2-schema';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_OUT = join(ROOT, '.cache/kru-r2');
 const DEFAULT_LOCAL_BUCKET = 'beeready-kru-content-dev';
+const KRU_R2_PREFIX_RE = /^kru\/(?:live|releases\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
+const RELEASE_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
+type ReleaseManifest = KruR2Manifest & { releasePrefix?: string };
 
 interface CliArgs {
   source?: string;
@@ -63,6 +68,7 @@ interface CliArgs {
   lessons?: string;
   exportAdminLessons?: string;
   engine?: string;
+  engineSha256?: string;
   majorCount: number;
   seed: number;
   fixture: boolean;
@@ -70,6 +76,7 @@ interface CliArgs {
   verify: boolean;
   seedLocal: boolean;
   upload: boolean;
+  dryRun: boolean;
   bucket?: string;
   confirmRemoteUpload: boolean;
   version: string;
@@ -85,6 +92,7 @@ function parseArgs(argv: string[]): CliArgs {
     verify: false,
     seedLocal: false,
     upload: false,
+    dryRun: false,
     confirmRemoteUpload: false,
     version: 'drive-v1',
     help: false,
@@ -116,6 +124,9 @@ function parseArgs(argv: string[]): CliArgs {
       case '--engine':
         args.engine = resolve(next());
         break;
+      case '--engine-sha256':
+        args.engineSha256 = next();
+        break;
       case '--major-count': {
         const n = Number(next());
         if (!Number.isInteger(n) || n < 0) throw new Error(`--major-count must be a non-negative integer (got ${n})`);
@@ -142,6 +153,9 @@ function parseArgs(argv: string[]): CliArgs {
         break;
       case '--upload':
         args.upload = true;
+        break;
+      case '--dry-run':
+        args.dryRun = true;
         break;
       case '--bucket':
         args.bucket = next();
@@ -282,34 +296,116 @@ function parseJsonlCurriculumChunks(content: string, label: string): DriveCurric
   return chunks;
 }
 
-function loadEngineQuestions(enginePath: string, majorCount: number, seed: number): MappedDriveQuestion[] {
+const ENGINE_CONCURRENCY = 4;
+const ENGINE_TIMEOUT_MS = 120_000;
+const ENGINE_MAX_STDOUT_BYTES = 64 * 1024 * 1024;
+const ENGINE_MAX_STDERR_BYTES = 1 * 1024 * 1024;
+
+function scrubbedChildEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of ['PATH', 'LANG', 'HOME'] as const) {
+    if (process.env[key] !== undefined) env[key] = process.env[key];
+  }
+  return env;
+}
+
+function runPythonEngineAsync(enginePath: string, majorCode: string, majorCount: number, seed: number): Promise<string> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(
+      'python3',
+      [enginePath, '--sample', '--track', majorCode, '--count', String(majorCount), '--seed', String(seed)],
+      { stdio: ['ignore', 'pipe', 'pipe'], env: scrubbedChildEnv() },
+    );
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let settled = false;
+    const timer = setTimeout(() => {
+      child.kill();
+      fail(new Error(`engine_600m.py timed out after ${ENGINE_TIMEOUT_MS}ms for ${majorCode}`));
+    }, ENGINE_TIMEOUT_MS);
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      rejectPromise(err);
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > ENGINE_MAX_STDOUT_BYTES) {
+        child.kill();
+        fail(new Error(`engine_600m.py exceeded max stdout (${ENGINE_MAX_STDOUT_BYTES} bytes) for ${majorCode}`));
+        return;
+      }
+      stdoutChunks.push(chunk);
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderrBytes < ENGINE_MAX_STDERR_BYTES) {
+        const keep = chunk.subarray(0, ENGINE_MAX_STDERR_BYTES - stderrBytes);
+        stderrChunks.push(keep);
+        stderrBytes += keep.length;
+      }
+    });
+    child.on('error', (err) => fail(new Error(`Failed to execute engine_600m.py for ${majorCode}: ${err.message}`)));
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      if (code !== 0) {
+        rejectPromise(
+          new Error(`engine_600m.py exited ${code} for ${majorCode}: ${(stderr || stdout).trim().slice(0, 400)}`),
+        );
+        return;
+      }
+      resolvePromise(stdout);
+    });
+  });
+}
+
+export function verifyFileSha256(filePath: string, expectedHex: string, label: string): void {
+  const normalized = expectedHex.trim().toLowerCase();
+  if (!SHA256_HEX_RE.test(normalized)) {
+    throw new Error(`Invalid --engine-sha256 digest for ${label}: expected 64 hex characters`);
+  }
+  const actual = createHash('sha256').update(readFileSync(filePath)).digest('hex');
+  const actualBuf = Buffer.from(actual, 'hex');
+  const expectedBuf = Buffer.from(normalized, 'hex');
+  if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
+    throw new Error(
+      `SHA-256 verification failed for ${label}: expected ${normalized}, got ${actual}`,
+    );
+  }
+}
+
+async function loadEngineQuestions(
+  enginePath: string,
+  majorCount: number,
+  seed: number,
+  expectedSha256?: string,
+): Promise<MappedDriveQuestion[]> {
   if (!existsSync(enginePath)) {
     throw new Error(`engine script not found: ${enginePath}`);
   }
+  if (expectedSha256 !== undefined) {
+    verifyFileSha256(enginePath, expectedSha256, enginePath);
+  }
   if (majorCount === 0) return [];
 
-  const all: MappedDriveQuestion[] = [];
-  for (const major of KRU_MAJORS) {
-    const proc = spawnSync(
-      'python3',
-      [enginePath, '--sample', '--track', major.code, '--count', String(majorCount), '--seed', String(seed)],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-    );
-    if (proc.error) {
-      throw new Error(`Failed to execute engine_600m.py for ${major.code}: ${proc.error.message}`);
-    }
-    if (proc.status !== 0) {
-      throw new Error(
-        `engine_600m.py exited ${proc.status} for ${major.code}: ${(proc.stderr || proc.stdout).trim().slice(0, 400)}`,
-      );
-    }
-    const mapped = parseJsonlQuestions(proc.stdout, 'engine', `engine_600m.py (${major.code})`);
+  const perMajor: MappedDriveQuestion[][] = new Array(KRU_MAJORS.length);
+  await runWithConcurrency(KRU_MAJORS, ENGINE_CONCURRENCY, async (major, idx) => {
+    const stdout = await runPythonEngineAsync(enginePath, major.code, majorCount, seed);
+    const mapped = parseJsonlQuestions(stdout, 'engine', `engine_600m.py (${major.code})`);
     if (mapped.length !== majorCount) {
       throw new Error(`engine_600m.py (${major.code}) returned ${mapped.length} questions, expected ${majorCount}`);
     }
-    all.push(...mapped);
-  }
-  return all;
+    perMajor[idx] = mapped;
+  });
+  return perMajor.flat();
 }
 
 function buildSyntheticFixture(version: string): DriveImportBundle {
@@ -493,14 +589,49 @@ export function assertValidSlug(id: string, kind: string): string {
   return id;
 }
 
+const FORBIDDEN_OUT_TOP_DIRS = new Set([
+  'docs',
+  'content',
+  'apps',
+  'packages',
+  'scripts',
+  'experiments',
+  'e2e',
+  'tools',
+  'measurements',
+  '.github',
+  '.git',
+]);
+
+export function assertSafeBundleOutDir(targetDir: string, flagLabel = '--out'): string {
+  const resolvedTarget = resolve(targetDir);
+  const resolvedRoot = resolve(ROOT);
+  if (resolvedTarget === resolvedRoot || resolvedTarget === dirname(resolvedTarget) || existsSync(join(resolvedTarget, 'package.json'))) {
+    throw new Error(
+      `${flagLabel} (${resolvedTarget}) cannot target the repo root, filesystem root, or a directory containing package.json.`,
+    );
+  }
+  const rel = relative(resolvedRoot, resolvedTarget);
+  if (rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)) {
+    const firstSegment = rel.split(sep)[0] ?? '';
+    if (FORBIDDEN_OUT_TOP_DIRS.has(firstSegment)) {
+      throw new Error(
+        `${flagLabel} (${resolvedTarget}) cannot target tracked repository directory '${firstSegment}/'.`,
+      );
+    }
+  }
+  return resolvedTarget;
+}
+
 function writeBundle(bundle: DriveImportBundle, outDir: string): void {
-  const tracksDir = join(outDir, 'tracks');
+  const safeOut = assertSafeBundleOutDir(outDir, '--out');
+  const tracksDir = join(safeOut, 'tracks');
   if (existsSync(tracksDir)) {
     rmSync(tracksDir, { recursive: true, force: true });
   }
   mkdirSync(tracksDir, { recursive: true });
 
-  const lessonsDir = join(outDir, 'lessons');
+  const lessonsDir = join(safeOut, 'lessons');
   if (existsSync(lessonsDir)) {
     rmSync(lessonsDir, { recursive: true, force: true });
   }
@@ -508,15 +639,15 @@ function writeBundle(bundle: DriveImportBundle, outDir: string): void {
     mkdirSync(lessonsDir, { recursive: true });
     for (const lesson of bundle.lessons) {
       assertValidSlug(lesson.lessonId, 'lessonId');
-      writeFileSync(join(lessonsDir, `${lesson.lessonId}.json`), `${JSON.stringify(lesson, null, 2)}\n`);
+      writeFileSync(join(lessonsDir, `${lesson.lessonId}.json`), `${JSON.stringify(lesson)}\n`);
     }
   }
 
-  writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(bundle.manifest, null, 2)}\n`);
-  writeFileSync(join(outDir, 'flashcards.json'), `${JSON.stringify(bundle.flashcards, null, 2)}\n`);
+  writeFileSync(join(safeOut, 'manifest.json'), `${JSON.stringify(bundle.manifest)}\n`);
+  writeFileSync(join(safeOut, 'flashcards.json'), `${JSON.stringify(bundle.flashcards)}\n`);
   for (const shard of bundle.tracks) {
     assertValidSlug(shard.trackId, 'trackId');
-    writeFileSync(join(tracksDir, `${shard.trackId}.json`), `${JSON.stringify(shard, null, 2)}\n`);
+    writeFileSync(join(tracksDir, `${shard.trackId}.json`), `${JSON.stringify(shard)}\n`);
   }
 }
 
@@ -525,15 +656,9 @@ export function exportAdminLessonDocs(bundle: DriveImportBundle, targetDir: stri
   if (!lessons.length) {
     throw new Error('--export-admin-lessons requested, but bundle contains no lessons');
   }
-  const resolvedTarget = resolve(targetDir);
-  const resolvedRoot = resolve(ROOT);
+  const resolvedTarget = assertSafeBundleOutDir(targetDir, '--export-admin-lessons');
   const resolvedOut = resolve(outDir);
   const r2LessonsDir = resolve(outDir, 'lessons');
-  if (resolvedTarget === resolvedRoot || resolvedTarget === dirname(resolvedTarget) || existsSync(join(resolvedTarget, 'package.json'))) {
-    throw new Error(
-      `--export-admin-lessons (${resolvedTarget}) cannot target the repo root, filesystem root, or a directory containing package.json.`,
-    );
-  }
   if (resolvedTarget === resolvedOut || resolvedTarget === r2LessonsDir) {
     throw new Error(
       `--export-admin-lessons (${resolvedTarget}) must be separate from R2 bundle directory (${r2LessonsDir}) to avoid overwriting KruR2LessonFile shards.`,
@@ -547,7 +672,7 @@ export function exportAdminLessonDocs(bundle: DriveImportBundle, targetDir: stri
   }
   for (const lesson of lessons) {
     assertValidSlug(lesson.lessonId, 'lessonId');
-    writeFileSync(join(resolvedTarget, `${lesson.lessonId}.json`), `${JSON.stringify(lesson.doc, null, 2)}\n`);
+    writeFileSync(join(resolvedTarget, `${lesson.lessonId}.json`), `${JSON.stringify(lesson.doc)}\n`);
   }
   console.log(`Exported ${lessons.length} LessonDoc files for Payload Admin -> ${resolvedTarget}`);
 }
@@ -588,19 +713,89 @@ function readBundleFromDisk(outDir: string): DriveImportBundle {
   return { manifest, tracks, flashcards, ...(lessons ? { lessons } : {}) };
 }
 
+export function buildReleasePrefix(version: string): string {
+  if (!RELEASE_VERSION_RE.test(version) || version.includes('..')) {
+    throw new Error(
+      `Invalid release version tag: ${JSON.stringify(version)} (must match ${RELEASE_VERSION_RE.source} and contain no '..')`,
+    );
+  }
+  return `kru/releases/${version}`;
+}
+
+export function applyReleasePrefix(bundle: DriveImportBundle, version?: string): DriveImportBundle {
+  const releasePrefix = buildReleasePrefix(version ?? bundle.manifest.version);
+  const manifest: ReleaseManifest = {
+    ...bundle.manifest,
+    releasePrefix,
+    tracks: bundle.manifest.tracks.map((t) => ({
+      ...t,
+      key: `${releasePrefix}/tracks/${assertValidSlug(t.id, 'trackId')}.json`,
+    })),
+  };
+  return { ...bundle, manifest };
+}
+
+function resolveBundlePrefix(manifest: ReleaseManifest): string {
+  if (manifest.releasePrefix === undefined) return KRU_R2_PREFIX;
+  if (!KRU_R2_PREFIX_RE.test(manifest.releasePrefix) || manifest.releasePrefix.includes('..')) {
+    throw new Error(
+      `Invalid manifest releasePrefix: ${JSON.stringify(manifest.releasePrefix)} (must match ${KRU_R2_PREFIX_RE.source} and contain no '..')`,
+    );
+  }
+  return manifest.releasePrefix;
+}
+
+export function verifyImportBundle(bundle: DriveImportBundle): string[] {
+  const errors: string[] = [];
+  const manifest = bundle.manifest as ReleaseManifest;
+  let prefix = KRU_R2_PREFIX;
+  if (manifest.releasePrefix !== undefined) {
+    if (!KRU_R2_PREFIX_RE.test(manifest.releasePrefix) || manifest.releasePrefix.includes('..')) {
+      errors.push(`invalid manifest releasePrefix: ${JSON.stringify(manifest.releasePrefix)}`);
+      return errors;
+    }
+    prefix = manifest.releasePrefix;
+  }
+
+  for (const t of manifest.tracks) {
+    if (!SLUG_RE.test(t.id)) {
+      errors.push(`invalid trackId slug: ${JSON.stringify(t.id)}`);
+      continue;
+    }
+    const expectedKey = `${prefix}/tracks/${t.id}.json`;
+    if (t.key !== expectedKey) {
+      errors.push(`manifest track ${t.id} key ${JSON.stringify(t.key)} != expected ${JSON.stringify(expectedKey)}`);
+    }
+  }
+  if (errors.length > 0) return errors;
+
+  // Normalize a shallow copy back to kru/live so unedited drive-mapper.ts verifyDriveImportBundle validates all remaining invariants.
+  const { releasePrefix: _ignored, ...baseManifest } = manifest;
+  const normalizedBundle: DriveImportBundle = {
+    ...bundle,
+    manifest: {
+      ...baseManifest,
+      tracks: baseManifest.tracks.map((t) => ({ ...t, key: kruTrackKey(t.id) })),
+    },
+  };
+  return verifyDriveImportBundle(normalizedBundle);
+}
+
 function printSummary(bundle: DriveImportBundle, outDir: string): void {
+  const manifest = bundle.manifest as ReleaseManifest;
   const byPart = { a: 0, b: 0, c: 0 };
-  for (const t of bundle.manifest.tracks) {
+  for (const t of manifest.tracks) {
     byPart[t.partId] += t.questionCount;
   }
   console.log(`Bundle: ${outDir}`);
-  console.log(`  version:        ${bundle.manifest.version}`);
-  console.log(`  source:         ${bundle.manifest.source}`);
-  console.log(`  tracks:         ${bundle.manifest.tracks.length}`);
-  console.log(`  sets:           ${bundle.manifest.sets.length}`);
-  console.log(`  questions:      ${bundle.manifest.totalQuestions} (ภาค ก: ${byPart.a}, ภาค ข: ${byPart.b}, ภาค ค: ${byPart.c})`);
-  console.log(`  flashcards:     ${bundle.manifest.flashcardCount}`);
-  console.log(`  lessons:        ${bundle.manifest.lessons?.length ?? 0}`);
+  console.log(`  version:        ${manifest.version}`);
+  console.log(`  releasePrefix:  ${manifest.releasePrefix ?? KRU_R2_PREFIX}`);
+  console.log(`  source:         ${manifest.source}`);
+  console.log(`  tracks:         ${manifest.tracks.length}`);
+  console.log(`  sets:           ${manifest.sets.length}`);
+  console.log(`  questions:      ${manifest.totalQuestions} (ภาค ก: ${byPart.a}, ภาค ข: ${byPart.b}, ภาค ค: ${byPart.c})`);
+  console.log(`  flashcards:     ${manifest.flashcardCount}`);
+  console.log(`  lessons:        ${manifest.lessons?.length ?? 0}`);
 }
 
 const BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
@@ -611,13 +806,14 @@ export function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket:
   if (!BUCKET_RE.test(bucket)) {
     throw new Error(`Invalid R2 bucket name: ${bucket}`);
   }
+  const prefix = resolveBundlePrefix(bundle.manifest as ReleaseManifest);
   const scopeFlag = local ? '--local' : '--remote';
   const argvs: string[][] = [];
   for (const t of bundle.manifest.tracks) {
     assertValidSlug(t.id, 'trackId');
     argvs.push([
       'wrangler', 'r2', 'object', 'put',
-      `${bucket}/${kruTrackKey(t.id)}`,
+      `${bucket}/${prefix}/tracks/${t.id}.json`,
       '--file', join(outDir, 'tracks', `${t.id}.json`),
       '--content-type', 'application/json',
       scopeFlag,
@@ -627,7 +823,7 @@ export function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket:
     assertValidSlug(l.lessonId, 'lessonId');
     argvs.push([
       'wrangler', 'r2', 'object', 'put',
-      `${bucket}/${kruLessonKey(l.lessonId)}`,
+      `${bucket}/${prefix}/lessons/${l.lessonId}.json`,
       '--file', join(outDir, 'lessons', `${l.lessonId}.json`),
       '--content-type', 'application/json',
       scopeFlag,
@@ -635,11 +831,12 @@ export function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket:
   }
   argvs.push([
     'wrangler', 'r2', 'object', 'put',
-    `${bucket}/${KRU_R2_FLASHCARDS_KEY}`,
+    `${bucket}/${prefix}/flashcards.json`,
     '--file', join(outDir, 'flashcards.json'),
     '--content-type', 'application/json',
     scopeFlag,
   ]);
+  // Atomic pointer swap: always publish kru/live/manifest.json last.
   argvs.push([
     'wrangler', 'r2', 'object', 'put',
     `${bucket}/${KRU_R2_MANIFEST_KEY}`,
@@ -650,11 +847,31 @@ export function r2UploadArgvs(bundle: DriveImportBundle, outDir: string, bucket:
   return argvs;
 }
 
+export function resolveWranglerBin(): string {
+  const candidates = [
+    join(ROOT, 'node_modules', '.bin', 'wrangler'),
+    join(ROOT, 'apps', 'worker', 'node_modules', '.bin', 'wrangler'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error(
+    `Local wrangler binary not found (checked ${candidates.join(', ')}). Run bun install first.`,
+  );
+}
+
+function shellQuote(arg: string): string {
+  return /^[A-Za-z0-9_./:-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
 export function formatBunxCommand(argv: string[]): string {
-  return [
-    'bunx',
-    ...argv.map((a) => (/^[A-Za-z0-9_./:-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`)),
-  ].join(' ');
+  return ['bunx', ...argv.map(shellQuote)].join(' ');
+}
+
+export function formatWranglerCommand(argv: string[], wranglerBin?: string): string {
+  const bin = wranglerBin ?? resolveWranglerBin();
+  const rest = argv[0] === 'wrangler' ? argv.slice(1) : argv;
+  return [bin, ...rest].map(shellQuote).join(' ');
 }
 
 export async function runWithConcurrency<T>(
@@ -685,24 +902,73 @@ export async function runWithConcurrency<T>(
   if (hasError) throw firstError;
 }
 
-function runBunxAsync(argv: string[], cwd: string): Promise<void> {
+const WRANGLER_TIMEOUT_MS = 120_000;
+const WRANGLER_MAX_STDOUT_BYTES = 10 * 1024 * 1024;
+const WRANGLER_MAX_STDERR_BYTES = 1 * 1024 * 1024;
+
+function runWranglerAsync(
+  wranglerBin: string,
+  argv: string[],
+  cwd: string,
+  timeoutMs = WRANGLER_TIMEOUT_MS,
+): Promise<void> {
+  const args = argv[0] === 'wrangler' ? argv.slice(1) : argv;
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn('bunx', argv, { stdio: ['ignore', 'pipe', 'pipe'], cwd });
-    let stdout = '';
-    let stderr = '';
-    child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); });
-    child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+    const child = spawn(wranglerBin, args, { stdio: ['ignore', 'pipe', 'pipe'], cwd });
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let settled = false;
+    const timer = setTimeout(() => {
+      child.kill();
+      fail(new Error(`Remote upload command timed out after ${timeoutMs}ms: ${formatWranglerCommand(argv, wranglerBin)}`));
+    }, timeoutMs);
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      rejectPromise(err);
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > WRANGLER_MAX_STDOUT_BYTES) {
+        child.kill();
+        fail(
+          new Error(
+            `Remote upload command exceeded max stdout (${WRANGLER_MAX_STDOUT_BYTES} bytes): ${formatWranglerCommand(argv, wranglerBin)}`,
+          ),
+        );
+        return;
+      }
+      stdoutChunks.push(chunk);
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderrBytes < WRANGLER_MAX_STDERR_BYTES) {
+        const keep = chunk.subarray(0, WRANGLER_MAX_STDERR_BYTES - stderrBytes);
+        stderrChunks.push(keep);
+        stderrBytes += keep.length;
+      }
+    });
     child.on('error', (err) => {
-      rejectPromise(new Error(`Failed to execute bunx: ${err.message}`));
+      fail(new Error(`Failed to execute local wrangler (${wranglerBin}): ${err.message}`));
     });
     child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
       if (code === 0) {
         if (stdout.trim()) process.stdout.write(stdout);
         resolvePromise();
       } else {
         const detail = (stderr || stdout).trim().slice(0, 600);
         rejectPromise(
-          new Error(`Remote upload command failed (exit ${code}): ${formatBunxCommand(argv)}${detail ? `\n${detail}` : ''}`),
+          new Error(
+            `Remote upload command failed (exit ${code}): ${formatWranglerCommand(argv, wranglerBin)}${detail ? `\n${detail}` : ''}`,
+          ),
         );
       }
     });
@@ -723,7 +989,7 @@ export async function uploadBundleArgvs(
   await runWithConcurrency(independent, concurrency, async (argv) => {
     await runOne(argv);
   });
-  // Strictly publish manifest.json only after every shard, lesson, and flashcards object succeeds.
+  // Strictly publish kru/live/manifest.json only after every immutable release shard, lesson, and flashcards object succeeds.
   await runOne(manifestArgv);
 }
 
@@ -737,15 +1003,17 @@ Options:
   --lessons <path>               Path to rag_curriculum_chunks.jsonl (auto-detected beside --source if omitted)
   --export-admin-lessons <dir>   Export raw LessonDoc JSON files for Payload Admin import
   --engine <path>                Path to engine_600m.py (generates MAJOR_01..MAJOR_14)
-  --major-count <n>         Questions per major from engine_600m.py (default: 100)
-  --seed <n>                Deterministic seed for engine_600m.py (default: 42)
-  --fixture                 Generate small synthetic fixture (all 24 subtypes + 14 majors)
-  --out <dir>               Output directory (default: .cache/kru-r2)
-  --version <str>           Manifest version tag (default: drive-v1)
-  --verify                  Verify manifest, track shards, flashcards, uniqueness & catalog merge
-  --seed-local              Print safe local R2 upload commands (never touches remote)
-  --upload --bucket <name>  Print/guard remote R2 upload (requires --confirm-remote-upload to execute)
-  --confirm-remote-upload   Explicit opt-in required before running remote R2 puts`);
+  --engine-sha256 <hex>          Verify SHA-256 digest of --engine before executing it
+  --major-count <n>              Questions per major from engine_600m.py (default: 100)
+  --seed <n>                     Deterministic seed for engine_600m.py (default: 42)
+  --fixture                      Generate small synthetic fixture (all 24 subtypes + 14 majors)
+  --out <dir>                    Output directory (default: .cache/kru-r2)
+  --version <str>                Release version tag for kru/releases/<version> (default: drive-v1)
+  --verify                       Verify manifest, track shards, flashcards, uniqueness & catalog merge
+  --seed-local                   Print safe local R2 upload commands (never touches remote)
+  --upload --bucket <name>       Print/guard remote R2 upload (requires --confirm-remote-upload to execute)
+  --dry-run                      Print upload commands without executing remote R2 puts
+  --confirm-remote-upload        Explicit opt-in required before running remote R2 puts`);
 }
 
 async function main(): Promise<void> {
@@ -755,10 +1023,14 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (args.engineSha256 && !args.engine) {
+    throw new Error('--engine-sha256 requires --engine <path>');
+  }
+
   let bundle: DriveImportBundle | undefined;
 
   if (args.fixture) {
-    bundle = buildSyntheticFixture(args.version);
+    bundle = applyReleasePrefix(buildSyntheticFixture(args.version), args.version);
     writeBundle(bundle, args.out);
     console.log('Generated synthetic fixture.');
   } else if (args.source) {
@@ -766,7 +1038,9 @@ async function main(): Promise<void> {
       throw new Error(`--source file not found: ${args.source}`);
     }
     const goldenQuestions = parseJsonlQuestions(readFileSync(args.source, 'utf8'), 'golden', args.source);
-    const engineQuestions = args.engine ? loadEngineQuestions(args.engine, args.majorCount, args.seed) : [];
+    const engineQuestions = args.engine
+      ? await loadEngineQuestions(args.engine, args.majorCount, args.seed, args.engineSha256)
+      : [];
     const flashcardsPath = args.flashcards ?? (() => {
       const sibling = join(dirname(args.source!), 'flashcards.jsonl');
       return existsSync(sibling) ? sibling : undefined;
@@ -798,11 +1072,14 @@ async function main(): Promise<void> {
       .filter(Boolean)
       .join('+');
 
-    bundle = buildDriveImportBundle([...goldenQuestions, ...engineQuestions], flashcards, {
-      version: args.version,
-      source: sourceLabel,
-      ...(curriculumChunks ? { curriculumChunks } : {}),
-    });
+    bundle = applyReleasePrefix(
+      buildDriveImportBundle([...goldenQuestions, ...engineQuestions], flashcards, {
+        version: args.version,
+        source: sourceLabel,
+        ...(curriculumChunks ? { curriculumChunks } : {}),
+      }),
+      args.version,
+    );
     writeBundle(bundle, args.out);
     console.log('Imported Drive question bank.');
   } else if (!args.verify && !args.seedLocal && !args.upload && !args.exportAdminLessons) {
@@ -817,7 +1094,7 @@ async function main(): Promise<void> {
   let verified = false;
   const ensureVerified = (label: string) => {
     if (verified) return;
-    const errors = verifyDriveImportBundle(bundle!);
+    const errors = verifyImportBundle(bundle!);
     if (errors.length > 0) {
       throw new Error(`${label} (${errors.length} error(s)):\n- ${errors.slice(0, 30).join('\n- ')}`);
     }
@@ -837,9 +1114,10 @@ async function main(): Promise<void> {
   if (args.seedLocal) {
     ensureVerified('Refusing local seed: verification failed');
     const bucket = args.bucket ?? DEFAULT_LOCAL_BUCKET;
+    const wranglerBin = resolveWranglerBin();
     const argvs = r2UploadArgvs(bundle, args.out, bucket, true);
     console.log(`\nLocal R2 seed commands (${argvs.length} objects -> ${bucket}, --local only):`);
-    for (const argv of argvs) console.log(formatBunxCommand(argv));
+    for (const argv of argvs) console.log(formatWranglerCommand(argv, wranglerBin));
     console.log('\nNote: Run from apps/worker/ (no remote Cloudflare resources are touched).');
   }
 
@@ -847,19 +1125,22 @@ async function main(): Promise<void> {
     if (!args.bucket) {
       throw new Error('--upload requires --bucket <name>');
     }
+    ensureVerified('Refusing remote upload: verification failed');
+    const wranglerBin = resolveWranglerBin();
     const argvs = r2UploadArgvs(bundle, args.out, args.bucket, false);
-    if (!args.confirmRemoteUpload) {
-      console.log(`\nDRY RUN — remote R2 upload blocked without --confirm-remote-upload (${argvs.length} objects -> ${args.bucket}):`);
-      for (const argv of argvs) console.log(formatBunxCommand(argv));
+    if (args.dryRun || !args.confirmRemoteUpload) {
+      console.log(
+        `\nDRY RUN — remote R2 upload ${args.dryRun ? 'suppressed by --dry-run' : 'blocked without --confirm-remote-upload'} (${argvs.length} objects -> ${args.bucket}):`,
+      );
+      for (const argv of argvs) console.log(formatWranglerCommand(argv, wranglerBin));
       process.exit(0);
     }
-    ensureVerified('Refusing remote upload: verification failed');
     const workerCwd = join(ROOT, 'apps/worker');
     await uploadBundleArgvs(argvs, async (argv) => {
-      console.log(`> ${formatBunxCommand(argv)}`);
-      await runBunxAsync(argv, workerCwd);
+      console.log(`> ${formatWranglerCommand(argv, wranglerBin)}`);
+      await runWranglerAsync(wranglerBin, argv, workerCwd);
     });
-    console.log(`Uploaded ${argvs.length} objects to ${args.bucket}.`);
+    console.log(`Uploaded ${argvs.length} objects to ${args.bucket} (manifest pointer swapped last).`);
   }
 }
 

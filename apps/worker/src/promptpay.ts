@@ -9,14 +9,13 @@ import {
   slipOkNotice,
 } from '@beeready/shared';
 import type { Context, Hono } from 'hono';
-import qrcode from 'qrcode-generator';
 
+import { logAdminAudit, requireAdminToken } from './admin-stats';
 import { type BillingUser, grantPassStatements, passUntil } from './billing';
 import type { Env } from './env';
 import { detectSlipImageType, readBytesLimited, readJsonLimited } from './http';
 import { notify } from './notices';
 import { activePricing, loadSettings } from './kru/settings';
-import { tokenMatches } from './reports';
 
 /**
  * Direct PromptPay (issue #52): the learner scans a QR for the exact amount to the company's own
@@ -92,7 +91,8 @@ export function promptpayPayload(id: string, amount: number): string {
   return body + crc16(body);
 }
 
-export function qrSvg(payload: string): string {
+export async function qrSvg(payload: string): Promise<string> {
+  const { default: qrcode } = await import('qrcode-generator');
   const qr = qrcode(0, 'M');
   qr.addData(payload);
   qr.make();
@@ -172,15 +172,75 @@ async function easySlipRead(env: Env, image: ArrayBuffer, type: string): Promise
   return { ok: true, slip: { transRef: d.transRef, amount: d.amount.amount, paidAt, receiver, receiverNames } };
 }
 
-/** The receiver's printed account must end with the same last 4 digits as our PromptPay ID. */
+export const SLIP_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'";
+
+export function safeSlipKey(key: string | null | undefined): string | null {
+  return key && key.startsWith('slips/') && !key.includes('..') && !key.includes('\\') ? key : null;
+}
+
+export function slipResponse(obj: R2ObjectBody): Response {
+  const rawType = (obj.httpMetadata?.contentType ?? '').split(';')[0]!.trim().toLowerCase();
+  const contentType = SLIP_TYPES.includes(rawType) ? rawType : 'application/octet-stream';
+  return new Response(obj.body, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': SLIP_CSP,
+    },
+  });
+}
+
+function promptpayTargets(promptpayId: string): string[] {
+  const digits = promptpayId.replace(/\D/g, '');
+  if (digits.length === 10 && digits.startsWith('0')) {
+    const local = digits.slice(1);
+    return [digits, `66${local}`, `0066${local}`];
+  }
+  return digits.length >= 4 ? [digits] : [];
+}
+
+function matchesPromptPayTarget(raw: string, targets: string[]): boolean {
+  const compact = raw.trim().replace(/[\s\-().]/g, '').replace(/^\+/, '');
+  if (!compact || /[^0-9xX*•●]/.test(compact)) return false;
+  // Require the trailing 4 characters to be literal digits so masked suffixes (e.g. 081-5678-xxxx) cannot spoof a match.
+  if (compact.length < 4 || !/^\d{4}$/.test(compact.slice(-4))) return false;
+  for (const target of targets) {
+    if (compact.length > target.length) continue;
+    const aligned = target.slice(target.length - compact.length);
+    let ok = true;
+    for (let i = 0; i < compact.length; i++) {
+      const ch = compact[i]!;
+      if (ch >= '0' && ch <= '9' && ch !== aligned[i]) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+
+/** The receiver's printed account must align with our PromptPay ID and end with the same unmasked last 4 digits. */
 function receiverMatches(env: Env, receiver: string[]): boolean | null {
   if (receiver.length === 0) return null;
-  const last4 = env.PROMPTPAY_ID!.replace(/\D/g, '').slice(-4);
-  return receiver.some((r) => r.replace(/[^0-9]/g, '').endsWith(last4));
+  const targets = promptpayTargets(env.PROMPTPAY_ID ?? '');
+  if (targets.length === 0) return null;
+  return receiver.some((r) => matchesPromptPayTarget(r, targets));
 }
 
 function normalizeName(s: string): string {
-  return s.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  return s.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function nameHasToken(name: string, token: string): boolean {
+  const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRe(token)}(?![\\p{L}\\p{M}\\p{N}])`, 'u');
+  return re.test(name);
 }
 
 /** Fails closed to 'review' (null) when PROMPTPAY_RECEIVER_NAME is unset or slip carries no names. */
@@ -192,17 +252,17 @@ function receiverNameMatches(env: Env, receiverNames: readonly string[] | undefi
   if (configured.length === 0) return null;
   const names = (receiverNames ?? []).map(normalizeName).filter(Boolean);
   if (names.length === 0) return null;
-  return names.some((n) => configured.some((tok) => n.includes(tok)));
+  return names.some((n) => configured.some((tok) => nameHasToken(n, tok)));
 }
 
 export function checkSlip(env: Env, order: { amount_thb: number; created_at: number }, slip: SlipRead): SlipReason | 'review' | null {
-  if (Math.abs(slip.amount - order.amount_thb) > 0.001) return 'amount';
   const rec = receiverMatches(env, slip.receiver);
   if (rec === false) return 'receiver';
   const recName = receiverNameMatches(env, slip.receiverNames);
   if (recName === false) return 'receiver';
   if (slip.paidAt < order.created_at - CLOCK_SKEW_MS) return 'too_old';
   if (rec === null || recName === null) return 'review';
+  if (Math.abs(slip.amount - order.amount_thb) > 0.001) return 'amount';
   return null;
 }
 
@@ -248,6 +308,14 @@ export async function hasUsername(db: D1Database, userId: string): Promise<boole
   return !!(await db.prepare('SELECT 1 AS ok FROM kru_username WHERE user_id = ?1').bind(userId).first());
 }
 
+function waitUntil(c: Context<any>, promise: Promise<unknown>): void {
+  try {
+    c.executionCtx.waitUntil(promise);
+  } catch {
+    // No ExecutionContext in standalone Hono app.fetch() tests.
+  }
+}
+
 export function promptpayRoutes<E extends { Bindings: Env }>(
   app: Hono<E>,
   requireUser: (c: Context<E>, opts?: { fresh?: boolean }) => Promise<BillingUser | null>,
@@ -274,11 +342,26 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     const amount = plan === 'year' ? activePricing().year : activePricing().month;
     const now = Date.now();
     const id = `pp_${crypto.randomUUID().replace(/-/g, '')}`;
+    const qrExpiresAt = now + QR_MS;
     await c.env.DB.prepare('INSERT INTO pp_order (id, user_id, plan, amount_thb, created_at, qr_expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(id, user.id, plan, amount, now, now + QR_MS)
+      .bind(id, user.id, plan, amount, now, qrExpiresAt)
       .run();
-    const row = (await orderFor(c.env, id, user.id))!;
-    return c.json({ ...(await view(c.env, row)), qrSvg: qrSvg(promptpayPayload(c.env.PROMPTPAY_ID!, amount)) }, 200, noStore);
+    const row: OrderRow = {
+      id,
+      user_id: user.id,
+      plan,
+      amount_thb: amount,
+      created_at: now,
+      qr_expires_at: qrExpiresAt,
+      status: 'open',
+      reason: null,
+      slip_amount: null,
+      trans_ref: null,
+      slip_ref_hash: null,
+      slip_key: null,
+      paid_at: null,
+    };
+    return c.json({ ...(await view(c.env, row)), qrSvg: await qrSvg(promptpayPayload(c.env.PROMPTPAY_ID!, amount)) }, 200, noStore);
   });
 
   app.get('/billing/promptpay/:id', async (c) => {
@@ -312,9 +395,12 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
 
     const prevSlipKey = row.slip_key;
     const slipKey = `slips/${row.id}/${now}-${crypto.randomUUID().slice(0, 8)}`;
-    if (c.env.SLIP_R2) await c.env.SLIP_R2.put(slipKey, bodyRead.bytes, { httpMetadata: { contentType: detected } });
 
-    const imageBuffer = bodyRead.bytes.buffer.slice(bodyRead.bytes.byteOffset, bodyRead.bytes.byteOffset + bodyRead.bytes.byteLength) as ArrayBuffer;
+    const imageBuffer = (
+      bodyRead.bytes.byteOffset === 0 && bodyRead.bytes.byteLength === bodyRead.bytes.buffer.byteLength
+        ? bodyRead.bytes.buffer
+        : bodyRead.bytes.buffer.slice(bodyRead.bytes.byteOffset, bodyRead.bytes.byteOffset + bodyRead.bytes.byteLength)
+    ) as ArrayBuffer;
     const read = await slipVerifier.read(c.env, imageBuffer, detected);
     let status: PromptPayStatus;
     let reason: SlipReason | null = null;
@@ -332,13 +418,16 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
       slipAmount = s.amount;
       paidAt = s.paidAt;
       slipRefHash = await hashTransRef(s.transRef);
-      const [usedRes, orderRes] = await c.env.DB.batch([
+      const [usedRes, orderRes, hashRes] = await c.env.DB.batch([
         c.env.DB.prepare('SELECT trans_ref_hash FROM used_slip WHERE trans_ref_hash = ?').bind(slipRefHash),
-        c.env.DB.prepare('SELECT id FROM pp_order WHERE trans_ref = ?').bind(s.transRef),
+        c.env.DB.prepare('SELECT id FROM pp_order WHERE trans_ref = ? AND id != ?').bind(s.transRef, row.id),
+        c.env.DB.prepare(
+          `SELECT id FROM pp_order
+           WHERE slip_ref_hash = ? AND id != ?
+             AND (status IN ('paid', 'review') OR (status = 'rejected' AND reason = 'amount'))`,
+        ).bind(slipRefHash, row.id),
       ]);
-      const usedHash = (usedRes?.results[0] as { trans_ref_hash: string } | undefined) ?? null;
-      const usedOrder = (orderRes?.results[0] as { id: string } | undefined) ?? null;
-      const isDuplicate = Boolean(usedHash) || (usedOrder !== null && usedOrder.id !== row.id);
+      const isDuplicate = Boolean(usedRes?.results[0]) || Boolean(orderRes?.results[0]) || Boolean(hashRes?.results[0]);
       const check = isDuplicate ? 'duplicate' : checkSlip(c.env, row, s);
       if (check === null) {
         status = 'paid';
@@ -354,13 +443,20 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     }
 
     const nextSlipKey = status === 'paid' ? null : c.env.SLIP_R2 ? slipKey : null;
+    let uploadedSlipKey: string | null = null;
+    if (nextSlipKey !== null && c.env.SLIP_R2) {
+      await c.env.SLIP_R2.put(nextSlipKey, bodyRead.bytes, { httpMetadata: { contentType: detected } });
+      uploadedSlipKey = nextSlipKey;
+    }
+    let casLost = false;
     const markDuplicateFallback = async () => {
-      await c.env.DB.prepare(
-        `UPDATE pp_order SET status = 'rejected', reason = 'duplicate', slip_ref_hash = COALESCE(?, slip_ref_hash), slip_key = ?, checked_at = ?
-         WHERE id = ? AND status IN ('open', 'rejected')`,
+      const dupUpd = await c.env.DB.prepare(
+        `UPDATE pp_order SET status = 'rejected', reason = 'duplicate', trans_ref = NULL, slip_ref_hash = ?, slip_key = ?, checked_at = ?
+         WHERE id = ? AND status IN ('open', 'rejected') AND slip_key IS ?`,
       )
-        .bind(slipRefHash, c.env.SLIP_R2 ? slipKey : null, now, row.id)
+        .bind(slipRefHash, uploadedSlipKey, now, row.id, prevSlipKey)
         .run();
+      if ((dupUpd.meta.changes ?? 0) === 0) casLost = true;
     };
     try {
       if (autoApproved && slipRefHash) {
@@ -368,8 +464,8 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
         const [upd] = await c.env.DB.batch([
           c.env.DB.prepare(
             `UPDATE pp_order SET status = 'paid', reason = NULL, slip_amount = ?1, trans_ref = ?2, slip_ref_hash = ?3, slip_key = NULL, paid_at = ?4, checked_at = ?5
-             WHERE id = ?6 AND status IN ('open', 'rejected')`,
-          ).bind(slipAmount, transRef, slipRefHash, paidAt, now, row.id),
+             WHERE id = ?6 AND status IN ('open', 'rejected') AND slip_key IS ?7`,
+          ).bind(slipAmount, transRef, slipRefHash, paidAt, now, row.id, prevSlipKey),
           c.env.DB.prepare(
             `INSERT INTO used_slip (trans_ref_hash, created_at)
              SELECT ?1, ?2
@@ -384,19 +480,22 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
         ]);
         if ((upd?.meta.changes ?? 0) === 1) {
           console.log(JSON.stringify({ event: 'promptpay_paid', outcome: 'granted' }));
+        } else {
+          casLost = true;
         }
       } else {
-        await c.env.DB.prepare(
-          `UPDATE pp_order SET status = ?, reason = ?, slip_amount = ?, trans_ref = COALESCE(?, trans_ref), slip_ref_hash = COALESCE(?, slip_ref_hash), slip_key = ?, paid_at = ?, checked_at = ?
-           WHERE id = ? AND status IN ('open', 'rejected')`,
+        const upd = await c.env.DB.prepare(
+          `UPDATE pp_order SET status = ?, reason = ?, slip_amount = ?, trans_ref = ?, slip_ref_hash = ?, slip_key = ?, paid_at = ?, checked_at = ?
+           WHERE id = ? AND status IN ('open', 'rejected') AND slip_key IS ?`,
         )
-          .bind(status, reason, slipAmount, transRef, slipRefHash, nextSlipKey, paidAt, now, row.id)
+          .bind(status, reason, slipAmount, transRef, slipRefHash, nextSlipKey, paidAt, now, row.id, prevSlipKey)
           .run();
+        if ((upd.meta.changes ?? 0) === 0) casLost = true;
       }
     } catch (e) {
       // Unique constraint on trans_ref or used_slip.trans_ref_hash rolls back the whole batch.
       if (!String(e).includes('UNIQUE')) {
-        await deleteSlipObject(c.env.SLIP_R2, slipKey);
+        await deleteSlipObject(c.env.SLIP_R2, uploadedSlipKey);
         throw e;
       }
       await markDuplicateFallback();
@@ -404,44 +503,58 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     const after = (await orderFor(c.env, row.id, user.id))!;
     // PDPA retention: keep only the active slip_key while in 'review' or 'rejected'; delete previous, orphan, and auto-paid slips.
     if (c.env.SLIP_R2) {
-      if (prevSlipKey && prevSlipKey !== after.slip_key) await deleteSlipObject(c.env.SLIP_R2, prevSlipKey);
-      if (slipKey !== after.slip_key) await deleteSlipObject(c.env.SLIP_R2, slipKey);
+      const deletes: Promise<void>[] = [];
+      if (prevSlipKey && prevSlipKey !== after.slip_key) deletes.push(deleteSlipObject(c.env.SLIP_R2, prevSlipKey));
+      if (uploadedSlipKey && uploadedSlipKey !== after.slip_key) deletes.push(deleteSlipObject(c.env.SLIP_R2, uploadedSlipKey));
+      if (deletes.length > 0) waitUntil(c, Promise.all(deletes));
+    }
+    if (casLost && after.status !== 'paid' && after.status !== 'review') {
+      return c.json({ error: 'try_again' }, 409, noStore);
     }
     return c.json(await view(c.env, after), 200, noStore);
   });
 
   // "ให้ทีมงานตรวจให้": the learner asks the team to check a rejected slip by hand.
   app.post('/billing/promptpay/:id/review', async (c) => {
+    if (!promptpayEnabled(c.env)) return off(c);
     const user = await signedIn(c);
     if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
     if (await limited(c, user.id)) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
     const row = await orderFor(c.env, c.req.param('id'), user.id);
     if (!row) return c.json({ error: 'not_found' }, 404, noStore);
     if (row.status === 'paid' || row.status === 'review') return c.json(await view(c.env, row), 200, noStore);
-    if (row.status === 'rejected' && row.reason === 'refunded') return c.json(await view(c.env, row), 200, noStore);
+    if (row.status === 'rejected' && row.reason === 'refunded') return c.json({ error: 'order_closed' }, 409, noStore);
+    if (row.status === 'rejected' && (row.reason === 'amount' || row.reason === 'duplicate')) {
+      return c.json({ error: 'review_not_allowed' }, 409, noStore);
+    }
+    const now = Date.now();
+    if (now > row.created_at + SLIP_WINDOW_MS) return c.json({ error: 'order_expired' }, 410, noStore);
     if (row.slip_key === null && (row.status === 'open' || !!c.env.SLIP_R2)) {
       return c.json({ error: 'slip_required' }, 400, noStore);
     }
-    await c.env.DB.prepare(
+    const requireSlipForRejected = c.env.SLIP_R2 ? 1 : 0;
+    const upd = await c.env.DB.prepare(
       `UPDATE pp_order SET status = 'review'
-       WHERE id = ? AND ((status = 'open' AND slip_key IS NOT NULL) OR (status = 'rejected' AND COALESCE(reason, '') != 'refunded'))`,
+       WHERE id = ?1
+         AND created_at >= ?2
+         AND (
+           (status = 'open' AND slip_key IS NOT NULL)
+           OR (status = 'rejected' AND (?3 = 0 OR slip_key IS NOT NULL) AND COALESCE(reason, '') NOT IN ('amount', 'duplicate', 'refunded'))
+         )`,
     )
-      .bind(row.id)
+      .bind(row.id, now - SLIP_WINDOW_MS, requireSlipForRejected)
       .run();
-    return c.json(await view(c.env, (await orderFor(c.env, row.id, user.id))!), 200, noStore);
+    const after = (await orderFor(c.env, row.id, user.id))!;
+    if ((upd.meta.changes ?? 0) === 0 && after.status !== 'paid' && after.status !== 'review') {
+      return c.json({ error: 'review_not_allowed' }, 409, noStore);
+    }
+    return c.json(await view(c.env, after), 200, noStore);
   });
 
-  // ---------- Admin slip review queue (Bearer SETTINGS_WRITE_TOKEN; 404 without it) ----------
-
-  const requireAdmin = async (c: Context<E>) => {
-    const token = c.env.SETTINGS_WRITE_TOKEN;
-    if (!token) return c.json({ error: 'not_found' }, 404, noStore);
-    if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
-    return null;
-  };
+  // ---------- Admin slip review queue (Bearer ADMIN_SLIPS_TOKEN or SETTINGS_WRITE_TOKEN; 404 without it) ----------
 
   app.get('/admin/promptpay', async (c) => {
-    const denied = await requireAdmin(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const { results } = await c.env.DB.prepare(
       `SELECT o.id, o.user_id, u.email, o.plan, o.amount_thb, o.slip_amount, o.reason, o.slip_key, o.created_at, o.checked_at
@@ -462,6 +575,7 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
       created_at: number;
       checked_at: number | null;
     }>();
+    logAdminAudit(c, 'promptpay.list', { count: results.length });
     return c.json(
       {
         orders: results.map((r) => ({
@@ -483,30 +597,25 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
   });
 
   app.get('/admin/promptpay/:id/slip', async (c) => {
-    const denied = await requireAdmin(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const id = c.req.param('id');
     if (!ID_RE.test(id) || !c.env.SLIP_R2) return c.json({ error: 'not_found' }, 404, noStore);
     const row = await c.env.DB.prepare('SELECT slip_key FROM pp_order WHERE id = ?').bind(id).first<{ slip_key: string | null }>();
-    if (!row?.slip_key) return c.json({ error: 'not_found' }, 404, noStore);
-    const obj = await c.env.SLIP_R2.get(row.slip_key);
+    const key = safeSlipKey(row?.slip_key);
+    if (!key) return c.json({ error: 'not_found' }, 404, noStore);
+    const obj = await c.env.SLIP_R2.get(key);
     if (!obj) return c.json({ error: 'not_found' }, 404, noStore);
-    return new Response(obj.body, {
-      status: 200,
-      headers: {
-        'Content-Type': obj.httpMetadata?.contentType || 'image/jpeg',
-        'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    });
+    logAdminAudit(c, 'promptpay.slip_view', { orderId: id });
+    return slipResponse(obj);
   });
 
   app.post('/admin/promptpay/:id/decide', async (c) => {
-    const denied = await requireAdmin(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const id = c.req.param('id');
     if (!ID_RE.test(id)) return c.json({ error: 'not_found' }, 404, noStore);
-    const parsed = await readJsonLimited<{ action?: unknown; reason?: unknown; author?: unknown }>(c.req.raw, 4096);
+    const parsed = await readJsonLimited<{ action?: unknown; reason?: unknown; author?: unknown; transRef?: unknown }>(c.req.raw, 4096);
     if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid' }, parsed.tooLarge ? 413 : 400, noStore);
     const action = parsed.data?.action;
     if (action !== 'approve' && action !== 'reject') return c.json({ error: 'invalid_action' }, 400, noStore);
@@ -518,25 +627,47 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
     const now = Date.now();
     const author = typeof parsed.data?.author === 'string' && parsed.data.author.trim() ? parsed.data.author.trim().slice(0, 80) : 'ทีม';
     if (action === 'approve') {
-      const refHash = row.slip_ref_hash ?? (row.trans_ref ? await hashTransRef(row.trans_ref) : null);
+      let suppliedRef: string | null = null;
+      if (parsed.data?.transRef !== undefined && parsed.data?.transRef !== null) {
+        if (typeof parsed.data.transRef !== 'string') return c.json({ error: 'invalid_trans_ref' }, 400, noStore);
+        const trimmed = parsed.data.transRef.trim();
+        if (trimmed.length > 0) {
+          if (trimmed.length > 128) return c.json({ error: 'invalid_trans_ref' }, 400, noStore);
+          suppliedRef = trimmed;
+        }
+      }
+      const existingRefHash = row.slip_ref_hash ?? (row.trans_ref ? await hashTransRef(row.trans_ref) : null);
+      const refHash = existingRefHash ?? (suppliedRef ? await hashTransRef(suppliedRef) : null);
+      const nextTransRef = row.trans_ref ?? (existingRefHash ? null : suppliedRef);
       if (refHash) {
-        const used = await c.env.DB.prepare('SELECT 1 FROM used_slip WHERE trans_ref_hash = ?').bind(refHash).first();
-        if (used) {
+        const [used, otherOrder] = await c.env.DB.batch([
+          c.env.DB.prepare('SELECT 1 FROM used_slip WHERE trans_ref_hash = ?').bind(refHash),
+          c.env.DB.prepare(
+            `SELECT id FROM pp_order
+             WHERE id != ?1
+               AND (
+                 (?2 IS NOT NULL AND trans_ref = ?2)
+                 OR (slip_ref_hash = ?3 AND (status IN ('paid', 'review') OR (status = 'rejected' AND reason = 'amount')))
+               )`,
+          ).bind(row.id, nextTransRef, refHash),
+        ]);
+        if (used?.results[0] || otherOrder?.results[0]) {
           const rej = await c.env.DB.prepare(
             `UPDATE pp_order SET status = 'rejected', reason = 'duplicate', slip_key = NULL, checked_at = ? WHERE id = ? AND status = 'review'`,
           )
             .bind(now, row.id)
             .run();
           if ((rej.meta.changes ?? 0) === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
-          await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+          logAdminAudit(c, 'promptpay.decide', { orderId: row.id, decision: 'reject', reason: 'duplicate' });
+          waitUntil(c, deleteSlipObject(c.env.SLIP_R2, row.slip_key));
           return c.json({ error: 'duplicate_slip' }, 409, noStore);
         }
       }
       const stmts: D1PreparedStatement[] = [
         c.env.DB.prepare(
-          `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?1), slip_key = NULL, slip_ref_hash = COALESCE(?2, slip_ref_hash), checked_at = ?1, decided_by = ?3, decided_at = ?1
-           WHERE id = ?4 AND status = 'review'`,
-        ).bind(now, refHash, author, row.id),
+          `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?1), slip_key = NULL, trans_ref = COALESCE(trans_ref, ?2), slip_ref_hash = COALESCE(?3, slip_ref_hash), checked_at = ?1, decided_by = ?4, decided_at = ?1
+           WHERE id = ?5 AND status = 'review'`,
+        ).bind(now, nextTransRef, refHash, author, row.id),
       ];
       if (refHash) {
         stmts.push(
@@ -569,16 +700,25 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
           .bind(now, row.id)
           .run();
         if ((rej.meta.changes ?? 0) === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
-        await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+        logAdminAudit(c, 'promptpay.decide', { orderId: row.id, decision: 'reject', reason: 'duplicate' });
+        waitUntil(c, deleteSlipObject(c.env.SLIP_R2, row.slip_key));
         return c.json({ error: 'duplicate_slip' }, 409, noStore);
       }
       if (updChanges === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
       console.log(JSON.stringify({ event: 'promptpay_admin_approved', outcome: 'granted' }));
-      await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
-      // The learner waited for the team: tell them (inbox, push, LINE, email). Never fails the decision.
-      const until = await passUntil(c.env, row.user_id).catch(() => null);
-      await notify(c.env, row.user_id, slipOkNotice(row.plan, row.amount_thb, until ? bangkokDay(until) : null, row.id), { dedupe: `slip:${row.id}:paid`, now }).catch((e: unknown) =>
-        console.warn(JSON.stringify({ event: 'notice_failed', kind: 'slip', error: String(e).slice(0, 120) })),
+      logAdminAudit(c, 'promptpay.decide', { orderId: row.id, decision: 'approve' });
+      waitUntil(
+        c,
+        Promise.all([
+          deleteSlipObject(c.env.SLIP_R2, row.slip_key),
+          // The learner waited for the team: tell them (inbox, push, LINE, email). Never fails the decision.
+          (async () => {
+            const until = await passUntil(c.env, row.user_id).catch(() => null);
+            await notify(c.env, row.user_id, slipOkNotice(row.plan, row.amount_thb, until ? bangkokDay(until) : null, row.id), { dedupe: `slip:${row.id}:paid`, now }).catch((e: unknown) =>
+              console.warn(JSON.stringify({ event: 'notice_failed', kind: 'slip', error: String(e).slice(0, 120) })),
+            );
+          })(),
+        ]),
       );
       return c.json({ ok: true, status: 'paid' }, 200, noStore);
     }
@@ -597,9 +737,15 @@ export function promptpayRoutes<E extends { Bindings: Env }>(
       .bind(reason, now, author, now, row.id)
       .run();
     if ((upd.meta.changes ?? 0) === 0) return c.json({ error: 'not_in_review' }, 409, noStore);
-    await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
-    await notify(c.env, row.user_id, slipBadNotice(reason, row.amount_thb), { dedupe: `slip:${row.id}:rejected:${now}`, now }).catch((e: unknown) =>
-      console.warn(JSON.stringify({ event: 'notice_failed', kind: 'slip', error: String(e).slice(0, 120) })),
+    logAdminAudit(c, 'promptpay.decide', { orderId: row.id, decision: 'reject', reason });
+    waitUntil(
+      c,
+      Promise.all([
+        deleteSlipObject(c.env.SLIP_R2, row.slip_key),
+        notify(c.env, row.user_id, slipBadNotice(reason, row.amount_thb), { dedupe: `slip:${row.id}:rejected:${now}`, now }).catch((e: unknown) =>
+          console.warn(JSON.stringify({ event: 'notice_failed', kind: 'slip', error: String(e).slice(0, 120) })),
+        ),
+      ]),
     );
     return c.json({ ok: true, status: 'rejected', reason }, 200, noStore);
   });

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { expect, test } from '@playwright/test';
 
 const status = { enabled: true, card: true, promptpay: false, prices: { month: { list: 45, price: 45 }, year: { list: 540, price: 245 } }, passUntil: null };
@@ -19,7 +21,7 @@ test.describe('in the LINE mini app', () => {
 
     await expect(page).toHaveURL(/\/register/);
     await expect(page.getByText('สมัครแพ็กเกจรายเดือน 30 วัน')).toBeVisible();
-    const name = `buy${Date.now().toString().slice(-9)}`;
+    const name = `buy${Date.now().toString().slice(-9)}${randomUUID().slice(0, 6)}`;
     await page.getByTestId('reg-username').fill(name);
     await page.getByTestId('reg-email').fill(`${name}@example.com`);
     await page.getByTestId('reg-password').fill('honey-pass-123');
@@ -32,7 +34,8 @@ test.describe('in the LINE mini app', () => {
     // Used once: the next visit to the home page stays there.
     await page.goto('/kru');
     await expect(page.getByTestId('kru-home')).toBeVisible();
-    await page.waitForTimeout(1000);
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
     await expect(page).toHaveURL(/\/kru\/?$/);
   });
 
@@ -63,7 +66,7 @@ test('home shows all three ภาค; ข and ค have the pill and no link', as
   const features = (await (await page.request.get('/api/features')).json()) as { emailVerification?: boolean };
   test.skip(features.emailVerification === true, 'email verification is on: skipping @example.com sign-up');
   await page.goto('/register');
-  const name = `part${Date.now().toString().slice(-9)}`;
+  const name = `part${Date.now().toString().slice(-9)}${randomUUID().slice(0, 6)}`;
   await page.getByTestId('reg-username').fill(name);
   await page.getByTestId('reg-email').fill(`${name}@example.com`);
   await page.getByTestId('reg-password').fill('honey-pass-123');
@@ -128,7 +131,7 @@ test('the free exam result has one next step, no prices, and leads to a full set
   await expect(page.getByText(/สมัครเพื่อทดลองใช้ฟรี \d+ วัน/)).toBeVisible();
   const visited: string[] = [];
   page.on('framenavigated', (f) => f === page.mainFrame() && visited.push(f.url()));
-  const name = `free${Date.now().toString().slice(-9)}`;
+  const name = `free${Date.now().toString().slice(-9)}${randomUUID().slice(0, 6)}`;
   await page.getByTestId('reg-username').fill(name);
   await page.getByTestId('reg-email').fill(`${name}@example.com`);
   await page.getByTestId('reg-password').fill('honey-pass-123');

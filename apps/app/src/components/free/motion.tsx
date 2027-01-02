@@ -23,7 +23,7 @@ const CSS = `
 .fx-float{animation:fxFloat 3.6s ease-in-out 1s infinite}
 .fx-pick{animation:fxPick .55s ${SPRING}}
 .fx-boom{animation:fxBoom .6s ${SPRING}}
-.fx-shine{position:absolute;top:0;bottom:0;left:-60%;width:40%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-20deg);animation:fxShine 3.8s ease-in-out 1.4s infinite}
+.fx-shine{position:absolute;top:0;bottom:0;left:0;width:40%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);transform:translateX(-150%) skewX(-20deg);animation:fxShine 3.8s ease-in-out 1.4s infinite;will-change:transform}
 .fx-star{position:absolute;pointer-events:none;animation:fxTwinkle 1.8s ease-in-out infinite;animation-delay:var(--d,0ms)}
 .fx-spark{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;pointer-events:none;animation:fxSpark 1s ${OUT} forwards}
 .fx-conf{position:absolute;left:var(--ox,50%);top:var(--oy,35%);width:9px;height:14px;border-radius:2px;pointer-events:none;animation:fxConf var(--t,2000ms) cubic-bezier(.2,.6,.4,1) both;animation-delay:var(--d,0ms)}
@@ -34,7 +34,7 @@ const CSS = `
 @keyframes fxFloat{0%,100%{translate:0 0;rotate:-2deg}50%{translate:0 -12px;rotate:2deg}}
 @keyframes fxPick{0%{scale:.9}55%{scale:1.07}100%{scale:1}}
 @keyframes fxBoom{0%{scale:1}45%{scale:1.3}100%{scale:1}}
-@keyframes fxShine{0%{left:-60%}30%,100%{left:130%}}
+@keyframes fxShine{0%{transform:translateX(-150%) skewX(-20deg)}30%,100%{transform:translateX(325%) skewX(-20deg)}}
 @keyframes fxTwinkle{0%,100%{opacity:.2;scale:.5;rotate:0deg}50%{opacity:1;scale:1.15;rotate:25deg}}
 @keyframes fxSpark{0%{opacity:1;translate:0 0;scale:.3}65%{opacity:1}100%{opacity:0;translate:var(--x) var(--y);scale:1.1;rotate:90deg}}
 @keyframes fxConf{0%{opacity:0;translate:0 0;rotate:0deg}8%{opacity:1}45%{translate:calc(var(--x) * .8) var(--y);rotate:calc(var(--r) * .5)}100%{opacity:0;translate:var(--x) calc(var(--y) + 320px);rotate:var(--r)}}
@@ -120,14 +120,19 @@ export function useCountUp(to: number, ms = 1300, delay = 400) {
   const [v, setV] = useState(instant ? to : 0);
   useEffect(() => {
     if (instant) {
-      setV(to);
+      setV((prev) => (prev === to ? prev : to));
       return;
     }
     let raf = 0;
+    let last = 0;
     const start = performance.now() + delay;
     const step = (t: number) => {
       const k = Math.min(1, Math.max(0, (t - start) / ms));
-      setV(Math.round(to * (1 - Math.pow(1 - k, 3))));
+      const next = Math.round(to * (1 - Math.pow(1 - k, 3)));
+      if (next !== last) {
+        last = next;
+        setV((prev) => (prev === next ? prev : next));
+      }
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);

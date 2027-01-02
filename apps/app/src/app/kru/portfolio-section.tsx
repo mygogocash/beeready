@@ -1,4 +1,4 @@
-import { PORTFOLIO_MAJORS, type PortfolioMajorId, PORTFOLIO_NOTE, PORTFOLIO_SECTIONS, portfolioSection, sectionDone, toggleTick } from '@beeready/shared';
+import { PORTFOLIO_MAJORS, type PortfolioMajorId, PORTFOLIO_NOTE, PORTFOLIO_SECTIONS, portfolioSection, sectionDone, toggleTick } from '@beeready/shared/kru/portfolio';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';

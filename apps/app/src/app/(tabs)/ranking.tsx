@@ -1,7 +1,7 @@
 import { type RankingResponse, formatTimeLeft } from '@beeready/shared';
 import { useRouter } from 'expo-router';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { Dimensions, type HostInstance, type LayoutChangeEvent, View } from 'react-native';
+import { Dimensions, type HostInstance, type LayoutChangeEvent, Platform, View } from 'react-native';
 
 import { Block } from '@/components/home/skeleton';
 import { Icon } from '@/components/icons';
@@ -28,10 +28,13 @@ export default function Ranking() {
 
   const board = ranking.data?.current ?? null;
   const me = board?.me ?? null;
+  const meInTop = !!me?.inTop;
   const pinned = !!board && !!me?.rank && board.players > 0 && (!me.inTop || !rowVisible);
+  const useWebObserver = Platform.OS === 'web' && typeof IntersectionObserver !== 'undefined';
 
-  // Is the learner's row inside the scroll area? (On web, measureInWindow is getBoundingClientRect.)
+  // Native fallback: check if the learner's row is inside the scroll area.
   const check = useCallback(() => {
+    if (useWebObserver) return;
     const row = rowRef.current;
     const { top, height } = viewport.current;
     if (!row || height === 0) {
@@ -39,26 +42,50 @@ export default function Ranking() {
       return;
     }
     row.measureInWindow((_x, y, _w, h) => setRowVisible(y + h > top + 8 && y < top + height - 8));
-  }, []);
+  }, [useWebObserver]);
 
   useEffect(() => {
+    if (!useWebObserver) return;
+    if (!meInTop) {
+      setRowVisible(false);
+      return;
+    }
+    const el = rowRef.current as unknown as Element | null;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setRowVisible(entry.isIntersecting);
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [useWebObserver, meInTop, board]);
+
+  useEffect(() => {
+    if (useWebObserver) return;
     const sub = Dimensions.addEventListener('change', check);
     return () => sub.remove();
-  }, [check]);
+  }, [check, useWebObserver]);
 
   return (
     <Screen
       inTabs
       width="wide"
       testID="ranking"
-      scrollProps={{
-        scrollEventThrottle: 32,
-        onScroll: check,
-        onLayout: (e: LayoutChangeEvent) => {
-          viewport.current = { top: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height };
-          check();
-        },
-      }}
+      scrollProps={
+        useWebObserver
+          ? undefined
+          : {
+              scrollEventThrottle: 32,
+              onScroll: check,
+              onLayout: (e: LayoutChangeEvent) => {
+                viewport.current = { top: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height };
+                check();
+              },
+            }
+      }
       footer={pinned && me ? <PinnedMe board={board!} /> : undefined}
     >
       {!hydrated || ranking.status === 'loading' ? (

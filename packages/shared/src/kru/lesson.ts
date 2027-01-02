@@ -7,6 +7,7 @@
  * live in the lesson's question pack with their answers (server only); the doc only names them.
  */
 
+import { isSafeHttpsUrl } from '../url-safety';
 import { validateSafeSvg } from './svg-sanitize';
 
 export const LESSON_QUIZ_SIZE = 5;
@@ -160,7 +161,7 @@ export function validateLesson(doc: LessonDoc): string[] {
       for (const src of doc.sources) {
         if (!src || typeof src.title !== 'string' || !src.title.trim()) errors.push('source without title');
         else if (src.note !== undefined && (typeof src.note !== 'string' || !src.note.trim())) errors.push(`source ${src.title}: empty note`);
-        else if (src.url !== undefined && (typeof src.url !== 'string' || !/^https:\/\/[^\s]+$/.test(src.url))) errors.push(`source ${src.title}: url must be https`);
+        else if (src.url !== undefined && !isSafeHttpsUrl(src.url)) errors.push(`source ${src.title}: url must be https`);
       }
   }
   const quiz = Array.isArray(doc.quiz) ? doc.quiz : null;

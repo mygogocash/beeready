@@ -4,20 +4,22 @@ import {
   DEFAULT_LEARNING,
   DEFAULT_SESSIONS,
   KRU_CATALOG,
-  PRINT_BEES,
   isLearningSetting,
   isPricing,
   isSessionSetting,
   kruAnalysis,
   kruErrorMessage,
-  renderPrintHtml,
-  safeAssetUrl,
   validateLesson,
   type AnsweredQuestion,
   type LessonDoc,
+} from '../src';
+import {
+  PRINT_BEES,
+  renderPrintHtml,
+  safeAssetUrl,
   type PrintAssets,
   type PrintLesson,
-} from '../src';
+} from '../src/kru/print';
 
 const NOW = Date.parse('2026-12-13T05:00:00Z');
 

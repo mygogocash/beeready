@@ -70,23 +70,25 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
   strokeWidth?: number;
 }
 
-export function Icon({ name, size = 20, strokeWidth = 1.5, ...rest }: IconProps) {
-  const icon: Parts = ICONS[name];
+function BadgedIconBody({ body, badge }: { body: React.ReactNode; badge: "plus" | "check" }) {
   const maskId = useId();
   return (
+    <>
+      <mask id={maskId}>
+        <rect width="24" height="24" fill="#fff" />
+        <circle cx="18" cy="18" r="5" fill="#000" />
+      </mask>
+      <g mask={`url(#${maskId})`}>{body}</g>
+      {badge === "plus" ? <>{P("M18 15.5 V20.5")}{P("M15.5 18 H20.5")}</> : P("M15.75 18.25 L17.25 19.75 L20.25 16.5")}
+    </>
+  );
+}
+
+export function Icon({ name, size = 20, strokeWidth = 1.5, ...rest }: IconProps) {
+  const icon: Parts = ICONS[name];
+  return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>
-      {icon.badge ? (
-        <>
-          <mask id={maskId}>
-            <rect width="24" height="24" fill="#fff" />
-            <circle cx="18" cy="18" r="5" fill="#000" />
-          </mask>
-          <g mask={`url(#${maskId})`}>{icon.body}</g>
-          {icon.badge === "plus" ? <>{P("M18 15.5 V20.5")}{P("M15.5 18 H20.5")}</> : P("M15.75 18.25 L17.25 19.75 L20.25 16.5")}
-        </>
-      ) : (
-        icon.body
-      )}
+      {icon.badge ? <BadgedIconBody body={icon.body} badge={icon.badge} /> : icon.body}
     </svg>
   );
 }

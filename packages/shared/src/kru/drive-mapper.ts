@@ -361,7 +361,8 @@ export function resolveDriveMajor(code: string): DriveTopicMapping | undefined {
 }
 
 export function resolveDriveMapping(categoryId: string, subType: string): DriveTopicMapping | undefined {
-  const exact = DRIVE_CATEGORY_SUBTYPE_MAP[`${categoryId}::${subType}`];
+  const key = `${categoryId}::${subType}`;
+  const exact = Object.hasOwn(DRIVE_CATEGORY_SUBTYPE_MAP, key) ? DRIVE_CATEGORY_SUBTYPE_MAP[key] : undefined;
   if (exact) return exact;
   return resolveDriveMajor(categoryId);
 }
@@ -526,7 +527,7 @@ export function mapDriveFlashcard(
   if (!isNonEmptyString(raw.back)) push('back', 'back must be a non-empty string');
 
   const categoryId = isNonEmptyString(raw.category_id) ? raw.category_id.trim() : 'ALL';
-  let subjectId = FLASHCARD_CATEGORY_SUBJECT[categoryId];
+  let subjectId = Object.hasOwn(FLASHCARD_CATEGORY_SUBJECT, categoryId) ? FLASHCARD_CATEGORY_SUBJECT[categoryId] : undefined;
   let topicId: string | undefined;
   let majorId: KruMajorId | undefined;
   const tags: string[] = [];
@@ -647,7 +648,7 @@ function buildTrackSets(
 ): KruSetInfo[] {
   const sets: KruSetInfo[] = [];
   const prefix = track.trackId === 'b-major' ? 'b-major-general' : track.trackId;
-  const titlePrefix = SET_TITLE_PREFIX[track.trackId] ?? track.trackId;
+  const titlePrefix = Object.hasOwn(SET_TITLE_PREFIX, track.trackId) ? SET_TITLE_PREFIX[track.trackId]! : track.trackId;
   const total = track.questions.length;
   if (total === 0) return sets;
 
@@ -764,7 +765,7 @@ export function buildDriveImportBundle(
       partId: entry.partId,
       subjectId: entry.subjectId,
       ...(entry.majorId ? { majorId: entry.majorId } : {}),
-      title: TRACK_TITLES[trackId] ?? trackId,
+      title: Object.hasOwn(TRACK_TITLES, trackId) ? TRACK_TITLES[trackId]! : trackId,
       questionCount: balanced.length,
       topicIds,
     });

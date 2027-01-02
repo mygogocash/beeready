@@ -8,7 +8,7 @@ import {
 } from '@beeready/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { Platform, Pressable, ScrollView, type ScrollViewInstance, View } from 'react-native';
 
 import { LeaveDialog, SubmitDialog, TimeUpDialog } from '@/components/exam/exam-dialogs';
 import { ExamIntro } from '@/components/exam/exam-intro';
@@ -20,6 +20,7 @@ import { MascotSay } from '@/components/mascot-say';
 import { AnswerCard, QuestionBody } from '@/components/question';
 import { Button, Card, Chip, ErrorState, IconButton, Loading, ProgressBar, Screen, Sheet, T } from '@/components/ui';
 import { findMock, getExam, loadPack, subjectsOf, useAsync } from '@/lib/content';
+import { useAppFonts } from '@/lib/fonts';
 import { useLayout } from '@/lib/layout';
 import { track } from '@/lib/analytics';
 import { getState, newId, recordResult, useStore } from '@/lib/store';
@@ -29,6 +30,7 @@ import { getState, newId, recordResult, useStore } from '@/lib/store';
  * answers: the submitted set is scored on the server, and /results shows the score once it is in.
  */
 export default function ExamScreen() {
+  useAppFonts();
   const params = useLocalSearchParams<{ id?: string }>();
   const hydrated = useStore((s) => s.hydrated);
   const examId = useStore((s) => s.profile?.examId);
@@ -84,11 +86,17 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
   // One grid at a time keeps the grid-cell testIDs unique: side panel on tablet, sheet on phone.
   const { isTablet } = useLayout();
   const sessionRef = useRef<ExamSession | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const finishedRef = useRef(false);
   const enteredAtRef = useRef(Date.now());
   const resultHrefRef = useRef<string | null>(null);
   const userId = useStore((s) => s.user?.id ?? null);
   const hydrated = useStore((s) => s.hydrated);
+  const currentIndex = session?.current ?? 0;
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [currentIndex]);
 
   // Resume a saved exam (reload, or coming back after leaving), otherwise show the intro. When
   // another account has taken over this tab, the exam on screen is dropped first (it is not this
@@ -382,7 +390,7 @@ function MockExam({ exam, mock, pack }: { exam: ExamInfo; mock: MockInfo; pack: 
       }
     >
       <View className="flex-1 md:flex-row md:gap-6">
-        <ScrollView key={index} className="flex-1" contentContainerClassName="gap-4 pb-8 pt-1">
+        <ScrollView ref={scrollRef} className="flex-1" contentContainerClassName="gap-4 pb-8 pt-1">
           {flagged ? (
             <View className="flex-row items-center gap-1.5 self-start rounded-full bg-honey-100 px-3 py-0.5">
               <Icon name="flag" size={14} color="#B37F00" filled />

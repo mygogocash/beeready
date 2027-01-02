@@ -1,4 +1,10 @@
 # Workers static assets: custom response headers.
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+
 # Hashed bundles never change, so cache them forever.
 /_expo/static/*
   Cache-Control: public, max-age=31536000, immutable
@@ -22,9 +28,27 @@
   Cache-Control: public, max-age=86400
   X-Content-Type-Options: nosniff
 
-# Print pages: fonts, logo and bee stickers loaded by the printable lesson tab (not hashed).
+/apple-touch-icon.png
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+
+/free/*
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+
+/mail/*
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+
+# Print pages: logo and bee stickers loaded by the printable lesson tab (not hashed).
 /print/*
   Cache-Control: public, max-age=86400
+  Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+
+# Self-hosted subsetted WOFF2 web fonts (not hashed, 30-day cache matching /landing-img/* and /brand/*).
+/fonts/*
+  Cache-Control: public, max-age=2592000, s-maxage=2592000
   X-Content-Type-Options: nosniff
 
 # SEO, AEO & AI Discovery files
@@ -54,10 +78,12 @@
 
 /landing-img/*
   Cache-Control: public, max-age=2592000, s-maxage=2592000
+  Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
 
 /brand/*
   Cache-Control: public, max-age=2592000, s-maxage=2592000
+  Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
 
 # Pages that should not be search results: the daily ranking (changes every day) and the plans page.

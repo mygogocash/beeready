@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { findPage, graphGet, type Page } from "./facebook";
 import { accountId } from "./instagram";
+import { assertMetaId, redactError, StateConflictError } from "./security";
 
 /** Daily numbers for the Facebook Page and Instagram, read only. The report goes to the private bucket, never into /status. */
 export interface InsightsState {
@@ -93,49 +94,69 @@ function plan(page: Page, ig: string | null): Task[] {
 function followUp(task: Task, data: unknown): Task[] {
 	const rows = (data as { data?: { id: string; comments?: { summary?: { total_count?: number } }; comments_count?: number }[] } | null)?.data ?? [];
 	if (task.key === "fb:posts") {
-		return rows.flatMap((p): Task[] => [
-			{ key: `fb:post:${p.id}:insights`, who: "page", path: `${p.id}/insights`, params: { metric: POST_METRICS } },
-			...((p.comments?.summary?.total_count ?? 0) > 0
-				? [{ key: `fb:post:${p.id}:comments`, who: "page", path: `${p.id}/comments`, params: { fields: "id,message,created_time,like_count", limit: "50" } } as Task]
-				: []),
-		]);
+		return rows.flatMap((p): Task[] => {
+			let id: string;
+			try {
+				id = assertMetaId(p.id, "Facebook post ID");
+			} catch {
+				return [];
+			}
+			return [
+				{ key: `fb:post:${id}:insights`, who: "page", path: `${id}/insights`, params: { metric: POST_METRICS } },
+				...((p.comments?.summary?.total_count ?? 0) > 0
+					? [{ key: `fb:post:${id}:comments`, who: "page", path: `${id}/comments`, params: { fields: "id,message,created_time,like_count", limit: "50" } } as Task]
+					: []),
+			];
+		});
 	}
 	if (task.key === "ig:media") {
-		return rows.flatMap((m): Task[] => [
-			{ key: `ig:media:${m.id}:insights`, who: "user", path: `${m.id}/insights`, params: { metric: IG_MEDIA_METRICS } },
-			...((m.comments_count ?? 0) > 0
-				? [{ key: `ig:media:${m.id}:comments`, who: "user", path: `${m.id}/comments`, params: { fields: "id,text,timestamp,username,like_count", limit: "50" } } as Task]
-				: []),
-		]);
+		return rows.flatMap((m): Task[] => {
+			let id: string;
+			try {
+				id = assertMetaId(m.id, "Instagram media ID");
+			} catch {
+				return [];
+			}
+			return [
+				{ key: `ig:media:${id}:insights`, who: "user", path: `${id}/insights`, params: { metric: IG_MEDIA_METRICS } },
+				...((m.comments_count ?? 0) > 0
+					? [{ key: `ig:media:${id}:comments`, who: "user", path: `${id}/comments`, params: { fields: "id,text,timestamp,username,like_count", limit: "50" } } as Task]
+					: []),
+			];
+		});
 	}
 	return [];
 }
 
 /** One step of the daily read: starts a run, or does the next few reads of the run in progress. Only GET calls are made. */
 export async function insightsStep(env: Env, previous: InsightsState | undefined, now: number): Promise<InsightsState | undefined> {
-	const token = env.META_READ_TOKEN?.trim() as string;
+	const token = env.META_READ_TOKEN?.trim();
+	if (!token) return undefined;
+	const appSecret = env.META_APP_SECRET?.trim() || undefined;
 	const bangkokHour = new Date(now + 7 * HOUR).getUTCHours();
 	if (bangkokHour >= 18 && bangkokHour <= 21) return undefined;
 	const stored = await env.SOCIAL.get(WORK);
 	if (!stored && !insightsDue(env, previous, now)) return undefined;
+	const workEtag = stored?.etag ?? null;
 	const kept = stored ? await stored.json<Work>() : null;
 	if (kept?.retryAt && now < Date.parse(kept.retryAt)) return { at: kept.startedAt, ok: false, problems: ["running"] };
-	const page = await findPage(token, env.FB_PAGE_NAME);
+	const page = await findPage(token, env.FB_PAGE_NAME, { pageId: env.FB_PAGE_ID, appSecret });
+	const secrets = [token, page.token, appSecret];
 	let work: Work;
 	if (kept) work = kept;
 	else {
-		const ig = await accountId(token, env.IG_USERNAME).catch(() => null);
+		const ig = await accountId(token, env.IG_USERNAME, appSecret).catch(() => null);
 		work = { startedAt: new Date(now).toISOString(), queue: plan(page, ig), results: {} };
 	}
 	delete work.retryAt;
 	for (let i = 0; i < CALLS_PER_RUN && work.queue.length > 0; i++) {
 		const task = work.queue.shift() as Task;
 		try {
-			const data = await graphGet<unknown>(task.path, { ...task.params, access_token: task.who === "page" ? page.token : token });
+			const data = await graphGet<unknown>(task.path, task.params, task.who === "page" ? page.token : token, appSecret);
 			work.results[task.key] = withoutPaging(data);
 			work.queue.push(...followUp(task, data));
 		} catch (e) {
-			const message = e instanceof Error ? e.message : String(e);
+			const message = redactError(e, secrets);
 			if (/rate limit|code (4|17|32|613):|HTTP 429/i.test(message)) {
 				// Meta asked us to slow down: keep the read for later and leave it alone for an hour.
 				work.queue.unshift(task);
@@ -146,10 +167,19 @@ export async function insightsStep(env: Env, previous: InsightsState | undefined
 		}
 	}
 	if (work.queue.length > 0) {
-		await env.SOCIAL.put(WORK, JSON.stringify(work));
+		const saved = await env.SOCIAL.put(
+			WORK,
+			JSON.stringify(work),
+			workEtag ? { onlyIf: { etagMatches: workEtag } } : { onlyIf: { etagDoesNotMatch: "*" } },
+		);
+		if (!saved) throw new StateConflictError("another run changed insights work");
 		return { at: work.startedAt, ok: false, problems: ["running"] };
 	}
-	const problems = Object.entries(work.results).flatMap(([k, v]) => (v && typeof v === "object" && "error" in v ? [`${k}: ${(v as { error: string }).error}`] : []));
+	const current = await env.SOCIAL.head(WORK);
+	if ((current?.etag ?? null) !== workEtag) {
+		throw new StateConflictError("another run changed insights work");
+	}
+	const problems = Object.entries(work.results).flatMap(([k, v]) => (v && typeof v === "object" && "error" in v ? [`${k}: ${redactError((v as { error: unknown }).error, secrets)}`] : []));
 	const body = JSON.stringify({ at: work.startedAt, page: page.name, results: work.results });
 	await env.SOCIAL.put(`insights/${new Date(Date.parse(work.startedAt) + 7 * HOUR).toISOString().slice(0, 10)}.json`, body);
 	await env.SOCIAL.put(LATEST, body);

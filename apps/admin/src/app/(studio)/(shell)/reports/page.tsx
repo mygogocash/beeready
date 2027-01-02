@@ -2,6 +2,7 @@ import Link from 'next/link.js'
 
 import { chunkedFindByIds } from '@/lib/query-chunks'
 import { fetchReports, groupReports } from '@/lib/reports-feed'
+import { getAdminWorkerEnv } from '@/lib/worker-admin'
 import { as, requireStaff } from '@/studio/server'
 import { Notice, PageHeader, Table } from '@/studio/components/page'
 import { formatDate } from '@/studio/questions'
@@ -14,7 +15,8 @@ export const metadata = { title: 'แจ้งปัญหาข้อสอบ'
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   const staff = await requireStaff()
   const picked = [(await searchParams).q].flat()[0] ?? ''
-  const feed = await fetchReports(process.env as Record<string, string | undefined>)
+  const workerEnv = await getAdminWorkerEnv()
+  const feed = await fetchReports(workerEnv, undefined, staff.user.email ?? undefined)
   const groups = feed.state === 'ok' ? groupReports(feed.reports) : []
   // Link to the studio question when the id is in the CMS bank.
   const found = groups.length

@@ -13,8 +13,11 @@ import { validateSafeSvg } from './svg-sanitize';
  */
 
 export const KRU_R2_PREFIX = 'kru/live';
+export const KRU_R2_PREFIX_RE = /^kru\/(?:live|releases\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 export const KRU_R2_MANIFEST_KEY = 'kru/live/manifest.json';
 export const KRU_R2_FLASHCARDS_KEY = 'kru/live/flashcards.json';
+
+const KRU_RELEASE_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** Same slug rule enforced by Payload Admin `Lessons` collection. */
 export const KRU_LESSON_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
@@ -22,15 +25,40 @@ export const KRU_LESSON_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 /** Slug rule for R2 track shard IDs to prevent path traversal or unexpected object keys. */
 export const KRU_TRACK_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 
-export function kruTrackKey(trackId: string): string {
+export function isValidKruR2Prefix(prefix: unknown): prefix is string {
+  return typeof prefix === 'string' && KRU_R2_PREFIX_RE.test(prefix) && !prefix.includes('..');
+}
+
+export function kruReleasePrefix(version: string): string {
+  if (typeof version !== 'string' || !KRU_RELEASE_VERSION_RE.test(version) || version.includes('..')) {
+    throw new Error(`invalid release version: ${String(version)}`);
+  }
+  return `kru/releases/${version}`;
+}
+
+function assertValidPrefix(prefix: string): string {
+  if (!isValidKruR2Prefix(prefix)) {
+    throw new Error(`invalid kru r2 prefix: ${String(prefix)}`);
+  }
+  return prefix;
+}
+
+export function kruFlashcardsKey(prefix: string = KRU_R2_PREFIX): string {
+  return `${assertValidPrefix(prefix)}/flashcards.json`;
+}
+
+export function kruTrackKey(trackId: string, prefix: string = KRU_R2_PREFIX): string {
   if (typeof trackId !== 'string' || !KRU_TRACK_SLUG_RE.test(trackId)) {
     throw new Error(`invalid track id: ${String(trackId)}`);
   }
-  return `${KRU_R2_PREFIX}/tracks/${trackId}.json`;
+  return `${assertValidPrefix(prefix)}/tracks/${trackId}.json`;
 }
 
-export function kruLessonKey(lessonId: string): string {
-  return `${KRU_R2_PREFIX}/lessons/${lessonId}.json`;
+export function kruLessonKey(lessonId: string, prefix: string = KRU_R2_PREFIX): string {
+  if (typeof lessonId !== 'string' || !KRU_LESSON_SLUG_RE.test(lessonId)) {
+    throw new Error(`invalid lesson id: ${String(lessonId)}`);
+  }
+  return `${assertValidPrefix(prefix)}/lessons/${lessonId}.json`;
 }
 
 export interface KruR2LessonFile {
@@ -60,6 +88,8 @@ export interface KruR2Manifest {
   version: string;
   updatedAt: string;
   source: string;
+  /** Optional immutable shard prefix (e.g. `kru/releases/<version>`). Defaults to `kru/live`. */
+  releasePrefix?: string;
   totalQuestions: number;
   flashcardCount: number;
   lessonCount?: number;
@@ -114,10 +144,10 @@ function isOptionalMajorId(value: unknown): boolean {
   return value === undefined || isKruMajorId(value);
 }
 
-function isTrackSummary(value: unknown): value is KruR2TrackSummary {
+function isTrackSummary(value: unknown, prefix: string = KRU_R2_PREFIX): value is KruR2TrackSummary {
   if (!isRecord(value)) return false;
   if (!isNonEmptyString(value.id) || !KRU_TRACK_SLUG_RE.test(value.id)) return false;
-  if (!isNonEmptyString(value.key) || value.key !== kruTrackKey(value.id)) return false;
+  if (!isNonEmptyString(value.key) || value.key !== kruTrackKey(value.id, prefix)) return false;
   if (typeof value.partId !== 'string' || !PART_IDS.has(value.partId)) return false;
   if (!isNonEmptyString(value.subjectId)) return false;
   if (!isOptionalMajorId(value.majorId)) return false;
@@ -214,7 +244,9 @@ export function isKruR2Manifest(value: unknown): value is KruR2Manifest {
   if (!isNonNegativeInt(value.totalQuestions)) return false;
   if (!isNonNegativeInt(value.flashcardCount)) return false;
   if (value.lessonCount !== undefined && !isNonNegativeInt(value.lessonCount)) return false;
-  if (!Array.isArray(value.tracks) || !value.tracks.every(isTrackSummary)) return false;
+  if (value.releasePrefix !== undefined && !isValidKruR2Prefix(value.releasePrefix)) return false;
+  const prefix = value.releasePrefix ?? KRU_R2_PREFIX;
+  if (!Array.isArray(value.tracks) || !value.tracks.every((t) => isTrackSummary(t, prefix))) return false;
   if (!Array.isArray(value.sets) || !value.sets.every(isSetInfo)) return false;
   if (value.lessons !== undefined && (!Array.isArray(value.lessons) || !value.lessons.every(isKruLessonInfo))) return false;
   if (value.setTracks !== undefined && !isSetTracks(value.setTracks)) return false;

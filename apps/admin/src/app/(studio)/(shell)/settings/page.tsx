@@ -22,10 +22,12 @@ export default async function SettingsPage() {
   const get = <T,>(key: (typeof SETTING_KEYS)[number]) => ({ value: (byKey.get(key)?.value ?? defaultSetting(key)) as T, version: byKey.get(key)?.updatedAt ?? null, saved: byKey.has(key) })
   const dates = get<OfficialDate[]>('official-dates')
   const savedSets = get<FullSetTime[]>('full-sets')
+  const fullSets = KRU_CATALOG.sets.filter((x) => x.kind === 'full')
   // Not saved yet: start from the catalog's full sets and their built-in minutes, so there is something to edit.
   const sets = savedSets.saved
     ? savedSets
-    : { ...savedSets, value: KRU_CATALOG.sets.filter((x) => x.kind === 'full').map((x) => ({ setId: x.id, minutes: x.minutes ?? KRU_PART_A_FULL_MINUTES, confirmed: Boolean(x.minutesConfirmed) })) }
+    : { ...savedSets, value: fullSets.map((x) => ({ setId: x.id, minutes: x.minutes ?? KRU_PART_A_FULL_MINUTES, confirmed: Boolean(x.minutesConfirmed) })) }
+  const fullTitles = Object.fromEntries(fullSets.map((x) => [x.id, x.title]))
   const pricing = get<Pricing>('pricing')
   const promo = get<PromoSetting>('promo')
   const sessions = get<SessionSetting>('sessions')
@@ -33,7 +35,7 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHeader icon="sliders" title="ตั้งค่าธุรกิจ" description="ตัวเลขที่ผู้ใช้เห็น แก้ที่นี่ได้เลยไม่ต้องแก้โค้ด ถ้ายังไม่บันทึก แอปใช้ค่าเริ่มต้น" />
-      <SettingsForm canEdit={staff.role === 'admin'} dates={dates} sets={sets} pricing={pricing} promo={promo} sessions={sessions} learning={learning} promoTaken={usage.state === 'ok' ? usage.data.taken : {}} />
+      <SettingsForm canEdit={staff.role === 'admin'} dates={dates} sets={sets} pricing={pricing} promo={promo} sessions={sessions} learning={learning} promoTaken={usage.state === 'ok' ? usage.data.taken : {}} fullTitles={fullTitles} />
     </>
   )
 }

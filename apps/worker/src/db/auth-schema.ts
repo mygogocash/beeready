@@ -20,7 +20,10 @@ export const user = sqliteTable(
       .notNull(),
     isAnonymous: integer("is_anonymous", { mode: "boolean" }).default(false),
   },
-  (table) => [index("user_anon_updated_idx").on(table.isAnonymous, table.updatedAt)],
+  (table) => [
+    index("user_anon_updated_idx").on(table.isAnonymous, table.updatedAt),
+    index("user_unverified_created_idx").on(table.emailVerified, table.createdAt),
+  ],
 );
 
 export const session = sqliteTable(
@@ -45,6 +48,8 @@ export const session = sqliteTable(
     index("session_userId_idx").on(table.userId),
     index("session_expires_at_idx").on(table.expiresAt),
     index("session_user_expires_created_idx").on(table.userId, table.expiresAt, table.createdAt),
+    index("session_user_updated_idx").on(table.userId, table.updatedAt),
+    index("session_user_created_idx").on(table.userId, table.createdAt),
   ],
 );
 
@@ -78,6 +83,7 @@ export const account = sqliteTable(
   (table) => [
     index("account_userId_idx").on(table.userId),
     uniqueIndex("account_provider_account_idx").on(table.providerId, table.accountId),
+    index("account_user_provider_idx").on(table.userId, table.providerId, table.accountId),
   ],
 );
 

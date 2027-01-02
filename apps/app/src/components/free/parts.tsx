@@ -3,8 +3,8 @@ import { Link } from 'expo-router';
 import { Fragment, type ReactNode, useState } from 'react';
 import { Image, Platform, Pressable, Text, View } from 'react-native';
 
+import { BrandMark } from '@/components/bee/art';
 import { webTransition } from '@/components/bee/motion';
-import { pick } from '@/components/bee/pick';
 import { Fx, Shine } from '@/components/free/motion';
 import { T } from '@/components/free/text';
 import { drawMath, mathText } from '@/components/math-text';
@@ -13,9 +13,7 @@ import { C } from './tokens';
 
 /** Header: the BeeReady logo and the "free, no sign-up" pill. */
 export function FreeHeader() {
-  const logo = (
-    <Image source={require('../../../assets/free/logo.png')} accessibilityLabel="BeeReady" style={{ width: 138, height: 38 }} resizeMode="contain" />
-  );
+  const logo = <BrandMark size={38} />;
   return (
     <View className="flex-row items-center justify-between py-5">
       {Platform.OS === 'web' ? (
@@ -37,7 +35,8 @@ export function FreeHeader() {
 }
 
 export function Bee({ size }: { size: number }) {
-  return <Image source={pick(require('../../../assets/free/bee.svg'), require('../../../assets/free/bee.webp'))} style={{ width: size, height: size * 0.834 }} resizeMode="contain" accessibilityElementsHidden />;
+  const src = Platform.OS === 'web' ? require('../../../assets/free/bee.svg') : require('../../../assets/free/bee.webp');
+  return <Image source={src} style={{ width: size, height: size * 0.834 }} resizeMode="contain" accessibilityElementsHidden />;
 }
 
 export function Tag({ children, className = '' }: { children: ReactNode; className?: string }) {

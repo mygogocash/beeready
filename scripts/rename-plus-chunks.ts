@@ -7,24 +7,38 @@
  *
  * Usage: bun scripts/rename-plus-chunks.ts <dist dir>
  */
-import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 export function walk(dir: string): string[] {
-  return readdirSync(dir).flatMap((n) => {
-    const p = join(dir, n);
-    return statSync(p).isDirectory() ? walk(p) : [p];
-  });
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) continue;
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walk(p));
+    else if (entry.isFile()) out.push(p);
+  }
+  return out;
 }
 
 export function renamePlusChunks(dist: string): Array<[string, string]> {
   const renames: Array<[string, string]> = [];
+  const planned: Array<{ fromPath: string; toPath: string; name: string; next: string }> = [];
+  const seenDest = new Set<string>();
   for (const p of walk(join(dist, '_expo'))) {
-    const name = p.slice(p.lastIndexOf('/') + 1);
+    const name = basename(p);
     if (!name.includes('+')) continue;
     const next = name.replaceAll('+', '_');
-    renameSync(p, join(p.slice(0, p.lastIndexOf('/')), next));
-    renames.push([name, next]);
+    const toPath = join(dirname(p), next);
+    if (existsSync(toPath) || seenDest.has(toPath)) {
+      throw new Error(`Refusing to overwrite existing chunk on rename: ${name} -> ${next} (${toPath})`);
+    }
+    seenDest.add(toPath);
+    planned.push({ fromPath: p, toPath, name, next });
+  }
+  for (const item of planned) {
+    renameSync(item.fromPath, item.toPath);
+    renames.push([item.name, item.next]);
   }
   if (renames.length === 0) return renames;
   for (const p of walk(dist)) {

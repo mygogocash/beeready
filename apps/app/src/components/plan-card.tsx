@@ -1,10 +1,29 @@
-import { type BillingStatus, PASS_DAYS, type PassPlan } from '@beeready/shared';
+import { type BillingStatus, PASS_DAYS, type PassPlan, isSafeHttpsUrl } from '@beeready/shared';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { Button, Card, T } from '@/components/ui';
 import { ApiError, api } from '@/lib/api';
 import { isNativeCompanionMode } from '@/lib/native-checkout';
+
+const CHECKOUT_HOSTS = ['checkout.stripe.com'] as const;
+
+const SAFE_RELATIVE_REDIRECT_RE = /^\/(?!\/|\\)[^\u0000-\u001f\u007f]*$/;
+
+function safeExternalRedirect(url: string, allowedHosts: readonly string[]): string {
+  if (SAFE_RELATIVE_REDIRECT_RE.test(url)) {
+    const origin = typeof window !== 'undefined' && typeof window.location?.origin === 'string' ? window.location.origin : 'https://beeready.invalid';
+    const resolved = new URL(url, origin);
+    if (resolved.origin !== origin) throw new Error('unsafe_redirect');
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  }
+  if (!isSafeHttpsUrl(url)) throw new Error('unsafe_redirect');
+  const parsed = new URL(url);
+  if (parsed.username || parsed.password) throw new Error('unsafe_redirect');
+  const sameOrigin = typeof window !== 'undefined' && typeof window.location?.origin === 'string' && parsed.origin === window.location.origin;
+  if (!sameOrigin && (parsed.port || !allowedHosts.includes(parsed.hostname.toLowerCase()))) throw new Error('unsafe_redirect');
+  return parsed.toString();
+}
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH')}`;
 const day = (ms: number) => new Date(ms).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -55,7 +74,7 @@ export function PlanCard({ userId }: { userId: string }) {
     setError(null);
     try {
       const { url } = await api.billingCheckout(plan, userId);
-      window.location.assign(url); // leaves the page: busy stays on until the browser goes
+      window.location.assign(safeExternalRedirect(url, CHECKOUT_HOSTS)); // leaves the page: busy stays on until the browser goes
     } catch (e) {
       setBusy(null);
       setError(

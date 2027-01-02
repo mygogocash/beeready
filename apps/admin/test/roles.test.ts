@@ -7,9 +7,11 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
 import { type Payload, canAccessAdmin as adminGate, createLocalReq, getAccessResults, registerFirstUserOperation } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { PASSWORD_PROVEN_CONTEXT } from '../src/collections/Users'
 import { promptToStem } from '../src/lib/packs'
 import type { Question, User } from '../src/payload-types'
 import { type LocalPayload, emulateWorkersPbkdf2Limit, startLocalPayload } from './local-payload'
@@ -114,7 +116,7 @@ describe('users and roles', () => {
     await payload.delete({ collection: 'users', id: noRole.id })
   })
 
-  it('never lets an editor change their own role or email, enforces 12-char passwords, and lets them change name and password', async () => {
+  it('never lets an editor change their own role or email, enforces 12-char passwords, requires password proof for self-password changes, and revokes sibling sessions', async () => {
     await expect(
       payload.update({ collection: 'users', id: people.editor.id, data: { password: 'short' }, ...as(people.editor) }),
     ).rejects.toThrow(/at least 12 characters/)
@@ -122,10 +124,36 @@ describe('users and roles', () => {
     expect(updated.role).toBe('editor')
     expect(updated.email).toBe('editor@example.test')
     expect(updated.name).toBe('บรรณาธิการ')
-    await payload.update({ collection: 'users', id: people.editor.id, data: { password: `${PASSWORD} 2` }, ...as(people.editor) })
+
+    // Self-password update without server-only proof context is rejected (M10).
+    await expect(
+      payload.update({ collection: 'users', id: people.editor.id, data: { password: `${PASSWORD} 2` }, ...as(people.editor) }),
+    ).rejects.toThrow(/verify your current password/)
+
+    // Seed two sessions for the editor and change password while holding one (_sid).
+    const firstLogin = await payload.login({ collection: 'users', data: { email: 'editor@example.test', password: PASSWORD } })
+    const secondLogin = await payload.login({ collection: 'users', data: { email: 'editor@example.test', password: PASSWORD } })
+    const drizzle = (payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<{ id: string }[]> } }).drizzle
+    const beforeSids = (await drizzle.all(sql`SELECT id FROM users_sessions WHERE _parent_id = ${people.editor.id}`)).map((r) => r.id)
+    expect(beforeSids.length).toBeGreaterThanOrEqual(2)
+    const keepSid = beforeSids[0]!
+
+    await payload.update({
+      collection: 'users',
+      id: people.editor.id,
+      data: { password: `${PASSWORD} 2` },
+      context: { [PASSWORD_PROVEN_CONTEXT]: true },
+      user: { ...session(people.editor), _sid: keepSid } as never,
+      overrideAccess: false,
+    })
+    const afterSids = (await drizzle.all(sql`SELECT id FROM users_sessions WHERE _parent_id = ${people.editor.id}`)).map((r) => r.id)
+    expect(afterSids).toEqual([keepSid])
+
     const login = await payload.login({ collection: 'users', data: { email: 'editor@example.test', password: `${PASSWORD} 2` } })
     expect(login.user?.role).toBe('editor')
     expect((await payload.findByID({ collection: 'users', id: people.editor.id })).role).toBe('editor')
+    void firstLogin
+    void secondLogin
   })
 
   it('never lets a reviewer change their own role either', async () => {
@@ -239,6 +267,33 @@ describe('question workflow: draft → review → publish', () => {
     await expect(setStatus(q2, 'published', people.admin2)).rejects.toThrow(/Nobody can publish a question they wrote or last edited/)
     q2 = await setStatus(q2, 'published', people.reviewer)
     expect(q2.status).toBe('published')
+  })
+
+  it('tracks lastEditedBy and blocks self-publish when an admin edits stem, choices, table, or tags on a draft (H6)', async () => {
+    const edits: Array<{ label: string; data: Partial<Question> }> = [
+      { label: 'stem', data: { stem: promptToStem('โจทย์ถูกแก้ไขโดยแอดมิน') as unknown as Question['stem'] } },
+      { label: 'choices', data: { choices: [{ text: 'ก', correct: false }, { text: 'ข', correct: true }] } },
+      { label: 'table', data: { table: { header: ['A', 'B'], rows: [['1', '2']] } } },
+      { label: 'tags', data: { tags: [{ tag: 'modified' }] } },
+    ]
+    for (const { label, data } of edits) {
+      let q = await payload.create({
+        collection: 'questions',
+        data: {
+          ...questionData(),
+          table: { header: ['A', 'B'], rows: [['0', '0']] },
+          tags: [{ tag: 'initial' }],
+        } as never,
+        ...as(people.editor),
+      })
+      q = await payload.update({ collection: 'questions', id: q.id, data: data as never, ...as(people.admin2) })
+      const editorId = typeof q.lastEditedBy === 'object' && q.lastEditedBy ? q.lastEditedBy.id : q.lastEditedBy
+      expect(editorId, `lastEditedBy updated for ${label}`).toBe(people.admin2.id)
+      q = await setStatus(q, 'in-review', people.admin2)
+      await expect(setStatus(q, 'published', people.admin2), `self-publish blocked for ${label}`).rejects.toThrow(/Nobody can publish a question they wrote or last edited/)
+      q = await setStatus(q, 'published', people.reviewer)
+      expect(q.status).toBe('published')
+    }
   })
 
   it('lets a reviewer publish a question that has no author (imported samples)', async () => {

@@ -57,13 +57,87 @@ interface QuestionFile {
 
 const QUESTION_FILES = [analysisJson, englishJson, teacherJson] as unknown as QuestionFile[];
 
-export const kruQuestions: ReadonlyMap<string, KeyedQuestion> = new Map(
-  QUESTION_FILES.flatMap((f) => f.questions.map((q) => [q.id, q] as const)),
-);
+function lazyReadonlyMap<K, V>(get: () => ReadonlyMap<K, V>): ReadonlyMap<K, V> {
+  return new Proxy(new Map<K, V>(), {
+    get(_target, prop) {
+      const real = get();
+      const val = Reflect.get(real, prop, real);
+      return typeof val === 'function' ? val.bind(real) : val;
+    },
+    has(_target, prop) {
+      return Reflect.has(get(), prop);
+    },
+  });
+}
 
-export const LESSONS: Readonly<Record<string, LessonDoc>> = Object.fromEntries(
-  ([grammarLesson, seriesLesson, mathLesson, equationLesson, fractionLesson, conditionsLesson, ineqLesson, tablesLesson, logicLesson, summaryLesson, lawLesson, ethicsLesson, rulesLesson, adminLesson, governanceLesson, procedureLesson, conductLesson, readingLesson, vocabLesson, conversationLesson, writingLesson, currentLesson] as unknown as LessonDoc[]).map((l) => [l.id, l]),
-);
+function lazyReadonlyRecord<T extends Record<string, unknown>>(get: () => T): Readonly<T> {
+  return new Proxy({} as T, {
+    get(_target, prop) {
+      return Reflect.get(get(), prop);
+    },
+    has(_target, prop) {
+      return Reflect.has(get(), prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(get());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const desc = Object.getOwnPropertyDescriptor(get(), prop);
+      return desc ? { ...desc, configurable: true } : undefined;
+    },
+  });
+}
+
+let kruQuestionsCache: Map<string, KeyedQuestion> | null = null;
+let lessonsCache: Record<string, LessonDoc> | null = null;
+
+function getKruQuestions(): ReadonlyMap<string, KeyedQuestion> {
+  if (!kruQuestionsCache) {
+    const map = new Map<string, KeyedQuestion>();
+    for (const f of QUESTION_FILES) {
+      for (const q of f.questions) map.set(q.id, q);
+    }
+    kruQuestionsCache = map;
+  }
+  return kruQuestionsCache;
+}
+
+function getLessons(): Readonly<Record<string, LessonDoc>> {
+  if (!lessonsCache) {
+    const docs = [
+      grammarLesson,
+      seriesLesson,
+      mathLesson,
+      equationLesson,
+      fractionLesson,
+      conditionsLesson,
+      ineqLesson,
+      tablesLesson,
+      logicLesson,
+      summaryLesson,
+      lawLesson,
+      ethicsLesson,
+      rulesLesson,
+      adminLesson,
+      governanceLesson,
+      procedureLesson,
+      conductLesson,
+      readingLesson,
+      vocabLesson,
+      conversationLesson,
+      writingLesson,
+      currentLesson,
+    ] as unknown as LessonDoc[];
+    const rec: Record<string, LessonDoc> = {};
+    for (const l of docs) rec[l.id] = l;
+    lessonsCache = rec;
+  }
+  return lessonsCache;
+}
+
+export const kruQuestions: ReadonlyMap<string, KeyedQuestion> = lazyReadonlyMap(getKruQuestions);
+
+export const LESSONS: Readonly<Record<string, LessonDoc>> = lazyReadonlyRecord(getLessons);
 
 const SETS = (setsJson as { sets: Record<string, string[]> }).sets;
 
@@ -80,7 +154,7 @@ export function partOfSubject(subjectId: string): KruPartId | undefined {
 
 export function lessonContent(lessonId: string): { info: KruLessonInfo; doc: LessonDoc } | undefined {
   const info = kruLesson(catalog, lessonId);
-  const doc = LESSONS[lessonId];
+  const doc = getLessons()[lessonId];
   return info && doc && info.ready ? { info, doc } : undefined;
 }
 
@@ -97,7 +171,9 @@ export function bundledSetQuestionIds(setId: string): string[] | undefined {
 /** Problems in the bundled content (empty when fine). Checked by the tests. */
 export function validateKruContent(): string[] {
   const errors: string[] = [];
-  for (const q of kruQuestions.values()) {
+  const questions = getKruQuestions();
+  const lessons = getLessons();
+  for (const q of questions.values()) {
     const s = kruSubject(catalog, q.subjectId);
     if (!s) errors.push(`${q.id}: unknown subject ${q.subjectId}`);
     else if (!s.topics.some((t) => t.id === q.topicId)) errors.push(`${q.id}: topic ${q.topicId} not in ${q.subjectId}`);
@@ -113,7 +189,7 @@ export function validateKruContent(): string[] {
     if (ids.length !== info.questionCount) errors.push(`${setId}: ${ids.length} questions, catalog says ${info.questionCount}`);
     if (new Set(ids).size !== ids.length) errors.push(`${setId}: repeats a question`);
     for (const id of ids) {
-      const q = kruQuestions.get(id);
+      const q = questions.get(id);
       if (!q) errors.push(`${setId}: unknown question ${id}`);
       else if (partOfSubject(q.subjectId) !== info.partId) errors.push(`${setId}: ${id} is from another part`);
       else if (info.kind === 'subject' && q.subjectId !== info.subjectId) errors.push(`${setId}: ${id} is from another subject`);
@@ -121,12 +197,12 @@ export function validateKruContent(): string[] {
   }
   for (const set of catalog.sets) if (!SETS[set.id]) errors.push(`${set.id}: no questions in sets.json`);
   for (const lesson of catalog.lessons) {
-    const doc = LESSONS[lesson.id];
+    const doc = lessons[lesson.id];
     if (lesson.ready !== !!doc) errors.push(`${lesson.id}: ready is ${lesson.ready} but text ${doc ? 'exists' : 'is missing'}`);
     if (!doc) continue;
     for (const e of validateLesson(doc)) errors.push(`${lesson.id}: ${e}`);
     for (const id of doc.quiz) {
-      const q = kruQuestions.get(id);
+      const q = questions.get(id);
       if (!q) errors.push(`${lesson.id}: unknown quiz question ${id}`);
       else if (q.subjectId !== lesson.subjectId) errors.push(`${lesson.id}: quiz question ${id} is from another subject`);
     }

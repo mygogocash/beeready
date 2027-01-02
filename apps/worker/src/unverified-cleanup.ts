@@ -11,7 +11,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 const UNVERIFIED = `
   u.email_verified = 0
-  AND COALESCE(u.is_anonymous, 0) = 0
+  AND (u.is_anonymous = 0 OR u.is_anonymous IS NULL)
   AND u.created_at >= ?
   AND u.created_at < ?
   AND EXISTS (SELECT 1 FROM account a WHERE a.user_id = u.id AND a.provider_id = 'credential')

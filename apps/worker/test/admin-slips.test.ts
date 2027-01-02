@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import worker from "../src/index";
 import { Client, ORIGIN } from "./helpers";
@@ -189,5 +189,133 @@ describe("admin slips", () => {
 		expect(typeof set.body.questions[0].answerIndex).toBe("number");
 		expect((await admin("GET", "/admin/bank/sets/nope")).status).toBe(404);
 		expect((await admin("GET", "/admin/bank", undefined, null)).status).toBe(404);
+	});
+	it("rejects prototype keys, unsafe slip keys, bad MIME types, and enforces CAS + R2 cleanup on resolve", async () => {
+		const user = await learnerId();
+		const id = await order(user, "rejected", "amount", 40);
+		const rawCall = async (method: string, path: string, opts: { body?: BodyInit; dbOverride?: D1Database } = {}) => {
+			const ctx = createExecutionContext();
+			Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+			const res = await worker.fetch(
+				new Request(`${ORIGIN}/api${path}`, {
+					method,
+					headers: { authorization: "Bearer secret" },
+					body: opts.body,
+				}) as IncomingRequest,
+				{
+					...(env as unknown as WorkerEnv),
+					SETTINGS_WRITE_TOKEN: "secret",
+					SLIP_R2: r2.bucket as unknown as R2Bucket,
+					...(opts.dbOverride ? { DB: opts.dbOverride } : {}),
+				},
+				ctx,
+			);
+			await waitOnExecutionContext(ctx);
+			return res;
+		};
+
+		// Prototype keys must not pass Object.hasOwn(FILE_COL, kind).
+		for (const proto of ["toString", "constructor", "valueOf"]) {
+			expect((await rawCall("GET", `/admin/slips/${id}/file/${proto}`)).status).toBe(404);
+		}
+
+		// Non-slips/ key returns 404; non-allowlisted content-type downgrades with sandbox CSP.
+		await env.DB.prepare("UPDATE pp_order SET slip_key = 'kru/content/manifest.json' WHERE id = ?").bind(id).run();
+		expect((await rawCall("GET", `/admin/slips/${id}/file/slip`)).status).toBe(404);
+
+		const badMimeKey = `slips/${id}/bad-mime`;
+		r2.store.set(badMimeKey, { body: new TextEncoder().encode("<svg/>"), contentType: "image/svg+xml" });
+		await env.DB.prepare("UPDATE pp_order SET slip_key = ? WHERE id = ?").bind(badMimeKey, id).run();
+		const imgRes = await rawCall("GET", `/admin/slips/${id}/file/slip`);
+		expect(imgRes.status).toBe(200);
+		expect(imgRes.headers.get("content-type")).toBe("application/octet-stream");
+		expect(imgRes.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox; frame-ancestors 'none'");
+
+		// CAS mismatch on slip_amount during resolve returns 409 and deletes newly uploaded R2 object.
+		const beforeKeys = new Set(r2.store.keys());
+		const realDb = env.DB;
+		const casDb = {
+			exec: (q: string) => realDb.exec(q),
+			dump: () => realDb.dump(),
+			withSession: (c?: string) => realDb.withSession(c),
+			batch: async (stmts: D1PreparedStatement[]) => {
+				if (stmts.length === 3) {
+					await realDb.prepare("UPDATE pp_order SET slip_amount = 41 WHERE id = ?").bind(id).run();
+				}
+				return realDb.batch(stmts);
+			},
+			prepare: (sql: string) => realDb.prepare(sql),
+		} as unknown as D1Database;
+		const casRes = await rawCall("POST", `/admin/slips/${id}/resolve`, { body: form("topup"), dbOverride: casDb });
+		expect(casRes.status).toBe(409);
+		expect([...r2.store.keys()]).toEqual([...beforeKeys]);
+
+		// Error thrown during refund_excess UPDATE still deletes newly uploaded R2 object via try/finally.
+		const overId = await order(user, "paid", null, 55);
+		const overBefore = new Set(r2.store.keys());
+		const errDb = {
+			exec: (q: string) => realDb.exec(q),
+			dump: () => realDb.dump(),
+			withSession: (c?: string) => realDb.withSession(c),
+			batch: (stmts: D1PreparedStatement[]) => realDb.batch(stmts),
+			prepare: (sql: string) => {
+				if (sql.includes("UPDATE pp_order SET refund_key = ?1, refund_thb = ?2")) {
+					return {
+						bind: () => ({
+							run: async () => {
+								throw new Error("D1 write failure");
+							},
+						}),
+					} as unknown as D1PreparedStatement;
+				}
+				return realDb.prepare(sql);
+			},
+		} as unknown as D1Database;
+		const errRes = await rawCall("POST", `/admin/slips/${overId}/resolve`, { body: form("refund_excess"), dbOverride: errDb });
+		expect(errRes.status).toBe(500);
+		expect([...r2.store.keys()]).toEqual([...overBefore]);
+	});
+
+	it("enforces ADMIN_SLIPS_TOKEN isolation and logs slip reads and resolutions", async () => {
+		const user = await learnerId();
+		const overId = await order(user, "rejected", "amount", 55);
+		const callScoped = async (method: string, path: string, token: string, body?: BodyInit, operator?: string) => {
+			const ctx = createExecutionContext();
+			Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+			const headers = new Headers({ authorization: `Bearer ${token}` });
+			if (operator) headers.set("x-admin-operator", operator);
+			const res = await worker.fetch(
+				new Request(`${ORIGIN}/api${path}`, { method, headers, body }) as IncomingRequest,
+				{
+					...(env as unknown as WorkerEnv),
+					SETTINGS_WRITE_TOKEN: "legacy-tok",
+					ADMIN_READ_TOKEN: "read-tok",
+					ADMIN_SLIPS_TOKEN: "slips-tok",
+					SLIP_R2: r2.bucket as unknown as R2Bucket,
+				} as WorkerEnv,
+				ctx,
+			);
+			await waitOnExecutionContext(ctx);
+			return res;
+		};
+
+		expect((await callScoped("GET", "/admin/slips", "legacy-tok")).status).toBe(401);
+		expect((await callScoped("GET", "/admin/slips", "read-tok")).status).toBe(401);
+		expect((await callScoped("POST", `/admin/slips/${overId}/resolve`, "legacy-tok", form("grant", false))).status).toBe(401);
+
+		const logs: string[] = [];
+		const spy = vi.spyOn(console, "info").mockImplementation((...args) => {
+			logs.push(args.map(String).join(" "));
+		});
+		try {
+			expect((await callScoped("GET", "/admin/slips?tab=mismatch", "slips-tok", undefined, "slips@beeready.ing")).status).toBe(200);
+			expect((await callScoped("GET", `/admin/slips/${overId}`, "slips-tok", undefined, "slips@beeready.ing")).status).toBe(200);
+			expect((await callScoped("POST", `/admin/slips/${overId}/resolve`, "slips-tok", form("grant", false), "slips@beeready.ing")).status).toBe(200);
+		} finally {
+			spy.mockRestore();
+		}
+		const audits = logs.map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => e.event === "admin_audit");
+		expect(audits.map((a) => a.action)).toEqual(["slips.list", "slips.read", "slips.resolve"]);
+		expect(audits[2]).toMatchObject({ orderId: overId, resolution: "grant", operator: "slips@beeready.ing" });
 	});
 });

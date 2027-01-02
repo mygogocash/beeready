@@ -33,6 +33,7 @@ export function lessonProblems(lessonId: unknown, doc: unknown): string[] {
  */
 export const Lessons: CollectionConfig = {
   slug: 'lessons',
+  disableDuplicate: true,
   admin: { useAsTitle: 'lessonId', defaultColumns: ['lessonId', 'status', 'updatedAt'] },
   access: {
     read: anyRole,

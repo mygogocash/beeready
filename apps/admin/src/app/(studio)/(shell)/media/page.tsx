@@ -18,7 +18,7 @@ export default async function MediaPage({ searchParams }: { searchParams: Promis
     collection: 'media',
     sort: '-createdAt',
     page,
-    limit: 60,
+    limit: 24,
     depth: 0,
     select: { url: true, alt: true, filename: true, filesize: true, createdAt: true },
     ...as(staff),

@@ -49,59 +49,76 @@ test.describe('art files', () => {
     const cut: string[] = [];
     const drawings = [...svgs.filter((f) => !FULL_BLEED.has(path.basename(f))).map((f) => [f, readFileSync(path.join(APP, f), 'utf8')] as const), ...diagrams];
     expect(diagrams.length).toBeGreaterThan(50);
-    for (const [f, source] of drawings) {
-      // Draw it with 10% more room on every side: ink in that margin is ink the real frame cuts off.
-      const outside = await page.evaluate(async (svg) => {
-        const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
-        // Words are left out: their width depends on the web font, which is not loaded here.
-        root.querySelectorAll('text').forEach((t) => t.remove());
-        const [x, y, w, h] = root.getAttribute('viewBox')!.split(/[\s,]+/).map(Number) as [number, number, number, number];
-        const m = Math.max(w, h) * 0.1;
-        root.setAttribute('viewBox', `${x - m} ${y - m} ${w + 2 * m} ${h + 2 * m}`);
-        const k = 400 / Math.max(w + 2 * m, h + 2 * m);
-        const W = Math.round((w + 2 * m) * k);
-        const H = Math.round((h + 2 * m) * k);
-        root.setAttribute('width', `${W}`);
-        root.setAttribute('height', `${H}`);
-        const img = new Image();
-        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(root))}`;
-        await img.decode();
-        const c = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d')!;
-        c.drawImage(img, 0, 0, W, H);
-        const px = c.getImageData(0, 0, W, H).data;
-        const edge = m * k - 1.5;
-        let n = 0;
-        for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if ((i < edge || j < edge || i > W - edge || j > H - edge) && px[(j * W + i) * 4 + 3]! > 60) n++;
-        return n;
-      }, source);
-      if (outside > 3) cut.push(`${f} (${outside} px outside)`);
+    const CHUNK = 12;
+    for (let idx = 0; idx < drawings.length; idx += CHUNK) {
+      const batch = drawings.slice(idx, idx + CHUNK);
+      // Draw each with 10% more room on every side: ink in that margin is ink the real frame cuts off.
+      const results = await page.evaluate(async (items) => {
+        return Promise.all(
+          items.map(async ([f, svg]) => {
+            const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+            // Words are left out: their width depends on the web font, which is not loaded here.
+            root.querySelectorAll('text').forEach((t) => t.remove());
+            const [x, y, w, h] = root.getAttribute('viewBox')!.split(/[\s,]+/).map(Number) as [number, number, number, number];
+            const m = Math.max(w, h) * 0.1;
+            root.setAttribute('viewBox', `${x - m} ${y - m} ${w + 2 * m} ${h + 2 * m}`);
+            const k = 400 / Math.max(w + 2 * m, h + 2 * m);
+            const W = Math.round((w + 2 * m) * k);
+            const H = Math.round((h + 2 * m) * k);
+            root.setAttribute('width', `${W}`);
+            root.setAttribute('height', `${H}`);
+            const img = new Image();
+            img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(root))}`;
+            await img.decode();
+            const c = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d')!;
+            c.drawImage(img, 0, 0, W, H);
+            const px = c.getImageData(0, 0, W, H).data;
+            const edge = m * k - 1.5;
+            let n = 0;
+            for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if ((i < edge || j < edge || i > W - edge || j > H - edge) && px[(j * W + i) * 4 + 3]! > 60) n++;
+            return [f, n] as const;
+          }),
+        );
+      }, batch);
+      for (const [f, outside] of results) {
+        if (outside > 3) cut.push(`${f} (${outside} px outside)`);
+      }
     }
     expect(cut).toEqual([]);
   });
 
   test('every phone-app picture matches its drawing', async ({ page }) => {
     const wrong: string[] = [];
-    for (const f of svgs.filter((s) => s.startsWith('assets/kru/'))) {
-      const diff = await page.evaluate(async (srcs) => {
+    const kruSvgs = svgs.filter((s) => s.startsWith('assets/kru/'));
+    const CHUNK = 12;
+    for (let idx = 0; idx < kruSvgs.length; idx += CHUNK) {
+      const batch = kruSvgs.slice(idx, idx + CHUNK).map((f) => [f, data(f), data(f.replace('.svg', '.webp'))] as const);
+      const results = await page.evaluate(async (items) => {
         const S = 160;
-        const [a, b] = await Promise.all(
-          srcs.map(async (src) => {
-            const img = new Image();
-            img.src = src;
-            await img.decode();
-            const c = Object.assign(document.createElement('canvas'), { width: S, height: S }).getContext('2d')!;
-            c.fillStyle = '#9fc';
-            c.fillRect(0, 0, S, S);
-            c.imageSmoothingQuality = 'high';
-            c.drawImage(img, 0, 0, S, S);
-            return c.getImageData(0, 0, S, S).data;
+        return Promise.all(
+          items.map(async ([f, svgSrc, webpSrc]) => {
+            const [a, b] = await Promise.all(
+              [svgSrc, webpSrc].map(async (src) => {
+                const img = new Image();
+                img.src = src;
+                await img.decode();
+                const c = Object.assign(document.createElement('canvas'), { width: S, height: S }).getContext('2d')!;
+                c.fillStyle = '#9fc';
+                c.fillRect(0, 0, S, S);
+                c.imageSmoothingQuality = 'high';
+                c.drawImage(img, 0, 0, S, S);
+                return c.getImageData(0, 0, S, S).data;
+              }),
+            );
+            let n = 0;
+            for (let i = 0; i < a!.length; i += 4) if (Math.abs(a![i]! - b![i]!) + Math.abs(a![i + 1]! - b![i + 1]!) + Math.abs(a![i + 2]! - b![i + 2]!) > 150) n++;
+            return [f, (n / (S * S)) * 100] as const;
           }),
         );
-        let n = 0;
-        for (let i = 0; i < a!.length; i += 4) if (Math.abs(a![i]! - b![i]!) + Math.abs(a![i + 1]! - b![i + 1]!) + Math.abs(a![i + 2]! - b![i + 2]!) > 150) n++;
-        return (n / (S * S)) * 100;
-      }, [data(f), data(f.replace('.svg', '.webp'))]);
-      if (diff > 1.5) wrong.push(`${f}: ${diff.toFixed(1)}% differs`);
+      }, batch);
+      for (const [f, diff] of results) {
+        if (diff > 1.5) wrong.push(`${f}: ${diff.toFixed(1)}% differs`);
+      }
     }
     expect(wrong).toEqual([]);
   });
@@ -111,6 +128,11 @@ for (const url of ['/', '/login', '/register', '/free', '/about', '/faq', '/cont
   test(`pictures are whole and sharp on ${url}`, async ({ page }) => {
     await page.goto(url);
     await page.waitForLoadState('load');
+    await page.evaluate(() => {
+      for (const img of [...document.images]) {
+        if (img.loading === 'lazy') img.loading = 'eager';
+      }
+    });
     await expect(async () => {
       const bad = await page.evaluate(async () => {
         const out: string[] = [];

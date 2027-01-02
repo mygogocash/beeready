@@ -29,11 +29,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
             echo "::error::Deploy production runs from main only (got $GITHUB_REF)."
             exit 1
           fi
-          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
           passed="$(for id in $runs; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
           done | sort -u)"
@@ -45,11 +46,11 @@ jobs:
             echo "::error::Not passed on $GITHUB_SHA yet: ${missing[*]}."
             exit 1
           fi
-          staged="$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[].databaseId')"
+          staged="$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --branch main --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[].databaseId')"
           if [[ -n "$staged" ]]; then
             staged="deploy-staging.yml#$staged"
           else
-            promote_runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow promote.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+            promote_runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow promote.yml --branch main --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
             for id in $promote_runs; do
               ok="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "success" and (.name == "deploy app to staging" or (.name | startswith("deploy app to staging /"))))] | length')"
               if [[ "${ok:-0}" -gt 0 ]]; then
@@ -73,4 +74,5 @@ jobs:
     uses: ./.github/workflows/deploy-app.yml
     with:
       mode: prod
-    secrets: inherit
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

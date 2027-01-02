@@ -26,7 +26,10 @@ describe("reports inbox feed", () => {
 		expect((await guest.post("/api/reports", { questionId: "ana-001", reason: "typo", note: "สะกดผิด" })).status).toBe(201);
 		const reportLogs = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("question_report"));
 		expect(reportLogs.length).toBeGreaterThan(0);
-		for (const l of reportLogs) expect(l).not.toContain(userId);
+		for (const l of reportLogs) {
+			expect(l).not.toContain(userId);
+			expect(l).not.toContain("สะกดผิด");
+		}
 		log.mockRestore();
 		// A second report of the same question by the same learner replaces their report: no second copy.
 		expect((await guest.post("/api/reports", { questionId: "ana-001", reason: "unclear", note: "x" })).status).toBe(200);

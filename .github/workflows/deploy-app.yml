@@ -27,6 +27,10 @@ on:
         description: core (smoke + kru) or full (entire Playwright suite)
         type: string
         default: core
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: Cloudflare API token for the target environment (may be defined as an environment secret)
+        required: true
 
 permissions:
   contents: read
@@ -56,6 +60,7 @@ jobs:
     steps:
       - name: Check the mode and smoke scope
         run: |
+          set -euo pipefail
           case "$MODE" in dev | staging | prod) ;; *) echo "::error::mode must be dev, staging or prod, got '$MODE'"; exit 1 ;; esac
           case "$SMOKE_SCOPE" in core | full) ;; *) echo "::error::smoke-scope must be core or full, got '$SMOKE_SCOPE'"; exit 1 ;; esac
 
@@ -81,6 +86,7 @@ jobs:
         env:
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
         run: |
+          set -euo pipefail
           if [[ "$HAS_TOKEN" != true ]]; then
             echo "::error::CLOUDFLARE_API_TOKEN is not set in the '$MODE' environment (Settings > Environments)."
             exit 1
@@ -134,6 +140,7 @@ jobs:
       - name: Smoke check (HTTP)
         if: env.DEPLOY == 'true'
         run: |
+          set -euo pipefail
           if [[ "$MODE" == prod ]]; then url="https://beeready.ing"; else url="https://beeready-$MODE.myinternal.workers.dev"; fi
           apps/worker/scripts/smoke.sh "$url"
 
@@ -146,11 +153,19 @@ jobs:
       # few times first. The tests themselves are unchanged.
       - name: Warm up the deployed Worker
         if: env.DEPLOY == 'true' && inputs.mode != 'prod'
+        env:
+          BASE_URL: https://beeready-${{ inputs.mode }}.myinternal.workers.dev
         run: |
-          url="https://beeready-${{ inputs.mode }}.myinternal.workers.dev"
+          set -euo pipefail
+          paths=(/ /kru /kru/privacy /kru/terms /api/features /api/kru/catalog /api/kru/notices)
           for round in 1 2 3; do
-            for path in / /kru /kru/privacy /kru/terms /api/features /api/kru/catalog /api/kru/notices; do
-              curl -s -o /dev/null --max-time 30 "$url$path" || true
+            pids=()
+            for path in "${paths[@]}"; do
+              curl -s -o /dev/null --max-time 30 "$BASE_URL$path" &
+              pids+=("$!")
+            done
+            for pid in "${pids[@]}"; do
+              wait "$pid" || true
             done
           done
 
@@ -164,6 +179,7 @@ jobs:
           PLAYWRIGHT_BROWSER: chromium
           SMOKE_SCOPE: ${{ inputs.smoke-scope }}
         run: |
+          set -euo pipefail
           if [[ "$SMOKE_SCOPE" == core ]]; then
             bunx playwright test e2e/smoke.spec.ts e2e/kru.spec.ts
           else

@@ -38,4 +38,41 @@ describe('pushSetting', () => {
     expect(await pushSetting(env, 'k', [], (async () => new Response('', { status: 302 })) as never)).toEqual({ state: 'error', message: 'The app answered 302.' })
     expect((await pushSetting(env, 'k', [], (async () => { throw new Error('x') }) as never)).state).toBe('error')
   })
+  it('routes through APP_WORKER, forwards sanitized X-Admin-Operator, and refuses read/slips/learners tokens', async () => {
+    expect(
+      await pushSetting(
+        {
+          SETTINGS_PUSH_URL: 'https://app.example/api/admin/kru-settings',
+          ADMIN_READ_TOKEN: 'r',
+          ADMIN_SLIPS_TOKEN: 's',
+          ADMIN_LEARNER_MUTATE_TOKEN: 'l',
+        },
+        'sessions',
+        {},
+      ),
+    ).toEqual({ state: 'off' })
+
+    let seen: { auth: string | null; op: string | null } | undefined
+    let fallbackCalled = false
+    const binding = {
+      async fetch(_input: RequestInfo | URL, init?: RequestInit) {
+        const h = new Headers(init?.headers)
+        seen = { auth: h.get('authorization'), op: h.get('x-admin-operator') }
+        return new Response('{}')
+      },
+    }
+    const res = await pushSetting(
+      { ...env, ADMIN_READ_TOKEN: 'r', APP_WORKER: binding as unknown as { fetch: typeof fetch } },
+      'sessions',
+      { maxDevices: 2 },
+      (async () => {
+        fallbackCalled = true
+        return new Response('{}')
+      }) as unknown as typeof fetch,
+      'owner@beeready.ing\n',
+    )
+    expect(res).toEqual({ state: 'sent' })
+    expect(fallbackCalled).toBe(false)
+    expect(seen).toEqual({ auth: 'Bearer t', op: 'owner@beeready.ing' })
+  })
 })

@@ -181,25 +181,32 @@ export function evalSafeArithmetic(expr: string): number {
     throw new Error(`Unsupported token "${ch}" in expression: "${expr}"`);
   }
 
+  const MAX_DEPTH = 64;
   let pos = 0;
   const peek = () => tokens[pos];
   const consume = () => tokens[pos++];
+  const checkDepth = (depth: number) => {
+    if (depth > MAX_DEPTH) {
+      throw new Error(`Expression nesting exceeds max depth (${MAX_DEPTH}): "${expr}"`);
+    }
+  };
 
-  function parseExpression(): number {
-    let left = parseTerm();
+  function parseExpression(depth: number): number {
+    checkDepth(depth);
+    let left = parseTerm(depth);
     while (peek() === '+' || peek() === '-') {
       const op = consume();
-      const right = parseTerm();
+      const right = parseTerm(depth);
       left = op === '+' ? left + right : left - right;
     }
     return left;
   }
 
-  function parseTerm(): number {
-    let left = parsePower();
+  function parseTerm(depth: number): number {
+    let left = parsePower(depth);
     while (peek() === '*' || peek() === '/') {
       const op = consume();
-      const right = parsePower();
+      const right = parsePower(depth);
       if (op === '/') {
         if (Math.abs(right) < 1e-15) throw new Error(`Division by zero in expression: "${expr}"`);
         left = left / right;
@@ -210,34 +217,37 @@ export function evalSafeArithmetic(expr: string): number {
     return left;
   }
 
-  function parsePower(): number {
-    const base = parseUnary();
+  function parsePower(depth: number): number {
+    const base = parseUnary(depth);
     if (peek() === '^') {
       consume();
-      const exp = parsePower(); // right-associative
+      checkDepth(depth + 1);
+      const exp = parsePower(depth + 1); // right-associative
       return base ** exp;
     }
     return base;
   }
 
-  function parseUnary(): number {
+  function parseUnary(depth: number): number {
     if (peek() === '+') {
       consume();
-      return parseUnary();
+      checkDepth(depth + 1);
+      return parseUnary(depth + 1);
     }
     if (peek() === '-') {
       consume();
-      return -parseUnary();
+      checkDepth(depth + 1);
+      return -parseUnary(depth + 1);
     }
-    return parsePrimary();
+    return parsePrimary(depth);
   }
 
-  function parsePrimary(): number {
+  function parsePrimary(depth: number): number {
     const tok = peek();
     if (tok === undefined) throw new Error(`Unexpected end of expression: "${expr}"`);
     if (tok === '(') {
       consume();
-      const val = parseExpression();
+      const val = parseExpression(depth + 1);
       if (consume() !== ')') throw new Error(`Missing closing parenthesis in expression: "${expr}"`);
       return val;
     }
@@ -250,7 +260,7 @@ export function evalSafeArithmetic(expr: string): number {
     throw new Error(`Unexpected token "${tok}" in expression: "${expr}"`);
   }
 
-  const value = parseExpression();
+  const value = parseExpression(0);
   if (pos !== tokens.length) {
     throw new Error(`Trailing token "${tokens[pos]}" in expression: "${expr}"`);
   }

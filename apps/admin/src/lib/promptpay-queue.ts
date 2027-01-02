@@ -5,7 +5,9 @@
  */
 import { SLIP_MAX_BYTES } from '@beeready/shared'
 
+import { isAllowedWorkerUrl } from './settings-push'
 import { readBoundedSlipImage } from './slip-bytes'
+import { envString, resolveScopedToken, resolveWorkerFetcher, sanitizeAdminOperator, type WorkerEnvLike } from './worker-admin'
 
 export const ORDER_ID_RE = /^pp_[0-9a-f]{32}$/
 
@@ -49,13 +51,13 @@ export const isValidOrderId = (id: string): boolean => ORDER_ID_RE.test(id)
 export const isRejectReason = (value: string): value is RejectReason =>
   (REJECT_REASONS as readonly string[]).includes(value)
 
-export function resolvePromptPayBaseUrl(env: Record<string, string | undefined>): string | null {
-  const explicit = env.SETTINGS_PUSH_URL?.trim()
+export function resolvePromptPayBaseUrl(env: WorkerEnvLike): string | null {
+  const explicit = envString(env, 'SETTINGS_PUSH_URL')
   let candidate: URL
   if (explicit) {
     try {
       const parsed = new URL(explicit)
-      if (parsed.protocol !== 'https:') return null
+      if (!isAllowedWorkerUrl(parsed, env)) return null
       if (parsed.pathname !== '/api/admin/kru-settings' && parsed.pathname !== '/admin/kru-settings') return null
       parsed.pathname = parsed.pathname.replace(/\/admin\/kru-settings$/, '/admin/promptpay')
       parsed.search = ''
@@ -65,11 +67,11 @@ export function resolvePromptPayBaseUrl(env: Record<string, string | undefined>)
       return null
     }
   } else {
-    const feed = env.REPORTS_FEED_URL?.trim()
+    const feed = envString(env, 'REPORTS_FEED_URL')
     if (!feed) return null
     try {
       const parsed = new URL(feed)
-      if (parsed.protocol !== 'https:') return null
+      if (!isAllowedWorkerUrl(parsed, env)) return null
       if (!/\/admin\/reports\/?$/.test(parsed.pathname)) return null
       parsed.pathname = parsed.pathname.replace(/\/admin\/reports\/?$/, '/admin/promptpay')
       parsed.search = ''
@@ -79,7 +81,7 @@ export function resolvePromptPayBaseUrl(env: Record<string, string | undefined>)
       return null
     }
   }
-  if (candidate.protocol !== 'https:') return null
+  if (!isAllowedWorkerUrl(candidate, env)) return null
   if (candidate.pathname !== '/api/admin/promptpay' && candidate.pathname !== '/admin/promptpay') return null
   return candidate.toString()
 }
@@ -89,9 +91,9 @@ type Config =
   | { state: 'invalid' }
   | { state: 'ok'; baseUrl: string; token: string }
 
-function resolveConfig(env: Record<string, string | undefined>): Config {
-  const token = env.SETTINGS_WRITE_TOKEN?.trim()
-  const hasUrlInput = Boolean(env.SETTINGS_PUSH_URL?.trim() || env.REPORTS_FEED_URL?.trim())
+function resolveConfig(env: WorkerEnvLike): Config {
+  const token = resolveScopedToken(env, 'slips')
+  const hasUrlInput = Boolean(envString(env, 'SETTINGS_PUSH_URL') || envString(env, 'REPORTS_FEED_URL'))
   if (!hasUrlInput || !token) return { state: 'off' }
   const baseUrl = resolvePromptPayBaseUrl(env)
   if (!baseUrl) return { state: 'invalid' }
@@ -121,16 +123,22 @@ function isReviewOrder(value: unknown): value is PromptPayReviewOrder {
 }
 
 export async function listPromptPayReviews(
-  env: Record<string, string | undefined>,
+  env: WorkerEnvLike,
   fetcher: typeof fetch = fetch,
+  operator?: string,
 ): Promise<PromptPayListResult> {
   const cfg = resolveConfig(env)
   if (cfg.state === 'off') return { state: 'off' }
   if (cfg.state === 'invalid') return { state: 'error', message: INVALID_URL_MESSAGE }
+  const op = sanitizeAdminOperator(operator)
+  const dispatch = resolveWorkerFetcher(env, fetcher)
   try {
-    const res = await fetcher(cfg.baseUrl, {
+    const res = await dispatch(cfg.baseUrl, {
       method: 'GET',
-      headers: { authorization: `Bearer ${cfg.token}` },
+      headers: {
+        authorization: `Bearer ${cfg.token}`,
+        ...(op ? { 'X-Admin-Operator': op } : {}),
+      },
       cache: 'no-store',
       redirect: 'manual',
       signal: AbortSignal.timeout(5_000),
@@ -161,18 +169,24 @@ export async function listPromptPayReviews(
 }
 
 export async function fetchPromptPaySlip(
-  env: Record<string, string | undefined>,
+  env: WorkerEnvLike,
   id: string,
   fetcher: typeof fetch = fetch,
+  operator?: string,
 ): Promise<PromptPaySlipResult> {
   if (!isValidOrderId(id)) return { state: 'error', status: 400, message: 'Invalid order ID.' }
   const cfg = resolveConfig(env)
   if (cfg.state === 'off') return { state: 'off' }
   if (cfg.state === 'invalid') return { state: 'error', status: 500, message: INVALID_URL_MESSAGE }
+  const op = sanitizeAdminOperator(operator)
+  const dispatch = resolveWorkerFetcher(env, fetcher)
   try {
-    const res = await fetcher(`${cfg.baseUrl}/${id}/slip`, {
+    const res = await dispatch(`${cfg.baseUrl}/${id}/slip`, {
       method: 'GET',
-      headers: { authorization: `Bearer ${cfg.token}` },
+      headers: {
+        authorization: `Bearer ${cfg.token}`,
+        ...(op ? { 'X-Admin-Operator': op } : {}),
+      },
       cache: 'no-store',
       redirect: 'manual',
       signal: AbortSignal.timeout(10_000),
@@ -197,15 +211,19 @@ export async function fetchPromptPaySlip(
 }
 
 export async function decidePromptPayReview(
-  env: Record<string, string | undefined>,
+  env: WorkerEnvLike,
   id: string,
   decision: { action: DecideAction; reason?: RejectReason },
   fetcher: typeof fetch = fetch,
   author?: string,
+  operator?: string,
 ): Promise<PromptPayDecideResult> {
   if (!isValidOrderId(id)) return { state: 'error', message: 'Invalid order ID.' }
   if (decision.action !== 'approve' && decision.action !== 'reject') {
     return { state: 'error', message: 'Unknown decision action.' }
+  }
+  if (decision.action === 'reject' && (!decision.reason || !isRejectReason(decision.reason))) {
+    return { state: 'error', message: 'Unknown rejection reason.' }
   }
   if (decision.reason !== undefined && !isRejectReason(decision.reason)) {
     return { state: 'error', message: 'Unknown rejection reason.' }
@@ -216,21 +234,22 @@ export async function decidePromptPayReview(
   const payload = {
     ...(decision.action === 'approve'
       ? { action: 'approve' as const }
-      : decision.reason
-        ? { action: 'reject' as const, reason: decision.reason }
-        : { action: 'reject' as const }),
+      : { action: 'reject' as const, reason: decision.reason! }),
     ...(author ? { author } : {}),
   }
+  const op = sanitizeAdminOperator(operator)
+  const dispatch = resolveWorkerFetcher(env, fetcher)
   try {
-    const res = await fetcher(`${cfg.baseUrl}/${id}/decide`, {
+    const res = await dispatch(`${cfg.baseUrl}/${id}/decide`, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${cfg.token}`,
         'content-type': 'application/json',
+        ...(op ? { 'X-Admin-Operator': op } : {}),
       },
       body: JSON.stringify(payload),
       redirect: 'manual',
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(15_000),
     })
     if (!res.ok) {
       if (res.status === 409) {

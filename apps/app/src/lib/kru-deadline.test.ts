@@ -1,7 +1,7 @@
 // @ts-nocheck — bun:test types are not installed for the Expo app's tsc; this file only runs under `bun test`.
 import { expect, mock, test } from 'bun:test';
 
-mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
+mock.module('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }));
 
 test('a read ends as a failed load even when fetch ignores abort', async () => {
   const origFetch = globalThis.fetch;

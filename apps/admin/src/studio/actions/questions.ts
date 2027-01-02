@@ -1,10 +1,14 @@
 'use server'
 import { revalidatePath } from 'next/cache.js'
+import { APIError } from 'payload'
 
 import { act, as } from '@/studio/server'
 import { stemFromText, stemIsPlain } from '@/studio/stem'
 import { STATUSES, type Status } from '@/studio/questions'
 import { EXPECT_VERSION_CONTEXT, REQUIRE_DRAFT_CONTEXT, lockQuestionForDelete, releaseQuestionLock } from '@/collections/Questions'
+
+const isPositiveInt = (id: unknown): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0
+const userError = (msg: string) => new APIError(msg, 400, null, true)
 
 export type QuestionInput = {
   questionId: string
@@ -32,7 +36,7 @@ function toData(input: QuestionInput) {
     try {
       table = JSON.parse(input.table)
     } catch {
-      throw new Error('ตารางไม่ใช่ JSON ที่ถูกต้อง')
+      throw userError('ตารางไม่ใช่ JSON ที่ถูกต้อง')
     }
   }
   return {
@@ -69,13 +73,14 @@ export async function saveQuestion(id: number | null, input: QuestionInput, chan
       const doc = await staff.payload.create({ collection: 'questions', data: { ...data, status: 'draft' } as never, ...as(staff) })
       return { id: doc.id, version: doc.updatedAt }
     }
+    if (!isPositiveInt(id)) throw userError('รหัสข้อสอบไม่ถูกต้อง')
     const keys = changed.filter((k) => FIELDS.has(k))
     const partial = Object.fromEntries(keys.map((k) => [k, data[k]]))
-    if (typeof version !== 'string' || !version) throw new Error('โหลดหน้าใหม่แล้วลองอีกครั้ง')
+    if (typeof version !== 'string' || !version) throw userError('โหลดหน้าใหม่แล้วลองอีกครั้ง')
     if (keys.includes('stem')) {
       // The studio cannot show this stem exactly (formatting, or literal **), so it never rewrites it.
       const stored = await staff.payload.findByID({ collection: 'questions', id, depth: 0, ...as(staff) })
-      if (!stemIsPlain(stored.stem)) throw new Error('โจทย์นี้มีรูปแบบพิเศษ แก้ในหน้า /admin แบบเดิม')
+      if (!stemIsPlain(stored.stem)) throw userError('โจทย์นี้มีรูปแบบพิเศษ แก้ในหน้า /admin แบบเดิม')
     }
     const context: Record<string, unknown> = { [REQUIRE_DRAFT_CONTEXT]: true, [EXPECT_VERSION_CONTEXT]: version }
     try {
@@ -87,11 +92,13 @@ export async function saveQuestion(id: number | null, input: QuestionInput, chan
       await releaseQuestionLock(staff.payload, context)
     }
   }, 'admin', 'editor')
-  const targetId = result.ok && result.data?.id != null ? result.data.id : id
-  revalidatePath('/')
-  revalidatePath('/questions')
-  revalidatePath('/review')
-  if (targetId != null) revalidatePath(`/questions/${targetId}`)
+  if (result.ok) {
+    const targetId = result.data?.id != null ? result.data.id : id
+    revalidatePath('/')
+    revalidatePath('/questions')
+    revalidatePath('/review')
+    if (targetId != null && isPositiveInt(targetId)) revalidatePath(`/questions/${targetId}`)
+  }
   return result
 }
 
@@ -100,6 +107,7 @@ export async function saveQuestion(id: number | null, input: QuestionInput, chan
  * may, and refuses it when the question changed after `version` (the revision on the user's screen).
  */
 export async function moveQuestion(id: number, to: Status, version: string) {
+  if (!isPositiveInt(id)) return { ok: false, error: 'รหัสข้อสอบไม่ถูกต้อง' }
   if (!STATUSES.includes(to)) return { ok: false, error: 'ไม่รู้จักสถานะนี้' }
   if (typeof version !== 'string' || !version) return { ok: false, error: 'โหลดหน้าใหม่แล้วลองอีกครั้ง' }
   const result = await act(async (staff) => {
@@ -111,30 +119,35 @@ export async function moveQuestion(id: number, to: Status, version: string) {
       await releaseQuestionLock(staff.payload, context)
     }
   })
-  revalidatePath('/')
-  revalidatePath('/questions')
-  revalidatePath('/review')
-  revalidatePath(`/questions/${id}`)
+  if (result.ok) {
+    revalidatePath('/')
+    revalidatePath('/questions')
+    revalidatePath('/review')
+    revalidatePath(`/questions/${id}`)
+  }
   return result
 }
 
 /** Deletes the question on screen: matched by id, question id AND the version shown, so a stale page never deletes another (or a newer revision). */
 export async function deleteQuestion(id: number, questionId: string, version: string) {
   const result = await act(async (staff) => {
+    if (!isPositiveInt(id)) throw userError('รหัสข้อสอบไม่ถูกต้อง')
     // Holds the question's lock, so no studio save or move on it is between its check and its write.
     const context: Record<string, unknown> = {}
     try {
       await lockQuestionForDelete(staff.payload, context, id)
-      const res = await staff.payload.delete({ collection: 'questions', where: { and: [{ id: { equals: id } }, { questionId: { equals: questionId } }, { updatedAt: { equals: version } }] }, ...as(staff) })
-      if (res.errors.length) throw new Error(String(res.errors[0].message))
-      if (res.docs.length !== 1) throw new Error('ข้อนี้ถูกแก้ไปแล้ว โหลดหน้าใหม่แล้วลองอีกครั้ง')
+      const res = await staff.payload.delete({ collection: 'questions', where: { and: [{ id: { equals: id } }, { questionId: { equals: questionId } }, { updatedAt: { equals: version } }] }, context, ...as(staff) })
+      if (res.errors.length) throw userError('ลบข้อสอบไม่สำเร็จ')
+      if (res.docs.length !== 1) throw userError('ข้อนี้ถูกแก้ไปแล้ว โหลดหน้าใหม่แล้วลองอีกครั้ง')
     } finally {
       await releaseQuestionLock(staff.payload, context)
     }
   }, 'admin')
-  revalidatePath('/')
-  revalidatePath('/questions')
-  revalidatePath('/review')
-  revalidatePath(`/questions/${id}`)
+  if (result.ok) {
+    revalidatePath('/')
+    revalidatePath('/questions')
+    revalidatePath('/review')
+    revalidatePath(`/questions/${id}`)
+  }
   return result
 }

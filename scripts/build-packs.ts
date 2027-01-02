@@ -8,12 +8,42 @@
  * The app's export:web runs it first, so a deploy always serves packs that match content/packs.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { type Catalog, type KeyedPack, toPublicPack } from '../packages/shared/src/content';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SAFE_PACK_PATH_RE = /^packs\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)*\.json$/;
+
+function resolveCatalogPackPaths(
+  rawPath: string,
+  contentDir: string,
+  publicDir: string,
+  packsRoot: string,
+  catalogPath: string,
+): { source: string; target: string } {
+  if (typeof rawPath !== 'string' || rawPath.length === 0 || rawPath.includes('\\') || rawPath.includes('\0')) {
+    throw new Error(`Unsafe catalog pack path: ${JSON.stringify(rawPath)}`);
+  }
+  const relPath = rawPath.startsWith('/') ? rawPath.slice(1) : rawPath;
+  if (
+    isAbsolute(relPath) ||
+    !SAFE_PACK_PATH_RE.test(relPath) ||
+    relPath.split('/').some((seg) => seg === '.' || seg === '..')
+  ) {
+    throw new Error(`Unsafe catalog pack path: ${JSON.stringify(rawPath)}`);
+  }
+  const contentRoot = resolve(contentDir);
+  const publicRoot = resolve(publicDir);
+  const packsDir = resolve(packsRoot);
+  const source = resolve(contentRoot, relPath);
+  const target = resolve(publicRoot, relPath);
+  if (!source.startsWith(`${contentRoot}${sep}`) || !target.startsWith(`${packsDir}${sep}`) || target === resolve(catalogPath)) {
+    throw new Error(`Catalog pack path escapes allowed directory: ${JSON.stringify(rawPath)}`);
+  }
+  return { source, target };
+}
 
 export interface SyncPacksResult {
   packCount: number;
@@ -38,14 +68,13 @@ export function syncPacks(options: { root?: string; check?: boolean } = {}): Syn
   const removed: string[] = [];
   const wanted = new Set<string>();
   for (const path of paths) {
-    const source = join(contentDir, path);
-    const target = join(publicDir, path);
+    const { source, target } = resolveCatalogPackPaths(path, contentDir, publicDir, packsRoot, catalogPath);
     wanted.add(target);
     if (!existsSync(source)) {
       problems.push(`missing source ${relative(root, source)} for catalog pack ${path}`);
       continue;
     }
-    const text = `${JSON.stringify(toPublicPack(JSON.parse(readFileSync(source, 'utf8')) as KeyedPack), null, 2)}\n`;
+    const text = `${JSON.stringify(toPublicPack(JSON.parse(readFileSync(source, 'utf8')) as KeyedPack))}\n`;
     const current = existsSync(target) ? readFileSync(target, 'utf8') : null;
     if (current === text) continue;
     if (check) problems.push(`${relative(root, target)} is ${current === null ? 'missing' : 'out of date'}: run \`bun run packs\``);

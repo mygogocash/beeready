@@ -1,4 +1,4 @@
-import { type PrintAssets, type PrintMode, escapeHtml, richText } from '@beeready/shared';
+import { type PrintAssets, type PrintMode, escapeHtml, richText, safeAssets } from '@beeready/shared';
 
 /** The word lists and flashcard tables on A4, in the look of the free vocabulary PDF: big, striped, one topic after another. */
 export type PrintTable =
@@ -7,9 +7,10 @@ export type PrintTable =
 
 const PER_COLUMN = 20;
 
-export function renderTableHtml(t: PrintTable, mode: PrintMode, a: PrintAssets, userName: string): string {
+export function renderTableHtml(t: PrintTable, mode: PrintMode, rawAssets: PrintAssets, userName: string): string {
+  const a = safeAssets(rawAssets);
   const color = mode === 'color';
-  const head = (sub: string) => `<div class="top"><img src="${a.logo}" alt=""><span>${escapeHtml(sub)}</span></div>`;
+  const head = (sub: string) => `<div class="top"><img src="${escapeHtml(a.logo)}" alt=""><span>${escapeHtml(sub)}</span></div>`;
   const foot = (page = '') => `<footer><span>BeeReady by Formula L · ${escapeHtml(userName)}</span><span>${page}</span></footer>`;
   let body = '';
   if (t.kind === 'words') {
@@ -31,7 +32,7 @@ export function renderTableHtml(t: PrintTable, mode: PrintMode, a: PrintAssets, 
   } else {
     body = `<main>${head('แฟลชการ์ด')}<h1><mark>${escapeHtml(t.title)}</mark></h1><table><thead><tr><th>ข้อ</th><th>คำถาม</th><th>คำตอบ</th></tr></thead><tbody>${t.rows.map((r, i) => `<tr><td class="n">${i + 1}</td><td><b>${richText(r.front)}</b></td><td>${richText(r.back).replace(/\n/g, '<br>')}${r.notes.map((n) => `<small>${richText(n)}</small>`).join('')}</td></tr>`).join('')}</tbody></table>${foot()}</main>`;
   }
-  const css = `@font-face{font-family:Sb;src:url(${a.fonts.sarabun400})}@font-face{font-family:Sb;font-weight:700;src:url(${a.fonts.sarabun700})}@font-face{font-family:Sg;font-weight:700;src:url(${a.fonts.grotesk700})}
+  const css = `@font-face{font-family:Sb;src:url("${a.fonts.sarabun400}")}@font-face{font-family:Sb;font-weight:700;src:url("${a.fonts.sarabun700}")}@font-face{font-family:Sg;font-weight:700;src:url("${a.fonts.grotesk700}")}
 @page{size:A4;margin:${t.kind === 'words' ? 0 : '12mm 10mm'}}*{box-sizing:border-box;margin:0;padding:0}body{font:12pt/1.5 Sb;color:#2B1A10;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 section{width:210mm;height:296.5mm;padding:10mm 9mm 8mm;display:flex;flex-direction:column;break-after:page;overflow:hidden}section:last-child{break-after:auto}
 @media screen{body{background:#eee}section,main{background:#fff;margin:0 auto 8mm}main{width:210mm;padding:12mm 10mm}}

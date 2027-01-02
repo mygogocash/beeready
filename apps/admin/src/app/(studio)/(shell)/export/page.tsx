@@ -1,7 +1,6 @@
 import { exportPreview } from '@/lib/export-preview'
-import { kruExportPreview } from '@/lib/kru-content'
 import { ExportError } from '@/lib/packs'
-import { requireStaff } from '@/studio/server'
+import { as, requireStaff } from '@/studio/server'
 import { Card, Notice, PageHeader, Table } from '@/studio/components/page'
 import { Badge } from '@/studio/ui/badge'
 
@@ -10,17 +9,27 @@ export const metadata = { title: 'ส่งออก' }
 /** Admin-only preview of what an export would change in content/packs. It writes nothing. */
 export default async function ExportPage() {
   const staff = await requireStaff('admin')
-  const [packResult, kru] = await Promise.all([
+  const [packResult, lessons, setsCount] = await Promise.all([
     exportPreview(staff.payload, staff.user)
       .then((data) => ({ data, problem: null as string | null }))
       .catch((error) => {
         if (!(error instanceof ExportError)) throw error
         return { data: null as Awaited<ReturnType<typeof exportPreview>> | null, problem: error.message }
       }),
-    kruExportPreview(staff.payload, staff.user),
+    staff.payload.find({
+      collection: 'lessons',
+      where: { status: { equals: 'published' } },
+      sort: 'lessonId',
+      pagination: false,
+      depth: 0,
+      select: { lessonId: true },
+      ...as(staff),
+    }),
+    staff.payload.count({ collection: 'practice-sets', where: { status: { equals: 'published' } }, ...as(staff) }),
   ])
   const preview = packResult.data
   const problem = packResult.problem
+  const lessonPaths = lessons.docs.map((l) => `content/kru/lessons/${l.lessonId}.json`)
   return (
     <>
       <PageHeader
@@ -58,14 +67,14 @@ export default async function ExportPage() {
             </Card>
           </>
         )}
-        <Card title={`บทเรียน ${kru.lessons.length} บท · ชุดฝึก ${Object.keys(kru.sets.file.sets).length} ชุด`}>
+        <Card title={`บทเรียน ${lessonPaths.length} บท · ชุดฝึก ${setsCount.totalDocs} ชุด`}>
           <p className="mb-2 text-[13px] text-fu-muted">บทเรียนและชุดฝึกที่เผยแพร่แล้ว การส่งออกเดียวกันจะเขียนลงไฟล์เหล่านี้</p>
           <ul className="grid gap-1 font-fu-mono text-xs text-fu-muted sm:grid-cols-2">
-            {kru.lessons.map((l) => (
-              <li key={l.path}>{l.path}</li>
+            {lessonPaths.map((path) => (
+              <li key={path}>{path}</li>
             ))}
-            <li>{kru.sets.path}</li>
-            <li>{kru.settings.path}</li>
+            <li>content/kru/sets.json</li>
+            <li>content/kru/settings.json</li>
           </ul>
         </Card>
       </div>

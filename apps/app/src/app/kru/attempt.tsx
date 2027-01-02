@@ -191,9 +191,42 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   const base = useRef<KruSnapshotRef>({ epoch: open.savedEpoch, seq: open.savedSeq });
   // Submitted and scored: a save answered late must not write a device copy again.
   const finished = useRef(false);
+  const keepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingKeep = useRef<{ seq: number; state: KruAttemptState } | null>(null);
+  const cancelKeep = () => {
+    if (keepTimer.current) {
+      clearTimeout(keepTimer.current);
+      keepTimer.current = null;
+    }
+    pendingKeep.current = null;
+  };
   /** The device copy of this page's answers (for restoreUnsaved); false if it could not be kept. */
-  const keep = (n: number, next: KruAttemptState) =>
-    !!userId && !finished.current && writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: n, state: next, base: base.current });
+  const keep = (n: number, next: KruAttemptState) => {
+    cancelKeep();
+    return !!userId && !finished.current && writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: n, state: next, base: base.current });
+  };
+  /** Cursor-only moves coalesce into one localStorage write instead of serializing on every tap/key. */
+  const scheduleKeepCursor = (n: number, next: KruAttemptState) => {
+    if (!userId || finished.current) return;
+    pendingKeep.current = { seq: n, state: next };
+    if (keepTimer.current) clearTimeout(keepTimer.current);
+    keepTimer.current = setTimeout(() => {
+      keepTimer.current = null;
+      const item = pendingKeep.current;
+      pendingKeep.current = null;
+      if (item && !finished.current && !ended.current && !submitted.current) {
+        setMemoryOnly(!writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: item.seq, state: item.state, base: base.current }));
+      }
+    }, 400);
+  };
+  const flushKeep = () => {
+    if (!pendingKeep.current) return;
+    const item = pendingKeep.current;
+    cancelKeep();
+    if (userId && !finished.current && !ended.current && !submitted.current) {
+      writeKruUnsaved(userId, open.attemptId, { epoch: open.pageEpoch, seq: item.seq, state: item.state, base: base.current });
+    }
+  };
   const [merged, setMerged] = useState(false);
   // The attempt is gone (a restart in another tab dropped it): nothing more is saved from here.
   const [gone, setGone] = useState(false);
@@ -236,6 +269,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   const ended = useRef(false);
   const endTrial = () => {
     ended.current = true;
+    cancelKeep();
     if (save.current) clearTimeout(save.current);
     setTrialOver(true);
   };
@@ -271,6 +305,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       inFlight.current = false;
       if (trialEnded(e)) {
         ended.current = true;
+        cancelKeep();
         if (save.current) clearTimeout(save.current);
         if (alive.current) setTrialOver(true);
         return;
@@ -290,6 +325,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       // Dropped ("เริ่มใหม่" in another tab or device): no retry, and the copy goes with it.
       if (e instanceof ApiError && e.status === 404) {
         ended.current = true;
+        cancelKeep();
         if (save.current) clearTimeout(save.current);
         if (userId) clearKruUnsaved(userId, open.attemptId);
         if (alive.current) setGone(true);
@@ -308,6 +344,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       // the stored result for this learner.
       if (e instanceof ApiError && e.code === 'already_finished') {
         ended.current = true;
+        cancelKeep();
         if (save.current) clearTimeout(save.current);
         if (userId) clearKruUnsaved(userId, open.attemptId);
         if (alive.current) setFinishedState('loading');
@@ -380,6 +417,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     // waiting for the autosave timer (the device copy keeps them either way).
     const leave = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') return;
+      flushKeep();
       if (save.current) clearTimeout(save.current);
       void flush();
     };
@@ -404,6 +442,8 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
   );
   const flushRef = useRef(flush);
   flushRef.current = flush;
+  const flushKeepRef = useRef(flushKeep);
+  flushKeepRef.current = flushKeep;
   useEffect(() => {
     alive.current = true;
     // Answers restored from the page before: save them now, as this page's first change.
@@ -418,6 +458,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
       // Leaving the test page sends the latest answers once (also the ones the 800 ms autosave was
       // still waiting on), right away or after the save in flight, and stops every retry: a late
       // retry could overwrite answers given since in a resumed attempt.
+      flushKeepRef.current();
       alive.current = false;
       if (save.current) clearTimeout(save.current);
       save.current = null;
@@ -432,14 +473,16 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     if (submitted.current || gone) return;
     // Time is up: the answers are fixed as they were (a failed automatic send retries with them).
     if (open.deadline !== null && remainingSeconds(open.deadline, nowMs() + skew.current) === 0) return;
+    const cursorOnly = next.answers === stateRef.current.answers && next.flagged === stateRef.current.flagged;
     // Each changed answer and flag gets the time of this change, for merging pages.
     next = stampChanges(stateRef.current, next, Math.round(nowMs() + editSkew.current));
     setState(next);
     // Strictly increasing, so two changes in the same millisecond keep their order.
     seq.current += 1;
     pending.current = { state: next, seq: seq.current };
-    // Also kept on this device until the server confirms it, for a reopen that beats the last save.
-    setMemoryOnly(!keep(seq.current, next));
+    // Answer/flag edits persist immediately; cursor-only moves debounce localStorage writes.
+    if (cursorOnly) scheduleKeepCursor(seq.current, next);
+    else setMemoryOnly(!keep(seq.current, next));
     if (save.current) clearTimeout(save.current);
     save.current = setTimeout(() => void flush(), 800);
   };
@@ -452,6 +495,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     setBusy(true);
     setError('');
     try {
+      cancelKeep();
       if (save.current) clearTimeout(save.current);
       const r = await kruApi.submit(
         open.attemptId,
@@ -461,6 +505,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
         userId ?? undefined,
       );
       finished.current = true;
+      cancelKeep();
       if (userId) clearKruUnsaved(userId, open.attemptId);
       onFinishedRef.current(r, byClock.current);
     } catch (e) {
@@ -548,7 +593,8 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const flagged = state.flagged.includes(q.id);
+  const flaggedSet = useMemo(() => new Set(state.flagged), [state.flagged]);
+  const flagged = flaggedSet.has(q.id);
   // The number box: as many 44 px columns as fit, each a little wider, so the last one ends at the box's edge.
   const [gridW, setGridW] = useState(0);
   const cols = Math.max(1, Math.floor((gridW + CELL_GAP) / (44 + CELL_GAP)));
@@ -650,7 +696,7 @@ function TestPage({ userId, open, sentAt, receivedAt, onFinished }: { userId: st
           <View className="flex-row flex-wrap" style={{ gap: CELL_GAP }} testID="test-grid" onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>
             {open.questions.map((x, i) => {
               const isAnswered = state.answers[x.id] !== undefined && state.answers[x.id] !== null;
-              const isFlagged = state.flagged.includes(x.id);
+              const isFlagged = flaggedSet.has(x.id);
               const current = i === state.current;
               return (
                 <Pressable

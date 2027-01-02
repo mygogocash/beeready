@@ -24,36 +24,85 @@ export const PACKS: Readonly<Record<string, KeyedPack>> = {
   '/packs/ocsc-a/mock-1.v2.json': mock1Json as unknown as KeyedPack,
 };
 
-const questions: ReadonlyMap<string, KeyedQuestion> = new Map(
-  Object.values(PACKS).flatMap((p) => p.questions.map((q) => [q.id, q] as const)),
-);
+function lazyReadonlyMap<K, V>(get: () => ReadonlyMap<K, V>): ReadonlyMap<K, V> {
+  return new Proxy(new Map<K, V>(), {
+    get(_target, prop) {
+      const real = get();
+      const val = Reflect.get(real, prop, real);
+      return typeof val === 'function' ? val.bind(real) : val;
+    },
+    has(_target, prop) {
+      return Reflect.has(get(), prop);
+    },
+  });
+}
 
-export const answerKey: ReadonlyMap<string, AnswerKey> = new Map(
-  [...questions].map(([id, q]) => [id, { subjectId: q.subjectId, topicId: q.topicId, answerIndex: q.answerIndex, choices: q.choices }]),
-);
+let questionsCache: Map<string, KeyedQuestion> | null = null;
+let answerKeyCache: Map<string, AnswerKey> | null = null;
+let checkableCache: Set<string> | null = null;
+let packVersionsCache: Map<string, number> | null = null;
 
-/**
- * Practice questions (the subject packs of available exams): the only ones GET /api/check answers.
- * Mock-exam questions are left out, so a mock's answers are revealed only after it is submitted.
- */
-const checkable: ReadonlySet<string> = new Set(
-  catalog.exams
-    .filter((e) => e.available)
-    .flatMap((e) => (e.subjects ?? []).flatMap((s) => PACKS[s.pack]?.questions.map((q) => q.id) ?? [])),
-);
+function getQuestions(): ReadonlyMap<string, KeyedQuestion> {
+  if (!questionsCache) {
+    const map = new Map<string, KeyedQuestion>();
+    for (const p of Object.values(PACKS)) {
+      for (const q of p.questions) map.set(q.id, q);
+    }
+    questionsCache = map;
+  }
+  return questionsCache;
+}
+
+function getAnswerKey(): ReadonlyMap<string, AnswerKey> {
+  if (!answerKeyCache) {
+    const map = new Map<string, AnswerKey>();
+    for (const [id, q] of getQuestions()) {
+      map.set(id, { subjectId: q.subjectId, topicId: q.topicId, answerIndex: q.answerIndex, choices: q.choices });
+    }
+    answerKeyCache = map;
+  }
+  return answerKeyCache;
+}
+
+function getCheckable(): ReadonlySet<string> {
+  if (!checkableCache) {
+    const set = new Set<string>();
+    for (const e of catalog.exams) {
+      if (!e.available) continue;
+      for (const s of e.subjects ?? []) {
+        for (const q of PACKS[s.pack]?.questions ?? []) set.add(q.id);
+      }
+    }
+    checkableCache = set;
+  }
+  return checkableCache;
+}
+
+function getPackVersions(): ReadonlyMap<string, number> {
+  if (!packVersionsCache) {
+    const map = new Map<string, number>();
+    for (const p of Object.values(PACKS)) {
+      for (const q of p.questions) map.set(q.id, p.version);
+    }
+    packVersionsCache = map;
+  }
+  return packVersionsCache;
+}
+
+export const answerKey: ReadonlyMap<string, AnswerKey> = lazyReadonlyMap(getAnswerKey);
 
 /** IDs of the practice questions, sorted: the pool the free round draws from. */
 export function practicePool(): string[] {
-  return [...checkable].sort();
+  return [...getCheckable()].sort();
 }
 
 export function checkableQuestion(id: string): KeyedQuestion | undefined {
-  return checkable.has(id) ? questions.get(id) : undefined;
+  return getCheckable().has(id) ? getQuestions().get(id) : undefined;
 }
 
 /** The answer and explanation of a question, for the review of a set that was just scored. */
 export function revealOf(id: string): AnswerReveal | undefined {
-  const q = questions.get(id);
+  const q = getQuestions().get(id);
   return q ? { answerIndex: q.answerIndex, explanation: q.explanation } : undefined;
 }
 
@@ -66,13 +115,9 @@ export interface QuestionContext {
   topicTitle: string | null;
 }
 
-const packVersions: ReadonlyMap<string, number> = new Map(
-  Object.values(PACKS).flatMap((p) => p.questions.map((q) => [q.id, p.version] as const)),
-);
-
 export function questionContext(id: string): QuestionContext | undefined {
-  const question = questions.get(id);
-  const packVersion = packVersions.get(id);
+  const question = getQuestions().get(id);
+  const packVersion = getPackVersions().get(id);
   if (!question || packVersion === undefined) return undefined;
   const subject = catalog.exams.flatMap((e) => e.subjects ?? []).find((s) => s.id === question.subjectId);
   const topic = subject?.topics.find((t) => t.id === question.topicId);

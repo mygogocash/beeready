@@ -10,7 +10,8 @@ import { kruApi } from './kru-api';
  * every 2 minutes while it is open.
  */
 type State = { items: Notice[] | null; unread: number; error: boolean };
-let state: State = { items: null, unread: 0, error: false };
+const EMPTY_STATE: State = Object.freeze({ items: null, unread: 0, error: false });
+let state: State = EMPTY_STATE;
 const listeners = new Set<() => void>();
 let inFlight: Promise<void> | null = null;
 let inFlightOwner: string | undefined;
@@ -20,6 +21,7 @@ let owner: string | null = null;
 let activeConsumers = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let appStateSub: { remove(): void } | null = null;
+let visibilityHandler: (() => void) | null = null;
 
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -75,16 +77,55 @@ export function clearNotices() {
   inFlightOwner = undefined;
   lastLoad = 0;
   owner = null;
-  set({ items: null, unread: 0, error: false });
+  state = EMPTY_STATE;
+  for (const l of listeners) l();
+}
+
+function isHiddenWeb(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function startInterval() {
+  if (pollTimer || isHiddenWeb()) return;
+  pollTimer = setInterval(() => {
+    if (isHiddenWeb()) {
+      stopInterval();
+      return;
+    }
+    void refreshNotices();
+  }, 120_000);
+}
+
+function stopInterval() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
 }
 
 function startPolling() {
   activeConsumers += 1;
   if (activeConsumers !== 1) return;
-  pollTimer = setInterval(() => void refreshNotices(), 120_000);
+  startInterval();
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    visibilityHandler = () => {
+      if (document.visibilityState === 'hidden') {
+        stopInterval();
+      } else {
+        void refreshNotices(true);
+        startInterval();
+      }
+    };
+    document.addEventListener('visibilitychange', visibilityHandler);
+  }
   if (typeof AppState?.addEventListener === 'function') {
     appStateSub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void refreshNotices(true);
+      if (s === 'active') {
+        void refreshNotices(true);
+        startInterval();
+      } else {
+        stopInterval();
+      }
     });
   }
 }
@@ -92,10 +133,11 @@ function startPolling() {
 function stopPolling() {
   activeConsumers = Math.max(0, activeConsumers - 1);
   if (activeConsumers !== 0) return;
-  if (pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
+  stopInterval();
+  if (visibilityHandler && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+    document.removeEventListener('visibilitychange', visibilityHandler);
   }
+  visibilityHandler = null;
   appStateSub?.remove();
   appStateSub = null;
 }
@@ -106,6 +148,9 @@ function subscribe(l: () => void) {
     listeners.delete(l);
   };
 }
+
+const getSnapshot = () => state;
+const getServerSnapshot = () => EMPTY_STATE;
 
 /** The inbox of `userId` (null = signed out). Loads on mount and keeps itself fresh. */
 export function useNotices(userId: string | null | undefined): State {
@@ -121,6 +166,6 @@ export function useNotices(userId: string | null | undefined): State {
     startPolling();
     return stopPolling;
   }, [userId]);
-  const snap = useSyncExternalStore(subscribe, () => state, () => state);
-  return enabled ? snap : { items: null, unread: 0, error: false };
+  const snap = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return enabled ? snap : EMPTY_STATE;
 }

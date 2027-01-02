@@ -114,17 +114,28 @@ export function inkFits(stroke: InkStroke, width: number, height = 0): boolean {
   return true;
 }
 
-const renderedLineCache = new WeakMap<InkStroke, { points: InkPoint[]; line: InkPoint[] }>();
+type ControlBounds = [minX: number, minY: number, maxX: number, maxY: number];
+const renderedLineCache = new WeakMap<InkStroke, { points: InkPoint[]; bounds: ControlBounds | null; line?: InkPoint[] }>();
 
-function cachedRenderedLine(st: InkStroke): InkPoint[] {
+function cachedBounds(st: InkStroke): ControlBounds | null {
   const hit = renderedLineCache.get(st);
-  if (hit && hit.points === st.points) return hit.line;
-  const line = renderedLine(st.points, 1);
-  renderedLineCache.set(st, { points: st.points, line });
-  return line;
+  if (hit && hit.points === st.points) return hit.bounds;
+  const bounds = controlBounds(st.points);
+  renderedLineCache.set(st, { points: st.points, bounds });
+  return bounds;
 }
 
-function controlBounds(points: InkPoint[]): [minX: number, minY: number, maxX: number, maxY: number] | null {
+function cachedRenderedLine(st: InkStroke): InkPoint[] {
+  let hit = renderedLineCache.get(st);
+  if (!hit || hit.points !== st.points) {
+    hit = { points: st.points, bounds: controlBounds(st.points) };
+    renderedLineCache.set(st, hit);
+  }
+  if (!hit.line) hit.line = renderedLine(st.points, 1);
+  return hit.line;
+}
+
+function controlBounds(points: InkPoint[]): ControlBounds | null {
   if (points.length === 0) return null;
   let minX = points[0]![0];
   let maxX = minX;
@@ -151,7 +162,7 @@ export function eraseHits(strokes: InkStroke[], p: InkPoint, width = 0, radius =
   strokes.forEach((st, i) => {
     if (!inkFits(st, width, height)) return;
     const reach = radius + st.size / 2;
-    const box = controlBounds(st.points);
+    const box = cachedBounds(st);
     if (!box) return;
     // Quadratic curves stay inside their control points' convex hull, so the AABB is exact for quick-reject.
     if (px < box[0] - reach || px > box[2] + reach || py < box[1] - reach || py > box[3] + reach) return;
@@ -182,7 +193,7 @@ export function eraseSweep(strokes: InkStroke[], from: InkPoint, to: InkPoint, w
   strokes.forEach((st, i) => {
     if (!inkFits(st, width, height)) return;
     const reach = radius + st.size / 2;
-    const box = controlBounds(st.points);
+    const box = cachedBounds(st);
     if (!box) return;
     if (segMaxX < box[0] - reach || segMinX > box[2] + reach || segMaxY < box[1] - reach || segMinY > box[3] + reach) return;
     const pts = cachedRenderedLine(st);

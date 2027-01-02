@@ -200,4 +200,33 @@ describe("free round", () => {
 		expect(bad.status).toBe(200);
 		expect(bad.body.rank).toBeUndefined();
 	});
+
+	it("caps /free-round/rank/all offset at 5000 and caches GET /api/free-round", async () => {
+		const client = new Client();
+		const first = await client.get<FreeRoundResponse>("/api/free-round");
+		const second = await client.get<FreeRoundResponse>("/api/free-round");
+		expect(first.status).toBe(200);
+		expect(second.status).toBe(200);
+		expect(second.body.current.round).toBe(first.body.current.round);
+		const capped = await client.get<FreeRankAllResponse>("/api/free-round/rank/all?offset=999999");
+		expect(capped.status).toBe(200);
+		expect(capped.body.rows).toEqual([]);
+		expect(capped.body.nextOffset).toBeNull();
+	});
+
+	it("rate-limits /free-round/rank and /free-round/rank/all per IP", async () => {
+		const { createExecutionContext, waitOnExecutionContext } = await import("cloudflare:test");
+		const worker = (await import("../src/index")).default;
+		const { ORIGIN } = await import("./helpers");
+		for (const path of ["/api/free-round/rank", "/api/free-round/rank/all"]) {
+			const ctx = createExecutionContext();
+			const res = await worker.fetch(
+				new Request(`${ORIGIN}${path}`, { headers: { "cf-connecting-ip": "1.2.3.4" } }) as Parameters<typeof worker.fetch>[0],
+				{ ...(env as unknown as Parameters<typeof worker.fetch>[1]), ANSWER_CHECK_LIMIT: { limit: async () => ({ success: false }) } },
+				ctx,
+			);
+			await waitOnExecutionContext(ctx);
+			expect(res.status).toBe(429);
+		}
+	});
 });

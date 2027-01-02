@@ -14,6 +14,9 @@ import { useKruCatalog, useKruOwnedData } from '@/lib/kru-hooks';
 
 type Tab = 'passed' | 'below' | 'inProgress';
 
+const HISTORY_PAGE_SIZE = 20;
+const COUNT_UP_TOP_N = 5;
+
 /** Practice history of a part: passed, below 60%, in progress. The เฉลย of a finished set is always one tap away. */
 export default function History() {
   const narrow = useWindowDimensions().width < 768;
@@ -21,6 +24,7 @@ export default function History() {
   const { catalog } = useKruCatalog();
   const part = kruPart(catalog, params.part ?? 'a') ?? kruPart(catalog, 'a')!;
   const [tab, setTab] = useState<Tab>((['passed', 'below', 'inProgress'] as const).find((t) => t === params.tab) ?? 'passed');
+  const [shownCount, setShownCount] = useState(HISTORY_PAGE_SIZE);
   const h = useKruOwnedData((o) => kruApi.history(part.id as KruPartId, o), [part.id], { toast: false });
   const emptyText: Record<Tab, { title: string; description: string }> = {
     passed: { title: 'ยังไม่มีชุดที่ผ่าน', description: `ชุดที่ได้ ${catalog.passPct}% ขึ้นไปจะมาอยู่ที่นี่ พร้อมเฉลยให้ดูซ้ำได้ตลอด` },
@@ -40,7 +44,12 @@ export default function History() {
     const first = (['passed', 'below', 'inProgress'] as const).find((t) => h.data![t].length > 0);
     if (first) setTab(first);
   }, [h.data]);
+  useEffect(() => {
+    setShownCount(HISTORY_PAGE_SIZE);
+  }, [tab, part.id]);
   const rows: HistoryRow[] = h.data ? h.data[tab] : [];
+  const visibleRows = rows.slice(0, shownCount);
+  const remaining = rows.length - visibleRows.length;
   return (
     <KruPage testID="kru-history">
       <BackLink href={`/kru/part?id=${part.id}`} label="กลับ" />
@@ -62,9 +71,9 @@ export default function History() {
         />
       ) : null}
       <View testID="history-rows" className="gap-3">
-        {rows.map((r) =>
+        {visibleRows.map((r, idx) =>
           narrow ? (
-            <ResultRow key={r.attemptId} r={r} tab={tab} />
+            <ResultRow key={r.attemptId} r={r} tab={tab} animate={idx < COUNT_UP_TOP_N} />
           ) : (
           <Card key={r.attemptId} tone="white" size="box" className="flex-row flex-wrap items-center justify-between gap-4 md:px-8">
             <View className="min-w-[160px] flex-1">
@@ -94,16 +103,48 @@ export default function History() {
           ),
         )}
       </View>
+      {remaining > 0 ? (
+        <Button
+          block
+          variant="outline"
+          label={`แสดงเพิ่ม (${Math.min(HISTORY_PAGE_SIZE, remaining)} จากอีก ${remaining} ชุด)`}
+          onPress={() => setShownCount((n) => n + HISTORY_PAGE_SIZE)}
+          testID="history-more"
+        />
+      ) : null}
     </KruPage>
   );
 }
 
+function ScoreRing({ pct, ring }: { pct: number; ring: string }) {
+  return Platform.OS === 'web' ? (
+    <View style={{ backgroundImage: `conic-gradient(${ring} ${pct}%, #F4E6D4 0)` } as object} className="h-16 w-16 items-center justify-center rounded-full">
+      <View className="h-12 w-12 items-center justify-center rounded-full bg-white">
+        <Text variant="small" weight="bold" className="font-head">
+          {pct}%
+        </Text>
+      </View>
+    </View>
+  ) : (
+    <View style={{ borderWidth: 8, borderColor: ring }} className="h-16 w-16 items-center justify-center rounded-full bg-white">
+      <Text variant="small" weight="bold" className="font-head">
+        {pct}%
+      </Text>
+    </View>
+  );
+}
+
+function AnimatedScoreRing({ pct, ring }: { pct: number; ring: string }) {
+  // The score counts up and the ring fills with it (L, 2026-12-20: motion on phones too).
+  const shown = useCountUp(pct, 900, 250);
+  return <ScoreRing pct={shown} ring={ring} />;
+}
+
 /** Phones (L pick 1B, 2026-12-20): score ring, title + date, status pill, arrow; the whole card opens the เฉลย (or resumes). */
-function ResultRow({ r, tab }: { r: HistoryRow; tab: Tab }) {
+function ResultRow({ r, tab, animate }: { r: HistoryRow; tab: Tab; animate: boolean }) {
   const resume = tab === 'inProgress';
   const ring = tab === 'passed' ? color.success : color.warning;
-  // The score counts up and the ring fills with it (L, 2026-12-20: motion on phones too).
-  const shown = useCountUp(r.pct ?? 0, 900, 250);
+  const pct = r.pct ?? 0;
   return (
     <InView>
     <LinkCard
@@ -114,21 +155,7 @@ function ResultRow({ r, tab }: { r: HistoryRow; tab: Tab }) {
       accessibilityLabel={`${r.title} ${resume ? 'ทำต่อ' : 'ดูเฉลย'}`}
     >
       <View className="flex-row items-center gap-3.5">
-        {resume ? null : Platform.OS === 'web' ? (
-          <View style={{ backgroundImage: `conic-gradient(${ring} ${shown}%, #F4E6D4 0)` } as object} className="h-16 w-16 items-center justify-center rounded-full">
-            <View className="h-12 w-12 items-center justify-center rounded-full bg-white">
-              <Text variant="small" weight="bold" className="font-head">
-                {shown}%
-              </Text>
-            </View>
-          </View>
-        ) : (
-          <View style={{ borderWidth: 8, borderColor: ring }} className="h-16 w-16 items-center justify-center rounded-full bg-white">
-            <Text variant="small" weight="bold" className="font-head">
-              {shown}%
-            </Text>
-          </View>
-        )}
+        {resume ? null : animate ? <AnimatedScoreRing pct={pct} ring={ring} /> : <ScoreRing pct={pct} ring={ring} />}
         <View className="min-w-0 flex-1 gap-1">
           <Text variant="h4">{r.title}</Text>
           <Text variant="caption" tone="muted">

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { expect, type Page, test } from '@playwright/test';
 
 /** The first minutes of a new learner: sign-up, log-in, ภาค ก with no results, and a free ranking with few players. */
@@ -11,7 +13,7 @@ async function openForm(page: Page) {
 
 async function register(page: Page) {
   await openForm(page);
-  const name = `new${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 90 + 10)}`;
+  const name = `new${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 90 + 10)}${randomUUID().slice(0, 6)}`;
   await page.getByTestId('reg-username').fill(name);
   await page.getByTestId('reg-email').fill(`${name}@example.com`);
   await page.getByTestId('reg-password').fill('honey-pass-123');
@@ -33,7 +35,7 @@ test('sign-up: phones start with LINE and have no birthday boxes; the 20-or-guar
     expect(await y('signin-line')).toBeGreaterThan(await y('reg-next'));
     await expect(page.getByTestId('reg-bday-d')).toBeVisible();
   }
-  await page.getByTestId('reg-username').fill(`new${Date.now().toString().slice(-9)}`);
+  await page.getByTestId('reg-username').fill(`new${Date.now().toString().slice(-9)}${randomUUID().slice(0, 6)}`);
   await page.getByTestId('reg-email').fill('guardian-check@example.com');
   await page.getByTestId('reg-password').fill('honey-pass-123');
   await page.getByTestId('reg-consent').click();

@@ -19,6 +19,8 @@ function where(catalog: KruCatalog, partId: KruPartId, subjectId: string): strin
   return [part?.title, subject].filter(Boolean).join(' · ');
 }
 
+const SAVED_PAGE_SIZE = 20;
+
 /**
  * บันทึกไว้ (L, 2026-12-20): lessons and questions the learner saved with the bookmark button,
  * newest first. A saved question shows its answer and เฉลย (only answered questions can be saved).
@@ -28,10 +30,14 @@ export default function SavedPage() {
   useKruMe();
   const { catalog } = useKruCatalog();
   const [tab, setTab] = useState<'lessons' | 'questions'>('lessons');
+  const [shownCount, setShownCount] = useState(SAVED_PAGE_SIZE);
   const list = useKruOwnedData((owner) => kruApi.saved(owner), [], { toast: false });
   useEffect(() => {
     if (list.data) setSavedFrom(list.data);
   }, [list.data]);
+  useEffect(() => {
+    setShownCount(SAVED_PAGE_SIZE);
+  }, [tab]);
   const seen = useRef(false);
   const reload = list.reload;
   useFocusEffect(
@@ -43,6 +49,9 @@ export default function SavedPage() {
   const lessons = list.data?.lessons ?? [];
   const questions = list.data?.questions ?? [];
   const shown = tab === 'lessons' ? lessons.length : questions.length;
+  const visibleLessons = lessons.slice(0, shownCount);
+  const visibleQuestions = questions.slice(0, shownCount);
+  const remaining = shown - shownCount;
 
   return (
     <KruPage testID="kru-saved">
@@ -69,7 +78,7 @@ export default function SavedPage() {
       ) : null}
       {tab === 'lessons' && lessons.length ? (
         <View className="gap-3" testID="saved-lessons">
-          {lessons.map((l) => (
+          {visibleLessons.map((l) => (
             <Card key={l.lessonId} tone="white" size="box" className="gap-3" testID={`saved-lesson-${l.lessonId}`}>
               <View className="gap-0.5">
                 <Text variant="caption" tone="muted">
@@ -87,10 +96,19 @@ export default function SavedPage() {
       ) : null}
       {tab === 'questions' && questions.length ? (
         <View className="gap-4" testID="saved-questions">
-          {questions.map((q, i) => (
+          {visibleQuestions.map((q, i) => (
             <NumberedQuestion key={q.questionId} n={i + 1} question={q.question} choice={null} review={q.review} savable />
           ))}
         </View>
+      ) : null}
+      {remaining > 0 ? (
+        <Button
+          block
+          variant="outline"
+          label={`แสดงเพิ่ม (${Math.min(SAVED_PAGE_SIZE, remaining)} จากอีก ${remaining} รายการ)`}
+          onPress={() => setShownCount((n) => n + SAVED_PAGE_SIZE)}
+          testID="saved-more"
+        />
       ) : null}
     </KruPage>
   );

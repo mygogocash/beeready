@@ -8,7 +8,6 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { CookieConsent } from '@/components/cookie-consent';
 import { PageHead } from '@/components/page-head';
-import { useAppFonts } from '@/lib/fonts';
 import { isLikelyLiffClient } from '@/lib/liff-client-detect';
 import { captureRef } from '@/lib/ref';
 import { useAnalytics } from '@/lib/use-analytics';
@@ -36,7 +35,6 @@ function hasPendingDeletionReceipt(): boolean {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useAppFonts();
   const [storageLoaded, setStorageLoaded] = useState(Platform.OS === 'web');
   useEffect(() => {
     if (!storageLoaded) void storageReady.then(() => setStorageLoaded(true));
@@ -66,8 +64,8 @@ export default function RootLayout() {
       void import('@/lib/store').then((m) => m.settleKruDeletions());
     }
   }, [storageLoaded]);
-  // Native: wait for fonts (splash screen stays up). Web: never block paint on fonts.
-  if (Platform.OS !== 'web' && ((!fontsLoaded && !fontError) || !storageLoaded)) return null;
+  // Native: wait for saved storage before first screen reads it. Web: never block paint.
+  if (Platform.OS !== 'web' && !storageLoaded) return null;
 
   return (
     <SafeAreaProvider>

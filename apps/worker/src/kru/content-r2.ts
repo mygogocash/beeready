@@ -28,37 +28,46 @@ import {
   isKruR2LessonFile,
   isKruR2Manifest,
   isKruR2TrackShard,
+  isValidKruR2Prefix,
+  kruFlashcardsKey,
   kruLessonKey,
   kruTrackKey,
 } from '@beeready/shared';
 
 import type { Env } from '../env';
 import { bundledSetQuestionIds, kruQuestions, lessonContent, partOfSubject, setContent } from './content';
-import { withSetting } from './settings';
+import { getSettingsGen, withSetting } from './settings';
 
 const MANIFEST_TTL_MS = 30_000;
 const MANIFEST_ERR_TTL_MS = 5_000;
 const TRACK_TTL_MS = 60_000;
-const MAX_TRACK_CACHE = 6;
+const MAX_TRACK_CACHE = 28;
 const LESSON_TTL_MS = 60_000;
-const MAX_LESSON_CACHE = 16;
+const MAX_LESSON_CACHE = 32;
 const FLASHCARDS_TTL_MS = 60_000;
 const MAX_QUESTION_INDEX = 5_000;
+const MAX_R2_JSON_BYTES = 4 * 1024 * 1024;
+const FIND_BATCH_SIZE = 6;
+const DAILY_WAVE_SIZE = 3;
 
 interface TimedEntry<T> {
   value: T;
   expiresAt: number;
+  prefix?: string;
 }
 
 interface CachedTrackEntry {
   shard: KruR2TrackShard;
   byId: Map<string, KeyedQuestion>;
+  prefix: string;
   expiresAt: number;
 }
 
 let cacheGen = 0;
+let edgeCacheEpoch = 0;
 let manifestCache: TimedEntry<KruR2Manifest | null> | null = null;
 let flashcardsCache: TimedEntry<KruR2FlashcardsFile | null> | null = null;
+let catalogMemo: { manifest: KruR2Manifest | null; settingsGen: number; value: ResolvedKruCatalog } | null = null;
 // Cache resolved plain values only: never share in-flight R2 promises across Workers request I/O contexts.
 const trackCache = new Map<string, CachedTrackEntry>();
 const lessonCache = new Map<string, TimedEntry<KruR2LessonFile>>();
@@ -89,6 +98,7 @@ export interface ResolvedSetContent {
 
 export interface FlashcardFilter {
   part?: KruPartId;
+  allowedParts?: ReadonlySet<string>;
   subjectId?: string;
   topicId?: string;
   categoryId?: string;
@@ -114,8 +124,10 @@ export interface QuestionLookupHint {
 /** Clears all isolate-local R2 caches (used in tests and after bucket updates). */
 export function resetKruR2Cache(): void {
   cacheGen++;
+  edgeCacheEpoch++;
   manifestCache = null;
   flashcardsCache = null;
+  catalogMemo = null;
   trackCache.clear();
   lessonCache.clear();
   questionTrackIndex.clear();
@@ -162,11 +174,22 @@ function isKruR2FlashcardsFile(value: unknown): value is KruR2FlashcardsFile {
   return true;
 }
 
-function safeTrackKey(track: KruR2TrackSummary): string | null {
-  if (!KRU_TRACK_SLUG_RE.test(track.id)) return null;
-  const prefix = `${KRU_R2_PREFIX}/`;
-  if (track.key && track.key.startsWith(prefix) && !track.key.includes('..') && !track.key.includes('\\')) return track.key;
-  return kruTrackKey(track.id);
+function manifestPrefix(manifest?: KruR2Manifest | null): string {
+  const p = manifest?.releasePrefix;
+  return p && isValidKruR2Prefix(p) ? p : KRU_R2_PREFIX;
+}
+
+function activeManifest(now: number): KruR2Manifest | null {
+  return manifestCache && manifestCache.expiresAt > now ? manifestCache.value : null;
+}
+
+function safeTrackKey(track: KruR2TrackSummary, prefix: string = KRU_R2_PREFIX): string | null {
+  if (!KRU_TRACK_SLUG_RE.test(track.id) || !isValidKruR2Prefix(prefix)) return null;
+  const expected = kruTrackKey(track.id, prefix);
+  if (track.key) {
+    return track.key === expected ? track.key : null;
+  }
+  return expected;
 }
 
 function rememberTrackQuestions(shard: KruR2TrackShard): void {
@@ -180,10 +203,10 @@ function rememberTrackQuestions(shard: KruR2TrackShard): void {
   }
 }
 
-function touchTrackEntry(trackId: string, now: number, refreshLru = true): CachedTrackEntry | null {
+function touchTrackEntry(trackId: string, prefix: string, now: number, refreshLru = true): CachedTrackEntry | null {
   const hit = trackCache.get(trackId);
   if (!hit) return null;
-  if (hit.expiresAt <= now) {
+  if (hit.expiresAt <= now || hit.prefix !== prefix) {
     trackCache.delete(trackId);
     return null;
   }
@@ -194,7 +217,7 @@ function touchTrackEntry(trackId: string, now: number, refreshLru = true): Cache
   return hit;
 }
 
-function setTrackCache(trackId: string, shard: KruR2TrackShard, now: number): void {
+function setTrackCache(trackId: string, prefix: string, shard: KruR2TrackShard, now: number): void {
   trackCache.delete(trackId);
   while (trackCache.size >= MAX_TRACK_CACHE) {
     const oldest = trackCache.keys().next().value;
@@ -203,17 +226,56 @@ function setTrackCache(trackId: string, shard: KruR2TrackShard, now: number): vo
   }
   const byId = new Map<string, KeyedQuestion>();
   for (const q of shard.questions) byId.set(q.id, q);
-  trackCache.set(trackId, { shard, byId, expiresAt: now + TRACK_TTL_MS });
+  trackCache.set(trackId, { shard, byId, prefix, expiresAt: now + TRACK_TTL_MS });
   rememberTrackQuestions(shard);
 }
 
-async function readJsonKey(bucket: R2Bucket, key: string): Promise<{ found: false } | { found: true; data: unknown } | { found: 'error' }> {
+function edgeCache(): Cache | null {
+  try {
+    return typeof caches !== 'undefined' && caches.default ? caches.default : null;
+  } catch {
+    return null;
+  }
+}
+
+function versionCacheKey(version: string, key: string): Request {
+  return new Request(`https://kru-r2-cache.internal/${edgeCacheEpoch}/${encodeURIComponent(version)}/${encodeURIComponent(key)}`);
+}
+
+function activeManifestVersion(now: number): string | undefined {
+  const m = activeManifest(now);
+  return m?.version ? `${manifestPrefix(m)}:${m.version}:${m.updatedAt}` : undefined;
+}
+
+async function readJsonKey(
+  bucket: R2Bucket,
+  key: string,
+  cacheVersion?: string,
+): Promise<{ found: false } | { found: true; data: unknown; rawText?: string; fromEdge?: boolean } | { found: 'error' }> {
+  const cache = cacheVersion ? edgeCache() : null;
+  const cacheReq = cache && cacheVersion ? versionCacheKey(cacheVersion, key) : null;
+  if (cache && cacheReq) {
+    try {
+      const hit = await cache.match(cacheReq);
+      if (hit) {
+        const text = await hit.text();
+        return { found: true, data: JSON.parse(text) as unknown, fromEdge: true };
+      }
+    } catch {
+      // Cache read/parse failure falls through cleanly to R2.
+    }
+  }
   try {
     const obj = await bucket.get(key);
     if (!obj) return { found: false };
+    if (obj.size > MAX_R2_JSON_BYTES) {
+      logWarn('kru_r2_object_too_large', { key, size: obj.size });
+      await obj.body?.cancel?.().catch(() => {});
+      return { found: 'error' };
+    }
     const text = await obj.text();
     try {
-      return { found: true, data: JSON.parse(text) as unknown };
+      return { found: true, data: JSON.parse(text) as unknown, rawText: text };
     } catch (err) {
       logWarn('kru_r2_invalid_json', { key, error: err instanceof Error ? err.message : String(err) });
       return { found: 'error' };
@@ -221,6 +283,20 @@ async function readJsonKey(bucket: R2Bucket, key: string): Promise<{ found: fals
   } catch (err) {
     logWarn('kru_r2_read_failed', { key, error: err instanceof Error ? err.message : String(err) });
     return { found: 'error' };
+  }
+}
+
+async function writeEdgeCache(cacheVersion: string | undefined, key: string, rawText: string | undefined): Promise<void> {
+  if (!cacheVersion || !rawText) return;
+  const cache = edgeCache();
+  if (!cache) return;
+  try {
+    await cache.put(
+      versionCacheKey(cacheVersion, key),
+      new Response(rawText, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } }),
+    );
+  } catch {
+    // Non-fatal cache write error.
   }
 }
 
@@ -245,44 +321,64 @@ export async function loadKruR2Manifest(env: Env, now = Date.now()): Promise<Kru
     if (gen === cacheGen) manifestCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
     return null;
   }
-  if (gen === cacheGen) manifestCache = { value: res.data, expiresAt: now + MANIFEST_TTL_MS };
+  if (gen === cacheGen) {
+    const prev = manifestCache?.value;
+    if (
+      prev &&
+      (manifestPrefix(prev) !== manifestPrefix(res.data) ||
+        prev.version !== res.data.version ||
+        prev.updatedAt !== res.data.updatedAt)
+    ) {
+      edgeCacheEpoch++;
+      trackCache.clear();
+      lessonCache.clear();
+      flashcardsCache = null;
+      questionTrackIndex.clear();
+    }
+    manifestCache = { value: res.data, expiresAt: now + MANIFEST_TTL_MS };
+  }
   return res.data;
 }
 
-/** Loads and caches one R2 track shard (LRU max 6 entries, 60 s TTL). Returns null when missing or invalid. */
+/** Loads and caches one R2 track shard (LRU max 28 entries, 60 s TTL). Returns null when missing or invalid. */
 export async function loadKruR2Track(
   env: Env,
   trackId: string,
   trackSummary?: KruR2TrackSummary,
   now = Date.now(),
-  opts?: { cache?: boolean },
+  opts?: { cache?: boolean; prefix?: string },
 ): Promise<KruR2TrackShard | null> {
   const bucket = env.KRU_CONTENT_R2;
   if (!bucket) return null;
   if (!KRU_TRACK_SLUG_RE.test(trackId)) return null;
 
+  const prefix = opts?.prefix && isValidKruR2Prefix(opts.prefix) ? opts.prefix : manifestPrefix(activeManifest(now));
   const useCache = opts?.cache !== false;
-  const cached = touchTrackEntry(trackId, now, useCache);
+  const cached = touchTrackEntry(trackId, prefix, now, useCache);
   if (cached) return cached.shard;
 
-  const key = trackSummary ? safeTrackKey(trackSummary) : kruTrackKey(trackId);
+  const key = trackSummary ? safeTrackKey(trackSummary, prefix) : kruTrackKey(trackId, prefix);
   if (!key) return null;
 
   const gen = cacheGen;
-  const res = await readJsonKey(bucket, key);
+  const cacheVersion = useCache ? activeManifestVersion(now) : undefined;
+  const res = await readJsonKey(bucket, key, cacheVersion);
   if (res.found !== true) return null;
   if (!isKruR2TrackShard(res.data)) {
     logWarn('kru_r2_invalid_track', { trackId, key });
     return null;
   }
-  if (useCache && gen === cacheGen) setTrackCache(trackId, res.data, now);
+  if (useCache && gen === cacheGen) {
+    setTrackCache(trackId, prefix, res.data, now);
+    if (!res.fromEdge) await writeEdgeCache(cacheVersion, key, res.rawText);
+  }
   return res.data;
 }
 
-function touchLessonCache(lessonId: string, now: number): KruR2LessonFile | null {
+function touchLessonCache(lessonId: string, prefix: string, now: number): KruR2LessonFile | null {
   const hit = lessonCache.get(lessonId);
   if (!hit) return null;
-  if (hit.expiresAt <= now) {
+  if (hit.expiresAt <= now || hit.prefix !== prefix) {
     lessonCache.delete(lessonId);
     return null;
   }
@@ -291,34 +387,44 @@ function touchLessonCache(lessonId: string, now: number): KruR2LessonFile | null
   return hit.value;
 }
 
-function setLessonCache(lessonId: string, file: KruR2LessonFile, now: number): void {
+function setLessonCache(lessonId: string, prefix: string, file: KruR2LessonFile, now: number): void {
   lessonCache.delete(lessonId);
   while (lessonCache.size >= MAX_LESSON_CACHE) {
     const oldest = lessonCache.keys().next().value;
     if (oldest === undefined) break;
     lessonCache.delete(oldest);
   }
-  lessonCache.set(lessonId, { value: file, expiresAt: now + LESSON_TTL_MS });
+  lessonCache.set(lessonId, { value: file, prefix, expiresAt: now + LESSON_TTL_MS });
 }
 
-/** Loads and caches one R2 structured lesson JSON (LRU max 16 entries, 60 s TTL). */
-export async function loadKruR2Lesson(env: Env, lessonId: string, now = Date.now()): Promise<KruR2LessonFile | null> {
+/** Loads and caches one R2 structured lesson JSON (LRU max 32 entries, 60 s TTL). */
+export async function loadKruR2Lesson(
+  env: Env,
+  lessonId: string,
+  now = Date.now(),
+  prefixOverride?: string,
+): Promise<KruR2LessonFile | null> {
   const bucket = env.KRU_CONTENT_R2;
   if (!bucket) return null;
   if (!KRU_LESSON_SLUG_RE.test(lessonId)) return null;
 
-  const cached = touchLessonCache(lessonId, now);
+  const prefix = prefixOverride && isValidKruR2Prefix(prefixOverride) ? prefixOverride : manifestPrefix(activeManifest(now));
+  const cached = touchLessonCache(lessonId, prefix, now);
   if (cached) return cached;
 
-  const key = kruLessonKey(lessonId);
+  const key = kruLessonKey(lessonId, prefix);
   const gen = cacheGen;
-  const res = await readJsonKey(bucket, key);
+  const cacheVersion = activeManifestVersion(now);
+  const res = await readJsonKey(bucket, key, cacheVersion);
   if (res.found !== true) return null;
   if (!isKruR2LessonFile(res.data) || res.data.lessonId !== lessonId) {
     logWarn('kru_r2_invalid_lesson', { lessonId, key });
     return null;
   }
-  if (gen === cacheGen) setLessonCache(lessonId, res.data, now);
+  if (gen === cacheGen) {
+    setLessonCache(lessonId, prefix, res.data, now);
+    if (!res.fromEdge) await writeEdgeCache(cacheVersion, key, res.rawText);
+  }
   return res.data;
 }
 
@@ -327,7 +433,7 @@ export async function resolveLessonContent(env: Env, lessonId: string): Promise<
   const manifest = await loadKruR2Manifest(env);
   const r2Info = manifest?.lessons?.find((l) => l.id === lessonId && l.ready);
   if (r2Info) {
-    const file = await loadKruR2Lesson(env, lessonId);
+    const file = await loadKruR2Lesson(env, lessonId, Date.now(), manifestPrefix(manifest));
     if (file) {
       return { info: r2Info, doc: file.doc, source: 'r2' };
     }
@@ -337,41 +443,59 @@ export async function resolveLessonContent(env: Env, lessonId: string): Promise<
 }
 
 /** Loads and caches the R2 flashcards file (60 s TTL). Returns null when missing or invalid. */
-export async function loadKruR2Flashcards(env: Env, now = Date.now()): Promise<KruR2FlashcardsFile | null> {
+export async function loadKruR2Flashcards(
+  env: Env,
+  now = Date.now(),
+  prefixOverride?: string,
+): Promise<KruR2FlashcardsFile | null> {
   const bucket = env.KRU_CONTENT_R2;
   if (!bucket) return null;
-  if (flashcardsCache && flashcardsCache.expiresAt > now) return flashcardsCache.value;
+  const prefix = prefixOverride && isValidKruR2Prefix(prefixOverride) ? prefixOverride : manifestPrefix(activeManifest(now));
+  if (flashcardsCache && flashcardsCache.expiresAt > now && flashcardsCache.prefix === prefix) {
+    return flashcardsCache.value;
+  }
 
+  const key = prefix === KRU_R2_PREFIX ? KRU_R2_FLASHCARDS_KEY : kruFlashcardsKey(prefix);
   const gen = cacheGen;
-  const res = await readJsonKey(bucket, KRU_R2_FLASHCARDS_KEY);
+  const cacheVersion = activeManifestVersion(now);
+  const res = await readJsonKey(bucket, key, cacheVersion);
   if (res.found === false) {
-    if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + FLASHCARDS_TTL_MS };
+    if (gen === cacheGen) flashcardsCache = { value: null, prefix, expiresAt: now + FLASHCARDS_TTL_MS };
     return null;
   }
   if (res.found === 'error') {
-    if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
+    if (gen === cacheGen) flashcardsCache = { value: null, prefix, expiresAt: now + MANIFEST_ERR_TTL_MS };
     return null;
   }
   if (!isKruR2FlashcardsFile(res.data)) {
-    logWarn('kru_r2_invalid_flashcards', { key: KRU_R2_FLASHCARDS_KEY });
-    if (gen === cacheGen) flashcardsCache = { value: null, expiresAt: now + MANIFEST_ERR_TTL_MS };
+    logWarn('kru_r2_invalid_flashcards', { key });
+    if (gen === cacheGen) flashcardsCache = { value: null, prefix, expiresAt: now + MANIFEST_ERR_TTL_MS };
     return null;
   }
-  if (gen === cacheGen) flashcardsCache = { value: res.data, expiresAt: now + FLASHCARDS_TTL_MS };
+  if (gen === cacheGen) {
+    flashcardsCache = { value: res.data, prefix, expiresAt: now + FLASHCARDS_TTL_MS };
+    if (!res.fromEdge) await writeEdgeCache(cacheVersion, key, res.rawText);
+  }
   return res.data;
 }
 
-/** Resolves the active catalog: bundled sets & lessons merged with R2 manifest (deduplicated by id). */
+/** Resolves the active catalog: bundled sets & lessons merged with R2 manifest (memoized by manifestRef + settingsGen). */
 export async function resolveKruCatalog(env: Env): Promise<ResolvedKruCatalog> {
   const manifest = await loadKruR2Manifest(env);
+  const sGen = getSettingsGen();
+  if (catalogMemo && catalogMemo.manifest === manifest && catalogMemo.settingsGen === sGen) {
+    return catalogMemo.value;
+  }
   if (!manifest) {
-    return {
+    const value: ResolvedKruCatalog = {
       catalog: {
         ...KRU_CATALOG,
         sets: KRU_CATALOG.sets.map(withSetting),
       },
       source: 'bundled',
     };
+    catalogMemo = { manifest: null, settingsGen: sGen, value };
+    return value;
   }
 
   const mergedSets = new Map<string, KruSetInfo>();
@@ -391,7 +515,7 @@ export async function resolveKruCatalog(env: Env): Promise<ResolvedKruCatalog> {
 
   const lessonCount = manifest.lessonCount ?? manifest.lessons?.length;
 
-  return {
+  const value: ResolvedKruCatalog = {
     catalog: {
       ...KRU_CATALOG,
       parts,
@@ -406,14 +530,17 @@ export async function resolveKruCatalog(env: Env): Promise<ResolvedKruCatalog> {
     ...(lessonCount !== undefined ? { lessonCount } : {}),
     tracks: manifest.tracks,
   };
+  catalogMemo = { manifest, settingsGen: sGen, value };
+  return value;
 }
 
 /** Lists all sets from R2 manifest + bundled catalog, deduplicated by id. */
 export async function listKruSets(
   env: Env,
   filter?: { partId?: KruPartId; subjectId?: string; majorId?: string },
+  resolvedIn?: ResolvedKruCatalog,
 ): Promise<{ sets: KruSetInfo[]; source: 'r2' | 'bundled'; version?: string; updatedAt?: string }> {
-  const resolved = await resolveKruCatalog(env);
+  const resolved = resolvedIn ?? (await resolveKruCatalog(env));
   const sets = resolved.catalog.sets.filter((s) => {
     if (filter?.partId && s.partId !== filter.partId) return false;
     if (filter?.subjectId && s.subjectId !== filter.subjectId) return false;
@@ -429,8 +556,8 @@ export async function listKruSets(
 }
 
 /** Finds a set's metadata by id, checking R2 manifest first (via merged catalog) then bundled. */
-export async function resolveSetInfo(env: Env, setId: string): Promise<KruSetInfo | undefined> {
-  const resolved = await resolveKruCatalog(env);
+export async function resolveSetInfo(env: Env, setId: string, resolvedIn?: ResolvedKruCatalog): Promise<KruSetInfo | undefined> {
+  const resolved = resolvedIn ?? (await resolveKruCatalog(env));
   const found = resolved.catalog.sets.find((s) => s.id === setId);
   return found ? withSetting(found) : undefined;
 }
@@ -567,7 +694,7 @@ export async function resolveSetContent(env: Env, setId: string): Promise<Resolv
   const ownTrackId = manifest && r2Set ? manifest.setTracks?.[setId] : undefined;
   if (manifest && r2Set && ownTrackId) {
     const summary = manifest.tracks.find((t) => t.id === ownTrackId);
-    const shard = summary ? await loadKruR2Track(env, summary.id, summary) : null;
+    const shard = summary ? await loadKruR2Track(env, summary.id, summary, Date.now(), { prefix: manifestPrefix(manifest) }) : null;
     if (shard) {
       // A full set, a lesson set, or a subject set with a track of its own subject is the whole
       // track; a subject set cut from a full set's track is that track's subject part.
@@ -581,8 +708,9 @@ export async function resolveSetContent(env: Env, setId: string): Promise<Resolv
 
   if (manifest && r2Set && !ownTrackId) {
     const tracks = matchingTracksForSet(manifest, r2Set);
+    const prefix = manifestPrefix(manifest);
     const loadedShards = (
-      await Promise.all(tracks.map((t) => loadKruR2Track(env, t.id, t)))
+      await Promise.all(tracks.map((t) => loadKruR2Track(env, t.id, t, Date.now(), { prefix })))
     ).filter((s): s is KruR2TrackShard => s !== null);
 
     if (loadedShards.length > 0) {
@@ -626,7 +754,7 @@ export async function resolveSetContent(env: Env, setId: string): Promise<Resolv
   if (manifest && !r2Set) {
     const retired = retiredFullSet(manifest, setId);
     if (retired) {
-      const shard = await loadKruR2Track(env, retired.track.id, retired.track);
+      const shard = await loadKruR2Track(env, retired.track.id, retired.track, Date.now(), { prefix: manifestPrefix(manifest) });
       if (shard && shard.questions.length > 0) {
         return { info: withSetting({ ...retired.info, questionCount: shard.questions.length }), questions: shard.questions, source: 'r2' };
       }
@@ -638,14 +766,15 @@ export async function resolveSetContent(env: Env, setId: string): Promise<Resolv
 
 function findInCachedShards(id: string): KeyedQuestion | undefined {
   const now = Date.now();
+  const prefix = manifestPrefix(activeManifest(now));
   const indexedTrackId = questionTrackIndex.get(id);
   if (indexedTrackId) {
-    const entry = touchTrackEntry(indexedTrackId, now);
+    const entry = touchTrackEntry(indexedTrackId, prefix, now);
     const hit = entry?.byId.get(id);
     if (hit) return hit;
   }
   for (const [trackId, entry] of trackCache) {
-    if (entry.expiresAt <= now) {
+    if (entry.expiresAt <= now || entry.prefix !== prefix) {
       trackCache.delete(trackId);
       continue;
     }
@@ -700,12 +829,13 @@ export async function findKruQuestions(
   const missingIds = new Set(missingMap.keys());
   const manifest = await loadKruR2Manifest(env);
   if (manifest) {
+    const prefix = manifestPrefix(manifest);
     const trackById = new Map(manifest.tracks.map((t) => [t.id, t]));
     const triedTracks = new Set<string>();
     const tryTrack = async (track: KruR2TrackSummary) => {
       if (triedTracks.has(track.id)) return;
       triedTracks.add(track.id);
-      const shard = await loadKruR2Track(env, track.id, track);
+      const shard = await loadKruR2Track(env, track.id, track, Date.now(), { prefix });
       if (!shard) return;
       const entry = trackCache.get(track.id);
       if (entry && entry.shard === shard) {
@@ -762,10 +892,11 @@ export async function findKruQuestions(
           candidateIds.add(t.id);
         }
       }
-      for (const tid of candidateIds) {
-        if (missingIds.size === 0) break;
-        const track = trackById.get(tid);
-        if (track) await tryTrack(track);
+      const candidates = [...candidateIds]
+        .map((tid) => trackById.get(tid))
+        .filter((t): t is KruR2TrackSummary => !!t && !triedTracks.has(t.id));
+      for (let i = 0; i < candidates.length && missingIds.size > 0; i += FIND_BATCH_SIZE) {
+        await Promise.all(candidates.slice(i, i + FIND_BATCH_SIZE).map(tryTrack));
       }
     }
 
@@ -780,9 +911,9 @@ export async function findKruQuestions(
         }
       }
       if (hasUnhinted) {
-        for (const t of manifest.tracks) {
-          if (missingIds.size === 0) break;
-          if (!triedTracks.has(t.id)) await tryTrack(t);
+        const remaining = manifest.tracks.filter((t) => !triedTracks.has(t.id));
+        for (let i = 0; i < remaining.length && missingIds.size > 0; i += FIND_BATCH_SIZE) {
+          await Promise.all(remaining.slice(i, i + FIND_BATCH_SIZE).map(tryTrack));
         }
       }
     }
@@ -820,34 +951,51 @@ export async function resolveQuestionBook(env: Env, questionIds: string[]): Prom
 
 /**
  * Loads candidate questions for the daily practice plan: bundled questions merged with R2 track
- * shards (prioritizing the learner's target major and weakest subjects while staying within LRU limits).
+ * shards (prioritizing the learner's target major and weakest subjects in waves of 3).
  */
 export async function loadDailyCandidateQuestions(
   env: Env,
-  opts: { majorId?: string | null; subjectOrder: string[]; minCount: number },
+  opts: { majorId?: string | null; subjectOrder: string[]; minCount: number; allowedParts?: ReadonlySet<string> },
 ): Promise<KeyedQuestion[]> {
   const byId = new Map<string, KeyedQuestion>();
   const manifest = await loadKruR2Manifest(env);
+  const trackPartBySubject = new Map<string, KruPartId>();
   if (manifest && manifest.tracks.length > 0) {
+    for (const t of manifest.tracks) trackPartBySubject.set(t.subjectId, t.partId);
     const rankOf = new Map(opts.subjectOrder.map((id, idx) => [id, idx]));
-    const orderedTracks = manifest.tracks.filter((t) => !t.retired).sort((a, b) => {
-      const aMajor = opts.majorId && a.majorId === opts.majorId ? 0 : 1;
-      const bMajor = opts.majorId && b.majorId === opts.majorId ? 0 : 1;
-      if (aMajor !== bMajor) return aMajor - bMajor;
-      const ra = rankOf.get(a.subjectId) ?? 999;
-      const rb = rankOf.get(b.subjectId) ?? 999;
-      return ra - rb || a.id.localeCompare(b.id);
-    });
+    const orderedTracks = manifest.tracks
+      .filter((t) => !t.retired && (!opts.allowedParts || opts.allowedParts.has(t.partId)))
+      .sort((a, b) => {
+        const aMajor = opts.majorId && a.majorId === opts.majorId ? 0 : 1;
+        const bMajor = opts.majorId && b.majorId === opts.majorId ? 0 : 1;
+        if (aMajor !== bMajor) return aMajor - bMajor;
+        const ra = rankOf.get(a.subjectId) ?? 999;
+        const rb = rankOf.get(b.subjectId) ?? 999;
+        return ra - rb || a.id.localeCompare(b.id);
+      });
     const maxTracks = Math.min(orderedTracks.length, MAX_TRACK_CACHE);
-    const shards = await Promise.all(orderedTracks.slice(0, maxTracks).map((t) => loadKruR2Track(env, t.id, t)));
-    for (let i = 0; i < shards.length; i++) {
-      const shard = shards[i];
-      if (!shard) continue;
-      for (const q of shard.questions) byId.set(q.id, q);
-      if (byId.size >= opts.minCount && i >= 2) break;
+    const prefix = manifestPrefix(manifest);
+    for (let start = 0; start < maxTracks; start += DAILY_WAVE_SIZE) {
+      const wave = orderedTracks.slice(start, Math.min(start + DAILY_WAVE_SIZE, maxTracks));
+      const shards = await Promise.all(wave.map((t) => loadKruR2Track(env, t.id, t, Date.now(), { prefix })));
+      for (const shard of shards) {
+        if (!shard) continue;
+        for (const q of shard.questions) {
+          if (opts.allowedParts) {
+            const qPart = partOfSubject(q.subjectId) ?? trackPartBySubject.get(q.subjectId) ?? shard.partId;
+            if (!qPart || !opts.allowedParts.has(qPart)) continue;
+          }
+          byId.set(q.id, q);
+        }
+      }
+      if (byId.size >= opts.minCount) break;
     }
   }
   for (const q of kruQuestions.values()) {
+    if (opts.allowedParts) {
+      const qPart = partOfSubject(q.subjectId) ?? trackPartBySubject.get(q.subjectId);
+      if (!qPart || !opts.allowedParts.has(qPart)) continue;
+    }
     if (!byId.has(q.id)) byId.set(q.id, q);
   }
   return [...byId.values()];
@@ -855,7 +1003,8 @@ export async function loadDailyCandidateQuestions(
 
 /** Loads and filters active-recall flashcards from R2 (empty list if R2 has no flashcards yet). */
 export async function resolveFlashcards(env: Env, filter: FlashcardFilter = {}): Promise<ResolvedFlashcards> {
-  const file = await loadKruR2Flashcards(env);
+  const manifest = await loadKruR2Manifest(env);
+  const file = await loadKruR2Flashcards(env, Date.now(), manifestPrefix(manifest));
   if (!file) {
     return {
       source: 'bundled',
@@ -864,8 +1013,15 @@ export async function resolveFlashcards(env: Env, filter: FlashcardFilter = {}):
     };
   }
 
+  const trackPartBySubject = new Map<string, KruPartId>();
+  if (filter.allowedParts || filter.part) {
+    for (const t of manifest?.tracks ?? []) trackPartBySubject.set(t.subjectId, t.partId);
+  }
+
   const matched = file.cards.filter((card) => {
-    if (filter.part && partOfSubject(card.subjectId) !== filter.part) return false;
+    const cardPart = partOfSubject(card.subjectId) ?? trackPartBySubject.get(card.subjectId);
+    if (filter.allowedParts && (!cardPart || !filter.allowedParts.has(cardPart))) return false;
+    if (filter.part && cardPart !== filter.part) return false;
     if (filter.subjectId && card.subjectId !== filter.subjectId) return false;
     if (filter.topicId && card.topicId !== filter.topicId) return false;
     if (filter.majorId && card.majorId !== filter.majorId && !card.tags?.includes(filter.majorId)) return false;

@@ -260,6 +260,7 @@ export function WeakCard({
 }
 
 type ReviewFilter = 'all' | 'wrong' | 'blank';
+const REVIEW_PAGE_SIZE = 20;
 
 /** Every question: your answer against the correct one, with the explanation (revealed by the server). */
 export function ReviewCard({
@@ -276,20 +277,27 @@ export function ReviewCard({
   onRetry: () => void;
 }) {
   const [filter, setFilter] = useState<ReviewFilter>('all');
+  const [shownCount, setShownCount] = useState(REVIEW_PAGE_SIZE);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const wrong = answers.filter((a) => !a.correct && a.choice !== null).length;
   const blank = answers.filter((a) => a.choice === null).length;
   const rows = answers
     .map((a, i) => ({ a, n: i + 1 }))
     .filter(({ a }) => (filter === 'all' ? true : filter === 'wrong' ? !a.correct && a.choice !== null : a.choice === null));
+  const visibleRows = rows.slice(0, shownCount);
+  const remaining = rows.length - visibleRows.length;
+  const pickFilter = (next: ReviewFilter) => {
+    setFilter(next);
+    setShownCount(REVIEW_PAGE_SIZE);
+  };
 
   return (
     <Card testID="results-review" className="gap-3">
       <T className="text-lg font-bold text-navy-900">ทบทวนทุกข้อ</T>
       <View className="flex-row flex-wrap gap-2" accessibilityRole="tablist">
-        <FilterChip label={`ทั้งหมด ${answers.length}`} active={filter === 'all'} onPress={() => setFilter('all')} testID="review-filter-all" />
-        <FilterChip label={`ตอบผิด ${wrong}`} active={filter === 'wrong'} onPress={() => setFilter('wrong')} testID="review-filter-wrong" />
-        <FilterChip label={`ไม่ได้ตอบ ${blank}`} active={filter === 'blank'} onPress={() => setFilter('blank')} testID="review-filter-blank" />
+        <FilterChip label={`ทั้งหมด ${answers.length}`} active={filter === 'all'} onPress={() => pickFilter('all')} testID="review-filter-all" />
+        <FilterChip label={`ตอบผิด ${wrong}`} active={filter === 'wrong'} onPress={() => pickFilter('wrong')} testID="review-filter-wrong" />
+        <FilterChip label={`ไม่ได้ตอบ ${blank}`} active={filter === 'blank'} onPress={() => pickFilter('blank')} testID="review-filter-blank" />
       </View>
       {status === 'loading' ? <T className="py-4 text-center text-sm text-ink-500">กำลังโหลดข้อสอบ…</T> : null}
       {status === 'error' ? (
@@ -299,7 +307,7 @@ export function ReviewCard({
         </View>
       ) : null}
       {status === 'ready' && questions
-        ? rows.map(({ a, n }) => {
+        ? visibleRows.map(({ a, n }) => {
             const q = questions.get(a.questionId);
             const reveal = reveals[a.questionId];
             if (!q || !reveal) return null;
@@ -317,6 +325,14 @@ export function ReviewCard({
             );
           })
         : null}
+      {status === 'ready' && questions && remaining > 0 ? (
+        <Button
+          variant="ghost"
+          label={`แสดงเพิ่ม (${Math.min(REVIEW_PAGE_SIZE, remaining)} จากอีก ${remaining} ข้อ)`}
+          onPress={() => setShownCount((c) => c + REVIEW_PAGE_SIZE)}
+          testID="review-more"
+        />
+      ) : null}
       {status === 'ready' && rows.length === 0 ? (
         <T className="py-3 text-center text-sm text-ink-500">{filter === 'wrong' ? 'ไม่มีข้อที่ตอบผิด' : 'ตอบครบทุกข้อ'}</T>
       ) : null}

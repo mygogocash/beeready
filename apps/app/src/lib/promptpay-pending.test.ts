@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { PENDING_MS, QR_MS, clearPendingPromptPay, pendingPromptPay, qrEndsAt } from './promptpay-pending';
+
+const realCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+afterEach(() => {
+  if (realCrypto) Object.defineProperty(globalThis, 'crypto', realCrypto);
+});
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -34,6 +39,14 @@ describe('pendingPromptPay', () => {
     s.setItem('bee.promptpay.pending', '{bad');
     expect(pendingPromptPay('u1', 'month', 45, 1000, s).key).toBeTruthy();
     expect(pendingPromptPay('u1', 'month', 45, 1000, null).key).toBeTruthy();
+  });
+
+  it('falls back to a v4 UUID when crypto.randomUUID is unavailable', () => {
+    const uuidV4Re = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true });
+    expect(pendingPromptPay('u1', 'month', 45, 1000, memory()).key).toMatch(uuidV4Re);
+    Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+    expect(pendingPromptPay('u1', 'month', 45, 1000, memory()).key).toMatch(uuidV4Re);
   });
 });
 

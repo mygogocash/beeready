@@ -2,7 +2,7 @@
 import { kruMajor } from '@beeready/shared'
 import Link from 'next/link.js'
 import { useRouter } from 'next/navigation.js'
-import { type ReactNode, useEffect, useState, useTransition } from 'react'
+import { type ReactNode, useEffect, useRef, useState, useTransition } from 'react'
 
 import { PROVIDER_TH, STATE_TH, type LearnerDetail, type LearnerPass } from '@/lib/learners'
 import { addLearnerNote, deleteLearner, grantDays, loadLearner, signOutLearner } from '@/studio/actions/learners'
@@ -98,14 +98,25 @@ function Pill({ tone, children }: { tone: 'positive' | 'warning' | 'negative' | 
 }
 
 /** One learner, opened from the list: a side panel; its actions open as pages inside it (L, 2026-12-21). */
-export function LearnerPanel({ id, closeHref }: { id: string; closeHref: string }) {
+export function LearnerPanel({
+  id,
+  closeHref,
+  initialData,
+  initialError,
+}: {
+  id: string
+  closeHref: string
+  initialData?: LearnerDetail | null
+  initialError?: string | null
+}) {
   const router = useRouter()
-  const [data, setData] = useState<LearnerDetail | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [data, setData] = useState<LearnerDetail | null>(initialData ?? null)
+  const [error, setError] = useState<string | null>(initialError ?? null)
   const [view, setView] = useState<View>({ page: 'main' })
   const [msg, setMsg] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null)
   const [pending, start] = useTransition()
   const [confirm, setConfirm] = useState<'signout' | 'delete' | null>(null)
+  const skipInitialFetch = useRef(initialData !== undefined || initialError !== undefined)
 
   const OFFLINE = 'ส่งไม่ถึงระบบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง'
   const reload = () =>
@@ -116,6 +127,10 @@ export function LearnerPanel({ id, closeHref }: { id: string; closeHref: string 
       })
       .catch(() => setError(OFFLINE))
   useEffect(() => {
+    if (skipInitialFetch.current) {
+      skipInitialFetch.current = false
+      return
+    }
     void reload()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])

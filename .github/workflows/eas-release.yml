@@ -48,9 +48,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       actions: read
     steps:
-      - name: Production dispatch on main only; CI green on this commit
+      - name: Production dispatch on main only; tags on main only; CI green on this commit
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -62,7 +63,17 @@ jobs:
             echo "::error::Production EAS dispatch runs from main only (got $GITHUB_REF)."
             exit 1
           fi
-          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            compare_status="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)"
+            case "$compare_status" in
+              behind|identical) ;;
+              *)
+                echo "::error::Release tag $GITHUB_REF ($GITHUB_SHA) is not an ancestor of refs/heads/main (compare status: $compare_status)."
+                exit 1
+                ;;
+            esac
+          fi
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
           passed="$(for id in $runs; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
           done | sort -u)"
@@ -82,11 +93,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.profile == 'preview' && !inputs.submit
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    environment: preview
     steps:
       - name: Check EXPO_TOKEN secret
         env:
           HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
         run: |
+          set -euo pipefail
           if [[ "$HAS_EXPO_TOKEN" != "true" ]]; then
             echo "::error::EXPO_TOKEN secret is not set. Create an Expo access token and add it under Settings > Secrets and variables > Actions (see docs/STORE_RELEASE.md)."
             exit 1
@@ -97,6 +110,12 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup
+
+      - name: Install EAS CLI
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/eas-cli"
+          npm --prefix "$RUNNER_TEMP/eas-cli" install --no-save --no-audit --no-fund "eas-cli@${EAS_CLI_VERSION}"
 
       - name: Run EAS build
         working-directory: apps/app
@@ -119,7 +138,7 @@ jobs:
           esac
 
           echo "Starting EAS build for ref=$GIT_REF platform=$platform profile=$profile auto_submit=$auto_submit (eas-cli@$EAS_CLI_VERSION)"
-          bunx --yes "eas-cli@${EAS_CLI_VERSION}" build --platform "$platform" --profile "$profile" --non-interactive --no-wait
+          "$RUNNER_TEMP/eas-cli/node_modules/.bin/eas" build --platform "$platform" --profile "$profile" --non-interactive --no-wait
 
           {
             echo "### EAS Release Started"
@@ -144,6 +163,7 @@ jobs:
         env:
           HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
         run: |
+          set -euo pipefail
           if [[ "$HAS_EXPO_TOKEN" != "true" ]]; then
             echo "::error::EXPO_TOKEN secret is not set. Create an Expo access token and add it under Settings > Secrets and variables > Actions (see docs/STORE_RELEASE.md)."
             exit 1
@@ -154,6 +174,12 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup
+
+      - name: Install EAS CLI
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/eas-cli"
+          npm --prefix "$RUNNER_TEMP/eas-cli" install --no-save --no-audit --no-fund "eas-cli@${EAS_CLI_VERSION}"
 
       - name: Run EAS build
         working-directory: apps/app
@@ -208,7 +234,7 @@ jobs:
           fi
 
           echo "Starting EAS build for ref=$GIT_REF platform=$platform profile=$profile auto_submit=$auto_submit (eas-cli@$EAS_CLI_VERSION)"
-          bunx --yes "eas-cli@${EAS_CLI_VERSION}" "${args[@]}"
+          "$RUNNER_TEMP/eas-cli/node_modules/.bin/eas" "${args[@]}"
 
           {
             echo "### EAS Release Started"

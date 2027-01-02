@@ -46,11 +46,15 @@ interface TutorMock {
   offline: boolean;
   /** Error responses for the next /api/tutor requests, in order (then the text again). */
   errors: { status: number; json: object }[];
+  /** Optional delay in ms before fulfilling (defaults to 0 ms). */
+  delayMs: number;
+  /** When set, the next /api/tutor request waits until this promise resolves. */
+  holdNext?: Promise<void>;
 }
 
-/** Turns the tutor on (in /api/features) and answers /api/tutor after a short delay. */
-async function mockTutor(page: Page, enabled = true): Promise<TutorMock> {
-  const mock: TutorMock = { asked: [], offline: false, errors: [] };
+/** Turns the tutor on (in /api/features) and answers /api/tutor with 0 ms default delay. */
+async function mockTutor(page: Page, enabled = true, delayMs = 0): Promise<TutorMock> {
+  const mock: TutorMock = { asked: [], offline: false, errors: [], delayMs };
   await page.route('**/api/features', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), tutor: enabled } });
@@ -61,7 +65,13 @@ async function mockTutor(page: Page, enabled = true): Promise<TutorMock> {
     mock.asked.push(body);
     const error = mock.errors.shift();
     if (error) return route.fulfill({ status: error.status, json: error.json });
-    await new Promise((r) => setTimeout(r, 1500));
+    if (mock.holdNext) {
+      const gate = mock.holdNext;
+      mock.holdNext = undefined;
+      await gate;
+    } else if (mock.delayMs > 0) {
+      await new Promise((r) => setTimeout(r, mock.delayMs));
+    }
     await route.fulfill({ json: { questionId: body.questionId, kind: body.kind, text: TEXT[body.kind] } });
   });
   return mock;
@@ -107,11 +117,16 @@ test('AI tutor: answer, tap อธิบายเพิ่ม and ยกตั�
   await expect(id(page, 'continue-button')).toBeVisible();
   await shot(page, '10-tutor-buttons');
 
-  // อธิบายเพิ่ม: loading, then the formatted text, the AI label and the report link.
+  // อธิบายเพิ่ม: hold the first response so the spinner is guaranteed visible, then release it.
+  let releaseSpinner!: () => void;
+  mock.holdNext = new Promise<void>((r) => {
+    releaseSpinner = r;
+  });
   await id(page, 'tutor-explain').click();
   await expect(id(page, 'tutor-sheet')).toBeVisible();
   await expect(id(page, 'tutor-loading')).toBeVisible();
   await shot(page, '11-tutor-loading');
+  releaseSpinner();
   await expect(id(page, 'tutor-text')).toContainText('เคล็ดลับ: เจออนุกรมให้หาผลต่างก่อนเสมอ');
   await expect(id(page, 'tutor-text')).toContainText('ดูผลต่างของแต่ละคู่ก่อน');
   await expect(id(page, 'tutor-disclaimer')).toHaveText('คำอธิบายโดย AI อาจมีข้อผิดพลาด');
@@ -125,7 +140,7 @@ test('AI tutor: answer, tap อธิบายเพิ่ม and ยกตั�
   // While the sheet is open, Enter (focus on its text, not a button) does not move the lesson on.
   await id(page, 'tutor-text').click();
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(300);
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await expect(id(page, 'tutor-sheet')).toBeVisible();
   await expect(page.getByText('ข้อ 1/5')).toBeVisible();
 

@@ -33,6 +33,8 @@ const D1_NOT_PER_USER: Record<string, string> = {
 	session_eviction: "evicted session token hashes (no user ID): pruned by daily cron after 24 hours",
 	funnel_count: "anonymous daily step counts per ref tag (src/funnel.ts): no user, device or address",
 	used_slip: "immutable PromptPay slip replay-prevention hashes (SHA-256 of trans_ref, no user ID or PII): survives account deletion",
+	revoked_payment_intent: "Stripe PaymentIntent revocation markers (payment_intent_id + revoked_at, no user ID or PII): blocks out-of-order refunded/disputed pass grants",
+	r2_purge: "queued SLIP_R2 object keys pending deletion (no user ID): drained by finishPurges() once R2 deletes succeed",
 };
 
 /** Durable Object classes the Worker exports, and how account deletion and the export cover them. */
@@ -67,6 +69,8 @@ const KRU_TABLES: Record<string, string> = {
 	kru_marks: "kru.marks",
 	kru_reading: "kru.reading",
 	kru_attempts: "kru.attempts",
+	kru_attempt_payload: "kru.attempts[].answers (split JSON payload for kru_attempts)",
+	kru_question_blobs: "deduplicated question snapshot blobs referenced by kru_attempt_payload (no learner answers or PII; GC'd on prune/discard and wiped on account erasure)",
 	kru_answers: "kru.attempts[].answers",
 	// Note: kru_mistakes and kru_days may be added by kru-learning.
 	kru_mistakes: "kru.mistakes (added by kru-learning)",

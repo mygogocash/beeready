@@ -1,8 +1,9 @@
+import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
 import Link from 'next/link.js'
 
 import { KRU_CATALOG } from '@beeready/shared'
 
-import { as, requireStaff } from '@/studio/server'
+import { requireStaff } from '@/studio/server'
 import { Card, Notice, PageHeader, StatCard, Table } from '@/studio/components/page'
 import { Badge } from '@/studio/ui/badge'
 import { Button } from '@/studio/ui/button'
@@ -13,6 +14,7 @@ import { PART_TITLE, PERIODS, SUBJECT_TITLE, periodLabel, periodOf } from '@/stu
 export const metadata = { title: 'บทเรียน' }
 
 type Search = Promise<{ part?: string; days?: string }>
+type Drizzle = { all: (query: unknown) => Promise<Record<string, unknown>[]> }
 
 /** Every catalog lesson, with its text in the CMS (if any) and how many learners opened it. */
 export default async function LessonsPage({ searchParams }: { searchParams: Search }) {
@@ -27,21 +29,31 @@ export default async function LessonsPage({ searchParams }: { searchParams: Sear
     const s = q.toString()
     return s ? `/lessons?${s}` : '/lessons'
   }
-  const [found, stats] = await Promise.all([
-    staff.payload.find({ collection: 'lessons', pagination: false, depth: 0, select: { lessonId: true, status: true, doc: true }, ...as(staff) }),
+  const drizzle = (staff.payload.db as unknown as { drizzle: Drizzle }).drizzle
+  const [lessonRows, stats] = await Promise.all([
+    drizzle.all(
+      sql`SELECT \`id\`, \`lesson_id\` AS \`lessonId\`, \`status\`,
+                 CASE WHEN json_valid(\`doc\`) AND json_type(\`doc\`, '$.sections') = 'array' THEN json_array_length(\`doc\`, '$.sections') ELSE 0 END AS \`sections\`,
+                 CASE WHEN json_valid(\`doc\`) AND json_type(\`doc\`, '$.quiz') = 'array' THEN json_array_length(\`doc\`, '$.quiz') ELSE 0 END AS \`quiz\`
+          FROM \`lessons\``,
+    ),
     loadLessonStats(days),
   ])
   const reads = stats.state === 'ok' ? stats.data.reads : {}
-  const stored = new Map(found.docs.map((l) => [l.lessonId, l]))
+  const stored = new Map(
+    lessonRows.map((l) => [
+      String(l.lessonId ?? ''),
+      { id: Number(l.id), status: String(l.status ?? ''), sections: Number(l.sections) || 0, quiz: Number(l.quiz) || 0 },
+    ]),
+  )
   const all = KRU_CATALOG.lessons.map((info) => {
     const l = stored.get(info.id)
-    const doc = (l?.doc ?? null) as { sections?: unknown[]; quiz?: unknown[] } | null
     return {
       info,
       id: l?.id,
       status: l ? (l.status === 'published' ? 'live' : 'draft') : 'none',
-      sections: Array.isArray(doc?.sections) ? doc.sections.length : 0,
-      quiz: Array.isArray(doc?.quiz) ? doc.quiz.length : 0,
+      sections: l?.sections ?? 0,
+      quiz: l?.quiz ?? 0,
       readers: reads[info.id] ?? 0,
     }
   })

@@ -13,6 +13,9 @@
 /** Seconds a client should wait before trying again. */
 export const MAINTENANCE_RETRY_AFTER = 600;
 
+/** Strict CSP for the self-contained HTML maintenance page (inline styles and inline SVG only). */
+export const MAINTENANCE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+
 /** On only for "true" (any case, spaces ignored); unset, "false" or anything else is off. */
 export function maintenanceOn(flag: string | undefined): boolean {
   return flag?.trim().toLowerCase() === 'true';
@@ -31,7 +34,11 @@ export function maintenanceResponse(request: Request): Response | null {
   }
   return new Response(request.method === 'HEAD' ? null : MAINTENANCE_PAGE, {
     status: 503,
-    headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+    headers: {
+      ...headers,
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': MAINTENANCE_CSP,
+    },
   });
 }
 

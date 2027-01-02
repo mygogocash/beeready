@@ -9,7 +9,7 @@ enum OcrCliError: Error, CustomStringConvertible {
   var description: String {
     switch self {
     case .usage:
-      return "Usage: book-ocr-vision <image-path>"
+      return "Usage: book-ocr-vision <image-path> | --batch-stdin"
     case .fileNotFound(let path):
       return "Error: Image file not found: \(path)"
     case .invalidImageURL(let path):
@@ -46,15 +46,48 @@ func writeStderr(_ message: String) {
   FileHandle.standardError.write(data)
 }
 
+func writeBatchJsonLine(path: String, text: String, error: String?) {
+  let payload: [String: Any] = [
+    "path": path,
+    "text": text,
+    "error": error ?? NSNull(),
+  ]
+  guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
+    writeStderr("Error: Failed to encode JSON response for: \(path)")
+    return
+  }
+  var line = data
+  line.append(0x0A)
+  FileHandle.standardOutput.write(line)
+  fflush(stdout)
+}
+
 do {
   let args = CommandLine.arguments
   guard args.count >= 2, !args[1].isEmpty, args[1] != "-h", args[1] != "--help" else {
     throw OcrCliError.usage
   }
 
-  let text = try recognizeText(at: args[1])
-  if !text.isEmpty {
-    FileHandle.standardOutput.write(Data((text + "\n").utf8))
+  if args[1] == "--batch-stdin" {
+    while let rawLine = readLine(strippingNewline: true) {
+      let imagePath = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
+      if imagePath.isEmpty {
+        continue
+      }
+      autoreleasepool {
+        do {
+          let text = try recognizeText(at: imagePath)
+          writeBatchJsonLine(path: imagePath, text: text, error: nil)
+        } catch {
+          writeBatchJsonLine(path: imagePath, text: "", error: String(describing: error))
+        }
+      }
+    }
+  } else {
+    let text = try recognizeText(at: args[1])
+    if !text.isEmpty {
+      FileHandle.standardOutput.write(Data((text + "\n").utf8))
+    }
   }
 } catch {
   writeStderr(String(describing: error))

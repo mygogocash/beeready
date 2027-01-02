@@ -1,16 +1,19 @@
 import { orderRef } from '@beeready/shared'
+import dynamic from 'next/dynamic.js'
 import Link from 'next/link.js'
 
-import { isSlipQueue } from '@/lib/slips'
-import { isSlipTab, SLIP_REASON_TH, slipGap, type SlipQueue, type SlipRow, type SlipTab } from '@/lib/slips-labels'
-import { isPassSlipList } from '@/lib/pass-slips'
-import { workerAdmin } from '@/lib/worker-admin'
+import { isValidOrderId } from '@/lib/promptpay-queue'
+import { isSlipDetail, isSlipQueue } from '@/lib/slips'
+import { isSlipTab, SLIP_REASON_TH, slipGap, type SlipDetail, type SlipQueue, type SlipRow, type SlipTab } from '@/lib/slips-labels'
+import { isPassSlipList, type PassSlipList } from '@/lib/pass-slips'
+import { getAdminWorkerEnv, workerAdmin, type WorkerAdminResult } from '@/lib/worker-admin'
 import { requireStaff } from '@/studio/server'
 import { Card, Notice, PageHeader, StatCard, Table } from '@/studio/components/page'
-import { SlipPanel } from '@/studio/components/slip-panel'
 import { PLAN_TH } from '@/studio/labels'
 import { formatDate, formatTHB } from '@/studio/questions'
 import { Icon } from '@/studio/ui/icons'
+
+const SlipPanel = dynamic(() => import('@/studio/components/slip-panel').then((m) => m.SlipPanel))
 
 export const metadata = { title: 'ตรวจสลิป' }
 
@@ -48,19 +51,27 @@ const LAST_HEAD: Record<SlipTab, string> = { review: 'ระบบส่งม�
 
 /** The PromptPay slip queue in five tabs; one order opens in the side panel (L, 2026-12-21). */
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireStaff('admin')
+  const staff = await requireStaff('admin')
   const raw = await searchParams
   const sp: SP = { tab: one(raw.tab), days: one(raw.days), plan: one(raw.plan), reason: one(raw.reason), q: one(raw.q).trim(), open: one(raw.open) }
   const saved = sp.tab === 'saved'
   const tab: SlipTab = isSlipTab(sp.tab) ? sp.tab : 'review'
   const days = ['7', '30', '90', 'all'].includes(sp.days) ? sp.days : '30'
-  const env = process.env as Record<string, string | undefined>
-  const [res, kept] = await Promise.all([
-    workerAdmin<SlipQueue>(env, `slips?tab=${tab}&days=${days}`, isSlipQueue),
-    workerAdmin(env, `pass-slips?days=${days}`, isPassSlipList),
+  const workerEnv = await getAdminWorkerEnv()
+  const operator = staff.user.email ?? undefined
+  const openId = sp.open && isValidOrderId(sp.open) ? sp.open : ''
+  const [res, kept, detail]: [
+    WorkerAdminResult<SlipQueue> | null,
+    WorkerAdminResult<PassSlipList> | null,
+    WorkerAdminResult<SlipDetail> | null,
+  ] = await Promise.all([
+    saved ? Promise.resolve(null) : workerAdmin<SlipQueue>(workerEnv, `slips?tab=${tab}&days=${days}`, isSlipQueue, { scope: 'slips', operator }),
+    saved ? workerAdmin<PassSlipList>(workerEnv, `pass-slips?days=${days}`, isPassSlipList, { scope: 'slips', operator }) : Promise.resolve(null),
+    openId ? workerAdmin<SlipDetail>(workerEnv, `slips/${openId}`, isSlipDetail, { scope: 'slips', operator }) : Promise.resolve(null),
   ])
-  const keptData = kept.state === 'ok' ? kept.data : null
-  const data = res.state === 'ok' ? res.data : null
+  const keptData: PassSlipList | null = kept?.state === 'ok' ? kept.data : null
+  const data: SlipQueue | null = res?.state === 'ok' ? res.data : null
+  const activeRes = saved ? kept : res
   const href = (patch: Partial<SP>) => {
     const next = { ...sp, tab: saved ? 'saved' : tab === 'review' ? '' : tab, days: days === '30' ? '' : days, ...patch }
     const p = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][])
@@ -86,9 +97,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader icon="receipt" title="ตรวจสลิป" description="ระบบตรวจสลิปพร้อมเพย์ให้ก่อน ยอดไม่ตรงหรือสลิปที่ตรวจเองไม่ได้จะรอคุณที่นี่" />
-      {res.state === 'off' && <div className="mb-4"><Notice tone="warning">ยังไม่ได้เชื่อมแอดมินกับแอป ตั้งค่า SETTINGS_PUSH_URL และ SETTINGS_WRITE_TOKEN</Notice></div>}
-      {saved && kept.state === 'error' && <div className="mb-4"><Notice tone="negative">โหลดสลิปที่เก็บไว้ไม่ได้: {kept.message}</Notice></div>}
-      {res.state === 'error' && <div className="mb-4"><Notice tone="negative">โหลดสลิปไม่ได้: {res.message}</Notice></div>}
+      {activeRes?.state === 'off' && <div className="mb-4"><Notice tone="warning">ยังไม่ได้เชื่อมแอดมินกับแอป ตั้งค่า SETTINGS_PUSH_URL และ SETTINGS_WRITE_TOKEN</Notice></div>}
+      {saved && kept?.state === 'error' && <div className="mb-4"><Notice tone="negative">โหลดสลิปที่เก็บไว้ไม่ได้: {kept.message}</Notice></div>}
+      {!saved && res?.state === 'error' && <div className="mb-4"><Notice tone="negative">โหลดสลิปไม่ได้: {res.message}</Notice></div>}
 
       <div className="grid gap-3 md:grid-cols-2">
         <div className="rounded-fu-xl border border-fu-line bg-fu-surface px-5 py-4">
@@ -230,7 +241,23 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </Table>
         )}
       </Card>
-      {sp.open && <SlipPanel key={sp.open} id={sp.open} closeHref={href({ open: '' })} />}
+      {sp.open && (
+        <SlipPanel
+          key={sp.open}
+          id={sp.open}
+          closeHref={href({ open: '' })}
+          initialData={detail?.state === 'ok' ? detail.data : null}
+          initialError={
+            !openId
+              ? 'เลขคำสั่งซื้อไม่ถูกต้อง'
+              : detail?.state === 'error'
+                ? detail.message
+                : detail?.state === 'off'
+                  ? 'ยังไม่ได้เชื่อมแอดมินกับแอป'
+                  : null
+          }
+        />
+      )}
     </>
   )
 }

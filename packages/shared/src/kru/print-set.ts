@@ -9,14 +9,10 @@
  */
 import type { Question } from '../content';
 import type { KruSetKind } from './catalog';
+import { type PrintSection, printSections } from './practice';
 import { CHOICE_LABELS, type PrintOptions, type PrintUnit, escapeHtml, printDocument, printGroup, questionHtml, richText } from './print';
 
-/** Questions `from` to `to` (1-based, inclusive) of one subject. */
-export interface PrintSection {
-  title: string;
-  from: number;
-  to: number;
-}
+export { type PrintSection, printSections };
 
 export interface PrintSet {
   id: string;
@@ -40,19 +36,6 @@ export interface PrintSetOptions extends PrintOptions {
   setUrl?: string;
 }
 
-/** One section per subject, or none when a subject comes back after another (mixed order) or is alone. */
-export function printSections(questions: { subjectId: string }[], titleOf: (subjectId: string) => string | undefined): PrintSection[] {
-  const out: (PrintSection & { id: string })[] = [];
-  questions.forEach((q, i) => {
-    const last = out[out.length - 1];
-    if (last?.id === q.subjectId) last.to = i + 1;
-    else out.push({ id: q.subjectId, title: titleOf(q.subjectId) ?? '', from: i + 1, to: i + 1 });
-  });
-  const mixed = new Set(out.map((s) => s.id)).size !== out.length;
-  if (out.length < 2 || mixed || out.some((s) => !s.title)) return [];
-  return out.map(({ title, from, to }) => ({ title, from, to }));
-}
-
 /* ---------- question paper ---------- */
 
 function sourceHtml(q: Question): string {
@@ -71,16 +54,24 @@ function paperUnits(s: PrintSet, withSheet: boolean): PrintUnit[] {
   // Date, time and score are on the answer sheet when that is printed too.
   if (!withSheet) units.push({ html: `<div class="pill"><div class="score"><span>วันที่ <i></i></span><span>เวลาที่ใช้ <i></i> นาที</span><span>คะแนน <i></i> / ${n}</span></div></div>` });
   units.push({ html: `<p class="gl0">ข้อสอบ ${n} ข้อ : เลือกคำตอบที่ถูกต้องที่สุด</p>` });
+  const sourceCache = new Array<string | undefined>(n);
+  const sourceAt = (idx: number): string => {
+    const cached = sourceCache[idx];
+    if (cached !== undefined) return cached;
+    const html = sourceHtml(s.questions[idx]!);
+    sourceCache[idx] = html;
+    return html;
+  };
   let shown = '';
   s.questions.forEach((q, i) => {
     const sec = s.sections.find((x) => x.from === i + 1);
     const head = sec ? `<h2>${escapeHtml(sec.title)} ข้อ ${sec.from}–${sec.to}</h2>` : '';
     // A passage or table shared by the next questions prints once, above the first of them.
-    const source = sourceHtml(q);
+    const source = sourceAt(i);
     let src = '';
     if (source && source !== shown) {
       let last = i;
-      while (last + 1 < n && sourceHtml(s.questions[last + 1]!) === source) last++;
+      while (last + 1 < n && sourceAt(last + 1) === source) last++;
       src = `${last > i ? `<p class="for">ใช้ตอบข้อ ${i + 1}–${last + 1}</p>` : ''}${source}`;
     }
     shown = source;

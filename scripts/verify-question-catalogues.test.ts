@@ -75,6 +75,13 @@ describe('evalSafeArithmetic', () => {
     expect(() => evalSafeArithmetic('process.exit(1)')).toThrow();
     expect(() => evalSafeArithmetic('10 / (5 - 5)')).toThrow();
   });
+
+  it('rejects excessive nesting beyond MAX_DEPTH', () => {
+    expect(evalSafeArithmetic(`${'('.repeat(10)}42${')'.repeat(10)}`)).toBe(42);
+    expect(() => evalSafeArithmetic(`${'('.repeat(65)}1${')'.repeat(65)}`)).toThrow(/max depth/i);
+    expect(() => evalSafeArithmetic(`${'-'.repeat(65)}1`)).toThrow(/max depth/i);
+    expect(() => evalSafeArithmetic(`${'2^'.repeat(65)}1`)).toThrow(/max depth/i);
+  });
 });
 
 describe('validateAllCatalogues', () => {

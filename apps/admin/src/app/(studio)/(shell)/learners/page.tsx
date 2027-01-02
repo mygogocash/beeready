@@ -1,14 +1,16 @@
+import dynamic from 'next/dynamic.js'
 import Link from 'next/link.js'
 
-import { isLearnerList, PROVIDER_TH, STATE_TH, type LearnerList } from '@/lib/learners'
-import { workerAdmin } from '@/lib/worker-admin'
+import { isLearnerDetail, isLearnerId, isLearnerList, PROVIDER_TH, STATE_TH, type LearnerDetail, type LearnerList } from '@/lib/learners'
+import { getAdminWorkerEnv, workerAdmin } from '@/lib/worker-admin'
 import { requireStaff } from '@/studio/server'
 import { LearnerAvatar } from '@/studio/components/avatar'
-import { LearnerPanel } from '@/studio/components/learner-panel'
 import { Card, Notice, PageHeader, StatCard, Table, Tiles } from '@/studio/components/page'
 import { formatDay, formatRecent } from '@/studio/questions'
 import { PLAN_TH } from '@/studio/labels'
 import { Icon } from '@/studio/ui/icons'
+
+const LearnerPanel = dynamic(() => import('@/studio/components/learner-panel').then((m) => m.LearnerPanel))
 
 export const metadata = { title: 'ผู้เรียน' }
 
@@ -22,11 +24,17 @@ const PILL: Record<string, string> = {
 }
 
 export default async function LearnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireStaff('admin')
+  const staff = await requireStaff('admin')
   const raw = await searchParams
   const sp: SP = { q: one(raw.q), state: one(raw.state), provider: one(raw.provider), page: one(raw.page), open: one(raw.open) }
   const qs = new URLSearchParams(Object.entries({ q: sp.q, state: sp.state, provider: sp.provider, page: sp.page }).filter(([, v]) => v) as [string, string][])
-  const res = await workerAdmin<LearnerList>(process.env as Record<string, string | undefined>, `learners?${qs}`, isLearnerList)
+  const workerEnv = await getAdminWorkerEnv()
+  const operator = staff.user.email ?? undefined
+  const openId = sp.open && isLearnerId(sp.open) ? sp.open : ''
+  const [res, detail] = await Promise.all([
+    workerAdmin<LearnerList>(workerEnv, `learners?${qs}`, isLearnerList, { scope: 'read', operator }),
+    openId ? workerAdmin<LearnerDetail>(workerEnv, `learners/${openId}`, isLearnerDetail, { scope: 'read', operator }) : Promise.resolve(null),
+  ])
   const list = res.state === 'ok' ? res.data : null
   const href = (patch: Partial<SP>) => {
     const next = { q: sp.q, state: sp.state, provider: sp.provider, page: sp.page, ...patch }
@@ -111,7 +119,23 @@ export default async function LearnersPage({ searchParams }: { searchParams: Pro
           </div>
         )}
       </Card>
-      {sp.open && <LearnerPanel key={sp.open} id={sp.open} closeHref={href({ open: '' })} />}
+      {sp.open && (
+        <LearnerPanel
+          key={sp.open}
+          id={sp.open}
+          closeHref={href({ open: '' })}
+          initialData={detail?.state === 'ok' ? detail.data : null}
+          initialError={
+            !openId
+              ? 'รหัสผู้เรียนไม่ถูกต้อง'
+              : detail?.state === 'error'
+                ? detail.message
+                : detail?.state === 'off'
+                  ? 'ยังไม่ได้เชื่อมแอดมินกับแอป'
+                  : null
+          }
+        />
+      )}
     </>
   )
 }

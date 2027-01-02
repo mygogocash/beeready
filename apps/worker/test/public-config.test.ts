@@ -31,6 +31,9 @@ afterEach(async () => {
 	const db = (env as unknown as Env).DB;
 	await db.prepare("DELETE FROM kru_setting WHERE key IN ('official-dates', 'pricing', 'promo', 'sessions')").run();
 	forgetSettings();
+	if (typeof caches !== "undefined" && caches && "default" in caches) {
+		await caches.default.delete(new Request(`${ORIGIN}/__edge/public-config`));
+	}
 });
 
 describe("GET /api/public-config", () => {
@@ -38,6 +41,7 @@ describe("GET /api/public-config", () => {
 		const res = await getPublicConfig();
 		expect(res.status).toBe(200);
 		expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
+		expect(res.headers.get("CDN-Cache-Control")).toBe("max-age=60");
 		expect(res.body).toEqual({
 			officialDates: [],
 			pricing: DEFAULT_PRICING,

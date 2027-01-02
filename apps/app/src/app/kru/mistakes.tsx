@@ -1,6 +1,6 @@
 import { type KruCatalog, type KruPartId, bangkokDay, formatThaiDate, kruPart, stripHighlights } from '@beeready/shared';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Button, Card, color, EmptyState, ErrorState, Loading, StatusTag, Sticker, Tabs, Text } from '@/components/bee';
@@ -90,8 +90,14 @@ export default function MistakesPage() {
 
   const narrow = useWindowDimensions().width < 768;
   const [open, setOpen] = useState<string | null>(null);
+  const [shownCount, setShownCount] = useState(REDO_BATCH);
+  useEffect(() => {
+    setShownCount(REDO_BATCH);
+  }, [activePart, subjectFilter]);
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
+  const visibleItems = items.slice(0, shownCount);
+  const remaining = items.length - visibleItems.length;
 
   return (
     <KruPage testID="kru-mistakes">
@@ -132,7 +138,7 @@ export default function MistakesPage() {
       ) : null}
 
       <View className="gap-3" testID="mistakes-list">
-        {items.map((item, idx) => (
+        {visibleItems.map((item, idx) => (
           <Card key={item.questionId} tone="white" size="box" className="md:px-8" testID={`mistake-item-${idx}`}>
             <Pressable
               accessibilityRole="button"
@@ -175,6 +181,15 @@ export default function MistakesPage() {
           </Card>
         ))}
       </View>
+      {remaining > 0 ? (
+        <Button
+          block
+          variant="outline"
+          label={`แสดงเพิ่ม (${Math.min(REDO_BATCH, remaining)} จากอีก ${remaining} ข้อ)`}
+          onPress={() => setShownCount((n) => n + REDO_BATCH)}
+          testID="mistakes-more"
+        />
+      ) : null}
     </KruPage>
   );
 }

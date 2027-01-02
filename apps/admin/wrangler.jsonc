@@ -12,12 +12,16 @@
   // ("Script startup exceeded CPU time limit"). Local `wrangler check startup`: 470 ms -> 345 ms.
   // wrangler keeps function names (keep_names defaults to true).
   "minify": true,
+  "upload_source_maps": true,
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "none" },
   "d1_databases": [{ "binding": "D1", "database_name": "beeready-admin-dev", "database_id": "3e8063c7-33d0-4ed8-aec4-8dd67fc16252", "remote": true }],
   "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-dev" }],
+  "services": [{ "binding": "APP_WORKER", "service": "beeready-dev" }],
   // Cloudflare Access ("BeeReady Admin (dev)" application): src/middleware.ts refuses any request
   // without a valid Access token for this team and AUD. Neither value is a secret.
   "vars": {
+    "NODE_ENV": "production",
+    "ADMIN_ORIGIN": "https://beeready-admin-dev.myinternal.workers.dev",
     "CF_ACCESS_TEAM_DOMAIN": "gogocash.cloudflareaccess.com",
     "CF_ACCESS_AUD": "2315594c832bdc54015db242e9f1b1f802fa7b0fbb793372331d52d5c78e0786",
     "REPORTS_FEED_URL": "https://beeready-dev.myinternal.workers.dev/api/admin/reports"
@@ -27,7 +31,7 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.1 }
   },
   // Production admin (`--env prod`): its own Worker, D1, R2 and Access app on admin.beeready.ing; it talks to beeready.ing.
-  // vars, d1_databases and r2_buckets are not inherited by an env, so all are repeated here.
+  // vars, d1_databases, r2_buckets and services are not inherited by an env, so all are repeated here.
   "env": {
     "prod": {
       "name": "beeready-admin-prod",
@@ -36,7 +40,9 @@
       "workers_dev": false,
       "d1_databases": [{ "binding": "D1", "database_name": "beeready-admin-prod", "database_id": "905dba3a-ab59-4068-962d-f484cfb6e193", "remote": true }],
       "r2_buckets": [{ "binding": "R2", "bucket_name": "beeready-admin-prod" }],
+      "services": [{ "binding": "APP_WORKER", "service": "beeready-prod" }],
       "vars": {
+        "NODE_ENV": "production",
         "ADMIN_ORIGIN": "https://admin.beeready.ing",
         "CF_ACCESS_TEAM_DOMAIN": "gogocash.cloudflareaccess.com",
         "CF_ACCESS_AUD": "6c4fa4d2b1b11fd27aad75f8e9ed3f32aa05112ef7fdf350304e8b2f72a3275a",

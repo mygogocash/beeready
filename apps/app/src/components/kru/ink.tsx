@@ -21,8 +21,8 @@ import {
   strokePath,
   undo as undoInk,
 } from '@beeready/shared';
-import { Canvas, ImageFormat, Path, Skia, matchFont, useCanvasRef } from '@shopify/react-native-skia';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, ImageFormat, Path, Skia, type SkPath, matchFont, useCanvasRef } from '@shopify/react-native-skia';
+import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   type LayoutChangeEvent,
@@ -46,6 +46,7 @@ import {
 
 import { STICKERS, type StickerName } from '@/components/bee/stickers';
 import { showToast } from '@/lib/kru-toast';
+import { readNativeItem, removeNativeItem, removeNativeKeysByPrefix, writeNativeItem } from '@/lib/native-storage';
 import { KRU_INK_PREFIX, kruWritesBlocked, onAccountDeleted, onKruWritesChange, wasDeleted } from '@/lib/store';
 
 /**
@@ -59,8 +60,8 @@ import { KRU_INK_PREFIX, kruWritesBlocked, onAccountDeleted, onKruWritesChange, 
  * - Palm rejection: once PointerType.STYLUS is detected on the canvas, finger touches stop
  *   drawing so fingers scroll naturally while the stylus draws.
  * - Persistence: saves strictly in the shared InkDoc v1 format ({ v: 1, strokes, items? })
- *   under `${KRU_INK_PREFIX}${userId}.${lessonId}` via localStorage when available, with an
- *   in-memory per-session fallback on stock Hermes. Respects account deletion hooks.
+ *   under `${KRU_INK_PREFIX}${userId}.${lessonId}` on demand via native-storage (AsyncStorage
+ *   on native with its own in-memory fallback on stock Hermes). Respects account deletion hooks.
  */
 
 const C = {
@@ -83,23 +84,28 @@ const STICKER_PX = 96;
 const TEXT_PX = 18;
 const MAX_STROKE_SIZE = 64;
 const MIN_STROKE_SIZE = 0.5;
+const INK_SAVE_DEBOUNCE_MS = 380;
 
 const storageKeyOf = (userId: string, lessonId: string) => `${KRU_INK_PREFIX}${userId}.${lessonId}`;
 
-/** In-memory fallback for native runtimes without globalThis.localStorage. */
-const memoryInkStore = new Map<string, string>();
+/** Cache compiled Skia paths per immutable committed stroke so redraws never re-parse SVG strings. */
+const skiaPathCache = new WeakMap<InkStroke, SkPath | null>();
 
-function getLocalStorage(): Storage | null {
-  try {
-    return typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage ? globalThis.localStorage : null;
-  } catch {
+function getSkiaPath(stroke: InkStroke): SkPath | null {
+  if (skiaPathCache.has(stroke)) return skiaPathCache.get(stroke) ?? null;
+  const d = strokePath(stroke.points);
+  if (!d) {
+    skiaPathCache.set(stroke, null);
     return null;
   }
+  const parsed = Skia.Path.MakeFromSVGString(d);
+  skiaPathCache.set(stroke, parsed);
+  return parsed;
 }
 
-function readStoredInk(storageKey: string): InkPage {
+async function readStoredInk(storageKey: string): Promise<InkPage> {
   try {
-    const raw = getLocalStorage()?.getItem(storageKey) ?? memoryInkStore.get(storageKey) ?? null;
+    const raw = await readNativeItem(storageKey);
     if (!raw) return EMPTY_PAGE;
     const doc = parseInk(JSON.parse(raw));
     return { strokes: doc.strokes, items: doc.items ?? [] };
@@ -108,7 +114,7 @@ function readStoredInk(storageKey: string): InkPage {
   }
 }
 
-function writeStoredInk(storageKey: string, page: InkPage): boolean {
+async function writeStoredInk(storageKey: string, page: InkPage): Promise<boolean> {
   const payload: InkDoc = {
     v: 1,
     strokes: page.strokes,
@@ -116,25 +122,14 @@ function writeStoredInk(storageKey: string, page: InkPage): boolean {
   };
   const hasContent = page.strokes.length > 0 || page.items.length > 0;
   try {
-    const ls = getLocalStorage();
     if (hasContent) {
-      const json = JSON.stringify(payload);
-      memoryInkStore.set(storageKey, json);
-      ls?.setItem(storageKey, json);
+      await writeNativeItem(storageKey, JSON.stringify(payload));
     } else {
-      memoryInkStore.delete(storageKey);
-      ls?.removeItem(storageKey);
+      await removeNativeItem(storageKey);
     }
     return true;
   } catch {
     return false;
-  }
-}
-
-function clearMemoryInkForUser(userId: string) {
-  const prefix = `${KRU_INK_PREFIX}${userId}.`;
-  for (const k of memoryInkStore.keys()) {
-    if (k.startsWith(prefix)) memoryInkStore.delete(k);
   }
 }
 
@@ -235,17 +230,55 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
   sizeRef.current = canvasSize;
   isTabletRef.current = isTablet;
 
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSaveRef = useRef<{ storageKey: string; page: InkPage; userId: string } | null>(null);
+  const skipSaveRef = useRef(false);
+
+  const flushInkSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const target = pendingSaveRef.current;
+    if (!target) return;
+    pendingSaveRef.current = null;
+    if (kruWritesBlocked(target.userId)) return;
+    void writeStoredInk(target.storageKey, target.page).then((ok) => {
+      if (!ok && !warned.current) {
+        warned.current = true;
+        showToast('บันทึกลายมือไว้ในเครื่องนี้ไม่ได้ ลายมือจะหายเมื่อปิดหน้านี้', 'error');
+      }
+    });
+  }, []);
+
+  useEffect(() => () => flushInkSave(), [flushInkSave]);
+
   useEffect(() => {
-    setHist({ past: [], present: readStoredInk(storageKey) });
-    setLoadedFor(storageKey);
-  }, [storageKey]);
+    flushInkSave();
+    let cancelled = false;
+    setLoadedFor(null);
+    void readStoredInk(storageKey).then((loadedPage) => {
+      if (cancelled || wasDeleted(userId)) return;
+      skipSaveRef.current = true;
+      setHist({ past: [], present: loadedPage });
+      setLoadedFor(storageKey);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [storageKey, userId, flushInkSave]);
 
   // Account deletion safety (matches ink.web.tsx).
   useEffect(
     () =>
       onAccountDeleted(() => {
         if (!wasDeleted(userId)) return;
-        clearMemoryInkForUser(userId);
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        pendingSaveRef.current = null;
+        void removeNativeKeysByPrefix(`${KRU_INK_PREFIX}${userId}.`).catch(() => undefined);
         setHist({ past: [], present: EMPTY_PAGE });
         setLive(null);
         drawingRef.current = null;
@@ -264,17 +297,24 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
 
   useEffect(() => {
     if (loadedFor !== storageKey) return;
+    if (skipSaveRef.current) {
+      skipSaveRef.current = false;
+      return;
+    }
     if (kruWritesBlocked(userId)) {
       withheld.current = true;
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      pendingSaveRef.current = null;
       return;
     }
     withheld.current = false;
-    const ok = writeStoredInk(storageKey, page);
-    if (!ok && !warned.current) {
-      warned.current = true;
-      showToast('บันทึกลายมือไว้ในเครื่องนี้ไม่ได้ ลายมือจะหายเมื่อปิดหน้านี้', 'error');
-    }
-  }, [page, storageKey, loadedFor, userId, writeCheck]);
+    pendingSaveRef.current = { storageKey, page, userId };
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(flushInkSave, INK_SAVE_DEBOUNCE_MS);
+  }, [page, storageKey, loadedFor, userId, writeCheck, flushInkSave]);
 
   const setStrokes = useCallback((strokes: InkStroke[]) => {
     setHist((h) => ({ ...h, present: { ...h.present, strokes } }));
@@ -474,9 +514,10 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
   const exitWriting = useCallback(() => {
     setShowPalette(false);
     setShowPens(false);
+    flushInkSave();
     onWritingChange(false);
     showToast('บันทึกแล้ว');
-  }, [onWritingChange]);
+  }, [onWritingChange, flushInkSave]);
 
   const visibleStrokes = useMemo(
     () => page.strokes.filter((s) => inkFits(s, canvasSize.width, canvasSize.height)),
@@ -511,23 +552,7 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
                 />
               ))
             : null}
-          {visibleStrokes.map((s, idx) => {
-            const d = strokePath(s.points);
-            if (!d) return null;
-            return (
-              <Path
-                key={`s-${idx}`}
-                path={d}
-                style="stroke"
-                strokeWidth={s.size}
-                strokeCap="round"
-                strokeJoin="round"
-                color={s.color}
-                opacity={strokeOpacity(s)}
-                blendMode={s.tool === 'highlighter' ? 'multiply' : 'srcOver'}
-              />
-            );
-          })}
+          <CommittedSkiaStrokes strokes={visibleStrokes} />
           {live ? (
             <Path
               path={strokePath(live.points)}
@@ -816,6 +841,34 @@ export function LessonInk({ userId, lessonId, title, writing, onWritingChange, e
     </GestureHandlerRootView>
   );
 }
+
+const CommittedSkiaStrokes = memo(function CommittedSkiaStrokes({
+  strokes,
+}: {
+  strokes: readonly InkStroke[];
+}) {
+  return (
+    <>
+      {strokes.map((s, idx) => {
+        const path = getSkiaPath(s);
+        if (!path) return null;
+        return (
+          <Path
+            key={`s-${idx}`}
+            path={path}
+            style="stroke"
+            strokeWidth={s.size}
+            strokeCap="round"
+            strokeJoin="round"
+            color={s.color}
+            opacity={strokeOpacity(s)}
+            blendMode={s.tool === 'highlighter' ? 'multiply' : 'srcOver'}
+          />
+        );
+      })}
+    </>
+  );
+});
 
 const styles = StyleSheet.create({
   root: {

@@ -57,6 +57,12 @@ jobs:
           # apps/app/dist is not built in this job; the built-bundle scan runs with CI=true in `web-build`.
           CI: "false"
         run: bun run test
+      - name: Script and app unit tests and content catalogue checks
+        run: |
+          set -euo pipefail
+          bun test scripts apps/app/src
+          bun run scripts/verify-lesson-guide.ts
+          bun run scripts/verify-question-catalogues.ts
 
   test-worker:
     name: test (worker)
@@ -154,13 +160,31 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/admin/.next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}-${{ github.sha }}
+          key: next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.ts', 'apps/admin/package.json') }}
           restore-keys: |
-            next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}-
-      - name: Admin types and Next.js build
-        run: |
-          (cd apps/admin && bunx wrangler types --config wrangler.jsonc)
-          bun run --filter @beeready/admin build
+            next-${{ runner.os }}-
+      # `bun run build` in @beeready/admin generates Wrangler types before `next build --webpack`.
+      - name: Admin Next.js build
+        if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
+        run: bun run --filter @beeready/admin build
+      # On main push/dispatch, build OpenNext once here so deploy-admin-dev reuses the bundle
+      # without running a second Next.js build (remote bindings are disabled during build).
+      - name: Admin OpenNext build
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        working-directory: apps/admin
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          CF_SEND_TELEMETRY: "false"
+        run: bunx opennextjs-cloudflare build
+      - name: Keep the OpenNext bundle for the dev deploy
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: admin-open-next
+          path: apps/admin/.open-next
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
 
   build:
     name: build
@@ -270,9 +294,9 @@ jobs:
       mode: dev
       web-artifact: web-dist
       smoke-scope: core
-    # The called job reads CLOUDFLARE_API_TOKEN from its environment's secrets; a reusable workflow
-    # sees environment secrets only when the caller inherits secrets.
-    secrets: inherit
+    # Forward only the secret deploy-app.yml consumes; the called job resolves the dev environment secret.
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   # The admin is deployed with Wrangler and OpenNext, not cf (see ADMIN.md, "Dev deployment").
   deploy-admin-dev:
@@ -312,28 +336,17 @@ jobs:
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           HAS_ACCESS: ${{ secrets.CF_ACCESS_CLIENT_ID != '' && secrets.CF_ACCESS_CLIENT_SECRET != '' }}
         run: |
+          set -euo pipefail
           [[ "$HAS_TOKEN" == true ]] || { echo "::error::CLOUDFLARE_API_TOKEN is not set in the dev environment."; exit 1; }
           [[ "$HAS_ACCESS" == true ]] || { echo "::error::CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET are not set in the dev environment."; exit 1; }
       - if: env.DEPLOY == 'true'
         uses: ./.github/actions/setup
-      # next build type-checks against generated Wrangler types (gitignored).
-      - name: Worker types for the Next.js build
+      - name: OpenNext bundle from CI
         if: env.DEPLOY == 'true'
-        working-directory: apps/admin
-        run: bunx wrangler types --config wrangler.jsonc
-      - name: Restore Next.js build cache
-        if: env.DEPLOY == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: apps/admin/.next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}-${{ github.sha }}
-          restore-keys: |
-            next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}-
-      # Build before migrating remote D1 so a broken build never mutates the database.
-      - name: Build beeready-admin-dev (OpenNext)
-        if: env.DEPLOY == 'true'
-        working-directory: apps/admin
-        run: bunx opennextjs-cloudflare build
+          name: admin-open-next
+          path: apps/admin/.open-next
       # Recorded before the migrations: from here on, a failure leaves the dev admin pending.
       - name: Record the release as deploying
         if: env.DEPLOY == 'true'

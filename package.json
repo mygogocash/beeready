@@ -12,8 +12,7 @@
   },
   "workspaces": [
     "apps/*",
-    "packages/*",
-    "experiments/*"
+    "packages/*"
   ],
   "trustedDependencies": [
     "esbuild",
@@ -24,7 +23,7 @@
     "app:export": "bun run --filter @beeready/app export:web",
     "worker:dev": "bun run --filter @beeready/worker dev",
     "build": "bun run app:export",
-    "typecheck": "bun run --filter '*' typecheck",
+    "typecheck": "bun run --filter '*' typecheck && tsc --noEmit -p tsconfig.tooling.json",
     "packs": "bun scripts/build-packs.ts",
     "packs:check": "bun scripts/build-packs.ts --check",
     "scenes": "bun scripts/build-scenes.ts",

@@ -3,7 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { saveSetting } from "../src/kru/settings";
-import { notify, runNoticeJob, savePrefs } from "../src/notices";
+import { type NoticeQueueMessage, handleNoticeQueue, notify, patchPrefs, runNoticeJob, savePrefs, savePushToken } from "../src/notices";
 import type { UserProgress } from "../src/progress-do";
 import { Client } from "./helpers";
 
@@ -190,5 +190,140 @@ describe("notifications", () => {
 		expect(del.status, JSON.stringify(del.body)).toBe(200);
 		expect(await env.DB.prepare("SELECT COUNT(*) AS c FROM notice WHERE user_id = ?").bind(userId).first("c")).toBe(0);
 		expect(await env.DB.prepare("SELECT COUNT(*) AS c FROM notice_pref WHERE user_id = ?").bind(userId).first("c")).toBe(0);
+	});
+
+	it("keeps nudge_on in sync, returns merged prefs from patchPrefs, and caps push tokens at 10", async () => {
+		const { userId } = await signUp();
+		await savePrefs(env.DB, userId, { ...DEFAULT_NOTICE_PREFS, nudge: false });
+		expect(await env.DB.prepare("SELECT nudge_on FROM notice_pref WHERE user_id = ?").bind(userId).first("nudge_on")).toBe(0);
+		const merged = await patchPrefs(env.DB, userId, { ...DEFAULT_NOTICE_PREFS, nudge: true }, { nudge: true });
+		expect(merged.nudge).toBe(true);
+		expect(await env.DB.prepare("SELECT nudge_on FROM notice_pref WHERE user_id = ?").bind(userId).first("nudge_on")).toBe(1);
+		const base = Date.now();
+		for (let i = 0; i < 12; i++) {
+			await savePushToken(env.DB, userId, `ExponentPushToken[token_${String(i).padStart(8, "0")}]`, "ios", base + i * 1000);
+		}
+		const kept = (await env.DB.prepare("SELECT token FROM push_token WHERE user_id = ? ORDER BY updated_at ASC").bind(userId).all<{ token: string }>()).results;
+		expect(kept).toHaveLength(10);
+		expect(kept[0]!.token).toBe("ExponentPushToken[token_00000002]");
+		expect(kept[9]!.token).toBe("ExponentPushToken[token_00000011]");
+	});
+
+	it("batches Expo push messages across users in runNoticeJob and filters nudges by nudge_on", async () => {
+		const now = bkk("2026-12-31", "10:00");
+		const idleAt = now - 6 * 86_400_000;
+		const ids = ["nudge_batch_on_1", "nudge_batch_on_2", "nudge_batch_off"];
+		await env.DB.batch([
+			...ids.map((id) =>
+				env.DB.prepare("INSERT INTO user (id, name, email, email_verified, created_at, updated_at, is_anonymous) VALUES (?, 'N', ?, 1, ?, ?, 0)").bind(id, `${id}@example.com`, idleAt, idleAt),
+			),
+			...ids.map((id) =>
+				env.DB.prepare("INSERT INTO set_run (set_id, user_id, finished_at) VALUES ('s1', ?, ?)").bind(id, idleAt),
+			),
+			env.DB.prepare("INSERT INTO push_token (token, user_id, platform, updated_at) VALUES ('ExponentPushToken[batch_user_001]', 'nudge_batch_on_1', 'ios', ?)").bind(now),
+			env.DB.prepare("INSERT INTO push_token (token, user_id, platform, updated_at) VALUES ('ExponentPushToken[batch_user_002]', 'nudge_batch_on_2', 'ios', ?)").bind(now),
+			env.DB.prepare(
+				"INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, nudge_on, updated_at) VALUES ('nudge_batch_off', ?, 1, 1170, 0, 1320, 420, 0, ?)",
+			).bind(JSON.stringify({ ...DEFAULT_NOTICE_PREFS, nudge: false, quiet: false }), now),
+		]);
+		const origFetch = globalThis.fetch;
+		const expoBodies: unknown[][] = [];
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input).includes("exp.host")) {
+				expoBodies.push(JSON.parse(String(init?.body ?? "[]")) as unknown[]);
+				return new Response(JSON.stringify({ data: [{ status: "ok" }, { status: "ok" }] }), { status: 200, headers: { "content-type": "application/json" } });
+			}
+			return origFetch(input, init);
+		}) as typeof fetch;
+		try {
+			await runNoticeJob(env, ns, now);
+		} finally {
+			globalThis.fetch = origFetch;
+		}
+		expect((await inbox("nudge_batch_on_1")).filter((x) => x.kind === "nudge")).toHaveLength(1);
+		expect((await inbox("nudge_batch_on_2")).filter((x) => x.kind === "nudge")).toHaveLength(1);
+		expect((await inbox("nudge_batch_off")).filter((x) => x.kind === "nudge")).toHaveLength(0);
+		expect(expoBodies).toHaveLength(1);
+		expect(expoBodies[0]).toHaveLength(2);
+	});
+
+	it("enqueues batches of <=100 via NOTICE_QUEUE when bound and delivers them via handleNoticeQueue", async () => {
+		const day = "2027-01-02";
+		const now = bkk(day, "14:00");
+		const stmts: D1PreparedStatement[] = [];
+		for (let i = 0; i < 120; i++) {
+			const id = `q_study_${i}`;
+			stmts.push(
+				env.DB.prepare("INSERT INTO user (id, name, email, email_verified, created_at, updated_at, is_anonymous) VALUES (?, 'Q', ?, 1, ?, ?, 0)").bind(
+					id,
+					`${id}@example.com`,
+					now - 10_000,
+					now - 10_000,
+				),
+				env.DB.prepare(
+					"INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at) VALUES (?, ?, 1, ?, 0, 1320, 480, ?)",
+				).bind(
+					id,
+					JSON.stringify({ ...DEFAULT_NOTICE_PREFS, studyAt: "14:00", quiet: false }),
+					14 * 60,
+					now,
+				),
+			);
+		}
+		for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
+
+		const batches: { body: NoticeQueueMessage }[][] = [];
+		const fakeQueue = {
+			async sendBatch(items: Iterable<{ body: NoticeQueueMessage }>) {
+				batches.push([...items]);
+			},
+		} as unknown as Queue<NoticeQueueMessage>;
+
+		const stats = await runNoticeJob({ ...env, NOTICE_QUEUE: fakeQueue }, ns, now);
+		expect(stats.study).toBe(120);
+		expect(batches).toHaveLength(2);
+		expect(batches[0]).toHaveLength(100);
+		expect(batches[1]).toHaveLength(20);
+		// Enqueued messages were NOT delivered inline yet.
+		expect(await inbox("q_study_0")).toHaveLength(0);
+
+		// Consume a valid message, an invalid poison message, and verify ack().
+		const acked: string[] = [];
+		const retried: string[] = [];
+		const firstMsg = batches[0]![0]!.body;
+		const secondMsg = batches[0]![1]!.body;
+		const fakeBatch = {
+			messages: [
+				{ id: "m1", body: firstMsg, ack: () => acked.push("m1"), retry: () => retried.push("m1") },
+				{ id: "m2", body: { ...secondMsg, inboxOnly: true }, ack: () => acked.push("m2"), retry: () => retried.push("m2") },
+				{ id: "m-bad", body: null as unknown as NoticeQueueMessage, ack: () => acked.push("m-bad"), retry: () => retried.push("m-bad") },
+			],
+		} as unknown as MessageBatch<NoticeQueueMessage>;
+		await handleNoticeQueue(fakeBatch, env, ns);
+		expect(acked).toEqual(expect.arrayContaining(["m1", "m2", "m-bad"]));
+		expect(retried).toEqual([]);
+		expect((await inbox("q_study_0")).filter((x) => x.kind === "study")).toHaveLength(1);
+		expect((await inbox("q_study_1")).filter((x) => x.kind === "study")).toHaveLength(1);
+
+		// D1 error during delivery triggers retry().
+		const brokenEnv = {
+			...env,
+			DB: {
+				prepare() {
+					throw new Error("d1 down");
+				},
+				batch() {
+					throw new Error("d1 down");
+				},
+			} as unknown as D1Database,
+		};
+		const retryIds: string[] = [];
+		await handleNoticeQueue(
+			{
+				messages: [{ id: "m-retry", body: batches[0]![2]!.body, ack: () => {}, retry: () => retryIds.push("m-retry") }],
+			} as unknown as MessageBatch<NoticeQueueMessage>,
+			brokenEnv,
+		);
+		expect(retryIds).toEqual(["m-retry"]);
 	});
 });

@@ -69,7 +69,9 @@ describe('syncPacks', () => {
       expect(existsSync(removedDir)).toBe(false);
       expect(existsSync(catalogPath)).toBe(true);
 
-      const writtenPack = JSON.parse(readFileSync(join(root, 'apps/app/public/packs/exam-a/s1.json'), 'utf8'));
+      const writtenText = readFileSync(join(root, 'apps/app/public/packs/exam-a/s1.json'), 'utf8');
+      expect(writtenText).not.toContain('\n  ');
+      const writtenPack = JSON.parse(writtenText);
       expect(writtenPack.questions[0].answerIndex).toBeUndefined();
       expect(writtenPack.questions[0].explanation).toBeUndefined();
 
@@ -79,6 +81,20 @@ describe('syncPacks', () => {
       const orphanCheck = syncPacks({ root, check: true });
       expect(orphanCheck.problems).toHaveLength(1);
       expect(orphanCheck.problems[0]).toContain('orphan.json');
+    });
+  });
+
+  it('rejects catalog paths that escape packs/ or contain traversal', () => {
+    withTempRepo((root) => {
+      for (const badPath of ['../secret.json', 'packs/../secret.json', 'other/s1.json', 'packs/catalog.v1.json', 'packs/a\\b.json', '//etc/passwd.json']) {
+        writeFileSync(
+          join(root, 'apps/app/public/packs/catalog.v1.json'),
+          JSON.stringify({
+            exams: [{ id: 'exam-a', subjects: [{ id: 's1', pack: badPath }] }],
+          }),
+        );
+        expect(() => syncPacks({ root, check: false })).toThrow();
+      }
     });
   });
 });

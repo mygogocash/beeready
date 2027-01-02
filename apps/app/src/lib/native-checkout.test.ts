@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import type { PaymentRow } from '@beeready/shared';
 
 // react-native ships Flow source that bun cannot parse; the module only needs Platform.OS.
-mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
+mock.module('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }));
 
 let mod: typeof import('./native-checkout');
 beforeAll(async () => {
@@ -75,6 +75,14 @@ describe('parseBeeReadyReturnUrl', () => {
     'beeready://kru//evil',
     'beeready:///kru/plans',
     'beeready://kru@evil/plans',
+    'beeready://kru/ui-kit',
+    'beeready://kru/ui-kit/',
+    'beeready://kru/ui-kit?x=1',
+    'beeready://kru/%75i-kit',
+    'beeready://kru/checkout',
+    'beeready://kru/checkout?plan=year',
+    'beeready://kru/unknown',
+    'beeready://kru/plans/extra',
     '//kru/plans',
     '/kru/plans',
     '',

@@ -2,7 +2,7 @@ import type { Catalog } from '@beeready/shared'
 import type { Payload, PayloadRequest } from 'payload'
 
 import { type CmsQuestion, planExport } from '@/lib/packs'
-import { SOURCE_PACKS } from '@/lib/source-packs'
+import { loadSourcePacks } from '@/lib/source-packs'
 import catalogJson from '../../../app/public/packs/catalog.v1.json'
 
 /**
@@ -14,32 +14,35 @@ import catalogJson from '../../../app/public/packs/catalog.v1.json'
 export async function exportPreview(payload: Payload, user: PayloadRequest['user'], subjectId?: string | null) {
   const catalog = catalogJson as unknown as Catalog
   const catalogExamIds = catalog.exams.map((exam) => exam.id)
-  const rows = await payload.find({
-    user,
-    overrideAccess: false,
-    collection: 'questions',
-    where: {
-      status: { equals: 'published' },
-      'exam.examId': { in: catalogExamIds },
-      ...(subjectId ? { 'subject.subjectId': { equals: subjectId }, mock: { exists: false } } : {}),
-    },
-    pagination: false,
-    depth: 1,
-    select: {
-      questionId: true,
-      stem: true,
-      passage: true,
-      table: true,
-      choices: true,
-      explanation: true,
-      hint: true,
-      exam: true,
-      subject: true,
-      topic: true,
-      mock: true,
-    },
-  })
-  const plan = planExport(catalog, (path) => SOURCE_PACKS[path], rows.docs as unknown as CmsQuestion[])
+  const [rows, sourcePacks] = await Promise.all([
+    payload.find({
+      user,
+      overrideAccess: false,
+      collection: 'questions',
+      where: {
+        status: { equals: 'published' },
+        'exam.examId': { in: catalogExamIds },
+        ...(subjectId ? { 'subject.subjectId': { equals: subjectId }, mock: { exists: false } } : {}),
+      },
+      pagination: false,
+      depth: 1,
+      select: {
+        questionId: true,
+        stem: true,
+        passage: true,
+        table: true,
+        choices: true,
+        explanation: true,
+        hint: true,
+        exam: true,
+        subject: true,
+        topic: true,
+        mock: true,
+      },
+    }),
+    loadSourcePacks(),
+  ])
+  const plan = planExport(catalog, (path) => sourcePacks[path], rows.docs as unknown as CmsQuestion[])
   return {
     published: rows.docs.length,
     catalogVersion: plan.catalog.version,

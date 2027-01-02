@@ -31,6 +31,7 @@ export function setProblems(questionIds: unknown): string[] {
  */
 export const PracticeSets: CollectionConfig = {
   slug: 'practice-sets',
+  disableDuplicate: true,
   admin: { useAsTitle: 'setId', defaultColumns: ['setId', 'title', 'status'] },
   access: {
     read: anyRole,

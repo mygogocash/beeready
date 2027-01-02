@@ -118,7 +118,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
       const sent = [...changed.current]
       const sentQuestionId = v.questionId.trim()
       const res = await saveQuestion(id, v, sent, shown)
-      if (!res.ok) return setError(res.error)
+      if (!res.ok) return setError(res.error ?? OFFLINE)
       const newId = res.data!.id as number
       const created = id == null
       setId(newId)
@@ -143,7 +143,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
   function move(to: Status) {
     const go = async (qid: number, at: string) => {
       const res = await moveQuestion(qid, to, at)
-      if (!res.ok) return setError(res.error)
+      if (!res.ok) return setError(res.error ?? OFFLINE)
       setShown((res.data as { version?: string } | undefined)?.version ?? null)
       setSaved(to === 'in-review' ? 'ส่งตรวจแล้ว' : to === 'published' ? 'เผยแพร่แล้ว' : 'กลับเป็นฉบับร่างแล้ว')
       router.refresh()
@@ -155,7 +155,7 @@ export function QuestionForm({ id: initialId, status, role, isAuthor, authorLabe
   function remove() {
     attempt(async () => {
       const res = await deleteQuestion(id!, storedQuestionId, shown ?? '')
-      if (!res.ok) return setError(res.error)
+      if (!res.ok) return setError(res.error ?? OFFLINE)
       router.replace('/questions')
       router.refresh()
     })

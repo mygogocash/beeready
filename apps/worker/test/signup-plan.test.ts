@@ -83,4 +83,24 @@ describe("the plan picked on a package card", () => {
 		expect((await client.post("/api/billing/signup-plan", { plan: "week" })).status).toBe(400);
 		expect((await client.request("POST", "/api/billing/signup-plan", undefined, { raw: JSON.stringify({ plan: "year", pad: "x".repeat(4097) }) })).status).toBe(413);
 	});
+
+	it("returns 429 when BILLING_LIMIT rejects", async () => {
+		const { client } = await newUser("a7");
+		const { createExecutionContext, waitOnExecutionContext } = await import("cloudflare:test");
+		const worker = (await import("../src/index")).default;
+		const { ORIGIN } = await import("./helpers");
+		const ctx = createExecutionContext();
+		const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+		const res = await worker.fetch(
+			new Request(`${ORIGIN}/api/billing/signup-plan`, {
+				method: "POST",
+				headers: { "content-type": "application/json", cookie, origin: ORIGIN },
+				body: JSON.stringify({ plan: "free" }),
+			}) as Parameters<typeof worker.fetch>[0],
+			{ ...(env as unknown as Parameters<typeof worker.fetch>[1]), BILLING_LIMIT: { limit: async () => ({ success: false }) } },
+			ctx,
+		);
+		await waitOnExecutionContext(ctx);
+		expect(res.status).toBe(429);
+	});
 });

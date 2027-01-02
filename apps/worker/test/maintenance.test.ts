@@ -3,7 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 
 import worker from "../src/index";
-import { MAINTENANCE_RETRY_AFTER, maintenanceOn } from "../src/maintenance";
+import { MAINTENANCE_CSP, MAINTENANCE_RETRY_AFTER, maintenanceOn } from "../src/maintenance";
 import { ORIGIN, signInGuest } from "./helpers";
 
 type Env = Parameters<typeof worker.fetch>[1];
@@ -27,6 +27,7 @@ describe("maintenance mode", () => {
 			expect(res.headers.get("retry-after")).toBe(String(MAINTENANCE_RETRY_AFTER));
 			expect(res.headers.get("cache-control")).toBe("no-store");
 			expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+			expect(res.headers.get("content-security-policy")).toBe(MAINTENANCE_CSP);
 			const html = await res.text();
 			expect(html).toContain('<html lang="th">');
 			expect(html).toContain("ปิดปรับปรุงชั่วคราว");

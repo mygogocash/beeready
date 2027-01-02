@@ -1,4 +1,5 @@
-import { PORTFOLIO_NOTE, PORTFOLIO_SECTIONS, kruPart, portfolioPct, sectionDone } from '@beeready/shared';
+import { kruPart } from '@beeready/shared';
+import { PORTFOLIO_NOTE, PORTFOLIO_SECTIONS, portfolioPct, sectionDone } from '@beeready/shared/kru/portfolio';
 import { View } from 'react-native';
 
 import { Button, Card, DarkStrip, Loading, NumberedRow, PartBannerCard, Pill, ProgressLine, Sticker, Text } from '@/components/bee';

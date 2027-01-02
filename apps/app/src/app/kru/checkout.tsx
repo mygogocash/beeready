@@ -310,6 +310,63 @@ function InfoRow({ label, value, testID }: { label: string; value: string; testI
   );
 }
 
+/** Isolated 1 Hz countdown leaf so ticks never re-render the QR screen or Stripe tree. */
+function QrTimer({ endsAt, onExpire, testID }: { endsAt: number; onExpire: () => void; testID?: string }) {
+  const [left, setLeft] = useState(() => endsAt - Date.now());
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+  const expiredRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!endsAt) return;
+    let id: ReturnType<typeof setInterval> | null = null;
+    const stop = () => {
+      if (id) {
+        clearInterval(id);
+        id = null;
+      }
+    };
+    const tick = () => {
+      const ms = endsAt - Date.now();
+      setLeft(ms);
+      if (ms <= 0) {
+        stop();
+        if (expiredRef.current !== endsAt) {
+          expiredRef.current = endsAt;
+          onExpireRef.current();
+        }
+        return false;
+      }
+      return true;
+    };
+    const start = () => {
+      if (id) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!tick()) return;
+      id = setInterval(tick, 1000);
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') stop();
+      else start();
+    };
+    start();
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVis);
+    }
+    return () => {
+      stop();
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onVis);
+      }
+    };
+  }, [endsAt]);
+
+  if (left <= 0) return null;
+  return (
+    <PT className="text-center text-[17px] font-bold" testID={testID}>{`⏱ QR หมดอายุใน ${mmss(left)}`}</PT>
+  );
+}
+
 /**
  * Stripe PromptPay on the page (L, 2026-12-25): the QR sits in the payment frame with the receiver the
  * bank app will show, and the slip goes in right under it. Stripe confirms the payment and the webhook
@@ -327,7 +384,6 @@ function StripePromptPay({ plan, price, userId, email, savedEmail, until, paid, 
   const [qr, setQr] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
   const [qrEnd, setQrEnd] = useState(0);
-  const [left, setLeft] = useState(0);
   const [round, setRound] = useState(0);
   const [file, setFile] = useState<File | null>(null);
   const [slip, setSlip] = useState<'idle' | 'waiting' | 'sending' | 'sent' | 'failed'>('idle');
@@ -337,6 +393,7 @@ function StripePromptPay({ plan, price, userId, email, savedEmail, until, paid, 
   const aliveRef = useRef(true);
   const onPaidRef = useRef(onPaid);
   onPaidRef.current = onPaid;
+  const stopPollRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -349,6 +406,7 @@ function StripePromptPay({ plan, price, userId, email, savedEmail, until, paid, 
   useEffect(() => {
     if (!payEmail) return;
     let alive = true;
+    let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let check: (() => Promise<void>) | null = null;
     setPhase('loading');
@@ -356,13 +414,30 @@ function StripePromptPay({ plan, price, userId, email, savedEmail, until, paid, 
     setSaveNote(null);
 
     const wake = () => {
-      if (document.visibilityState === 'visible' && check) void check();
+      if (stopped || !alive) return;
+      if (document.visibilityState === 'hidden') {
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (check) {
+        void check();
+      }
     };
+    const stopPoll = () => {
+      stopped = true;
+      check = null;
+      clearTimeout(timer);
+      timer = undefined;
+      document.removeEventListener('visibilitychange', wake);
+    };
+    stopPollRef.current = stopPoll;
 
     (async () => {
       try {
-        const intent = await api.billingIntent(plan, userId, pendingPromptPay(userId, plan, price).key);
-        const { loadStripe } = await import('@stripe/stripe-js');
+        const [intent, { loadStripe }] = await Promise.all([
+          api.billingIntent(plan, userId, pendingPromptPay(userId, plan, price).key),
+          import('@stripe/stripe-js'),
+          import('qrcode-generator'),
+        ]);
         const stripe = await loadStripe(intent.publishableKey, { locale: 'th' });
         if (!alive) return;
         if (!stripe) throw new Error('stripe');
@@ -405,33 +480,42 @@ function StripePromptPay({ plan, price, userId, email, savedEmail, until, paid, 
         }
         const end = qrEndsAt();
         setQrEnd(end);
-        setLeft(end - Date.now());
+        if (end <= Date.now()) {
+          stopPoll();
+          setPhase('expired');
+          return;
+        }
         setPhase('qr');
 
         let checking = false;
         check = async () => {
-          if (checking) return;
+          if (checking || stopped || !alive || document.visibilityState === 'hidden') return;
           checking = true;
           clearTimeout(timer);
+          timer = undefined;
           const now = await stripe.retrievePaymentIntent(intent.clientSecret).catch(() => null);
           checking = false;
-          if (!alive) return;
+          if (!alive || stopped) return;
           const status = now?.paymentIntent?.status;
           if (status === 'succeeded') {
-            check = null;
+            stopPoll();
             onPaidRef.current(false);
             return;
           }
           // Stripe took the QR back (it expired, or the bank refused): this payment can get a new one.
           if (status === 'requires_payment_method' || status === 'canceled') {
-            check = null;
+            stopPoll();
             if (status === 'canceled') clearPendingPromptPay();
             setPhase('expired');
             return;
           }
-          timer = setTimeout(() => void check?.(), document.visibilityState === 'visible' ? POLL_MS : POLL_MS * 5);
+          if (document.visibilityState === 'visible') {
+            timer = setTimeout(() => void check?.(), POLL_MS);
+          }
         };
-        timer = setTimeout(() => void check?.(), POLL_MS);
+        if (document.visibilityState === 'visible') {
+          timer = setTimeout(() => void check?.(), POLL_MS);
+        }
         document.addEventListener('visibilitychange', wake);
       } catch (e) {
         if (!alive) return;
@@ -453,22 +537,15 @@ function StripePromptPay({ plan, price, userId, email, savedEmail, until, paid, 
     })();
     return () => {
       alive = false;
-      check = null;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', wake);
+      stopPoll();
+      if (stopPollRef.current === stopPoll) stopPollRef.current = null;
     };
   }, [plan, price, userId, email, payEmail, round]);
 
-  // The timer under the QR. Stripe is still asked after it ends, so a late payment is never missed.
-  useEffect(() => {
-    if (phase !== 'qr' || paid) return;
-    const t = setInterval(() => {
-      const ms = qrEnd - Date.now();
-      setLeft(ms);
-      if (ms <= 0) setPhase('expired');
-    }, 1000);
-    return () => clearInterval(t);
-  }, [phase, paid, qrEnd]);
+  const handleQrExpire = useCallback(() => {
+    stopPollRef.current?.();
+    setPhase('expired');
+  }, []);
 
   const upload = useCallback(async (f: File, id: string) => {
     setSlip('sending');
@@ -634,9 +711,7 @@ function StripePromptPay({ plan, price, userId, email, savedEmail, until, paid, 
                   {saveNote.text}
                 </PT>
               ) : null}
-              {phase === 'qr' ? (
-                <PT className="text-center text-[17px] font-bold" testID="checkout-spp-timer">{`⏱ QR หมดอายุใน ${mmss(Math.max(0, left))}`}</PT>
-              ) : null}
+              {phase === 'qr' ? <QrTimer endsAt={qrEnd} onExpire={handleQrExpire} testID="checkout-spp-timer" /> : null}
             </>
           ) : null}
         </View>
@@ -735,17 +810,18 @@ function CardPay({ cardOnly, plan, price, userId, email, onPaid, onWait }: { car
     }
     (async () => {
       try {
-        const intent = await api.billingIntent(plan, userId, key, cardOnly ? 'card' : undefined);
+        const [intent, { loadStripe }] = await Promise.all([
+          api.billingIntent(plan, userId, key, cardOnly ? 'card' : undefined),
+          import('@stripe/stripe-js'),
+        ]);
         if (!alive) return;
-        const { loadStripe } = await import('@stripe/stripe-js');
         const stripe = await loadStripe(intent.publishableKey, { locale: 'th' });
         if (!stripe || !alive) return;
         const elements = stripe.elements({
           clientSecret: intent.clientSecret,
-          fonts: [{ cssSrc: 'https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap' }],
           appearance: {
             theme: 'stripe',
-            variables: { fontFamily: 'Sarabun, sans-serif', colorPrimary: COCOA, colorText: COCOA, colorTextPlaceholder: '#b3a495', borderRadius: '14px', fontSizeBase: '17px', spacingUnit: '4px' },
+            variables: { fontFamily: 'Sarabun, "Noto Sans Thai", Thonburi, Tahoma, system-ui, sans-serif', colorPrimary: COCOA, colorText: COCOA, colorTextPlaceholder: '#b3a495', borderRadius: '14px', fontSizeBase: '17px', spacingUnit: '4px' },
             rules: {
               '.Input': { border: '1.5px solid #CDBBA6', boxShadow: 'none', padding: '14px 16px' },
               '.Input:focus': { border: `1.5px solid ${COCOA}`, boxShadow: '0 0 0 3px #D6EFFC' },
@@ -819,7 +895,7 @@ function CardPay({ cardOnly, plan, price, userId, email, onPaid, onWait }: { car
 function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: PromptPayOrder) => void; onReview: () => void }) {
   const [order, setOrder] = useState<PromptPayOrder | null>(null);
   const [qr, setQr] = useState<string | null>(null);
-  const [now, setNow] = useState(Date.now());
+  const [expired, setExpired] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [savingQr, setSavingQr] = useState(false);
@@ -851,7 +927,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
       if (!aliveRef.current || gen !== makeGen.current) return;
       setOrder(o);
       setQr(o.qrSvg ?? null);
-      setNow(Date.now());
+      setExpired(Date.now() >= o.qrExpiresAt);
       setFile(null);
     } catch (e) {
       if (!aliveRef.current || gen !== makeGen.current) return;
@@ -866,21 +942,9 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
   useEffect(() => {
     void make();
   }, [make]);
-  const orderExpiresAt = order?.qrExpiresAt ?? 0;
-  const orderStatus = order?.status;
-  useEffect(() => {
-    if (!orderExpiresAt || orderStatus === 'paid') return;
-    if (Date.now() >= orderExpiresAt) {
-      setNow(Date.now());
-      return;
-    }
-    const t = setInterval(() => {
-      const current = Date.now();
-      setNow(current);
-      if (current >= orderExpiresAt) clearInterval(t);
-    }, 1000);
-    return () => clearInterval(t);
-  }, [orderExpiresAt, orderStatus]);
+  const handleOrderExpire = useCallback(() => {
+    setExpired(true);
+  }, []);
 
   const choose = () => {
     if (typeof document === 'undefined') return;
@@ -956,7 +1020,6 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
   };
 
   if (!order) return error ? <PT className="mt-4 text-[15px] text-[#B42318]">{error}</PT> : <ActivityIndicator className="mt-6" color={COCOA} />;
-  const left = order.qrExpiresAt - now;
   const status = sending ? 'checking' : order.status;
 
   return (
@@ -965,7 +1028,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
         <View className="rounded-[8px] bg-[#113566] px-[14px] py-1">
           <PT className="text-[15px] font-bold text-white">PromptPay</PT>
         </View>
-        {left > 0 && qrDataUri ? (
+        {!expired && qrDataUri ? (
           <>
             <View className="h-[200px] w-[200px] rounded-[16px] border-[1.5px] border-cocoa-900 bg-white p-[10px]" testID="checkout-qr">
               <img src={qrDataUri} alt="PromptPay QR" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
@@ -997,7 +1060,7 @@ function PromptPayPay({ plan, onPaid, onReview }: { plan: PassPlan; onPaid: (o: 
           </View>
         )}
         <PT className="text-center text-[15px] md:text-[16px]">สแกนด้วยแอปธนาคารไหนก็ได้</PT>
-        {left > 0 ? <PT className="text-[17px] font-bold">{`⏱ QR หมดอายุใน ${mmss(left)}`}</PT> : null}
+        {!expired && status !== 'paid' ? <QrTimer endsAt={order.qrExpiresAt} onExpire={handleOrderExpire} /> : null}
       </View>
 
       <View className="mt-[18px] flex-row items-center gap-[10px]">
@@ -1126,7 +1189,20 @@ function CheckoutPageOpen({ status }: { status: ReturnType<typeof useBillingStat
   // date shown must not add the new days a second time.
   const endBefore = useRef<number | null | undefined>(undefined);
   const handledReturn = useRef<string | null>(null);
+  const aliveRef = useRef(true);
+  const waitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const meLoaded = Boolean(me);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      if (waitTimerRef.current) {
+        clearTimeout(waitTimerRef.current);
+        waitTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const native = isNativeCompanionMode();
 
@@ -1215,14 +1291,23 @@ function CheckoutPageOpen({ status }: { status: ReturnType<typeof useBillingStat
   // so the date and the header pill are the real ones.
   const waitForPass = async () => {
     for (let i = 0; i < 6; i++) {
+      if (!aliveRef.current) return;
       await refreshKruMe().catch(() => undefined);
+      if (!aliveRef.current) return;
       const cur = getKruMe();
       const end = cur?.passUntil ?? cur?.trial.passUntil ?? null;
       if (end !== null && end > Date.now() && end !== endBefore.current) {
         setUntil(end);
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (i < 5) {
+        await new Promise<void>((resolve) => {
+          waitTimerRef.current = setTimeout(() => {
+            waitTimerRef.current = null;
+            resolve();
+          }, 2000);
+        });
+      }
     }
   };
 

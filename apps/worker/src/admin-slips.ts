@@ -9,11 +9,11 @@
 import { SLIP_MAX_BYTES, type PassPlan } from '@beeready/shared';
 import type { Hono } from 'hono';
 
-import { bangkokStarts, requireAdminToken } from './admin-stats';
+import { bangkokStarts, logAdminAudit, requireAdminToken } from './admin-stats';
 import { grantPassStatements } from './billing';
 import type { Env } from './env';
 import { detectSlipImageType, readBytesLimited } from './http';
-import { deleteSlipObject, ID_RE, SLIP_TYPES } from './promptpay';
+import { deleteSlipObject, ID_RE, safeSlipKey, SLIP_TYPES, slipResponse } from './promptpay';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 const DAY = 86_400_000;
@@ -86,30 +86,59 @@ export async function slipQueue(env: Env, tab: SlipTab, days: number | null, now
   const db = env.DB;
   const since = days ? now - days * DAY : 0;
   const { month } = bangkokStarts(now);
-  const count = (t: SlipTab) =>
-    db.prepare(`SELECT COUNT(*) AS n FROM pp_order o WHERE ${TAB_SQL[t]}${OPEN_TABS.includes(t) ? '' : ' AND o.created_at >= ?1'}`).bind(...(OPEN_TABS.includes(t) ? [] : [since]));
-  const [rows, ...rest] = await db.batch([
-    db.prepare(`${SELECT} WHERE ${TAB_SQL[tab]}${OPEN_TABS.includes(tab) ? '' : ' AND o.created_at >= ?1'} ORDER BY o.created_at ${OPEN_TABS.includes(tab) ? 'ASC' : 'DESC'} LIMIT 200`).bind(...(OPEN_TABS.includes(tab) ? [] : [since])),
-    ...SLIP_TABS.map(count),
+  const windowFrom = Math.min(since, month);
+  const [rows, openAgg, periodAgg] = await db.batch([
+    db
+      .prepare(
+        `${SELECT} WHERE ${TAB_SQL[tab]}${OPEN_TABS.includes(tab) ? '' : ' AND o.created_at >= ?1'} ORDER BY o.created_at ${OPEN_TABS.includes(tab) ? 'ASC' : 'DESC'} LIMIT 200`,
+      )
+      .bind(...(OPEN_TABS.includes(tab) ? [] : [since])),
     db.prepare(
-      `SELECT COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_thb END), 0) AS total,
-              SUM(status = 'paid') AS orders,
-              SUM(status = 'paid' AND decided_by IS NULL) AS auto,
-              SUM(status = 'paid' AND decided_by IS NOT NULL) AS team,
-              SUM(status = 'rejected' AND (decided_by IS NOT NULL OR reason = 'refunded')) AS closed
-       FROM pp_order WHERE created_at >= ?1 AND status != 'open'`,
-    ).bind(month),
-    db.prepare(`SELECT MIN(created_at) AS t FROM pp_order o WHERE ${TAB_SQL.review} OR ${TAB_SQL.mismatch}`),
+      `SELECT COALESCE(SUM(CASE WHEN ${TAB_SQL.review} THEN 1 ELSE 0 END), 0) AS review,
+              COALESCE(SUM(CASE WHEN ${TAB_SQL.mismatch} THEN 1 ELSE 0 END), 0) AS mismatch,
+              MIN(o.created_at) AS oldest
+       FROM pp_order o
+       WHERE ${TAB_SQL.review} OR ${TAB_SQL.mismatch}`,
+    ),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(CASE WHEN o.created_at >= ?1 AND ${TAB_SQL.auto} THEN 1 ELSE 0 END), 0) AS auto_c,
+                COALESCE(SUM(CASE WHEN o.created_at >= ?1 AND ${TAB_SQL.team} THEN 1 ELSE 0 END), 0) AS team_c,
+                COALESCE(SUM(CASE WHEN o.created_at >= ?1 AND ${TAB_SQL.closed} THEN 1 ELSE 0 END), 0) AS closed_c,
+                COALESCE(SUM(CASE WHEN o.created_at >= ?2 AND o.status = 'paid' THEN o.amount_thb ELSE 0 END), 0) AS m_total,
+                COALESCE(SUM(CASE WHEN o.created_at >= ?2 AND o.status = 'paid' THEN 1 ELSE 0 END), 0) AS m_orders,
+                COALESCE(SUM(CASE WHEN o.created_at >= ?2 AND o.status = 'paid' AND o.decided_by IS NULL THEN 1 ELSE 0 END), 0) AS m_auto,
+                COALESCE(SUM(CASE WHEN o.created_at >= ?2 AND o.status = 'paid' AND o.decided_by IS NOT NULL THEN 1 ELSE 0 END), 0) AS m_team,
+                COALESCE(SUM(CASE WHEN o.created_at >= ?2 AND o.status = 'rejected' AND (o.decided_by IS NOT NULL OR o.reason = 'refunded') THEN 1 ELSE 0 END), 0) AS m_closed
+         FROM pp_order o
+         WHERE o.created_at >= ?3 AND o.status != 'open'`,
+      )
+      .bind(since, month, windowFrom),
   ]);
-  const counts = Object.fromEntries(SLIP_TABS.map((t, i) => [t, ((rest[i]!.results[0] as { n: number } | undefined)?.n ?? 0)])) as Record<SlipTab, number>;
-  const m = rest[SLIP_TABS.length]!.results[0] as { total: number; orders: number | null; auto: number | null; team: number | null; closed: number | null };
-  const oldest = (rest[SLIP_TABS.length + 1]!.results[0] as { t: number | null } | undefined)?.t ?? null;
+  const oa = (openAgg!.results[0] as { review: number; mismatch: number; oldest: number | null } | undefined) ?? { review: 0, mismatch: 0, oldest: null };
+  const pa = (periodAgg!.results[0] as { auto_c: number; team_c: number; closed_c: number; m_total: number; m_orders: number; m_auto: number; m_team: number; m_closed: number } | undefined) ?? {
+    auto_c: 0,
+    team_c: 0,
+    closed_c: 0,
+    m_total: 0,
+    m_orders: 0,
+    m_auto: 0,
+    m_team: 0,
+    m_closed: 0,
+  };
+  const counts: Record<SlipTab, number> = {
+    review: oa.review ?? 0,
+    mismatch: oa.mismatch ?? 0,
+    auto: pa.auto_c ?? 0,
+    team: pa.team_c ?? 0,
+    closed: pa.closed_c ?? 0,
+  };
   return {
     tab,
     days,
     counts,
-    month: { total: m.total ?? 0, orders: m.orders ?? 0, auto: m.auto ?? 0, team: m.team ?? 0, closed: m.closed ?? 0 },
-    oldestWaitingAt: oldest,
+    month: { total: pa.m_total ?? 0, orders: pa.m_orders ?? 0, auto: pa.m_auto ?? 0, team: pa.m_team ?? 0, closed: pa.m_closed ?? 0 },
+    oldestWaitingAt: oa.oldest ?? null,
     rows: (rows!.results as Row[]).map(shape),
   };
 }
@@ -118,16 +147,18 @@ const FILE_COL = { slip: 'slip_key', extra: 'extra_key', refund: 'refund_key' } 
 
 export function adminSlipRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
   app.get('/admin/slips', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const tab = (SLIP_TABS as readonly string[]).includes(c.req.query('tab') ?? '') ? (c.req.query('tab') as SlipTab) : 'review';
     const d = Number(c.req.query('days'));
     const days = d === 7 || d === 30 || d === 90 ? d : c.req.query('days') === 'all' ? null : 30;
-    return c.json(await slipQueue(c.env, tab, days), 200, noStore);
+    const queue = await slipQueue(c.env, tab, days);
+    logAdminAudit(c, 'slips.list', { tab, days, count: queue.rows.length });
+    return c.json(queue, 200, noStore);
   });
 
   app.get('/admin/slips/:id', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const id = c.req.param('id');
     if (!ID_RE.test(id)) return c.json({ error: 'not_found' }, 404, noStore);
@@ -136,21 +167,23 @@ export function adminSlipRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const notes = await c.env.DB.prepare(`SELECT id, author, body, created_at FROM admin_note WHERE user_id = ? AND ref = ? ORDER BY created_at DESC LIMIT 50`)
       .bind(row.user_id, id)
       .all<{ id: string; author: string; body: string; created_at: number }>();
+    logAdminAudit(c, 'slips.read', { orderId: id });
     return c.json({ ...shape(row), notes: notes.results }, 200, noStore);
   });
 
   app.get('/admin/slips/:id/file/:kind', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const id = c.req.param('id');
-    const kind = c.req.param('kind') as keyof typeof FILE_COL;
-    if (!ID_RE.test(id) || !(kind in FILE_COL) || !c.env.SLIP_R2) return c.json({ error: 'not_found' }, 404, noStore);
-    const row = await c.env.DB.prepare(`SELECT ${FILE_COL[kind]} AS k FROM pp_order WHERE id = ?`).bind(id).first<{ k: string | null }>();
-    const obj = row?.k ? await c.env.SLIP_R2.get(row.k) : null;
+    const kind = c.req.param('kind');
+    if (!ID_RE.test(id) || !Object.hasOwn(FILE_COL, kind) || !c.env.SLIP_R2) return c.json({ error: 'not_found' }, 404, noStore);
+    const col = FILE_COL[kind as keyof typeof FILE_COL];
+    const row = await c.env.DB.prepare(`SELECT ${col} AS k FROM pp_order WHERE id = ?`).bind(id).first<{ k: string | null }>();
+    const key = safeSlipKey(row?.k);
+    const obj = key ? await c.env.SLIP_R2.get(key) : null;
     if (!obj) return c.json({ error: 'not_found' }, 404, noStore);
-    return new Response(obj.body, {
-      headers: { 'Content-Type': obj.httpMetadata?.contentType || 'image/jpeg', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
-    });
+    logAdminAudit(c, 'slips.file_view', { orderId: id, kind });
+    return slipResponse(obj);
   });
 
   /**
@@ -162,7 +195,7 @@ export function adminSlipRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
    *   refund_excess overpaid and granted: we paid the excess back.
    */
   app.post('/admin/slips/:id/resolve', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const id = c.req.param('id');
     if (!ID_RE.test(id)) return c.json({ error: 'not_found' }, 404, noStore);
@@ -220,95 +253,100 @@ export function adminSlipRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     const now = Date.now();
     const db = c.env.DB;
     const handleUniqueErr = async (expectedStatus: string, expectedReason: string | null) => {
-      await deleteSlipObject(c.env.SLIP_R2, fileKey);
       const curr = await db.prepare(`SELECT status, reason FROM pp_order WHERE id = ?`).bind(id).first<{ status: string; reason: string | null }>();
       if (curr?.status !== expectedStatus || curr?.reason !== expectedReason) return c.json({ error: 'not_allowed' }, 409, noStore);
       return c.json({ error: 'duplicate' }, 409, noStore);
     };
 
     let ok = false;
-    if (action === 'topup' || action === 'grant') {
-      const stmts: D1PreparedStatement[] = [
-        db
-          .prepare(
-            `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?1), slip_key = NULL, checked_at = ?1, decided_by = ?2, decided_at = ?1,
-               extra_key = COALESCE(?3, extra_key), extra_thb = ?4
-             WHERE id = ?5 AND status = 'rejected' AND reason = 'amount'`,
-          )
-          .bind(now, author, fileKey, action === 'topup' ? row.amount_thb - slip : null, id),
-      ];
-      if (row.slip_ref_hash) {
-        stmts.push(
+    let committed = false;
+    try {
+      if (action === 'topup' || action === 'grant') {
+        const stmts: D1PreparedStatement[] = [
           db
             .prepare(
-              `INSERT INTO used_slip (trans_ref_hash, created_at)
-               SELECT ?1, ?2
-               WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'paid' AND slip_ref_hash = ?1)`,
+              `UPDATE pp_order SET status = 'paid', reason = NULL, paid_at = COALESCE(paid_at, ?1), slip_key = NULL, checked_at = ?1, decided_by = ?2, decided_at = ?1,
+                 extra_key = COALESCE(?3, extra_key), extra_thb = ?4
+               WHERE id = ?5 AND status = 'rejected' AND reason = 'amount'
+                 AND slip_ref_hash IS ?6 AND slip_key IS ?7 AND slip_amount IS ?8`,
             )
-            .bind(row.slip_ref_hash, now, id),
-        );
-      }
-      stmts.push(
-        ...grantPassStatements(
-          db,
-          { id, userId: row.user_id, plan: row.plan as PassPlan, amount: row.amount_thb, paymentIntentId: null, method: 'promptpay' },
-          now,
-          { requirePaidOrderId: id },
-        ),
-      );
-      try {
-        const results = await db.batch(stmts);
-        ok = (results[0]?.meta.changes ?? 0) === 1;
-      } catch (e) {
-        if (!String(e).includes('UNIQUE')) {
-          await deleteSlipObject(c.env.SLIP_R2, fileKey);
-          throw e;
+            .bind(now, author, fileKey, action === 'topup' ? row.amount_thb - slip : null, id, row.slip_ref_hash, row.slip_key, row.slip_amount),
+        ];
+        if (row.slip_ref_hash) {
+          stmts.push(
+            db
+              .prepare(
+                `INSERT INTO used_slip (trans_ref_hash, created_at)
+                 SELECT ?1, ?2
+                 WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'paid' AND slip_ref_hash = ?1)`,
+              )
+              .bind(row.slip_ref_hash, now, id),
+          );
         }
-        return handleUniqueErr('rejected', 'amount');
-      }
-      if (ok) await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
-    } else if (action === 'refund') {
-      const stmts: D1PreparedStatement[] = [
-        db
-          .prepare(
-            `UPDATE pp_order SET reason = 'refunded', refund_key = ?1, refund_thb = ?2, decided_by = ?3, decided_at = ?4, checked_at = ?4, slip_key = NULL
-             WHERE id = ?5 AND status = 'rejected' AND reason = 'amount'`,
-          )
-          .bind(fileKey, slip, author, now, id),
-      ];
-      if (row.slip_ref_hash) {
         stmts.push(
+          ...grantPassStatements(
+            db,
+            { id, userId: row.user_id, plan: row.plan as PassPlan, amount: row.amount_thb, paymentIntentId: null, method: 'promptpay' },
+            now,
+            { requirePaidOrderId: id },
+          ),
+        );
+        try {
+          const results = await db.batch(stmts);
+          ok = (results[0]?.meta.changes ?? 0) === 1;
+        } catch (e) {
+          if (!String(e).includes('UNIQUE')) throw e;
+          return await handleUniqueErr('rejected', 'amount');
+        }
+        committed = ok;
+        if (ok) await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+      } else if (action === 'refund') {
+        const stmts: D1PreparedStatement[] = [
           db
             .prepare(
-              `INSERT INTO used_slip (trans_ref_hash, created_at)
-               SELECT ?1, ?2
-               WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'rejected' AND reason = 'refunded' AND slip_ref_hash = ?1)`,
+              `UPDATE pp_order SET reason = 'refunded', refund_key = ?1, refund_thb = ?2, decided_by = ?3, decided_at = ?4, checked_at = ?4, slip_key = NULL
+               WHERE id = ?5 AND status = 'rejected' AND reason = 'amount'
+                 AND slip_ref_hash IS ?6 AND slip_key IS ?7 AND slip_amount IS ?8`,
             )
-            .bind(row.slip_ref_hash, now, id),
-        );
-      }
-      try {
-        const results = await db.batch(stmts);
-        ok = (results[0]?.meta.changes ?? 0) === 1;
-      } catch (e) {
-        if (!String(e).includes('UNIQUE')) {
-          await deleteSlipObject(c.env.SLIP_R2, fileKey);
-          throw e;
+            .bind(fileKey, slip, author, now, id, row.slip_ref_hash, row.slip_key, row.slip_amount),
+        ];
+        if (row.slip_ref_hash) {
+          stmts.push(
+            db
+              .prepare(
+                `INSERT INTO used_slip (trans_ref_hash, created_at)
+                 SELECT ?1, ?2
+                 WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?3 AND status = 'rejected' AND reason = 'refunded' AND slip_ref_hash = ?1)`,
+              )
+              .bind(row.slip_ref_hash, now, id),
+          );
         }
-        return handleUniqueErr('rejected', 'amount');
+        try {
+          const results = await db.batch(stmts);
+          ok = (results[0]?.meta.changes ?? 0) === 1;
+        } catch (e) {
+          if (!String(e).includes('UNIQUE')) throw e;
+          return await handleUniqueErr('rejected', 'amount');
+        }
+        committed = ok;
+        if (ok) await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+      } else {
+        const upd = await db
+          .prepare(
+            `UPDATE pp_order SET refund_key = ?1, refund_thb = ?2, decided_at = ?3, decided_by = COALESCE(decided_by, ?4)
+             WHERE id = ?5 AND status = 'paid' AND refund_thb IS NULL
+               AND slip_ref_hash IS ?6 AND slip_key IS ?7 AND slip_amount IS ?8`,
+          )
+          .bind(fileKey, Math.round((slip - row.amount_thb) * 100) / 100, now, author, id, row.slip_ref_hash, row.slip_key, row.slip_amount)
+          .run();
+        ok = (upd.meta.changes ?? 0) === 1;
+        committed = ok;
       }
-      if (ok) await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
-    } else {
-      const upd = await db
-        .prepare(`UPDATE pp_order SET refund_key = ?1, refund_thb = ?2, decided_at = ?3, decided_by = COALESCE(decided_by, ?4) WHERE id = ?5 AND status = 'paid' AND refund_thb IS NULL`)
-        .bind(fileKey, Math.round((slip - row.amount_thb) * 100) / 100, now, author, id)
-        .run();
-      ok = (upd.meta.changes ?? 0) === 1;
+    } finally {
+      if (!committed) await deleteSlipObject(c.env.SLIP_R2, fileKey);
     }
-    if (!ok) {
-      await deleteSlipObject(c.env.SLIP_R2, fileKey);
-      return c.json({ error: 'not_allowed' }, 409, noStore);
-    }
+    if (!ok) return c.json({ error: 'not_allowed' }, 409, noStore);
+    logAdminAudit(c, 'slips.resolve', { orderId: id, resolution: action, ok });
     return c.json({ ok: true }, 200, noStore);
   });
 }

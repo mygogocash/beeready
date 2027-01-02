@@ -4,7 +4,7 @@ import { birthdayFromThai, isWeakPassword } from "../src";
 
 describe("isWeakPassword", () => {
 	it("refuses the plain cases", () => {
-		for (const p of ["12345678", "password123", "aaaaaaaa", "abcdefgh", "87654321", "20251225", "Password123", "QWERTYUI"]) {
+		for (const p of ["12345678", "１２３４５６７８", "ｐａｓｓｗｏｒｄ１２３", "password123", "aaaaaaaa", "abcdefgh", "87654321", "20251225", "Password123", "QWERTYUI"]) {
 			expect(isWeakPassword(p), p).toBe(true);
 		}
 	});

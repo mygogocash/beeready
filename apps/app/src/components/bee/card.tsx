@@ -1,9 +1,72 @@
 import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, View, type ViewProps } from 'react-native';
+import { useSyncExternalStore } from 'react';
+import { Dimensions, Platform, Pressable, View, type ViewProps } from 'react-native';
 
 import { webTransition } from './motion';
-import { hardShadow, onDarkSurface, useHardShadow } from './tokens';
+import { hardShadow, onDarkSurface } from './tokens';
+
+const PHONE_QUERY = '(max-width: 767px)';
+let isPhoneCache = false;
+let phoneSubscribed = false;
+let phoneCleanup: (() => void) | null = null;
+const phoneListeners = new Set<() => void>();
+
+function notifyPhone() {
+  for (const fn of phoneListeners) fn();
+}
+
+function readPhoneSnapshot(): boolean {
+  if (Platform.OS === 'web') {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia(PHONE_QUERY).matches;
+  }
+  return Dimensions.get('window').width < 768;
+}
+
+function subscribePhone(listener: () => void): () => void {
+  phoneListeners.add(listener);
+  if (!phoneSubscribed) {
+    phoneSubscribed = true;
+    isPhoneCache = readPhoneSnapshot();
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia(PHONE_QUERY);
+      const onChange = (e: MediaQueryListEvent) => {
+        if (isPhoneCache !== e.matches) {
+          isPhoneCache = e.matches;
+          notifyPhone();
+        }
+      };
+      mql.addEventListener('change', onChange);
+      phoneCleanup = () => mql.removeEventListener('change', onChange);
+    } else if (typeof Dimensions.addEventListener === 'function') {
+      const sub = Dimensions.addEventListener('change', ({ window: w }: { window: { width: number } }) => {
+        const next = w.width < 768;
+        if (isPhoneCache !== next) {
+          isPhoneCache = next;
+          notifyPhone();
+        }
+      });
+      phoneCleanup = () => sub.remove?.();
+    }
+  }
+  return () => {
+    phoneListeners.delete(listener);
+    if (phoneListeners.size === 0 && phoneSubscribed) {
+      phoneCleanup?.();
+      phoneCleanup = null;
+      phoneSubscribed = false;
+    }
+  };
+}
+
+function useSharedIsPhone(): boolean {
+  return useSyncExternalStore(
+    subscribePhone,
+    () => (phoneSubscribed ? isPhoneCache : readPhoneSnapshot()),
+    () => false,
+  );
+}
 
 /**
  * Cards and panels. "Same card type = same design everywhere": pick the tone by what the card IS,
@@ -47,12 +110,13 @@ export function Card({
   className?: string;
   children?: ReactNode;
 }) {
-  const drop = useHardShadow();
+  const phone = useSharedIsPhone();
+  const y = size === 'box' ? 4 : 5;
   return (
     <View
       {...(tone === 'cocoa' ? onDarkSurface : null)}
       {...rest}
-      style={[shadow ? drop(size === 'box' ? 4 : 5) : null, rest.style]}
+      style={[shadow ? hardShadow(phone ? Math.min(y, 3) : y) : null, rest.style]}
       className={`${TONE[tone]} ${RADIUS[size]} ${padded ? PAD[size] : ''} ${outline ? 'border-[1.5px] border-cocoa-900' : ''} ${className}`}
     >
       {children}

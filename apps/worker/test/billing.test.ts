@@ -408,4 +408,26 @@ describe("hardening: payment method lookup and stacked pass revocation", () => {
 		expect(rows.find((r) => r.id === "p_s3")).toMatchObject({ starts_at: t0 + 30 * DAY, expires_at: t0 + 395 * DAY, revoked_at: null });
 		expect(rows.find((r) => r.id === "p_gap")).toMatchObject({ starts_at: t0 + 500 * DAY, expires_at: t0 + 530 * DAY, revoked_at: null });
 	});
+
+	it("blocks out-of-order pass grant when charge.refunded or charge.dispute.created arrives first", async () => {
+		const { client, id } = await signedInUser("ooo_rev");
+		await sendEvent(client, "charge.refunded", { payment_intent: "pi_ooo_1", refunded: true, amount_refunded: 4500 });
+		await sendEvent(client, "charge.dispute.created", { payment_intent: "pi_ooo_2" });
+
+		const r1 = await env.DB.prepare("SELECT payment_intent_id FROM revoked_payment_intent WHERE payment_intent_id IN ('pi_ooo_1', 'pi_ooo_2') ORDER BY payment_intent_id").all<{ payment_intent_id: string }>();
+		expect(r1.results.map((r) => r.payment_intent_id)).toEqual(["pi_ooo_1", "pi_ooo_2"]);
+
+		await sendEvent(client, "checkout.session.completed", paid("cs_ooo_1", id, "month", 45, { payment_intent: "pi_ooo_1" }));
+		await sendEvent(client, "payment_intent.succeeded", {
+			id: "pi_ooo_2",
+			object: "payment_intent",
+			status: "succeeded",
+			currency: "thb",
+			amount_received: 24_500,
+			latest_charge: "ch_pp",
+			metadata: { user_id: id, plan: "year", source: "element" },
+		});
+		expect(await passes(id)).toHaveLength(0);
+		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pass_sale WHERE id IN ('cs_ooo_1', 'pi_ooo_2')").first<{ n: number }>())!.n).toBe(0);
+	});
 });

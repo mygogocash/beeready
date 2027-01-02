@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/d1';
 
 import { anonymousBase, appleProvider, googleProvider, lineProvider, sharedOptions } from './auth-options';
 import { beereadyAuthExtensions } from './auth-extensions';
-import * as schema from './db/schema';
+import * as authSchema from './db/auth-schema';
 import { type Env, appleNativeEnabled, appleWebEnabled, emailVerificationOn, googleEnabled, lineEnabled } from './env';
 import type { verifyFirebasePhoneToken } from './phone-auth';
 import { resetPasswordMail, verificationMail } from './kru/mail';
@@ -33,12 +33,181 @@ export interface AuthDeps {
 
 const VERIFY_BINDING_TTL_MS = 24 * 60 * 60 * 1000;
 const SESSION_COOKIES = ['__Secure-better-auth.session_token', 'better-auth.session_token'] as const;
+const SESSION_UPDATE_AGE_MS = (sharedOptions.session.updateAge ?? 60 * 60 * 24) * 1000;
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const hmacKeyCache = new Map<string, Promise<CryptoKey>>();
 
 /** Account id each verify-email request was checked against (see beforeEmailVerification). */
 const checkedForVerification = new WeakMap<Request, string>();
 
+/** User id captured before /reset-password consumes its verification row (for push_token cleanup). */
+const resetPasswordUserIds = new WeakMap<object, string>();
+
 /** Number of older sessions evicted during the current request (see databaseHooks & hooks.after). */
 const evictedSessions = new WeakMap<object, number>();
+
+export interface FastSessionResult {
+  session: {
+    id: string;
+    token: string;
+    userId: string;
+    expiresAt: Date;
+    createdAt: Date;
+    updatedAt: Date;
+    ipAddress: string | null;
+    userAgent: string | null;
+  };
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    emailVerified: boolean;
+    image: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    isAnonymous: boolean;
+  };
+}
+
+function getHmacKey(secret: string): Promise<CryptoKey> {
+  const existing = hmacKeyCache.get(secret);
+  if (existing) return existing;
+  if (hmacKeyCache.size >= 4) hmacKeyCache.clear();
+  const promise = crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify'],
+  );
+  hmacKeyCache.set(secret, promise);
+  return promise;
+}
+
+function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  let diff = 0;
+  for (let i = 0; i < a.byteLength; i++) diff |= a[i]! ^ b[i]!;
+  return diff === 0;
+}
+
+function decodeBase64Strict(input: string): Uint8Array | null {
+  try {
+    const bin = atob(input);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lightweight WebCrypto + single prepared D1 session verifier matching Better Auth's HMAC-SHA256
+ * signed session_token cookie format (`<token>.<base64_sig>`). Returns `'fallback'` only when the
+ * cookie format is unexpected or the session is due for daily `updateAge` sliding renewal.
+ */
+export async function verifySessionFast(
+  env: Env,
+  db: D1Database,
+  headers: Headers,
+  now = Date.now(),
+): Promise<FastSessionResult | null | 'fallback'> {
+  const cookieHeader = headers.get('cookie');
+  if (!cookieHeader) return null;
+  const cookies = parseCookieHeader(cookieHeader);
+  const expectedName = env.BETTER_AUTH_URL.startsWith('https://')
+    ? '__Secure-better-auth.session_token'
+    : 'better-auth.session_token';
+  const signed = cookies.get(expectedName);
+  if (!signed) {
+    // Unexpected prefix/name (e.g. legacy cookie): let Better Auth handle it.
+    if (cookies.has('__Secure-better-auth.session_token') || cookies.has('better-auth.session_token')) {
+      return 'fallback';
+    }
+    return null;
+  }
+  const dot = signed.lastIndexOf('.');
+  if (dot < 1) return null;
+  const token = signed.slice(0, dot);
+  const sigB64 = signed.slice(dot + 1);
+  if (sigB64.length !== 44 || !sigB64.endsWith('=')) return null;
+  const sigBytes = decodeBase64Strict(sigB64);
+  if (!sigBytes || sigBytes.byteLength !== 32) return null;
+  const key = await getHmacKey(env.BETTER_AUTH_SECRET);
+  const expectedSig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(token)));
+  if (!timingSafeEqualBytes(sigBytes, expectedSig)) return null;
+
+  const row = await db
+    .prepare(
+      `SELECT
+         s.id AS s_id,
+         s.token AS s_token,
+         s.user_id AS s_user_id,
+         s.expires_at AS s_expires_at,
+         s.created_at AS s_created_at,
+         s.updated_at AS s_updated_at,
+         s.ip_address AS s_ip_address,
+         s.user_agent AS s_user_agent,
+         u.id AS u_id,
+         u.name AS u_name,
+         u.email AS u_email,
+         u.email_verified AS u_email_verified,
+         u.image AS u_image,
+         u.created_at AS u_created_at,
+         u.updated_at AS u_updated_at,
+         u.is_anonymous AS u_is_anonymous
+       FROM session s
+       JOIN user u ON u.id = s.user_id
+       WHERE s.token = ?1 AND s.expires_at > ?2
+       LIMIT 1`,
+    )
+    .bind(token, now)
+    .first<{
+      s_id: string;
+      s_token: string;
+      s_user_id: string;
+      s_expires_at: number;
+      s_created_at: number;
+      s_updated_at: number;
+      s_ip_address: string | null;
+      s_user_agent: string | null;
+      u_id: string;
+      u_name: string;
+      u_email: string;
+      u_email_verified: number;
+      u_image: string | null;
+      u_created_at: number;
+      u_updated_at: number;
+      u_is_anonymous: number | null;
+    }>();
+  if (!row) return null;
+  // Let Better Auth perform sliding expiry renewal once per updateAge window.
+  if (now - row.s_updated_at >= SESSION_UPDATE_AGE_MS) return 'fallback';
+
+  return {
+    session: {
+      id: row.s_id,
+      token: row.s_token,
+      userId: row.s_user_id,
+      expiresAt: new Date(row.s_expires_at),
+      createdAt: new Date(row.s_created_at),
+      updatedAt: new Date(row.s_updated_at),
+      ipAddress: row.s_ip_address ?? null,
+      userAgent: row.s_user_agent ?? null,
+    },
+    user: {
+      id: row.u_id,
+      name: row.u_name,
+      email: row.u_email,
+      emailVerified: row.u_email_verified === 1,
+      image: row.u_image ?? null,
+      createdAt: new Date(row.u_created_at),
+      updatedAt: new Date(row.u_updated_at),
+      isAnonymous: row.u_is_anonymous === 1,
+    },
+  };
+}
 
 /** SHA-256 hex digest of a session or verification token (never store raw tokens in audit tables). */
 export async function hashToken(token: string): Promise<string> {
@@ -72,7 +241,7 @@ function extractSessionToken(headers: Headers): string | null {
   for (const name of SESSION_COOKIES) {
     const signed = cookies.get(name);
     if (!signed) continue;
-    const dot = signed.indexOf('.');
+    const dot = signed.lastIndexOf('.');
     const token = dot === -1 ? signed : signed.slice(0, dot);
     return token || null;
   }
@@ -137,9 +306,10 @@ export async function revokeUserSession(db: D1Database, userId: string, sessionI
 
 function isValidCallbackURL(value: unknown, baseURL: string): boolean {
   if (typeof value !== 'string' || !value) return false;
-  if (value.startsWith('/')) return !value.startsWith('//') && !value.startsWith('/\\');
+  if (CONTROL_CHAR_RE.test(value) || value.includes('\\')) return false;
+  if (value.startsWith('//')) return false;
   try {
-    return new URL(value).origin === new URL(baseURL).origin;
+    return new URL(value, baseURL).origin === new URL(baseURL).origin;
   } catch {
     return false;
   }
@@ -182,9 +352,9 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
       ...(appleWebEnabled(env) ? ['https://appleid.apple.com'] : []),
     ],
     secret: env.BETTER_AUTH_SECRET,
-    database: drizzleAdapter(drizzle(db, { schema }), {
+    database: drizzleAdapter(drizzle(db, { schema: authSchema }), {
       provider: 'sqlite',
-      schema,
+      schema: authSchema,
       // D1 has no interactive transactions; Better Auth runs the steps sequentially.
       transaction: false,
     }),
@@ -365,6 +535,20 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
             throw new APIError('BAD_REQUEST', { message: 'Password is too easy to guess', code: 'PASSWORD_TOO_WEAK' });
           }
         }
+        if (ctx.path === '/reset-password') {
+          const b = ctx.body as { token?: unknown } | undefined;
+          const q = ctx.query as { token?: unknown } | undefined;
+          const token = typeof b?.token === 'string' && b.token ? b.token : typeof q?.token === 'string' && q.token ? q.token : null;
+          if (token) {
+            const row = await db
+              .prepare(`SELECT value FROM verification WHERE identifier = ?1 AND expires_at > ?2 LIMIT 1`)
+              .bind(`reset-password:${token}`, Date.now())
+              .first<{ value: string }>()
+              .catch(() => null);
+            if (row?.value) resetPasswordUserIds.set(ctx.request ?? ctx, row.value);
+          }
+          return;
+        }
         if (ctx.path !== '/sign-up/email') return;
         const b = ctx.body as { email?: unknown; password?: unknown; name?: unknown; callbackURL?: unknown } | undefined;
         if (typeof b?.email === 'string') {
@@ -388,6 +572,37 @@ export function createAuth(env: Env, deps: AuthDeps = {}) {
       }),
       after: createAuthMiddleware(async (ctx) => {
         const path = ctx.path ?? '';
+        if (path === '/reset-password' || path === '/change-password') {
+          const key = ctx.request ?? ctx;
+          const returned = ctx.context.returned;
+          const ok =
+            returned !== undefined &&
+            returned !== null &&
+            !(returned instanceof Error) &&
+            !(returned instanceof APIError) &&
+            (!(returned instanceof Response) || returned.ok);
+          let userId: string | undefined;
+          if (path === '/reset-password') {
+            const captured = resetPasswordUserIds.get(key);
+            resetPasswordUserIds.delete(key);
+            if (ok && captured && (returned instanceof Response || (returned as { status?: unknown }).status === true)) {
+              userId = captured;
+            }
+          } else if (ok) {
+            const fromReturn = (returned as { user?: { id?: unknown } }).user?.id;
+            const fromSession = ctx.context.session?.user?.id;
+            if (typeof fromReturn === 'string' && fromReturn) userId = fromReturn;
+            else if (typeof fromSession === 'string' && fromSession) userId = fromSession;
+          }
+          if (userId) {
+            await db
+              .prepare('DELETE FROM push_token WHERE user_id = ?1')
+              .bind(userId)
+              .run()
+              .catch((e) => console.warn(JSON.stringify({ event: 'push_token_purge_failed', error: String(e) })));
+          }
+          return;
+        }
         if (
           !path.startsWith('/sign-in/') &&
           !path.startsWith('/callback/') &&
