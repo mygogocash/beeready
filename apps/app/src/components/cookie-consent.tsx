@@ -388,7 +388,8 @@ export function CookieConsent() {
             <>
               <View className="flex-row items-center gap-3">
                 <BeeWaveSticker size={48} />
-                <View className="flex-1">
+                {/* The line only just fits at 360px: some phones draw it a little wider, and a wrapped card covers the buttons above it. */}
+                <View className="-mr-2 flex-1">
                   <Text variant="h4" style={{ color: overDark ? COCOA : '#fff' }}>
                     BeeReady ใช้คุกกี้
                   </Text>
