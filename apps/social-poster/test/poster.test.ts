@@ -115,7 +115,7 @@ describe("posting", () => {
 			expect(req.url).not.toContain("access_token=");
 			expect(req.body).not.toContain("access_token=");
 			expect(req.auth).toBe("Bearer seed-token");
-			expect(req.redirect).toBe("error");
+			expect(req.redirect).toBe("manual");
 		}
 	});
 
@@ -597,7 +597,7 @@ describe("facebook", () => {
 		for (const req of fb.requests) {
 			expect(req.url).not.toContain("access_token=");
 			expect(req.body).not.toContain("access_token=");
-			expect(req.redirect).toBe("error");
+			expect(req.redirect).toBe("manual");
 		}
 		await tick(fbEnv, NOW + 5 * MIN);
 		expect(fb.scheduled.filter((p) => p.message === trick.caption)).toHaveLength(1);

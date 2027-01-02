@@ -48,7 +48,7 @@ async function call<T>(
 			method,
 			headers: { Authorization: `Bearer ${token}` },
 			...(method === "POST" ? { body } : {}),
-			redirect: "error",
+			redirect: "manual",
 			signal: AbortSignal.timeout(25_000),
 		});
 	} catch (error) {
@@ -223,7 +223,7 @@ export async function uploadReelFile(page: Page, uploadUrl: string, fileUrl: str
 		response = await fetch(target.toString(), {
 			method: "POST",
 			headers: { Authorization: `OAuth ${page.token}`, file_url: fileUrl },
-			redirect: "error",
+			redirect: "manual",
 			signal: AbortSignal.timeout(25_000),
 		});
 	} catch (error) {
@@ -289,7 +289,7 @@ export async function setCover(page: Page, videoId: string, jpeg: ArrayBuffer): 
 			method: "POST",
 			headers: { Authorization: `Bearer ${page.token}` },
 			body: form,
-			redirect: "error",
+			redirect: "manual",
 			signal: AbortSignal.timeout(25_000),
 		});
 	} catch (error) {

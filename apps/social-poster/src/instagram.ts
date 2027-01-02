@@ -44,7 +44,7 @@ async function call<T>(
 			method,
 			headers: { Authorization: `Bearer ${token}` },
 			...(method === "POST" ? { body } : {}),
-			redirect: "error",
+			redirect: "manual",
 			signal: AbortSignal.timeout(25_000),
 		});
 	} catch (error) {
