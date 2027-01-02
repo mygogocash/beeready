@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { type Insights, isInsights, nextStep, postSlug, shownSources, taggedLink } from '@/lib/insights'
 
 const steps = { free_start: 6, free_done: 1, register_start: 6, register_done: 0, lesson_start: 2, quiz_done: 0, plans_view: 6, plan_click: 5, paid: 0 }
-const row = (key: string, tags: unknown[] = []) => ({ key, freeStart: 0, registerStart: 0, registerDone: 0, paid: 0, tags })
-const body = { since: '2026-12-24', steps, sources: [row('none'), row('line'), row('facebook')], tests: { taps: 0, tags: [], payments: [] } } as Insights
+const row = (key: string, tags: unknown[] = []) => ({ key, visits: 0, freeStart: 0, registerStart: 0, registerDone: 0, paid: 0, tags })
+const body = { since: '2026-12-24', visitsSince: null, steps, sources: [row('none'), row('line'), row('facebook')], tests: { taps: 0, tags: [], payments: [] } } as Insights
 
 describe('insights', () => {
   it('accepts only a complete answer', () => {
@@ -12,6 +12,8 @@ describe('insights', () => {
     expect(isInsights({ ...body, since: null })).toBe(true)
     expect(isInsights({ ...body, steps: { ...steps, paid: undefined } })).toBe(false)
     expect(isInsights({ ...body, sources: [{ key: 'none' }] })).toBe(false)
+    expect(isInsights({ ...body, visitsSince: '2027-01-02' })).toBe(true)
+    expect(isInsights({ ...body, visitsSince: undefined })).toBe(false)
     expect(isInsights({ ...body, tests: null })).toBe(false)
     expect(isInsights(null)).toBe(false)
   })

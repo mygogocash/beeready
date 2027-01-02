@@ -1,6 +1,7 @@
-import { PASS_DAYS, SITE_CONFIG, copyrightLine, type PublicConfigResponse } from '@beeready/shared';
+import { PASS_DAYS, SITE_CONFIG, type PublicConfigResponse } from '@beeready/shared';
 import { useEffect, useMemo, useState } from 'react';
 
+import { useCopyrightLine } from '@/lib/copyright';
 import { useKruFonts } from '@/lib/fonts';
 
 import {
@@ -114,6 +115,7 @@ function LandingHead() {
  * full search-engine indexing, AEO/GEO citation readiness, and WCAG AA/AAA accessibility.
  */
 export function LandingScreen() {
+  const copyright = useCopyrightLine();
   useKruFonts();
   const [pickedChoice, setPickedChoice] = useState<number | null>(null);
   const [openFeature, setOpenFeature] = useState<number>(0);
@@ -568,7 +570,7 @@ export function LandingScreen() {
             เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน
           </P>
           <div className="br-ft-bot">
-            <span>{copyrightLine()}</span>
+            <span>{copyright}</span>
             <SemanticLink href="/kru/privacy">นโยบายความเป็นส่วนตัว</SemanticLink>
             <SemanticLink href="/kru/terms">เงื่อนไขการใช้งาน</SemanticLink>
           </div>

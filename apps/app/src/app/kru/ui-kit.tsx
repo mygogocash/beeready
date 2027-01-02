@@ -1,4 +1,4 @@
-import { DEFAULT_PROMO, KRU_CATALOG, copyrightLine } from '@beeready/shared';
+import { DEFAULT_PROMO, KRU_CATALOG } from '@beeready/shared';
 import { Redirect } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -464,7 +464,6 @@ function UiKitContent() {
           { label: 'ติดต่อเรา', href: '/contact' },
         ]}
         tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
-        copyright={copyrightLine()}
       />
     </ScrollView>
   );

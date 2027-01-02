@@ -1,4 +1,4 @@
-import { type Avatar, bangkokDay, copyrightLine, formatThaiDate, trialPillText } from '@beeready/shared';
+import { type Avatar, bangkokDay, formatThaiDate, trialPillText } from '@beeready/shared';
 import { type Href, router, useLocalSearchParams, usePathname } from 'expo-router';
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
@@ -249,7 +249,6 @@ function Footer({ auth }: { auth?: 'login' | 'register' | 'public' }) {
       ]}
       onCookies={Platform.OS === 'web' ? openCookieSettings : undefined}
       tagline="เตรียมสอบครูผู้ช่วยแบบง่าย ๆ ทีละก้าว เรียน ฝึก และดูว่าต้องเน้นตรงไหน"
-      copyright={copyrightLine()}
     />
   );
 }

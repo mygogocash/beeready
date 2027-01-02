@@ -1331,6 +1331,9 @@ app.notFound((c) => c.json({ error: 'not_found' }, 404));
 const CANONICAL_PROD_HOST = SITE_CONFIG.prodHost;
 const CANONICAL_REDIRECT_HOSTS = new Set<string>([SITE_CONFIG.wwwHost]);
 
+/** beeready.ing/ig, /fb and /yt, also as /IG or with a slash at the end. */
+const SHORT_LINK = /^\/(ig|fb|yt)\/?$/i;
+
 const LEGACY_KRU_PUBLIC_REDIRECTS: Record<string, string> = {
   '/kru/login': '/login',
   '/kru/register': '/register',
@@ -1373,6 +1376,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
         },
       });
     }
+  }
+  // Short links for our profiles: the landing page itself, at an address that says where it was opened
+  // from (the page reads it, public/landing-classic.html). Its canonical and og:url stay "/".
+  if (env.ASSETS && SHORT_LINK.test(url.pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+    return site.fetch(new Request(new URL('/', url), request), env, ctx);
   }
   // "/" is the front door: landing page, or the app for a signed-in member (site.get('/') above).
   if (env.ASSETS && url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD') && url.searchParams.get('app') !== 'gp') return site.fetch(request, env, ctx);

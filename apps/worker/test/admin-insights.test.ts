@@ -58,6 +58,10 @@ describe("admin insights", () => {
 	});
 
 	it("adds up steps and sources, and keeps tests out of them", async () => {
+		await countStep(env.DB, "visit", null, NOW);
+		await countStep(env.DB, "visit", "fb-new-year", NOW);
+		await countStep(env.DB, "visit", "ig-bio", NOW);
+		await countStep(env.DB, "visit", "br-test", NOW);
 		await countStep(env.DB, "free_start", null, NOW);
 		await countStep(env.DB, "free_start", "fb-new-year", NOW);
 		await countStep(env.DB, "free_start", "fb-new-year", NOW);
@@ -73,10 +77,13 @@ describe("admin insights", () => {
 		await buy(null, NOW, { revoked: true });
 
 		const r = await read(7, NOW);
-		expect(r.steps).toMatchObject({ free_start: 3, free_done: 0, register_start: 1, register_done: 1, paid: 2 });
-		expect(row(r, "none")).toEqual({ key: "none", freeStart: 1, registerStart: 0, registerDone: 0, paid: 1, tags: [] });
-		expect(row(r, "facebook")).toMatchObject({ freeStart: 2, registerStart: 1, registerDone: 1, paid: 1 });
+		expect(r.steps).toMatchObject({ visit: 3, free_start: 3, free_done: 0, register_start: 1, register_done: 1, paid: 2 });
+		expect(row(r, "none")).toEqual({ key: "none", visits: 1, freeStart: 1, registerStart: 0, registerDone: 0, paid: 1, tags: [] });
+		expect(row(r, "facebook")).toMatchObject({ visits: 1, freeStart: 2, registerStart: 1, registerDone: 1, paid: 1 });
 		expect(row(r, "facebook").tags.map((t) => t.ref)).toEqual(["fb-new-year", "fb-other"]);
+		// Opened the site and did nothing else: still shown.
+		expect(row(r, "instagram")).toMatchObject({ visits: 1, freeStart: 0, tags: [{ ref: "ig-bio", visits: 1 }] });
+		expect(r.visitsSince).toBe("2027-01-10");
 		expect(r.tests.taps).toBe(3);
 		expect(r.tests.tags).toEqual([
 			{ ref: "fbtest", freeStart: 1, freeDone: 1, registerStart: 0 },
@@ -96,6 +103,7 @@ describe("admin insights", () => {
 		const all = await read(0, NOW);
 		expect(all.steps.free_start).toBe(3);
 		expect(all.since).toBe("2027-01-03");
+		expect(all.visitsSince).toBeNull();
 	});
 
 	it("lists the live payment tests from before the test tag as tests", async () => {

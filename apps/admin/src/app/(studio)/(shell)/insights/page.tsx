@@ -15,6 +15,7 @@ export const metadata = { title: 'อินไซต์' }
 const one = (v: string | string[] | undefined) => [v].flat()[0] ?? ''
 const num = (n: number) => n.toLocaleString('en-US')
 const COLS: { key: keyof SourceCounts; label: string }[] = [
+  { key: 'visits', label: 'เข้าเว็บ' },
   { key: 'freeStart', label: 'เริ่มข้อสอบฟรี' },
   { key: 'registerStart', label: 'เปิดหน้าสมัคร' },
   { key: 'registerDone', label: 'สมัครเสร็จ' },
@@ -134,9 +135,9 @@ function Sources({ data }: { data: Insights }) {
           <li key={r.key} className="border-t border-fu-line px-5 py-3">
             <b className="block text-[15px] font-medium text-fu-ink">{SOURCE_TH[r.key].label}</b>
             <span className="block text-[13px] leading-[18px] text-fu-faint">{SOURCE_TH[r.key].note}</span>
-            <dl className="mt-2 grid grid-cols-4 gap-1.5">
+            <dl className="mt-2 grid grid-cols-5 gap-1.5">
               {COLS.map((c) => (
-                <div key={c.key} className="flex flex-col-reverse">
+                <div key={c.key} className="flex flex-col-reverse justify-end">
                   <dt className="text-[12px] leading-4 text-fu-muted">{c.label}</dt>
                   <dd><Num v={r[c.key]} /></dd>
                 </div>
@@ -145,7 +146,7 @@ function Sources({ data }: { data: Insights }) {
             {r.tags.map((t) => (
               <div key={t.ref} className="mt-2.5">
                 <span className="block break-all text-[13px] text-fu-muted">{t.ref}</span>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-5 gap-1.5">
                   {COLS.map((c) => (
                     <span key={c.key} aria-label={`${c.label} ${t[c.key]}`}><Num v={t[c.key]} small /></span>
                   ))}
@@ -194,7 +195,9 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
     return s ? `/insights?${s}` : '/insights'
   }
   const testCount = data ? data.tests.taps + data.tests.payments.length : 0
-  const since = data?.since?.split('-').reverse().join('/')
+  const thaiDay = (d?: string | null) => d?.split('-').reverse().join('/')
+  const since = thaiDay(data?.since)
+  const visitsSince = thaiDay(data?.visitsSince)
 
   return (
     <>
@@ -225,7 +228,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
           <Card flush className="mb-4" title="คนหยุดตรงไหน" description={`นับเป็นครั้ง ไม่ใช่จำนวนคน ${since ? `เริ่มนับ ${since} ` : ''}และอาจยังมีการทดสอบของทีมที่ไม่ได้ติดแท็กปนอยู่`}>
             <Steps steps={data.steps} />
           </Card>
-          <Card flush title="มาจากไหน" description="รู้ที่มาได้เฉพาะคนที่กดลิงก์ที่ติดแท็ก">
+          <Card flush title="มาจากไหน" description={`รู้ที่มาได้เฉพาะคนที่กดลิงก์ที่ติดแท็ก${visitsSince ? ` เริ่มนับการเข้าเว็บ ${visitsSince}` : ''}`}>
             <Sources data={data} />
             <div className="flex items-center justify-between gap-3 border-t border-fu-line px-5 py-3 text-[14px] text-fu-muted">
               ไม่รวมการทดสอบของทีม {num(testCount)} รายการ
