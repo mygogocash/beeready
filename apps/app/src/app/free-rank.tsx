@@ -18,6 +18,45 @@ function countdown(ms: number): string {
   return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
+function Countdown({ endsAt }: { endsAt: number }) {
+  const [left, setLeft] = useState(() => endsAt - Date.now());
+  useEffect(() => {
+    let id: ReturnType<typeof setInterval> | null = null;
+    const tick = () => setLeft(endsAt - Date.now());
+    const stop = () => {
+      if (id) {
+        clearInterval(id);
+        id = null;
+      }
+    };
+    const start = () => {
+      if (id) return;
+      if (Platform.OS === 'web' && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      tick();
+      id = setInterval(tick, 1000);
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') stop();
+      else start();
+    };
+    start();
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVis);
+    }
+    return () => {
+      stop();
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVis);
+      }
+    };
+  }, [endsAt]);
+  return (
+    <T className="text-sm" style={{ color: C.muted }}>
+      ⏱ รีเซ็ตใน {countdown(left)}
+    </T>
+  );
+}
+
 /**
  * The whole daily ranking ("ดูทั้งหมด", approved R): all or my major only, 50 a page, top 3 with
  * medals, and my own row stuck to the bottom of the screen.
@@ -31,7 +70,6 @@ export default function FreeRankAll() {
   const [rows, setRows] = useState<FreeRankRow[]>([]);
   const [failed, setFailed] = useState(false);
   const [endsAt, setEndsAt] = useState(0);
-  const [left, setLeft] = useState(0);
   const alive = useRef(true);
   const reqGen = useRef(0);
   const inFlight = useRef(false);
@@ -85,13 +123,6 @@ export default function FreeRankAll() {
       mounted = false;
     };
   }, []);
-  useEffect(() => {
-    if (!endsAt) return;
-    const tick = () => setLeft(endsAt - Date.now());
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [endsAt]);
 
   const pinnedMe = data?.me ? (
     <View
@@ -121,11 +152,7 @@ export default function FreeRankAll() {
         </Pressable>
         <View className="mb-3 mt-5 flex-row items-center justify-between">
           <Tag>{`อันดับวันนี้${data ? ` · ${data.total} คน` : ''}`}</Tag>
-          {endsAt ? (
-            <T className="text-sm" style={{ color: C.muted }}>
-              ⏱ รีเซ็ตใน {countdown(left)}
-            </T>
-          ) : null}
+          {endsAt ? <Countdown endsAt={endsAt} /> : null}
         </View>
         {major ? (
           <View className="mb-3 flex-row gap-2">

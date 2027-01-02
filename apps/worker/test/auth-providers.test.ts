@@ -260,6 +260,21 @@ describe("verifyFirebasePhoneToken", () => {
 		const verified = await verifyFirebasePhoneToken(rotatedToken, TEST_PROJECT, { fetchImpl: fetchSpy });
 		expect(verified.phoneNumber).toBe("+66899990000");
 		expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+		// A forged token with bad claims or unknown kid during cooldown must NOT trigger extra refreshes.
+		const badClaimToken = await signJwt(phonePayload({ aud: "wrong-project" }), { kid: "unknown-kid-9" });
+		await expect(verifyFirebasePhoneToken(badClaimToken, TEST_PROJECT, { fetchImpl: fetchSpy })).rejects.toThrow("invalid_audience");
+		const unknownKidToken = await signJwt(phonePayload(), { kid: "unknown-kid-during-cooldown" });
+		await expect(verifyFirebasePhoneToken(unknownKidToken, TEST_PROJECT, { fetchImpl: fetchSpy })).rejects.toThrow("unknown_signing_key");
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
+	});
+
+	it("rejects non-object JWT header/payload and malformed base64url cleanly as invalid_token", async () => {
+		const arrToken = `${b64uJson([])}.${b64uJson(phonePayload())}.sig`;
+		await expect(verifyFirebasePhoneToken(arrToken, TEST_PROJECT, { jwksOverride: { keys: [publicJwk] } })).rejects.toThrow("invalid_token");
+		const badSigToken = await signJwt(phonePayload());
+		const [h, p] = badSigToken.split(".");
+		await expect(verifyFirebasePhoneToken(`${h}.${p}.***bad***`, TEST_PROJECT, { jwksOverride: { keys: [publicJwk] } })).rejects.toThrow("invalid_token");
 	});
 });
 
@@ -344,6 +359,45 @@ describe("POST /api/auth/phone/firebase & native code exchange", () => {
 		// Expired code must fail with null
 		const expiredCode = await mintNativeAuthCode(env.DB, exchanged.body.user.id, Date.now() - 180_000);
 		expect(await consumeNativeAuthCode(env.DB, expiredCode)).toBeNull();
+	});
+
+	it("enforces S256 PKCE when codeChallenge is supplied on phone/firebase native handoff", async () => {
+		mockJwks();
+		const phone = `+6687${Math.floor(1000000 + Math.random() * 8999999)}`;
+		const token = await signJwt(phonePayload({ phone_number: phone }));
+		const verifier = "z".repeat(64);
+		const challenge = b64uBytes(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+
+		const badChallenge = await new AuthClient(firebaseEnv()).post("/api/auth/phone/firebase", {
+			idToken: token,
+			native: true,
+			codeChallenge: "too-short",
+		});
+		expect(badChallenge.status).toBe(400);
+
+		const issued1 = await new AuthClient(firebaseEnv()).post<{ ok: boolean; code: string }>("/api/auth/phone/firebase", {
+			idToken: token,
+			native: true,
+			codeChallenge: challenge,
+		});
+		expect(issued1.status).toBe(200);
+		const wrongVerifier = await new AuthClient(firebaseEnv()).post("/api/auth/native/exchange", {
+			code: issued1.body.code,
+			codeVerifier: "w".repeat(64),
+		});
+		expect(wrongVerifier.status).toBe(401);
+
+		const issued2 = await new AuthClient(firebaseEnv()).post<{ ok: boolean; code: string }>("/api/auth/phone/firebase", {
+			idToken: token,
+			native: true,
+			codeChallenge: challenge,
+		});
+		expect(issued2.status).toBe(200);
+		const okEx = await new AuthClient(firebaseEnv()).post("/api/auth/native/exchange", {
+			code: issued2.body.code,
+			code_verifier: verifier,
+		});
+		expect(okEx.status).toBe(200);
 	});
 
 	it("returns 503 when Firebase Phone Auth is not configured", async () => {
@@ -449,10 +503,22 @@ describe("Sign in with Apple (Web & Android OAuth)", () => {
 		expect(await res2.json()).toEqual({ error: "invalid_origin" });
 	});
 
-	it("starts native Android Apple OAuth via /api/auth/native/start?provider=apple", async () => {
-		const req = new Request(`${ORIGIN}/api/auth/native/start?provider=apple`, {
+	it("starts native Android Apple OAuth via /api/auth/native/start?provider=apple with S256 PKCE", async () => {
+		const verifier = "a".repeat(64);
+		const challenge = b64uBytes(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+		const badReq = new Request(`${ORIGIN}/api/auth/native/start?provider=apple`, {
 			method: "GET",
 		}) as unknown as IncomingRequest;
+		const badCtx = createExecutionContext();
+		const badRes = await worker.fetch(badReq, appleWebEnv(), badCtx as unknown as ExecutionContext);
+		await waitOnExecutionContext(badCtx);
+		expect(badRes.status).toBe(302);
+		expect(badRes.headers.get("location")).toBe("beeready://auth-callback?error=invalid_pkce");
+
+		const req = new Request(
+			`${ORIGIN}/api/auth/native/start?provider=apple&code_challenge=${challenge}&code_challenge_method=S256`,
+			{ method: "GET" },
+		) as unknown as IncomingRequest;
 		const ctx = createExecutionContext();
 		const res = await worker.fetch(req, appleWebEnv(), ctx as unknown as ExecutionContext);
 		await waitOnExecutionContext(ctx);

@@ -1,21 +1,38 @@
-import { useState } from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { memo, useState } from 'react';
+import { Platform, Pressable, View, type ViewStyle } from 'react-native';
 
 import { Highlight, Text } from '@/components/bee';
 import { KruRichText } from '@/components/kru/choices';
 import { LessonMarks } from '@/lib/read-mode';
 import type { VocabWord } from '@/lib/vocab-hub';
 
+const WEB_SECTION_STYLE: ViewStyle | undefined =
+  Platform.OS === 'web'
+    ? ({ contentVisibility: 'auto', containIntrinsicSize: 'auto 420px' } as unknown as ViewStyle)
+    : undefined;
+
 /** One word group as a quick-read table: number, word, type, short meaning. Striped, two columns from iPad up. */
-export function WordTable({ title, words, hide }: { title: string; words: VocabWord[]; hide: boolean }) {
-  const two = useWindowDimensions().width >= 768;
+export const WordTable = memo(function WordTable({
+  title,
+  words,
+  totalCount,
+  hide,
+  two = false,
+}: {
+  title: string;
+  words: VocabWord[];
+  totalCount?: number;
+  hide: boolean;
+  two?: boolean;
+}) {
   const half = two ? Math.ceil(words.length / 2) : words.length;
   const cols = two ? [words.slice(0, half), words.slice(half)] : [words];
+  const countLabel = totalCount !== undefined && totalCount > words.length ? `${words.length} / ${totalCount} คำ` : `${words.length} คำ`;
   return (
-    <View className="gap-3" testID="word-table">
+    <View className="gap-3" style={WEB_SECTION_STYLE} testID="word-table">
       <View className="flex-row items-center gap-3">
         <Highlight size="small">{title}</Highlight>
-        <Text variant="small" tone="muted">{`${words.length} คำ`}</Text>
+        <Text variant="small" tone="muted">{countLabel}</Text>
       </View>
       <View className="flex-row gap-6">
         {cols.map((col, c) => (
@@ -28,12 +45,12 @@ export function WordTable({ title, words, hide }: { title: string; words: VocabW
       </View>
     </View>
   );
-}
+});
 
-function WordRow({ w, n, stripe, hide }: { w: VocabWord; n: number; stripe: boolean; hide: boolean }) {
+const WordRow = memo(function WordRow({ w, n, stripe, hide }: { w: VocabWord; n: number; stripe: boolean; hide: boolean }) {
   const [open, setOpen] = useState(false);
   return (
-    <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${w.en} ${hide ? '' : w.th} ดูประโยคตัวอย่าง`} testID={`vocab-row-${w.en}`} className={`rounded-[8px] px-2 ${stripe ? 'bg-hive-50' : ''}`}>
+    <Pressable onPress={() => setOpen((x) => !x)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${w.en} ${hide ? '' : w.th} ดูประโยคตัวอย่าง`} testID={`vocab-row-${w.en}`} className={`rounded-[8px] px-2 ${stripe ? 'bg-hive-50' : ''}`}>
       <View className="min-h-[42px] flex-row items-center gap-2 py-1">
         <View className="w-9 flex-row items-center gap-1.5">
           <View className={`h-1.5 w-1.5 rounded-full ${w.inLesson ? 'bg-hive-500' : ''}`} />
@@ -53,7 +70,7 @@ function WordRow({ w, n, stripe, hide }: { w: VocabWord; n: number; stripe: bool
       ) : null}
     </Pressable>
   );
-}
+});
 
 export interface CardRow {
   id: string;

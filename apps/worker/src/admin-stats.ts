@@ -26,8 +26,57 @@ export function bangkokStarts(now: number): { day: number; month: number } {
   return { day, month };
 }
 
-export async function requireAdminToken<E extends { Bindings: Env }>(c: Context<E>): Promise<Response | null> {
-  const token = c.env.SETTINGS_WRITE_TOKEN;
+export type AdminTokenScope = 'read' | 'slips' | 'learners' | 'settings';
+
+export type AdminTokenEnv = Env & {
+  ADMIN_READ_TOKEN?: string;
+  ADMIN_SLIPS_TOKEN?: string;
+  ADMIN_LEARNER_MUTATE_TOKEN?: string;
+};
+
+const SCOPE_SECRET_KEY: Record<AdminTokenScope, keyof AdminTokenEnv> = {
+  read: 'ADMIN_READ_TOKEN',
+  slips: 'ADMIN_SLIPS_TOKEN',
+  learners: 'ADMIN_LEARNER_MUTATE_TOKEN',
+  settings: 'SETTINGS_WRITE_TOKEN',
+};
+
+function sanitizeAuditOperator(raw: string | undefined): string {
+  if (!raw) return 'unknown';
+  const cleaned = raw.replace(/[\x00-\x1f\x7f]+/g, '').trim().slice(0, 120);
+  return cleaned || 'unknown';
+}
+
+export function logAdminAudit<E extends { Bindings: Env }>(
+  c: Context<E>,
+  action: string,
+  details: Record<string, string | number | boolean | null | undefined> = {},
+): void {
+  console.info(
+    JSON.stringify({
+      ...details,
+      event: 'admin_audit',
+      action,
+      operator: sanitizeAuditOperator(c.req.header('x-admin-operator')),
+      method: c.req.method,
+      path: c.req.path,
+      at: Date.now(),
+    }),
+  );
+}
+
+/**
+ * Verifies the Bearer token for `/api/admin/*`. When a scoped secret is configured, ONLY that
+ * scoped token is accepted (blast-radius isolation); when unset, falls back to SETTINGS_WRITE_TOKEN.
+ */
+export async function requireAdminToken<E extends { Bindings: Env }>(
+  c: Context<E>,
+  scope?: AdminTokenScope,
+): Promise<Response | null> {
+  const env = c.env as AdminTokenEnv;
+  const scopedKey = scope ? SCOPE_SECRET_KEY[scope] : undefined;
+  const scopedValue = scopedKey ? env[scopedKey] : undefined;
+  const token = typeof scopedValue === 'string' && scopedValue.length > 0 ? scopedValue : env.SETTINGS_WRITE_TOKEN;
   if (!token) return c.json({ error: 'not_found' }, 404, noStore);
   if (!(await tokenMatches(c.req.header('authorization'), token))) return c.json({ error: 'unauthorized' }, 401, noStore);
   return null;
@@ -48,7 +97,7 @@ export function buildAccessJoin(liveOnly: boolean): string {
            MAX(CASE WHEN plan = '${GRANT_PLAN}' THEN expires_at END) AS grant_until
     FROM pass
     WHERE ${filter}
-    GROUP BY user_id
+    GROUP BY +user_id
   ) ap ON ap.user_id = u.id
   LEFT JOIN promo_claim pc ON pc.user_id = u.id`;
 }
@@ -89,7 +138,7 @@ export async function adminOverview(env: Env, now = Date.now()): Promise<AdminOv
       )
       .bind(now, trialFrom, day, month),
     db
-      .prepare(`SELECT plan, COUNT(*) AS orders, SUM(amount_thb) AS amount FROM pass WHERE created_at >= ?1 AND revoked_at IS NULL AND plan != '${GRANT_PLAN}' GROUP BY plan`)
+      .prepare(`SELECT plan, COUNT(*) AS orders, SUM(amount_thb) AS amount FROM pass WHERE created_at >= ?1 AND revoked_at IS NULL AND plan != '${GRANT_PLAN}' GROUP BY +plan`)
       .bind(month),
     db.prepare(`SELECT COUNT(*) AS n FROM pp_order WHERE status = 'review'`),
     db.prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1`).bind(roundAt(now)),
@@ -122,8 +171,9 @@ export async function adminOverview(env: Env, now = Date.now()): Promise<AdminOv
 
 export function adminStatsRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
   app.get('/admin/overview', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
+    logAdminAudit(c, 'overview.read');
     return c.json(await adminOverview(c.env), 200, noStore);
   });
 
@@ -132,33 +182,36 @@ export function adminStatsRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
    * question, in the last `days` days (7, 30, 90; anything else = all time).
    */
   app.get('/admin/sets/stats', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
     const d = Number(c.req.query('days'));
     const since = d === 7 || d === 30 || d === 90 ? Date.now() - d * 86_400_000 : 0;
     const [runs, reports] = await c.env.DB.batch([
-      c.env.DB.prepare(`SELECT set_id AS id, COUNT(*) AS n FROM set_run WHERE finished_at >= ? GROUP BY set_id`).bind(since),
-      c.env.DB.prepare(`SELECT question_id AS id, COUNT(*) AS n FROM question_report WHERE created_at >= ? GROUP BY question_id`).bind(since),
+      c.env.DB.prepare(`SELECT set_id AS id, COUNT(*) AS n FROM set_run WHERE finished_at >= ? GROUP BY +set_id`).bind(since),
+      c.env.DB.prepare(`SELECT question_id AS id, COUNT(*) AS n FROM question_report WHERE created_at >= ? GROUP BY +question_id`).bind(since),
     ]);
     const map = (r: D1Result) => Object.fromEntries((r.results as { id: string; n: number }[]).map((x) => [x.id, x.n]));
+    logAdminAudit(c, 'sets_stats.read', { days: d === 7 || d === 30 || d === 90 ? d : null });
     return c.json({ runs: map(runs!), reports: map(reports!) }, 200, noStore);
   });
 
   /** People who opened each lesson in the last `days` days (7, 30, 90; anything else = all time). */
   app.get('/admin/lessons/stats', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
     const d = Number(c.req.query('days'));
     const since = d === 7 || d === 30 || d === 90 ? Date.now() - d * 86_400_000 : 0;
-    const rows = await c.env.DB.prepare(`SELECT lesson_id AS id, COUNT(*) AS n FROM lesson_read WHERE read_at >= ? GROUP BY lesson_id`).bind(since).all<{ id: string; n: number }>();
+    const rows = await c.env.DB.prepare(`SELECT lesson_id AS id, COUNT(*) AS n FROM lesson_read WHERE read_at >= ? GROUP BY +lesson_id`).bind(since).all<{ id: string; n: number }>();
+    logAdminAudit(c, 'lessons_stats.read', { days: d === 7 || d === 30 || d === 90 ? d : null });
     return c.json({ reads: Object.fromEntries(rows.results.map((r) => [r.id, r.n])) }, 200, noStore);
   });
 
   /** Spots taken per promo (key = PromoRun.id; "launch" = the single launch promo). */
   app.get('/admin/promos/usage', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
     const rows = await c.env.DB.prepare(`SELECT COALESCE(promo_id, 'launch') AS id, COUNT(*) AS n FROM promo_claim WHERE kind = 'promo' GROUP BY promo_id`).all<{ id: string; n: number }>();
+    logAdminAudit(c, 'promos_usage.read');
     return c.json({ taken: Object.fromEntries(rows.results.map((r) => [r.id, r.n])) }, 200, noStore);
   });
 }

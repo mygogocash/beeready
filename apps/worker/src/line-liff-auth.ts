@@ -73,7 +73,7 @@ export async function verifyLineLiffIdToken(
   const aud = typeof data.aud === 'string' ? data.aud.trim() : '';
   if (!sub) throw new Error('invalid_token');
   if (aud !== clientId || !allowed.includes(aud)) throw new Error('invalid_audience');
-  if (data.iss !== undefined && data.iss !== 'https://access.line.me') throw new Error('invalid_issuer');
+  if (data.iss !== 'https://access.line.me') throw new Error('invalid_issuer');
   if (nonce && data.nonce !== nonce) throw new Error('invalid_nonce');
 
   return {

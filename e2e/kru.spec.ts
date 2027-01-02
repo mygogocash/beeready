@@ -146,12 +146,17 @@ test('answers whose save never arrived come back when the test is opened again',
   await page.getByTestId(`choice-${q.id}-2`).click();
   await expect(page.getByTestId('test-unsaved')).toBeVisible();
   await page.unroute('**/api/kru/attempts/*/state');
-  // Leaving the page sends the answer (or the reopened page does, from its device copy): either way
-  // the server ends up holding it.
+  // Leaving the page sends the answer (or the reopened page does immediately on mount from its device copy):
+  // wait for that save response instead of sleeping 8 s.
+  const saved = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === `/api/kru/attempts/${open.attemptId}/state` &&
+      r.request().method() === 'PUT' &&
+      r.status() === 200,
+  );
   await page.reload();
   await expect(page.getByTestId(`choice-${q.id}-2`)).toBeVisible();
-  // The page's own retry runs within 5 s; opening the attempt earlier would take the page over.
-  await page.waitForTimeout(8000);
+  await saved;
   const res = await page.request.post(`/api/kru/attempts/${open.attemptId}/open`, { headers, data: {} });
   expect(((await res.json()) as KruOpenAttemptResponse).state?.answers[q.id]).toBe(2);
 });

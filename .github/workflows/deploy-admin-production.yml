@@ -2,17 +2,18 @@
 # Actions > "Deploy admin (production)" > Run workflow (branch: main), then approve the
 # `production` environment. Safe to run again: migrations and content imports skip what exists.
 #
-# set_tokens (first run, or to rotate): makes new SETTINGS_WRITE_TOKEN and REPORTS_READ_TOKEN
-# and sets the same values on the admin Worker and on the app Worker beeready-prod, which is
-# how the admin reads learners/slips/stats and pushes settings. PAYLOAD_SECRET and
-# SETTINGS_PUSH_URL are set once by hand and kept by every deploy.
+# set_tokens (first run, or to rotate): makes new SETTINGS_WRITE_TOKEN, REPORTS_READ_TOKEN,
+# ADMIN_READ_TOKEN, ADMIN_SLIPS_TOKEN, and ADMIN_LEARNER_MUTATE_TOKEN and sets the same values
+# on the admin Worker and on the app Worker beeready-prod, which is how the admin reads
+# learners/slips/stats and pushes settings. PAYLOAD_SECRET and SETTINGS_PUSH_URL are set once
+# by hand and kept by every deploy.
 name: Deploy admin (production)
 
 on:
   workflow_dispatch:
     inputs:
       set_tokens:
-        description: Make new shared admin tokens and set them on both Workers
+        description: Make new shared/scoped admin tokens and set them on both Workers
         type: boolean
         default: false
 
@@ -40,7 +41,7 @@ jobs:
             echo "::error::Deploy admin (production) runs from main only (got $GITHUB_REF)."
             exit 1
           fi
-          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 --json databaseId --jq '.[].databaseId')"
           passed="$(for id in $runs; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
           done | sort -u)"
@@ -72,21 +73,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Worker types for the Next.js build
-        working-directory: apps/admin
-        run: bunx wrangler types --config wrangler.jsonc
       - name: Restore Next.js build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/admin/.next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}-${{ github.sha }}
+          key: next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.ts', 'apps/admin/package.json') }}
           restore-keys: |
-            next-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/admin/next.config.*') }}-
+            next-${{ runner.os }}-
       # Build before touching the database so a broken build never changes it.
+      # opennextjs-cloudflare build runs `bun run build`, which generates Wrangler types first.
       - name: Build (OpenNext)
         working-directory: apps/admin
         run: bunx opennextjs-cloudflare build
-      - name: Set the shared admin tokens on both Workers
+      - name: Set the shared and scoped admin tokens on both Workers
         if: inputs.set_tokens
         working-directory: apps/admin
         env:
@@ -95,16 +94,26 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          t1=$(openssl rand -hex 32); t2=$(openssl rand -hex 32)
-          echo "::add-mask::$t1"; echo "::add-mask::$t2"
+          t1=$(openssl rand -hex 32)
+          t2=$(openssl rand -hex 32)
+          t3=$(openssl rand -hex 32)
+          t4=$(openssl rand -hex 32)
+          t5=$(openssl rand -hex 32)
+          echo "::add-mask::$t1"; echo "::add-mask::$t2"; echo "::add-mask::$t3"; echo "::add-mask::$t4"; echo "::add-mask::$t5"
           printf %s "$t1" | bunx wrangler secret put SETTINGS_WRITE_TOKEN --config wrangler.jsonc --env prod
           printf %s "$t2" | bunx wrangler secret put REPORTS_READ_TOKEN --config wrangler.jsonc --env prod
+          printf %s "$t3" | bunx wrangler secret put ADMIN_READ_TOKEN --config wrangler.jsonc --env prod
+          printf %s "$t4" | bunx wrangler secret put ADMIN_SLIPS_TOKEN --config wrangler.jsonc --env prod
+          printf %s "$t5" | bunx wrangler secret put ADMIN_LEARNER_MUTATE_TOKEN --config wrangler.jsonc --env prod
           # The app Worker is deployed with cf, not this config: name it directly.
           # Run from an empty folder so no wrangler config applies.
           w="$GITHUB_WORKSPACE/node_modules/.bin/wrangler"
           (cd "$RUNNER_TEMP" && printf %s "$t1" | env -u CLOUDFLARE_ENV "$w" secret put SETTINGS_WRITE_TOKEN --name beeready-prod)
           (cd "$RUNNER_TEMP" && printf %s "$t2" | env -u CLOUDFLARE_ENV "$w" secret put REPORTS_READ_TOKEN --name beeready-prod)
-          printf 'T1=%s\n' "$t1" > "$RUNNER_TEMP/tokens.env"
+          (cd "$RUNNER_TEMP" && printf %s "$t3" | env -u CLOUDFLARE_ENV "$w" secret put ADMIN_READ_TOKEN --name beeready-prod)
+          (cd "$RUNNER_TEMP" && printf %s "$t4" | env -u CLOUDFLARE_ENV "$w" secret put ADMIN_SLIPS_TOKEN --name beeready-prod)
+          (cd "$RUNNER_TEMP" && printf %s "$t5" | env -u CLOUDFLARE_ENV "$w" secret put ADMIN_LEARNER_MUTATE_TOKEN --name beeready-prod)
+          printf 'T1=%s\nT2=%s\nT3=%s\n' "$t1" "$t2" "$t3" > "$RUNNER_TEMP/tokens.env"
       - name: Migrate the admin database
         working-directory: apps/admin
         env:
@@ -126,18 +135,81 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx wrangler deploy --config wrangler.jsonc --env prod
       - name: Check
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          sleep 20
-          code=$(curl -s -o /dev/null -w '%{http_code}' https://admin.beeready.ing/)
-          echo "admin.beeready.ing: $code (302/403 = behind Cloudflare Access)"
-          [[ "$code" == 302 || "$code" == 403 ]]
+          cleanup() { rm -f "$RUNNER_TEMP/tokens.env"; }
+          trap cleanup EXIT
+
+          curl_cfg_escape() {
+            local v="$1"
+            if [[ "$v" == *$'\n'* || "$v" == *$'\r'* ]]; then
+              echo "::error::Header secret contains an unexpected newline."
+              exit 1
+            fi
+            v="${v//\\/\\\\}"
+            v="${v//\"/\\\"}"
+            printf '%s' "$v"
+          }
+
+          if [[ -n "$CF_ACCESS_CLIENT_ID" && -n "$CF_ACCESS_CLIENT_SECRET" ]]; then
+            esc_id="$(curl_cfg_escape "$CF_ACCESS_CLIENT_ID")"
+            esc_secret="$(curl_cfg_escape "$CF_ACCESS_CLIENT_SECRET")"
+            code=""
+            redirect=""
+            for attempt in 1 2 3 4 5 6; do
+              res="$(printf 'header = "CF-Access-Client-Id: %s"\nheader = "CF-Access-Client-Secret: %s"\n' "$esc_id" "$esc_secret" | curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' -K - https://admin.beeready.ing/ || true)"
+              res="${res:-000 }"
+              code="${res%% *}"
+              redirect="${res#* }"
+              echo "admin.beeready.ing (with Access token) attempt $attempt/6: $code"
+              if [[ "$code" != "302" && "$code" != "403" && "$code" =~ ^[23][0-9][0-9]$ && "$redirect" != *"cloudflareaccess.com"* ]]; then
+                break
+              fi
+              [[ "$attempt" -lt 6 ]] && sleep 5
+            done
+            if [[ "$code" == "302" || "$code" == "403" || ! "$code" =~ ^[23][0-9][0-9]$ || "$redirect" == *"cloudflareaccess.com"* ]]; then
+              echo "::error::admin.beeready.ing did not return a non-Access 2xx/3xx Worker response (last status: $code)."
+              exit 1
+            fi
+          else
+            code=""
+            for attempt in 1 2 3 4 5 6; do
+              code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://admin.beeready.ing/ || true)"
+              code="${code:-000}"
+              echo "admin.beeready.ing attempt $attempt/6: $code (302/403 = behind Cloudflare Access)"
+              [[ "$code" == "302" || "$code" == "403" ]] && break
+              [[ "$attempt" -lt 6 ]] && sleep 5
+            done
+            [[ "$code" == "302" || "$code" == "403" ]]
+          fi
+
           if [[ -f "$RUNNER_TEMP/tokens.env" ]]; then
+            # shellcheck disable=SC1091
             source "$RUNNER_TEMP/tokens.env"
-            sleep 10
-            api=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T1" https://beeready.ing/api/admin/overview)
-            echo "beeready.ing admin API with the new token: $api"
-            [[ "$api" == 200 ]]
+            esc_t3="$(curl_cfg_escape "$T3")"
+            api=""
+            for attempt in 1 2 3 4 5 6; do
+              api="$(printf 'header = "Authorization: Bearer %s"\n' "$esc_t3" | curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -K - https://beeready.ing/api/admin/overview || true)"
+              api="${api:-000}"
+              echo "beeready.ing /api/admin/overview with new ADMIN_READ_TOKEN attempt $attempt/6: $api"
+              [[ "$api" == "200" ]] && break
+              [[ "$attempt" -lt 6 ]] && sleep 5
+            done
+            [[ "$api" == "200" ]]
+
+            esc_t2="$(curl_cfg_escape "$T2")"
+            reports=""
+            for attempt in 1 2 3 4 5 6; do
+              reports="$(printf 'header = "Authorization: Bearer %s"\n' "$esc_t2" | curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -K - https://beeready.ing/api/admin/reports || true)"
+              reports="${reports:-000}"
+              echo "beeready.ing /api/admin/reports with new token attempt $attempt/6: $reports"
+              [[ "$reports" == "200" ]] && break
+              [[ "$attempt" -lt 6 ]] && sleep 5
+            done
+            [[ "$reports" == "200" ]]
           fi
       - name: Remove temporary tokens file
         if: always()

@@ -74,7 +74,9 @@ export const sharedOptions = {
   },
   account: {
     accountLinking: { enabled: false },
+    encryptOAuthTokens: true,
   },
+  disabledPaths: ['/list-sessions', '/get-access-token', '/refresh-token'],
   telemetry: { enabled: false },
   // One query for a session and its user (a join) instead of two in a row: one database round trip
   // less on every signed-in request.

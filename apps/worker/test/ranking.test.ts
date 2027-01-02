@@ -169,15 +169,15 @@ describe("GET /api/ranking", () => {
 		expect(rankingBody(week, weekRange(week).end - 60_000, standings, "x").body).toMatchObject({ msLeft: 60_000, week: { final: false } });
 	});
 
-	it("sends the caller's queued XP before reading either week", async () => {
+	it("sends the caller's queued XP before reading the current week", async () => {
 		const guest = await signInGuest();
 		const { id: userId } = await guest.me();
-		await guest.progress();
+		await userProgress(userId).saveProfile(userId, validProfile as Profile);
 		const week = weekIdOf(Date.now());
 		await runInDurableObject(userProgress(userId), (_instance, state) => {
 			state.storage.sql.exec(`INSERT INTO rank_outbox (id, week, xp, at) VALUES ('queued-prev', ?, 15, ?)`, week, Date.now());
 		});
-		await ranking(guest, "previous");
+		await ranking(guest, "current");
 		const queued = await runInDurableObject(userProgress(userId), (_instance, state) =>
 			state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM rank_outbox`).one().n,
 		);
@@ -303,7 +303,7 @@ describe("XP deltas are idempotent by attempt ID", () => {
 	it("an alarm sends what could not be sent at once", async () => {
 		const guest = await signInGuest();
 		const { id: userId } = await guest.me();
-		await guest.progress(); // the object learns its user ID
+		await userProgress(userId).saveProfile(userId, validProfile as Profile); // initializes schema and stores user ID
 		const week = weekIdOf(Date.now());
 		const stub = userProgress(userId);
 		await runInDurableObject(stub, async (_instance, state) => {
@@ -540,9 +540,10 @@ describe("display names", () => {
 		const previous = previousWeekId(weekIdOf(Date.now()));
 		// Last week's board fails every call (bound to another week). workerd logs each refusal as an
 		// "uncaught exception" from the board; the progress object handles it.
-		await runInDurableObject(leaderboard(previous), (_instance, state) => {
+		await runInDurableObject(leaderboard(previous), (instance, state) => {
 			state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
 			state.storage.sql.exec(`INSERT INTO meta (key, value) VALUES ('week', '2031-W01') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+			(instance as unknown as { boundWeekCache: string | null }).boundWeekCache = null;
 		});
 		expect((await guest.put("/api/display-name", { name: "Bee Keen" })).status).toBe(200);
 		await guest.record(perfectLesson());
@@ -556,8 +557,9 @@ describe("display names", () => {
 		}));
 		expect(pending.sync).toBe(1);
 		expect(pending.alarm).not.toBeNull();
-		await runInDurableObject(leaderboard(previous), (_instance, state) => {
+		await runInDurableObject(leaderboard(previous), (instance, state) => {
 			state.storage.sql.exec(`UPDATE meta SET value = ? WHERE key = 'week'`, previous);
+			(instance as unknown as { boundWeekCache: string | null }).boundWeekCache = null;
 		});
 		await userProgress(userId).flushRanking();
 		const done = await runInDurableObject(userProgress(userId), (_instance, state) =>
@@ -1399,5 +1401,28 @@ describe("the board", () => {
 		expect(body.me.rank).toBeGreaterThan(55);
 		expect(body.me.rank).toBeLessThanOrEqual(body.players);
 		expect(JSON.stringify(body)).not.toContain("bulk-user");
+	});
+
+	it("computes ranks accurately with in-memory histogram across ties, >3500 XP overflow, and removals", async () => {
+		const week = "2032-W15";
+		const board = leaderboard(week);
+		await board.addXp(week, { id: "ov1", userId: "ov-1", name: "โอเวอร์หนึ่ง", xp: 4000, at: 1 });
+		await board.addXp(week, { id: "ov2", userId: "ov-2", name: "โอเวอร์สอง", xp: 4000, at: 2 });
+		for (let i = 0; i < 52; i++) {
+			// Tied clusters below 3500 so histogram + tie-break path and top50 eviction both run.
+			const xp = 1000 - Math.floor(i / 2) * 10;
+			await board.addXp(week, { id: `h-${i}`, userId: `h-${i}`, name: `h${i}`, xp, at: 100 + i });
+		}
+		expect((await board.standings(week, "ov-2")).me).toEqual({ rank: 2, xp: 4000, name: "โอเวอร์สอง" });
+		const s52 = await board.standings(week, "h-51");
+		expect(s52.players).toBe(54);
+		expect(s52.top).toHaveLength(50);
+		expect(s52.me?.rank).toBe(54);
+		await board.removeUser(week, "ov-1");
+		const afterRemove = await board.standings(week, "h-51");
+		expect(afterRemove.players).toBe(53);
+		expect(afterRemove.me?.rank).toBe(53);
+		expect(afterRemove.top).toHaveLength(50);
+		expect(afterRemove.top[0]?.name).toBe("โอเวอร์สอง");
 	});
 });

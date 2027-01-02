@@ -83,4 +83,18 @@ describe("launch promo", () => {
 		expect((res.body as { mine: unknown }).mine).toBeNull();
 		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM promo_claim").first<{ n: number }>())!.n).toBe(0);
 	});
+
+	it("does not consume a promo spot for a paying customer with signup_plan free_at IS NULL (WSEC-22)", async () => {
+		const c = await user("paid_sp");
+		const id = (await c.me()).id;
+		const now = Date.now();
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO signup_plan (user_id, plan, created_at, free_at) VALUES (?, 'year', ?, NULL)").bind(id, now),
+			env.DB.prepare("INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at) VALUES (?, ?, 'year', 245, ?, ?, ?)").bind(`p-${id}`, id, now, now, now + 365 * 86_400_000),
+		]);
+		const res = await c.get("/api/promo");
+		expect(res.status).toBe(200);
+		expect(res.body).toMatchObject({ left: 3, mine: null });
+		expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM promo_claim WHERE user_id = ?").bind(id).first<{ n: number }>())!.n).toBe(0);
+	});
 });

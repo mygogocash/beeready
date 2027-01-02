@@ -80,7 +80,7 @@ export function safeAssetUrl(u: string): string {
   return u;
 }
 
-function safeAssets(a: PrintAssets): PrintAssets {
+export function safeAssets(a: PrintAssets): PrintAssets {
   return {
     logo: safeAssetUrl(a.logo),
     fonts: { sarabun400: safeAssetUrl(a.fonts.sarabun400), sarabun700: safeAssetUrl(a.fonts.sarabun700), grotesk700: safeAssetUrl(a.fonts.grotesk700) },

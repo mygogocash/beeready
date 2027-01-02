@@ -476,7 +476,7 @@ export function LandingScreen() {
                   <li>✓ เฉลยพร้อมเหตุผลทุกข้อ</li>
                   <li>✓ เขียนบน iPad ได้</li>
                 </ul>
-                <SemanticLink href={payOpen ? '/register' : LINE_OA_URL} className="br-btn br-btn-outline">
+                <SemanticLink href={payOpen ? '/register' : LINE_OA_URL} external={!payOpen} className="br-btn br-btn-outline">
                   เริ่มด้วยรายเดือน
                 </SemanticLink>
               </SemanticArticle>
@@ -495,7 +495,7 @@ export function LandingScreen() {
                   <li>✓ ประหยัดกว่าจ่ายรายเดือนเกือบครึ่ง</li>
                   <li>✓ ใช้ได้ยาวถึงวันสอบ</li>
                 </ul>
-                <SemanticLink href={payOpen ? '/register' : LINE_OA_URL} className="br-btn br-btn-dark">
+                <SemanticLink href={payOpen ? '/register' : LINE_OA_URL} external={!payOpen} className="br-btn br-btn-dark">
                   เลือกรายปี
                 </SemanticLink>
               </SemanticArticle>

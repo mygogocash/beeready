@@ -16,7 +16,9 @@ import {
   type KruR2TrackShard,
   type KruResultResponse,
   type Question,
+  kruFlashcardsKey,
   kruLessonKey,
+  kruReleasePrefix,
   kruTrackKey,
 } from "@beeready/shared";
 import { runInDurableObject } from "cloudflare:test";
@@ -833,5 +835,116 @@ describe("kru R2 content backend", () => {
     expect(s1?.trackId).toBe(TEST_TRACK_ID);
     expect(s2?.trackId).toBe(TEST_TRACK_ID);
     expect(gets).toBe(2);
+  });
+
+  it("loads tracks, lessons, and flashcards from immutable releasePrefix and invalidates old shards on manifest swap", async () => {
+    const prefix = kruReleasePrefix("v2027.01.02");
+    const relTrackKey = kruTrackKey(TEST_TRACK_ID, prefix);
+    const relFlashKey = kruFlashcardsKey(prefix);
+    const relLessonId = "a-en-grammar";
+    const relLessonKey = kruLessonKey(relLessonId, prefix);
+    const relShard: KruR2TrackShard = {
+      ...SAMPLE_SHARD,
+      version: "v2027.01.02",
+      partId: "a",
+      subjectId: "a-english",
+      majorId: undefined,
+      questions: Array.from({ length: 5 }, (_, i) => ({
+        id: `rel-en-q-${i + 1}`,
+        subjectId: "a-english",
+        topicId: "a-en-grammar",
+        prompt: `[REL] Question ${i + 1}`,
+        choices: ["A", "B", "C", "D"],
+        answerIndex: 0,
+        explanation: "Release explanation",
+      })),
+    };
+    const relFlashcards: KruR2FlashcardsFile = {
+      ...SAMPLE_FLASHCARDS,
+      version: "v2027.01.02",
+      cards: [
+        {
+          id: "fc-rel-1",
+          subjectId: "a-english",
+          topicId: "a-en-grammar",
+          front: "Release card",
+          back: "Release answer",
+        },
+      ],
+    };
+    const relManifest: KruR2Manifest = {
+      ...SAMPLE_MANIFEST,
+      version: "v2027.01.02",
+      updatedAt: "2027-01-02T01:00:00.000Z",
+      releasePrefix: prefix,
+      tracks: [
+        {
+          ...SAMPLE_MANIFEST.tracks[0]!,
+          key: relTrackKey,
+          partId: "a",
+          subjectId: "a-english",
+          majorId: undefined,
+          questionCount: 5,
+        },
+      ],
+      flashcardCount: 1,
+      lessonCount: 1,
+      lessons: [
+        {
+          id: relLessonId,
+          partId: "a",
+          subjectId: "a-english",
+          order: 1,
+          title: "Release Grammar",
+          description: "rel",
+          topicIds: ["a-en-grammar"],
+          ready: true,
+        },
+      ],
+    };
+    const relLesson: KruR2LessonFile = {
+      version: "v2027.01.02",
+      lessonId: relLessonId,
+      updatedAt: "2027-01-02T01:00:00.000Z",
+      doc: {
+        id: relLessonId,
+        version: 1,
+        title: "Release Grammar",
+        subtitle: "สรุปไวยากรณ์จาก release prefix",
+        kicker: "บทเรียน · ภาษาอังกฤษ",
+        sections: [{ id: "sec-1", title: "Intro", blocks: [{ type: "paragraph", text: "From release prefix." }] }],
+        quiz: relShard.questions.map((q) => q.id),
+      },
+    };
+    try {
+      await env.KRU_CONTENT_R2!.put(relTrackKey, JSON.stringify(relShard));
+      await env.KRU_CONTENT_R2!.put(relFlashKey, JSON.stringify(relFlashcards));
+      await env.KRU_CONTENT_R2!.put(relLessonKey, JSON.stringify(relLesson));
+      await env.KRU_CONTENT_R2!.put(KRU_R2_MANIFEST_KEY, JSON.stringify(SAMPLE_MANIFEST));
+      resetKruR2Cache();
+
+      // Warm cache with kru/live manifest first (expires before now).
+      const now = Date.now();
+      const liveM = await loadKruR2Manifest(env, now - 40_000);
+      expect(liveM?.releasePrefix).toBeUndefined();
+
+      // Swap manifest to kru/releases/v2027.01.02 after TTL expiry -> must invalidate and serve release shards.
+      await env.KRU_CONTENT_R2!.put(KRU_R2_MANIFEST_KEY, JSON.stringify(relManifest));
+      const swappedM = await loadKruR2Manifest(env, now);
+      expect(swappedM?.releasePrefix).toBe(prefix);
+
+      const { client } = await signUp();
+      const fc = await client.get<KruFlashcardsResponse>("/api/kru/flashcards?part=a");
+      expect(fc.status).toBe(200);
+      expect(fc.body.cards[0]?.id).toBe("fc-rel-1");
+      const lesson = await client.get<KruLessonResponse>(`/api/kru/lessons/${relLessonId}`);
+      expect(lesson.status).toBe(200);
+      expect(lesson.body.doc.title).toBe("Release Grammar");
+      const track = await loadKruR2Track(env, TEST_TRACK_ID, relManifest.tracks[0], now, { prefix });
+      expect(track?.questions[0]?.prompt.startsWith("[REL] ")).toBe(true);
+    } finally {
+      await env.KRU_CONTENT_R2!.delete([relTrackKey, relFlashKey, relLessonKey]);
+      resetKruR2Cache();
+    }
   });
 });

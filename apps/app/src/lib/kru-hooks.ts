@@ -95,6 +95,12 @@ let meSignedOut = false;
 let meSessionEvicted = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+const subscribeMe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
 
 function revalidateKruMe() {
   if (meLoading) return;
@@ -123,10 +129,7 @@ export function clearKruSessionEvicted() {
 
 export function useKruSessionEvicted(): boolean {
   return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+    subscribeMe,
     () => meSessionEvicted,
     () => false,
   );
@@ -305,10 +308,7 @@ export async function kruMeReady(): Promise<KruMeResponse | null> {
 /** True when loading the learner failed (offline, server error): show a retry with refreshKruMe(). */
 export function useKruMeFailed(): boolean {
   return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+    subscribeMe,
     () => meFailed,
     () => false,
   );
@@ -318,26 +318,17 @@ export function useKruMeFailed(): boolean {
 export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean; enabled?: boolean } = { redirect: true, requireProfile: true, enabled: true }) {
   const enabled = opts.enabled !== false;
   const value = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+    subscribeMe,
     () => me,
     () => null,
   );
   const signedOut = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+    subscribeMe,
     () => meSignedOut,
     () => false,
   );
   const evicted = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+    subscribeMe,
     () => meSessionEvicted,
     () => false,
   );
@@ -380,10 +371,7 @@ export function useKruMe(opts: { redirect?: boolean; requireProfile?: boolean; e
  */
 export function useKruOwnedData<T>(load: (owner: string) => Promise<T>, deps: unknown[] = [], opts: { toast?: boolean } = {}) {
   const current = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+    subscribeMe,
     () => me,
     () => null,
   );
@@ -436,6 +424,12 @@ let catalogRetryAfter = 0;
 const CATALOG_RETRY_COOLDOWN_MS = 10_000;
 const catalogListeners = new Set<() => void>();
 const emitCatalog = () => catalogListeners.forEach((l) => l());
+const subscribeCatalog = (l: () => void) => {
+  catalogListeners.add(l);
+  return () => {
+    catalogListeners.delete(l);
+  };
+};
 
 export function refreshKruCatalog(): Promise<void> {
   if (catalogLoading) return catalogLoading;
@@ -487,10 +481,7 @@ export function refreshKruCatalog(): Promise<void> {
 /** Shared dynamic Kru catalog hook; always returns a usable catalog (bundled fallback). */
 export function useKruCatalog() {
   const state = useSyncExternalStore(
-    (l) => {
-      catalogListeners.add(l);
-      return () => catalogListeners.delete(l);
-    },
+    subscribeCatalog,
     () => catalogState,
     () => DEFAULT_CATALOG_STATE,
   );

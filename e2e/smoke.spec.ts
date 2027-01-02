@@ -119,7 +119,8 @@ test('guest: onboarding → lesson → mock exam → results', async ({ page }) 
  * scripts (searched for every explanation in content/packs), the retired v1 packs, and the check
  * API, which answers practice questions only.
  */
-test('answer key stays on the server', async ({ page }) => {
+test('answer key stays on the server', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone-360', 'same packs and API on every screen');
   const root = path.join(__dirname, '..');
   const catalog = JSON.parse(readFileSync(path.join(root, 'apps/app/public/packs/catalog.v1.json'), 'utf8')) as Catalog;
   const exam = catalog.exams.find((e) => e.available)!;

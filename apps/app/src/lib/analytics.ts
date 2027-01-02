@@ -4,6 +4,7 @@ import {
   type CleanProps,
   type ConsentChoice,
   type PosthogConfig,
+  type SignInProvider,
   cleanProps,
   isAnalyticsEvent,
 } from '@beeready/shared';
@@ -37,7 +38,7 @@ export interface AnalyticsContext {
   consent: ConsentChoice | null | undefined;
   /** undefined while /api/features has not answered; null when this environment has no PostHog. */
   posthog: PosthogConfig | null | undefined;
-  user: { id: string; isAnonymous: boolean } | null;
+  user: { id: string; isAnonymous: boolean; provider?: SignInProvider | null } | null;
 }
 
 interface Queued {
@@ -394,7 +395,7 @@ async function reconcile(): Promise<void> {
   // also restarts replay if the project records sessions.
   if (client.has_opted_out_capturing()) client.opt_in_capturing({ captureEventName: false });
   active = true;
-  const kind = user.isAnonymous ? 'guest' : 'google';
+  const kind = user.isAnonymous ? 'guest' : user.provider === undefined ? 'google' : (user.provider ?? 'account');
   if (account !== kind) {
     client.setPersonProperties({ account: kind });
     account = kind;
@@ -457,10 +458,47 @@ export function posthogOptions(cfg: PosthogConfig, distinctId: string): Partial<
 }
 
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+const URL_KEYS = new Set([
+  '$current_url',
+  '$referrer',
+  '$initial_referrer',
+  '$pathname',
+  '$initial_current_url',
+  '$initial_pathname',
+  '$prev_pageview_pathname',
+  '$external_referrer',
+]);
+const URL_VALUE_RE = /^https?:\/\//i;
+
+function isUrlPropKey(key: string): boolean {
+  return URL_KEYS.has(key) || (key.startsWith('$') && (key.endsWith('_url') || key.endsWith('_referrer') || key.endsWith('_pathname')));
+}
+
+function scrubAnalyticsUrl(key: string, value: string): string {
+  const isUrlKey = isUrlPropKey(key);
+  if (!isUrlKey && !(key.startsWith('$') && URL_VALUE_RE.test(value))) return value;
+  if (value === '$direct') return value;
+  try {
+    if (URL_VALUE_RE.test(value)) {
+      const parsed = new URL(value);
+      return `${parsed.origin}${parsed.pathname}`;
+    }
+    if (isUrlKey) return value.split(/[?#]/, 1)[0] ?? '';
+  } catch {
+    return value.split(/[?#]/, 1)[0] ?? '';
+  }
+  return value;
+}
+
+function scrubPropValue(key: string, value: string): string {
+  const scrubbed = scrubAnalyticsUrl(key, value);
+  return EMAIL.test(scrubbed) ? '[redacted]' : scrubbed;
+}
 
 /**
  * Last check before anything leaves the browser: our events carry only their declared properties
- * (plus PostHog's own `$` properties), and no string property anywhere looks like an email.
+ * (plus PostHog's own `$` properties), URL-valued `$` properties drop query strings and fragments,
+ * and no string property anywhere looks like an email.
  */
 export function guardEvent<T extends { event: string; properties: Record<string, unknown> } | null>(e: T): T {
   if (!e) return e;
@@ -476,7 +514,14 @@ export function guardEvent<T extends { event: string; properties: Record<string,
     Object.assign(props, cleanProps(e.event, own).props);
   }
   for (const [k, v] of Object.entries(props)) {
-    if (typeof v === 'string' && EMAIL.test(v)) props[k] = '[redacted]';
+    if (typeof v === 'string') {
+      props[k] = scrubPropValue(k, v);
+    } else if ((k === '$set' || k === '$set_once') && v && typeof v === 'object' && !Array.isArray(v)) {
+      const nested = v as Record<string, unknown>;
+      for (const [nk, nv] of Object.entries(nested)) {
+        if (typeof nv === 'string') nested[nk] = scrubPropValue(nk, nv);
+      }
+    }
   }
   return e;
 }

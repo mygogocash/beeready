@@ -1,7 +1,7 @@
 import Link from 'next/link.js'
 
 import { GATES, INSIGHT_DAYS, type InsightDays, type Insights, isInsights, nextStep, shownSources, SOURCE_TH, type SourceCounts } from '@/lib/insights'
-import { workerAdmin } from '@/lib/worker-admin'
+import { getAdminWorkerEnv, workerAdmin } from '@/lib/worker-admin'
 import { InsightLink } from '@/studio/components/insight-link'
 import { InsightTests } from '@/studio/components/insight-tests'
 import { Card, Notice, PageHeader } from '@/studio/components/page'
@@ -175,11 +175,15 @@ function Period({ days, href }: { days: InsightDays; href: Href }) {
 
 /** Insights: where people come from, where they stop, and what to do next (L approved 2026-12-26). */
 export default async function InsightsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireStaff('admin')
+  const staff = await requireStaff('admin')
   const raw = await searchParams
   const asked = one(raw.days)
   const days: InsightDays = INSIGHT_DAYS.find((d) => d === asked) ?? '7'
-  const res = await workerAdmin<Insights>(process.env as Record<string, string | undefined>, `insights?days=${days}`, isInsights)
+  const workerEnv = await getAdminWorkerEnv()
+  const res = await workerAdmin<Insights>(workerEnv, `insights?days=${days}`, isInsights, {
+    scope: 'read',
+    operator: staff.user.email ?? undefined,
+  })
   const data = res.state === 'ok' ? res.data : null
   const href: Href = (patch) => {
     const p = new URLSearchParams()

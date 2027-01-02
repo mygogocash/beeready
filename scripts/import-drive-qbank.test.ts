@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import type { DriveImportBundle } from '../packages/shared/src/kru/drive-mapper';
 import { KRU_R2_MANIFEST_KEY } from '../packages/shared/src/kru/r2-schema';
 import {
+  assertSafeBundleOutDir,
   assertValidSlug,
   exportAdminLessonDocs,
   formatBunxCommand,
@@ -141,21 +142,40 @@ describe('uploadBundleArgvs', () => {
   });
 });
 
-describe('CLI --seed-local verification gate', () => {
-  it('refuses --seed-local when the bundle on disk fails verifyDriveImportBundle', () => {
+describe('assertSafeBundleOutDir', () => {
+  it('refuses repo root, package.json directories, and tracked repository top-level directories', () => {
+    const repoRoot = resolve(import.meta.dir, '..');
+    expect(() => assertSafeBundleOutDir(repoRoot, '--out')).toThrow();
+    expect(() => assertSafeBundleOutDir(join(repoRoot, 'apps/app'), '--out')).toThrow(/package\.json/);
+    for (const dir of ['docs/tmp', 'content/tmp', 'apps/app/src', 'scripts/out', 'e2e/out', 'tools/out', 'measurements/out']) {
+      expect(() => assertSafeBundleOutDir(join(repoRoot, dir), '--out')).toThrow(/tracked repository directory/);
+    }
+    expect(assertSafeBundleOutDir(join(repoRoot, '.cache/kru-r2'), '--out')).toBe(join(repoRoot, '.cache/kru-r2'));
+  });
+});
+
+describe('CLI --seed-local and --upload dry-run verification gates', () => {
+  it('writes compact JSON and refuses --seed-local and --upload dry-run when verification fails', () => {
     const scriptPath = resolve(import.meta.dir, 'import-drive-qbank.ts');
     withTempDir((dir) => {
       const gen = spawnSync('bun', ['run', scriptPath, '--fixture', '--out', dir], { encoding: 'utf8' });
       expect(gen.status).toBe(0);
 
       const manifestPath = join(dir, 'manifest.json');
-      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+      const manifestRaw = readFileSync(manifestPath, 'utf8');
+      expect(manifestRaw).not.toContain('\n  ');
+      const manifest = JSON.parse(manifestRaw);
       manifest.totalQuestions = 999999;
       writeFileSync(manifestPath, JSON.stringify(manifest));
 
       const seed = spawnSync('bun', ['run', scriptPath, '--seed-local', '--out', dir], { encoding: 'utf8' });
       expect(seed.status).toBe(1);
       expect(seed.stderr).toContain('Refusing local seed: verification failed');
+
+      const uploadDry = spawnSync('bun', ['run', scriptPath, '--upload', '--bucket', 'valid-bucket', '--out', dir], { encoding: 'utf8' });
+      expect(uploadDry.status).toBe(1);
+      expect(uploadDry.stderr).toContain('Refusing remote upload: verification failed');
+      expect(uploadDry.stdout).not.toContain('DRY RUN');
     });
   });
 });

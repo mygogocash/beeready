@@ -23,9 +23,14 @@ export interface VerifyPhoneTokenOptions {
 
 type JsonWebKeyWithKid = JsonWebKey & { kid?: string; alg?: string };
 
+const JWKS_FORCE_REFRESH_COOLDOWN_MS = 60_000;
+
 let cachedJwks: { keys: JsonWebKeyWithKid[]; expiresAt: number } | null = null;
+let lastForcedRefreshAt = 0;
+let inflightJwksRefresh: Promise<JsonWebKeyWithKid[]> | null = null;
 
 function base64UrlToBytes(input: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]*={0,2}$/.test(input)) throw new Error('invalid_token');
   const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
   const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
   const bin = atob(padded);
@@ -39,15 +44,17 @@ function parseJsonPart<T>(b64url: string): T {
   return JSON.parse(text) as T;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function parseMaxAge(cacheControl: string | null): number {
   if (!cacheControl) return 3600;
   const m = /max-age=(\d+)/i.exec(cacheControl);
   return m ? Math.max(60, Math.min(86_400, Number(m[1]))) : 3600;
 }
 
-async function fetchFirebaseJwks(fetchImpl: typeof fetch, forceRefresh = false): Promise<JsonWebKeyWithKid[]> {
-  const now = Date.now();
-  if (!forceRefresh && cachedJwks && cachedJwks.expiresAt > now) return cachedJwks.keys;
+async function doFetchFirebaseJwks(fetchImpl: typeof fetch, now: number): Promise<JsonWebKeyWithKid[]> {
   const res = await fetchImpl(FIREBASE_JWKS_URL, {
     signal: AbortSignal.timeout(8_000),
   });
@@ -62,8 +69,27 @@ async function fetchFirebaseJwks(fetchImpl: typeof fetch, forceRefresh = false):
   return body.keys;
 }
 
+async function fetchFirebaseJwks(fetchImpl: typeof fetch, forceRefresh = false): Promise<JsonWebKeyWithKid[]> {
+  const now = Date.now();
+  if (!forceRefresh && cachedJwks && cachedJwks.expiresAt > now) return cachedJwks.keys;
+  if (forceRefresh) {
+    if (inflightJwksRefresh) return inflightJwksRefresh;
+    if (now - lastForcedRefreshAt < JWKS_FORCE_REFRESH_COOLDOWN_MS) {
+      return cachedJwks?.keys ?? [];
+    }
+    lastForcedRefreshAt = now;
+    inflightJwksRefresh = doFetchFirebaseJwks(fetchImpl, now).finally(() => {
+      inflightJwksRefresh = null;
+    });
+    return inflightJwksRefresh;
+  }
+  return doFetchFirebaseJwks(fetchImpl, now);
+}
+
 export function clearFirebaseJwksCache() {
   cachedJwks = null;
+  lastForcedRefreshAt = 0;
+  inflightJwksRefresh = null;
 }
 
 /**
@@ -82,8 +108,19 @@ export async function verifyFirebasePhoneToken(
   if (parts.length !== 3) throw new Error('invalid_token');
   const [headerPart, payloadPart, sigPart] = parts as [string, string, string];
 
-  let header: { alg?: unknown; kid?: unknown };
-  let payload: {
+  let headerRaw: unknown;
+  let payloadRaw: unknown;
+  try {
+    headerRaw = parseJsonPart(headerPart);
+    payloadRaw = parseJsonPart(payloadPart);
+  } catch {
+    throw new Error('invalid_token');
+  }
+  if (!isPlainObject(headerRaw) || !isPlainObject(payloadRaw)) {
+    throw new Error('invalid_token');
+  }
+  const header = headerRaw as { alg?: unknown; kid?: unknown };
+  const payload = payloadRaw as {
     iss?: unknown;
     aud?: unknown;
     sub?: unknown;
@@ -91,57 +128,67 @@ export async function verifyFirebasePhoneToken(
     iat?: unknown;
     auth_time?: unknown;
     phone_number?: unknown;
-    firebase?: { sign_in_provider?: unknown };
+    firebase?: unknown;
   };
-  try {
-    header = parseJsonPart(headerPart);
-    payload = parseJsonPart(payloadPart);
-  } catch {
-    throw new Error('invalid_token');
-  }
 
-  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid || header.kid.length > 256) {
     throw new Error('invalid_token_alg');
   }
 
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  const hadCache = !opts.jwksOverride?.keys && !!cachedJwks && cachedJwks.expiresAt > Date.now();
-  let keys = opts.jwksOverride?.keys ?? (await fetchFirebaseJwks(fetchImpl));
-  let jwk = keys.find((k) => k.kid === header.kid);
-  // Single cache-bypassing retry so Firebase signing-key rotation never causes transient 401s.
-  if (!jwk && !opts.jwksOverride?.keys && hadCache) {
-    keys = await fetchFirebaseJwks(fetchImpl, true);
-    jwk = keys.find((k) => k.kid === header.kid);
-  }
-  if (!jwk) throw new Error('unknown_signing_key');
-
-  const key = await crypto.subtle.importKey(
-    'jwk',
-    jwk,
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['verify'],
-  );
-  const signedData = new TextEncoder().encode(`${headerPart}.${payloadPart}`);
-  const signature = base64UrlToBytes(sigPart);
-  const validSig = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, signedData);
-  if (!validSig) throw new Error('invalid_signature');
-
+  // Validate structural and claim predicates before any JWKS fetch or forced refresh so forged
+  // tokens with arbitrary `kid` values cannot trigger upstream refreshes.
   const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
   const expectedIssuer = `https://securetoken.google.com/${projectId}`;
 
   if (payload.iss !== expectedIssuer) throw new Error('invalid_issuer');
   if (payload.aud !== projectId) throw new Error('invalid_audience');
   if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) throw new Error('invalid_subject');
-  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) throw new Error('token_expired');
-  if (typeof payload.iat !== 'number' || payload.iat > nowSec + CLOCK_SKEW_SEC) throw new Error('invalid_iat');
-  if (typeof payload.auth_time !== 'number' || payload.auth_time > nowSec + CLOCK_SKEW_SEC) {
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) {
+    throw new Error('token_expired');
+  }
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + CLOCK_SKEW_SEC) {
+    throw new Error('invalid_iat');
+  }
+  if (
+    typeof payload.auth_time !== 'number' ||
+    !Number.isFinite(payload.auth_time) ||
+    payload.auth_time > nowSec + CLOCK_SKEW_SEC
+  ) {
     throw new Error('invalid_auth_time');
   }
-  if (payload.firebase?.sign_in_provider !== 'phone') throw new Error('not_phone_provider');
+  const firebaseClaim = isPlainObject(payload.firebase) ? payload.firebase : null;
+  if (firebaseClaim?.sign_in_provider !== 'phone') throw new Error('not_phone_provider');
   if (typeof payload.phone_number !== 'string' || !E164_RE.test(payload.phone_number)) {
     throw new Error('missing_phone_number');
   }
+
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const hadCache = !opts.jwksOverride?.keys && !!cachedJwks && cachedJwks.expiresAt > Date.now();
+  let keys = opts.jwksOverride?.keys ?? (await fetchFirebaseJwks(fetchImpl));
+  let jwk = keys.find((k) => k.kid === header.kid);
+  // Single cooldown-gated, single-flight cache-bypassing retry for Firebase key rotation.
+  if (!jwk && !opts.jwksOverride?.keys && hadCache) {
+    keys = await fetchFirebaseJwks(fetchImpl, true);
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
+  if (!jwk) throw new Error('unknown_signing_key');
+
+  let validSig = false;
+  try {
+    const key = await crypto.subtle.importKey(
+      'jwk',
+      jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    const signedData = new TextEncoder().encode(`${headerPart}.${payloadPart}`);
+    const signature = base64UrlToBytes(sigPart);
+    validSig = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, signedData);
+  } catch {
+    throw new Error('invalid_token');
+  }
+  if (!validSig) throw new Error('invalid_signature');
 
   return {
     uid: payload.sub,

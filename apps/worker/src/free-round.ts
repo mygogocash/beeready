@@ -205,12 +205,39 @@ export async function freeStartedAt(secret: string, round: number, token: unknow
 type FreeGradeResultItem = Omit<FreeRoundGradeResponse['results'][number], 'answerIndex'> & { answerIndex?: number };
 
 export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
-  app.get('/free-round', (c) => {
+  app.get('/free-round', async (c) => {
     const now = Date.now();
     const r = roundAt(now);
-    const body: FreeRoundResponse = { current: roundOf(r), previous: r > KRU_ROUND_BASE ? roundOf(r - 1) : null, now };
+    const current = roundOf(r);
+    const ttl = Math.min(30, Math.max(1, Math.floor((current.endsAt - now) / 1000)));
+    const cacheKey = new Request(new URL(`/__cache/free-round?r=${r}`, c.req.url).toString(), { method: 'GET' });
+    let cache: Cache | undefined;
+    try {
+      cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+      const hit = cache ? await cache.match(cacheKey) : undefined;
+      if (hit) return hit;
+    } catch {
+      cache = undefined;
+    }
+    const body: FreeRoundResponse = { current, previous: r > KRU_ROUND_BASE ? roundOf(r - 1) : null, now };
     // Same for everyone for a while: a short public cache keeps a QR-scan crowd off the Worker.
-    return c.json(body, 200, { 'Cache-Control': 'public, max-age=30' });
+    const res = c.json(body, 200, { 'Cache-Control': `public, max-age=${ttl}` });
+    if (cache) {
+      try {
+        let execCtx: { waitUntil(p: Promise<unknown>): void } | undefined;
+        try {
+          execCtx = c.executionCtx;
+        } catch {
+          execCtx = undefined;
+        }
+        const put = cache.put(cacheKey, res.clone()).catch(() => {});
+        if (execCtx) execCtx.waitUntil(put);
+        else await put;
+      } catch {
+        // Ignore cache write errors in environments without Cache API support.
+      }
+    }
+    return res;
   });
 
   app.post('/free-round/start', async (c) => {
@@ -284,6 +311,10 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
 
   // Today's ranking for one visitor: a same-day return opens straight on it.
   app.get('/free-round/rank', async (c) => {
+    const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+    if (!(await c.env.ANSWER_CHECK_LIMIT.limit({ key: `free-rank:${ip}` })).success) {
+      return c.json({ error: 'too_many_checks' }, 429, { 'Retry-After': '60' });
+    }
     const player = cleanPlayer(c.req.query('player'));
     const body = await rankOf(c.env, roundAt(Date.now()), player);
     return c.json(body, 200, { 'Cache-Control': 'no-store' });
@@ -291,11 +322,15 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
 
   // The whole ranking ("ดูทั้งหมด"), 50 a page, optionally one major. Only once it is open.
   app.get('/free-round/rank/all', async (c) => {
+    const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+    if (!(await c.env.ANSWER_CHECK_LIMIT.limit({ key: `free-rank:${ip}` })).success) {
+      return c.json({ error: 'too_many_checks' }, 429, { 'Retry-After': '60' });
+    }
     const r = roundAt(Date.now());
     const player = cleanPlayer(c.req.query('player'));
     const majorQ = c.req.query('major');
     const major = (FREE_MAJORS as readonly string[]).includes(majorQ ?? '') ? majorQ! : null;
-    const offset = Math.max(0, Math.min(100_000, Math.floor(Number(c.req.query('offset')) || 0)));
+    const offset = Math.max(0, Math.min(5_000, Math.floor(Number(c.req.query('offset')) || 0)));
     const db = c.env.DB;
     const where = major ? 'round = ?1 AND major = ?2' : 'round = ?1';
     const args = major ? [r, major] : [r];
@@ -329,10 +364,15 @@ export function freeRoundRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
         if (onPage) {
           me = { rank: onPage.rank, nickname: mine.nickname, score: mine.score, ms: mine.ms, me: true };
         } else {
-          // Same order as the list: more right, then faster, then earlier.
+          // Same order as the list: more right, then faster, then earlier — split into 3 index-range scans.
           const n = args.length;
           const above = await db
-            .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE ${where} AND (score > ?${n + 1} OR (score = ?${n + 1} AND (ms < ?${n + 2} OR (ms = ?${n + 2} AND created_at < ?${n + 3}))))`)
+            .prepare(
+              `SELECT
+                 (SELECT COUNT(*) FROM free_play WHERE ${where} AND score > ?${n + 1}) +
+                 (SELECT COUNT(*) FROM free_play WHERE ${where} AND score = ?${n + 1} AND ms < ?${n + 2}) +
+                 (SELECT COUNT(*) FROM free_play WHERE ${where} AND score = ?${n + 1} AND ms = ?${n + 2} AND created_at < ?${n + 3}) AS n`,
+            )
             .bind(...args, mine.score, mine.ms, mine.created_at)
             .first<{ n: number }>();
           me = { rank: (above?.n ?? 0) + 1, nickname: mine.nickname, score: mine.score, ms: mine.ms, me: true };
@@ -397,14 +437,24 @@ async function rankOf(env: Env, round: number, player: string | null): Promise<F
     if (mine) {
       const rankStmts: D1PreparedStatement[] = [
         db
-          .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1 AND (score > ?2 OR (score = ?2 AND (ms < ?3 OR (ms = ?3 AND created_at < ?4))))`)
+          .prepare(
+            `SELECT
+               (SELECT COUNT(*) FROM free_play WHERE round = ?1 AND score > ?2) +
+               (SELECT COUNT(*) FROM free_play WHERE round = ?1 AND score = ?2 AND ms < ?3) +
+               (SELECT COUNT(*) FROM free_play WHERE round = ?1 AND score = ?2 AND ms = ?3 AND created_at < ?4) AS n`,
+          )
           .bind(round, mine.score, mine.ms, mine.created_at),
       ];
       if (mine.score < ROUND_QUESTIONS) {
+        // Player's own score is strictly below score + 1, so no player != exclusion is needed.
         rankStmts.push(
           db
-            .prepare(`SELECT COUNT(*) AS n FROM free_play WHERE round = ?1 AND player != ?4 AND (score > ?2 OR (score = ?2 AND ms < ?3))`)
-            .bind(round, mine.score + 1, mine.ms, player),
+            .prepare(
+              `SELECT
+                 (SELECT COUNT(*) FROM free_play WHERE round = ?1 AND score > ?2) +
+                 (SELECT COUNT(*) FROM free_play WHERE round = ?1 AND score = ?2 AND ms < ?3) AS n`,
+            )
+            .bind(round, mine.score + 1, mine.ms),
         );
       }
       const rankBatch = await db.batch(rankStmts);

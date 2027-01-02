@@ -16,6 +16,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { LESSON_QUIZ_SIZE, type LessonBlock, type LessonDoc } from '../packages/shared/src/kru/lesson';
+import { validateSafeSvg } from '../packages/shared/src/kru/svg-sanitize';
 
 export interface QuestionPackItem {
   id: string;
@@ -35,7 +36,7 @@ interface QuestionPackFile {
   questions?: QuestionPackItem[];
 }
 
-export interface ExtendedLessonDoc extends LessonDoc {
+export interface ExtendedLessonDoc extends Omit<LessonDoc, 'sources'> {
   /** Planned/optional source citations (required for new lessons under --strict). */
   sources?: unknown;
   /** Planned/optional prerequisite lesson IDs. */
@@ -81,57 +82,10 @@ const KNOWN_BLOCK_TYPES = new Set(['paragraph', 'example', 'formula', 'table', '
 const MAX_TABLE_COLUMNS = 3;
 const EXPECTED_CHOICES = 4;
 
-/** Standalone safe-SVG validator for lesson diagram blocks. */
+/** Safe-SVG validator for lesson diagram blocks (delegates to shared allow-list validator). */
 export function checkSafeDiagramSvg(svg: unknown): string[] {
   if (typeof svg !== 'string') return ['must be a string'];
-  const trimmed = svg.trim();
-  if (!/^<svg(?=[\s>])/i.test(trimmed) || !/<\/svg>$/i.test(trimmed)) {
-    return ['must start with <svg and end with </svg>'];
-  }
-  const reasons: string[] = [];
-  let depth = 0;
-  let rootClosed = false;
-  for (const m of trimmed.matchAll(/<\/?svg(?=[\s/>])[^>]*>/gi)) {
-    const tag = m[0];
-    if (rootClosed) {
-      reasons.push('contains multiple root <svg> elements');
-      break;
-    }
-    if (tag.startsWith('</')) {
-      depth -= 1;
-      if (depth === 0) rootClosed = true;
-      else if (depth < 0) {
-        reasons.push('contains unbalanced </svg>');
-        break;
-      }
-    } else if (!tag.endsWith('/>')) {
-      depth += 1;
-    }
-  }
-  if (depth !== 0) reasons.push('contains unbalanced <svg> tag');
-  if (/<(?:script|foreignObject|iframe|object|embed|link|meta|base)(?=[\s/>])/i.test(trimmed)) {
-    reasons.push('contains forbidden element');
-  }
-  if (/<style\b[^>]*>[\s\S]*?(?:@import|url\s*\(|expression\s*\()/i.test(trimmed)) {
-    reasons.push('contains unsafe <style> content');
-  }
-  if (/(?:^|[\s/])on[a-z]+\s*=/i.test(trimmed)) {
-    reasons.push('contains inline event handler attribute');
-  }
-  if (/(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/i.test(trimmed)) {
-    reasons.push('contains unsafe URI scheme');
-  }
-  for (const m of trimmed.matchAll(/(?:^|[\s/])(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
-    const val = (m[1] ?? m[2] ?? m[3] ?? '').trim();
-    if (!val.startsWith('#')) {
-      reasons.push(`contains external href "${val}"`);
-      break;
-    }
-  }
-  if (/<(?:animate|set)\b[^>]*attributeName\s*=\s*["']?(?:xlink:)?href\b/i.test(trimmed)) {
-    reasons.push('animates href attribute');
-  }
-  return reasons;
+  return validateSafeSvg(svg);
 }
 
 /** Leftover authoring/tool markers that must never ship inside lessons or quiz items. */

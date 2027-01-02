@@ -853,4 +853,203 @@ describe("audit hardening regressions", () => {
 		expect(openRes.status).toBe(200);
 		expect((openRes.body as KruOpenAttemptResponse).questions).toEqual([]);
 	});
+
+	it("keeps kru DO free of OCSC tables, validates autosaves in 1 RPC, exports kru_days, prunes old question payloads, releases cleared usernames, and serves weak ETags + flashcardCount", async () => {
+		const { client, userId } = await signUp();
+		const stub = ns.getByName(kruObjectName(userId));
+
+		// kru:<id> DO never initializes unused OCSC tables (meta, attempts, days, totals).
+		const ocscTables = await runInDurableObject(stub, (_o, state) =>
+			state.storage.sql
+				.exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'attempts', 'days', 'totals')`)
+				.toArray(),
+		);
+		expect(ocscTables).toEqual([]);
+
+		// WSEC-27: setting then clearing username deletes kru_username row (both partial and full saves).
+		const handle = `clr_${crypto.randomUUID().slice(0, 8)}`;
+		expect((await client.put("/api/kru/profile", { expectUserId: userId, partial: true, username: handle })).status).toBe(200);
+		expect(await env.DB.prepare("SELECT handle FROM kru_username WHERE user_id = ?").bind(userId).first("handle")).toBe(handle);
+		expect((await client.put("/api/kru/profile", { expectUserId: userId, partial: true, username: "" })).status).toBe(200);
+		expect(await env.DB.prepare("SELECT handle FROM kru_username WHERE user_id = ?").bind(userId).first("handle")).toBeNull();
+		const handle2 = `clr2_${crypto.randomUUID().slice(0, 7)}`;
+		expect((await client.put("/api/kru/profile", { ...BASIC_PROFILE, expectUserId: userId, username: handle2 })).status).toBe(200);
+		expect(await env.DB.prepare("SELECT handle FROM kru_username WHERE user_id = ?").bind(userId).first("handle")).toBe(handle2);
+		expect((await client.put("/api/kru/profile", { ...BASIC_PROFILE, expectUserId: userId, username: "" })).status).toBe(200);
+		expect(await env.DB.prepare("SELECT handle FROM kru_username WHERE user_id = ?").bind(userId).first("handle")).toBeNull();
+
+		// Weak ETag + If-None-Match -> 304 on /catalog, /sets, /flashcards.
+		for (const path of ["/api/kru/catalog", "/api/kru/sets", "/api/kru/flashcards"]) {
+			const first = await client.get(path);
+			expect(first.status).toBe(200);
+			const etag = first.headers.get("etag");
+			expect(etag).toMatch(/^W\/".+"$/);
+			const second = await client.get(path, { headers: { "If-None-Match": etag! } });
+			expect(second.status).toBe(304);
+		}
+
+		// Lesson detail includes flashcardCount.
+		const lesson = await client.get<KruLessonResponse & { flashcardCount?: number }>("/api/kru/lessons/a-en-grammar");
+		expect(lesson.status).toBe(200);
+		expect(typeof lesson.body.flashcardCount).toBe("number");
+
+		// Start set -> saveStateValidated stores valid answer & rejects out-of-range choice; submit stores result in kru_attempt_payload.
+		const start = await client.post<KruOpenAttemptResponse>("/api/kru/sets/a-english-1/start", { timerOn: false });
+		expect(start.status).toBe(201);
+		const q0 = start.body.questions[0]!;
+		const badChoice = await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, {
+			state: { answers: { [q0.id]: 99 }, flagged: [], current: 0 },
+			epoch: start.body.pageEpoch,
+			seq: 1,
+			base: { epoch: start.body.savedEpoch, seq: start.body.savedSeq },
+		});
+		expect(badChoice.status).toBe(400);
+		const goodSave = await client.put(`/api/kru/attempts/${start.body.attemptId}/state`, {
+			state: { answers: { [q0.id]: 0 }, flagged: [], current: 0 },
+			epoch: start.body.pageEpoch,
+			seq: 1,
+			base: { epoch: start.body.savedEpoch, seq: start.body.savedSeq },
+		});
+		expect(goodSave.status).toBe(204);
+		const submit = await client.post<KruResultResponse>(`/api/kru/attempts/${start.body.attemptId}/submit`, {
+			answers: start.body.questions.map((q) => ({ questionId: q.id, choice: right(q.id) })),
+			...page(start.body),
+		});
+		expect(submit.status).toBe(200);
+
+		// WSEC-16: exportKru() includes days (kru_days).
+		const exported = (await stub.exportKru()) as { days?: { day: string; questions: number; sets: number }[] } | null;
+		expect(exported?.days).toHaveLength(1);
+		expect(exported?.days?.[0]?.sets).toBe(1);
+
+		// WSEC-19: finishing >30 attempts prunes question snapshots older than newest 30 while preserving result & open attempts.
+		const openId = crypto.randomUUID();
+		await stub.kru("startAttempt", {
+			id: openId,
+			kind: "set",
+			refId: "a-english-1",
+			partId: "a",
+			questionIds: ["q1"],
+			questions: [{ id: "q1", subjectId: "a-english", topicId: "a-en-grammar", prompt: "p", choices: ["a", "b"], answerIndex: 0, explanation: "e" }],
+			limitSec: null,
+			now: 1,
+		});
+		const sampleQ = [{ id: "q1", subjectId: "a-english", topicId: "a-en-grammar", prompt: "p", choices: ["a", "b"], answerIndex: 0, explanation: "e" }];
+		const finishedIds: string[] = [];
+		for (let i = 0; i < 32; i++) {
+			const id = crypto.randomUUID();
+			finishedIds.push(id);
+			await stub.kru("startAttempt", { id, kind: "quiz", refId: "a-en-grammar", partId: "a", questionIds: ["q1"], questions: sampleQ, limitSec: null, now: 10 + i });
+			await stub.kru("finishAttempt", {
+				id,
+				answers: [{ questionId: "q1", partId: "a", subjectId: "a-english", topicId: "a-en-grammar", choice: 0, correct: true }],
+				partId: "a",
+				usedSec: 1,
+				now: 100 + i,
+				pct: 100,
+			});
+		}
+		const payloadCheck = await runInDurableObject(stub, (_o, state) => {
+			const rows = state.storage.sql
+				.exec<{ attempt_id: string; has_q: number; has_r: number }>(
+					`SELECT attempt_id, (questions IS NOT NULL) AS has_q, (result IS NOT NULL) AS has_r FROM kru_attempt_payload`,
+				)
+				.toArray();
+			return new Map(rows.map((r) => [r.attempt_id, r]));
+		});
+		expect(payloadCheck.get(openId)?.has_q).toBe(1);
+		expect(payloadCheck.get(finishedIds[0]!)?.has_q).toBe(0);
+		expect(payloadCheck.get(finishedIds[0]!)?.has_r).toBe(1);
+		expect(payloadCheck.get(finishedIds[31]!)?.has_q).toBe(1);
+		expect(payloadCheck.get(finishedIds[31]!)?.has_r).toBe(1);
+
+		// Verify kru_question_blobs stores { v: 1, refs } deduplicated to 1 blob for identical sampleQ
+		// (10 existing blobs from the finished a-english-1 attempt earlier in this test + 1 for sampleQ = 11).
+		const blobStats = await runInDurableObject(stub, (_o, state) => {
+			const payloadRow = state.storage.sql
+				.exec<{ questions: string }>(`SELECT questions FROM kru_attempt_payload WHERE attempt_id = ?`, openId)
+				.toArray()[0];
+			const blobs = state.storage.sql.exec<{ hash: string; body: string }>(`SELECT hash, body FROM kru_question_blobs`).toArray();
+			return { raw: payloadRow?.questions ?? "", count: blobs.length };
+		});
+		const parsedRef = JSON.parse(blobStats.raw) as { v: number; refs: string[] };
+		expect(parsedRef.v).toBe(1);
+		expect(parsedRef.refs).toHaveLength(1);
+		expect(blobStats.count).toBe(11);
+
+		// Unique question on an older attempt is GC'd once pruned beyond FINISHED_QUESTION_PAYLOAD_KEEP (30).
+		const oldUniqueId = crypto.randomUUID();
+		await stub.kru("startAttempt", {
+			id: oldUniqueId,
+			kind: "quiz",
+			refId: "a-en-grammar",
+			partId: "a",
+			questionIds: ["q-unique-old"],
+			questions: [{ id: "q-unique-old", subjectId: "a-english", topicId: "a-en-grammar", prompt: "unique-old", choices: ["a", "b"], answerIndex: 1, explanation: "e" }],
+			limitSec: null,
+			now: 5,
+		});
+		await stub.kru("finishAttempt", {
+			id: oldUniqueId,
+			answers: [{ questionId: "q-unique-old", partId: "a", subjectId: "a-english", topicId: "a-en-grammar", choice: 1, correct: true }],
+			partId: "a",
+			usedSec: 1,
+			now: 50,
+			pct: 100,
+		});
+		const afterUniquePruned = await runInDurableObject(stub, (_o, state) =>
+			state.storage.sql.exec<{ hash: string }>(`SELECT hash FROM kru_question_blobs`).toArray(),
+		);
+		expect(afterUniquePruned).toHaveLength(11);
+
+		// Discarding an open attempt with a unique blob GCs that blob immediately.
+		const discardOpen = (await stub.kru("startSet", {
+			id: crypto.randomUUID(),
+			refId: "a-english-1",
+			partId: "a",
+			questionIds: ["q-discard"],
+			questions: [{ id: "q-discard", subjectId: "a-english", topicId: "a-en-grammar", prompt: "discard", choices: ["a", "b"], answerIndex: 0, explanation: "e" }],
+			limitSec: null,
+			now: 200,
+			discardId: openId,
+		})) as { attempt: { id: string } };
+		await stub.kru("startSet", {
+			id: crypto.randomUUID(),
+			refId: "a-english-1",
+			partId: "a",
+			questionIds: ["q1"],
+			questions: sampleQ,
+			limitSec: null,
+			now: 201,
+			discardId: discardOpen.attempt.id,
+		});
+		const afterDiscard = await runInDurableObject(stub, (_o, state) =>
+			state.storage.sql.exec<{ hash: string }>(`SELECT hash FROM kru_question_blobs`).toArray(),
+		);
+		expect(afterDiscard).toHaveLength(11);
+
+		// Legacy inline JSON array payloads remain readable transparently by getAttempt & saveStateValidated.
+		const legacyId = crypto.randomUUID();
+		await runInDurableObject(stub, (_o, state) => {
+			state.storage.sql.exec(
+				`INSERT INTO kru_attempts (id, kind, ref_id, part_id, started_at, total, question_ids, page_epoch) VALUES (?, 'set', 'a-english-legacy', 'a', 1, 1, '["q-leg"]', 0)`,
+				legacyId,
+			);
+			state.storage.sql.exec(
+				`INSERT INTO kru_attempt_payload (attempt_id, questions, result) VALUES (?, ?, NULL)`,
+				legacyId,
+				JSON.stringify([{ id: "q-leg", subjectId: "a-english", topicId: "a-en-grammar", prompt: "leg", choices: ["x", "y"], answerIndex: 0, explanation: "e" }]),
+			);
+		});
+		const legacyAttempt = (await stub.kru("getAttempt", legacyId)) as { questions: { id: string }[] | null } | null;
+		expect(legacyAttempt?.questions?.[0]?.id).toBe("q-leg");
+		const legacySaved = await stub.kru("saveStateValidated", {
+			id: legacyId,
+			state: { answers: { "q-leg": 1 }, flagged: [], current: 0 },
+			now: 10,
+			hasAccess: true,
+			isPaid: true,
+		});
+		expect(legacySaved).toBe("saved");
+	});
 });

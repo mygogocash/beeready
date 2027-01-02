@@ -4,7 +4,7 @@ import { Platform, Pressable } from 'react-native';
 import { Text } from '@/components/bee';
 import { ArrowUpRight } from '@/components/bee/icons';
 import { color } from '@/components/bee/tokens';
-import { openExternalUrl, startLiff } from '@/lib/liff';
+import { isLikelyLiffClient, loadLiff } from '@/lib/liff-state';
 import { useLiffStatus } from '@/lib/use-liff';
 
 export interface LiffBrowserFallbackProps {
@@ -21,7 +21,8 @@ export interface LiffBrowserFallbackProps {
  */
 export function LiffBrowserFallback({ path, label = 'เปิดในเบราว์เซอร์' }: LiffBrowserFallbackProps) {
   useEffect(() => {
-    startLiff();
+    if (Platform.OS !== 'web' || !isLikelyLiffClient()) return;
+    void loadLiff().then((m) => m.startLiff());
   }, []);
   const status = useLiffStatus();
   if (status.state !== 'ready' || !status.inClient) return null;
@@ -29,7 +30,7 @@ export function LiffBrowserFallback({ path, label = 'เปิดในเบร
   const handlePress = () => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.location) return;
     const target = path ?? `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    openExternalUrl(target);
+    void loadLiff().then((m) => m.openExternalUrl(target));
   };
 
   return (

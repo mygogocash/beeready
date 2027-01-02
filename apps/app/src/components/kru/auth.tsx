@@ -1,4 +1,4 @@
-import type { FeaturesResponse, FirebaseWebConfig } from '@beeready/shared';
+import { AUTH_BASE_PATH, type FeaturesResponse, type FirebaseWebConfig, isSafeHttpsUrl } from '@beeready/shared';
 import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -8,8 +8,8 @@ import { useInAppGate } from '@/components/account/me-account-section';
 import { Art, Button, Highlight, Sticker, type StickerName, Text, TextField } from '@/components/bee';
 import { Icon } from '@/components/bee/icons';
 import { Fx, Twinkles } from '@/components/free/motion';
-import { api } from '@/lib/api';
-import { getApiOrigin } from '@/lib/config';
+import { ApiError, api } from '@/lib/api';
+import { getApiOrigin, nativeClientHeaders } from '@/lib/config';
 import {
   clearPhoneRecaptcha,
   firebasePhoneErrorMessage,
@@ -20,21 +20,104 @@ import {
 import { errorMessage, kruApi } from '@/lib/kru-api';
 import { getKruMe, kruSignedIn, refreshKruMe } from '@/lib/kru-hooks';
 import { toastError } from '@/lib/kru-toast';
-import { getLiffTokens, isInsideLineClient } from '@/lib/liff';
 import { cancelLiffAutoLogin, clearLiffSignedOut } from '@/lib/liff-auto-login';
-import { randomHex } from '@/lib/random-hex';
+import { isLikelyLiffClient, loadLiff } from '@/lib/liff-state';
+import { secureRandomHex } from '@/lib/random-hex';
 import { sha256Hex } from '@/lib/sha256';
 
 const NATIVE_CALLBACK_PREFIX = 'beeready://auth-callback';
+const REDIRECT_HOSTS = new Set([
+  'accounts.google.com',
+  'access.line.me',
+  'appleid.apple.com',
+  'checkout.stripe.com',
+]);
+
+export function safeExternalRedirect(url: string, allowedHosts: readonly string[] = [...REDIRECT_HOSTS]): string {
+  if (!isSafeHttpsUrl(url)) throw new Error('unsafe_redirect');
+  const parsed = new URL(url);
+  if (parsed.username || parsed.password) throw new Error('unsafe_redirect');
+  const sameOrigin = typeof window !== 'undefined' && typeof window.location?.origin === 'string' && parsed.origin === window.location.origin;
+  if (!sameOrigin && (parsed.port || !allowedHosts.includes(parsed.hostname.toLowerCase()))) throw new Error('unsafe_redirect');
+  return parsed.toString();
+}
+
+const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]!;
+    const b1 = bytes[i + 1];
+    const b2 = bytes[i + 2];
+    const n = (b0 << 16) | ((b1 ?? 0) << 8) | (b2 ?? 0);
+    out += BASE64URL_ALPHABET[(n >> 18) & 63];
+    out += BASE64URL_ALPHABET[(n >> 12) & 63];
+    if (b1 !== undefined) out += BASE64URL_ALPHABET[(n >> 6) & 63];
+    if (b2 !== undefined) out += BASE64URL_ALPHABET[n & 63];
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+/**
+ * Computes RFC 7636 S256 PKCE `code_challenge = base64url(SHA-256(verifier))`.
+ * Uses WebCrypto `crypto.subtle.digest` when available and falls back to the pure-JS FIPS 180-4
+ * `sha256Hex` helper on runtimes without `crypto.subtle` (e.g. Hermes on native iOS/Android).
+ */
+export async function computePkceChallenge(codeVerifier: string): Promise<string> {
+  if (
+    typeof globalThis.crypto !== 'undefined' &&
+    typeof globalThis.crypto.subtle?.digest === 'function' &&
+    typeof TextEncoder !== 'undefined'
+  ) {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
+    return bytesToBase64Url(new Uint8Array(digest));
+  }
+  return bytesToBase64Url(hexToBytes(sha256Hex(codeVerifier)));
+}
+
+async function postAuthJson<T>(path: string, body: unknown): Promise<{ data: T; headers: Headers }> {
+  const res = await fetch(`${getApiOrigin()}${AUTH_BASE_PATH}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...nativeClientHeaders() },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const o = (data ?? {}) as { error?: unknown; code?: unknown };
+    throw new ApiError(res.status, String(o.error ?? o.code ?? res.statusText));
+  }
+  return { data: data as T, headers: res.headers };
+}
 
 /**
  * Opens an external auth session on native iOS/Android (`ASWebAuthenticationSession` /
- * Chrome Custom Tabs), captures `beeready://auth-callback?code=...`, and exchanges the
- * single-use handoff code for a real BeeReady session cookie.
+ * Chrome Custom Tabs), binds the flow with S256 PKCE (`code_challenge` -> `codeVerifier`),
+ * captures `beeready://auth-callback?code=...`, and exchanges the single-use handoff code for a
+ * real BeeReady session cookie.
  */
 export async function startNativeBrowserAuth(path: string): Promise<boolean> {
   const origin = getApiOrigin();
-  const result = await WebBrowser.openAuthSessionAsync(`${origin}${path}`, NATIVE_CALLBACK_PREFIX);
+  const codeVerifier = secureRandomHex(32);
+  const codeChallenge = await computePkceChallenge(codeVerifier);
+  const sep = path.includes('?') ? '&' : '?';
+  const startUrl = `${origin}${path}${sep}code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256`;
+  const result = await WebBrowser.openAuthSessionAsync(startUrl, NATIVE_CALLBACK_PREFIX);
   if (result.type !== 'success' || !result.url) return false;
   let code: string | null = null;
   let error: string | null = null;
@@ -49,7 +132,14 @@ export async function startNativeBrowserAuth(path: string): Promise<boolean> {
     toastError(null, 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง');
     return false;
   }
-  await kruApi.exchangeNativeAuthCode(code);
+  const { headers } = await postAuthJson<{ ok: boolean; user: { id: string; name: string; email: string } }>(
+    '/native/exchange',
+    { code, codeVerifier },
+  );
+  const evicted = Number(headers.get('X-Bee-Sessions-Evicted') ?? '0');
+  if (Number.isFinite(evicted) && evicted > 0) {
+    void import('@/lib/kru-toast').then((m) => m.showDone('เข้าสู่ระบบแล้ว', 'ออกจากเครื่องเก่าให้แล้ว'));
+  }
   kruSignedIn();
   await refreshKruMe().catch(() => undefined);
   router.replace('/kru');
@@ -61,11 +151,13 @@ export function PhoneLoginForm({
   firebaseConfig,
   enabled,
   nativeHandoff = false,
+  codeChallenge,
   onSuccess,
 }: {
   firebaseConfig: FirebaseWebConfig | null;
   enabled: boolean;
   nativeHandoff?: boolean;
+  codeChallenge?: string;
   onSuccess?: (code?: string) => void;
 }) {
   const rawId = useId();
@@ -125,7 +217,15 @@ export function PhoneLoginForm({
     cancelLiffAutoLogin();
     try {
       const idToken = await confirmRef.current.confirm(cleanOtp);
-      const res = await kruApi.signInPhoneFirebase(idToken, nativeHandoff);
+      const res =
+        nativeHandoff && codeChallenge
+          ? (
+              await postAuthJson<{ ok: boolean; code?: string; user?: { id: string; name: string; email: string } }>(
+                '/phone/firebase',
+                { idToken, native: true, codeChallenge },
+              )
+            ).data
+          : await kruApi.signInPhoneFirebase(idToken, nativeHandoff);
       if (nativeHandoff) {
         onSuccess?.(res.code);
         return;
@@ -259,20 +359,23 @@ export function SocialButtons({ verb, showPhone = false, part = 'all' }: { verb:
       if (provider === 'line') {
         clearLiffSignedOut();
         cancelLiffAutoLogin();
-        if (isInsideLineClient()) {
-          const tokens = getLiffTokens();
-          if (tokens?.idToken) {
-            await kruApi.signInLineLiff(tokens.idToken, tokens.nonce);
-            kruSignedIn();
-            await refreshKruMe().catch(() => undefined);
-            const loaded = getKruMe();
-            router.replace(loaded && !loaded.profile ? '/register?step=1' : '/kru');
-            return;
+        if (isLikelyLiffClient()) {
+          const { getLiffTokens, isInsideLineClient } = await loadLiff();
+          if (isInsideLineClient()) {
+            const tokens = getLiffTokens();
+            if (tokens?.idToken) {
+              await kruApi.signInLineLiff(tokens.idToken, tokens.nonce);
+              kruSignedIn();
+              await refreshKruMe().catch(() => undefined);
+              const loaded = getKruMe();
+              router.replace(loaded && !loaded.profile ? '/register?step=1' : '/kru');
+              return;
+            }
           }
         }
       }
       const { url } = await kruApi.signInSocialUrl(provider, '/kru');
-      window.location.assign(url);
+      window.location.assign(safeExternalRedirect(url, [provider === 'line' ? 'access.line.me' : 'accounts.google.com']));
     } catch (e) {
       setBusy(null);
       toastError(e, `${verb}ด้วย ${provider === 'line' ? 'LINE' : 'Google'} ไม่สำเร็จ ลองอีกครั้ง`);
@@ -301,7 +404,7 @@ export function SocialButtons({ verb, showPhone = false, part = 'all' }: { verb:
     if (Platform.OS === 'web') {
       try {
         const { url } = await kruApi.signInSocialUrl('apple', '/kru');
-        window.location.assign(url);
+        window.location.assign(safeExternalRedirect(url, ['appleid.apple.com']));
       } catch (e) {
         setBusy(null);
         toastError(e, `${verb}ด้วย Apple ไม่สำเร็จ ลองอีกครั้ง`);
@@ -325,7 +428,7 @@ export function SocialButtons({ verb, showPhone = false, part = 'all' }: { verb:
         toastError(null, 'อุปกรณ์นี้ยังไม่รองรับ Sign in with Apple');
         return;
       }
-      const rawNonce = randomHex(32);
+      const rawNonce = secureRandomHex(32);
       const hashedNonce = sha256Hex(rawNonce);
       const cred = await AppleAuthentication.signInAsync({
         requestedScopes: [

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone-360', 'spec sets its own viewports'));
+
 const VIEWPORTS = [
   { name: 'fold-344', width: 344, height: 800 },
   { name: 'phone-390', width: 390, height: 844 },

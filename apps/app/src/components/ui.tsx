@@ -250,8 +250,9 @@ export function Sheet({
   testID?: string;
   label?: string;
 }) {
+  if (!visible) return null;
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View className={`flex-1 ${kind === 'sheet' ? 'justify-end md:justify-center' : 'justify-center'} items-center`}>
         <Pressable
           accessibilityLabel="ปิด"

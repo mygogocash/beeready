@@ -1,6 +1,6 @@
 import { anonymousBase } from './auth-options';
 import type { UserProgress } from './progress-do';
-import { deleteUsersStatements, erasePending } from './user-deletion';
+import { deleteUsersStatements, erasePending, eraseQueued } from './user-deletion';
 
 /**
  * Deletes guests (Better Auth anonymous users) who have not used BeeReady for 90 days: their D1
@@ -114,28 +114,43 @@ export async function cleanupGuests(
   await erase();
 
   while (result.batches < maxBatches) {
+    const picked = await db
+      .prepare(`SELECT u.id FROM user u WHERE ${INACTIVE_GUEST} ORDER BY u.updated_at LIMIT ?`)
+      .bind(cutoff, cutoff, batchSize)
+      .all<{ id: string }>();
+    const candidateIds = picked.results.map((r) => r.id);
+    if (candidateIds.length === 0) break;
+    const idsJson = JSON.stringify(candidateIds);
     const steps = await db.batch([
       db
         .prepare(
           `INSERT INTO guest_purge (user_id, queued_at)
-           SELECT u.id, ? FROM user u WHERE ${INACTIVE_GUEST}
-           ORDER BY u.updated_at LIMIT ?
-           ON CONFLICT (user_id) DO NOTHING`,
+           SELECT u.id, ? FROM user u
+           WHERE u.id IN (SELECT value FROM json_each(?)) AND ${INACTIVE_GUEST}
+           ON CONFLICT (user_id) DO NOTHING
+           RETURNING user_id`,
         )
-        .bind(now, cutoff, cutoff, batchSize),
-      // Same transaction, so these are exactly the users just queued (older queue rows have no
-      // user left): their sessions, any other per-user rows, then the users.
-      ...deleteUsersStatements(db, `SELECT u.id FROM guest_purge p JOIN user u ON u.id = p.user_id WHERE ${INACTIVE_GUEST}`, [
-        cutoff,
-        cutoff,
-      ]),
+        .bind(now, idsJson, cutoff, cutoff),
+      // Same transaction, so these are exactly the users just queued (not live users or others):
+      // their sessions, any other per-user rows, then the users — without re-evaluating INACTIVE_GUEST 18x.
+      ...deleteUsersStatements(
+        db,
+        `SELECT u.id FROM user u WHERE u.id IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM guest_purge p WHERE p.user_id = u.id)`,
+        [idsJson],
+      ),
     ]);
     const count = steps[steps.length - 1]?.meta.changes ?? 0;
     if (count === 0) break;
+    const deletedIds = ((steps[0]?.results as { user_id: string }[] | undefined) ?? []).map((r) => r.user_id);
     result.batches += 1;
     result.deleted += count;
     await opts.afterBatch?.(result.batches);
-    await erase();
+    if (deletedIds.length > 0) {
+      const r = await eraseQueued(db, progress, deletedIds, concurrency, { skipKruIfUnlisted: true });
+      result.erased += r.erased;
+      result.eraseFailed += r.failedIds.length;
+      for (const id of r.failedIds) failed.add(id);
+    }
     if (count < batchSize) break;
     if (result.batches === maxBatches) result.more = (await countInactiveGuests(db, cutoff)) > 0;
   }

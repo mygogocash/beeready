@@ -9,9 +9,16 @@ export type QuestionReports = { questionId: string; count: number; latest: numbe
 
 export type FeedResult = { state: 'off' } | { state: 'error'; message: string } | { state: 'ok'; reports: FeedReport[] }
 
-export async function fetchReports(env: Record<string, string | undefined>, fetcher: typeof fetch = fetch): Promise<FeedResult> {
-  const url = env.REPORTS_FEED_URL?.trim()
-  const token = env.REPORTS_READ_TOKEN?.trim()
+import { envString, resolveWorkerFetcher, sanitizeAdminOperator, type WorkerEnvLike } from './worker-admin'
+
+export async function fetchReports(
+  env: WorkerEnvLike,
+  fetcher: typeof fetch = fetch,
+  operator?: string,
+): Promise<FeedResult> {
+  const url = envString(env, 'REPORTS_FEED_URL')
+  // Keep REPORTS_READ_TOKEN primary because /api/admin/reports verifies REPORTS_READ_TOKEN directly.
+  const token = envString(env, 'REPORTS_READ_TOKEN') ?? envString(env, 'ADMIN_READ_TOKEN')
   if (!url || !token) return { state: 'off' }
   let parsed: URL
   try {
@@ -30,9 +37,14 @@ export async function fetchReports(env: Record<string, string | undefined>, fetc
   ) {
     return { state: 'error', message: 'The reports feed URL is invalid.' }
   }
+  const op = sanitizeAdminOperator(operator)
+  const dispatch = resolveWorkerFetcher(env, fetcher)
   try {
-    const res = await fetcher(parsed.toString(), {
-      headers: { authorization: `Bearer ${token}` },
+    const res = await dispatch(parsed.toString(), {
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(op ? { 'X-Admin-Operator': op } : {}),
+      },
       cache: 'no-store',
       redirect: 'manual',
       signal: AbortSignal.timeout(5_000),

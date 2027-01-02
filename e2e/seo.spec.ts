@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone-360', 'same HTML and SEO metadata on every screen'));
+
 /**
  * Every public page that search engines may list (the sitemap) must have its own title, its own
  * description and a canonical that points at itself, and a new public route must be in the sitemap

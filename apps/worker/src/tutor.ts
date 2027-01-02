@@ -12,7 +12,7 @@
  *   that question's answer (see UserProgress.hasRevealed).
  * - The tutor is on only when the ANTHROPIC_API_KEY secret exists (tutorEnabled), like Google sign-in.
  */
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import type { TutorKind } from '@beeready/shared';
 
 import type { QuestionContext } from './content';
@@ -28,7 +28,7 @@ export const TUTOR_MODEL = 'claude-opus-5-5';
 const TUTOR_EFFORT = 'high' as const;
 const MAX_TOKENS = 16_000;
 /** Per attempt; the SDK retries once on a timeout, a connection error, a 429 or a 5xx. */
-const TIMEOUT_MS = 90_000;
+const TIMEOUT_MS = 45_000;
 /** If Claude declines (stop_reason "refusal"), the API reruns the request on the recommended fallback model. */
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const MIN_TEXT = 20;
@@ -213,7 +213,8 @@ export async function generateTutorAnswer(env: Env, ctx: QuestionContext, kind: 
   const gatewayToken = env.AI_GATEWAY_TOKEN?.trim();
   if (gatewayToken) gatewayHeaders['cf-aig-authorization'] = `Bearer ${gatewayToken}`;
 
-  const client = new Anthropic({
+  const { default: AnthropicCtor } = await import('@anthropic-ai/sdk');
+  const client = new AnthropicCtor({
     apiKey,
     baseURL: env.TUTOR_GATEWAY_URL,
     timeout: TIMEOUT_MS,
@@ -237,7 +238,7 @@ export async function generateTutorAnswer(env: Env, ctx: QuestionContext, kind: 
       messages: [{ role: 'user', content: prompt.user }],
     });
   } catch (e) {
-    if (e instanceof Anthropic.APIError) throw new TutorGenerationError('upstream', e.status);
+    if (e instanceof AnthropicCtor.APIError) throw new TutorGenerationError('upstream', e.status);
     throw new TutorGenerationError('upstream');
   }
 

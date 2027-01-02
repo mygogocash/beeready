@@ -14,8 +14,20 @@ import { api } from '@/lib/api';
  * server handoff code and redirects back to `beeready://auth-callback?code=...`.
  */
 export default function PhoneAuthPage() {
-  const { native } = useLocalSearchParams<{ native?: string }>();
+  const { native, code_challenge, code_challenge_method } = useLocalSearchParams<{
+    native?: string;
+    code_challenge?: string;
+    code_challenge_method?: string;
+  }>();
   const isNativeHandoff = native === '1';
+  const rawChallenge = typeof code_challenge === 'string' ? code_challenge.trim() : '';
+  const challengeMethod = typeof code_challenge_method === 'string' ? code_challenge_method.trim() : '';
+  const pkceChallenge =
+    isNativeHandoff &&
+    /^[A-Za-z0-9_-]{43,128}$/.test(rawChallenge) &&
+    (!challengeMethod || challengeMethod === 'S256')
+      ? rawChallenge
+      : undefined;
   const [features, setFeatures] = useState<FeaturesResponse | null>(null);
   const [doneCode, setDoneCode] = useState<string | null>(null);
 
@@ -58,6 +70,7 @@ export default function PhoneAuthPage() {
               firebaseConfig={features?.firebase ?? null}
               enabled={features?.phone === true}
               nativeHandoff={isNativeHandoff}
+              codeChallenge={pkceChallenge}
               onSuccess={handleComplete}
             />
           )}

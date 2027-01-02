@@ -56,14 +56,18 @@ const PRINT_ASSETS: PrintAssets = {
 };
 
 describe('svg-sanitize', () => {
-  it('accepts safe minimal SVGs, nested SVGs, internal fragments, and trims whitespace', () => {
+  it('accepts safe minimal SVGs, nested SVGs, local gradient/clipPath url(#id), geometry transforms, safe root style, and trims whitespace', () => {
     expect(validateSafeSvg(`  \n${SAFE_SVG}\n  `)).toEqual([]);
     expect(sanitizeSafeSvg(`  \n${SAFE_SVG}\n  `)).toBe(SAFE_SVG);
-    const withFrag =
-      '<svg viewBox="0 0 20 20"><defs><path id="p" d="M0 0L10 10"/></defs><use href="#p"/><use xlink:href="#p"/><text>one=two</text></svg>';
-    expect(validateSafeSvg(withFrag)).toEqual([]);
+    const withDefs =
+      '<svg viewBox="0 0 20 20" style="max-width:20px;display:block" xmlns="http://www.w3.org/2000/svg">' +
+      '<defs><linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="20" y2="20">' +
+      '<stop offset="0%" stop-color="#fff" stop-opacity="1"/></linearGradient>' +
+      '<clipPath id="c_1"><rect width="20" height="20"/></clipPath></defs>' +
+      '<g transform="translate(1, 2) rotate(-14 10 10)"><rect fill="url(#g1)" clip-path="url(#c_1)" width="20" height="20"/></g>' +
+      '<text x="2" y="10" xml:space="preserve">one=two</text></svg>';
+    expect(validateSafeSvg(withDefs)).toEqual([]);
     expect(validateSafeSvg('<svg viewBox="0 0 10 10"><svg viewBox="0 0 5 5"></svg></svg>')).toEqual([]);
-    expect(validateSafeSvg('<svg viewBox="0 0 10 10"><style>.a{fill:#000}</style><circle class="a" r="2"/></svg>')).toEqual([]);
   });
 
   it('passes every SVG in content/kru/lessons and content/kru/questions', () => {
@@ -94,47 +98,93 @@ describe('svg-sanitize', () => {
     expect(failures).toEqual([]);
   });
 
-  it('rejects active tags, handlers, bad schemes, external hrefs, animated hrefs, bad styles, and broken roots', () => {
+  it('rejects disallowed tags, mXSS breakouts, CSS escapes, entities, comments, bad transforms, bad styles, bad urls, </body> in attrs, and bounds violations', () => {
+    const tooDeep = `${'<g>'.repeat(16)}<rect/>${'</g>'.repeat(16)}`;
+    const tooMany = '<rect/>'.repeat(1_000);
     const badSvgs = [
       '',
       '<div>nope</div>',
       '<svg/>',
       `<!-- comment -->${SAFE_SVG}`,
+      '<svg><!-- comment inside --><rect/></svg>',
       `${SAFE_SVG}<script>alert(1)</script>`,
       `${SAFE_SVG}${SAFE_SVG}`,
       '<svg><g></svg>',
       '<svg><script>alert(1)</script></svg>',
       '<svg><foreignObject><div>hi</div></foreignObject></svg>',
+      '<svg><desc><style/><img src=x onerror=alert(1)></desc></svg>',
+      '<svg><title><img src=x onerror=alert(1)></title></svg>',
+      '<svg><xmp></xmp></svg>',
+      '<svg><textarea><script>alert(1)</script></textarea></svg>',
+      '<svg><noembed><script>alert(1)</script></noembed></svg>',
+      '<svg><p><script>alert(1)</script></p></svg>',
       '<svg><iframe src="https://evil.example"></iframe></svg>',
       '<svg><object data="x"></object></svg>',
       '<svg><embed src="x"/></svg>',
       '<svg><link href="https://evil.example"/></svg>',
       '<svg><meta http-equiv="refresh" content="0"/></svg>',
       '<svg><base href="https://evil.example"/></svg>',
+      '<svg><style>.a{fill:#000}</style><circle r="2"/></svg>',
       '<svg><style>@import "https://evil.example/a.css";</style></svg>',
       '<svg><style>.a{background:url(https://evil.example/a.png)}</style></svg>',
+      '<svg><style>.a{background:\\75rl(https://evil.example/a.png)}</style></svg>',
       '<svg><style>.a{x:expression(alert(1))}</style></svg>',
       '<svg><style>/*</style><script>alert(1)</script></style></svg>',
-      '<svg><rect style="background:url(https://evil.example)"/></svg>',
+      '<svg><feImage/></svg>',
+      '<svg><rect style="display:block"/></svg>',
+      '<svg><svg style="display:block"></svg></svg>',
+      '<svg style="background:url(https://evil.example)"><rect/></svg>',
+      '<svg style="max-width:100\\70x;display:block"><rect/></svg>',
+      '<svg style="max-width:/*x*/100px;display:block"><rect/></svg>',
+      '<svg style="max-width:100px;color:red"><rect/></svg>',
+      '<svg style="max-width:expression(1)"><rect/></svg>',
+      '<svg style="@import;display:block"><rect/></svg>',
+      '<svg style="max-width:&#x31;00px"><rect/></svg>',
       '<svg><rect onclick="alert(1)"/></svg>',
       '<svg><rect onLoad = "alert(1)"/></svg>',
       '<svg><a href="javascript:alert(1)"><rect/></a></svg>',
-      '<svg><a href="&#x6a;avascript&#58;alert(1)"><rect/></a></svg>',
+      '<svg><rect aria-label="javascript:alert(1)"/></svg>',
+      '<svg><rect aria-label="&#x6a;avascript&#58;alert(1)"/></svg>',
+      '<svg><rect aria-label="java&#x09;script:alert(1)"/></svg>',
+      '<svg><rect aria-label="vbscript:msgbox(1)"/></svg>',
+      '<svg><rect aria-label="data: text/html,<script>alert(1)</script>"/></svg>',
+      '<svg><rect aria-label="data:image/svg+xml,foo"/></svg>',
+      '<svg><rect aria-label="</body><script>alert(1)</script>"/></svg>',
+      '<svg><rect aria-label="url(https://evil.example)"/></svg>',
+      '<svg><rect fill="url(https://evil.example/x.svg#a)"/></svg>',
+      '<svg><rect fill="ur&#x6c;(#a)"/></svg>',
+      '<svg><rect fill="url(#a) url(#b)"/></svg>',
+      '<svg><rect stroke="url(javascript:alert(1))"/></svg>',
+      '<svg><rect clip-path="url(https://evil.example/#c)"/></svg>',
       '<svg><rect data-x="vbscript:msgbox(1)"/></svg>',
-      '<svg><rect data-x="data: text/html,<script>alert(1)</script>"/></svg>',
+      '<svg><rect class="x"/></svg>',
       '<svg><image href="https://evil.example/x.png"/></svg>',
+      '<svg><use href="#p"/></svg>',
       '<svg><use xlink:href="https://evil.example/s.svg#a"/></svg>',
       '<svg><use href="data:image/svg+xml,<svg/>"/></svg>',
       '<svg><animate attributeName="href" to="#x"/></svg>',
+      '<svg><animateMotion path="M0 0L1 1"/></svg>',
+      '<svg><animateTransform attributeName="transform" type="rotate"/></svg>',
       '<svg><set attributeName="xlink:href" to="javascript:alert(1)"/></svg>',
       '<svg><set attributeName="&#x68; r e f" to="#x"/></svg>',
       '<svg><!DOCTYPE svg SYSTEM "https://evil.example/x.dtd"></svg>',
       '<svg><?xml-stylesheet type="text/xsl" href="x.xsl"?></svg>',
       '<svg><!-- --!><script>alert(1)</script>--></svg>',
+      '<svg xmlns="https://evil.example/ns"><rect/></svg>',
+      '<svg><g xmlns="http://www.w3.org/2000/svg"/></svg>',
+      '<svg><g transform="url(https://evil.example)"/></svg>',
+      '<svg><g transform="rotate(1,2)"/></svg>',
+      '<svg><g transform="rotate(10),"/></svg>',
+      '<svg><rect id="bad id"/></svg>',
+      '<svg><rect fill="#fff" fill="#000"/></svg>',
+      '<svg><rect xml:space="invalid"/></svg>',
+      `<svg>${tooDeep}</svg>`,
+      `<svg>${tooMany}</svg>`,
+      `<svg aria-label="${'a'.repeat(131_072)}"></svg>`,
     ];
     for (const bad of badSvgs) {
-      expect(validateSafeSvg(bad).length, bad).toBeGreaterThan(0);
-      expect(sanitizeSafeSvg(bad), bad).toBeNull();
+      expect(validateSafeSvg(bad).length, bad.slice(0, 120)).toBeGreaterThan(0);
+      expect(sanitizeSafeSvg(bad), bad.slice(0, 120)).toBeNull();
     }
   });
 });

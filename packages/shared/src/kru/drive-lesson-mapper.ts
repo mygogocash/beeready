@@ -312,7 +312,7 @@ export function validateDriveCurriculumChunk(
 
 /** Resolves a Drive document to its BeeReady lesson slug, part, subject, topicIds, tier, and order. */
 export function resolveDriveDocTarget(docId: string, docTier: DriveCurriculumTier, majorCode: string | null): DriveDocTarget | undefined {
-  const core = CORE_DOC_TARGETS[docId];
+  const core = Object.hasOwn(CORE_DOC_TARGETS, docId) ? CORE_DOC_TARGETS[docId] : undefined;
   if (core) return core;
 
   if ((docTier === 'major_prestudy' || docTier === 'major_textbook') && majorCode) {

@@ -58,4 +58,48 @@ describe('reports feed', () => {
     expect(await fetchReports(env, (async () => new Response('no', { status: 401 })) as unknown as typeof fetch)).toEqual({ state: 'error', message: 'The app answered 401.' })
     expect(await fetchReports(env, (async () => { throw new Error('down') }) as unknown as typeof fetch)).toMatchObject({ state: 'error' })
   })
+
+  it('prefers REPORTS_READ_TOKEN, supports ADMIN_READ_TOKEN fallback, routes via APP_WORKER, and sanitizes X-Admin-Operator', async () => {
+    const seen: { auth: string | null; op: string | null }[] = []
+    let fallbackCalled = false
+    const binding = {
+      async fetch(_input: RequestInfo | URL, init?: RequestInit) {
+        const h = new Headers(init?.headers)
+        seen.push({ auth: h.get('authorization'), op: h.get('x-admin-operator') })
+        return new Response(JSON.stringify({ reports: [] }))
+      },
+    }
+    const fallback = (async () => {
+      fallbackCalled = true
+      return new Response(JSON.stringify({ reports: [] }))
+    }) as unknown as typeof fetch
+
+    expect(
+      await fetchReports(
+        {
+          REPORTS_FEED_URL: 'https://x.test/api/admin/reports',
+          REPORTS_READ_TOKEN: 'rep-tok',
+          ADMIN_READ_TOKEN: 'adm-read-tok',
+          APP_WORKER: binding as unknown as { fetch: typeof fetch },
+        },
+        fallback,
+        'ops@beeready.ing\r\nbad',
+      ),
+    ).toEqual({ state: 'ok', reports: [] })
+    expect(
+      await fetchReports(
+        {
+          REPORTS_FEED_URL: 'https://x.test/api/admin/reports',
+          ADMIN_READ_TOKEN: 'adm-read-tok',
+          APP_WORKER: binding as unknown as { fetch: typeof fetch },
+        },
+        fallback,
+      ),
+    ).toEqual({ state: 'ok', reports: [] })
+    expect(fallbackCalled).toBe(false)
+    expect(seen).toEqual([
+      { auth: 'Bearer rep-tok', op: 'ops@beeready.ingbad' },
+      { auth: 'Bearer adm-read-tok', op: null },
+    ])
+  })
 })

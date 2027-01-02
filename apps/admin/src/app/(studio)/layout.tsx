@@ -3,16 +3,14 @@ import type { Metadata } from 'next'
 import localFont from 'next/font/local'
 import type { ReactNode } from 'react'
 
-import { LOGO_SQUARE } from '@/studio/components/brand-logo'
-
 import './studio.css'
 
 /** Sarabun, the app's body font: the admin reads like the product it runs. */
 const sarabun = localFont({
   src: [
-    { path: '../../studio/fonts/Sarabun_400Regular.ttf', weight: '400', style: 'normal' },
-    { path: '../../studio/fonts/Sarabun_500Medium.ttf', weight: '500', style: 'normal' },
-    { path: '../../studio/fonts/Sarabun_700Bold.ttf', weight: '700', style: 'normal' },
+    { path: '../../studio/fonts/Sarabun_400Regular.woff2', weight: '400', style: 'normal' },
+    { path: '../../studio/fonts/Sarabun_500Medium.woff2', weight: '500', style: 'normal' },
+    { path: '../../studio/fonts/Sarabun_700Bold.woff2', weight: '700', style: 'normal' },
   ],
   variable: '--font-sarabun',
   display: 'swap',
@@ -22,7 +20,7 @@ export const metadata: Metadata = {
   title: { default: 'BeeReady แอดมิน', template: '%s · BeeReady แอดมิน' },
   description: 'ระบบหลังบ้านของ BeeReady',
   robots: { index: false, follow: false },
-  icons: { icon: LOGO_SQUARE },
+  icons: { icon: '/brand/logo-square.svg' },
 }
 
 export default function StudioRootLayout({ children }: { children: ReactNode }) {

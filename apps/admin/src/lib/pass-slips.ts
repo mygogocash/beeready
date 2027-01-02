@@ -5,7 +5,7 @@
 import { SLIP_MAX_BYTES } from '@beeready/shared'
 
 import { readBoundedSlipImage } from './slip-bytes'
-import { workerAdminUrl } from './worker-admin'
+import { resolveScopedToken, resolveWorkerFetcher, sanitizeAdminOperator, workerAdminUrl, type WorkerEnvLike } from './worker-admin'
 
 export type PassSlip = {
   id: string
@@ -54,15 +54,26 @@ const ALLOWED_PASS_SLIP_TYPES = new Set(Object.keys(TYPES))
 
 /** One stored slip image, with the file extension of its type. */
 export async function fetchPassSlip(
-  env: Record<string, string | undefined>,
+  env: WorkerEnvLike,
   id: string,
   fetcher: typeof fetch = fetch,
+  operator?: string,
 ): Promise<{ ok: true; bytes: ArrayBuffer; type: string; ext: string } | { ok: false; status: number }> {
-  const token = env.SETTINGS_WRITE_TOKEN?.trim()
+  const token = resolveScopedToken(env, 'slips')
   const url = isPassSlipId(id) ? workerAdminUrl(env, `pass-slips/${id}/file`) : null
   if (!token || !url) return { ok: false, status: 503 }
+  const op = sanitizeAdminOperator(operator)
+  const dispatch = resolveWorkerFetcher(env, fetcher)
   try {
-    const res = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+    const res = await dispatch(url, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(op ? { 'X-Admin-Operator': op } : {}),
+      },
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10_000),
+    })
     if (!res.ok) return { ok: false, status: res.status === 404 ? 404 : 502 }
     const headerType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
     if (!TYPES[headerType]) {

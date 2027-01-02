@@ -2,7 +2,7 @@
 import { orderRef } from '@beeready/shared'
 import Link from 'next/link.js'
 import { useRouter } from 'next/navigation.js'
-import { type ReactNode, useEffect, useState, useTransition } from 'react'
+import { type ReactNode, useEffect, useRef, useState, useTransition } from 'react'
 
 import { SLIP_MAX_BYTES, SLIP_REASON_TH, slipGap, type ResolveAction, type SlipDetail } from '@/lib/slips-labels'
 import { addSlipNote, decideSlip, loadSlip, resolveSlip } from '@/studio/actions/slips'
@@ -104,15 +104,26 @@ function Option({ title, line, children, done }: { title: string; line: string; 
 }
 
 /** One PromptPay order: progress, the slip beside its checks, the decision, team notes (a3c / a3 / a3b). */
-export function SlipPanel({ id, closeHref }: { id: string; closeHref: string }) {
+export function SlipPanel({
+  id,
+  closeHref,
+  initialData,
+  initialError,
+}: {
+  id: string
+  closeHref: string
+  initialData?: SlipDetail | null
+  initialError?: string | null
+}) {
   const router = useRouter()
-  const [d, setD] = useState<SlipDetail | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [d, setD] = useState<SlipDetail | null>(initialData ?? null)
+  const [error, setError] = useState<string | null>(initialError ?? null)
   const [msg, setMsg] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null)
   const [pending, start] = useTransition()
   const [ticks, setTicks] = useState<boolean[]>([false, false, false, false])
   const [files, setFiles] = useState<Record<string, File | null>>({})
   const [note, setNote] = useState('')
+  const skipInitialFetch = useRef(initialData !== undefined || initialError !== undefined)
 
   const OFFLINE = 'ส่งไม่ถึงระบบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง'
   const reload = () =>
@@ -120,6 +131,10 @@ export function SlipPanel({ id, closeHref }: { id: string; closeHref: string }) 
       .then((r) => (r.ok && r.data ? setD(r.data) : setError(r.error ?? 'โหลดไม่ได้')))
       .catch(() => setError(OFFLINE))
   useEffect(() => {
+    if (skipInitialFetch.current) {
+      skipInitialFetch.current = false
+      return
+    }
     void reload()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])

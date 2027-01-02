@@ -211,7 +211,16 @@ describe('validateLesson', () => {
       ['<svg><image href="https://evil.example/x.png"/></svg>', 'external href'],
       ['<svg><use xlink:href="https://evil.example/x.svg#a"/></svg>', 'external xlink:href'],
       ['<svg><style>@import url(https://evil.example/a.css)</style></svg>', 'unsafe style'],
+      ['<svg><style>.a{fill:#000}</style></svg>', 'style tag'],
       ['<svg><animate attributeName="href" values="https://evil.example"/></svg>', 'animated href'],
+      ['<svg><use href="#p"/></svg>', 'use tag'],
+      ['<svg><desc><style/><img src=x onerror=alert(1)></desc></svg>', 'desc breakout'],
+      ['<svg><xmp></xmp></svg>', 'xmp tag'],
+      ['<svg><textarea></textarea></svg>', 'textarea tag'],
+      ['<svg style="max-width:100\\70x"><rect/></svg>', 'css hex escape'],
+      ['<svg><rect aria-label="&#x6a;avascript&#58;alert(1)"/></svg>', 'entity javascript'],
+      ['<svg><!-- comment --><rect/></svg>', 'comment'],
+      ['<svg><rect aria-label="</body><script>alert(1)</script>"/></svg>', 'closing body in attr'],
     ];
     for (const [badSvg, label] of badVariants) {
       const lesson = makeValidLesson();
@@ -224,11 +233,11 @@ describe('validateLesson', () => {
       expect(res.issues.some((i) => i.code === 'unsafe-diagram-svg'), `expected unsafe-diagram-svg for ${label}`).toBe(true);
     }
 
-    const internalHref = '<svg><defs><path id="p" d="M0 0h10"/></defs><use href="#p"/></svg>';
+    const localClip = '<svg><defs><clipPath id="c"><rect width="10" height="10"/></clipPath></defs><rect clip-path="url(#c)" width="10" height="10"/></svg>';
     const withInternal = makeValidLesson();
     withInternal.sections[0].blocks.push({
       type: 'diagram',
-      svg: { wide: internalHref, phone: internalHref },
+      svg: { wide: localClip, phone: localClip },
       alt: 'TODO check alt text',
       calc: ['FIXME calc line'],
     });

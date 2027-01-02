@@ -6,10 +6,14 @@ import { user } from './auth-schema';
  * (see guest-cleanup.ts). A row is added in the same D1 transaction that deletes the guest and
  * removed once the object is erased, so a run that stops halfway is finished by the next one.
  */
-export const guestPurge = sqliteTable('guest_purge', {
-  userId: text('user_id').primaryKey(),
-  queuedAt: integer('queued_at').notNull(),
-});
+export const guestPurge = sqliteTable(
+  'guest_purge',
+  {
+    userId: text('user_id').primaryKey(),
+    queuedAt: integer('queued_at').notNull(),
+  },
+  (t) => [index('guest_purge_queued_at_idx').on(t.queuedAt)],
+);
 
 /**
  * Receipts of account deletions (POST /api/account/delete), so that a retried request whose first
@@ -49,7 +53,7 @@ export const kruLearner = sqliteTable(
     retryAt: integer('retry_at').notNull().default(0),
   },
   (t) => [
-    index('kru_learner_added_at_idx').on(t.addedAt),
+    index('kru_learner_added_user_idx').on(t.addedAt, t.userId),
     index('kru_learner_retry_added_idx').on(t.retryAt, t.addedAt),
   ],
 );
@@ -71,7 +75,7 @@ export const questionReport = sqliteTable(
   },
   (t) => [
     index('question_report_question_idx').on(t.questionId),
-    index('question_report_created_idx').on(t.createdAt),
+    index('question_report_created_q_idx').on(t.createdAt, t.questionId),
   ],
 );
 
@@ -116,3 +120,17 @@ export const kruSetting = sqliteTable('kru_setting', {
   value: text('value').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+/**
+ * SLIP_R2 object keys queued for deletion after account deletion failed or overflowed the inline
+ * delete cap (user-deletion.ts). Drained by finishPurges() once R2 deletes succeed. No user ID.
+ */
+export const r2Purge = sqliteTable(
+  'r2_purge',
+  {
+    key: text('key').primaryKey(),
+    queuedAt: integer('queued_at').notNull(),
+    retryAt: integer('retry_at').notNull().default(0),
+  },
+  (t) => [index('r2_purge_retry_at_idx').on(t.retryAt)],
+);

@@ -1,0 +1,20 @@
+# Default repository owners for pull request reviews.
+# Note: GitHub rulesets require CODEOWNERS entries to reference a user or @org/team
+# with write access. Replace `@mygogocash` with the specific team handle (e.g.
+# `@mygogocash/maintainers`) or individual username(s) if enforcing required reviews.
+
+* @mygogocash
+
+# Security-sensitive paths (auth, billing, migrations, CI/CD, headers)
+/.github/ @mygogocash
+/SECURITY.md @mygogocash
+/apps/worker/migrations/ @mygogocash
+/apps/worker/src/auth*.ts @mygogocash
+/apps/worker/src/billing.ts @mygogocash
+/apps/worker/src/promptpay.ts @mygogocash
+/apps/worker/src/pass-slips.ts @mygogocash
+/apps/worker/src/security-headers.ts @mygogocash
+/apps/worker/src/user-deletion.ts @mygogocash
+/apps/admin/src/migrations/ @mygogocash
+/apps/admin/worker.mjs @mygogocash
+/apps/admin/src/middleware.ts @mygogocash

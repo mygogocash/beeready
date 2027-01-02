@@ -41,6 +41,9 @@ export function signupPlanRoutes<E extends { Bindings: Env }>(
   app.post('/billing/signup-plan', async (c) => {
     const user = await requireUser(c, { fresh: true });
     if (!user || user.isAnonymous) return c.json({ error: 'unauthorized' }, 401, noStore);
+    if (!(await c.env.BILLING_LIMIT.limit({ key: `signup-plan:${user.id}` })).success) {
+      return c.json({ error: 'too_many_requests' }, 429, noStore);
+    }
     if (!billingEnabled(c.env)) return c.json({ ok: true, active: false }, 200, noStore);
     const parsed = await readJsonLimited<{ plan?: unknown }>(c.req.raw, 4096);
     if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'bad_plan' }, parsed.tooLarge ? 413 : 400, noStore);
@@ -48,10 +51,7 @@ export function signupPlanRoutes<E extends { Bindings: Env }>(
     if (plan !== 'free' && plan !== 'month' && plan !== 'year') return c.json({ error: 'bad_plan' }, 400, noStore);
     const now = Date.now();
     if (plan === 'free') {
-      const mine = await signupPick(c.env, user.id);
-      if (mine && mine.freeAt === null) {
-        await c.env.DB.prepare('UPDATE signup_plan SET free_at = ? WHERE user_id = ? AND free_at IS NULL').bind(now, user.id).run();
-      }
+      await c.env.DB.prepare('UPDATE signup_plan SET free_at = ? WHERE user_id = ? AND free_at IS NULL').bind(now, user.id).run();
       return c.json({ ok: true, active: false }, 200, noStore);
     }
     const [pickRes, passRes, userRes] = await c.env.DB.batch([

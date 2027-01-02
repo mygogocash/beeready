@@ -8,7 +8,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_ORIGIN": "https://beeready.ing"
+        "EXPO_PUBLIC_API_ORIGIN": "https://beeready-dev.myinternal.workers.dev"
       },
       "ios": {
         "simulator": true
@@ -20,7 +20,7 @@
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_ORIGIN": "https://beeready.ing"
+        "EXPO_PUBLIC_API_ORIGIN": "https://beeready-staging.myinternal.workers.dev"
       },
       "android": {
         "buildType": "apk"

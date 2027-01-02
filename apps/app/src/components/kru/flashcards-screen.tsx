@@ -33,7 +33,17 @@ export function FlashcardsScreen() {
   const [picked, setPicked] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [size, setSize] = useRoundSize();
-  const feed = useKruData(() => kruApi.flashcards(), [], { toast: false });
+  // Omit server majorId filter: resolveFlashcards requires an exact majorId match and would drop shared Part B cards without one.
+  const lessonFilter = params.lesson && !params.lesson.startsWith('rest-') ? params.lesson : undefined;
+  const feed = useKruData(
+    () =>
+      kruApi.flashcards({
+        partId,
+        ...(lessonFilter ? { lessonId: lessonFilter } : {}),
+      }),
+    [partId, lessonFilter],
+    { toast: false },
+  );
 
   const name = (id: string) => part.subjects.find((s) => s.id === id)?.shortTitle ?? '';
   const decks: Deck[] = useMemo(() => {

@@ -275,7 +275,7 @@ describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
 		const sub = `Uliff-${crypto.randomUUID().slice(0, 8)}`;
 		const verifySpy = mockLineVerify((params) => {
 			expect(params.get("client_id")).toBe(LINE_MINI_APP_CHANNEL_ID);
-			return Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูมินิแอป" }, { status: 200 });
+			return Response.json({ iss: "https://access.line.me", aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูมินิแอป" }, { status: 200 });
 		});
 		const client = new LineTestClient(miniEnv());
 
@@ -296,7 +296,7 @@ describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
 		const sub = `Ushared-${crypto.randomUUID().slice(0, 8)}`;
 		mockLineVerify((params) => {
 			const cid = params.get("client_id");
-			return Response.json({ aud: cid, sub, name: "ครูคนเดียวกัน" }, { status: 200 });
+			return Response.json({ iss: "https://access.line.me", aud: cid, sub, name: "ครูคนเดียวกัน" }, { status: 200 });
 		});
 
 		const webClient = new LineTestClient(miniEnv());
@@ -343,12 +343,20 @@ describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
 		expect(client.cookies.size).toBe(0);
 
 		// Mismatched nonce
-		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, nonce: "other" }, { status: 200 }));
+		mockLineVerify(() => Response.json({ iss: "https://access.line.me", aud: LINE_MINI_APP_CHANNEL_ID, sub, nonce: "other" }, { status: 200 }));
 		const badNonce = await client.post("/api/auth/line/liff", {
 			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, nonce: "expected" }),
 			nonce: "expected",
 		});
 		expect(badNonce.status).toBe(401);
+		expect(client.cookies.size).toBe(0);
+
+		// Missing iss must be rejected
+		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub }, { status: 200 }));
+		const missingIss = await client.post("/api/auth/line/liff", {
+			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub }),
+		});
+		expect(missingIss.status).toBe(401);
 		expect(client.cookies.size).toBe(0);
 	});
 
@@ -365,7 +373,7 @@ describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
 		expect(pwRes.status).toBe(200);
 		const pwUserId: string = pwRes.body.user.id;
 
-		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "LINE" }, { status: 200 }));
+		mockLineVerify(() => Response.json({ iss: "https://access.line.me", aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "LINE" }, { status: 200 }));
 		const miniClient = new LineTestClient(miniEnv());
 		const liffRes = await miniClient.post("/api/auth/line/liff", {
 			idToken: fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "LINE" }),
@@ -381,7 +389,7 @@ describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
 
 	it("migrates anonymous guest progress on LIFF sign-in and retires the guest", async () => {
 		const sub = `Uliffmove-${crypto.randomUUID().slice(0, 8)}`;
-		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูย้ายข้อมูล" }, { status: 200 }));
+		mockLineVerify(() => Response.json({ iss: "https://access.line.me", aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูย้ายข้อมูล" }, { status: 200 }));
 		const client = new LineTestClient(miniEnv());
 
 		const guestRes = await client.post("/api/auth/sign-in/anonymous");
@@ -407,7 +415,7 @@ describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
 	it("enforces the 2-device session limit and sets X-Bee-Sessions-Evicted", async () => {
 		const sub = `Uliffcap-${crypto.randomUUID().slice(0, 8)}`;
 		const token = fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูสามเครื่อง" });
-		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูสามเครื่อง" }, { status: 200 }));
+		mockLineVerify(() => Response.json({ iss: "https://access.line.me", aud: LINE_MINI_APP_CHANNEL_ID, sub, name: "ครูสามเครื่อง" }, { status: 200 }));
 		const db = (env as unknown as Env).DB;
 
 		const d1 = new LineTestClient(miniEnv());
@@ -437,7 +445,7 @@ describe("LINE MINI App LIFF sign-in (/api/auth/line/liff)", () => {
 		const sub = `Uliffroll-${crypto.randomUUID().slice(0, 8)}`;
 		const email = `liff-roll-${crypto.randomUUID().slice(0, 8)}@example.com`;
 		const token = fakeLineIdToken({ aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "Rollback Test" });
-		mockLineVerify(() => Response.json({ aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "Rollback Test" }, { status: 200 }));
+		mockLineVerify(() => Response.json({ iss: "https://access.line.me", aud: LINE_MINI_APP_CHANNEL_ID, sub, email, name: "Rollback Test" }, { status: 200 }));
 		const db = (env as unknown as Env).DB;
 
 		await db.prepare(

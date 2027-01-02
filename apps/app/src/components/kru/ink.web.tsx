@@ -113,17 +113,36 @@ export function LessonInk({
   const [textStyle, setTextStyle] = useState<{ font: InkFont; bold: boolean; underline: boolean }>({ font: 'sarabun', bold: false, underline: false });
   const [editing, setEditing] = useState<string | null>(null);
   const [hist, setHist] = useState<InkHistory<InkPage>>({ past: [], present: EMPTY_PAGE });
-  const [live, setLive] = useState<InkStroke | null>(null);
   const [width, setWidth] = useState(0);
   // The content's height: strokes drawn at another height are not shown (see inkFits).
   const [height, setHeight] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const livePathRef = useRef<SVGPathElement | null>(null);
+  const activeRect = useRef<DOMRect | null>(null);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const penSeen = useRef(false);
   const warned = useRef(false);
   const drawing = useRef<{ id: number; stroke: InkStroke } | null>(null);
   const erasing = useRef<{ id: number; last: InkPoint; start: InkStroke[]; left: InkStroke[] } | null>(null);
   const page = hist.present;
+
+  const applyLiveStroke = useCallback((s: InkStroke) => {
+    const el = livePathRef.current;
+    if (!el) return;
+    el.setAttribute('d', strokePath(s.points));
+    el.setAttribute('stroke', s.color);
+    el.setAttribute('stroke-width', String(s.size));
+    el.setAttribute('opacity', String(s.tool === 'highlighter' ? HIGHLIGHT_OPACITY : s.style === 'pencil' ? PENCIL_OPACITY : 1));
+    el.style.mixBlendMode = s.tool === 'highlighter' ? 'multiply' : '';
+    el.style.display = '';
+  }, []);
+
+  const clearLivePath = useCallback(() => {
+    const el = livePathRef.current;
+    if (!el) return;
+    el.setAttribute('d', '');
+    el.style.display = 'none';
+  }, []);
 
   useEffect(() => {
     setEnabled(wantsInk());
@@ -253,11 +272,12 @@ export function LessonInk({
         }
         pendingSaveRef.current = null;
         setHist({ past: [], present: EMPTY_PAGE });
-        setLive(null);
+        clearLivePath();
+        activeRect.current = null;
         drawing.current = null;
         erasing.current = null;
       }),
-    [userId],
+    [userId, clearLivePath],
   );
   const withheld = useRef(false);
   useEffect(
@@ -306,7 +326,7 @@ export function LessonInk({
   }, []);
 
   const pointAt = (e: { clientX: number; clientY: number }, rect?: DOMRect): InkPoint => {
-    const r = rect ?? box.current!.getBoundingClientRect();
+    const r = rect ?? activeRect.current ?? box.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
   const setStrokes = (strokes: InkStroke[]) => setHist((h) => ({ ...h, present: { ...h.present, strokes } }));
@@ -336,8 +356,10 @@ export function LessonInk({
       // Ignore if pointer capture is rejected by the browser.
     }
     const r = box.current!.getBoundingClientRect();
+    activeRect.current = r;
     const p = pointAt(e, r);
     if (tool === 'text') {
+      activeRect.current = null;
       // A tap on the paper starts a new note there, in the chosen font and colour. No default
       // focus move: it would take the focus straight off the new note.
       e.preventDefault();
@@ -350,7 +372,10 @@ export function LessonInk({
       setEditing(item.id);
       return;
     }
-    if (tool === 'sticker') return;
+    if (tool === 'sticker') {
+      activeRect.current = null;
+      return;
+    }
     if (tool === 'eraser') {
       const hits = new Set(eraseHits(page.strokes, p, width, undefined, height));
       // No hit: the same array, so a drag that erases nothing adds no undo step.
@@ -369,7 +394,7 @@ export function LessonInk({
       points: [p],
     };
     drawing.current = { id: e.pointerId, stroke };
-    setLive(stroke);
+    applyLiveStroke(stroke);
   };
 
   // Erases what the eraser crossed since its last point (fast drags skip over strokes otherwise).
@@ -389,22 +414,28 @@ export function LessonInk({
       pan.y = e.clientY;
       return;
     }
-    const r = box.current!.getBoundingClientRect();
     const er = erasing.current;
-    if (er && er.id === e.pointerId) {
+    const d = drawing.current;
+    const isErasing = er && er.id === e.pointerId;
+    const isDrawing = d && d.id === e.pointerId;
+    if (!isErasing && !isDrawing) return;
+    let r = activeRect.current;
+    if (!r) {
+      r = box.current!.getBoundingClientRect();
+      activeRect.current = r;
+    }
+    if (isErasing) {
       sweep(er, pointAt(e, r));
       return;
     }
-    const d = drawing.current;
-    if (!d || d.id !== e.pointerId) return;
     const events = 'getCoalescedEvents' in e.nativeEvent ? e.nativeEvent.getCoalescedEvents() : [];
-    let pts = d.stroke.points;
+    let pts = d!.stroke.points;
     for (const ce of events.length ? events : [e.nativeEvent]) {
       pts = addPoint(pts, pointAt(ce, r));
     }
-    if (pts !== d.stroke.points) {
-      d.stroke = { ...d.stroke, points: pts };
-      setLive(d.stroke);
+    if (pts !== d!.stroke.points) {
+      d!.stroke = { ...d!.stroke, points: pts };
+      livePathRef.current?.setAttribute('d', strokePath(pts));
     }
   };
 
@@ -415,7 +446,9 @@ export function LessonInk({
     }
     const er = erasing.current;
     if (er && er.id === e.pointerId) {
-      sweep(er, pointAt(e));
+      const r = activeRect.current ?? undefined;
+      activeRect.current = null;
+      sweep(er, pointAt(e, r));
       erasing.current = null;
       flushNextSave.current = true;
       // One undo step for the whole eraser drag.
@@ -427,11 +460,13 @@ export function LessonInk({
     }
     const d = drawing.current;
     if (!d || d.id !== e.pointerId) return;
+    const r = activeRect.current ?? undefined;
+    activeRect.current = null;
     drawing.current = null;
-    setLive(null);
+    clearLivePath();
     flushNextSave.current = true;
     // pointerup can carry a last move of its own (no pointermove before it): the stroke ends there.
-    const stroke = { ...d.stroke, points: addPoint(d.stroke.points, pointAt(e)) };
+    const stroke = { ...d.stroke, points: addPoint(d.stroke.points, pointAt(e, r)) };
     setHist((h) => commit(h, { ...h.present, strokes: [...h.present.strokes, stroke] }));
   };
 
@@ -442,13 +477,15 @@ export function LessonInk({
     }
     const er = erasing.current;
     if (er && er.id === e.pointerId) {
+      activeRect.current = null;
       erasing.current = null;
       setHist((h) => ({ ...h, present: { ...h.present, strokes: er.start } }));
       return;
     }
     if (drawing.current?.id === e.pointerId) {
+      activeRect.current = null;
       drawing.current = null;
-      setLive(null);
+      clearLivePath();
     }
   };
 
@@ -588,7 +625,7 @@ export function LessonInk({
               {/* Only strokes drawn at this page width sit on their text (see inkFits); the others come
                   back when the page is that wide again, e.g. the tablet turned back. */}
               <CommittedStrokes strokes={page.strokes} width={width} height={height} />
-              {live ? <StrokePath s={live} /> : null}
+              <path ref={livePathRef} fill="none" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'none' }} />
             </svg>
             <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
               {page.items.map((it) =>

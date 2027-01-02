@@ -123,7 +123,7 @@ describe('studio write guards on questions', () => {
     const { payload } = local
     const drizzle = (payload.db as unknown as { drizzle: { all: (q: unknown) => Promise<unknown[]> } }).drizzle
 
-    expect(await drizzle.all(sql`SELECT * FROM question_locks`)).toHaveLength(0)
+    expect(await drizzle.all(sql`SELECT * FROM write_locks WHERE collection = 'questions'`)).toHaveLength(0)
     const editor = (await payload.find({ collection: 'users', where: { email: { equals: 'editor@example.test' } } })).docs[0]
     const { docs: [sample] } = await payload.find({ collection: 'questions', limit: 1, depth: 0, where: { questionId: { not_in: ['guard-1', 'guard-2'] } } })
     // A draft of its own, so this does not depend on which write won the race above.
@@ -135,7 +135,7 @@ describe('studio write guards on questions', () => {
     })
     const held: Record<string, unknown> = {}
     // A write that has its lock but has not finished yet: hold the lock open by hand.
-    await drizzle.all(sql`INSERT INTO question_locks (question_id, token, expires_at) VALUES (${q.id}, 'held', ${Date.now() + 10_000}) RETURNING token`)
+    await drizzle.all(sql`INSERT INTO write_locks (collection, doc_id, token, expires_at) VALUES ('questions', ${q.id}, 'held', ${Date.now() + 10_000}) RETURNING token`)
     await expect(
       guarded({ [EXPECT_VERSION_CONTEXT]: q.updatedAt, [REQUIRE_DRAFT_CONTEXT]: true }, (context) =>
         payload.update({ collection: 'questions', id: q.id, data: { hint: 'x' }, context, user: editor, overrideAccess: false }),
@@ -143,7 +143,7 @@ describe('studio write guards on questions', () => {
     ).rejects.toThrow(/saving this question right now/)
     // The refused write did not change the version.
     expect((await payload.findByID({ collection: 'questions', id: q.id })).updatedAt).toBe(q.updatedAt)
-    await drizzle.all(sql`DELETE FROM question_locks RETURNING question_id`)
+    await drizzle.all(sql`DELETE FROM write_locks WHERE collection = 'questions' RETURNING doc_id`)
     void held
   })
 })
@@ -197,12 +197,19 @@ describe('write locks fence every change of an account or image', () => {
     expect(await drizzle().all(sql`SELECT * FROM write_locks`)).toHaveLength(0)
   })
 
-  it('releases the lock of a bulk update that failed validation', async () => {
+  it('rejects bulk updates and deletes on users and releases locks on failed single-id updates', async () => {
     const { payload } = local
     const admin = await anAdmin()
     const user = await payload.create({ collection: 'users', data: { email: 'bulk@example.test', password: 'test password', role: 'editor' } })
-    const res = await payload.update({ collection: 'users', where: { id: { equals: user.id } }, data: { email: 'not-an-email' }, user: admin, overrideAccess: false })
-    expect(res.errors).toHaveLength(1)
+    await expect(
+      payload.update({ collection: 'users', where: { id: { equals: user.id } }, data: { email: 'not-an-email' }, user: admin, overrideAccess: false }),
+    ).rejects.toThrow(/Bulk updates and deletes on users are not allowed/)
+    await expect(
+      payload.delete({ collection: 'users', where: { id: { equals: user.id } }, user: admin, overrideAccess: false }),
+    ).rejects.toThrow(/Bulk updates and deletes on users are not allowed/)
+    await expect(
+      payload.update({ collection: 'users', id: user.id, data: { email: 'not-an-email' }, user: admin, overrideAccess: false }),
+    ).rejects.toThrow()
     expect(await drizzle().all(sql`SELECT * FROM write_locks`)).toHaveLength(0)
     expect((await payload.update({ collection: 'users', id: user.id, data: { name: 'Fixed' }, overrideAccess: true })).name).toBe('Fixed')
   })

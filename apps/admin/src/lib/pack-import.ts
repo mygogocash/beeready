@@ -35,6 +35,18 @@ export interface ImportReport {
 const idOf = (value: unknown) => (value && typeof value === 'object' ? (value as { id?: unknown }).id : value)
 const same = (a: unknown, b: unknown) => isDeepStrictEqual(idOf(a) ?? null, idOf(b) ?? null)
 
+const BATCH_CONCURRENCY = 4
+
+async function mapBatched<T, R>(items: readonly T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  for (let i = 0; i < items.length; i += concurrency) {
+    const chunk = items.slice(i, i + concurrency)
+    const done = await Promise.all(chunk.map(fn))
+    for (let j = 0; j < done.length; j += 1) results[i + j] = done[j]!
+  }
+  return results
+}
+
 export async function importPacks(payload: Payload, options: { root?: string; log?: (line: string) => void } = {}): Promise<ImportReport> {
   const root = options.root ?? REPO_ROOT
   const log = options.log ?? (() => {})
@@ -45,10 +57,16 @@ export async function importPacks(payload: Payload, options: { root?: string; lo
     differs: [],
   }
   const all = async <C extends Collection>(collection: C, depth: number) => (await payload.find({ collection, pagination: false, depth, sort: 'id' })).docs
-  const exams = new Map((await all('exams', 0)).map((d) => [d.examId, d]))
-  const subjects = new Map((await all('subjects', 0)).map((d) => [d.subjectId, d]))
-  const topics = new Map((await all('topics', 0)).map((d) => [d.topicId, d]))
-  const questions = new Map((await all('questions', 1)).map((d) => [d.questionId, d]))
+  const [examDocs, subjectDocs, topicDocs, questionDocs] = await Promise.all([
+    all('exams', 0),
+    all('subjects', 0),
+    all('topics', 0),
+    all('questions', 1),
+  ])
+  const exams = new Map(examDocs.map((d) => [d.examId, d]))
+  const subjects = new Map(subjectDocs.map((d) => [d.subjectId, d]))
+  const topics = new Map(topicDocs.map((d) => [d.topicId, d]))
+  const questions = new Map(questionDocs.map((d) => [d.questionId, d]))
 
   /** Creates a catalog record when its id is new; otherwise reports any field that differs. */
   async function ensure<C extends 'exams' | 'subjects' | 'topics'>(collection: C, key: string, existing: { id: number } | undefined, data: Record<string, unknown>) {
@@ -74,9 +92,11 @@ export async function importPacks(payload: Payload, options: { root?: string; lo
         subjectId: subject.id, exam: examId, title: subject.title, shortTitle: subject.shortTitle, fullMarks: subject.fullMarks, questionCount: subject.questionCount, passPct: subject.passPct,
       })
       subjectIds.set(subject.id, subjectDoc)
-      for (const topic of subject.topics) {
-        topicIds.set(topic.id, await ensure('topics', topic.id, topics.get(topic.id), { topicId: topic.id, subject: subjectDoc, title: topic.title }))
-      }
+      const ensuredTopics = await mapBatched(subject.topics, BATCH_CONCURRENCY, async (topic) => ({
+        key: topic.id,
+        id: await ensure('topics', topic.id, topics.get(topic.id), { topicId: topic.id, subject: subjectDoc, title: topic.title }),
+      }))
+      for (const t of ensuredTopics) topicIds.set(t.key, t.id)
     }
 
     const packs: { path: string; mock: string | null }[] = [

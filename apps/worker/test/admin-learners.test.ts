@@ -1,8 +1,9 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { deviceLabel } from "../src/admin-learners";
+import { deviceLabel, listLearners } from "../src/admin-learners";
+import type { UserProgress } from "../src/progress-do";
 import worker from "../src/index";
 import { Client, ORIGIN } from "./helpers";
 
@@ -114,5 +115,85 @@ describe("admin learners", () => {
 		expect(g2.status).toBe(200);
 		const after = (await admin("GET", `/admin/learners/${id}`)).body.access.until as number;
 		expect(after).toBe(before + 12 * 86_400_000);
+	});
+
+	it("skips kru:<id> DO lookups in listLearners for non-Kru learners", async () => {
+		const { id, email } = await learner();
+		let calls = 0;
+		const spyNs = {
+			getByName: () => {
+				calls += 1;
+				throw new Error("should not be called for non-Kru learner");
+			},
+		} as unknown as DurableObjectNamespace<UserProgress>;
+		const res = await listLearners(env as never, { search: email }, spyNs);
+		expect(res.rows.map((r) => r.id)).toEqual([id]);
+		expect(res.rows[0]!.avatar).toBeNull();
+		expect(calls).toBe(0);
+	});
+
+	it("isolates ADMIN_READ_TOKEN vs ADMIN_LEARNER_MUTATE_TOKEN and emits PII-safe audit logs", async () => {
+		const { id, email } = await learner();
+		const callScoped = async (method: string, path: string, token: string, body?: unknown, operator?: string) => {
+			const ctx = createExecutionContext();
+			Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+			const headers = new Headers({ authorization: `Bearer ${token}` });
+			if (body !== undefined) headers.set("content-type", "application/json");
+			if (operator) headers.set("x-admin-operator", operator);
+			const res = await worker.fetch(
+				new Request(`${ORIGIN}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }) as IncomingRequest,
+				{
+					...(env as unknown as WorkerEnv),
+					SETTINGS_WRITE_TOKEN: "legacy-tok",
+					ADMIN_READ_TOKEN: "read-tok",
+					ADMIN_LEARNER_MUTATE_TOKEN: "mutate-tok",
+				} as WorkerEnv,
+				ctx,
+			);
+			await waitOnExecutionContext(ctx);
+			return res;
+		};
+
+		// Isolation: neither legacy nor wrong-scope token is accepted when scoped secrets are set.
+		expect((await callScoped("GET", "/admin/learners", "legacy-tok")).status).toBe(401);
+		expect((await callScoped("GET", "/admin/learners", "mutate-tok")).status).toBe(401);
+		expect((await callScoped("GET", `/admin/learners/${id}`, "mutate-tok")).status).toBe(401);
+		expect((await callScoped("POST", `/admin/learners/${id}/grant`, "read-tok", { days: 1, reason: "r", author: "L" })).status).toBe(401);
+		expect((await callScoped("POST", `/admin/learners/${id}/notes`, "read-tok", { body: "secret-note", author: "L" })).status).toBe(401);
+		expect((await callScoped("POST", `/admin/learners/${id}/sign-out`, "read-tok")).status).toBe(401);
+		expect((await callScoped("DELETE", `/admin/learners/${id}`, "read-tok")).status).toBe(401);
+		expect((await callScoped("DELETE", `/admin/learners/${id}`, "legacy-tok")).status).toBe(401);
+
+		const logs: string[] = [];
+		const spy = vi.spyOn(console, "info").mockImplementation((...args) => {
+			logs.push(args.map(String).join(" "));
+		});
+		try {
+			expect((await callScoped("GET", `/admin/learners?q=${encodeURIComponent(email)}`, "read-tok", undefined, "ops@beeready.ing")).status).toBe(200);
+			expect((await callScoped("GET", `/admin/learners/${id}`, "read-tok", undefined, "ops@beeready.ing")).status).toBe(200);
+			expect((await callScoped("POST", `/admin/learners/${id}/grant`, "mutate-tok", { days: 2, reason: "private-reason", author: "L" }, "ops@beeready.ing")).status).toBe(200);
+			expect((await callScoped("POST", `/admin/learners/${id}/notes`, "mutate-tok", { body: "private-note-body", author: "L" }, "ops@beeready.ing")).status).toBe(200);
+			expect((await callScoped("POST", `/admin/learners/${id}/sign-out`, "mutate-tok", undefined, "ops@beeready.ing")).status).toBe(200);
+			expect((await callScoped("DELETE", `/admin/learners/${id}`, "mutate-tok", undefined, "ops@beeready.ing")).status).toBe(200);
+		} finally {
+			spy.mockRestore();
+		}
+
+		const audits = logs.map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => e.event === "admin_audit");
+		expect(audits.map((a) => a.action)).toEqual([
+			"learners.list",
+			"learners.read",
+			"learners.grant",
+			"learners.note_add",
+			"learners.sign_out",
+			"learners.delete",
+		]);
+		const serialized = JSON.stringify(audits);
+		expect(serialized).not.toContain(email);
+		expect(serialized).not.toContain("private-reason");
+		expect(serialized).not.toContain("private-note-body");
+		expect(serialized).not.toContain("read-tok");
+		expect(serialized).not.toContain("mutate-tok");
+		for (const a of audits) expect(a.operator).toBe("ops@beeready.ing");
 	});
 });

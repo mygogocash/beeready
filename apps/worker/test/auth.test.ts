@@ -132,12 +132,25 @@ describe("origin check", () => {
 		expect(client.cookies.size).toBe(0);
 	});
 
-	it("accepts a POST with no Origin header (non-browser clients)", async () => {
+	it("rejects a cookie-bearing POST without Origin, Sec-Fetch-Site: same-origin, or X-BR-Native: 1 (WSEC-23)", async () => {
 		const guest = await signInGuest();
-		const res = await guest.post("/api/attempts", attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds)), {
+		const attemptBody = attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds));
+		const bare = await guest.post("/api/attempts", attemptBody, { origin: null });
+		expect(bare.status).toBe(403);
+		expect(bare.body).toEqual({ error: "missing_origin" });
+
+		const sameOrigin = await guest.post("/api/attempts", attemptBody, {
 			origin: null,
+			headers: { "sec-fetch-site": "same-origin" },
 		});
-		expect(res.status).toBe(201);
+		expect(sameOrigin.status).toBe(201);
+
+		const native = await guest.post(
+			"/api/attempts",
+			attempt("lesson", "ana-u1", answersFor(unit("ana-u1").questionIds)),
+			{ origin: null, headers: { "x-br-native": "1" } },
+		);
+		expect(native.status).toBe(201);
 	});
 
 	it("native sign-out (cookie, no Origin) works only with the native marker", async () => {
@@ -295,7 +308,7 @@ describe("auth hardening (wave 2)", () => {
 		expect((await client.request("POST", "/api/auth/request-password-reset", undefined, { raw: big })).status).toBe(413);
 	});
 
-	it("binds native OAuth start/complete with a CSRF state cookie, clears session_data cookies, and ends device_log", async () => {
+	it("binds native OAuth start/complete with S256 PKCE + CSRF state cookie, keeps session cookies on invalid_state (L9), and ends device_log", async () => {
 		const { createExecutionContext, waitOnExecutionContext } = await import("cloudflare:test");
 		const workerMod = (await import("../src/index")).default;
 		const call = async (url: string, headers?: Record<string, string>) => {
@@ -305,7 +318,18 @@ describe("auth hardening (wave 2)", () => {
 			await waitOnExecutionContext(ctx);
 			return res;
 		};
-		const startRes = await call(`${ORIGIN}/api/auth/native/start?provider=google`);
+		const verifier = "v".repeat(64);
+		const challenge = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)))))
+			.replace(/\+/g, "-")
+			.replace(/\//g, "_")
+			.replace(/=+$/, "");
+
+		// Missing PKCE params are rejected on native/start.
+		const noPkce = await call(`${ORIGIN}/api/auth/native/start?provider=google`);
+		expect(noPkce.status).toBe(302);
+		expect(noPkce.headers.get("location")).toBe("beeready://auth-callback?error=invalid_pkce");
+
+		const startRes = await call(`${ORIGIN}/api/auth/native/start?provider=google&code_challenge=${challenge}&code_challenge_method=S256`);
 		expect(startRes.status, `startRes: ${startRes.headers.get("location")} ${await startRes.clone().text()}`).toBe(302);
 		const authLoc = startRes.headers.get("location") ?? "";
 		expect(authLoc).toContain("accounts.google.com");
@@ -317,18 +341,20 @@ describe("auth hardening (wave 2)", () => {
 		expect(stateCookie).toContain("Path=/api/auth/native/complete");
 		expect(stateCookie).toContain("Max-Age=300");
 		const statePair = stateCookie!.split(";")[0]!;
-		const nonce = statePair.split("=")[1]!;
+		const stateVal = statePair.slice("beeready_native_state=".length);
+		const nonce = stateVal.split(".")[0]!;
 
-		// Missing state cookie on complete redirects with error=invalid_state and clears session_data cookies.
+		// Missing state cookie on complete redirects with error=invalid_state and clears ONLY beeready_native_state (L9).
 		const missingRes = await call(`${ORIGIN}/api/auth/native/complete?ns=${nonce}`);
 		expect(missingRes.status, `missingRes: ${missingRes.headers.get("location")} ${await missingRes.clone().text()}`).toBe(302);
 		expect(missingRes.headers.get("location")).toBe("beeready://auth-callback?error=invalid_state");
 		const cleared = missingRes.headers.getSetCookie();
-		expect(cleared.some((c) => c.startsWith("__Secure-better-auth.session_data=;"))).toBe(true);
-		expect(cleared.some((c) => c.startsWith("better-auth.session_data=;"))).toBe(true);
+		expect(cleared.some((c) => c.startsWith("__Secure-better-auth.session_data=;"))).toBe(false);
+		expect(cleared.some((c) => c.startsWith("better-auth.session_data=;"))).toBe(false);
+		expect(cleared.some((c) => c.startsWith("better-auth.session_token=;"))).toBe(false);
 		expect(cleared.some((c) => c.startsWith("beeready_native_state=;"))).toBe(true);
 
-		// Valid state cookie + non-anonymous session mints handoff code, deletes session, and marks device_log ended.
+		// Valid state cookie + non-anonymous session mints PKCE-bound handoff code, deletes session, and marks device_log ended.
 		const member = new Client();
 		const signup = await member.post("/api/auth/sign-up/email", {
 			email: `native-done-${crypto.randomUUID().slice(0, 8)}@example.com`,
@@ -342,11 +368,91 @@ describe("auth hardening (wave 2)", () => {
 		const cookieHeader = [...member.cookies].map(([k, v]) => `${k}=${v}`).join("; ") + `; ${statePair}`;
 		const okRes = await call(`${ORIGIN}/api/auth/native/complete?ns=${nonce}`, { cookie: cookieHeader });
 		expect(okRes.status, `okRes: ${okRes.headers.get("location")} ${await okRes.clone().text()}`).toBe(302);
-		expect(okRes.headers.get("location")).toMatch(/^beeready:\/\/auth-callback\?code=[0-9a-f]{64}$/);
+		const okLoc = okRes.headers.get("location") ?? "";
+		expect(okLoc).toMatch(/^beeready:\/\/auth-callback\?code=[0-9a-f]{64}$/);
 		expect(okRes.headers.getSetCookie().some((c) => c.startsWith("better-auth.session_data=;"))).toBe(true);
 		expect(await env.DB.prepare("SELECT id FROM session WHERE id = ?").bind(sess!.id).first()).toBeNull();
 		const dlog = await env.DB.prepare("SELECT ended_at, ended_by FROM device_log WHERE id = ?").bind(sess!.id).first<{ ended_at: number | null; ended_by: string | null }>();
 		expect(dlog?.ended_at).toBeGreaterThan(0);
 		expect(dlog?.ended_by).toBe("native_handoff");
+
+		// Exchanging the code requires the matching PKCE codeVerifier.
+		const code = new URL(okLoc).searchParams.get("code")!;
+		const exOk = await new Client().post("/api/auth/native/exchange", { code, codeVerifier: verifier });
+		expect(exOk.status).toBe(200);
+		expect(exOk.body.user.id).toBe(userId);
+	});
+
+	it("verifies sessions via verifySessionFast (valid, forged, expired, updateAge fallback)", async () => {
+		const { verifySessionFast } = await import("../src/auth");
+		const member = new Client();
+		expect((await member.post("/api/auth/sign-in/anonymous")).status).toBe(200);
+		const id = (await member.me()).id;
+		const cookieHeader = [...member.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+		const workerEnv = env as unknown as Env;
+
+		const fast = await verifySessionFast(workerEnv, env.DB, new Headers({ cookie: cookieHeader }));
+		expect(fast).not.toBeNull();
+		expect(fast).not.toBe("fallback");
+		if (fast && fast !== "fallback") expect(fast.user.id).toBe(id);
+
+		// Forged signature rejected cleanly without DB fallback.
+		const forged = await verifySessionFast(workerEnv, env.DB, new Headers({ cookie: "better-auth.session_token=abc.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }));
+		expect(forged).toBeNull();
+
+		// Stale updated_at past updateAge falls back to Better Auth sliding renewal.
+		await env.DB.prepare("UPDATE session SET updated_at = ? WHERE user_id = ?").bind(Date.now() - 2 * 86_400_000, id).run();
+		expect(await verifySessionFast(workerEnv, env.DB, new Headers({ cookie: cookieHeader }))).toBe("fallback");
+
+		// Expired session returns null.
+		await env.DB.prepare("UPDATE session SET expires_at = ? WHERE user_id = ?").bind(Date.now() - 1_000, id).run();
+		expect(await verifySessionFast(workerEnv, env.DB, new Headers({ cookie: cookieHeader }))).toBeNull();
+	});
+
+	it("disables unused Better Auth endpoints via disabledPaths", async () => {
+		const member = await signInGuest();
+		expect((await member.get("/api/auth/list-sessions")).status).toBe(404);
+		expect((await member.post("/api/auth/get-access-token", { providerId: "google" })).status).toBe(404);
+		expect((await member.post("/api/auth/refresh-token", { providerId: "google" })).status).toBe(404);
+	});
+
+	it("purges push_token rows on /change-password and /reset-password", async () => {
+		const member = new Client();
+		const email = `pw-push-${crypto.randomUUID().slice(0, 8)}@example.com`;
+		const signup = await member.post("/api/auth/sign-up/email", {
+			email,
+			password: "initial-pass-89",
+			name: "Push Owner",
+		});
+		expect(signup.status).toBe(200);
+		const userId = (await member.me()).id;
+		const now = Date.now();
+		await env.DB.prepare(
+			"INSERT INTO push_token (token, user_id, platform, updated_at) VALUES (?, ?, 'ios', ?)",
+		).bind(`ExponentPushToken[chg-${userId}]`, userId, now).run();
+
+		const chg = await member.post("/api/auth/change-password", {
+			currentPassword: "initial-pass-89",
+			newPassword: "updated-pass-99",
+		});
+		expect(chg.status, JSON.stringify(chg.body)).toBe(200);
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_token WHERE user_id = ?").bind(userId).first<{ n: number }>()).toEqual({ n: 0 });
+
+		// Insert another push token and reset password via verification token.
+		const resetToken = `rst-${crypto.randomUUID()}`;
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO push_token (token, user_id, platform, updated_at) VALUES (?, ?, 'android', ?)").bind(`ExponentPushToken[rst-${userId}]`, userId, now),
+			env.DB.prepare("INSERT INTO verification (id, identifier, value, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(
+				crypto.randomUUID(),
+				`reset-password:${resetToken}`,
+				userId,
+				now + 60_000,
+				now,
+				now,
+			),
+		]);
+		const rst = await new Client().post("/api/auth/reset-password", { token: resetToken, newPassword: "final-pass-1234" });
+		expect(rst.status, JSON.stringify(rst.body)).toBe(200);
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_token WHERE user_id = ?").bind(userId).first<{ n: number }>()).toEqual({ n: 0 });
 	});
 });

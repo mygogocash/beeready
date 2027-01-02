@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { grantPassRecord } from "../src/billing";
 import worker from "../src/index";
@@ -85,5 +85,43 @@ describe("slips kept as a record", () => {
 		await deleteAccount(env.DB, ns, a.id, crypto.randomUUID(), Date.now(), bucket);
 		expect(store.size).toBe(0);
 		expect((await admin("/admin/pass-slips?days=all")).json().count).toBe(0);
+	});
+
+	it("enforces ADMIN_SLIPS_TOKEN isolation and audits list and file view", async () => {
+		const a = await learner();
+		const id = pi();
+		await grantPassRecord(env as never, { id, userId: a.id, plan: "year", amount: 245, paymentIntentId: id });
+		expect((await a.send(id, PNG_FIRST)).status).toBe(200);
+
+		const callScoped = async (path: string, token: string, operator?: string) => {
+			const ctx = createExecutionContext();
+			Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+			const headers = new Headers({ origin: ORIGIN, authorization: `Bearer ${token}` });
+			if (operator) headers.set("x-admin-operator", operator);
+			const res = await worker.fetch(
+				new Request(`${ORIGIN}/api${path}`, { headers }) as IncomingRequest,
+				{ ...(env as unknown as WorkerEnv), SETTINGS_WRITE_TOKEN: "legacy-tok", ADMIN_SLIPS_TOKEN: "slips-tok", SLIP_R2: bucket } as WorkerEnv,
+				ctx,
+			);
+			await res.arrayBuffer();
+			await waitOnExecutionContext(ctx);
+			return res.status;
+		};
+
+		expect(await callScoped("/admin/pass-slips?days=30", "legacy-tok")).toBe(401);
+		const logs: string[] = [];
+		const spy = vi.spyOn(console, "info").mockImplementation((...args) => {
+			logs.push(args.map(String).join(" "));
+		});
+		try {
+			expect(await callScoped("/admin/pass-slips?days=30", "slips-tok", "finance@beeready.ing")).toBe(200);
+			expect(await callScoped(`/admin/pass-slips/${id}/file`, "slips-tok", "finance@beeready.ing")).toBe(200);
+		} finally {
+			spy.mockRestore();
+		}
+		const audits = logs.map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => e.event === "admin_audit");
+		expect(audits.map((x) => x.action)).toEqual(["pass_slips.list", "pass_slips.file_view"]);
+		expect(audits[1]).toMatchObject({ passId: id, operator: "finance@beeready.ing" });
+		await deleteAccount(env.DB, ns, a.id, crypto.randomUUID(), Date.now(), bucket);
 	});
 });

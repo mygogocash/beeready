@@ -13,7 +13,6 @@ type Me = { name: string; email: string; role: string }
 /** App frame: fixed sidebar on wide screens, a drawer on narrow ones, and the account menu. */
 export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: Me; children: ReactNode }) {
   const router = useRouter()
-  const pathname = usePathname()
   const [open, setOpen] = useState(false)
   const [signOutError, setSignOutError] = useState(false)
   const drawer = useRef<HTMLDivElement>(null)
@@ -112,7 +111,7 @@ export function ShellFrame({ groups, me, children }: { groups: NavGroup[]; me: M
             <IconButton ref={menuButton} icon="menu" label="เปิดเมนู" size="sm" className="lg:hidden" aria-expanded={open} onClick={() => setOpen(true)} />
             <Crumbs />
           </header>
-          <main key={pathname} className="br-page mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8">
+          <main className="br-page mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8">
             {signOutError && (
               <div className="mb-4">
                 <Notice tone="negative">ยังออกจากระบบไม่ได้ ตรวจการเชื่อมต่อแล้วกดออกจากระบบอีกครั้ง</Notice>

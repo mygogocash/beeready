@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type AdminInsights, adminInsights, isTestTag, sourceOf } from "../src/admin-insights";
 import { countStep } from "../src/funnel";
@@ -110,5 +110,33 @@ describe("admin insights", () => {
 		const r = await read(7, NOW);
 		expect(r.since).toBeNull();
 		expect(r.sources.every((s) => !s.freeStart && !s.tags.length)).toBe(true);
+	});
+
+	it("enforces ADMIN_READ_TOKEN isolation and emits audit log", async () => {
+		const callScoped = async (auth: string, operator?: string) => {
+			const ctx = createExecutionContext();
+			Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+			const headers = new Headers({ authorization: auth });
+			if (operator) headers.set("x-admin-operator", operator);
+			const res = await worker.fetch(
+				new Request(`${ORIGIN}/api/admin/insights?days=7`, { headers }) as IncomingRequest,
+				{ ...(env as unknown as WorkerEnv), SETTINGS_WRITE_TOKEN: "legacy-tok", ADMIN_READ_TOKEN: "read-tok" } as WorkerEnv,
+				ctx,
+			);
+			await waitOnExecutionContext(ctx);
+			return res;
+		};
+		expect((await callScoped("Bearer legacy-tok")).status).toBe(401);
+		const logs: string[] = [];
+		const spy = vi.spyOn(console, "info").mockImplementation((...args) => {
+			logs.push(args.map(String).join(" "));
+		});
+		try {
+			expect((await callScoped("Bearer read-tok", "analyst@beeready.ing")).status).toBe(200);
+		} finally {
+			spy.mockRestore();
+		}
+		const audits = logs.map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => e.event === "admin_audit");
+		expect(audits).toEqual([expect.objectContaining({ action: "insights.read", operator: "analyst@beeready.ing", days: 7 })]);
 	});
 });

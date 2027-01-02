@@ -69,6 +69,23 @@ export function webTransition(props: string, ms = 300): ViewStyle {
   return { transitionProperty: props, transitionDuration: `${ms}ms`, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)' } as unknown as ViewStyle;
 }
 
+let motionCssInjected = false;
+function ensureMotionCss() {
+  if (motionCssInjected || Platform.OS !== 'web' || typeof document === 'undefined' || !document.head) return;
+  if (document.getElementById('bee-motion-css')) {
+    motionCssInjected = true;
+    return;
+  }
+  const el = document.createElement('style');
+  el.id = 'bee-motion-css';
+  el.textContent =
+    '@keyframes beeReveal{from{opacity:0;transform:translateY(var(--bee-rv-y,18px))}to{opacity:1;transform:translateY(0)}}' +
+    '.bee-reveal{opacity:0;animation:beeReveal var(--bee-rv-ms,520ms) cubic-bezier(.2,.8,.2,1) var(--bee-rv-delay,0ms) both;will-change:opacity,transform}' +
+    '@media (prefers-reduced-motion:reduce){.bee-reveal{opacity:1!important;transform:none!important;animation:none!important}}';
+  document.head.appendChild(el);
+  motionCssInjected = true;
+}
+
 /**
  * Fades a block up into place when the page opens; `index` staggers blocks top to bottom.
  * `quick`: the four pages of the phone's tab bar, which come in with a fade: the whole change takes about 0.5 s.
@@ -78,12 +95,39 @@ export function Reveal({ index = 0, quick = false, children, style }: { index?: 
   const reduced = useReducedMotion();
   const v = useRef(new Animated.Value(0)).current;
   const [done, setDone] = useState(false);
+  const duration = quick ? 350 : 520;
+  const delay = quick ? (Platform.OS === 'web' ? 0 : 150) + Math.min(index, 3) * 40 : Math.min(index, 6) * 70;
   useEffect(() => {
-    const a = Animated.timing(v, { toValue: 1, duration: quick ? 350 : 520, delay: quick ? (Platform.OS === 'web' ? 0 : 150) + Math.min(index, 3) * 40 : Math.min(index, 6) * 70, easing: EASE, useNativeDriver: Platform.OS !== 'web' });
+    if (reduced) {
+      setDone(true);
+      return;
+    }
+    if (Platform.OS === 'web') {
+      ensureMotionCss();
+      const timer = setTimeout(() => setDone(true), duration + delay + 80);
+      return () => clearTimeout(timer);
+    }
+    const a = Animated.timing(v, { toValue: 1, duration, delay, easing: EASE, useNativeDriver: true });
     a.start(({ finished }) => finished && setDone(true));
     return () => a.stop();
-  }, [v, index, quick]);
-  if (reduced || done) return <Animated.View style={style}>{children}</Animated.View>;
+  }, [v, duration, delay, reduced]);
+  if (reduced || done) return <View style={style}>{children}</View>;
+  if (Platform.OS === 'web') {
+    ensureMotionCss();
+    const cssStyle = {
+      ['--bee-rv-y' as string]: `${quick ? 14 : 18}px`,
+      ['--bee-rv-ms' as string]: `${duration}ms`,
+      ['--bee-rv-delay' as string]: `${delay}ms`,
+    } as unknown as ViewStyle;
+    return (
+      <View
+        {...({ className: 'bee-reveal', onAnimationEnd: () => setDone(true) } as object)}
+        style={[style, cssStyle]}
+      >
+        {children}
+      </View>
+    );
+  }
   return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [quick ? 14 : 18, 0] }) }] }]}>{children}</Animated.View>;
 }
 
@@ -180,6 +224,50 @@ function nextDelay() {
   return Math.min(batchN++, 5) * 70;
 }
 
+type SharedObserverBucket = {
+  io: IntersectionObserver;
+  callbacks: Map<Element, () => void>;
+};
+const sharedObservers: Partial<Record<'slide' | 'default', SharedObserverBucket>> = {};
+
+function observeInView(el: Element, key: 'slide' | 'default', onIntersect: () => void): () => void {
+  let bucket = sharedObservers[key];
+  if (!bucket) {
+    const callbacks = new Map<Element, () => void>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const cb = callbacks.get(entry.target);
+          if (!cb) continue;
+          callbacks.delete(entry.target);
+          io.unobserve(entry.target);
+          cb();
+        }
+        if (callbacks.size === 0) {
+          io.disconnect();
+          delete sharedObservers[key];
+        }
+      },
+      { rootMargin: '0px 0px -6% 0px', threshold: key === 'slide' ? 0.01 : 0.15 },
+    );
+    bucket = { io, callbacks };
+    sharedObservers[key] = bucket;
+  }
+  bucket.callbacks.set(el, onIntersect);
+  bucket.io.observe(el);
+  return () => {
+    const active = sharedObservers[key];
+    if (!active) return;
+    active.callbacks.delete(el);
+    active.io.unobserve(el);
+    if (active.callbacks.size === 0) {
+      active.io.disconnect();
+      delete sharedObservers[key];
+    }
+  };
+}
+
 type InViewKind = 'rise' | 'slide' | 'pop';
 const HIDDEN: Record<InViewKind, string> = {
   rise: 'translateY(34px) scale(.96)',
@@ -209,18 +297,11 @@ export function InView({ kind = 'rise', children, className, style, onShow }: { 
     const el = ref.current as unknown as HTMLElement | null;
     if (!el) return;
     setPhase('hidden');
-    const io = new IntersectionObserver(
-      (es) => {
-        if (!es.some((e) => e.isIntersecting)) return;
-        io.disconnect();
-        setDelay(nextDelay());
-        requestAnimationFrame(() => setPhase('shown'));
-        onShowRef.current?.();
-      },
-      { rootMargin: '0px 0px -6% 0px', threshold: kind === 'slide' ? 0.01 : 0.15 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
+    return observeInView(el, kind === 'slide' ? 'slide' : 'default', () => {
+      setDelay(nextDelay());
+      requestAnimationFrame(() => setPhase('shown'));
+      onShowRef.current?.();
+    });
   }, [reduced, kind]);
   const motion =
     phase === 'hidden'

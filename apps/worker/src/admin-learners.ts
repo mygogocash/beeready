@@ -9,7 +9,7 @@
 import { attemptPct, bangkokDay, type KruAttempt, teamNotice } from '@beeready/shared';
 import type { Context, Hono } from 'hono';
 
-import { GRANT_PLAN, STATE_SQL, bangkokStarts, buildAccessJoin, requireAdminToken } from './admin-stats';
+import { GRANT_PLAN, STATE_SQL, bangkokStarts, buildAccessJoin, logAdminAudit, requireAdminToken } from './admin-stats';
 import type { Env } from './env';
 import { readJsonLimited } from './http';
 import { loadSettings, maxDevices } from './kru/settings';
@@ -123,43 +123,69 @@ export async function listLearners(env: Env, q: { search?: string; state?: strin
   const base = `FROM user u LEFT JOIN kru_username ku ON ku.user_id = u.id LEFT JOIN pay_email pe ON pe.user_id = u.id ${ACCESS_JOIN} WHERE ${where.join(' AND ')}`;
   const stateFilter = q.state === 'paid' || q.state === 'trial' || q.state === 'expired' ? q.state : null;
   const page = Math.max(1, Math.min(10_000, Math.floor(q.page ?? 1)));
-  const sql = `SELECT u.id, u.email, pe.email AS pay_email, u.image, u.created_at, ku.handle, ${STATE_SQL} AS state, ${UNTIL_SQL} AS until,
-      (SELECT plan FROM pass WHERE user_id = u.id AND revoked_at IS NULL AND plan != '${GRANT_PLAN}' AND expires_at > ?1 ORDER BY expires_at DESC LIMIT 1) AS plan,
-      (SELECT GROUP_CONCAT(provider_id) FROM account a WHERE a.user_id = u.id) AS providers,
+  const pageSql = `SELECT u.id, u.created_at, ${STATE_SQL} AS state, ${UNTIL_SQL} AS until,
       (SELECT MAX(updated_at) FROM session s WHERE s.user_id = u.id) AS seen_s,
-      (SELECT MAX(created_at) FROM device_log d WHERE d.user_id = u.id) AS seen_d,
-      (SELECT COUNT(*) FROM session s WHERE s.user_id = u.id AND s.expires_at > ?1) AS devices
+      (SELECT MAX(created_at) FROM device_log d WHERE d.user_id = u.id) AS seen_d
     ${base} ${stateFilter ? `AND ${STATE_SQL} = '${stateFilter}'` : ''}
     ORDER BY MAX(COALESCE(seen_s, 0), COALESCE(seen_d, 0), u.created_at) DESC, u.id
     LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`;
-  const [countsRes, rowsRes] = await env.DB.batch([
+  const [countsRes, pageRes] = await env.DB.batch([
     env.DB.prepare(`SELECT ${STATE_SQL} AS s, COUNT(*) AS n, ?3 AS trial_ms ${base} GROUP BY s`).bind(...binds),
-    env.DB.prepare(sql).bind(...binds),
+    env.DB.prepare(pageSql).bind(...binds),
   ]);
   const tally = { all: 0, paid: 0, trial: 0, expired: 0 };
   for (const r of countsRes!.results as { s: State; n: number }[]) {
     tally[r.s] = r.n;
     tally.all += r.n;
   }
-  const results = rowsRes!.results as { id: string; email: string; pay_email: string | null; image: string | null; created_at: number; handle: string | null; state: State; until: number; plan: string | null; providers: string | null; seen_s: number | null; seen_d: number | null; devices: number }[];
-  const rows: LearnerRow[] = results.map((r) => ({
-    id: r.id,
-    username: r.handle,
-    email: PLACEHOLDER.test(r.email) ? null : r.email,
-    payEmail: r.pay_email,
-    providers: (r.providers ?? '').split(',').filter(Boolean).map((p) => (p === 'credential' ? 'email' : p)),
-    avatar: r.image,
-    state: r.state,
-    plan: r.plan,
-    until: r.until,
-    createdAt: r.created_at,
-    lastSeen: Math.max(r.seen_s ?? 0, r.seen_d ?? 0) || null,
-    devices: r.devices,
-  }));
-  // The avatar lives in the learner's own progress object (register step 2); one quick read each.
+  const pageRows = pageRes!.results as { id: string; created_at: number; state: State; until: number; seen_s: number | null; seen_d: number | null }[];
+  const rows: LearnerRow[] = [];
+  const hasKru = new Set<string>();
+  if (pageRows.length > 0) {
+    const ids = pageRows.map((r) => r.id);
+    const ph = ids.map((_, i) => `?${i + 2}`).join(',');
+    const detailRes = await env.DB.prepare(
+      `SELECT u.id, u.email, pe.email AS pay_email, u.image, ku.handle,
+         (SELECT plan FROM pass WHERE user_id = u.id AND revoked_at IS NULL AND plan != '${GRANT_PLAN}' AND expires_at > ?1 ORDER BY expires_at DESC LIMIT 1) AS plan,
+         (SELECT GROUP_CONCAT(provider_id) FROM account a WHERE a.user_id = u.id) AS providers,
+         (SELECT COUNT(*) FROM session s WHERE s.user_id = u.id AND s.expires_at > ?1) AS devices,
+         EXISTS (SELECT 1 FROM kru_learner kl WHERE kl.user_id = u.id) AS has_kru
+       FROM user u
+       LEFT JOIN kru_username ku ON ku.user_id = u.id
+       LEFT JOIN pay_email pe ON pe.user_id = u.id
+       WHERE u.id IN (${ph})`,
+    )
+      .bind(now, ...ids)
+      .all<{ id: string; email: string; pay_email: string | null; image: string | null; handle: string | null; plan: string | null; providers: string | null; devices: number; has_kru: number }>();
+    const details = new Map(detailRes.results.map((d) => [d.id, d]));
+    for (const r of pageRows) {
+      const d = details.get(r.id);
+      if (!d) continue;
+      if (d.has_kru) hasKru.add(r.id);
+      rows.push({
+        id: r.id,
+        username: d.handle,
+        email: PLACEHOLDER.test(d.email) ? null : d.email,
+        payEmail: d.pay_email,
+        providers: (d.providers ?? '').split(',').filter(Boolean).map((p) => (p === 'credential' ? 'email' : p)),
+        avatar: d.image,
+        state: r.state,
+        plan: d.plan,
+        until: r.until,
+        createdAt: r.created_at,
+        lastSeen: Math.max(r.seen_s ?? 0, r.seen_d ?? 0) || null,
+        devices: d.devices,
+      });
+    }
+  }
+  // The avatar lives in the learner's own progress object (register step 2); skip DO wakeups for non-Kru learners.
   if (progress) {
     await Promise.all(
       rows.map(async (r) => {
+        if (!hasKru.has(r.id)) {
+          r.avatar = null;
+          return;
+        }
         try {
           const p = (await storeFor(progress, r.id).getProfile()) as { avatar?: { id?: string; color?: string } } | null;
           r.avatar = p?.avatar?.id ? `${p.avatar.id}|${p.avatar.color ?? ''}` : null;
@@ -307,21 +333,31 @@ const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().rep
 
 export function adminLearnerRoutes<E extends { Bindings: Env }>(app: Hono<E>, progress: (c: Context<E>) => DurableObjectNamespace<UserProgress>) {
   app.get('/admin/learners', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
-    const out = await listLearners(c.env, { search: c.req.query('q'), state: c.req.query('state'), provider: c.req.query('provider'), page: Number(c.req.query('page')) || 1 }, progress(c));
+    const page = Number(c.req.query('page')) || 1;
+    const out = await listLearners(c.env, { search: c.req.query('q'), state: c.req.query('state'), provider: c.req.query('provider'), page }, progress(c));
+    logAdminAudit(c, 'learners.list', {
+      hasSearch: Boolean(c.req.query('q')?.trim()),
+      state: c.req.query('state') ?? null,
+      provider: c.req.query('provider') ?? null,
+      page,
+      count: out.rows.length,
+    });
     return c.json(out, 200, noStore);
   });
 
   app.get('/admin/learners/:id', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
-    const out = await learnerDetail(c.env, progress(c), c.req.param('id'));
+    const id = c.req.param('id');
+    const out = await learnerDetail(c.env, progress(c), id);
+    logAdminAudit(c, 'learners.read', { learnerId: id, found: Boolean(out) });
     return out ? c.json(out, 200, noStore) : bad(c, 'not_found', 404);
   });
 
   app.post('/admin/learners/:id/grant', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'learners');
     if (denied) return denied;
     const parsed = await readJsonLimited<{ days?: unknown; reason?: unknown; message?: unknown; author?: unknown }>(c.req.raw, 8192);
     if (!parsed.ok) return bad(c, 'bad_body');
@@ -375,27 +411,32 @@ export function adminLearnerRoutes<E extends { Bindings: Env }>(app: Hono<E>, pr
         console.warn(JSON.stringify({ event: 'grant_notice_failed', error: String(e).slice(0, 120) }));
       }
     }
+    logAdminAudit(c, 'learners.grant', { learnerId: id, grantId, days, hasMessage: Boolean(message), mailed });
     return c.json({ ok: true, until, mailed }, 200, noStore);
   });
 
   app.post('/admin/learners/:id/notes', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'learners');
     if (denied) return denied;
     const parsed = await readJsonLimited<{ body?: unknown; author?: unknown; ref?: unknown }>(c.req.raw, 8192);
     if (!parsed.ok) return bad(c, 'bad_body');
     const body = clean(parsed.data.body, 1000);
     const author = clean(parsed.data.author, 80);
     if (!body || !author) return bad(c, 'body_required');
+    const id = c.req.param('id');
+    const ref = typeof parsed.data.ref === 'string' && /^pp_[0-9a-f]{32}$/.test(parsed.data.ref) ? parsed.data.ref : null;
     const res = await c.env.DB.prepare(
       `INSERT INTO admin_note (id, user_id, author, body, created_at, ref) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)`,
     )
-      .bind(crypto.randomUUID(), c.req.param('id'), author, body, Date.now(), typeof parsed.data.ref === 'string' && /^pp_[0-9a-f]{32}$/.test(parsed.data.ref) ? parsed.data.ref : null)
+      .bind(crypto.randomUUID(), id, author, body, Date.now(), ref)
       .run();
-    return (res.meta.changes ?? 0) === 1 ? c.json({ ok: true }, 200, noStore) : bad(c, 'not_found', 404);
+    if ((res.meta.changes ?? 0) !== 1) return bad(c, 'not_found', 404);
+    logAdminAudit(c, 'learners.note_add', { learnerId: id, ref });
+    return c.json({ ok: true }, 200, noStore);
   });
 
   app.post('/admin/learners/:id/sign-out', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'learners');
     if (denied) return denied;
     const id = c.req.param('id');
     const now = Date.now();
@@ -411,16 +452,18 @@ export function adminLearnerRoutes<E extends { Bindings: Env }>(app: Hono<E>, pr
     stmts.push(...endDevices(c.env.DB, results.map((s) => s.id), 'team', now));
     stmts.push(c.env.DB.prepare(`DELETE FROM session WHERE user_id = ?`).bind(id));
     await c.env.DB.batch(stmts);
+    logAdminAudit(c, 'learners.sign_out', { learnerId: id, signedOut: results.length });
     return c.json({ ok: true, signedOut: results.length }, 200, noStore);
   });
 
   app.delete('/admin/learners/:id', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'learners');
     if (denied) return denied;
     const id = c.req.param('id');
     const user = await c.env.DB.prepare(`SELECT id FROM user WHERE id = ? AND COALESCE(is_anonymous, 0) = 0`).bind(id).first();
     if (!user) return bad(c, 'not_found', 404);
     const { usersDeleted } = await deleteAccount(c.env.DB, progress(c), id, `admin_${crypto.randomUUID()}`, Date.now(), c.env.SLIP_R2);
+    logAdminAudit(c, 'learners.delete', { learnerId: id, ok: usersDeleted === 1 });
     return c.json({ ok: usersDeleted === 1 }, 200, noStore);
   });
 }

@@ -36,9 +36,42 @@ function safeDecode(s: string): string | null {
   }
 }
 
+const ALLOWED_KRU_ROUTES: ReadonlySet<string> = new Set([
+  '/kru',
+  '/kru/about',
+  '/kru/attempt',
+  '/kru/contact',
+  '/kru/faq',
+  '/kru/flashcards',
+  '/kru/forgot-password',
+  '/kru/history',
+  '/kru/lesson',
+  '/kru/lessons',
+  '/kru/login',
+  '/kru/mistakes',
+  '/kru/notification-settings',
+  '/kru/notifications',
+  '/kru/part',
+  '/kru/phone-auth',
+  '/kru/plans',
+  '/kru/portfolio',
+  '/kru/portfolio-section',
+  '/kru/privacy',
+  '/kru/profile',
+  '/kru/receipt',
+  '/kru/register',
+  '/kru/reset-password',
+  '/kru/round',
+  '/kru/saved',
+  '/kru/set',
+  '/kru/terms',
+  '/kru/vocab',
+]);
+
 /**
- * Validates a `beeready://kru/...` return deep link and maps it to an in-app route (`/kru/plans`,
- * `/kru/receipt?id=pay_123`). Anything else (other schemes, other hosts, traversal, `//`) returns null.
+ * Validates a `beeready://kru/...` return deep link against an explicit allowlist of in-app routes
+ * (e.g. `/kru/plans`, `/kru/receipt?id=pay_123`). Never allows `ui-kit`, `checkout`, other schemes,
+ * other hosts, traversal, or `//`.
  */
 export function parseBeeReadyReturnUrl(url: string): string | null {
   if (typeof url !== 'string' || url.length === 0 || url.length > 2048) return null;
@@ -66,8 +99,8 @@ export function parseBeeReadyReturnUrl(url: string): string | null {
   if (TRAVERSAL.test(path) || TRAVERSAL.test(decodedPath)) return null;
   if (path !== '' && !path.startsWith('/')) return null;
 
-  const route = `/kru${path}`.replace(/\/$/, '');
-  if (route !== '/kru' && !route.startsWith('/kru/')) return null;
+  const route = `/kru${path}`.replace(/\/$/, '') || '/kru';
+  if (!ALLOWED_KRU_ROUTES.has(route)) return null;
   return `${route}${parsed.search}`;
 }
 

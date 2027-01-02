@@ -1,73 +1,42 @@
 import { router } from 'expo-router';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
 import { kruApi } from './kru-api';
 import { getKruMe, kruMeReady, kruSignedIn, refreshKruMe } from './kru-hooks';
-import { getLiffTokens } from './liff';
 import {
-  clearLiffSignedOut as clearSignedOutFlag,
+  cancelLiffAutoLogin,
+  claimAutoLoginAttempt,
+  clearLiffSignedOut,
+  getAutoLoginEpoch,
+  isExplicitAuthActive,
+  isLikelyLiffClient,
+  isLiffAutoLoginPending,
   isLiffSignedOut,
   LIFF_SIGNED_OUT_KEY,
-  markLiffSignedOut as markSignedOutFlag,
+  loadLiff,
+  markLiffSignedOut,
   matchesLiffClient,
-} from './liff-client-detect';
+  releaseAutoLoginAttempt,
+  setAutoState,
+  useLiffAutoLoginPending,
+  useLiffAutoLoginState,
+  type LiffAutoLoginState,
+} from './liff-state';
 import { useLiffStatus } from './use-liff';
 
-export { isLiffSignedOut, LIFF_SIGNED_OUT_KEY, matchesLiffClient };
-
-export type LiffAutoLoginState = 'idle' | 'pending' | 'done' | 'failed';
-
-let autoState: LiffAutoLoginState = 'idle';
-let attempted = false;
-let autoLoginEpoch = 0;
-let explicitAuthActive = false;
-const stateListeners = new Set<() => void>();
-
-function setAutoState(next: LiffAutoLoginState) {
-  if (autoState === next) return;
-  autoState = next;
-  stateListeners.forEach((l) => l());
-}
-
-export function markLiffSignedOut(): void {
-  autoLoginEpoch += 1;
-  markSignedOutFlag();
-  setAutoState('idle');
-}
-
-export function clearLiffSignedOut(): void {
-  clearSignedOutFlag();
-  explicitAuthActive = false;
-  attempted = false;
-}
-
-/**
- * Cancels any in-flight or queued LIFF auto-login when the user starts an explicit sign-in or
- * registration flow, so auto-login cannot race and overwrite the account they selected.
- */
-export function cancelLiffAutoLogin(): void {
-  autoLoginEpoch += 1;
-  explicitAuthActive = true;
-  setAutoState('idle');
-}
-
-export function isLiffAutoLoginPending(): boolean {
-  return autoState === 'pending';
-}
-
-function subscribe(listener: () => void): () => void {
-  stateListeners.add(listener);
-  return () => stateListeners.delete(listener);
-}
-
-export function useLiffAutoLoginState(): LiffAutoLoginState {
-  return useSyncExternalStore(subscribe, () => autoState, () => 'idle');
-}
-
-export function useLiffAutoLoginPending(): boolean {
-  return useLiffAutoLoginState() === 'pending';
-}
+export {
+  cancelLiffAutoLogin,
+  clearLiffSignedOut,
+  isLiffAutoLoginPending,
+  isLiffSignedOut,
+  LIFF_SIGNED_OUT_KEY,
+  markLiffSignedOut,
+  matchesLiffClient,
+  useLiffAutoLoginPending,
+  useLiffAutoLoginState,
+  type LiffAutoLoginState,
+};
 
 function redirectAfterAutoLogin() {
   if (typeof window === 'undefined') return;
@@ -101,8 +70,8 @@ export function useLiffAutoLogin(): void {
   const liff = useLiffStatus();
 
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    if (isLiffSignedOut() || explicitAuthActive) {
+    if (Platform.OS !== 'web' || !isLikelyLiffClient()) return;
+    if (isLiffSignedOut() || isExplicitAuthActive()) {
       setAutoState('idle');
       return;
     }
@@ -118,14 +87,13 @@ export function useLiffAutoLogin(): void {
       setAutoState('idle');
       return;
     }
-    if (attempted) return;
-    attempted = true;
-    const epoch = autoLoginEpoch;
+    if (!claimAutoLoginAttempt()) return;
+    const epoch = getAutoLoginEpoch();
     setAutoState('pending');
 
     let cancelled = false;
     let settled = false;
-    const aborted = () => cancelled || epoch !== autoLoginEpoch || explicitAuthActive || isLiffSignedOut();
+    const aborted = () => cancelled || epoch !== getAutoLoginEpoch() || isExplicitAuthActive() || isLiffSignedOut();
 
     void (async () => {
       try {
@@ -137,6 +105,8 @@ export function useLiffAutoLogin(): void {
           redirectAfterAutoLogin();
           return;
         }
+        const { getLiffTokens } = await loadLiff();
+        if (aborted()) return;
         const tokens = getLiffTokens();
         if (!tokens?.idToken) {
           settled = true;
@@ -163,7 +133,7 @@ export function useLiffAutoLogin(): void {
     return () => {
       cancelled = true;
       if (!settled) {
-        attempted = false;
+        releaseAutoLoginAttempt();
         setAutoState('idle');
       }
     };

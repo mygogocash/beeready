@@ -1,3 +1,4 @@
+import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
 import Link from 'next/link.js'
 
 import { DEFAULT_SET_RULES, isSetRules, type SetRules } from '@beeready/shared'
@@ -20,11 +21,8 @@ const TABS = [
 type Tab = (typeof TABS)[number][0]
 const one = (v: string | string[] | undefined) => [v].flat()[0] ?? ''
 const PAGE_SIZE = 50
-
-type SubjectRef = { subjectId?: string } | string | number | null | undefined
-type TopicRef = { topicId?: string; title?: string } | string | number | null | undefined
-const subjectIdOf = (s: SubjectRef) => (s && typeof s === 'object' ? s.subjectId ?? '' : '')
-const topicOf = (t: TopicRef) => (t && typeof t === 'object' ? { id: t.topicId ?? '', title: t.title ?? '' } : { id: '', title: '' })
+type Drizzle = { all: (query: unknown) => Promise<Record<string, unknown>[]> }
+type CountGroupRow = { subjectId: string; topicId: string; status: string; difficulty: string; count: number }
 
 /** ข้อสอบ: the exam sets learners can take, the bank counts, and how sets are put together. */
 export default async function QuestionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -47,12 +45,40 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
     tab === 'sets' ? loadSetStats(sp.days) : Promise.resolve(null),
   ])
   const bank = live?.state === 'ok' ? live.data : null
-  const [sets, questions] =
+  const drizzle = (staff.payload.db as unknown as { drizzle: Drizzle }).drizzle
+  const [sets, questionGroups] =
     tab !== 'rules' && !bank
       ? await Promise.all([
-          staff.payload.find({ collection: 'practice-sets', where: { status: { equals: 'published' } }, pagination: false, depth: 0, select: { setId: true, title: true, questionIds: true }, ...as(staff) }),
+          staff.payload.find({
+            collection: 'practice-sets',
+            where: { status: { equals: 'published' } },
+            pagination: false,
+            depth: 0,
+            select: tab === 'counts' ? { setId: true } : { setId: true, title: true, questionIds: true },
+            ...as(staff),
+          }),
           tab === 'counts'
-            ? staff.payload.find({ collection: 'questions', pagination: false, depth: 1, select: { questionId: true, subject: true, topic: true, difficulty: true, status: true }, ...as(staff) })
+            ? drizzle
+                .all(
+                  sql`SELECT s.\`subject_id\` AS \`subjectId\`,
+                             t.\`topic_id\` AS \`topicId\`,
+                             q.\`status\` AS \`status\`,
+                             q.\`difficulty\` AS \`difficulty\`,
+                             COUNT(*) AS \`count\`
+                      FROM \`questions\` q
+                      LEFT JOIN \`subjects\` s ON s.\`id\` = q.\`subject_id\`
+                      LEFT JOIN \`topics\` t ON t.\`id\` = q.\`topic_id\`
+                      GROUP BY s.\`subject_id\`, t.\`topic_id\`, q.\`status\`, q.\`difficulty\``,
+                )
+                .then((rows): CountGroupRow[] =>
+                  rows.map((r) => ({
+                    subjectId: String(r.subjectId ?? ''),
+                    topicId: String(r.topicId ?? ''),
+                    status: String(r.status ?? ''),
+                    difficulty: String(r.difficulty ?? ''),
+                    count: Number(r.count) || 0,
+                  })),
+                )
             : Promise.resolve(null),
         ])
       : [null, null]
@@ -82,13 +108,13 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
       </div>
       {live?.state === 'error' && <div className="mb-4"><Notice tone="negative">โหลดคลังจากแอปไม่ได้ ({live.message}) จึงแสดงชุดในแอดมินแทน</Notice></div>}
       {tab === 'sets' && <SetsTab sets={sets?.docs ?? []} bank={bank} stats={stats!} sp={sp} href={href} />}
-      {tab === 'counts' && (bank ? <LiveCountsTab bank={bank} rules={rules} /> : <CountsTab questions={questions?.docs ?? []} rules={rules} sets={sets?.docs ?? []} />)}
+      {tab === 'counts' && (bank ? <LiveCountsTab bank={bank} rules={rules} /> : <CountsTab groups={questionGroups ?? []} rules={rules} sets={sets?.docs ?? []} />)}
       {tab === 'rules' && <SetRulesForm canEdit={staff.role === 'admin'} value={rules} version={saved?.updatedAt ?? null} saved={!!saved} />}
     </>
   )
 }
 
-type SetDoc = { id: number | string; setId: string; title: string; questionIds: unknown }
+type SetDoc = { id: number | string; setId: string; title?: string; questionIds?: unknown }
 
 function SetsTab({
   sets,
@@ -270,37 +296,36 @@ function LiveCountsTab({ bank, rules }: { bank: LiveBank; rules: SetRules }) {
   )
 }
 
-type QDoc = { questionId?: string; subject?: SubjectRef; topic?: TopicRef; difficulty?: string | null; status?: string | null }
 const MIX = ['easy', 'medium', 'hard'] as const
 type Bucket = { total: number; published: number; easy: number; medium: number; hard: number }
 const emptyBucket = (): Bucket => ({ total: 0, published: 0, easy: 0, medium: 0, hard: 0 })
 const mixOf = (b: Bucket) => (b.published ? MIX.map((d) => Math.round((b[d] / b.published) * 100)).join(' · ') : '–')
 
-function CountsTab({ questions, rules, sets }: { questions: QDoc[]; rules: SetRules; sets: SetDoc[] }) {
+function CountsTab({ groups, rules, sets }: { groups: CountGroupRow[]; rules: SetRules; sets: SetDoc[] }) {
   const allPub = emptyBucket()
   const subBuckets = new Map<string, Bucket>()
   const topicBuckets = new Map<string, Bucket>()
-  const bump = (map: Map<string, Bucket>, key: string, q: QDoc) => {
+  const bump = (map: Map<string, Bucket>, key: string, g: CountGroupRow) => {
     if (!key) return
     let b = map.get(key)
     if (!b) {
       b = emptyBucket()
       map.set(key, b)
     }
-    b.total++
-    if (q.status === 'published') {
-      b.published++
-      if (q.difficulty === 'easy' || q.difficulty === 'medium' || q.difficulty === 'hard') b[q.difficulty]++
+    b.total += g.count
+    if (g.status === 'published') {
+      b.published += g.count
+      if (g.difficulty === 'easy' || g.difficulty === 'medium' || g.difficulty === 'hard') b[g.difficulty] += g.count
     }
   }
-  for (const q of questions) {
-    allPub.total++
-    if (q.status === 'published') {
-      allPub.published++
-      if (q.difficulty === 'easy' || q.difficulty === 'medium' || q.difficulty === 'hard') allPub[q.difficulty]++
+  for (const g of groups) {
+    allPub.total += g.count
+    if (g.status === 'published') {
+      allPub.published += g.count
+      if (g.difficulty === 'easy' || g.difficulty === 'medium' || g.difficulty === 'hard') allPub[g.difficulty] += g.count
     }
-    bump(subBuckets, subjectIdOf(q.subject), q)
-    bump(topicBuckets, topicOf(q.topic).id, q)
+    bump(subBuckets, g.subjectId, g)
+    bump(topicBuckets, g.topicId, g)
   }
   const perFull = Object.values(rules.perSubject).reduce((a, b) => a + b, 0)
   const bySubject = SUBJECTS.map((s) => {
@@ -321,7 +346,7 @@ function CountsTab({ questions, rules, sets }: { questions: QDoc[]; rules: SetRu
     <>
       <Notice tone="neutral">“พอทำกี่ชุด” = ข้อที่เผยแพร่แล้วหารด้วยข้อที่ใช้ต่อชุด (จากแท็บตั้งค่าการจัดชุด) · ชุดสำรอง = ชุดที่สร้างรอไว้ {rules.backups} ชุดต่อแบบ เริ่มสร้างเมื่อคลังข้อสอบมีพอ</Notice>
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
-        <StatCard label="ข้อสอบทั้งหมด" value={questions.length} unit="ข้อ" note={`เผยแพร่แล้ว ${allPub.published.toLocaleString('en-US')}`} tone="accent" />
+        <StatCard label="ข้อสอบทั้งหมด" value={allPub.total} unit="ข้อ" note={`เผยแพร่แล้ว ${allPub.published.toLocaleString('en-US')}`} tone="accent" />
         <StatCard label="ชุดเต็มไม่ซ้ำข้อ" value={Number.isFinite(fullEnough) ? fullEnough : 0} unit="ชุดต่อคน" note={short ? `ติดที่ ${short.title}` : undefined} tone="honey" />
         <StatCard label="ชุดที่ผู้เรียนทำได้ตอนนี้" value={sets.length} unit="ชุด" note="เผยแพร่แล้ว" tone="positive" />
       </div>
@@ -329,7 +354,7 @@ function CountsTab({ questions, rules, sets }: { questions: QDoc[]; rules: SetRu
         <Table bare head={['ชุด · วิชา', 'ข้อทั้งหมด', 'เผยแพร่แล้ว', 'ความยาก ง่าย · กลาง · ยาก (%)', 'ใช้ต่อชุด', 'พอทำกี่ชุด', 'ชุดสำรอง']}>
           <tr>
             <td className="font-medium text-fu-ink">ชุดเต็ม <span className="text-[12px] font-normal text-fu-muted">{bySubject.length} วิชา · {rules.minutes} นาที</span></td>
-            <td className="tabular-nums">{questions.length}</td>
+            <td className="tabular-nums">{allPub.total}</td>
             <td className="tabular-nums">{allPub.published}</td>
             <td className="tabular-nums">{mixOf(allPub)}</td>
             <td className="tabular-nums">{perFull}</td>

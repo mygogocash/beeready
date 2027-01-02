@@ -13,6 +13,11 @@ import {
   mapWithConcurrency,
   naturalCompare,
   parseSplitRanges,
+  parseVisionBatchOutput,
+  runCommandAsync,
+  runVisionBatchAsync,
+  runVisionBatchWithFallback,
+  writeFileAtomic,
 } from './book-ocr';
 
 const tempDirs: string[] = [];
@@ -93,12 +98,12 @@ describe('assertIgnoredOutputDir', () => {
     expect(result.resolvedPath).toBe(join(realpathSync(repo), '.book-scans', 'ocr'));
   });
 
-  test('rejects forbidden tracked areas like docs/ and content/ even if ignored', () => {
+  test('rejects forbidden tracked areas like docs/, content/, tools/, e2e/, and measurements/ even if ignored', () => {
     const repo = initTempGitRepo();
     const excludeFile = join(repo, '.git', 'info', 'exclude');
-    appendFileSync(excludeFile, '\ndocs/\ncontent/\n', 'utf8');
+    appendFileSync(excludeFile, '\ndocs/\ncontent/\ntools/\ne2e/\nmeasurements/\n', 'utf8');
 
-    for (const bad of ['docs/question-logic', 'content/ocr']) {
+    for (const bad of ['docs/question-logic', 'content/ocr', 'tools/ocr', 'e2e/ocr', 'measurements/ocr']) {
       expect(() => assertIgnoredOutputDir(join(repo, bad))).toThrow(SafetyGuardError);
     }
   });
@@ -297,5 +302,142 @@ describe('CLI safety guard & dry-run', () => {
     expect(res.status).toBe(0);
     expect(res.stdout).toContain('book "test-vol": 2 pages');
     expect(existsSync(outDir)).toBe(false);
+  });
+});
+
+describe('writeFileAtomic & runCommandAsync', () => {
+  test('writeFileAtomic writes target cleanly without leaving temp files', () => {
+    const dir = makeTempDir('book-ocr-atomic-');
+    const target = join(dir, 'out.txt');
+    writeFileAtomic(target, 'first\n');
+    writeFileAtomic(target, 'second\n');
+    expect(Bun.file(target).size).toBe(7);
+    const { readdirSync } = require('node:fs') as typeof import('node:fs');
+    expect(readdirSync(dir)).toEqual(['out.txt']);
+  });
+
+  test('runCommandAsync enforces timeout and rejects slow commands', async () => {
+    await expect(
+      runCommandAsync('bun', ['-e', 'setTimeout(() => {}, 5000)'], 'slow cmd', 100),
+    ).rejects.toThrow(/timed out/i);
+  });
+});
+
+describe('Vision batch OCR (--batch-stdin) & fallback', () => {
+  test('parseVisionBatchOutput parses NDJSON with Thai text and validates expected paths', () => {
+    const raw = [
+      JSON.stringify({ path: '/scans/p1.jpg', text: 'บทที่ 1 บทนำ', error: null }),
+      '',
+      JSON.stringify({ path: '/scans/p2.jpg', text: '', error: 'File not found' }),
+    ].join('\r\n');
+    const parsed = parseVisionBatchOutput(raw, ['/scans/p1.jpg', '/scans/p2.jpg']);
+    expect(parsed.get('/scans/p1.jpg')).toEqual({ path: '/scans/p1.jpg', text: 'บทที่ 1 บทนำ', error: null });
+    expect(parsed.get('/scans/p2.jpg')).toEqual({ path: '/scans/p2.jpg', text: '', error: 'File not found' });
+
+    expect(() => parseVisionBatchOutput('not-json', ['/scans/p1.jpg'])).toThrow(/Invalid Vision batch JSON/);
+    expect(() => parseVisionBatchOutput(JSON.stringify({ path: '/scans/p1.jpg', text: 'ok', error: null }), ['/scans/p1.jpg', '/scans/p2.jpg'])).toThrow(/missing result/);
+    expect(() => parseVisionBatchOutput(JSON.stringify({ path: '/scans/other.jpg', text: 'ok', error: null }), ['/scans/p1.jpg'])).toThrow(/unexpected path/);
+  });
+
+  test('runVisionBatchAsync processes multiple paths in one process across chunk boundaries and preserves order', async () => {
+    const dir = makeTempDir('book-ocr-batch-');
+    const fakeHelper = join(dir, 'fake-vision.js');
+    writeFileSync(
+      fakeHelper,
+      `
+      const fs = require('node:fs');
+      const lines = fs.readFileSync(0, 'utf8').split(/\\r?\\n/).filter(Boolean);
+      const pid = process.pid;
+      const out = lines.reverse().map((p, i) => JSON.stringify({ path: p, text: 'PID=' + pid + ' ข้อ ' + i + ' ' + p, error: null })).join('\\n') + '\\n';
+      const mid = Math.floor(out.length / 2);
+      process.stdout.write(out.slice(0, mid));
+      setTimeout(() => process.stdout.write(out.slice(mid)), 10);
+      `,
+      'utf8',
+    );
+    const paths = ['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'];
+    const progress: number[] = [];
+    const results = await runVisionBatchAsync('bun', [fakeHelper], paths, {
+      onProgress: (done) => progress.push(done),
+    });
+
+    expect(results.map((r) => r.path)).toEqual(paths);
+    const pids = new Set(results.map((r) => r.text.match(/PID=(\d+)/)?.[1]));
+    expect(pids.size).toBe(1);
+    expect(progress).toEqual([1, 2, 3]);
+  });
+
+  test('runVisionBatchAsync rejects newline paths, duplicate paths, and timeouts', async () => {
+    await expect(runVisionBatchAsync('bun', ['-e', ''], ['/tmp/a\nb.jpg'])).rejects.toThrow(/newline/);
+    await expect(runVisionBatchAsync('bun', ['-e', ''], ['/tmp/a.jpg', '/tmp/a.jpg'])).rejects.toThrow(/unique/);
+    await expect(
+      runVisionBatchAsync('bun', ['-e', 'setTimeout(() => {}, 5000)'], ['/tmp/a.jpg'], { timeoutMs: 100 }),
+    ).rejects.toThrow(/timed out/i);
+  });
+
+  test('runVisionBatchWithFallback uses batch once when healthy, skips for 1 page, and falls back cleanly on crash or partial error', async () => {
+    // Healthy multi-page batch
+    let batchCalls = 0;
+    let singleCalls = 0;
+    const healthy = await runVisionBatchWithFallback(['p1', 'p2', 'p3'], {
+      runBatch: async (paths) => {
+        batchCalls += 1;
+        return paths.map((p) => ({ path: p, text: `batch:${p}`, error: null }));
+      },
+      runSingle: async (p) => {
+        singleCalls += 1;
+        return `single:${p}`;
+      },
+    });
+    expect(batchCalls).toBe(1);
+    expect(singleCalls).toBe(0);
+    expect(healthy).toEqual(['batch:p1', 'batch:p2', 'batch:p3']);
+
+    // Single page skips batch
+    batchCalls = 0;
+    singleCalls = 0;
+    const onePage = await runVisionBatchWithFallback(['only'], {
+      runBatch: async () => {
+        batchCalls += 1;
+        return [];
+      },
+      runSingle: async (p) => {
+        singleCalls += 1;
+        return `single:${p}`;
+      },
+    });
+    expect(batchCalls).toBe(0);
+    expect(singleCalls).toBe(1);
+    expect(onePage).toEqual(['single:only']);
+
+    // Batch crash falls back to all single calls
+    const fallbacks: string[] = [];
+    const crashed = await runVisionBatchWithFallback(['p1', 'p2'], {
+      concurrency: 2,
+      onFallback: (r) => fallbacks.push(r),
+      runBatch: async () => {
+        throw new Error('batch crashed');
+      },
+      runSingle: async (p) => `single:${p}`,
+    });
+    expect(crashed).toEqual(['single:p1', 'single:p2']);
+    expect(fallbacks[0]).toContain('batch crashed');
+
+    // Partial page error retries only the failed page
+    const retried: string[] = [];
+    const partial = await runVisionBatchWithFallback(['p1', 'p2', 'p3'], {
+      onFallback: (r) => fallbacks.push(r),
+      runBatch: async () => [
+        { path: 'p1', text: 'batch:p1', error: null },
+        { path: 'p2', text: '', error: 'decode failed' },
+        { path: 'p3', text: 'batch:p3', error: null },
+      ],
+      runSingle: async (p) => {
+        retried.push(p);
+        return `retry:${p}`;
+      },
+    });
+    expect(retried).toEqual(['p2']);
+    expect(partial).toEqual(['batch:p1', 'retry:p2', 'batch:p3']);
   });
 });

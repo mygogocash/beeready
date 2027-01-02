@@ -17,9 +17,6 @@ import { DropdownMenu } from '@/studio/ui/dropdown-menu'
 import { Icon } from '@/studio/ui/icons'
 import { Input } from '@/studio/ui/input'
 
-import { KRU_CATALOG } from '@beeready/shared'
-const FULL_TITLE: Record<string, string> = Object.fromEntries(KRU_CATALOG.sets.map((x) => [x.id, x.title]))
-
 type Block<T> = { value: T; version: string | null; saved: boolean }
 
 const LEARNING_SUBJECTS = [
@@ -217,8 +214,10 @@ export function SettingsForm({
   sessions,
   learning,
   promoTaken = {},
+  fullTitles = {},
 }: {
   promoTaken?: Record<string, number>
+  fullTitles?: Record<string, string>
   canEdit: boolean
   dates: Block<OfficialDate[]>
   sets: Block<FullSetTime[]>
@@ -472,7 +471,7 @@ export function SettingsForm({
             >
               {!s.length && <p className="py-2 text-fu-muted">ยังไม่ได้ตั้งเวลา ชุดเต็มใช้เวลาเริ่มต้นของแอป</p>}
               {s.map((row, i) => (
-                <Row key={row.setId || i} label={FULL_TITLE[row.setId] ?? row.setId} sub={row.confirmed ? 'ยืนยันจากประกาศแล้ว' : 'ยังไม่ยืนยันจากประกาศ'}>
+                <Row key={row.setId || i} label={fullTitles[row.setId] ?? row.setId} sub={row.confirmed ? 'ยืนยันจากประกาศแล้ว' : 'ยังไม่ยืนยันจากประกาศ'}>
                   <Num label={`นาทีของ ${row.setId}`} value={row.minutes || ''} min={1} unit="นาที" onChange={(n) => setS((rows) => rows.map((r, j) => (j === i ? { ...r, minutes: Number(n) } : r)))} />
                 </Row>
               ))}

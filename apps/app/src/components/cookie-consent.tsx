@@ -2,19 +2,18 @@ import { router, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Modal, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
-import { pick } from '@/components/bee/pick';
 import { Text } from '@/components/bee/text';
 import { setConsent, useConsent } from '@/lib/consent';
 import { onOpenCookieSettings, setCookieCardSpace } from '@/lib/cookie-card';
 
-const BEE_WAVE_SRC = pick(
-  require('../../assets/kru/stickers/bee-wave.svg'),
-  require('../../assets/kru/stickers/bee-wave.webp'),
-);
-const BEE_THUMBS_UP_SRC = pick(
-  require('../../assets/kru/stickers/bee-thumbs-up.svg'),
-  require('../../assets/kru/stickers/bee-thumbs-up.webp'),
-);
+const BEE_WAVE_SRC =
+  Platform.OS === 'web'
+    ? require('../../assets/kru/stickers/bee-wave.svg')
+    : require('../../assets/kru/stickers/bee-wave.webp');
+const BEE_THUMBS_UP_SRC =
+  Platform.OS === 'web'
+    ? require('../../assets/kru/stickers/bee-thumbs-up.svg')
+    : require('../../assets/kru/stickers/bee-thumbs-up.webp');
 
 function BeeWaveSticker({ size }: { size: number }) {
   return (
@@ -96,59 +95,109 @@ function saveChoice(c: Omit<Choice, 'necessary' | 'at'>) {
  * a dark band, such as the cocoa footer with its links, so it never melts into it. Same on phone, iPad and desktop.
  * We look at what is painted behind the bar's middle line and check whether it is dark.
  */
-function bgBehind(el: Element | null, skip: Element): string | null {
-  for (let n: Element | null = el; n; n = n.parentElement) {
-    if (n === skip || skip.contains(n)) return null;
-    const c = getComputedStyle(n).backgroundColor;
-    const m = c.match(/rgba?\(([^)]+)\)/);
-    if (!m) continue;
-    const [r, g, b, a = '1'] = m[1]!.split(',').map((x) => x.trim());
-    if (Number(a) < 0.5) continue;
-    return `${r},${g},${b}`;
-  }
-  return '255,255,255';
-}
-function isDark(rgb: string) {
-  const [r, g, b] = rgb.split(',').map(Number) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 110;
-}
+const DARK_BAND_SELECTOR = 'footer, [data-testid="kru-footer"], [data-surface="dark"]';
+
 export function useOverDark(testID: string, active: boolean) {
   const [dark, setDark] = useState(false);
   useEffect(() => {
-    if (Platform.OS !== 'web' || !active) return;
+    if (Platform.OS !== 'web' || !active || typeof IntersectionObserver === 'undefined') {
+      setDark(false);
+      return;
+    }
+    let io: IntersectionObserver | null = null;
+    let barRo: ResizeObserver | null = null;
+    let mo: MutationObserver | null = null;
     let raf = 0;
-    const check = () => {
+    let observedBar: Element | null = null;
+    let barWidth = 0;
+    const hits = new Set<Element>();
+
+    const observeAll = () => {
+      if (!io) return;
+      for (const el of document.querySelectorAll(DARK_BAND_SELECTOR)) io.observe(el);
+    };
+
+    const rebind = () => {
       raf = 0;
       const bar = document.querySelector(`[data-testid="${testID}"]`);
-      if (!bar) return;
-      const r = bar.getBoundingClientRect();
-      const y = r.top + r.height / 2;
-      let hits = 0;
-      for (const x of [r.left + 8, r.left + r.width / 2, r.right - 8]) {
-        const under = document.elementsFromPoint(x, y).find((e) => e !== bar && !bar.contains(e)) ?? null;
-        const bg = bgBehind(under, bar);
-        if (bg && isDark(bg)) hits += 1;
+      if (!bar) {
+        hits.clear();
+        setDark(false);
+        return;
       }
-      setDark(hits >= 2);
+      if (barRo && bar !== observedBar) {
+        barRo.disconnect();
+        barRo.observe(bar);
+        observedBar = bar;
+      }
+      const r = bar.getBoundingClientRect();
+      barWidth = r.width;
+      const vh = window.innerHeight || 0;
+      if (r.height === 0 || vh === 0) return;
+      const mid = r.top + r.height / 2;
+      const topM = Math.max(0, Math.round(mid - 1));
+      const botM = Math.max(0, Math.round(vh - mid - 1));
+      io?.disconnect();
+      hits.clear();
+      setDark(false);
+      io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const wideEnough = barWidth === 0 || entry.boundingClientRect.width >= barWidth * 0.5;
+            if (entry.isIntersecting && wideEnough) hits.add(entry.target);
+            else hits.delete(entry.target);
+          }
+          setDark(hits.size > 0);
+        },
+        { rootMargin: `-${topM}px 0px -${botM}px 0px`, threshold: 0 },
+      );
+      observeAll();
     };
+
     const queue = () => {
-      if (!raf) raf = requestAnimationFrame(check);
+      if (!raf) raf = requestAnimationFrame(rebind);
     };
-    queue();
-    window.addEventListener('scroll', queue, { passive: true, capture: true });
-    window.addEventListener('resize', queue);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(queue) : null;
-    if (ro && document.body) ro.observe(document.body);
-    const io = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(queue, { threshold: [0, 0.25, 0.5, 0.75, 1] }) : null;
-    if (io) {
-      for (const el of document.querySelectorAll('footer, [data-testid="kru-footer"]')) io.observe(el);
+
+    if (typeof ResizeObserver !== 'undefined') barRo = new ResizeObserver(queue);
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      mo = new MutationObserver((records) => {
+        if (!io) {
+          queue();
+          return;
+        }
+        let sawBar = false;
+        for (const rec of records) {
+          for (const node of rec.addedNodes) {
+            if (!(node instanceof Element)) continue;
+            if (node.getAttribute('data-testid') === testID || node.querySelector(`[data-testid="${testID}"]`)) {
+              sawBar = true;
+            }
+            if (node.matches(DARK_BAND_SELECTOR)) io.observe(node);
+            for (const nested of node.querySelectorAll(DARK_BAND_SELECTOR)) io.observe(nested);
+          }
+          for (const node of rec.removedNodes) {
+            if (!(node instanceof Element)) continue;
+            if (hits.delete(node)) setDark(hits.size > 0);
+            for (const hit of Array.from(hits)) {
+              if (!document.contains(hit)) hits.delete(hit);
+            }
+            if (hits.size === 0) setDark(false);
+          }
+        }
+        if (sawBar) queue();
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
     }
+
+    rebind();
+    window.addEventListener('resize', queue);
     return () => {
-      window.removeEventListener('scroll', queue, { capture: true });
       window.removeEventListener('resize', queue);
-      ro?.disconnect();
+      barRo?.disconnect();
+      mo?.disconnect();
       io?.disconnect();
       if (raf) cancelAnimationFrame(raf);
+      hits.clear();
     };
   }, [testID, active]);
   return dark;
@@ -372,7 +421,7 @@ export function CookieConsent() {
       {prefs ? (
         <Prefs
           visible
-          initial={{ analytics: known?.analytics ?? true, marketing: known?.marketing ?? false }}
+          initial={{ analytics: known?.analytics ?? false, marketing: known?.marketing ?? false }}
           onSave={decide}
           onAll={all}
           onClose={() => setPrefs(false)}

@@ -19,6 +19,7 @@ import {
   bangkokDay,
   computeReadiness,
   daysBetween,
+  isSafeHttpsUrl,
   judgeExam,
   mergeUnitProgress,
 } from '@beeready/shared';
@@ -27,8 +28,62 @@ import { useSyncExternalStore } from 'react';
 import { beginGoogleLink, completeGoogleLink, forgetAnalyticsIdentity, refreshAnalytics, track } from './analytics';
 import { ApiError, api } from './api';
 import { DEFAULT_EXAM_ID, getExam, subjectsOf } from './content';
-import { REF_KEY } from './ref';
-import { randomHex } from './random-hex';
+import {
+  DELETED_KEY,
+  KRU_INK_PREFIX,
+  KRU_PORTFOLIO_PREFIX,
+  KRU_SESSION_PREFIXES,
+  KRU_UNSAVED_PREFIX,
+  KRU_USER_PREFIXES,
+  LEGACY_KRU_PORTFOLIO_PREFIX,
+  LEGACY_PENDING_DELETION_KEY,
+  PENDING_DELETION_GRACE_MS,
+  PENDING_DELETION_PREFIX,
+  accountGone,
+  clearKruUnsaved,
+  deviceStorage as storage,
+  fingerprint,
+  isKruUserKey,
+  kruWritesBlocked,
+  markDeleted,
+  markStored,
+  onAccountDeleted,
+  onKruWritesChange,
+  pendingDeletionId,
+  pushStoreAnalyticsUser,
+  readJsonFromStorage as readJson,
+  readKruUnsavedAll,
+  readPendingDeletions,
+  registerKruSettleHandler,
+  removeKruInk,
+  removeKruSession,
+  removePendingDeletion,
+  removePendingDeletionsOf,
+  settleKruDeletions,
+  touchPendingDeletion,
+  wasDeleted,
+  writeKruUnsaved,
+  type KruUnsaved,
+} from './kru-device-state';
+import { PROMPTPAY_PENDING_KEY } from './promptpay-pending';
+import { REF_KEY, UTM_KEY } from './ref';
+
+export {
+  KRU_INK_PREFIX,
+  KRU_PORTFOLIO_PREFIX,
+  KRU_SESSION_PREFIXES,
+  KRU_UNSAVED_PREFIX,
+  accountGone,
+  clearKruUnsaved,
+  kruWritesBlocked,
+  onAccountDeleted,
+  onKruWritesChange,
+  readKruUnsavedAll,
+  settleKruDeletions,
+  wasDeleted,
+  writeKruUnsaved,
+  type KruUnsaved,
+};
 
 /**
  * Client state: one small external store (useSyncExternalStore), persisted to localStorage.
@@ -161,6 +216,9 @@ function setState(patch: Partial<StoreState>) {
     next.summary = deriveSummary(next, Date.now());
   }
   state = next;
+  if ('user' in patch) {
+    pushStoreAnalyticsUser(next.user ? { id: next.user.id, isAnonymous: next.user.isAnonymous } : null);
+  }
   if (persists) persist();
   emit();
 }
@@ -183,14 +241,6 @@ export function useStore<T>(selector: (s: StoreState) => T): T {
 
 // ---- persistence ------------------------------------------------------------------------------------
 
-function storage(): Storage | null {
-  try {
-    return typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function' ? window.localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
 function persist() {
   const ls = storage();
   if (!ls || !state.hydrated) return;
@@ -208,15 +258,6 @@ function persist() {
     );
   } catch {
     // storage full or blocked: the app keeps working for this session
-  }
-}
-
-function readJson<T>(ls: Storage, key: string): T | null {
-  try {
-    const raw = ls.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
   }
 }
 
@@ -948,6 +989,17 @@ async function fetchTutor(questionId: string, kind: TutorKind, choice?: number |
   }
 }
 
+const GOOGLE_REDIRECT_HOSTS = ['accounts.google.com'] as const;
+
+function safeExternalRedirect(url: string, allowedHosts: readonly string[]): string {
+  if (!isSafeHttpsUrl(url)) throw new Error('unsafe_redirect');
+  const parsed = new URL(url);
+  if (parsed.username || parsed.password) throw new Error('unsafe_redirect');
+  const sameOrigin = typeof window !== 'undefined' && typeof window.location?.origin === 'string' && parsed.origin === window.location.origin;
+  if (!sameOrigin && (parsed.port || !allowedHosts.includes(parsed.hostname.toLowerCase()))) throw new Error('unsafe_redirect');
+  return parsed.toString();
+}
+
 /**
  * Sends pending sets first (so they are in the guest's account), then goes to Google. A guest's
  * sign-in is noted (markUpgrade): what is still unsent then follows the guest to the Google account.
@@ -959,7 +1011,9 @@ export async function signInWithGoogle(returnTo = '/me'): Promise<void> {
   if (guest?.isAnonymous) markUpgrade(guest.id);
   const { url } = await api.signInGoogleUrl(returnTo);
   if (guest?.isAnonymous) beginGoogleLink(guest.id);
-  if (typeof window !== 'undefined' && typeof window.location?.assign === 'function') window.location.assign(url);
+  if (typeof window !== 'undefined' && typeof window.location?.assign === 'function') {
+    window.location.assign(safeExternalRedirect(url, GOOGLE_REDIRECT_HOSTS));
+  }
 }
 
 /** Erases this device's account data; answers to requests already on their way are dropped. */
@@ -1104,10 +1158,17 @@ function dropAccount(userId: string) {
   // ก.พ. learner signed out) only what is this account's goes: another learner's mock draft or
   // handwriting stays, since this deletion has no say over it.
   // (Storage blocked: the account this tab holds in memory decides.)
-  if ((persistedUserId() ?? state.user?.id) !== userId) {
+  const stored = persistedUserId();
+  // Wipe the device when the stored account matches `userId`, or when no legacy ก.พ. account is
+  // persisted (e.g. a /kru-only deletion). When another account's state is persisted (or held in
+  // memory with no persisted user), remove only keys belonging to `userId` so its state stays intact.
+  const wipeAll = stored ? stored === userId : (!state.user || state.user.id === userId);
+  if (!wipeAll) {
     removeExamDrafts(userId);
     removeKruInk(userId);
-    if (persistedUserId()) loadFromStorage();
+    removePendingPromptPayOf(userId);
+    removeMatchingOwner(userId);
+    if (stored) loadFromStorage();
   } else {
     clearLocal();
     wipeDeviceData(userId);
@@ -1139,6 +1200,8 @@ function retryMarkLater(userId: string) {
         // Anything an open tab wrote for this learner before the mark landed goes too.
         removeExamDrafts(id);
         removeKruInk(id);
+        removePendingPromptPayOf(id);
+        removeMatchingOwner(id);
         removePendingDeletionsOf(id);
       }
     }
@@ -1165,58 +1228,6 @@ function removeExamDrafts(userId: string) {
       if (!owner || owner === userId) keys.push(key);
     }
     for (const key of keys) ls.removeItem(key);
-  } catch {
-    // storage blocked: nothing to remove
-  }
-}
-
-/** Where the lesson handwriting of the ครูผู้ช่วย pages is kept (components/kru/ink.web.tsx). */
-export const KRU_INK_PREFIX = 'bee.kru-ink.';
-/** Test answers not yet confirmed by the server, per learner and attempt (see kru/attempt.tsx). */
-export const KRU_UNSAVED_PREFIX = 'bee.kru-unsaved.';
-/** Portfolio checklist ticks and notes, kept per learner on this device (see lib/kru-portfolio.ts). */
-export const KRU_PORTFOLIO_PREFIX = 'bee.kru-portfolio.';
-/** Legacy portfolio key format (migrated and removed by lib/kru-portfolio.ts). */
-const LEGACY_KRU_PORTFOLIO_PREFIX = 'kru-portfolio:';
-/** Device-only ครูผู้ช่วย data kept per learner: `${prefix}${userId}` or `${prefix}${userId}.…`. */
-const KRU_USER_PREFIXES = [KRU_INK_PREFIX, KRU_UNSAVED_PREFIX, KRU_PORTFOLIO_PREFIX];
-
-const isKruUserKey = (key: string, prefix: string, userId: string) => key === `${prefix}${userId}` || key.startsWith(`${prefix}${userId}.`);
-
-/** Removes `userId`'s ครูผู้ช่วย handwriting, portfolio notes, and unsaved answers from this browser and keeps other learners'. */
-function removeKruInk(userId: string) {
-  const ls = storage();
-  if (!ls) return;
-  try {
-    const keys: string[] = [];
-    for (let i = 0; i < ls.length; i++) {
-      const key = ls.key(i);
-      if (key && (KRU_USER_PREFIXES.some((p) => isKruUserKey(key, p, userId)) || key === `${LEGACY_KRU_PORTFOLIO_PREFIX}${userId}`)) {
-        keys.push(key);
-      }
-    }
-    for (const key of keys) ls.removeItem(key);
-  } catch {
-    // storage blocked: nothing to remove
-  }
-  removeKruSession(userId);
-}
-
-/** Per-tab ครูผู้ช่วย records in sessionStorage (`${prefix}${userId}.…`), e.g. a pending restart. */
-export const KRU_SESSION_PREFIXES = ['bee.kru-restart.'];
-
-/** Removes `userId`'s records from this tab's sessionStorage (other tabs drop theirs on their own deletion notice). */
-function removeKruSession(userId: string) {
-  try {
-    const ss = typeof sessionStorage === 'undefined' ? null : sessionStorage;
-    if (!ss) return;
-    const own = KRU_SESSION_PREFIXES.map((p) => `${p}${userId}.`);
-    const keys: string[] = [];
-    for (let i = 0; i < ss.length; i++) {
-      const key = ss.key(i);
-      if (key && own.some((o) => key.startsWith(o))) keys.push(key);
-    }
-    for (const key of keys) ss.removeItem(key);
   } catch {
     // storage blocked: nothing to remove
   }
@@ -1259,6 +1270,8 @@ async function settleDeletedAccount(): Promise<boolean> {
         markDeleted(saved.userId);
         removeExamDrafts(saved.userId);
         removeKruInk(saved.userId);
+        removePendingPromptPayOf(saved.userId);
+        removeMatchingOwner(saved.userId);
         // With storage full the first mark may not have stuck: try again now that the clean-up made
         // room, and keep the receipt (for the next check) until it does, so open tabs stop writing.
         if (!markStored(saved.userId)) markDeleted(saved.userId);
@@ -1281,58 +1294,10 @@ function deletionUnsettled(): boolean {
   return (!!id && wasDeleted(id)) || readPendingDeletions().some((p) => !id || p.userId === id);
 }
 
-/**
- * For the ครูผู้ช่วย pages, which don't run the sync loop: check the deletion receipts this browser
- * holds once, so a deletion that finished while no tab heard back still clears its device data.
- */
-export function settleKruDeletions(): void {
-  kruWatching = true;
-  if (kruSettleTimer) return;
-  if (!readPendingDeletions().length) {
-    // Nothing pending (any more, e.g. another tab retired the receipt): held-back writes may go ahead.
-    notifyKruWrites();
-    return;
-  }
-  // Load the saved account first, so a confirmed deletion of it wipes this device as on other pages.
+registerKruSettleHandler(() => {
   hydrate();
-  void settleDeletedAccount()
-    .catch(() => undefined)
-    .finally(() => {
-      // Writes held back while the outcome was unknown may go ahead now (or stay blocked for good).
-      notifyKruWrites();
-      // A receipt not yet final (inside the grace window) or a failed check: ask again later, so
-      // the page does not stay blocked for the rest of the visit. Never starts the guest sync loop.
-      if (readPendingDeletions().length && typeof setTimeout !== 'undefined') {
-        kruSettleTimer = setTimeout(() => {
-          kruSettleTimer = null;
-          settleKruDeletions();
-        }, 30_000);
-      }
-    });
-}
-let kruSettleTimer: ReturnType<typeof setTimeout> | null = null;
-const kruWriteListeners = new Set<() => void>();
-function notifyKruWrites() {
-  for (const fn of kruWriteListeners) fn();
-}
-
-/** Calls `fn` after each deletion check of the ครูผู้ช่วย pages, so held-back writes can resume. */
-export function onKruWritesChange(fn: () => void): () => void {
-  kruWriteListeners.add(fn);
-  return () => {
-    kruWriteListeners.delete(fn);
-  };
-}
-
-/** ครูผู้ช่วย device writes for `userId` stop once a deletion was asked for, settled or not. */
-export function kruWritesBlocked(userId: string): boolean {
-  return wasDeleted(userId) || readPendingDeletions().some((p) => p.userId === userId);
-}
-
-/** For the exam screen: whether `userId` was deleted in this browser (another tab included). */
-export function accountGone(userId: string): boolean {
-  return wasDeleted(userId);
-}
+  return settleDeletedAccount();
+});
 
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1343,196 +1308,6 @@ function retrySyncLater() {
     retryTimer = null;
     void sync();
   }, 30_000);
-}
-
-/**
- * How long a delete request without an answer might still commit: its Worker's single D1 batch
- * ends within seconds, or is cancelled with the request. Until then a "no such deletion" answer is
- * not final, and the request ID is kept to ask again on the next sync.
- */
-const PENDING_DELETION_GRACE_MS = 5 * 60_000;
-
-interface PendingDeletion {
-  userId: string;
-  requestId: string;
-  /** When the latest try was sent or ended: the grace period counts from there. */
-  at: number;
-}
-
-/** Delete requests still waiting for a definite answer, one entry per request. */
-function readPendingDeletions(): PendingDeletion[] {
-  const ls = storage();
-  if (!ls) return [];
-  try {
-    const entries = new Map<string, PendingDeletion>();
-    const legacy = readPendingDeletion(ls, LEGACY_PENDING_DELETION_KEY);
-    if (legacy) entries.set(legacy.requestId, legacy);
-    for (let i = 0; i < ls.length; i++) {
-      const key = ls.key(i);
-      if (!key?.startsWith(PENDING_DELETION_PREFIX)) continue;
-      const saved = readPendingDeletion(ls, key);
-      if (saved) entries.set(saved.requestId, saved);
-    }
-    return [...entries.values()];
-  } catch {
-    return [];
-  }
-}
-
-function readPendingDeletion(ls: Storage, key: string): PendingDeletion | null {
-  const saved = readJson<Partial<PendingDeletion>>(ls, key);
-  if (typeof saved?.userId !== 'string' || typeof saved.requestId !== 'string') return null;
-  return { userId: saved.userId, requestId: saved.requestId, at: typeof saved.at === 'number' ? saved.at : 0 };
-}
-
-function writePendingDeletion(saved: PendingDeletion) {
-  try {
-    storage()?.setItem(PENDING_DELETION_PREFIX + saved.requestId, JSON.stringify(saved));
-  } catch {
-    // storage blocked: retries within this page still reuse the ID via the same call's body
-  }
-}
-
-const LEGACY_PENDING_DELETION_KEY = 'bee.delete.pending';
-const PENDING_DELETION_PREFIX = 'bee.delete.pending.';
-
-/** The request ID of this account's unanswered deletion, or a new one; its time is now. */
-function pendingDeletionId(userId: string): string {
-  const requestId = readPendingDeletions().find((p) => p.userId === userId)?.requestId ?? randomHex(16);
-  writePendingDeletion({ userId, requestId, at: Date.now() });
-  return requestId;
-}
-
-function touchPendingDeletion(requestId: string) {
-  const saved = readPendingDeletions().find((p) => p.requestId === requestId);
-  if (saved) writePendingDeletion({ ...saved, at: Date.now() });
-}
-
-/** Retires one request. A negative receipt can only retire the exact observation it checked. */
-function removePendingDeletion(saved: PendingDeletion, confirmed = false) {
-  const ls = storage();
-  if (!ls) return;
-  try {
-    const key = PENDING_DELETION_PREFIX + saved.requestId;
-    const current = readPendingDeletion(ls, key) ?? readPendingDeletion(ls, LEGACY_PENDING_DELETION_KEY);
-    if (current?.requestId !== saved.requestId || current.userId !== saved.userId || (!confirmed && current.at !== saved.at)) return;
-    ls.removeItem(key);
-    if (readPendingDeletion(ls, LEGACY_PENDING_DELETION_KEY)?.requestId === saved.requestId) {
-      ls.removeItem(LEGACY_PENDING_DELETION_KEY);
-    }
-  } catch {
-    // storage blocked
-  }
-}
-
-function removePendingDeletionsOf(userId: string) {
-  for (const saved of readPendingDeletions()) {
-    if (saved.userId === userId) removePendingDeletion(saved, true);
-  }
-}
-
-/**
- * Accounts deleted in this browser in the last 7 days, for its other open tabs: a tab still showing
- * one drops it before its next sync. Only a short fingerprint of each account ID is kept, not the ID.
- */
-const DELETED_KEY = 'bee.deleted.v1';
-const DELETED_KEEP_MS = 7 * 86_400_000;
-
-function deletedMarks(): { id: string; at: number }[] {
-  const ls = storage();
-  const marks = ls ? readJson<{ id: string; at: number }[]>(ls, DELETED_KEY) : null;
-  const since = Date.now() - DELETED_KEEP_MS;
-  return Array.isArray(marks) ? marks.filter((m) => typeof m?.id === 'string' && typeof m.at === 'number' && m.at > since) : [];
-}
-
-/**
- * Deletions this tab knows of, also told to the browser's other open tabs right away: with
- * storage full the stored mark below can fail, and a tab still open must stop writing anyway.
- */
-const deletedHere = new Set<string>();
-const deletedChannel: BroadcastChannel | null = (() => {
-  try {
-    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
-    const ch = new BroadcastChannel('bee.deleted');
-    ch.onmessage = (e: MessageEvent) => {
-      if (typeof e.data === 'string') deletedHere.add(e.data);
-      notifyDeleted();
-    };
-    return ch;
-  } catch {
-    return null;
-  }
-})();
-
-/** Told whenever this browser learns of a deletion (this tab, another tab, or stored marks). */
-const deletionListeners = new Set<() => void>();
-function notifyDeleted() {
-  for (const fn of deletionListeners) fn();
-}
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('storage', (e: StorageEvent) => {
-    if (e.key === DELETED_KEY) notifyDeleted();
-    // A deletion started in another tab: an open ครูผู้ช่วย page checks its receipt too, in case
-    // that tab closes before it hears back (settleKruDeletions does nothing when none is pending).
-    // A receipt removed elsewhere (settled or retired): writes held for it are re-checked; each
-    // listener still asks kruWritesBlocked, so a confirmed deletion keeps blocking.
-    if (kruWatching && e.key?.startsWith(PENDING_DELETION_PREFIX)) {
-      if (e.newValue) settleKruDeletions();
-      else notifyKruWrites();
-    }
-  });
-}
-let kruWatching = false;
-
-/** For open ครูผู้ช่วย pages: call `fn` when a deletion becomes known, to drop what they show. */
-export function onAccountDeleted(fn: () => void): () => void {
-  deletionListeners.add(fn);
-  return () => {
-    deletionListeners.delete(fn);
-  };
-}
-
-function markDeleted(userId: string) {
-  const id = fingerprint(userId);
-  deletedHere.add(id);
-  notifyDeleted();
-  try {
-    deletedChannel?.postMessage(id);
-  } catch {
-    // no channel: the stored mark is the only signal
-  }
-  const marks = [...deletedMarks().filter((m) => m.id !== id), { id, at: Date.now() }].slice(-20);
-  try {
-    storage()?.setItem(DELETED_KEY, JSON.stringify(marks));
-  } catch {
-    // storage blocked: other tabs could not read it either
-  }
-}
-
-/** The deletion mark of `userId` is in storage (every tab, now and after a reload, can read it). */
-function markStored(userId: string): boolean {
-  const id = fingerprint(userId);
-  return deletedMarks().some((m) => m.id === id);
-}
-
-/** True when this browser saw `userId`'s account deleted (any tab): its data must not be written again. */
-export function wasDeleted(userId: string): boolean {
-  const id = fingerprint(userId);
-  return deletedHere.has(id) || deletedMarks().some((m) => m.id === id);
-}
-
-/** A short, one-way fingerprint (cyrb53) of an account ID: enough to recognise it, not to recover it. */
-function fingerprint(value: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < value.length; i++) {
-    const ch = value.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
 /**
@@ -1547,33 +1322,93 @@ export function resumeSync() {
   syncPaused = false;
 }
 
-/**
- * Removes every BeeReady key (bee.*) from this browser's storage: the store, mock exams in progress,
- * hints. The marks of deleted accounts stay (they hold no account data), and so do delete requests
- * still waiting for an answer (dropAccount retires this account's own).
- */
-function wipeDeviceData(userId: string) {
+const LAST_OWNER_KEY = 'br-last-owner';
+const LANDING_REG_KEY = 'br-landing-reg';
+const FREE_PREFIX = 'bee-free-';
+const DEVICE_CLEAR_KEYS = new Set([
+  'beeready.plan-intent',
+  'beeready.start-intent',
+  UTM_KEY,
+  REF_KEY,
+  'kru-cards-seen-v1',
+  'kru-round-size-v1',
+  'bee.ink.recent',
+]);
+
+function removePendingPromptPayOf(userId: string) {
   const ls = storage();
   if (!ls) return;
   try {
-    const keys: string[] = [];
-    for (let i = 0; i < ls.length; i++) {
-      const key = ls.key(i);
-      // ครูผู้ช่วย handwriting, unsaved answers, and portfolio notes are kept per learner: other
-      // learners' stay, since they may be their only copy.
-      if (key && KRU_USER_PREFIXES.some((p) => key.startsWith(p) && !isKruUserKey(key, p, userId))) continue;
-      if (key === `${LEGACY_KRU_PORTFOLIO_PREFIX}${userId}` || key === REF_KEY) {
-        keys.push(key);
-        continue;
-      }
-      if (key?.startsWith('bee.') && key !== DELETED_KEY && key !== LEGACY_PENDING_DELETION_KEY && !key.startsWith(PENDING_DELETION_PREFIX)) {
-        keys.push(key);
-      }
-    }
-    for (const key of keys) ls.removeItem(key);
+    const raw = ls.getItem(PROMPTPAY_PENDING_KEY);
+    if (!raw) return;
+    const owner = readJson<{ userId?: unknown }>(ls, PROMPTPAY_PENDING_KEY)?.userId;
+    if (owner === userId) ls.removeItem(PROMPTPAY_PENDING_KEY);
   } catch {
-    // storage blocked: nothing was stored either
+    // storage blocked
   }
+}
+
+function removeMatchingOwner(userId: string) {
+  const ls = storage();
+  if (!ls) return;
+  try {
+    if (ls.getItem(LAST_OWNER_KEY) === userId) ls.removeItem(LAST_OWNER_KEY);
+  } catch {
+    // storage blocked
+  }
+}
+
+function removeLandingReg() {
+  try {
+    const ss = typeof sessionStorage === 'undefined' ? null : sessionStorage;
+    ss?.removeItem(LANDING_REG_KEY);
+  } catch {
+    // storage blocked
+  }
+}
+
+/**
+ * Removes every BeeReady key (bee.*) plus device-scoped intent, attribution, card, free-round, and
+ * landing-registration keys from this browser's storage. Another learner's per-user keys (ink,
+ * unsaved answers, portfolio notes, matching PromptPay pending, and last-owner marker) stay intact.
+ * The marks of deleted accounts stay (they hold no account data), and so do delete requests still
+ * waiting for an answer (dropAccount retires this account's own).
+ */
+function wipeDeviceData(userId: string) {
+  const ls = storage();
+  if (ls) {
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < ls.length; i++) {
+        const key = ls.key(i);
+        if (!key) continue;
+        // ครูผู้ช่วย handwriting, unsaved answers, and portfolio notes are kept per learner: other
+        // learners' stay, since they may be their only copy.
+        if (KRU_USER_PREFIXES.some((p) => key.startsWith(p) && !isKruUserKey(key, p, userId))) continue;
+        if (key === PROMPTPAY_PENDING_KEY) {
+          const owner = readJson<{ userId?: unknown }>(ls, key)?.userId;
+          if (!owner || owner === userId) keys.push(key);
+          continue;
+        }
+        if (key === LAST_OWNER_KEY) {
+          if (ls.getItem(key) === userId) keys.push(key);
+          continue;
+        }
+        if (key === `${LEGACY_KRU_PORTFOLIO_PREFIX}${userId}` || DEVICE_CLEAR_KEYS.has(key) || key.startsWith(FREE_PREFIX)) {
+          keys.push(key);
+          continue;
+        }
+        if (key.startsWith('bee.') && key !== DELETED_KEY && key !== LEGACY_PENDING_DELETION_KEY && !key.startsWith(PENDING_DELETION_PREFIX)) {
+          keys.push(key);
+        }
+      }
+      for (const key of keys) ls.removeItem(key);
+    } catch {
+      // storage blocked: nothing was stored either
+    }
+  }
+  removeKruSession(userId);
+  removeLandingReg();
 }
 
 /**
@@ -1639,96 +1474,5 @@ export function startSync() {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void sync();
     });
-  }
-}
-
-/** Answers of a test page that the server has not confirmed yet: `epoch` is the page that gave them. */
-export type KruUnsaved = {
-  epoch: number;
-  seq: number;
-  state: unknown;
-  /** The saved state the page's answers build on (a takeover is accepted only from it). */
-  base?: { epoch: number; seq: number };
-};
-
-/**
- * One key per page (epoch): a page only ever writes and removes its own copy, so two tabs never
- * race on one key (localStorage has no compare-and-delete), and a page's late completion can't
- * remove the copy of a page opened after it.
- */
-const unsavedBase = (userId: string, attemptId: string) => `${KRU_UNSAVED_PREFIX}${userId}.${attemptId}.`;
-const unsavedKey = (userId: string, attemptId: string, epoch: number) => `${unsavedBase(userId, attemptId)}${epoch}`;
-
-function parseUnsaved(raw: string | null): KruUnsaved | null {
-  if (!raw) return null;
-  try {
-    const v = JSON.parse(raw) as KruUnsaved;
-    return typeof v?.epoch === 'number' && typeof v.seq === 'number' && v.state && typeof v.state === 'object' ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Every page copy of this attempt on this device, oldest page first. */
-function unsavedCopies(userId: string, attemptId: string): KruUnsaved[] {
-  const ls = storage();
-  if (!ls) return [];
-  const base = unsavedBase(userId, attemptId);
-  const out: KruUnsaved[] = [];
-  try {
-    for (let i = 0; i < ls.length; i++) {
-      const key = ls.key(i);
-      if (!key?.startsWith(base)) continue;
-      const v = parseUnsaved(ls.getItem(key));
-      if (v && key === base + v.epoch) out.push(v);
-    }
-  } catch {
-    // storage blocked: nothing kept
-  }
-  return out.sort((a, b) => a.epoch - b.epoch);
-}
-
-/** Every copy from a page before `beforeEpoch`, oldest page first (later pages belong to other tabs). */
-export function readKruUnsavedAll(userId: string, attemptId: string, beforeEpoch = Infinity): KruUnsaved[] {
-  return unsavedCopies(userId, attemptId).filter((v) => v.epoch < beforeEpoch);
-}
-
-
-/** Keeps a page's copy; false when it could not be stored (no storage, full, or writes blocked). */
-export function writeKruUnsaved(userId: string, attemptId: string, value: KruUnsaved): boolean {
-  if (kruWritesBlocked(userId)) return false;
-  const key = unsavedKey(userId, attemptId, value.epoch);
-  try {
-    const ls = storage();
-    if (!ls) return false;
-    ls.setItem(key, JSON.stringify(value));
-    return true;
-  } catch {
-    // Storage full or blocked: the page still holds the answers and keeps saving them. An older
-    // copy of this page stays: its changes carry their times, so it can't undo a later one.
-    return false;
-  }
-}
-
-/**
- * Forgets unsaved answers. With `upTo`, only that page's copy, and only when the server confirmed
- * it (that seq or later); `belowEpoch` drops every copy from pages before it. Without either, all.
- */
-export function clearKruUnsaved(userId: string, attemptId: string, upTo?: { epoch: number; seq: number } | { belowEpoch: number }) {
-  try {
-    const ls = storage();
-    if (!ls) return;
-    if (upTo && 'epoch' in upTo) {
-      const key = unsavedKey(userId, attemptId, upTo.epoch);
-      const v = parseUnsaved(ls.getItem(key));
-      if (v && v.seq > upTo.seq) return;
-      ls.removeItem(key);
-      return;
-    }
-    for (const v of unsavedCopies(userId, attemptId)) {
-      if (!upTo || v.epoch < upTo.belowEpoch) ls.removeItem(unsavedKey(userId, attemptId, v.epoch));
-    }
-  } catch {
-    // storage blocked: nothing was kept
   }
 }

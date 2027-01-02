@@ -94,9 +94,16 @@ describe('first user on the Workers runtime', () => {
     expect(res.headers.get('set-cookie') ?? '').toMatch(/^payload-token=[^;]+;/)
   })
 
-  it('refuses a second first-register', async () => {
-    const res = await firstRegister({ email: 'second@example.test', password: PASSWORD, 'confirm-password': PASSWORD })
-    expect(res.status).toBe(403)
-    expect((await users()).map((u) => u.email)).toEqual([EMAIL])
+  it('refuses a second first-register without taking the sentinel lock', async () => {
+    const { lockRecord, unlockRecord } = await import('../src/lib/record-lock')
+    const held: Record<string, unknown> = {}
+    await lockRecord(payload, held, 'users', 0)
+    try {
+      const res = await firstRegister({ email: 'second@example.test', password: PASSWORD, 'confirm-password': PASSWORD })
+      expect(res.status).toBe(403)
+      expect((await users()).map((u) => u.email)).toEqual([EMAIL])
+    } finally {
+      await unlockRecord(payload, held, 'users', 0)
+    }
   })
 })

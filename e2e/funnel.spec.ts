@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { expect, test, type Page } from '@playwright/test';
 
 /** The step counts a page sends (POST /api/funnel), as "step:ref". Only names and tags, nothing about the visitor. */
@@ -17,7 +19,7 @@ test('a tagged visit is counted from the landing page to a finished sign-up and 
   const sent = steps(page);
   await page.goto('/?ref=e2e-test');
   await page.locator('a[href^="/register"]:visible').first().click();
-  const name = `fn${Date.now().toString().slice(-9)}`;
+  const name = `fn${Date.now().toString().slice(-9)}${randomUUID().slice(0, 6)}`;
   await page.getByTestId('reg-username').fill(name);
   await page.getByTestId('reg-email').fill(`${name}@example.com`);
   await page.getByTestId('reg-password').fill('honey-pass-123');

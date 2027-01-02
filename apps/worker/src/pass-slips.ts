@@ -7,11 +7,11 @@
 import { SLIP_MAX_BYTES } from '@beeready/shared';
 import type { Context, Hono } from 'hono';
 
-import { requireAdminToken } from './admin-stats';
+import { logAdminAudit, requireAdminToken } from './admin-stats';
 import type { BillingUser } from './billing';
 import { receiptNo } from './billing';
 import type { Env } from './env';
-import { deleteSlipObject, SLIP_TYPES } from './promptpay';
+import { deleteSlipObject, safeSlipKey, SLIP_TYPES, slipResponse } from './promptpay';
 import { detectSlipImageType, readBytesLimited } from './http';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
@@ -53,14 +53,21 @@ export function passSlipRoutes<E extends { Bindings: Env }>(
       if (!saved) await deleteSlipObject(c.env.SLIP_R2, key);
     }
     if (!saved) return c.json({ error: 'try_again' }, 409, noStore);
-    await deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+    if (row.slip_key) {
+      const cleanup = deleteSlipObject(c.env.SLIP_R2, row.slip_key);
+      try {
+        c.executionCtx.waitUntil(cleanup);
+      } catch {
+        await cleanup;
+      }
+    }
     return c.json({ ok: true }, 200, noStore);
   });
 
-  // ---------- Admin (Bearer SETTINGS_WRITE_TOKEN; 404 without it) ----------
+  // ---------- Admin (Bearer ADMIN_SLIPS_TOKEN or SETTINGS_WRITE_TOKEN; 404 without it) ----------
 
   app.get('/admin/pass-slips', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const d = Number(c.req.query('days'));
     const days = d === 7 || d === 30 || d === 90 ? d : c.req.query('days') === 'all' ? null : 30;
@@ -74,22 +81,24 @@ export function passSlipRoutes<E extends { Bindings: Env }>(
       ).bind(since),
     ]);
     type Row = { id: string; user_id: string; handle: string | null; email: string | null; pay_email: string | null; plan: string; amount_thb: number; created_at: number; slip_at: number; revoked_at: number | null; seq: number | null };
+    const rows = (list!.results as Row[]).map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      username: r.handle,
+      email: r.email && !/\.beeready\.invalid$/i.test(r.email) ? r.email : null,
+      payEmail: r.pay_email,
+      receiptNo: receiptNo(r.created_at, r.seq),
+      plan: r.plan,
+      amount: r.amount_thb,
+      paidAt: r.created_at,
+      sentAt: r.slip_at,
+      refunded: r.revoked_at !== null,
+    }));
+    logAdminAudit(c, 'pass_slips.list', { days, count: rows.length });
     return c.json(
       {
         count: (count!.results[0] as { n: number }).n,
-        rows: (list!.results as Row[]).map((r) => ({
-          id: r.id,
-          userId: r.user_id,
-          username: r.handle,
-          email: r.email && !/\.beeready\.invalid$/i.test(r.email) ? r.email : null,
-          payEmail: r.pay_email,
-          receiptNo: receiptNo(r.created_at, r.seq),
-          plan: r.plan,
-          amount: r.amount_thb,
-          paidAt: r.created_at,
-          sentAt: r.slip_at,
-          refunded: r.revoked_at !== null,
-        })),
+        rows,
       },
       200,
       noStore,
@@ -97,15 +106,15 @@ export function passSlipRoutes<E extends { Bindings: Env }>(
   });
 
   app.get('/admin/pass-slips/:id/file', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'slips');
     if (denied) return denied;
     const id = c.req.param('id');
     if (!PI_RE.test(id) || !c.env.SLIP_R2) return c.json({ error: 'not_found' }, 404, noStore);
     const row = await c.env.DB.prepare('SELECT slip_key FROM pass WHERE id = ?').bind(id).first<{ slip_key: string | null }>();
-    const obj = row?.slip_key ? await c.env.SLIP_R2.get(row.slip_key) : null;
+    const key = safeSlipKey(row?.slip_key);
+    const obj = key ? await c.env.SLIP_R2.get(key) : null;
     if (!obj) return c.json({ error: 'not_found' }, 404, noStore);
-    return new Response(obj.body, {
-      headers: { 'Content-Type': obj.httpMetadata?.contentType || 'image/jpeg', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
-    });
+    logAdminAudit(c, 'pass_slips.file_view', { passId: id });
+    return slipResponse(obj);
   });
 }

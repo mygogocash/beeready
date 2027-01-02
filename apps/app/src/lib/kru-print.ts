@@ -17,12 +17,13 @@ import { kruApi, loadErrorMessage } from './kru-api';
 import { isLikelyLiffClient } from './liff-client-detect';
 import { type PrintTable, renderTableHtml } from './table-print';
 
-/** Static files served from apps/app/public/print/ (fonts, colour logo, bee stickers). */
+/** Static files served from apps/app/public/print/ (colour logo, bee stickers) and /fonts/ (subsetted WOFF2). */
 export function printAssets(origin: string = window.location.origin): PrintAssets {
   const u = (f: string) => `${origin}/print/${f}`;
+  const font = (f: string) => `${origin}/fonts/${f}`;
   return {
     logo: u('logo.svg'),
-    fonts: { sarabun400: u('Sarabun_400Regular.ttf'), sarabun700: u('Sarabun_700Bold.ttf'), grotesk700: u('SpaceGrotesk_700Bold.ttf') },
+    fonts: { sarabun400: font('Sarabun_400Regular.woff2'), sarabun700: font('Sarabun_700Bold.woff2'), grotesk700: font('SpaceGrotesk_700Bold.woff2') },
     bees: Object.fromEntries(PRINT_BEES.map((b) => [b, u(`bee-${b}.webp`)])) as Record<PrintBee, string>,
   };
 }
@@ -86,7 +87,10 @@ export async function openPrint(target: PrintTarget, mode: PrintMode, owner?: st
   }
   if (w.closed) return 'หน้าต่างพิมพ์ถูกปิดก่อนข้อมูลโหลดเสร็จ ลองอีกครั้ง';
   try {
-    writeDoc(w, render().replace('</body>', `${PRINT_GUARD}</body>`));
+    const html = render();
+    const bodyClose = html.toLowerCase().lastIndexOf('</body>');
+    if (bodyClose === -1) throw new Error('print document missing closing </body>');
+    writeDoc(w, `${html.slice(0, bodyClose)}${PRINT_GUARD}${html.slice(bodyClose)}`);
   } catch (e) {
     try {
       if (!w.closed) w.close();

@@ -546,3 +546,248 @@ describe("Admin PromptPay review API", () => {
 		}
 	});
 });
+
+describe("PromptPay security hardening (wave 0)", () => {
+	it("checks receiver, receiver name, too_old, and missing receiver/name strictly before amount", async () => {
+		const { checkSlip } = await import("../src/promptpay");
+		const baseEnv = env as unknown as WorkerEnv;
+		const order = { amount_thb: 245, created_at: Date.now() };
+
+		// Wrong receiver + wrong amount -> receiver (not amount)
+		expect(
+			checkSlip(baseEnv, order, { transRef: "C1", amount: 1, paidAt: Date.now(), receiver: ["xxx-xxx-9999"], receiverNames: VALID_NAME }),
+		).toBe("receiver");
+		// Masked suffix / shifted digits + wrong amount -> receiver
+		expect(
+			checkSlip(baseEnv, order, { transRef: "C2", amount: 1, paidAt: Date.now(), receiver: ["081-5678-xxxx"], receiverNames: VALID_NAME }),
+		).toBe("receiver");
+		expect(
+			checkSlip(baseEnv, order, { transRef: "C3", amount: 1, paidAt: Date.now(), receiver: ["xxx-x-x5678-x"], receiverNames: VALID_NAME }),
+		).toBe("receiver");
+		expect(
+			checkSlip(baseEnv, order, { transRef: "C4", amount: 1, paidAt: Date.now(), receiver: ["099-xxx-5678"], receiverNames: VALID_NAME }),
+		).toBe("receiver");
+		// Valid +66 prefix / 0066 prefix match
+		expect(
+			checkSlip(baseEnv, order, { transRef: "C5", amount: 245, paidAt: Date.now(), receiver: ["+66812345678"], receiverNames: VALID_NAME }),
+		).toBeNull();
+		// Substring spoof names -> receiver
+		for (const spoof of ["Formula Lab", "MyFormula L", "ฟอร์มูล่าเอ็กซ์", "เอ็กซ์ฟอร์มูล่า", "ฟอร์มูล่าส์"]) {
+			expect(
+				checkSlip(baseEnv, order, { transRef: "CN", amount: 1, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: [spoof] }),
+				spoof,
+			).toBe("receiver");
+		}
+		// Valid token boundary & zero-width stripping
+		expect(
+			checkSlip(baseEnv, order, { transRef: "CN2", amount: 245, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: ["บจก.ฟอร์\u200bมูล่า จำกัด"] }),
+		).toBeNull();
+		// too_old + wrong amount -> too_old
+		expect(
+			checkSlip(baseEnv, order, { transRef: "CT", amount: 1, paidAt: Date.now() - 3_600_000, receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME }),
+		).toBe("too_old");
+		// Missing receiver or name + wrong amount -> review
+		expect(
+			checkSlip(baseEnv, order, { transRef: "CR", amount: 1, paidAt: Date.now(), receiver: [], receiverNames: VALID_NAME }),
+		).toBe("review");
+		expect(
+			checkSlip(baseEnv, order, { transRef: "CR2", amount: 1, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: [] }),
+		).toBe("review");
+		// Valid receiver, name, time + wrong amount -> amount
+		expect(
+			checkSlip(baseEnv, order, { transRef: "CA", amount: 100, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME }),
+		).toBe("amount");
+	});
+
+	it("defers SLIP_R2.put on auto-approve, overwrites trans_ref/slip_ref_hash on re-upload, and detects slip_ref_hash duplicates", async () => {
+		const r2 = makeMemoryR2();
+		const putSpy = vi.spyOn(r2.bucket, "put");
+		const u1 = await member("def1");
+		const u2 = await member("def2");
+
+		// Auto-approve never writes to R2.
+		const oAuto = (await u1.client.post("/api/billing/promptpay", { plan: "month" })).body;
+		nextSlip = { ok: true, slip: { transRef: "T-DEF-AUTO", amount: oAuto.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
+		const autoRes = await slipWithEnv(u1.client, oAuto.id, { SLIP_R2: r2.bucket }, JPEG_BYTES);
+		expect(((await autoRes.json()) as { status: string }).status).toBe("paid");
+		expect(putSpy).toHaveBeenCalledTimes(0);
+
+		// Amount rejection stores slip_ref_hash; another order reusing that slip is rejected as duplicate.
+		const oAmt = (await u1.client.post("/api/billing/promptpay", { plan: "month" })).body;
+		nextSlip = { ok: true, slip: { transRef: "T-AMT-DUP", amount: 10, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
+		expect(((await (await slipWithEnv(u1.client, oAmt.id, { SLIP_R2: r2.bucket }, JPEG_BYTES)).json()) as { reason: string }).reason).toBe("amount");
+		expect(putSpy).toHaveBeenCalledTimes(1);
+
+		const oDup = (await u2.client.post("/api/billing/promptpay", { plan: "month" })).body;
+		nextSlip = { ok: true, slip: { transRef: "T-AMT-DUP", amount: oDup.amount, paidAt: Date.now(), receiver: ["xxx-xxx-5678"], receiverNames: VALID_NAME } };
+		const dupRes = await slipWithEnv(u2.client, oDup.id, { SLIP_R2: r2.bucket }, JPEG_BYTES_2);
+		expect(await dupRes.json()).toMatchObject({ status: "rejected", reason: "duplicate" });
+
+		// Re-uploading an unreadable slip overwrites (does not COALESCE) trans_ref and slip_ref_hash.
+		nextSlip = { ok: false, reason: "unreadable" };
+		await slipWithEnv(u1.client, oAmt.id, { SLIP_R2: r2.bucket }, JPEG_BYTES_2);
+		const cleared = await env.DB.prepare("SELECT trans_ref, slip_ref_hash FROM pp_order WHERE id = ?").bind(oAmt.id).first<{ trans_ref: string | null; slip_ref_hash: string | null }>();
+		expect(cleared).toEqual({ trans_ref: null, slip_ref_hash: null });
+	});
+
+	it("returns 409 try_again and deletes uploaded slip when concurrent update changes slip_key (CAS)", async () => {
+		const r2 = makeMemoryR2();
+		const { client } = await member("cas");
+		const order = (await client.post("/api/billing/promptpay", { plan: "month" })).body;
+		nextSlip = { ok: false, reason: "unavailable" };
+		const realDb = env.DB;
+		let raced = false;
+		const wrappedDb = {
+			batch: (stmts: D1PreparedStatement[]) => realDb.batch(stmts),
+			exec: (q: string) => realDb.exec(q),
+			dump: () => realDb.dump(),
+			withSession: (c?: string) => realDb.withSession(c),
+			prepare: (sql: string) => {
+				if (sql.includes("UPDATE pp_order SET status = ?, reason = ?")) {
+					return {
+						bind: (...args: unknown[]) => ({
+							run: async () => {
+								if (!raced) {
+									raced = true;
+									await realDb.prepare("UPDATE pp_order SET slip_key = 'slips/other/race' WHERE id = ?").bind(order.id).run();
+								}
+								return realDb.prepare(sql).bind(...args).run();
+							},
+						}),
+					} as unknown as D1PreparedStatement;
+				}
+				return realDb.prepare(sql);
+			},
+		} as unknown as D1Database;
+		const res = await slipWithEnv(client, order.id, { DB: wrappedDb, SLIP_R2: r2.bucket }, JPEG_BYTES);
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({ error: "try_again" });
+		expect(r2.store.size).toBe(0);
+	});
+
+	it("guards /review against payments off, expired orders, amount/duplicate/refunded, and missing slip_key with R2", async () => {
+		const r2 = makeMemoryR2();
+		const { client } = await member("rvg");
+		const o = (await client.post("/api/billing/promptpay", { plan: "month" })).body;
+
+		const offRes = await callWorker("POST", `/api/billing/promptpay/${o.id}/review`, {
+			body: {},
+			cookie: cookieHeader(client),
+			origin: ORIGIN,
+			envOverrides: { PAYMENTS_OPEN: "off" },
+		});
+		expect(offRes.status).toBe(503);
+
+		// amount rejected cannot go to /review
+		await env.DB.prepare("UPDATE pp_order SET status = 'rejected', reason = 'amount', slip_key = 'slips/x/1' WHERE id = ?").bind(o.id).run();
+		expect((await callWorker("POST", `/api/billing/promptpay/${o.id}/review`, { body: {}, cookie: cookieHeader(client), origin: ORIGIN, envOverrides: { SLIP_R2: r2.bucket } })).status).toBe(409);
+
+		// duplicate rejected cannot go to /review
+		await env.DB.prepare("UPDATE pp_order SET reason = 'duplicate' WHERE id = ?").bind(o.id).run();
+		expect((await callWorker("POST", `/api/billing/promptpay/${o.id}/review`, { body: {}, cookie: cookieHeader(client), origin: ORIGIN, envOverrides: { SLIP_R2: r2.bucket } })).status).toBe(409);
+
+		// refunded rejected cannot go to /review
+		await env.DB.prepare("UPDATE pp_order SET reason = 'refunded' WHERE id = ?").bind(o.id).run();
+		expect((await callWorker("POST", `/api/billing/promptpay/${o.id}/review`, { body: {}, cookie: cookieHeader(client), origin: ORIGIN, envOverrides: { SLIP_R2: r2.bucket } })).status).toBe(409);
+
+		// expired order cannot go to /review
+		await env.DB.prepare("UPDATE pp_order SET reason = 'too_old', created_at = ? WHERE id = ?").bind(Date.now() - 25 * 3_600_000, o.id).run();
+		expect((await callWorker("POST", `/api/billing/promptpay/${o.id}/review`, { body: {}, cookie: cookieHeader(client), origin: ORIGIN, envOverrides: { SLIP_R2: r2.bucket } })).status).toBe(410);
+
+		// missing slip_key with SLIP_R2 configured -> 400 slip_required
+		await env.DB.prepare("UPDATE pp_order SET created_at = ?, slip_key = NULL WHERE id = ?").bind(Date.now(), o.id).run();
+		const noSlip = await callWorker("POST", `/api/billing/promptpay/${o.id}/review`, { body: {}, cookie: cookieHeader(client), origin: ORIGIN, envOverrides: { SLIP_R2: r2.bucket } });
+		expect(noSlip.status).toBe(400);
+		expect(await noSlip.json()).toEqual({ error: "slip_required" });
+	});
+
+	it("hashes optional admin transRef into used_slip on manual approve and hardens /admin/promptpay/:id/slip downloads", async () => {
+		const r2 = makeMemoryR2();
+		const adminEnv = { SETTINGS_WRITE_TOKEN: "admin-tok", SLIP_R2: r2.bucket };
+		const auth = { authorization: "Bearer admin-tok" };
+		const u1 = await member("mref1");
+		const u2 = await member("mref2");
+		const o1 = (await u1.client.post("/api/billing/promptpay", { plan: "month" })).body;
+		const o2 = (await u2.client.post("/api/billing/promptpay", { plan: "month" })).body;
+		nextSlip = { ok: false, reason: "unavailable" };
+		await slipWithEnv(u1.client, o1.id, { SLIP_R2: r2.bucket }, JPEG_BYTES);
+		await slipWithEnv(u2.client, o2.id, { SLIP_R2: r2.bucket }, JPEG_BYTES_2);
+
+		// Bad transRef type -> 400
+		expect(
+			(
+				await callWorker("POST", `/api/admin/promptpay/${o1.id}/decide`, {
+					headers: auth,
+					body: { action: "approve", transRef: 12345 },
+					envOverrides: adminEnv,
+				})
+			).status,
+		).toBe(400);
+
+		// Check slip download hardening: CSP + Content-Type allowlist + slips/ prefix check.
+		const slipKey = (await env.DB.prepare("SELECT slip_key FROM pp_order WHERE id = ?").bind(o1.id).first<{ slip_key: string }>())!.slip_key;
+		r2.store.get(slipKey)!.contentType = "text/html";
+		const htmlRes = await callWorker("GET", `/api/admin/promptpay/${o1.id}/slip`, { headers: auth, envOverrides: adminEnv });
+		expect(htmlRes.status).toBe(200);
+		expect(htmlRes.headers.get("content-type")).toBe("application/octet-stream");
+		expect(htmlRes.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox; frame-ancestors 'none'");
+
+		await env.DB.prepare("UPDATE pp_order SET slip_key = 'kru/content/secret.json' WHERE id = ?").bind(o1.id).run();
+		expect((await callWorker("GET", `/api/admin/promptpay/${o1.id}/slip`, { headers: auth, envOverrides: adminEnv })).status).toBe(404);
+		await env.DB.prepare("UPDATE pp_order SET slip_key = ? WHERE id = ?").bind(slipKey, o1.id).run();
+
+		// Approve o1 with manual transRef -> stored hashed in used_slip.
+		const okRes = await callWorker("POST", `/api/admin/promptpay/${o1.id}/decide`, {
+			headers: auth,
+			body: { action: "approve", transRef: "MANUAL-REF-99" },
+			envOverrides: adminEnv,
+		});
+		expect(okRes.status).toBe(200);
+		expect(await env.DB.prepare("SELECT 1 FROM used_slip WHERE trans_ref_hash = ?").bind(await hashTransRef("MANUAL-REF-99")).first()).not.toBeNull();
+
+		// Approving o2 with the same manual transRef -> 409 duplicate_slip.
+		const dupRes = await callWorker("POST", `/api/admin/promptpay/${o2.id}/decide`, {
+			headers: auth,
+			body: { action: "approve", transRef: "MANUAL-REF-99" },
+			envOverrides: adminEnv,
+		});
+		expect(dupRes.status).toBe(409);
+		expect(await dupRes.json()).toEqual({ error: "duplicate_slip" });
+	});
+
+	it("enforces ADMIN_SLIPS_TOKEN isolation and emits audit logs on promptpay admin routes", async () => {
+		const r2 = makeMemoryR2();
+		const u = await member("scoped");
+		const o = (await u.client.post("/api/billing/promptpay", { plan: "month" })).body;
+		nextSlip = { ok: false, reason: "unavailable" };
+		await slipWithEnv(u.client, o.id, { SLIP_R2: r2.bucket }, JPEG_BYTES);
+		const scopedEnv = {
+			SETTINGS_WRITE_TOKEN: "legacy-tok",
+			ADMIN_READ_TOKEN: "read-tok",
+			ADMIN_SLIPS_TOKEN: "slips-tok",
+			SLIP_R2: r2.bucket,
+		};
+		expect((await callWorker("GET", "/api/admin/promptpay", { headers: { authorization: "Bearer legacy-tok" }, envOverrides: scopedEnv })).status).toBe(401);
+		expect((await callWorker("GET", "/api/admin/promptpay", { headers: { authorization: "Bearer read-tok" }, envOverrides: scopedEnv })).status).toBe(401);
+		expect((await callWorker("POST", `/api/admin/promptpay/${o.id}/decide`, { headers: { authorization: "Bearer legacy-tok" }, body: { action: "approve" }, envOverrides: scopedEnv })).status).toBe(401);
+
+		const logs: string[] = [];
+		const spy = vi.spyOn(console, "info").mockImplementation((...args) => {
+			logs.push(args.map(String).join(" "));
+		});
+		try {
+			const headers = { authorization: "Bearer slips-tok", "x-admin-operator": "slips@beeready.ing\r\n" };
+			expect((await callWorker("GET", "/api/admin/promptpay", { headers, envOverrides: scopedEnv })).status).toBe(200);
+			expect((await callWorker("GET", `/api/admin/promptpay/${o.id}/slip`, { headers, envOverrides: scopedEnv })).status).toBe(200);
+			expect((await callWorker("POST", `/api/admin/promptpay/${o.id}/decide`, { headers, body: { action: "reject", reason: "not_slip" }, envOverrides: scopedEnv })).status).toBe(200);
+		} finally {
+			spy.mockRestore();
+		}
+		const audits = logs.map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => e.event === "admin_audit");
+		expect(audits.map((a) => a.action)).toEqual(["promptpay.list", "promptpay.slip_view", "promptpay.decide"]);
+		for (const a of audits) {
+			expect(a.operator).toBe("slips@beeready.ing");
+			expect(JSON.stringify(a)).not.toContain("slips-tok");
+		}
+	});
+});

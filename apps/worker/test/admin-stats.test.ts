@@ -1,8 +1,8 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { bangkokStarts } from "../src/admin-stats";
+import { bangkokStarts, logAdminAudit } from "../src/admin-stats";
 import worker from "../src/index";
 import { Client, ORIGIN } from "./helpers";
 
@@ -97,5 +97,59 @@ describe("admin overview", () => {
 		expect(byId.get(grantId)).toBe("trial");
 		expect(byId.get(promoId)).toBe("trial");
 		expect(byId.get(expiredId)).toBe("expired");
+	});
+
+	it("enforces ADMIN_READ_TOKEN blast-radius isolation and logs sanitized X-Admin-Operator", async () => {
+		const callWith = async (path: string, auth: string | undefined, envOverrides: Record<string, string | undefined>, operator?: string) => {
+			const ctx = createExecutionContext();
+			Object.defineProperty(ctx, "exports", { value: exports, configurable: true });
+			const headers = new Headers();
+			if (auth) headers.set("authorization", auth);
+			if (operator) headers.set("x-admin-operator", operator);
+			const res = await worker.fetch(
+				new Request(`${ORIGIN}${path}`, { headers }) as IncomingRequest,
+				{ ...(env as unknown as WorkerEnv), ...envOverrides },
+				ctx,
+			);
+			await waitOnExecutionContext(ctx);
+			return res;
+		};
+
+		const scopedEnv = { SETTINGS_WRITE_TOKEN: "settings-tok", ADMIN_READ_TOKEN: "read-tok" };
+		expect((await callWith("/api/admin/overview", "Bearer settings-tok", scopedEnv)).status).toBe(401);
+		expect((await callWith("/api/admin/sets/stats", "Bearer settings-tok", scopedEnv)).status).toBe(401);
+		expect((await callWith("/api/admin/lessons/stats", "Bearer settings-tok", scopedEnv)).status).toBe(401);
+		expect((await callWith("/api/admin/promos/usage", "Bearer settings-tok", scopedEnv)).status).toBe(401);
+		expect((await callWith("/api/admin/overview", undefined, { SETTINGS_WRITE_TOKEN: undefined, ADMIN_READ_TOKEN: undefined })).status).toBe(404);
+
+		const logs: string[] = [];
+		const spy = vi.spyOn(console, "info").mockImplementation((...args) => {
+			logs.push(args.map(String).join(" "));
+		});
+		try {
+			expect((await callWith("/api/admin/overview", "Bearer read-tok", scopedEnv, "lead@beeready.ing")).status).toBe(200);
+			expect((await callWith("/api/admin/overview", "Bearer read-tok", scopedEnv, "a".repeat(200))).status).toBe(200);
+			expect((await callWith("/api/admin/overview", "Bearer settings-tok", { SETTINGS_WRITE_TOKEN: "settings-tok", ADMIN_READ_TOKEN: undefined })).status).toBe(200);
+			logAdminAudit(
+				{
+					req: {
+						method: "GET",
+						path: "/api/admin/overview",
+						header: (name: string) => (name === "x-admin-operator" ? "lead@beeready.ing\r\nX-Inject: 1" : undefined),
+					},
+				} as never,
+				"overview.read",
+			);
+		} finally {
+			spy.mockRestore();
+		}
+		const audits = logs.map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => e.event === "admin_audit");
+		expect(audits).toHaveLength(4);
+		expect(audits[0]).toMatchObject({ action: "overview.read", operator: "lead@beeready.ing" });
+		expect(audits[1]!.operator).toBe("a".repeat(120));
+		expect(audits[2]).toMatchObject({ action: "overview.read", operator: "unknown" });
+		expect(audits[3]).toMatchObject({ action: "overview.read", operator: "lead@beeready.ingX-Inject: 1" });
+		expect(JSON.stringify(audits)).not.toContain("read-tok");
+		expect(JSON.stringify(audits)).not.toContain("settings-tok");
 	});
 });

@@ -75,19 +75,19 @@ export async function hasClaim(env: Env, userId: string): Promise<boolean> {
  * The user's free period, created on first sight: a promo spot if any is left (60 days counted from sign-up; an account older than that gets the trial), else the no-card trial.
  * Only for a signed-in account that still exists (a claim racing an account deletion adds nothing).
  */
-export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<void> {
+export async function ensureClaim(env: Env, userId: string, ref: string | null, now: number): Promise<boolean> {
   const [claimRes, pickRes, passRes] = await env.DB.batch([
     env.DB.prepare('SELECT 1 FROM promo_claim WHERE user_id = ?').bind(userId),
     env.DB.prepare('SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?').bind(userId),
     env.DB.prepare('SELECT MAX(expires_at) AS e FROM pass WHERE user_id = ? AND revoked_at IS NULL').bind(userId),
   ]);
   // Fast path: returning users already have a claim row, avoiding 2 D1 writes and the COUNT scan.
-  if (claimRes?.results.length) return;
+  if (claimRes?.results.length) return false;
   const pickRow = (pickRes?.results[0] as { plan: 'month' | 'year'; created_at: number; free_at: number | null } | undefined) ?? null;
   const pick = pickRow ? { plan: pickRow.plan, createdAt: pickRow.created_at, freeAt: pickRow.free_at } : null;
   const paidUntil = ((passRes?.results[0] as { e: number | null } | undefined)?.e) ?? 0;
-  // Someone who picked a paid package while payment is open has no free period until they choose it.
-  if (isChoosing(env, pick, paidUntil > now)) return;
+  // Someone who picked a paid package (awaiting payment or already paid) with free_at IS NULL must not consume a promo spot (WSEC-22).
+  if (pick && pick.freeAt === null && (paidUntil > now || isChoosing(env, pick, false))) return false;
   await loadSettings(env.DB);
   const { spots, days, trialDays, promoId } = promoConfig(env, now);
   const promo = await env.DB.prepare(
@@ -99,14 +99,14 @@ export async function ensureClaim(env: Env, userId: string, ref: string | null, 
   )
     .bind(userId, ref, now, days * DAY_MS, spots, promoId)
     .run();
-  if ((promo.meta.changes ?? 0) === 0) {
-    await env.DB.prepare(
-      `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
-       SELECT ?1, 'trial', ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1) ON CONFLICT (user_id) DO NOTHING`,
-    )
-      .bind(userId, ref, now, now + trialDays * DAY_MS)
-      .run();
-  }
+  if ((promo.meta.changes ?? 0) > 0) return true;
+  const trial = await env.DB.prepare(
+    `INSERT INTO promo_claim (user_id, kind, ref, claimed_at, expires_at)
+     SELECT ?1, 'trial', ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM user WHERE id = ?1) ON CONFLICT (user_id) DO NOTHING`,
+  )
+    .bind(userId, ref, now, now + trialDays * DAY_MS)
+    .run();
+  return (trial.meta.changes ?? 0) > 0;
 }
 
 export function promoRoutes<E extends { Bindings: Env }>(
@@ -123,12 +123,15 @@ export function promoRoutes<E extends { Bindings: Env }>(
     const mismatch = (!!user && !!shown && shown !== user.id) || guestView;
     const signedIn = user && !user.isAnonymous && !mismatch ? user.id : null;
     const now = Date.now();
-    if (signedIn && c.req.header('sec-fetch-site') !== 'cross-site' && !(await hasClaim(c.env, signedIn))) {
+    const initial = await build(c.env, signedIn, now);
+    if (signedIn && c.req.header('sec-fetch-site') !== 'cross-site' && initial.mine === null) {
       const fresh = await requireUser(c, { fresh: true });
       if (fresh && !fresh.isAnonymous && fresh.id === signedIn) {
-        await ensureClaim(c.env, fresh.id, cleanRef(c.req.query('ref')), now);
+        if (await ensureClaim(c.env, fresh.id, cleanRef(c.req.query('ref')), now)) {
+          return c.json(await build(c.env, signedIn, now), 200, noStore);
+        }
       }
     }
-    return c.json(await build(c.env, signedIn, now), 200, noStore);
+    return c.json(initial, 200, noStore);
   });
 }

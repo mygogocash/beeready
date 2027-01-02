@@ -6,7 +6,7 @@ import {
   SITE_CONFIG,
 } from '@beeready/shared';
 import { Hono } from 'hono';
-import Stripe from 'stripe';
+import type Stripe from 'stripe';
 
 import type { Env } from './env';
 import { readJsonLimited, readTextLimited } from './http';
@@ -32,13 +32,29 @@ export function billingEnabled(env: Env): boolean {
   return env.PAYMENTS_OPEN === 'yes' && !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
 }
 
-/** Overridable in tests (the Workers test runtime cannot reach api.stripe.com). */
-export const stripeFactory: { make: (key: string) => Stripe } = {
-  make: (key) => new Stripe(key, { httpClient: Stripe.createFetchHttpClient(), maxNetworkRetries: 2 }),
+const SESSION_COOKIE_RE = /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/;
+
+const defaultStripeMake = async (key: string): Promise<Stripe> => {
+  const { default: StripeCtor } = await import('stripe');
+  return new StripeCtor(key, { httpClient: StripeCtor.createFetchHttpClient(), maxNetworkRetries: 2 });
 };
 
-function stripeFor(env: Env): Stripe {
-  return stripeFactory.make(env.STRIPE_SECRET_KEY!);
+/** Overridable in tests (the Workers test runtime cannot reach api.stripe.com). */
+export const stripeFactory: { make: (key: string) => Stripe | Promise<Stripe> } = {
+  make: defaultStripeMake,
+};
+
+let cachedStripe: { key: string; client: Stripe } | null = null;
+
+async function stripeFor(env: Env): Promise<Stripe> {
+  const key = env.STRIPE_SECRET_KEY!;
+  if (stripeFactory.make === defaultStripeMake) {
+    if (cachedStripe && cachedStripe.key === key) return cachedStripe.client;
+    const client = await defaultStripeMake(key);
+    cachedStripe = { key, client };
+    return client;
+  }
+  return stripeFactory.make(key);
 }
 
 const DAY_MS = 86_400_000;
@@ -130,7 +146,7 @@ export async function createCheckout(
   };
   let session: Stripe.Checkout.Session;
   try {
-    session = await stripeFor(env).checkout.sessions.create(params as Stripe.Checkout.SessionCreateParams, { idempotencyKey });
+    session = await (await stripeFor(env)).checkout.sessions.create(params as Stripe.Checkout.SessionCreateParams, { idempotencyKey });
   } catch (e) {
     const err = e as { type?: unknown; code?: unknown; statusCode?: unknown } | null;
     console.error(
@@ -182,7 +198,7 @@ async function paidMethod(env: Env, pi: Stripe.PaymentIntent | { latest_charge?:
   const charge = stripeObjectId(rawCharge as string | { id?: string } | null | undefined);
   if (!charge) return null;
   try {
-    const c = await stripeFor(env).charges.retrieve(charge);
+    const c = await (await stripeFor(env)).charges.retrieve(charge);
     return typeof c.payment_method_details?.type === 'string' ? c.payment_method_details.type : null;
   } catch {
     return null;
@@ -197,7 +213,7 @@ async function sessionPaidMethod(env: Env, paymentIntent: Stripe.Checkout.Sessio
   const piId = stripeObjectId(paymentIntent);
   if (!piId) return null;
   try {
-    const pi = await stripeFor(env).paymentIntents.retrieve(piId, { expand: ['latest_charge'] });
+    const pi = await (await stripeFor(env)).paymentIntents.retrieve(piId, { expand: ['latest_charge'] });
     return paidMethod(env, pi);
   } catch {
     return null;
@@ -236,41 +252,58 @@ export function grantPassStatements(
   opts?: { requirePaidOrderId?: string },
 ): [D1PreparedStatement, D1PreparedStatement] {
   const days = PASS_DAYS[g.plan];
+  const notRevokedSql = g.paymentIntentId !== null
+    ? ' AND NOT EXISTS (SELECT 1 FROM revoked_payment_intent WHERE payment_intent_id = ?'
+    : '';
   if (opts?.requirePaidOrderId) {
-    return [
-      db
-        .prepare(
-          `INSERT INTO pass_sale (id, plan, amount_thb, created_at)
-           SELECT ?1, ?2, ?3, ?4
-           WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?5 AND status = 'paid')
-           ON CONFLICT (id) DO NOTHING`,
-        )
-        .bind(g.id, g.plan, g.amount, now, opts.requirePaidOrderId),
-      db
-        .prepare(
-          `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id, method)
-           SELECT ?1, ?2, ?3, ?4, ?5,
-             MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)),
-             MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)) + ?6,
-             ?7, ?8
-           WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
-             AND EXISTS (SELECT 1 FROM pp_order WHERE id = ?9 AND status = 'paid')
-           ON CONFLICT (id) DO NOTHING`,
-        )
-        .bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId, g.method ?? null, opts.requirePaidOrderId),
-    ];
-  }
-  return [
-    db.prepare(`INSERT INTO pass_sale (id, plan, amount_thb, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`).bind(g.id, g.plan, g.amount, now),
-    db.prepare(
+    const saleSql =
+      `INSERT INTO pass_sale (id, plan, amount_thb, created_at)
+       SELECT ?1, ?2, ?3, ?4
+       WHERE EXISTS (SELECT 1 FROM pp_order WHERE id = ?5 AND status = 'paid')` +
+      (g.paymentIntentId !== null ? `${notRevokedSql}6)` : '') +
+      `\n       ON CONFLICT (id) DO NOTHING`;
+    const passSql =
       `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id, method)
        SELECT ?1, ?2, ?3, ?4, ?5,
          MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)),
          MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)) + ?6,
          ?7, ?8
        WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)
-       ON CONFLICT (id) DO NOTHING`,
-    ).bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId, g.method ?? null),
+         AND EXISTS (SELECT 1 FROM pp_order WHERE id = ?9 AND status = 'paid')` +
+      (g.paymentIntentId !== null ? `${notRevokedSql}7)` : '') +
+      `\n       ON CONFLICT (id) DO NOTHING`;
+    return [
+      g.paymentIntentId !== null
+        ? db.prepare(saleSql).bind(g.id, g.plan, g.amount, now, opts.requirePaidOrderId, g.paymentIntentId)
+        : db.prepare(saleSql).bind(g.id, g.plan, g.amount, now, opts.requirePaidOrderId),
+      db
+        .prepare(passSql)
+        .bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId, g.method ?? null, opts.requirePaidOrderId),
+    ];
+  }
+  const saleSql =
+    g.paymentIntentId !== null
+      ? `INSERT INTO pass_sale (id, plan, amount_thb, created_at)
+         SELECT ?1, ?2, ?3, ?4
+         WHERE NOT EXISTS (SELECT 1 FROM revoked_payment_intent WHERE payment_intent_id = ?5)
+         ON CONFLICT (id) DO NOTHING`
+      : `INSERT INTO pass_sale (id, plan, amount_thb, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`;
+  const passSql =
+    `INSERT INTO pass (id, user_id, plan, amount_thb, created_at, starts_at, expires_at, payment_intent_id, method)
+     SELECT ?1, ?2, ?3, ?4, ?5,
+       MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)),
+       MAX(?5, COALESCE((SELECT MAX(expires_at) FROM pass WHERE user_id = ?2 AND revoked_at IS NULL), 0)) + ?6,
+       ?7, ?8
+     WHERE EXISTS (SELECT 1 FROM user WHERE id = ?2)` +
+    (g.paymentIntentId !== null ? `${notRevokedSql}7)` : '') +
+    `\n     ON CONFLICT (id) DO NOTHING`;
+  return [
+    g.paymentIntentId !== null
+      ? db.prepare(saleSql).bind(g.id, g.plan, g.amount, now, g.paymentIntentId)
+      : db.prepare(saleSql).bind(g.id, g.plan, g.amount, now),
+    db
+      .prepare(passSql)
+      .bind(g.id, g.userId, g.plan, g.amount, now, days * DAY_MS, g.paymentIntentId, g.method ?? null),
   ];
 }
 
@@ -307,7 +340,7 @@ export async function createCardIntent(
   const receipt = user.email && !PLACEHOLDER_EMAIL.test(user.email) ? user.email : await savedPayEmail(env, user.id);
   const idempotencyKey = `beeready-intent-${user.id}-${plan}-${price}-${keySuffix}${method ? `-${method}` : ''}`;
   try {
-    const pi = await stripeFor(env).paymentIntents.create(
+    const pi = await (await stripeFor(env)).paymentIntents.create(
       {
         amount: price * 100,
         currency: 'thb',
@@ -357,12 +390,20 @@ export async function paymentHistory(env: Env, userId: string): Promise<PaymentR
 }
 
 export async function revokePassByPaymentIntent(env: Env, paymentIntentId: string, now = Date.now()): Promise<number> {
+  const recordRevoked = env.DB.prepare(
+    `INSERT INTO revoked_payment_intent (payment_intent_id, revoked_at)
+     VALUES (?1, ?2)
+     ON CONFLICT (payment_intent_id) DO NOTHING`,
+  ).bind(paymentIntentId, now);
   const { results: targets } = await env.DB.prepare(
     `SELECT id, user_id, starts_at, expires_at FROM pass WHERE payment_intent_id = ? AND revoked_at IS NULL`,
   )
     .bind(paymentIntentId)
     .all<{ id: string; user_id: string; starts_at: number; expires_at: number }>();
-  if (targets.length === 0) return 0;
+  if (targets.length === 0) {
+    await recordRevoked.run();
+    return 0;
+  }
 
   const userIds = Array.from(new Set(targets.map((t) => t.user_id)));
   const revokedIds = new Set(targets.map((t) => t.id));
@@ -374,10 +415,14 @@ export async function revokePassByPaymentIntent(env: Env, paymentIntentId: strin
     ),
   );
 
-  const stmts: D1PreparedStatement[] = targets.map((t) =>
-    env.DB.prepare(`UPDATE pass SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL`).bind(now, t.id),
-  );
-  const revokeCount = stmts.length;
+  const stmts: D1PreparedStatement[] = [
+    recordRevoked,
+    ...targets.map((t) =>
+      env.DB.prepare(`UPDATE pass SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL`).bind(now, t.id),
+    ),
+  ];
+  const revokeStart = 1;
+  const revokeEnd = revokeStart + targets.length;
 
   for (const res of userPassResults) {
     const rows = (res?.results ?? []) as { id: string; starts_at: number; expires_at: number }[];
@@ -409,7 +454,7 @@ export async function revokePassByPaymentIntent(env: Env, paymentIntentId: strin
 
   const results = await env.DB.batch(stmts);
   let revoked = 0;
-  for (let i = 0; i < revokeCount; i++) revoked += results[i]?.meta.changes ?? 0;
+  for (let i = revokeStart; i < revokeEnd; i++) revoked += results[i]?.meta.changes ?? 0;
   return revoked;
 }
 
@@ -421,6 +466,45 @@ export function billingRoutes<E extends { Bindings: Env }>(
 
   // Public prices and the live seat counters; the user's own pass end when signed in.
   app.get('/billing/status', async (c) => {
+    const cookie = c.req.raw.headers.get('cookie');
+    if (!cookie || !SESSION_COOKIE_RE.test(cookie)) {
+      const cache = typeof caches !== 'undefined' && caches && 'default' in caches ? caches.default : null;
+      const enabled = billingEnabled(c.env);
+      const card = enabled && !!c.env.STRIPE_PUBLISHABLE_KEY;
+      const pp = promptpayEnabled(c.env);
+      const origin = new URL(c.env.BETTER_AUTH_URL).origin;
+      const cacheKey = cache
+        ? new Request(`${origin}/__edge/billing-status?en=${enabled ? 1 : 0}&ca=${card ? 1 : 0}&pp=${pp ? 1 : 0}`)
+        : null;
+      if (cache && cacheKey) {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          return new Response(hit.body, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json; charset=utf-8', ...noStore },
+          });
+        }
+      }
+      const body = await pricing(c.env, null);
+      const serialized = JSON.stringify(body);
+      if (cache && cacheKey) {
+        const putPromise = cache
+          .put(
+            cacheKey,
+            new Response(serialized, {
+              status: 200,
+              headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60' },
+            }),
+          )
+          .catch(() => undefined);
+        try {
+          c.executionCtx.waitUntil(putPromise);
+        } catch {
+          // No ExecutionContext in standalone app.fetch() tests.
+        }
+      }
+      return c.body(serialized, 200, { 'Content-Type': 'application/json; charset=utf-8', ...noStore });
+    }
     const user = await requireUser(c);
     return c.json(await pricing(c.env, user && !user.isAnonymous ? user.id : null), 200, noStore);
   });
@@ -493,15 +577,18 @@ export function billingRoutes<E extends { Bindings: Env }>(
   });
 
   // Stripe calls this, not a browser: no cookies, signature instead (and so no Origin check, see index.ts).
+  // Intentionally gated on Stripe credentials rather than PAYMENTS_OPEN so refunds, disputes, and async
+  // payments still reconcile while new checkouts are paused.
   app.post('/billing/webhook', async (c) => {
-    if (!billingEnabled(c.env)) return c.json({ error: 'billing_off' }, 503, noStore);
+    if (!(c.env.STRIPE_SECRET_KEY && c.env.STRIPE_WEBHOOK_SECRET)) return c.json({ error: 'billing_off' }, 503, noStore);
     const signature = c.req.header('stripe-signature');
     if (!signature) return c.json({ error: 'bad_signature' }, 400, noStore);
     const rawRead = await readTextLimited(c.req.raw, WEBHOOK_MAX_BYTES);
     if (!rawRead.ok) return c.json({ error: rawRead.tooLarge ? 'payload_too_large' : 'bad_signature' }, rawRead.tooLarge ? 413 : 400, noStore);
     let event: Stripe.Event;
     try {
-      event = await stripeFor(c.env).webhooks.constructEventAsync(rawRead.text, signature, c.env.STRIPE_WEBHOOK_SECRET!, undefined, Stripe.createSubtleCryptoProvider());
+      const [{ default: StripeCtor }, stripe] = await Promise.all([import('stripe'), stripeFor(c.env)]);
+      event = await stripe.webhooks.constructEventAsync(rawRead.text, signature, c.env.STRIPE_WEBHOOK_SECRET!, undefined, StripeCtor.createSubtleCryptoProvider());
     } catch {
       return c.json({ error: 'bad_signature' }, 400, noStore);
     }

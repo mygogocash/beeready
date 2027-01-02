@@ -1,7 +1,12 @@
+import { sql } from '@payloadcms/db-d1-sqlite/drizzle'
 import { APIError, type Access, type CollectionConfig, type PayloadRequest, addDataAndFileToRequest, headersWithCors, registerFirstUserOperation } from 'payload'
 
 import { ROLES, adminField, adminOnly, hasRole, roleOf } from '../access'
 import { fenceWrite, lockRecord, releaseFenced, unlockRecord } from '../lib/record-lock'
+
+/** Server-only context flag set by staff.ts:updateMyAccount after provePassword succeeds. */
+export const PASSWORD_PROVEN_CONTEXT = 'staffPasswordProven'
+const PASSWORD_CHANGED_CONTEXT = 'staffPasswordChanged'
 
 /** Admins: every user. Editors and reviewers: only themselves. */
 const selfOrAdmin: Access = ({ req: { user } }) => {
@@ -23,6 +28,7 @@ function parseUserId(id: unknown): number {
 
 export const Users: CollectionConfig = {
   slug: 'users',
+  disableDuplicate: true,
   admin: {
     useAsTitle: 'email',
     defaultColumns: ['email', 'name', 'role'],
@@ -46,6 +52,14 @@ export const Users: CollectionConfig = {
     unlock: adminOnly,
   },
   hooks: {
+    beforeOperation: [
+      ({ args, operation }) => {
+        if ((operation === 'update' || operation === 'delete') && (args as { id?: unknown }).id == null) {
+          throw new APIError('Bulk updates and deletes on users are not allowed.', 400, null, true)
+        }
+        return args
+      },
+    ],
     beforeValidate: [
       ({ data }) => {
         if (data?.password !== undefined && data.password !== null && data.password !== '') {
@@ -53,22 +67,40 @@ export const Users: CollectionConfig = {
             throw new APIError('Use a password of at least 12 characters.', 400, null, true)
           }
         }
+        // Reject malformed email before beforeChange acquires write_locks (Payload Local API
+        // throws field validation errors without invoking afterError/afterOperation).
+        if (data?.email !== undefined && data.email !== null) {
+          if (typeof data.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
+            throw new APIError('Please enter a valid email address.', 400, null, true)
+          }
+        }
         return data
       },
     ],
     beforeChange: [
-      async ({ data, operation, originalDoc, req, context }) => {
+      async ({ data, operation, originalDoc, req }) => {
         // Canonical lock order: always acquire sentinel lock ('users', 0) before ('users', id).
         // The very first user is always an admin, whatever the first-run form sends.
         if (operation === 'create') {
-          await fenceWrite(req.payload, context, 'users', 0)
+          await fenceWrite(req.payload, req.context, 'users', 0)
           if ((await req.payload.count({ collection: 'users', req })).totalDocs === 0) {
             return { ...data, role: 'admin' }
           }
         }
+        if (operation === 'update' && typeof data.password === 'string' && data.password.length > 0) {
+          if (
+            req.user?.id != null &&
+            originalDoc?.id != null &&
+            String(req.user.id) === String(originalDoc.id) &&
+            req.context[PASSWORD_PROVEN_CONTEXT] !== true
+          ) {
+            throw new APIError('Please verify your current password before changing it.', 403, null, true)
+          }
+          req.context[PASSWORD_CHANGED_CONTEXT] = true
+        }
         // Never leave the panel without an admin: serialize demotions under sentinel lock ('users', 0).
         if (operation === 'update' && originalDoc?.role === 'admin' && data.role !== undefined && data.role !== 'admin') {
-          await fenceWrite(req.payload, context, 'users', 0)
+          await fenceWrite(req.payload, req.context, 'users', 0)
           if ((await countAdmins(req)) <= 1) {
             throw new APIError('The last admin cannot lose the admin role.', 400, null, true)
           }
@@ -77,37 +109,61 @@ export const Users: CollectionConfig = {
       },
       // Last, after sentinel ('users', 0) if needed: an account change waits for (or is fenced by)
       // the account's lock, so it cannot land between a studio action's account check and its write.
-      async ({ data, operation, originalDoc, req, context }) => {
-        if (operation === 'update' && originalDoc?.id != null) await fenceWrite(req.payload, context, 'users', parseUserId(originalDoc.id))
+      async ({ data, operation, originalDoc, req }) => {
+        if (operation === 'update' && originalDoc?.id != null) await fenceWrite(req.payload, req.context, 'users', parseUserId(originalDoc.id))
         return data
       },
     ],
     afterChange: [
-      async ({ doc, req, context }) => {
-        await releaseFenced(req.payload, context, 'users')
+      async ({ doc, req }) => {
+        try {
+          const passwordChanged = req.context[PASSWORD_CHANGED_CONTEXT] === true
+          delete req.context[PASSWORD_CHANGED_CONTEXT]
+          if (passwordChanged && doc?.id != null) {
+            const drizzle = (req.payload.db as unknown as { drizzle: { run: (query: unknown) => Promise<unknown> } }).drizzle
+            const userId = parseUserId(doc.id)
+            const reqUser = req.user as { collection?: string; id?: number | string; _sid?: string } | null | undefined
+            const currentSid =
+              reqUser?.collection === 'users' &&
+              reqUser.id != null &&
+              String(reqUser.id) === String(doc.id) &&
+              typeof reqUser._sid === 'string' &&
+              reqUser._sid
+                ? reqUser._sid
+                : undefined
+            if (currentSid) {
+              await drizzle.run(sql`DELETE FROM \`users_sessions\` WHERE \`_parent_id\` = ${userId} AND \`id\` != ${currentSid}`)
+            } else {
+              await drizzle.run(sql`DELETE FROM \`users_sessions\` WHERE \`_parent_id\` = ${userId}`)
+            }
+          }
+        } finally {
+          await releaseFenced(req.payload, req.context, 'users')
+        }
         return doc
       },
     ],
     beforeDelete: [
-      async ({ id, req, context }) => {
+      async ({ id, req }) => {
         const doc = await req.payload.findByID({ collection: 'users', id, depth: 0, req })
         if (doc?.role === 'admin') {
-          await fenceWrite(req.payload, context, 'users', 0)
+          await fenceWrite(req.payload, req.context, 'users', 0)
           if ((await countAdmins(req)) <= 1) throw new APIError('The last admin cannot be deleted.', 400, null, true)
         }
       },
-      async ({ id, req, context }) => {
-        await fenceWrite(req.payload, context, 'users', parseUserId(id))
+      async ({ id, req }) => {
+        await fenceWrite(req.payload, req.context, 'users', parseUserId(id))
       },
     ],
     afterDelete: [
-      async ({ req, context }) => {
-        await releaseFenced(req.payload, context, 'users')
+      async ({ req }) => {
+        await releaseFenced(req.payload, req.context, 'users')
       },
     ],
     // A REST write that failed after its hook took a lock: release it now rather than at expiry.
     afterError: [
       async ({ req }) => {
+        delete req.context[PASSWORD_CHANGED_CONTEXT]
         await releaseFenced(req.payload, req.context, 'users')
       },
     ],
@@ -121,6 +177,7 @@ export const Users: CollectionConfig = {
         if (operation === 'login' && req.context?.__captureFirstRegisterToken === true && result && typeof result === 'object' && typeof (result as { token?: unknown }).token === 'string') {
           req.context.__capturedLoginToken = (result as { token: string }).token
         }
+        delete req.context[PASSWORD_CHANGED_CONTEXT]
         await releaseFenced(req.payload, req.context, 'users')
         return result
       },
@@ -131,6 +188,13 @@ export const Users: CollectionConfig = {
       path: '/first-register',
       method: 'post',
       handler: async (req) => {
+        // Unlocked fast path: avoid acquiring ('users', 0) or parsing unauthenticated bodies once initialized.
+        if ((await req.payload.count({ collection: 'users', req })).totalDocs > 0) {
+          return Response.json(
+            { errors: [{ message: 'First user has already been registered.' }] },
+            { headers: headersWithCors({ headers: new Headers(), req }), status: 403 },
+          )
+        }
         await addDataAndFileToRequest(req)
         const collection = req.payload.collections.users
         const data = (req.data ?? {}) as Record<string, unknown>

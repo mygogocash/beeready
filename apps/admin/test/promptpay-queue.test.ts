@@ -335,6 +335,24 @@ describe('promptpay queue client', () => {
       await decidePromptPayReview(
         envFromSettings,
         VALID_ID,
+        { action: 'reject' },
+        fake,
+      ),
+    ).toEqual({ state: 'error', message: 'Unknown rejection reason.' })
+
+    expect(
+      await decidePromptPayReview(
+        envFromSettings,
+        VALID_ID,
+        { action: 'force_approve' as never },
+        fake,
+      ),
+    ).toEqual({ state: 'error', message: 'Unknown decision action.' })
+
+    expect(
+      await decidePromptPayReview(
+        envFromSettings,
+        VALID_ID,
         { action: 'approve' },
         (async () => new Response(JSON.stringify({ ok: false }))) as unknown as typeof fetch,
       ),
@@ -375,5 +393,51 @@ describe('promptpay queue client', () => {
         (async () => new Response('conflict', { status: 409 })) as unknown as typeof fetch,
       ),
     ).toEqual({ state: 'error', message: 'The app answered 409.' })
+  })
+
+  it('uses ADMIN_SLIPS_TOKEN, routes through APP_WORKER, and forwards sanitized X-Admin-Operator across slip clients', async () => {
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64',
+    )
+    const seen: { url: string; auth: string | null; op: string | null }[] = []
+    let fallbackCalled = false
+    const binding = {
+      async fetch(input: RequestInfo | URL, init?: RequestInit) {
+        const url = String(input)
+        const h = new Headers(init?.headers)
+        seen.push({ url, auth: h.get('authorization'), op: h.get('x-admin-operator') })
+        if (url.endsWith('/promptpay')) return new Response(JSON.stringify({ orders: [sampleOrder] }))
+        if (url.endsWith('/decide')) return new Response(JSON.stringify({ ok: true, status: 'paid' }))
+        if (url.endsWith('/resolve')) return new Response(JSON.stringify({ ok: true }))
+        return new Response(pngBytes, { headers: { 'content-type': 'image/png' } })
+      },
+    }
+    const fallback = (async () => {
+      fallbackCalled = true
+      return new Response('{}')
+    }) as unknown as typeof fetch
+    const scopedEnv = {
+      SETTINGS_PUSH_URL: 'https://other.example/api/admin/kru-settings',
+      SETTINGS_WRITE_TOKEN: 'legacy-tok',
+      ADMIN_SLIPS_TOKEN: 'slips-only-tok',
+      APP_WORKER: binding as unknown as { fetch: typeof fetch },
+    }
+    const { fetchSlipFile, resolveSlipOrder } = await import('../src/lib/slips')
+    const { fetchPassSlip } = await import('../src/lib/pass-slips')
+
+    expect((await listPromptPayReviews(scopedEnv, fallback, 'slip-ops@beeready.ing\r\n')).state).toBe('ok')
+    expect((await fetchPromptPaySlip(scopedEnv, VALID_ID, fallback, 'slip-ops@beeready.ing')).state).toBe('ok')
+    expect((await decidePromptPayReview(scopedEnv, VALID_ID, { action: 'approve' }, fallback, 'Ops', 'slip-ops@beeready.ing')).state).toBe('ok')
+    expect((await fetchSlipFile(scopedEnv, VALID_ID, 'slip', fallback, 'slip-ops@beeready.ing')).ok).toBe(true)
+    expect((await resolveSlipOrder(scopedEnv, VALID_ID, 'grant', 'Ops', null, fallback, 'slip-ops@beeready.ing')).ok).toBe(true)
+    expect((await fetchPassSlip(scopedEnv, 'pi_1234567890', fallback, 'slip-ops@beeready.ing')).ok).toBe(true)
+
+    expect(fallbackCalled).toBe(false)
+    expect(seen).toHaveLength(6)
+    for (const s of seen) {
+      expect(s.auth).toBe('Bearer slips-only-tok')
+      expect(s.op).toBe('slip-ops@beeready.ing')
+    }
   })
 })

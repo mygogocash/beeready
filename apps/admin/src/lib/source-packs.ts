@@ -6,14 +6,32 @@
  */
 import type { KeyedPack } from '@beeready/shared'
 
-import analyticJson from '../../../../content/packs/ocsc-a/analytic.v2.json'
-import civilJson from '../../../../content/packs/ocsc-a/civil.v2.json'
-import englishJson from '../../../../content/packs/ocsc-a/english.v2.json'
-import mock1Json from '../../../../content/packs/ocsc-a/mock-1.v2.json'
+const LOADERS: Readonly<Record<string, () => Promise<{ default: unknown }>>> = {
+  '/packs/ocsc-a/analytic.v2.json': () => import('../../../../content/packs/ocsc-a/analytic.v2.json'),
+  '/packs/ocsc-a/civil.v2.json': () => import('../../../../content/packs/ocsc-a/civil.v2.json'),
+  '/packs/ocsc-a/english.v2.json': () => import('../../../../content/packs/ocsc-a/english.v2.json'),
+  '/packs/ocsc-a/mock-1.v2.json': () => import('../../../../content/packs/ocsc-a/mock-1.v2.json'),
+}
 
-export const SOURCE_PACKS: Readonly<Record<string, KeyedPack>> = {
-  '/packs/ocsc-a/analytic.v2.json': analyticJson as unknown as KeyedPack,
-  '/packs/ocsc-a/civil.v2.json': civilJson as unknown as KeyedPack,
-  '/packs/ocsc-a/english.v2.json': englishJson as unknown as KeyedPack,
-  '/packs/ocsc-a/mock-1.v2.json': mock1Json as unknown as KeyedPack,
+export const SOURCE_PACK_PATHS: readonly string[] = Object.keys(LOADERS)
+
+const cache = new Map<string, Promise<KeyedPack>>()
+
+export function loadSourcePack(path: string): Promise<KeyedPack | undefined> {
+  const loader = Object.hasOwn(LOADERS, path) ? LOADERS[path] : undefined
+  if (!loader) return Promise.resolve(undefined)
+  let pending = cache.get(path)
+  if (!pending) {
+    pending = loader().then((m) => ((m as { default?: unknown }).default ?? m) as KeyedPack)
+    pending.catch(() => {
+      cache.delete(path)
+    })
+    cache.set(path, pending)
+  }
+  return pending
+}
+
+export async function loadSourcePacks(): Promise<Readonly<Record<string, KeyedPack>>> {
+  const entries = await Promise.all(SOURCE_PACK_PATHS.map(async (path) => [path, (await loadSourcePack(path))!] as const))
+  return Object.fromEntries(entries)
 }

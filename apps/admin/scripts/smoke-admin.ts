@@ -14,8 +14,10 @@
  */
 import { chromium, type APIResponse, type Route } from '@playwright/test'
 import assert from 'node:assert/strict'
-import { mkdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdtempSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const base = process.env.ADMIN_BASE_URL ?? 'https://beeready-admin-dev.myinternal.workers.dev'
@@ -44,8 +46,7 @@ async function readAccessHeaders(): Promise<Record<string, string>> {
 }
 
 const accessHeaders = isLocal ? {} : await readAccessHeaders()
-const screenshotDir = resolve('/tmp/beeready-admin-smoke')
-await mkdir(screenshotDir, { recursive: true })
+const screenshotDir = mkdtempSync(join(tmpdir(), 'beeready-admin-smoke-'))
 const offOrigin = (url: string) => !url.startsWith('data:') && !url.startsWith('blob:') && new URL(url).origin !== origin
 // Node-side request to the admin origin with the token; a redirect is returned, never followed.
 const accessGet = (path: string) => fetch(new URL(path, origin), { headers: accessHeaders, redirect: 'manual' })

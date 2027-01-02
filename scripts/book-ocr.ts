@@ -19,8 +19,9 @@
  *     [--dry-run] [--skip-safety-check]
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { cpus } from 'node:os';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpus, homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,6 +50,9 @@ const FORBIDDEN_REPO_TOP_DIRS = new Set([
   'packages',
   'scripts',
   'experiments',
+  'e2e',
+  'tools',
+  'measurements',
   '.github',
   '.git',
 ]);
@@ -674,25 +678,47 @@ function resolveEngine(requested: OcrEngineMode): ResolvedOcrEngine {
   );
 }
 
-function ensureVisionBinary(outDir: string): string | null {
+function resolveVisionCacheDir(): string {
+  const home = homedir();
+  const base = home ? join(home, '.cache', 'beeready-book-ocr') : join(tmpdir(), `beeready-book-ocr-${process.getuid?.() ?? process.pid}`);
+  mkdirSync(base, { recursive: true, mode: 0o700 });
+  const st = lstatSync(base);
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    throw new Error(`Refusing unsafe Vision helper cache path: ${base}`);
+  }
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) {
+    throw new Error(`Refusing Vision helper cache dir not owned by current user: ${base}`);
+  }
+  chmodSync(base, 0o700);
+  return base;
+}
+
+function ensureVisionBinary(): string | null {
   if (!hasCommand('swiftc')) return null;
-  const binDir = join(outDir, '.bin');
+  const binDir = resolveVisionCacheDir();
   const binPath = join(binDir, 'book-ocr-vision');
-  mkdirSync(binDir, { recursive: true });
 
   const needsCompile =
     !existsSync(binPath) || statSync(VISION_SWIFT_SCRIPT).mtimeMs > statSync(binPath).mtimeMs;
 
   if (needsCompile) {
     console.log('Compiling scripts/book-ocr-vision.swift for faster batch OCR...');
-    const compile = spawnSync('swiftc', ['-O', VISION_SWIFT_SCRIPT, '-o', binPath], {
-      encoding: 'utf8',
-    });
-    if (compile.status !== 0) {
-      console.warn(
-        `Warning: swiftc compilation failed, falling back to interpreted swift:\n${compile.stderr.trim()}`,
-      );
-      return null;
+    const tmpBin = join(binDir, `book-ocr-vision.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+    try {
+      const compile = spawnSync('swiftc', ['-O', VISION_SWIFT_SCRIPT, '-o', tmpBin], {
+        encoding: 'utf8',
+        timeout: DEFAULT_COMMAND_TIMEOUT_MS,
+      });
+      if (compile.error || compile.status !== 0) {
+        console.warn(
+          `Warning: swiftc compilation failed, falling back to interpreted swift:\n${compile.error?.message ?? compile.stderr.trim()}`,
+        );
+        return null;
+      }
+      chmodSync(tmpBin, 0o700);
+      renameSync(tmpBin, binPath);
+    } finally {
+      if (existsSync(tmpBin)) rmSync(tmpBin, { force: true });
     }
   }
   return binPath;
@@ -701,17 +727,42 @@ function ensureVisionBinary(outDir: string): string | null {
 export const DEFAULT_OCR_CONCURRENCY = Math.max(1, Math.min(4, cpus().length || 2));
 
 const MAX_OUTPUT_BYTES = 20 * 1024 * 1024;
+const MAX_STDERR_BYTES = 1024 * 1024;
+const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
 
-function runCommandAsync(cmd: string, args: string[], label: string): Promise<string> {
+export function writeFileAtomic(targetPath: string, content: string): void {
+  const dir = dirname(targetPath);
+  const tmpPath = join(dir, `.${basename(targetPath)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+  try {
+    writeFileSync(tmpPath, content, 'utf8');
+    renameSync(tmpPath, targetPath);
+  } catch (err) {
+    if (existsSync(tmpPath)) rmSync(tmpPath, { force: true });
+    throw err;
+  }
+}
+
+export function runCommandAsync(
+  cmd: string,
+  args: string[],
+  label: string,
+  timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
+): Promise<string> {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
+    let stderrBytes = 0;
     let settled = false;
+    const timer = setTimeout(() => {
+      child.kill();
+      fail(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       rejectPromise(err);
     };
 
@@ -725,14 +776,17 @@ function runCommandAsync(cmd: string, args: string[], label: string): Promise<st
       stdoutChunks.push(chunk);
     });
     child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderrChunks.reduce((n, b) => n + b.length, 0) < 1024 * 1024) {
-        stderrChunks.push(chunk);
+      if (stderrBytes < MAX_STDERR_BYTES) {
+        const keep = chunk.subarray(0, MAX_STDERR_BYTES - stderrBytes);
+        stderrChunks.push(keep);
+        stderrBytes += keep.length;
       }
     });
     child.on('error', (err) => fail(new Error(`${label} failed to spawn: ${err.message}`)));
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       const stdout = Buffer.concat(stdoutChunks).toString('utf8');
       const stderr = Buffer.concat(stderrChunks).toString('utf8');
       if (code !== 0) {
@@ -813,6 +867,245 @@ async function runOcr(imagePath: string, engine: ResolvedOcrEngine, visionBinary
     [imagePath, 'stdout', '-l', 'tha+eng'],
     `Tesseract OCR for ${imagePath}`,
   );
+}
+
+export interface VisionBatchResult {
+  path: string;
+  text: string;
+  error: string | null;
+}
+
+export interface VisionBatchOptions {
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+  onProgress?: (completed: number, total: number) => void;
+}
+
+function parseVisionBatchLine(line: string, lineNumber: number): VisionBatchResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch (err) {
+    throw new Error(`Invalid Vision batch JSON on line ${lineNumber}: ${(err as Error).message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Vision batch JSON on line ${lineNumber} must be an object`);
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (typeof obj.path !== 'string' || obj.path.length === 0) {
+    throw new Error(`Vision batch JSON on line ${lineNumber} missing string "path"`);
+  }
+  if (typeof obj.text !== 'string') {
+    throw new Error(`Vision batch JSON on line ${lineNumber} missing string "text"`);
+  }
+  if (obj.error !== null && obj.error !== undefined && typeof obj.error !== 'string') {
+    throw new Error(`Vision batch JSON on line ${lineNumber} has invalid "error" field`);
+  }
+  return {
+    path: obj.path,
+    text: obj.text,
+    error: obj.error ?? null,
+  };
+}
+
+export function parseVisionBatchOutput(
+  rawStdout: string,
+  expectedPaths: readonly string[],
+): Map<string, VisionBatchResult> {
+  const byPath = new Map<string, VisionBatchResult>();
+  const expectedSet = new Set(expectedPaths);
+  const lines = rawStdout.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!.trim();
+    if (!line) continue;
+    const entry = parseVisionBatchLine(line, i + 1);
+    if (!expectedSet.has(entry.path)) {
+      throw new Error(`Vision batch returned unexpected path: ${entry.path}`);
+    }
+    if (byPath.has(entry.path)) {
+      throw new Error(`Vision batch returned duplicate result for path: ${entry.path}`);
+    }
+    byPath.set(entry.path, entry);
+  }
+
+  for (const path of expectedPaths) {
+    if (!byPath.has(path)) {
+      throw new Error(`Vision batch missing result for path: ${path}`);
+    }
+  }
+  return byPath;
+}
+
+export function runVisionBatchAsync(
+  cmd: string,
+  args: string[],
+  imagePaths: readonly string[],
+  options: VisionBatchOptions = {},
+): Promise<VisionBatchResult[]> {
+  if (imagePaths.length === 0) return Promise.resolve([]);
+  for (const path of imagePaths) {
+    if (path.includes('\n') || path.includes('\r')) {
+      return Promise.reject(new Error(`Image path cannot contain newline characters: ${JSON.stringify(path)}`));
+    }
+  }
+  const uniqueCount = new Set(imagePaths).size;
+  if (uniqueCount !== imagePaths.length) {
+    return Promise.reject(new Error('Vision batch input paths must be unique'));
+  }
+
+  const timeoutMs = options.timeoutMs ?? Math.max(DEFAULT_COMMAND_TIMEOUT_MS, imagePaths.length * 30_000);
+  const maxOutputBytes =
+    options.maxOutputBytes ?? Math.min(256 * 1024 * 1024, Math.max(MAX_OUTPUT_BYTES, imagePaths.length * 512 * 1024));
+
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const expectedSet = new Set(imagePaths);
+    const byPath = new Map<string, VisionBatchResult>();
+    const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let pendingLine = '';
+    let lineCount = 0;
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      child.kill();
+      fail(new Error(`Vision batch OCR timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      rejectPromise(err);
+    };
+
+    const consumeLine = (rawLine: string) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      lineCount += 1;
+      const entry = parseVisionBatchLine(line, lineCount);
+      if (!expectedSet.has(entry.path)) {
+        throw new Error(`Vision batch returned unexpected path: ${entry.path}`);
+      }
+      if (byPath.has(entry.path)) {
+        throw new Error(`Vision batch returned duplicate result for path: ${entry.path}`);
+      }
+      byPath.set(entry.path, entry);
+      options.onProgress?.(byPath.size, imagePaths.length);
+    };
+
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => {
+      if (settled) return;
+      stdoutBytes += Buffer.byteLength(chunk, 'utf8');
+      if (stdoutBytes > maxOutputBytes) {
+        child.kill();
+        fail(new Error(`Vision batch OCR exceeded maxBuffer (${maxOutputBytes} bytes)`));
+        return;
+      }
+      pendingLine += chunk;
+      const parts = pendingLine.split(/\r?\n/);
+      pendingLine = parts.pop() ?? '';
+      try {
+        for (const part of parts) consumeLine(part);
+      } catch (err) {
+        child.kill();
+        fail(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderrBytes < MAX_STDERR_BYTES) {
+        const keep = chunk.subarray(0, MAX_STDERR_BYTES - stderrBytes);
+        stderrChunks.push(keep);
+        stderrBytes += keep.length;
+      }
+    });
+
+    // Swallow EPIPE on early exit; the close handler surfaces the exit status and stderr.
+    child.stdin?.on('error', () => {});
+    child.on('error', (err) => fail(new Error(`Vision batch OCR failed to spawn: ${err.message}`)));
+    child.on('close', (code) => {
+      if (settled) return;
+      try {
+        if (pendingLine.trim()) consumeLine(pendingLine);
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
+      if (code !== 0) {
+        fail(new Error(`Vision batch OCR exited ${code}${stderr ? `: ${stderr}` : ''}`));
+        return;
+      }
+      for (const path of imagePaths) {
+        if (!byPath.has(path)) {
+          fail(new Error(`Vision batch missing result for path: ${path}${stderr ? ` (${stderr})` : ''}`));
+          return;
+        }
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolvePromise(imagePaths.map((path) => byPath.get(path)!));
+    });
+
+    child.stdin?.end(`${imagePaths.join('\n')}\n`, 'utf8');
+  });
+}
+
+export interface VisionBatchFallbackDeps {
+  runBatch: (paths: readonly string[]) => Promise<VisionBatchResult[]>;
+  runSingle: (path: string) => Promise<string>;
+  concurrency?: number;
+  onFallback?: (reason: string) => void;
+  onProgress?: (completed: number, total: number) => void;
+}
+
+export async function runVisionBatchWithFallback(
+  imagePaths: readonly string[],
+  deps: VisionBatchFallbackDeps,
+): Promise<string[]> {
+  if (imagePaths.length === 0) return [];
+  const concurrency = deps.concurrency ?? DEFAULT_OCR_CONCURRENCY;
+  if (imagePaths.length === 1) {
+    const text = await deps.runSingle(imagePaths[0]!);
+    deps.onProgress?.(1, 1);
+    return [text];
+  }
+
+  let batchResults: VisionBatchResult[];
+  try {
+    batchResults = await deps.runBatch(imagePaths);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    deps.onFallback?.(reason);
+    let completed = 0;
+    return mapWithConcurrency(imagePaths, concurrency, async (path) => {
+      const text = await deps.runSingle(path);
+      completed += 1;
+      deps.onProgress?.(completed, imagePaths.length);
+      return text;
+    });
+  }
+
+  const byPath = new Map(batchResults.map((entry) => [entry.path, entry]));
+  const missingOrErrored = imagePaths.filter((path) => {
+    const entry = byPath.get(path);
+    return !entry || (entry.error !== null && entry.error !== '');
+  });
+
+  if (missingOrErrored.length === 0) {
+    return imagePaths.map((path) => byPath.get(path)!.text);
+  }
+
+  deps.onFallback?.(
+    `${missingOrErrored.length} page(s) failed in Vision batch mode; retrying those pages individually`,
+  );
+  const retried = await mapWithConcurrency(missingOrErrored, concurrency, (path) => deps.runSingle(path));
+  const retryByPath = new Map(missingOrErrored.map((path, idx) => [path, retried[idx]!]));
+  return imagePaths.map((path) => (retryByPath.has(path) ? retryByPath.get(path)! : byPath.get(path)!.text));
 }
 
 function parseCliArgs(argv: string[]): CliOptions {
@@ -936,49 +1229,73 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (heicCount > 0 && !hasCommand('sips')) {
+  if (heicCount > 0 && engine !== 'vision' && !hasCommand('sips')) {
     throw new Error('HEIC/HEIF photos detected, but macOS `sips` is not available.');
   }
 
   mkdirSync(outCheck.resolvedPath, { recursive: true });
-  const visionBinary = engine === 'vision' ? ensureVisionBinary(outCheck.resolvedPath) : null;
+  const visionBinary = engine === 'vision' ? ensureVisionBinary() : null;
 
   for (const group of groups) {
+    const useVisionBatch = engine === 'vision' && group.files.length > 1;
     console.log(
-      `\nProcessing "${group.book}" (${group.files.length} pages, concurrency=${DEFAULT_OCR_CONCURRENCY})...`,
-    );
-    let completed = 0;
-    const processed = await mapWithConcurrency(
-      group.files,
-      DEFAULT_OCR_CONCURRENCY,
-      async (relFile, i) => {
-        const pageNumber = i + 1;
-        const originalFilename = posix.basename(relFile);
-        const srcPath = join(inCheck.resolvedPath, relFile);
-        const ocrInputPath = await convertHeicIfNeeded(srcPath, group.book, pageNumber, outCheck.resolvedPath);
-        const text = await runOcr(ocrInputPath, engine as ResolvedOcrEngine, visionBinary);
-
-        completed += 1;
-        if (completed % 25 === 0 || completed === group.files.length) {
-          console.log(`  [${group.book}] ${completed}/${group.files.length}`);
-        }
-
-        return {
-          page: { page: pageNumber, filename: originalFilename, text } satisfies PageRecord,
-          block: formatPageBlock(pageNumber, originalFilename, text),
-        };
-      },
+      useVisionBatch
+        ? `\nProcessing "${group.book}" (${group.files.length} pages, Vision batch mode)...`
+        : `\nProcessing "${group.book}" (${group.files.length} pages, concurrency=${DEFAULT_OCR_CONCURRENCY})...`,
     );
 
-    const pages = processed.map((item) => item.page);
-    const blocks = processed.map((item) => item.block);
+    const logProgress = (completed: number, total: number) => {
+      if (completed % 25 === 0 || completed === total) {
+        console.log(`  [${group.book}] ${completed}/${total}`);
+      }
+    };
+
+    let texts: string[];
+    if (useVisionBatch) {
+      const srcPaths = group.files.map((relFile) => join(inCheck.resolvedPath, relFile));
+      const batchCmd = visionBinary ?? 'swift';
+      const batchArgs = visionBinary ? ['--batch-stdin'] : [VISION_SWIFT_SCRIPT, '--batch-stdin'];
+      texts = await runVisionBatchWithFallback(srcPaths, {
+        concurrency: DEFAULT_OCR_CONCURRENCY,
+        onProgress: logProgress,
+        onFallback: (reason) => console.warn(`  [${group.book}] Vision batch fallback: ${reason}`),
+        runBatch: (paths) => runVisionBatchAsync(batchCmd, batchArgs, paths, { onProgress: logProgress }),
+        runSingle: (path) => runOcr(path, 'vision', visionBinary),
+      });
+    } else {
+      let completed = 0;
+      texts = await mapWithConcurrency(
+        group.files,
+        DEFAULT_OCR_CONCURRENCY,
+        async (relFile, i) => {
+          const pageNumber = i + 1;
+          const srcPath = join(inCheck.resolvedPath, relFile);
+          const ocrInputPath =
+            engine === 'vision'
+              ? srcPath
+              : await convertHeicIfNeeded(srcPath, group.book, pageNumber, outCheck.resolvedPath);
+          const text = await runOcr(ocrInputPath, engine as ResolvedOcrEngine, visionBinary);
+
+          completed += 1;
+          logProgress(completed, group.files.length);
+          return text;
+        },
+      );
+    }
+
+    const pages: PageRecord[] = group.files.map((relFile, i) => ({
+      page: i + 1,
+      filename: posix.basename(relFile),
+      text: texts[i] ?? '',
+    }));
+    const blocks = pages.map((page) => formatPageBlock(page.page, page.filename, page.text));
 
     const txtPath = join(outCheck.resolvedPath, `${group.book}.txt`);
     const indexPath = join(outCheck.resolvedPath, `${group.book}-index.json`);
     const index = buildChapterIndex(group.book, pages);
 
-    writeFileSync(txtPath, `${blocks.join('\n')}\n`, 'utf8');
-    writeFileSync(indexPath, `${JSON.stringify(index, null, 2)}\n`, 'utf8');
+    writeFileAtomic(txtPath, `${blocks.join('\n')}\n`);
+    writeFileAtomic(indexPath, `${JSON.stringify(index, null, 2)}\n`);
 
     console.log(
       `Wrote ${txtPath} and ${indexPath} (${index.headings.length} candidate headings).`,

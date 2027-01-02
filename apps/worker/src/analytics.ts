@@ -17,8 +17,23 @@ const ANALYTICS_ID_LABEL = 'beeready/analytics-id/v1';
  * user ID without the secret, and unrelated to the email or name. Rotating BETTER_AUTH_SECRET gives
  * every learner a new analytics ID.
  */
-export async function analyticsId(secret: string, seed: string): Promise<string> {
+const keyCache = new Map<string, CryptoKey>();
+const MAX_KEY_CACHE = 2;
+
+async function hmacKeyFor(secret: string): Promise<CryptoKey> {
+  const cached = keyCache.get(secret);
+  if (cached) return cached;
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  if (keyCache.size >= MAX_KEY_CACHE) {
+    const oldest = keyCache.keys().next().value;
+    if (oldest !== undefined) keyCache.delete(oldest);
+  }
+  keyCache.set(secret, key);
+  return key;
+}
+
+export async function analyticsId(secret: string, seed: string): Promise<string> {
+  const key = await hmacKeyFor(secret);
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(`${ANALYTICS_ID_LABEL}:${seed}`)));
   return Array.from(mac.subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
 }

@@ -1,5 +1,11 @@
+import type { NoticeQueueMessage } from './notices';
+
 export interface Env {
   DB: D1Database;
+  /** Optional "on": route read-only D1 lookups through D1 Sessions API (first-unconstrained). */
+  D1_READ_REPLICATION?: string;
+  /** Optional Cloudflare Queue for asynchronous scheduled notice fan-out. */
+  NOTICE_QUEUE?: Queue<NoticeQueueMessage>;
   /** Private R2 bucket holding the live ครูผู้ช่วย question bank and flashcards (optional: falls back to bundled content). */
   KRU_CONTENT_R2?: R2Bucket;
   /** Absent in the Vitest runtime, which does not serve static assets. */

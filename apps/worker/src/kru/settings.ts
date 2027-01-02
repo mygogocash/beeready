@@ -64,14 +64,28 @@ export function parseSetting(
   return null;
 }
 
-let dates: OfficialDate[] | null = null;
-let fullSets: Map<string, FullSetTime> = new Map();
-let pricing: Pricing | null = null;
-let promo: PromoSetting | null = null;
-let sessions: SessionSetting | null = null;
-let learning: LearningSetting | null = null;
+interface SettingsSnapshot {
+  readonly dates: readonly OfficialDate[] | null;
+  readonly fullSets: ReadonlyMap<string, FullSetTime>;
+  readonly pricing: Pricing | null;
+  readonly promo: PromoSetting | null;
+  readonly sessions: SessionSetting | null;
+  readonly learning: LearningSetting | null;
+}
+
+const EMPTY_SNAPSHOT: SettingsSnapshot = Object.freeze({
+  dates: null,
+  fullSets: new Map<string, FullSetTime>(),
+  pricing: null,
+  promo: null,
+  sessions: null,
+  learning: null,
+});
+
+let snapshot: SettingsSnapshot = EMPTY_SNAPSHOT;
 let loadedAt = 0;
 let settingsGen = 0;
+let settingsRev = 0;
 const TTL_MS = 30_000;
 
 /**
@@ -107,13 +121,16 @@ export async function loadSettings(db: D1Database, now = Date.now()) {
       else if (row.key === 'full-sets') nextSets = new Map((parsed as FullSetTime[]).map((t) => [t.setId, t]));
     }
     if (gen === settingsGen) {
-      dates = nextDates;
-      fullSets = nextSets;
-      pricing = nextPricing;
-      promo = nextPromo;
-      sessions = nextSessions;
-      learning = nextLearning;
+      snapshot = Object.freeze({
+        dates: nextDates,
+        fullSets: nextSets,
+        pricing: nextPricing,
+        promo: nextPromo,
+        sessions: nextSessions,
+        learning: nextLearning,
+      });
       loadedAt = now;
+      settingsRev++;
     }
   } catch {
     if (gen === settingsGen) loadedAt = now - TTL_MS + 5_000; // try again in 5 s
@@ -122,32 +139,36 @@ export async function loadSettings(db: D1Database, now = Date.now()) {
 
 export const forgetSettings = () => {
   settingsGen++;
+  settingsRev++;
   loadedAt = 0;
 };
 
+/** Monotonic generation incremented on every settings snapshot reload or invalidation (for cache/ETag keys). */
+export const getSettingsGen = (): number => settingsRev;
+
 /** The free-period numbers saved in the admin, or null (then the Worker's own variables apply). */
-export const savedPromo = (): PromoSetting | null => promo;
+export const savedPromo = (): PromoSetting | null => snapshot.promo;
 export { DEFAULT_PROMO, DEFAULT_SESSIONS, DEFAULT_LEARNING };
 
 /** The pass prices set in the admin (the built-in ones until then). */
-export const activePricing = (): Pricing => pricing ?? DEFAULT_PRICING;
+export const activePricing = (): Pricing => snapshot.pricing ?? DEFAULT_PRICING;
 
 /** How many devices may be signed in to one account at once (admin setting, built-in 2). */
-export const maxDevices = (): number => (sessions ?? DEFAULT_SESSIONS).maxDevices;
+export const maxDevices = (): number => (snapshot.sessions ?? DEFAULT_SESSIONS).maxDevices;
 
 /** Daily practice size and per-subject pass thresholds set in the admin (built-in defaults until then). */
-export const activeLearning = (): LearningSetting => learning ?? DEFAULT_LEARNING;
+export const activeLearning = (): LearningSetting => snapshot.learning ?? DEFAULT_LEARNING;
 
 /**
  * Only dates the team has confirmed from an official announcement (L, 2026-12-22: "only launch based on
  * the official announcement"). Draft or placeholder dates stay in the admin and never reach learners:
  * the calendar, the countdown, the reminders and the landing page all read this.
  */
-export const activeOfficialDates = (): OfficialDate[] => (dates ?? OFFICIAL_DATES).filter((d) => d.confirmed);
+export const activeOfficialDates = (): OfficialDate[] => (snapshot.dates ?? OFFICIAL_DATES).filter((d) => d.confirmed);
 
 /** A full set's time as set in the admin (the catalog's own for a set with no setting). */
 export function withSetting(info: KruSetInfo): KruSetInfo {
-  const t = info.kind === 'full' ? fullSets.get(info.id) : undefined;
+  const t = info.kind === 'full' ? snapshot.fullSets.get(info.id) : undefined;
   return t ? { ...info, minutes: t.minutes, minutesConfirmed: t.confirmed } : info;
 }
 

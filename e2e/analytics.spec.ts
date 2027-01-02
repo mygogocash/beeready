@@ -51,6 +51,10 @@ async function shot(page: Page, name: string) {
   if (dir) await page.screenshot({ path: `${dir}/${test.info().project.name}-${name}.png`, fullPage: false });
 }
 
+async function flushFrames(page: Page) {
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+}
+
 interface Captured {
   event: string;
   properties: Record<string, unknown>;
@@ -294,7 +298,8 @@ test.describe('consent', () => {
     await page.reload();
     await expect(id(page, 'ranking')).toBeVisible();
     await expect(id(page, 'consent-banner')).toHaveCount(0);
-    await page.waitForTimeout(1500);
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+    await flushFrames(page);
 
     expect(rec.posthogRequests).toEqual([]);
     expect(await loadedPosthog(page, rec)).toBe(false);
@@ -305,13 +310,24 @@ test.describe('consent', () => {
 
   test('a lesson begun before the account is known is still counted when finished', async ({ page }) => {
     const rec = await record(page, { posthog: true });
-    // A slow connection: the first answer about the account comes after the lesson has started.
+    // A slow connection: hold /api/me until the lesson has started.
+    let holdMe = true;
+    let releaseMe!: () => void;
+    const meGate = new Promise<void>((r) => (releaseMe = r));
     await page.route('**/api/me', async (route) => {
-      await new Promise((r) => setTimeout(r, 1500));
+      if (holdMe) await meGate;
       await route.continue();
     });
-    await onboard(page, () => id(page, 'consent-accept').click());
-    await playLesson(page);
+    try {
+      await onboard(page, () => id(page, 'consent-accept').click());
+      await id(page, 'unit-start').first().click();
+      await expect(page).toHaveURL(/\/lesson\?unit=/);
+      await flushFrames(page);
+    } finally {
+      holdMe = false;
+      releaseMe();
+    }
+    await finishLesson(page);
     await expect.poll(() => rec.events.some((e) => e.event === 'lesson_done'), { timeout: 20_000 }).toBe(true);
   });
 
@@ -402,6 +418,7 @@ test.describe('consent', () => {
   });
 
   test('withdrawing consent in ฉัน → ความเป็นส่วนตัว stops PostHog', async ({ page }) => {
+    await page.clock.install();
     const rec = await record(page, { posthog: true });
     await onboard(page, () => id(page, 'consent-accept').click());
     await id(page, 'tab-ranking').click();
@@ -414,20 +431,22 @@ test.describe('consent', () => {
     await shot(page, 'consent-03-me-privacy');
     await id(page, 'privacy-choice-essential').click();
     await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
-    const withdrawnAt = Date.now();
+    const withdrawnAt = await page.evaluate(() => Date.now());
     // PostHog's identity on this device is gone (only its opt-out flag stays).
     await expect
       .poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ph_'))))
       .toEqual([]);
-    // A batch of events from before the withdrawal may still be on its way: let it land.
-    await page.waitForTimeout(3500);
+    // A batch of events from before the withdrawal may still be on its way: flush pending timers.
+    await page.clock.fastForward(3500);
+    await flushFrames(page);
     const sentBefore = rec.posthogRequests.length;
 
     await id(page, 'tab-ranking').click();
     await expect(id(page, 'ranking')).toBeVisible();
     await id(page, 'tab-learn').click();
     await playLesson(page);
-    await page.waitForTimeout(4000);
+    await page.clock.fastForward(4000);
+    await flushFrames(page);
     expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
     // Nothing that happened after the withdrawal was ever sent.
     for (const e of rec.events) {
@@ -440,7 +459,8 @@ test.describe('consent', () => {
     const fresh = await record(page, { posthog: true });
     await page.goto('/?app=gp'); // "/" is the landing page now; the ก.พ. app's home is /?app=gp
     await expect(id(page, 'tab-learn')).toBeVisible();
-    await page.waitForTimeout(1500);
+    await page.clock.fastForward(1500);
+    await flushFrames(page);
     expect(fresh.posthogRequests).toEqual([]);
     expect(await loadedPosthog(page, fresh)).toBe(false);
   });
@@ -449,7 +469,8 @@ test.describe('consent', () => {
     const rec = await record(page, { posthog: false });
     await onboard(page, () => id(page, 'consent-accept').click());
     await playLesson(page);
-    await page.waitForTimeout(1500);
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+    await flushFrames(page);
     expect(rec.posthogRequests).toEqual([]);
     expect(await loadedPosthog(page, rec)).toBe(false);
   });
@@ -466,6 +487,7 @@ test.describe('consent', () => {
   });
 
   test('withdrawing consent in another tab stops this one too', async ({ page }) => {
+    await page.clock.install();
     const rec = await record(page, { posthog: true });
     await onboard(page, () => id(page, 'consent-accept').click());
     await id(page, 'tab-ranking').click();
@@ -476,17 +498,19 @@ test.describe('consent', () => {
     await other.goto('/me');
     await id(other, 'privacy-choice-essential').click();
     await expect(id(other, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
-    const withdrawnAt = Date.now();
+    const withdrawnAt = await page.evaluate(() => Date.now());
     await other.close();
 
     // The first tab learns it from the storage event: its ฉัน shows the new choice.
     await id(page, 'tab-me').click();
     await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
-    await page.waitForTimeout(3500);
+    await page.clock.fastForward(3500);
+    await flushFrames(page);
     const sentBefore = rec.posthogRequests.length;
     await id(page, 'tab-learn').click();
     await playLesson(page);
-    await page.waitForTimeout(4000);
+    await page.clock.fastForward(4000);
+    await flushFrames(page);
     expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
     expect(rec.events.filter((e) => e.event === 'lesson_start' || e.event === 'lesson_done')).toEqual([]);
     for (const e of rec.events) {
@@ -496,6 +520,7 @@ test.describe('consent', () => {
   });
 
   test('withdrawing while posthog-js is still downloading never starts it (even opted in before)', async ({ page }) => {
+    await page.clock.install();
     // An earlier visit: accepted (PostHog running), then withdrew, which leaves PostHog's opt-out
     // flag on the device.
     const first = await record(page, { posthog: true });
@@ -518,14 +543,17 @@ test.describe('consent', () => {
     await id(page, 'privacy-choice-essential').click();
     await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
     chunk.release();
-    await page.waitForTimeout(1000);
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+    await flushFrames(page);
     await id(page, 'tab-learn').click();
     await playLesson(page);
-    await page.waitForTimeout(3000);
+    await page.clock.fastForward(3000);
+    await flushFrames(page);
     expect(rec.posthogRequests).toEqual([]);
   });
 
   test('a tab that could not save its own choice still follows a withdrawal from another tab', async ({ page }) => {
+    await page.clock.install();
     // This tab's storage refuses the consent record (e.g. full): its "ยอมรับทั้งหมด" holds in memory.
     await page.addInitScript((key) => {
       const setItem = Storage.prototype.setItem;
@@ -548,11 +576,13 @@ test.describe('consent', () => {
 
     await id(page, 'tab-me').click();
     await expect(id(page, 'privacy-choice-essential')).toHaveAttribute('aria-checked', 'true');
-    await page.waitForTimeout(3500);
+    await page.clock.fastForward(3500);
+    await flushFrames(page);
     const sentBefore = rec.posthogRequests.length;
     await id(page, 'tab-learn').click();
     await playLesson(page);
-    await page.waitForTimeout(3000);
+    await page.clock.fastForward(3000);
+    await flushFrames(page);
     expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
   });
 
@@ -580,7 +610,8 @@ test.describe('consent', () => {
     const fresh = await record(page, { posthog: true });
     await page.reload();
     await expect(id(page, 'consent-banner')).toBeVisible();
-    await page.waitForTimeout(1500);
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+    await flushFrames(page);
     expect(fresh.posthogRequests).toEqual([]);
     expect(await loadedPosthog(page, fresh)).toBe(false);
   });
@@ -629,6 +660,7 @@ test.describe('consent', () => {
   });
 
   test('a set scored after a session change is never counted for the next account', async ({ page }) => {
+    await page.clock.install();
     const rec = await record(page, { posthog: true });
     await onboard(page, () => id(page, 'consent-accept').click());
     await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
@@ -683,7 +715,8 @@ test.describe('consent', () => {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await id(page, 'tab-ranking').click();
     await expect.poll(() => rec.events.some((e) => e.distinct_id === second || e.properties.distinct_id === second), { timeout: 20_000 }).toBe(true);
-    await page.waitForTimeout(3000);
+    await page.clock.fastForward(3000);
+    await flushFrames(page);
     expect(rec.events.filter((e) => e.event === 'mock_submit' && e.properties.distinct_id !== first).map((e) => e.properties.distinct_id)).toEqual([]);
     for (const e of rec.events) expect([first, second], e.event).toContain(e.properties.distinct_id);
   });
@@ -756,7 +789,7 @@ test.describe('consent', () => {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     const second = await replacementId(page, first);
     await expect.poll(async () => ((await storedUserId(page)) ?? userA) !== userA).toBe(true);
-    await page.waitForTimeout(500);
+    await flushFrames(page);
     release();
     await id(page, 'report-close').click();
     await finishLesson(page);
@@ -887,7 +920,8 @@ test.describe('consent', () => {
     release();
     // The held answer, then the sync the reset started.
     await expect.poll(() => answered, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-    await page.waitForTimeout(1500);
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+    await flushFrames(page);
     expect(profileWrites).toEqual([]);
     expect(((await (await page.request.get('/api/progress')).json()) as { profile: unknown }).profile).toBeNull();
     expect(await page.evaluate(() => localStorage.getItem('bee.profile.v1'))).toBeNull();
@@ -895,6 +929,7 @@ test.describe('consent', () => {
   });
 
   test('events from before a session change this tab only observed never go out under the next account', async ({ page }) => {
+    await page.clock.install();
     const rec = await record(page, { posthog: true });
     let failIds = true;
     await page.route('**/api/analytics/id', async (route) => {
@@ -915,7 +950,8 @@ test.describe('consent', () => {
     await idFetched;
     await id(page, 'tab-ranking').click();
     await expect.poll(() => rec.events.some((e) => e.event === 'ranking_view'), { timeout: 20_000 }).toBe(true);
-    await page.waitForTimeout(1500);
+    await page.clock.fastForward(1500);
+    await flushFrames(page);
 
     // B's events only, under B's ID: nothing of A's onboarding or lesson.
     const previous = ['onboarding_step', 'onboarding_done', 'lesson_start', 'lesson_done'];
@@ -926,6 +962,7 @@ test.describe('consent', () => {
 
   for (const change of ['turned off', 'moved to another host'] as const) {
     test(`an open page stops when PostHog is ${change}`, async ({ page }) => {
+      await page.clock.install();
       const rec = await record(page, { posthog: true });
       await onboard(page, () => id(page, 'consent-accept').click());
       await expect.poll(() => rec.events.some((e) => e.event === 'onboarding_done'), { timeout: 20_000 }).toBe(true);
@@ -944,10 +981,12 @@ test.describe('consent', () => {
       const features = page.waitForResponse('**/api/features');
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await features;
-      await page.waitForTimeout(3500);
+      await page.clock.fastForward(3500);
+      await flushFrames(page);
       const sentBefore = rec.posthogRequests.length;
       await playLesson(page);
-      await page.waitForTimeout(3000);
+      await page.clock.fastForward(3000);
+      await flushFrames(page);
       expect(rec.posthogRequests.slice(sentBefore)).toEqual([]);
     });
   }

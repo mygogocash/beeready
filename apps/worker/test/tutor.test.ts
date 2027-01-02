@@ -340,24 +340,42 @@ describe("POST /api/tutor", () => {
 		expect(await cachedRows("ana-003")).toHaveLength(1);
 	});
 
-	it("does not cache a failure: refusals, cut-off and malformed replies, and API errors", async () => {
+	it("does not cache a failure and cools down refused/truncated/invalid_output for 5 minutes (not upstream)", async () => {
 		const ip = newIp();
 		const log = vi.spyOn(console, "log");
-		const guest = await guestWhoChecked("ana-005");
-		const failures: Reply[] = [
-			() => Response.json({ type: "error", error: { type: "invalid_request_error", message: "test" } }, { status: 400 }),
-			() => claudeReply("", { stopReason: "refusal" }),
-			() => claudeReply("ข้อความที่ถูกตัดกลางคัน ยาวพอสำหรับการตรวจ", { stopReason: "max_tokens" }),
-			() => claudeReply("", { raw: "นี่ไม่ใช่ JSON" }),
-			() => claudeReply("สั้น"),
-			() => claudeReply("", { raw: JSON.stringify({ text: "ไม่มีธง agrees_with_key ในคำตอบนี้" }) }),
+		const guest = await signInGuest();
+		const upstreamQ = "ana-005";
+		await check(guest, upstreamQ);
+		reply = () => Response.json({ type: "error", error: { type: "invalid_request_error", message: "test" } }, { status: 400 });
+		const upRes = await askTutor(guest, upstreamQ, "explain", ip);
+		expect(upRes.status).toBe(502);
+		expect(upRes.body).toEqual({ error: "tutor_unavailable" });
+		expect(await cachedRows(upstreamQ)).toEqual([]);
+		// Upstream errors do not trigger cooldown: the next request succeeds.
+		reply = (call) => claudeReply(textFor(call.body));
+		expect((await askTutor(guest, upstreamQ, "explain", ip)).status).toBe(200);
+		expect(await cachedRows(upstreamQ)).toHaveLength(1);
+
+		const cases: { q: string; kind: TutorKind; reason: string; reply: Reply }[] = [
+			{ q: "eng-001", kind: "explain", reason: "refused", reply: () => claudeReply("", { stopReason: "refusal" }) },
+			{ q: "eng-002", kind: "explain", reason: "truncated", reply: () => claudeReply("ข้อความที่ถูกตัดกลางคัน ยาวพอสำหรับการตรวจ", { stopReason: "max_tokens" }) },
+			{ q: "eng-003", kind: "explain", reason: "invalid_output", reply: () => claudeReply("", { raw: "นี่ไม่ใช่ JSON" }) },
+			{ q: "eng-004", kind: "explain", reason: "invalid_output", reply: () => claudeReply("สั้น") },
+			{ q: "eng-005", kind: "explain", reason: "invalid_output", reply: () => claudeReply("", { raw: JSON.stringify({ text: "ไม่มีธง agrees_with_key ในคำตอบนี้" }) }) },
 		];
-		for (const failure of failures) {
-			reply = failure;
-			const res = await askTutor(guest, "ana-005", "explain", ip);
-			expect(res.status).toBe(502);
+		for (const item of cases) {
+			await check(guest, item.q);
+			reply = item.reply;
+			const callsBefore = calls.length;
+			const res = await askTutor(guest, item.q, item.kind, ip);
+			expect(res.status, item.q).toBe(502);
 			expect(res.body).toEqual({ error: "tutor_unavailable" });
-			expect(await cachedRows("ana-005")).toEqual([]);
+			expect(await cachedRows(item.q)).toEqual([]);
+			expect(calls.length).toBe(callsBefore + 1);
+			// Repeated tap hits the 5-min cooldown without calling Claude again.
+			const again = await askTutor(guest, item.q, item.kind, ip);
+			expect(again.status, `${item.q} cooldown`).toBe(502);
+			expect(calls.length).toBe(callsBefore + 1);
 		}
 		expect(logged(log, "tutor_failed").map((l) => l.reason)).toEqual([
 			"upstream",
@@ -368,11 +386,6 @@ describe("POST /api/tutor", () => {
 			"invalid_output",
 		]);
 		expect(logged(log, "tutor_failed")[0]).toMatchObject({ status: 400 });
-
-		// The next request generates normally.
-		reply = (call) => claudeReply(textFor(call.body));
-		expect((await askTutor(guest, "ana-005", "explain", ip)).status).toBe(200);
-		expect(await cachedRows("ana-005")).toHaveLength(1);
 	});
 
 	it("keeps a text that says it is unsure, flagged for an editor", async () => {

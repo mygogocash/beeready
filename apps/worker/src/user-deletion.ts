@@ -92,9 +92,14 @@ function enqueuePurge(db: D1Database, userId: string, now: number): D1PreparedSt
 
 /** After a successful guest transfer, retire the identity before erasing its progress object. */
 export async function retireLinkedGuest(db: D1Database, progress: DurableObjectNamespace<UserProgress>, userId: string): Promise<void> {
-  await db.batch([enqueuePurge(db, userId, Date.now()), ...deleteUsersStatements(db, '?', [userId])]);
+  const [kruRes] = await db.batch([
+    db.prepare(`SELECT 1 AS x FROM kru_learner WHERE user_id = ?`).bind(userId),
+    enqueuePurge(db, userId, Date.now()),
+    ...deleteUsersStatements(db, '?', [userId]),
+  ]);
+  const hasKru = (kruRes?.results?.length ?? 0) > 0;
   try {
-    await eraseQueued(db, progress, [userId], 1);
+    await eraseQueued(db, progress, [userId], 1, hasKru ? undefined : { skipKruIds: new Set([userId]) });
   } catch (e) {
     // The sign-in and identity retirement are complete. The scheduled purge retries the erase.
     console.warn(JSON.stringify({ event: 'guest_move_followup_failed', error: String(e) }));
@@ -134,28 +139,42 @@ export async function erasePending(
 }
 
 /** Erases the objects of these queued (already deleted) users and unqueues the ones erased. */
-async function eraseQueued(
+export async function eraseQueued(
   db: D1Database,
   progress: DurableObjectNamespace<UserProgress>,
   ids: string[],
   concurrency: number,
+  opts?: { skipKruIfUnlisted?: boolean; skipKruIds?: Set<string> },
 ): Promise<{ erased: number; failedIds: string[] }> {
   const done: string[] = [];
   const failedIds: string[] = [];
+  let listedKru: Set<string> | null = null;
+  if (opts?.skipKruIfUnlisted && ids.length > 0) {
+    const res = await db
+      .prepare(`SELECT user_id FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`)
+      .bind(JSON.stringify(ids))
+      .all<{ user_id: string }>();
+    listedKru = new Set(res.results.map((r) => r.user_id));
+  }
   for (let i = 0; i < ids.length; i += concurrency) {
     const chunk = ids.slice(i, i + concurrency);
-    // Both of the user's objects: the ก.พ. one and the ครูผู้ช่วย one (kruObjectName).
-    // Both erases settle before the next chunk (a failure of one never leaves the other running),
-    // and the user counts as done only when both succeeded.
+    // Both of the user's objects: the ก.พ. one and (when not skipped for an unlisted anonymous guest)
+    // the ครูผู้ช่วย one (kruObjectName). Erases settle before the next chunk, and the user counts
+    // as done only when all scheduled erases succeeded.
     const outcomes = await Promise.all(
-      chunk.map((id) => Promise.allSettled([progress.getByName(id).eraseDeleted(), progress.getByName(kruObjectName(id)).eraseDeleted()])),
+      chunk.map((id) => {
+        const skipKru = opts?.skipKruIds?.has(id) || (listedKru !== null && !listedKru.has(id));
+        const tasks: Promise<unknown>[] = [progress.getByName(id).eraseDeleted()];
+        if (!skipKru) tasks.push(progress.getByName(kruObjectName(id)).eraseDeleted());
+        return Promise.allSettled(tasks);
+      }),
     );
     outcomes.forEach((o, j) => (o.every((x) => x.status === 'fulfilled') ? done : failedIds).push(chunk[j]!));
   }
   if (done.length > 0) {
     await db.batch([
       db.prepare(`DELETE FROM guest_purge WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)),
-      // Both objects are erased: nothing is left for the orphan sweep (eraseOrphanKru).
+      // Both objects are erased (or guest had no kru_learner row): nothing is left for eraseOrphanKru.
       db.prepare(`DELETE FROM kru_learner WHERE user_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(done)),
     ]);
   }
@@ -183,7 +202,15 @@ async function eraseQueued(
 export async function finishPurges(
   db: D1Database,
   progress: DurableObjectNamespace<UserProgress>,
-  opts: { batchSize?: number; maxBatches?: number; concurrency?: number; failed?: Set<string>; now?: number } = {},
+  opts: {
+    batchSize?: number;
+    maxBatches?: number;
+    concurrency?: number;
+    failed?: Set<string>;
+    now?: number;
+    includeOrphanScan?: boolean;
+    slipR2?: R2Bucket;
+  } = {},
 ): Promise<EraseResult> {
   const batchSize = opts.batchSize ?? 100;
   const maxBatches = opts.maxBatches ?? 3;
@@ -196,12 +223,54 @@ export async function finishPurges(
     total.skipped += r.skipped;
     if (r.erased + r.eraseFailed < batchSize) break; // the queue is drained (failed IDs aside)
   }
-  const orphans = await eraseOrphanKru(db, progress, { limit: batchSize, failed, now: opts.now ?? Date.now() });
-  total.erased += orphans.erased;
-  total.eraseFailed += orphans.failed;
+  if (opts.includeOrphanScan ?? true) {
+    const orphans = await eraseOrphanKru(db, progress, { limit: batchSize, failed, now: opts.now ?? Date.now() });
+    total.erased += orphans.erased;
+    total.eraseFailed += orphans.failed;
+  }
   const now = opts.now ?? Date.now();
+  await drainR2Purge(db, opts.slipR2, { limit: Math.min(batchSize, R2_DELETE_CHUNK), now });
   await db.prepare(`DELETE FROM account_deletion WHERE created_at < ?`).bind(now - DELETION_RECEIPT_DAYS * DAY_MS).run();
   return total;
+}
+
+const R2_DELETE_CHUNK = 1000;
+const R2_PURGE_RETRY_MS = 60 * 60 * 1000;
+
+/**
+ * Drains queued SLIP_R2 deletions from `r2_purge`. Gracefully skips when `slipR2` is undefined,
+ * and backs off failed batches by R2_PURGE_RETRY_MS so persistent failures never block DO purges.
+ */
+export async function drainR2Purge(
+  db: D1Database,
+  slipR2: R2Bucket | undefined,
+  opts: { limit?: number; now?: number } = {},
+): Promise<{ deleted: number; failed: number }> {
+  if (!slipR2) return { deleted: 0, failed: 0 };
+  const limit = Math.max(1, Math.min(opts.limit ?? R2_DELETE_CHUNK, R2_DELETE_CHUNK));
+  const now = opts.now ?? Date.now();
+  const { results } = await db
+    .prepare(`SELECT key FROM r2_purge WHERE retry_at <= ?1 ORDER BY retry_at, queued_at LIMIT ?2`)
+    .bind(now, limit)
+    .all<{ key: string }>();
+  const keys = results.map((r) => r.key).filter(Boolean);
+  if (keys.length === 0) return { deleted: 0, failed: 0 };
+  try {
+    await slipR2.delete(keys);
+    await db
+      .prepare(`DELETE FROM r2_purge WHERE key IN (SELECT value FROM json_each(?1))`)
+      .bind(JSON.stringify(keys))
+      .run();
+    return { deleted: keys.length, failed: 0 };
+  } catch (e) {
+    console.warn(JSON.stringify({ event: 'r2_purge_failed', count: keys.length, error: String(e) }));
+    await db
+      .prepare(`UPDATE r2_purge SET retry_at = ?1 WHERE key IN (SELECT value FROM json_each(?2))`)
+      .bind(now + R2_PURGE_RETRY_MS, JSON.stringify(keys))
+      .run()
+      .catch(() => undefined);
+    return { deleted: 0, failed: keys.length };
+  }
 }
 
 /**
@@ -218,7 +287,8 @@ export async function eraseOrphanKru(
   const { results } = await db
     .prepare(
       `SELECT user_id FROM kru_learner
-       WHERE retry_at <= ? AND user_id NOT IN (SELECT id FROM user) AND user_id NOT IN (SELECT value FROM json_each(?))
+       WHERE retry_at <= ? AND NOT EXISTS (SELECT 1 FROM user u WHERE u.id = kru_learner.user_id)
+         AND user_id NOT IN (SELECT value FROM json_each(?))
        ORDER BY retry_at, added_at LIMIT ?`,
     )
     .bind(opts.now, JSON.stringify([...opts.failed]), opts.limit)
@@ -276,8 +346,10 @@ export async function deleteAccount(
   now: number = Date.now(),
   slipR2?: R2Bucket,
 ): Promise<{ usersDeleted: number; progressErased: boolean }> {
-  // Best-effort remove any retained PromptPay slip images before deleting pp_order rows.
-  // Never delete from `used_slip` (immutable replay-prevention table, hashed trans_ref only).
+  // Best-effort remove the first chunk of retained PromptPay slip images before deleting pp_order rows.
+  // Any failed chunk (or keys beyond R2's 1000-key delete limit) is enqueued atomically in `r2_purge`
+  // inside the deletion batch below. Never delete from `used_slip` (immutable replay-prevention table).
+  let failedSlipKeys: string[] = [];
   if (slipR2) {
     try {
       const { results } = await db
@@ -285,27 +357,59 @@ export async function deleteAccount(
         .bind(userId)
         .all<{ slip_key: string }>();
       const keys = Array.from(new Set(results.map((r) => r.slip_key).filter(Boolean)));
-      if (keys.length > 0) await slipR2.delete(keys);
+      if (keys.length > 0) {
+        const firstChunk = keys.slice(0, R2_DELETE_CHUNK);
+        const overflow = keys.slice(R2_DELETE_CHUNK);
+        try {
+          await slipR2.delete(firstChunk);
+          failedSlipKeys = overflow;
+        } catch (e) {
+          console.warn(JSON.stringify({ event: 'slip_cleanup_failed', error: String(e) }));
+          failedSlipKeys = keys;
+        }
+      }
     } catch (e) {
       console.warn(JSON.stringify({ event: 'slip_cleanup_failed', error: String(e) }));
     }
   }
-  const steps = await db.batch([
+  const batchStmts: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `SELECT u.is_anonymous, EXISTS (SELECT 1 FROM kru_learner kl WHERE kl.user_id = u.id) AS has_kru
+         FROM user u WHERE u.id = ?`,
+      )
+      .bind(userId),
     enqueuePurge(db, userId, now),
     db
       .prepare(`INSERT INTO account_deletion (request_id, progress_erased, created_at) VALUES (?, 0, ?) ON CONFLICT (request_id) DO NOTHING`)
       .bind(requestId, now),
+    ...(failedSlipKeys.length > 0
+      ? [
+          db
+            .prepare(
+              `INSERT INTO r2_purge (key, queued_at, retry_at)
+               SELECT value, ?1, 0 FROM json_each(?2)
+               WHERE value IS NOT NULL AND value != ''
+               ON CONFLICT (key) DO NOTHING`,
+            )
+            .bind(now, JSON.stringify(failedSlipKeys)),
+        ]
+      : []),
     ...deleteUsersStatements(db, '?', [userId]),
-  ]);
+  ];
+  const steps = await db.batch(batchStmts);
+  const userInfo = steps[0]?.results?.[0] as { is_anonymous: number | null; has_kru: number } | undefined;
   const usersDeleted = steps[steps.length - 1]?.meta.changes ?? 0;
+  const skipKru = userInfo?.is_anonymous === 1 && !userInfo.has_kru;
+  const eraseOpts = skipKru ? { skipKruIds: new Set([userId]) } : undefined;
   // The weekly boards (shared Durable Objects with per-user rows): the progress object takes the
   // user off the current and previous week's boards before it erases itself (eraseDeleted, which
   // the purge queue retries until the boards could be reached).
   // Erase now rather than waiting for the purge queue; one quick retry for a transient failure.
   let progressErased = false;
   try {
-    let erased = (await eraseQueued(db, progress, [userId], 1)).erased;
-    if (erased === 0) erased = (await eraseQueued(db, progress, [userId], 1)).erased;
+    let erased = (await eraseQueued(db, progress, [userId], 1, eraseOpts)).erased;
+    if (erased === 0) erased = (await eraseQueued(db, progress, [userId], 1, eraseOpts)).erased;
     progressErased = erased === 1;
     if (progressErased) {
       await db.prepare(`UPDATE account_deletion SET progress_erased = 1, kru_erased = 1 WHERE request_id = ?`).bind(requestId).run();

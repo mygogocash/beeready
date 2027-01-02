@@ -35,6 +35,7 @@ import {
   checkAnswerSet,
   isDayKey,
   isTutorKind,
+  nicknameFor,
   previousWeekId,
   scoreAnswers,
   validateDisplayName,
@@ -48,8 +49,8 @@ import { HTTPException } from 'hono/http-exception';
 
 import { analyticsId, posthogConfig } from './analytics';
 import { resolveAppleClientSecret } from './apple-secret';
-import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession } from './auth';
-import { mintNativeAuthCode } from './auth-extensions';
+import { createAuth, isSessionEvicted, listUserSessions, revokeUserSession, verifySessionFast } from './auth';
+import { isValidCodeChallenge, mintNativeAuthCode } from './auth-extensions';
 import { accessOf, accessRoutes, paywallOn } from './access';
 import { PLACEHOLDER_EMAIL, billingRoutes } from './billing';
 import { freeRoundRoutes, pruneFreePlays } from './free-round';
@@ -65,13 +66,14 @@ import { promoConfig, promoRoutes } from './promo';
 import { signupPlanRoutes } from './signup-plan';
 import { allowedQuestionIds, answerKey, checkableQuestion, getExam, mockTimeLimitSec, questionContext, revealOf } from './content';
 import { countingD1 } from './counting-d1';
+import { d1Read } from './db/session';
 import { type Env, appleEnabled, appleWebEnabled, emailVerificationOn, firebaseWebConfig, googleEnabled, lineEnabled, phoneEnabled } from './env';
 import { GUEST_INACTIVE_DAYS, cleanupGuests, isDryRun } from './guest-cleanup';
 import { type Standings, leaderboards } from './leaderboard-do';
 import { UNVERIFIED_DAYS, cleanupUnverified } from './unverified-cleanup';
 import { kruRoutes } from './kru/routes';
 import { cleanTag, countStep, isFunnelEvent } from './funnel';
-import { NOTICE_CRON, runNoticeJob } from './notices';
+import { NOTICE_CRON, type NoticeQueueMessage, handleNoticeQueue, runNoticeJob } from './notices';
 import { SETTING_KEYS, type SettingKey, activeOfficialDates, activePricing, loadSettings, maxDevices, parseSetting, saveSetting as saveKruSetting } from './kru/settings';
 import { QUESTION_REPORT_DAYS, listReports, saveReportCopy, tokenMatches } from './reports';
 import { maintenanceOn, maintenanceResponse } from './maintenance';
@@ -136,8 +138,12 @@ function authFor(c: Context<AppEnv>, db?: D1Database, appleClientSecret?: string
   return createAuth(c.env, { db, progress: progressNs(c), appleClientSecret });
 }
 
+function normalizeAuthPath(path: string): string {
+  return path.replace(/\/+/g, '/').replace(/\/+$/, '');
+}
+
 async function authForRequest(c: Context<AppEnv>, db?: D1Database) {
-  const path = c.req.path;
+  const path = normalizeAuthPath(c.req.path);
   const needsAppleSecret =
     appleWebEnabled(c.env) &&
     (path === '/api/auth/sign-in/social' ||
@@ -151,19 +157,43 @@ function isAnonymous(user: object): boolean {
   return !!(user as { isAnonymous?: boolean | null }).isAnonymous;
 }
 
+const SESSION_COOKIE_RE = /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/;
+
+function hasSessionCookie(req: Request): boolean {
+  const cookie = req.headers.get('cookie');
+  return !!cookie && SESSION_COOKIE_RE.test(cookie);
+}
+
+function edgeCache(): Cache | null {
+  return typeof caches !== 'undefined' && caches && 'default' in caches ? caches.default : null;
+}
+
+function waitUntil(c: Context<AppEnv>, promise: Promise<unknown>): void {
+  try {
+    c.executionCtx.waitUntil(promise);
+  } catch {
+    // No ExecutionContext in standalone app.fetch() tests.
+  }
+}
+
 /**
  * The signed-in user, or null. `fresh` skips the 5-minute session cookie cache and checks the
  * session in D1: every write uses it, so a device whose cookie cache outlives a deleted account (or
  * a signed-out session) cannot write data for that user. Reads may use the cache.
  */
-async function requireSession(c: Context<AppEnv>, opts: { fresh?: boolean } = {}) {
-  return authFor(c).api.getSession({
+async function requireSession(c: Context<AppEnv>, opts: { fresh?: boolean; db?: D1Database } = {}) {
+  if (!hasSessionCookie(c.req.raw)) return null;
+  if (opts.fresh) {
+    const fast = await verifySessionFast(c.env, opts.db ?? c.env.DB, c.req.raw.headers);
+    if (fast !== 'fallback') return fast;
+  }
+  return authFor(c, opts.db).api.getSession({
     headers: c.req.raw.headers,
     ...(opts.fresh ? { query: { disableCookieCache: true } } : {}),
   });
 }
 
-async function requireUser(c: Context<AppEnv>, opts: { fresh?: boolean } = {}) {
+async function requireUser(c: Context<AppEnv>, opts: { fresh?: boolean; db?: D1Database } = {}) {
   return (await requireSession(c, opts))?.user ?? null;
 }
 
@@ -226,20 +256,33 @@ app.use('/auth/*', async (c, next) => {
 
 // Defense in depth: Better Auth only checks Origin when cookies are present, so a cross-site page
 // could POST someone else's ID token (login CSRF). Browsers always send Origin on fetch POSTs.
+// Additionally (WSEC-23), any cookie-bearing non-GET/HEAD call outside /api/auth/* must prove
+// same-origin via matching Origin, Sec-Fetch-Site: same-origin, or X-BR-Native: 1.
 app.use('*', async (c, next) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.path !== '/api/billing/webhook') {
+    const appOrigin = new URL(c.env.BETTER_AUTH_URL).origin;
     const origin = c.req.header('origin');
+    const secFetchSite = c.req.header('sec-fetch-site');
     const isAppleFormPostCallback =
       c.req.method === 'POST' &&
       c.req.path === '/api/auth/callback/apple' &&
       appleWebEnabled(c.env) &&
       (!origin || origin === 'https://appleid.apple.com');
     if (!isAppleFormPostCallback) {
-      if (origin && origin !== new URL(c.env.BETTER_AUTH_URL).origin) {
+      if (origin && origin !== appOrigin) {
         return c.json({ error: 'invalid_origin' }, 403);
       }
-      if (c.req.header('sec-fetch-site') === 'cross-site') {
+      if (secFetchSite === 'cross-site') {
         return c.json({ error: 'cross_site_forbidden' }, 403);
+      }
+      if (
+        c.req.header('cookie') &&
+        !c.req.path.startsWith('/api/auth/') &&
+        origin !== appOrigin &&
+        secFetchSite !== 'same-origin' &&
+        c.req.header('x-br-native') !== '1'
+      ) {
+        return c.json({ error: 'missing_origin' }, 403);
       }
     }
   }
@@ -247,12 +290,7 @@ app.use('*', async (c, next) => {
 });
 
 // Every guest sign-up creates a D1 user: limit it per client IP (Workers rate-limit binding).
-app.post('/auth/sign-in/anonymous', async (c, next) => {
-  const key = c.req.header('cf-connecting-ip') ?? 'local';
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
+// All auth rate limiters and Content-Type enforcement live in the unified /auth/* middleware below.
 
 billingRoutes(app, async (c, opts) => {
   const user = await requireUser(c, opts);
@@ -279,78 +317,111 @@ adminBankRoutes(app);
 adminLearnerRoutes(app, progressNs);
 adminSlipRoutes(app);
 
-async function mailAddressAllowed(c: Context<AppEnv>, kind: string): Promise<boolean> {
+async function peekAuthEmail(c: Context<AppEnv>): Promise<string | null> {
   const peek = await readJsonLimited<{ email?: unknown }>(c.req.raw.clone(), JSON_MAX_BYTES);
-  if (!peek.ok || typeof peek.data?.email !== 'string') return true; // Better Auth refuses it on its own
+  if (!peek.ok || typeof peek.data?.email !== 'string') return null; // Better Auth refuses it on its own
   const email = peek.data.email.trim().toLowerCase();
-  if (email.length === 0 || email.length > 254) return true;
-  return (await c.env.EXPORT_LIMIT.limit({ key: `${kind}-addr:${email}` })).success;
+  if (email.length === 0 || email.length > 254) return null;
+  return email;
 }
 
-// Email sign-up and sign-in (the ครูผู้ช่วย register page): each sign-up creates a D1 user and each
-// sign-in costs a password hash, so both share the per-IP limit of guest sign-up.
-app.post('/auth/sign-up/email', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
-app.post('/auth/sign-in/email', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  const peek = await readJsonLimited<{ email?: unknown }>(c.req.raw.clone(), JSON_MAX_BYTES);
-  if (peek.ok && typeof peek.data?.email === 'string') {
-    const normalized = peek.data.email.trim().toLowerCase();
-    if (normalized.length > 0 && normalized.length <= 254) {
-      const emailLimit = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email-addr:${normalized}` });
-      if (!emailLimit.success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+async function mailAddressAllowed(c: Context<AppEnv>, kind: string, email?: string | null): Promise<boolean> {
+  const addr = email === undefined ? await peekAuthEmail(c) : email;
+  if (!addr) return true;
+  return (await c.env.EXPORT_LIMIT.limit({ key: `${kind}-addr:${addr}` })).success;
+}
+
+// Unified /auth/* Content-Type enforcement and rate limiting keyed on normalized path so trailing
+// slashes or duplicate slashes can never bypass limits.
+app.use('/auth/*', async (c, next) => {
+  const path = normalizeAuthPath(c.req.path).toLowerCase();
+  const ip = c.req.header('cf-connecting-ip') ?? 'local';
+  const tooMany = () => c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
+
+  if (c.req.method === 'POST') {
+    const ct = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+    const isAppleCallback = path === '/api/auth/callback/apple';
+    const isEmptyBody = c.req.header('content-length') === '0';
+    const allowEmptyNoCt =
+      isEmptyBody &&
+      !ct &&
+      (path === '/api/auth/sign-in/anonymous' || path === '/api/auth/sign-out');
+    if (!isAppleCallback && !allowEmptyNoCt && ct !== 'application/json') {
+      return c.json({ error: 'unsupported_media_type' }, 415, noStore);
     }
+
+    switch (path) {
+      case '/api/auth/sign-in/anonymous': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: ip })).success) return tooMany();
+        break;
+      }
+      // Email sign-up and sign-in (the ครูผู้ช่วย register page): each sign-up creates a D1 user and
+      // each sign-in costs a password hash, so both share the per-IP limit of guest sign-up.
+      case '/api/auth/sign-up/email': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${ip}` })).success) return tooMany();
+        // One address gets at most 3 verification mails a minute from any number of IPs.
+        const email = await peekAuthEmail(c);
+        if (!(await mailAddressAllowed(c, 'verify', email))) return tooMany();
+        break;
+      }
+      case '/api/auth/sign-in/email': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `email:${ip}` })).success) return tooMany();
+        const email = await peekAuthEmail(c);
+        if (email) {
+          // Stricter per-email login throttle (10/min via BILLING_LIMIT).
+          if (!(await c.env.BILLING_LIMIT.limit({ key: `email-addr:${email}` })).success) return tooMany();
+          // When email verification is enabled, sendOnSignIn sends verification mails for unverified accounts.
+          if (emailVerificationOn(c.env) && !(await mailAddressAllowed(c, 'verify', email))) return tooMany();
+        }
+        break;
+      }
+      case '/api/auth/send-verification-email': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `verify:${ip}` })).success) return tooMany();
+        // One address gets at most 3 of these mails a minute, from any number of IPs: the wait shown on
+        // the page is only the browser's, and a script could otherwise fill someone's inbox.
+        if (!(await mailAddressAllowed(c, 'verify'))) return tooMany();
+        break;
+      }
+      case '/api/auth/request-password-reset': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwreset:${ip}` })).success) return tooMany();
+        // One address gets at most 3 of these mails a minute, from any number of IPs: the wait shown on
+        // the page is only the browser's, and a script could otherwise fill someone's inbox.
+        if (!(await mailAddressAllowed(c, 'pwreset'))) return tooMany();
+        break;
+      }
+      case '/api/auth/reset-password': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwreset-submit:${ip}` })).success) return tooMany();
+        break;
+      }
+      case '/api/auth/change-password': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwchange:${ip}` })).success) return tooMany();
+        if (c.req.header('cookie')) {
+          const user = await requireUser(c);
+          if (user && !(await c.env.BILLING_LIMIT.limit({ key: `pwchange-user:${user.id}` })).success) return tooMany();
+        }
+        break;
+      }
+      case '/api/auth/sign-in/social': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `social:${ip}` })).success) return tooMany();
+        break;
+      }
+      case '/api/auth/phone/firebase': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `phone:${ip}` })).success) return tooMany();
+        break;
+      }
+      case '/api/auth/line/liff': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `liff:${ip}` })).success) return tooMany();
+        break;
+      }
+      case '/api/auth/native/exchange': {
+        if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `native-ex:${ip}` })).success) return tooMany();
+        break;
+      }
+    }
+  } else if (c.req.method === 'GET' && path === '/api/auth/native/start') {
+    if (!(await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `native-start:${ip}` })).success) return tooMany();
   }
-  await next();
-});
-app.post('/auth/send-verification-email', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `verify:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  // One address gets at most 3 of these mails a minute, from any number of IPs: the wait shown on
-  // the page is only the browser's, and a script could otherwise fill someone's inbox.
-  if (!(await mailAddressAllowed(c, 'verify'))) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
-app.post('/auth/request-password-reset', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwreset:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  // One address gets at most 3 of these mails a minute, from any number of IPs: the wait shown on
-  // the page is only the browser's, and a script could otherwise fill someone's inbox.
-  if (!(await mailAddressAllowed(c, 'pwreset'))) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
-app.post('/auth/reset-password', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwreset-submit:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
-app.post('/auth/change-password', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `pwchange:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
-app.post('/auth/sign-in/social', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `social:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
-app.post('/auth/phone/firebase', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `phone:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
-app.post('/auth/line/liff', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `liff:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
-  await next();
-});
-app.post('/auth/native/exchange', async (c, next) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `native-ex:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { 'Retry-After': '60' });
+
   await next();
 });
 
@@ -381,14 +452,17 @@ function randomHexNonce(): string {
 }
 
 // Native iOS/Android OAuth start (ASWebAuthenticationSession / Chrome Custom Tabs):
-// starts Better Auth's social OAuth flow, binds the callback to a CSRF state cookie, and forwards
-// all Set-Cookie state headers onto the 302.
+// starts Better Auth's social OAuth flow, requires S256 PKCE (`code_challenge`), binds the
+// callback and challenge to a CSRF state cookie, and forwards all Set-Cookie state headers onto the 302.
 app.get('/auth/native/start', async (c) => {
-  const { success } = await c.env.GUEST_SIGNUP_LIMIT.limit({ key: `native-start:${c.req.header('cf-connecting-ip') ?? 'local'}` });
-  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
   const provider = c.req.query('provider');
   if (provider !== 'google' && provider !== 'line' && provider !== 'apple') {
     return c.redirect('beeready://auth-callback?error=invalid_provider', 302);
+  }
+  const codeChallenge = c.req.query('code_challenge') ?? '';
+  const codeChallengeMethod = c.req.query('code_challenge_method') ?? '';
+  if (codeChallengeMethod !== 'S256' || !isValidCodeChallenge(codeChallenge)) {
+    return c.redirect('beeready://auth-callback?error=invalid_pkce', 302);
   }
   const enabled =
     provider === 'google'
@@ -429,7 +503,7 @@ app.get('/auth/native/start', async (c) => {
     }
     headers.append(
       'Set-Cookie',
-      `${NATIVE_STATE_COOKIE}=${nonce}; HttpOnly; SameSite=Lax; Path=/api/auth/native/complete; Max-Age=300${secure}`,
+      `${NATIVE_STATE_COOKIE}=${nonce}.${codeChallenge}; HttpOnly; SameSite=Lax; Path=/api/auth/native/complete; Max-Age=300${secure}`,
     );
     return new Response(null, { status: 302, headers });
   } catch {
@@ -438,11 +512,17 @@ app.get('/auth/native/start', async (c) => {
 });
 
 // Native iOS/Android OAuth callback: verifies the CSRF state cookie, trades the temporary browser
-// session for a single-use 120s handoff code, deletes the temporary session row (marking its
+// session for a single-use 120s PKCE-bound handoff code, deletes the temporary session row (marking its
 // device_log entry ended), and redirects back to `beeready://auth-callback?code=...`.
 app.get('/auth/native/complete', async (c) => {
   const noCacheHeaders = new Headers({ 'Cache-Control': 'private, no-store' });
   const secure = c.env.BETTER_AUTH_URL.startsWith('https:') ? '; Secure' : '';
+  const clearStateCookie = () => {
+    noCacheHeaders.append(
+      'Set-Cookie',
+      `${NATIVE_STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/native/complete; Max-Age=0${secure}`,
+    );
+  };
   const clearCookies = () => {
     for (const name of [
       '__Secure-better-auth.session_token',
@@ -452,15 +532,21 @@ app.get('/auth/native/complete', async (c) => {
     ]) {
       noCacheHeaders.append('Set-Cookie', `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${name.startsWith('__Secure-') ? '; Secure' : ''}`);
     }
-    noCacheHeaders.append(
-      'Set-Cookie',
-      `${NATIVE_STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/native/complete; Max-Age=0${secure}`,
-    );
+    clearStateCookie();
   };
   const cookieState = readCookieValue(c.req.header('cookie'), NATIVE_STATE_COOKIE);
+  const dotIdx = cookieState ? cookieState.indexOf('.') : -1;
+  const cookieNonce = dotIdx > 0 ? cookieState!.slice(0, dotIdx) : '';
+  const cookieChallenge = dotIdx > 0 ? cookieState!.slice(dotIdx + 1) : '';
   const queryState = c.req.query('ns') ?? '';
-  if (!cookieState || !queryState || !constantTimeEqual(cookieState, queryState)) {
-    clearCookies();
+  if (
+    !cookieNonce ||
+    !queryState ||
+    !constantTimeEqual(cookieNonce, queryState) ||
+    !isValidCodeChallenge(cookieChallenge)
+  ) {
+    // L9: on state mismatch, clear only the native state cookie — never log out an existing browser session.
+    clearStateCookie();
     noCacheHeaders.set('Location', 'beeready://auth-callback?error=invalid_state');
     return new Response(null, { status: 302, headers: noCacheHeaders });
   }
@@ -476,7 +562,7 @@ app.get('/auth/native/complete', async (c) => {
     return new Response(null, { status: 302, headers: noCacheHeaders });
   }
   const now = Date.now();
-  const code = await mintNativeAuthCode(c.env.DB, session.user.id, now);
+  const code = await mintNativeAuthCode(c.env.DB, session.user.id, now, cookieChallenge);
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM session WHERE id = ?1').bind(session.session.id),
     c.env.DB.prepare(
@@ -491,13 +577,42 @@ app.get('/auth/native/complete', async (c) => {
 
 app.on(['GET', 'POST'], '/auth/*', async (c) => (await authForRequest(c)).handler(c.req.raw));
 
+function featuresCacheKey(env: Env): Request {
+  const origin = new URL(env.BETTER_AUTH_URL).origin;
+  const ph = posthogConfig(env);
+  const fb = firebaseWebConfig(env);
+  const q = new URLSearchParams({
+    g: googleEnabled(env) ? '1' : '0',
+    l: lineEnabled(env) ? '1' : '0',
+    p: phoneEnabled(env) ? '1' : '0',
+    a: appleEnabled(env) ? '1' : '0',
+    aw: appleWebEnabled(env) ? '1' : '0',
+    t: tutorEnabled(env) ? '1' : '0',
+    ev: emailVerificationOn(env) ? '1' : '0',
+    ph: ph ? `${ph.host}|${ph.key}` : '',
+    fb: fb ? fb.projectId : '',
+  });
+  return new Request(`${origin}/__edge/features?${q.toString()}`);
+}
+
+function publicConfigCacheKey(env: Env): Request {
+  return new Request(`${new URL(env.BETTER_AUTH_URL).origin}/__edge/public-config`);
+}
+
 // Anonymous funnel step counts (src/funnel.ts): no cookie, no id, no address is stored.
 app.post('/funnel', async (c) => {
   const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `funnel:${c.req.header('cf-connecting-ip') ?? 'local'}` });
   if (!success) return c.body(null, 429);
   const parsed = await readJsonLimited<{ event?: unknown; ref?: unknown }>(c.req.raw, 512);
   if (!parsed.ok || !parsed.data || !isFunnelEvent(parsed.data.event)) return c.body(null, 400);
-  await countStep(c.env.DB, parsed.data.event, cleanTag(parsed.data.ref));
+  const event = parsed.data.event;
+  const ref = cleanTag(parsed.data.ref);
+  waitUntil(
+    c,
+    countStep(c.env.DB, event, ref).catch((e: unknown) =>
+      console.error(JSON.stringify({ event: 'funnel_count_failed', error: String(e) })),
+    ),
+  );
   return c.body(null, 204, { 'Cache-Control': 'no-store' });
 });
 
@@ -517,9 +632,22 @@ app.route(
   }),
 );
 
+const publicEdgeHeaders = { 'Cache-Control': 'public, max-age=60', 'CDN-Cache-Control': 'max-age=60' };
+
 app.get('/features', async (c) => {
+  const cache = edgeCache();
+  const key = cache ? featuresCacheKey(c.env) : null;
+  if (cache && key) {
+    const hit = await cache.match(key);
+    if (hit) {
+      const headers = new Headers(hit.headers);
+      headers.set('Cache-Control', 'public, max-age=60');
+      headers.set('CDN-Cache-Control', 'max-age=60');
+      return new Response(hit.body, { status: 200, headers });
+    }
+  }
   // The device limit is an admin setting: the signed-out popup and sign-in toast name it.
-  await loadSettings(c.env.DB).catch(() => undefined);
+  await loadSettings(d1Read(c.env) as D1Database).catch(() => undefined);
   const body: FeaturesResponse = {
     google: googleEnabled(c.env),
     line: lineEnabled(c.env),
@@ -533,11 +661,24 @@ app.get('/features', async (c) => {
     maxDevices: maxDevices(),
     posthog: posthogConfig(c.env),
   };
-  return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
+  const res = c.json(body, 200, publicEdgeHeaders);
+  if (cache && key) waitUntil(c, cache.put(key, res.clone()).catch(() => undefined));
+  return res;
 });
 
 app.get('/public-config', async (c) => {
-  await loadSettings(c.env.DB).catch(() => undefined);
+  const cache = edgeCache();
+  const key = cache ? publicConfigCacheKey(c.env) : null;
+  if (cache && key) {
+    const hit = await cache.match(key);
+    if (hit) {
+      const headers = new Headers(hit.headers);
+      headers.set('Cache-Control', 'public, max-age=60');
+      headers.set('CDN-Cache-Control', 'max-age=60');
+      return new Response(hit.body, { status: 200, headers });
+    }
+  }
+  await loadSettings(d1Read(c.env) as D1Database).catch(() => undefined);
   const body: PublicConfigResponse = {
     officialDates: activeOfficialDates(),
     pricing: activePricing(),
@@ -546,10 +687,15 @@ app.get('/public-config', async (c) => {
     passPct: KRU_CATALOG.passPct,
     freeRoundSize: FREE_ROUND_QUESTIONS,
   };
-  return c.json(body, 200, { 'Cache-Control': 'public, max-age=60' });
+  const res = c.json(body, 200, publicEdgeHeaders);
+  if (cache && key) waitUntil(c, cache.put(key, res.clone()).catch(() => undefined));
+  return res;
 });
 
 app.get('/me', async (c) => {
+  if (!hasSessionCookie(c.req.raw)) {
+    return c.json({ user: null } satisfies MeResponse, 200, noStore);
+  }
   const { db, count } = countingD1(c.env.DB);
   const session = await authFor(c, db).api.getSession({ headers: c.req.raw.headers });
   const body: MeResponse = session
@@ -715,6 +861,8 @@ app.post('/attempts', async (c) => {
 app.post('/reports', async (c) => {
   const user = await requireUser(c, { fresh: true });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `report:${user.id}` });
+  if (!success) return c.json({ error: 'too_many_reports' }, 429, { ...noStore, 'Retry-After': '60' });
   const parsed = await readJsonLimited<ReportRequest>(c.req.raw, JSON_MAX_BYTES);
   if (!parsed.ok) return c.json({ error: parsed.tooLarge ? 'payload_too_large' : 'invalid_report' }, parsed.tooLarge ? 413 : 400, noStore);
   const body = parsed.data;
@@ -733,12 +881,16 @@ app.post('/reports', async (c) => {
   const report = { id: crypto.randomUUID(), questionId: body.questionId, reason: body.reason, note, createdAt: Date.now() };
   const outcome = await progressNs(c).getByName(user.id).addReport(report);
   if (outcome === 'limited') return c.json({ error: 'too_many_reports' }, 429, noStore);
-  // Structured log, once per user and question (no user ID): Workers Logs (observability) is where
-  // reports are reviewed until the admin exists.
+  // Structured log, once per user and question (no user ID and no free-text note, WSEC-16).
   if (outcome === 'created') {
-    console.log(JSON.stringify({ event: 'question_report', ...report }));
+    console.log(JSON.stringify({ event: 'question_report', id: report.id, questionId: report.questionId, reason: report.reason, createdAt: report.createdAt }));
     // The admin's inbox copy has no user ID. A failure here never fails the learner's report.
-    await saveReportCopy(c.env.DB, report).catch((e: unknown) => console.error(JSON.stringify({ event: 'question_report_copy_failed', error: String(e) })));
+    waitUntil(
+      c,
+      saveReportCopy(c.env.DB, report).catch((e: unknown) =>
+        console.error(JSON.stringify({ event: 'question_report_copy_failed', error: String(e) })),
+      ),
+    );
   }
   return c.json({ ok: true, userId: user.id }, outcome === 'created' ? 201 : 200, noStore);
 });
@@ -821,6 +973,13 @@ app.put('/admin/kru-settings', async (c) => {
     return c.json({ error: 'invalid' }, 400, noStore);
   }
   await saveKruSetting(c.env.DB, key as SettingKey, body!.value);
+  const cache = edgeCache();
+  if (cache) {
+    waitUntil(
+      c,
+      Promise.all([cache.delete(featuresCacheKey(c.env)), cache.delete(publicConfigCacheKey(c.env))]).catch(() => undefined),
+    );
+  }
   return c.json({ ok: true }, 200, noStore);
 });
 
@@ -833,22 +992,108 @@ app.post('/progress/reset', async (c) => {
   return c.json({ ok: true }, 200, noStore);
 });
 
+type SettledRankingSlice = { players: number; top: Standings['top'] };
+const settledRankingMemory = new Map<string, SettledRankingSlice>();
+const MAX_SETTLED_RANKING_CACHE = 8;
+
+function rememberSettledRanking(week: string, slice: SettledRankingSlice) {
+  if (settledRankingMemory.has(week)) settledRankingMemory.delete(week);
+  else if (settledRankingMemory.size >= MAX_SETTLED_RANKING_CACHE) {
+    const oldest = settledRankingMemory.keys().next().value;
+    if (oldest !== undefined) settledRankingMemory.delete(oldest);
+  }
+  settledRankingMemory.set(week, slice);
+}
+
 /**
  * The weekly XP league: the top 50 of the current or previous Bangkok week, the caller's own place
  * (even outside the top 50) and the time left. Names only: no user ID, email or Google name.
  */
 app.get('/ranking', async (c) => {
-  const user = await requireUser(c);
+  const user = await requireUser(c, { db: d1Read(c.env) as D1Database });
   if (!user) return c.json({ error: 'unauthorized' }, 401, noStore);
   const which = (c.req.query('week') ?? 'current') as RankingWeekParam;
   if (!RANKING_WEEKS.includes(which)) return c.json({ error: 'invalid_week' }, 400, noStore);
   const now = Date.now();
   const current = weekIdOf(now);
   const week = which === 'current' ? current : previousWeekId(current);
+  const board = leaderboards(c.executionCtx.exports).getByName(week);
+
+  if (weekFinal(week, now)) {
+    const cache = edgeCache();
+    const origin = new URL(c.env.BETTER_AUTH_URL).origin;
+    const cacheKey = cache ? new Request(`${origin}/__edge/ranking/${week}`) : null;
+    let slice = settledRankingMemory.get(week) ?? null;
+    if (!slice && cache && cacheKey) {
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        slice = (await hit.json().catch(() => null)) as SettledRankingSlice | null;
+        if (slice) rememberSettledRanking(week, slice);
+      }
+    }
+    let standings: Standings;
+    if (slice) {
+      // Settled week: read only the caller's `me` slice (limit 1) and verify player count matches.
+      const mine = await board.standings(week, user.id, 1);
+      if (mine.players === slice.players) {
+        const meRank = mine.me?.rank ?? null;
+        standings = {
+          players: slice.players,
+          top: slice.top.map((r) => ({ ...r, me: meRank !== null && r.rank === meRank })),
+          me: mine.me,
+        };
+      } else {
+        standings = await board.standings(week, user.id, RANKING_TOP);
+        const freshSlice: SettledRankingSlice = {
+          players: standings.players,
+          top: standings.top.map((r) => ({ ...r, me: false })),
+        };
+        rememberSettledRanking(week, freshSlice);
+        if (cache && cacheKey) {
+          waitUntil(
+            c,
+            cache
+              .put(
+                cacheKey,
+                new Response(JSON.stringify(freshSlice), {
+                  status: 200,
+                  headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+                }),
+              )
+              .catch(() => undefined),
+          );
+        }
+      }
+    } else {
+      standings = await board.standings(week, user.id, RANKING_TOP);
+      const freshSlice: SettledRankingSlice = {
+        players: standings.players,
+        top: standings.top.map((r) => ({ ...r, me: false })),
+      };
+      rememberSettledRanking(week, freshSlice);
+      if (cache && cacheKey) {
+        waitUntil(
+          c,
+          cache
+            .put(
+              cacheKey,
+              new Response(JSON.stringify(freshSlice), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+              }),
+            )
+            .catch(() => undefined),
+        );
+      }
+    }
+    const { body, headers } = rankingBody(week, now, standings, standings.me?.name ?? nicknameFor(user.id));
+    return c.json(body, 200, headers);
+  }
+
   // Sends this user's queued XP and name first, so a set they just finished (also one just before
   // Monday 00:00, for the previous week) is on the board they see.
   const { name } = await progressNs(c).getByName(user.id).prepareRanking(user.id);
-  const standings = await leaderboards(c.executionCtx.exports).getByName(week).standings(week, user.id, RANKING_TOP);
+  const standings = await board.standings(week, user.id, RANKING_TOP);
   const { body, headers } = rankingBody(week, now, standings, name);
   return c.json(body, 200, headers);
 });
@@ -954,6 +1199,9 @@ app.post('/account/delete', async (c) => {
  * browser signed in to another account since then keeps that sign-in.
  */
 app.get('/account/deletion', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') ?? 'local';
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `deletion:${ip}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
   const requestId = c.req.query('requestId') ?? '';
   if (!DELETE_REQUEST_ID_PATTERN.test(requestId)) return c.json({ error: 'invalid_request' }, 400, noStore);
   const receipt = await deletionReceipt(c.env.DB, requestId);
@@ -1008,7 +1256,7 @@ app.get('/account/export', async (c) => {
     ...progress,
     kru,
   };
-  return c.body(JSON.stringify(body, null, 2), 200, {
+  return c.body(JSON.stringify(body), 200, {
     ...noStore,
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Disposition': `attachment; filename="beeready-data-${bangkokDay(now)}.json"`,
@@ -1019,6 +1267,9 @@ app.get('/account/export', async (c) => {
 // A deeper check for an external uptime monitor: the database answers (and so a broken D1 shows as
 // a 503). No details in the answer. `/health` stays the cheap one.
 app.get('/health/deep', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') ?? 'local';
+  const { success } = await c.env.ANSWER_CHECK_LIMIT.limit({ key: `health-deep:${ip}` });
+  if (!success) return c.json({ error: 'too_many_requests' }, 429, { ...noStore, 'Retry-After': '60' });
   try {
     const row = await c.env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
     if (row?.ok !== 1) throw new Error('db');
@@ -1037,22 +1288,42 @@ app.get('/health', (c) => c.json({ ok: true, env: new URL(c.env.BETTER_AUTH_URL)
 /** Pages outside /api that the Worker answers itself (the front door). */
 const site = new Hono<AppEnv>();
 site.get('/', async (c) => {
-  if (c.req.header('cookie')) {
+  if (hasSessionCookie(c.req.raw)) {
     const user = await requireUser(c).catch(() => null);
     if (user && !user.isAnonymous) return c.redirect('/kru', 302);
   }
+  const origin = new URL(c.env.BETTER_AUTH_URL || SITE_CONFIG.prodOrigin).origin;
+  const linkHeader = `<${origin}/llms.txt>; rel="alternate"; type="text/markdown", <${origin}/sitemap.xml>; rel="sitemap"; type="application/xml"`;
+  const isHead = c.req.method === 'HEAD';
+  const cache = edgeCache();
+  const cacheKey = cache ? new Request(`${origin}/__edge/landing-classic`) : null;
+  if (cache && cacheKey) {
+    const hit = await cache.match(cacheKey);
+    if (hit && hit.status === 200) {
+      const headers = new Headers(hit.headers);
+      headers.set('Cache-Control', 'private, no-cache');
+      headers.set('Vary', 'Cookie');
+      headers.set('Link', linkHeader);
+      return new Response(isHead ? null : hit.body, { status: 200, headers });
+    }
+  }
   // The approved landing design (L, 2026-12-21): the static page public/landing-classic.html,
   // with its motion, nav and sticker art. The Expo <LandingScreen /> stays at /landing.
-  const page = await c.env.ASSETS!.fetch(new Request(new URL('/landing-classic', c.req.url), c.req.raw));
-  const res = new Response(page.body, page);
-  res.headers.set('Cache-Control', 'private, no-cache');
-  res.headers.set('Vary', 'Cookie');
-  const origin = new URL(c.env.BETTER_AUTH_URL || SITE_CONFIG.prodOrigin).origin;
-  res.headers.set(
-    'Link',
-    `<${origin}/llms.txt>; rel="alternate"; type="text/markdown", <${origin}/sitemap.xml>; rel="sitemap"; type="application/xml"`,
-  );
-  return res;
+  const page = await c.env.ASSETS!.fetch(new Request(new URL('/landing-classic', c.req.url), { method: 'GET' }));
+  if (cache && cacheKey && page.status === 200) {
+    const toCache = page.clone();
+    const cacheHeaders = new Headers(toCache.headers);
+    cacheHeaders.set('Cache-Control', 'public, max-age=60');
+    waitUntil(
+      c,
+      cache.put(cacheKey, new Response(toCache.body, { status: 200, headers: cacheHeaders })).catch(() => undefined),
+    );
+  }
+  const headers = new Headers(page.headers);
+  headers.set('Cache-Control', 'private, no-cache');
+  headers.set('Vary', 'Cookie');
+  headers.set('Link', linkHeader);
+  return new Response(isHead ? null : page.body, { status: page.status, headers });
 });
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
@@ -1108,8 +1379,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // App pages come here only for maintenance mode (runWorkerFirst): hand them to the static assets.
   if (env.ASSETS && url.pathname !== '/api' && !url.pathname.startsWith('/api/')) {
     const page = await env.ASSETS.fetch(request);
-    // The daily ranking page is mostly empty and changes every day: keep it out of search results.
-    if (url.pathname.replace(/\/+$/, '') === '/free-rank') {
+    // Keep daily ranking and authenticated plans page out of search results.
+    const normAssetPath = url.pathname.replace(/\/+$/, '');
+    if (normAssetPath === '/free-rank' || normAssetPath === '/kru/plans') {
       const out = new Response(page.body, page);
       out.headers.set('X-Robots-Tag', 'noindex');
       return out;
@@ -1161,7 +1433,12 @@ export default {
     // fails the invocation (after the other has run), so it shows in the Cron Trigger's history.
     let purgeError: unknown = null;
     try {
-      const purged = await finishPurges(env.DB, progressOf(ctx), { failed, maxBatches: daily ? 1 : 3 });
+      const purged = await finishPurges(env.DB, progressOf(ctx), {
+        failed,
+        maxBatches: daily ? 1 : 3,
+        includeOrphanScan: daily,
+        slipR2: env.SLIP_R2,
+      });
       // Counts only: no user IDs or emails in the logs.
       if (purged.erased + purged.eraseFailed + purged.skipped > 0) console.log(JSON.stringify({ event: 'purge_queue', ...purged }));
     } catch (e) {
@@ -1194,35 +1471,46 @@ export default {
           if (unverified) console.log(JSON.stringify({ event: 'unverified_cleanup', deleted: unverified, days: UNVERIFIED_DAYS }));
         }
       }
-      // Prune stale D1 rows regardless of maintenance mode.
-      try {
-        const now = Date.now();
-        const [reports, verifications, bindings, evictions, sessions] = await env.DB.batch([
-          env.DB.prepare(`DELETE FROM question_report WHERE created_at < ?`).bind(now - QUESTION_REPORT_DAYS * DAY_MS),
-          env.DB.prepare(`DELETE FROM verification WHERE expires_at < ?`).bind(now),
-          env.DB.prepare(`DELETE FROM email_verify_binding WHERE expires_at < ?`).bind(now),
-          env.DB.prepare(`DELETE FROM session_eviction WHERE evicted_at < ?`).bind(now - DAY_MS),
-          env.DB.prepare(`DELETE FROM session WHERE expires_at < ?`).bind(now),
-        ]);
-        const pruned = {
-          reports: reports?.meta.changes ?? 0,
-          verifications: verifications?.meta.changes ?? 0,
-          bindings: bindings?.meta.changes ?? 0,
-          evictions: evictions?.meta.changes ?? 0,
-          sessions: sessions?.meta.changes ?? 0,
-        };
-        if (pruned.reports + pruned.verifications + pruned.bindings + pruned.evictions + pruned.sessions > 0) {
-          console.log(JSON.stringify({ event: 'd1_prune', ...pruned }));
+      // Prune stale D1 rows independently and bounded regardless of maintenance mode.
+      const now = Date.now();
+      const pruneTasks: { key: string; sql: string; bind: (string | number)[] }[] = [
+        { key: 'reports', sql: `DELETE FROM question_report WHERE rowid IN (SELECT rowid FROM question_report WHERE created_at < ? LIMIT 5000)`, bind: [now - QUESTION_REPORT_DAYS * DAY_MS] },
+        { key: 'verifications', sql: `DELETE FROM verification WHERE rowid IN (SELECT rowid FROM verification WHERE expires_at < ? LIMIT 5000)`, bind: [now] },
+        { key: 'bindings', sql: `DELETE FROM email_verify_binding WHERE rowid IN (SELECT rowid FROM email_verify_binding WHERE expires_at < ? LIMIT 5000)`, bind: [now] },
+        { key: 'evictions', sql: `DELETE FROM session_eviction WHERE rowid IN (SELECT rowid FROM session_eviction WHERE evicted_at < ? LIMIT 5000)`, bind: [now - DAY_MS] },
+        { key: 'sessions', sql: `DELETE FROM session WHERE rowid IN (SELECT rowid FROM session WHERE expires_at < ? LIMIT 5000)`, bind: [now] },
+        { key: 'notices', sql: `DELETE FROM notice WHERE rowid IN (SELECT rowid FROM notice WHERE created_at < ? LIMIT 5000)`, bind: [now - 180 * DAY_MS] },
+        { key: 'deviceLogs', sql: `DELETE FROM device_log WHERE rowid IN (SELECT rowid FROM device_log WHERE ended_at IS NOT NULL AND ended_at < ? LIMIT 5000)`, bind: [now - 180 * DAY_MS] },
+        { key: 'openPromptpayOrders', sql: `DELETE FROM pp_order WHERE rowid IN (SELECT rowid FROM pp_order WHERE status = 'open' AND created_at < ? LIMIT 5000)`, bind: [now - 7 * DAY_MS] },
+        { key: 'funnelCounts', sql: `DELETE FROM funnel_count WHERE rowid IN (SELECT rowid FROM funnel_count WHERE day < ? LIMIT 5000)`, bind: [bangkokDay(now - 180 * DAY_MS)] },
+      ];
+      const pruned: Record<string, number> = {};
+      let totalPruned = 0;
+      for (const task of pruneTasks) {
+        try {
+          const res = await env.DB.prepare(task.sql).bind(...task.bind).run();
+          const n = res.meta.changes ?? 0;
+          pruned[task.key] = n;
+          totalPruned += n;
+        } catch (e) {
+          purgeError = purgeError ?? e;
+          console.error(JSON.stringify({ event: 'd1_prune_failed', table: task.key, error: String(e) }));
         }
+      }
+      if (totalPruned > 0) console.log(JSON.stringify({ event: 'd1_prune', ...pruned }));
+      try {
         // Free-round rows (nickname, answers) go after FREE_PLAY_DAYS, as the privacy page says.
         const freePlays = await pruneFreePlays(env.DB, now);
         if (freePlays > 0) console.log(JSON.stringify({ event: 'free_play_prune', deleted: freePlays }));
       } catch (e) {
         purgeError = purgeError ?? e;
-        console.error(JSON.stringify({ event: 'd1_prune_failed', error: String(e) }));
+        console.error(JSON.stringify({ event: 'free_play_prune_failed', error: String(e) }));
       }
     }
     if (purgeError) throw purgeError;
+  },
+  async queue(batch, env, ctx) {
+    await handleNoticeQueue(batch as MessageBatch<NoticeQueueMessage>, env, progressOf(ctx));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -1233,7 +1521,7 @@ const EXPORT_ABOUT =
   'ประวัติการฝึกและการสอบเสมือนจริง (ข้อที่คุณเลือก ผลรายข้อว่าถูกหรือผิดของการสอบเสมือนจริงและแบบวัดระดับ ' +
   'และคะแนนรวมของบทเรียนและแบบฝึก) รายงานปัญหาข้อสอบที่คุณส่ง รหัสข้อที่คุณเคยเห็นเฉลยแล้ว ' +
   '(ผู้ช่วย AI อธิบายได้เฉพาะข้อเหล่านี้) และชื่อกับ XP ของคุณในตารางอันดับรายสัปดาห์ ' +
-  'ประวัติการใช้อุปกรณ์ การแจ้งเตือน การตั้งค่าการแจ้งเตือน วันที่ทีมงานเพิ่มให้ แผนที่เลือกตอนสมัคร และอีเมลที่กรอกตอนชำระเงิน ' +
+  'ประวัติการใช้อุปกรณ์ การแจ้งเตือน การตั้งค่าการแจ้งเตือน วันที่ทีมงานเพิ่มให้ แผนที่เลือกตอนสมัคร ที่มาของการสมัคร ชื่อผู้ใช้ และอีเมลที่กรอกตอนชำระเงิน ' +
   'ไม่มีเฉลยหรือคำอธิบายข้อสอบ ' +
   'และไม่มีรหัสเข้าสู่ระบบใด ๆ เวลาทั้งหมดเป็นเวลาสากล (UTC)';
 
@@ -1243,13 +1531,15 @@ type ExtendedExportedAccount = ExportedAccount & {
   noticePrefs: { prefs: unknown; studyOn: boolean; studyMin: number; quietOn: boolean; quietFromMin: number; quietToMin: number; updatedAt: string } | null;
   dayGrants: { id: string; days: number; message: string | null; createdAt: string; until: string; seenAt: string | null }[];
   signupPlan: { plan: string; createdAt: string; freeAt: string | null } | null;
+  signupSource: { ref: string | null; utmSource: string | null; utmMedium: string | null; utmCampaign: string | null; createdAt: string } | null;
+  username: string | null;
   /** Typed at checkout for the receipt and refunds. */
   paymentEmail: string | null;
 };
 
 /** The D1 part of the export: user, sign-in methods, sessions and learner records, never a token or secret. */
 async function exportAccount(db: D1Database, userId: string, currentSessionId: string): Promise<ExtendedExportedAccount | null> {
-  const [users, accounts, sessions, passRows, promoRows, ppRows, deviceRows, noticeRows, noticePrefRows, grantRows, signupPlanRows, payEmailRows] = await db.batch([
+  const [users, accounts, sessions, passRows, promoRows, ppRows, deviceRows, noticeRows, noticePrefRows, grantRows, signupPlanRows, signupSourceRows, usernameRows, payEmailRows] = await db.batch([
     db.prepare(`SELECT id, name, email, image, created_at, updated_at, is_anonymous FROM user WHERE id = ?`).bind(userId),
     db.prepare(`SELECT provider_id, account_id, created_at FROM account WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db
@@ -1266,6 +1556,8 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     // Exclude team-only `reason` and `author`.
     db.prepare(`SELECT id, days, message, created_at, until, seen_at FROM day_grant WHERE user_id = ? ORDER BY created_at`).bind(userId),
     db.prepare(`SELECT plan, created_at, free_at FROM signup_plan WHERE user_id = ?`).bind(userId),
+    db.prepare(`SELECT ref, utm_source, utm_medium, utm_campaign, created_at FROM signup_source WHERE user_id = ?`).bind(userId),
+    db.prepare(`SELECT handle FROM kru_username WHERE user_id = ?`).bind(userId),
     db.prepare(`SELECT email FROM pay_email WHERE user_id = ?`).bind(userId),
   ]);
   const pr = (promoRows!.results as { kind: string; ref: string | null; claimed_at: number; expires_at: number }[])[0];
@@ -1276,6 +1568,7 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
   type NoticePrefRow = { prefs: string; study_on: number; study_min: number; quiet_on: number; quiet_from_min: number; quiet_to_min: number; updated_at: number };
   type DayGrantRow = { id: string; days: number; message: string | null; created_at: number; until: number; seen_at: number | null };
   type SignupPlanRow = { plan: string; created_at: number; free_at: number | null };
+  type SignupSourceRow = { ref: string | null; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; created_at: number };
   const u = (users!.results as UserRow[])[0];
   if (!u) return null;
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -1289,6 +1582,7 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
     }
   }
   const sp = (signupPlanRows!.results as SignupPlanRow[])[0];
+  const ss = (signupSourceRows!.results as SignupSourceRow[])[0];
   return {
     id: u.id,
     name: u.name,
@@ -1358,6 +1652,16 @@ async function exportAccount(db: D1Database, userId: string, currentSessionId: s
       seenAt: g.seen_at !== null ? iso(g.seen_at) : null,
     })),
     signupPlan: sp ? { plan: sp.plan, createdAt: iso(sp.created_at), freeAt: sp.free_at !== null ? iso(sp.free_at) : null } : null,
+    signupSource: ss
+      ? {
+          ref: ss.ref,
+          utmSource: ss.utm_source,
+          utmMedium: ss.utm_medium,
+          utmCampaign: ss.utm_campaign,
+          createdAt: iso(ss.created_at),
+        }
+      : null,
+    username: (usernameRows!.results as { handle: string }[])[0]?.handle ?? null,
     paymentEmail: (payEmailRows!.results as { email: string }[])[0]?.email ?? null,
   };
 }

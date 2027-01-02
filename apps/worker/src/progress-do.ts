@@ -275,17 +275,30 @@ export function isUserDeleted(e: unknown): boolean {
 }
 
 const TOMBSTONE_TABLE = 'tombstone';
+const ERASING_TABLE = 'erasing';
 
 export class UserProgress extends DurableObject<Env> {
   /** False until the tables exist. erase() drops every table, so it resets this. */
   private schemaReady = false;
   /** True once eraseDeleted() ran: the user is gone and this object only holds its tombstone. */
   private deleted: boolean;
+  /** True while eraseDeleted() is removing boards before deleteAll(); concurrent writes reject with USER_DELETED. */
+  private erasing: boolean;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.deleted =
-      ctx.storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, TOMBSTONE_TABLE).toArray().length > 0;
+    const markers = new Set(
+      ctx.storage.sql
+        .exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (?, ?)`, TOMBSTONE_TABLE, ERASING_TABLE)
+        .toArray()
+        .map((r) => r.name),
+    );
+    this.deleted = markers.has(TOMBSTONE_TABLE);
+    this.erasing = markers.has(ERASING_TABLE);
+  }
+
+  private hasTable(name: string): boolean {
+    return this.ctx.storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, name).toArray().length > 0;
   }
 
   /**
@@ -298,9 +311,18 @@ export class UserProgress extends DurableObject<Env> {
   }
 
   private ensureSchema() {
-    if (this.deleted) throw new Error(USER_DELETED);
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
     if (this.schemaReady) return;
     const sql = this.ctx.storage.sql;
+    // Cloudflare DO SQLite authorizer blocks PRAGMA user_version; use a zero-write meta point read instead
+    // (also honors migration tests that downgrade meta.schema_version with schemaReady = false).
+    if (this.hasTable('meta')) {
+      const metaRow = sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).toArray()[0];
+      if (metaRow && Number(metaRow.value) === SCHEMA_VERSION) {
+        this.schemaReady = true;
+        return;
+      }
+    }
     this.ctx.storage.transactionSync(() => {
       for (const stmt of SCHEMA) sql.exec(stmt);
       const row = sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).toArray()[0];
@@ -361,6 +383,25 @@ export class UserProgress extends DurableObject<Env> {
     this.schemaReady = true;
   }
 
+  private emptySummary(userId: string, nowMs: number): ProgressSummary {
+    const today = bangkokDay(nowMs);
+    return {
+      userId,
+      profile: null,
+      xp: 0,
+      streak: { current: 0, longest: 0, practisedToday: false, atRisk: false },
+      today: { day: today, questions: 0, correct: 0, xp: 0 },
+      totals: { questions: 0, correct: 0, seconds: 0, attempts: 0, mocks: 0 },
+      units: {},
+      topics: [],
+      readiness: null,
+      recentMocks: [],
+      displayName: null,
+      nickname: nicknameFor(userId),
+      updatedAt: nowMs,
+    };
+  }
+
   // ---- RPC methods -------------------------------------------------------------------------------
 
   /**
@@ -368,6 +409,8 @@ export class UserProgress extends DurableObject<Env> {
    * session cookie cache can still reach this object: it answers USER_DELETED (401).
    */
   getSummary(userId: string, nowMs: number = Date.now()): ProgressSummary {
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
+    if (!this.hasTable('meta')) return this.emptySummary(userId, nowMs);
     return this.summary(userId, nowMs);
   }
 
@@ -548,7 +591,7 @@ export class UserProgress extends DurableObject<Env> {
   /** The alarm retries queued board deltas, backing off while the board cannot be reached. */
   async alarm(info?: AlarmInvocationInfo): Promise<void> {
     // A deleted user's object (eraseDeleted) keeps only its tombstone: nothing to send or delete.
-    if (this.deleted) return;
+    if (this.deleted || this.erasing) return;
     if (this.retired()) {
       // A guest moved to an account a day ago: nothing can be sent to it any more.
       await this.ctx.storage.deleteAll();
@@ -574,6 +617,8 @@ export class UserProgress extends DurableObject<Env> {
    * retries), and returns the name the user has on the board.
    */
   async prepareRanking(userId: string): Promise<{ name: string }> {
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
+    if (!this.hasTable('meta')) return { name: nicknameFor(userId) };
     this.setUser(userId);
     if (this.hasRankingWork()) {
       await this.flushRanking().catch((e) => console.warn(JSON.stringify({ event: 'ranking_send_failed', tries: 0, error: String(e) })));
@@ -679,11 +724,15 @@ export class UserProgress extends DurableObject<Env> {
 
   /** Whether the user has been shown this question's answer: checked in practice, or in a submitted mock or placement. */
   hasRevealed(questionId: string): boolean {
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
+    if (!this.hasTable('meta')) return false;
     return this.sql.exec(`SELECT 1 FROM revealed WHERE question_id = ?`, questionId).toArray().length > 0;
   }
 
   /** For the scale benchmark in the tests: the rows one summary reads. */
   summaryCost(userId: string, nowMs: number = Date.now()): { rowsRead: number } {
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
+    if (!this.hasTable('meta')) return { rowsRead: 0 };
     const stats = { rowsRead: 0 };
     this.summary(userId, nowMs, stats);
     return stats;
@@ -763,7 +812,17 @@ export class UserProgress extends DurableObject<Env> {
    */
   exportData(seedAs?: string): ProgressDump {
     // A guest deleted meanwhile (say by the clean-up) has nothing left to move.
-    if (this.deleted) return { version: 1, profile: null, attempts: [], reports: [] };
+    if (this.deleted || this.erasing) return { version: 1, profile: null, attempts: [], reports: [] };
+    if (!seedAs && !this.hasTable('meta')) {
+      return {
+        version: 1,
+        profile: null,
+        attempts: [],
+        reports: [],
+        revealed: [],
+        ranking: { userId: this.ctx.id.name ?? null, displayName: null, days: [], mocks: [], receipts: [] },
+      };
+    }
     if (seedAs) {
       this.sql.exec(`INSERT INTO meta (key, value) VALUES ('analytics_seed', ?) ON CONFLICT (key) DO NOTHING`, JSON.stringify(seedAs));
     }
@@ -794,6 +853,33 @@ export class UserProgress extends DurableObject<Env> {
    * mock exams and placement (shown in their review after the set), never the answer key. Reads only.
    */
   exportForLearner(nowMs: number = Date.now()): Pick<DataExport, 'profile' | 'stats' | 'attempts' | 'reports' | 'revealed' | 'ranking'> {
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
+    if (!this.hasTable('meta')) {
+      const s = this.emptySummary('', nowMs);
+      return {
+        profile: null,
+        stats: {
+          xp: s.xp,
+          streak: s.streak,
+          totals: s.totals,
+          readiness: s.readiness,
+          units: [],
+          topics: [],
+          days: [],
+        },
+        attempts: [],
+        reports: [],
+        revealed: [],
+        ranking: {
+          displayName: null,
+          nickname: this.ctx.id.name ? nicknameFor(this.ctx.id.name) : null,
+          days: [],
+          attempts: [],
+          mocksTaken: [],
+          pending: [],
+        },
+      };
+    }
     const summary = this.summary('', nowMs);
     return {
       profile: summary.profile,
@@ -965,6 +1051,8 @@ export class UserProgress extends DurableObject<Env> {
 
   /** Questions answered on a Bangkok day, not counting the placement test (the free daily limit, access.ts). */
   questionsOn(day: string): number {
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
+    if (!this.hasTable('attempts') && !this.hasTable('daily_quota')) return 0;
     const quota = this.sql.exec<{ q: number }>(`SELECT questions AS q FROM daily_quota WHERE day = ?`, day).toArray()[0]?.q ?? 0;
     const attempts =
       this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(total), 0) AS n FROM attempts WHERE day = ? AND kind != 'placement'`, day).toArray()[0]
@@ -1031,19 +1119,17 @@ export class UserProgress extends DurableObject<Env> {
 
   /** The ครูผู้ช่วย part of the data export (on the ครูผู้ช่วย object), or null before any. */
   exportKru(): DataExport['kru'] {
-    if (this.deleted) throw new Error(USER_DELETED);
-    const hasKru =
-      this.ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'kru_meta'`).toArray().length > 0;
-    return hasKru ? this.kruStore().exportAll() : null;
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
+    return this.hasTable('kru_meta') ? this.kruStore().exportAll() : null;
   }
 
   /** Made once per object instance (its constructor runs the schema checks); dropped on erase. */
   private kruCache: KruStore | null = null;
 
   private kruStore(): KruStore {
-    // this.sql first, every time: it refuses once the object is erased (the tombstone).
-    const sql = this.sql;
-    this.kruCache ??= new KruStore(sql, (fn) => this.ctx.storage.transactionSync(fn));
+    // Decoupled from this.sql: kru:<id> DOs never initialize unused ก.พ. tables.
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
+    this.kruCache ??= new KruStore(this.ctx.storage.sql, (fn) => this.ctx.storage.transactionSync(fn));
     return this.kruCache;
   }
 
@@ -1054,38 +1140,31 @@ export class UserProgress extends DurableObject<Env> {
    * for ranked XP).
    */
   async erase(opts: { keepRanking?: boolean } = {}): Promise<{ ok: true } | { error: 'moved' }> {
-    if (this.deleted) throw new Error(USER_DELETED);
+    if (this.deleted || this.erasing) throw new Error(USER_DELETED);
     // "Reset progress" while this guest is being moved: refused like any other write (the fence
     // would not survive the reset, and the move would erase what is saved after it).
     if (opts.keepRanking && this.closed()) return { error: 'moved' };
-    let kept: {
-      userId: string | null;
-      meta: [string, unknown][];
-      days: unknown[][];
-      mocks: unknown[][];
-      outbox: unknown[][];
-      receipts: unknown[][];
-    } | null = null;
     if (opts.keepRanking) {
-      const all = (q: string) => this.sql.exec(q).toArray().map((r) => Object.values(r));
-      kept = {
-        userId: this.userId(),
-        // The name, its change history (for the daily limit), its version and a pending rename.
-        meta: [
-          ...RANK_META_KEYS.map((k) => [k, this.getMeta(k)] as [string, unknown]).filter(([, v]) => v !== null),
-          // Keep transfer totals and import decisions across a progress reset.
-          ...this.sql
-            .exec<{ key: string; value: string }>(
-              `SELECT key, value FROM meta WHERE key GLOB 'rank_merged:*' OR key GLOB 'rank_move:*'`,
-            )
-            .toArray()
-            .map((r) => [r.key, JSON.parse(r.value)] as [string, unknown]),
-        ],
-        days: all(`SELECT day, xp FROM rank_days`),
-        mocks: all(`SELECT set_id, attempt_id, at, source FROM rank_mocks`),
-        outbox: all(`SELECT id, week, xp, at, from_user, days FROM rank_outbox`),
-        receipts: all(`SELECT id, day, kind, set_id, xp, source FROM rank_attempts`),
-      };
+      if (!this.hasTable('meta')) return { ok: true };
+      this.ensureSchema();
+      const sql = this.ctx.storage.sql;
+      this.ctx.storage.transactionSync(() => {
+        // WSEC-14: atomic in-place delete preserving rank_*, daily_quota, daily_checks, kru_*, and ranking meta keys.
+        for (const t of ['attempts', 'topic_stats', 'days', 'units', 'reports', 'revealed']) {
+          sql.exec(`DELETE FROM ${t}`);
+        }
+        sql.exec(
+          `UPDATE totals SET xp = 0, questions = 0, correct = 0, seconds = 0, attempts = 0, mocks = 0, longest_streak = 0 WHERE id = 1`,
+        );
+        const keptKeys = ['user_id', 'schema_version', ...RANK_META_KEYS];
+        const placeholders = keptKeys.map(() => '?').join(', ');
+        sql.exec(
+          `DELETE FROM meta WHERE key NOT IN (${placeholders}) AND key NOT GLOB 'rank_merged:*' AND key NOT GLOB 'rank_move:*'`,
+          ...keptKeys,
+        );
+      });
+      if (this.hasRankingWork()) await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
+      return { ok: true };
     }
     const sql = this.ctx.storage.sql;
     this.ctx.storage.transactionSync(() => {
@@ -1101,27 +1180,9 @@ export class UserProgress extends DurableObject<Env> {
         .map((t) => t.name);
       for (const t of tables) sql.exec(`DROP TABLE "${t.replace(/"/g, '""')}"`);
     });
-    if (!kept) await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAlarm();
     // The ก.พ. tables come back empty on the next call.
     this.schemaReady = false;
-    if (kept) {
-      const k = kept;
-      this.ctx.storage.transactionSync(() => {
-        if (k.userId) this.setUser(k.userId);
-        for (const [key, value] of k.meta) this.setMeta(key, value);
-        for (const r of k.days) this.sql.exec(`INSERT INTO rank_days (day, xp) VALUES (?, ?)`, ...(r as SqlStorageValue[]));
-        for (const r of k.mocks) {
-          this.sql.exec(`INSERT INTO rank_mocks (set_id, attempt_id, at, source) VALUES (?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
-        }
-        for (const r of k.outbox) {
-          this.sql.exec(`INSERT INTO rank_outbox (id, week, xp, at, from_user, days) VALUES (?, ?, ?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
-        }
-        for (const r of k.receipts) {
-          this.sql.exec(`INSERT INTO rank_attempts (id, day, kind, set_id, xp, source) VALUES (?, ?, ?, ?, ?, ?)`, ...(r as SqlStorageValue[]));
-        }
-      });
-      if (this.hasRankingWork()) await this.ctx.storage.setAlarm(Date.now() + RANK_RETRY_MS);
-    }
     return { ok: true };
   }
 
@@ -1136,11 +1197,20 @@ export class UserProgress extends DurableObject<Env> {
    * The tombstone is not part of SCHEMA: live objects never have it, so no schema version bump.
    */
   async eraseDeleted(nowMs: number = Date.now()): Promise<void> {
+    if (this.deleted) return;
+    // Mark erasing in memory and durably before releasing concurrency for board RPCs,
+    // so concurrent reads/writes immediately reject with USER_DELETED.
+    this.erasing = true;
+    this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      sql.exec(`CREATE TABLE IF NOT EXISTS ${ERASING_TABLE} (started_at INTEGER NOT NULL)`);
+      sql.exec(`INSERT INTO ${ERASING_TABLE} (started_at) VALUES (?)`, nowMs);
+    });
+    // Off the weekly boards outside blockConcurrencyWhile: when a board cannot be reached this
+    // throws before anything is erased, and the purge queue calls it again.
+    await this.leaveBoards(nowMs);
     await this.ctx.blockConcurrencyWhile(async () => {
       if (this.deleted) return;
-      // Off the weekly boards first: when a board cannot be reached this throws before anything is
-      // erased, and the purge queue calls it again.
-      await this.leaveBoards(nowMs);
       this.kruCache = null;
       await this.ctx.storage.deleteAll();
       // A pending ranking retry or a moved guest's clean-up: nothing is left for it to do.
@@ -1152,6 +1222,7 @@ export class UserProgress extends DurableObject<Env> {
         sql.exec(`INSERT INTO ${TOMBSTONE_TABLE} (deleted_at) VALUES (?)`, nowMs);
       });
       this.deleted = true;
+      this.erasing = false;
     });
   }
 
@@ -1166,17 +1237,23 @@ export class UserProgress extends DurableObject<Env> {
    * an account (already erased) or long inactive (the clean-up) does not.
    */
   private async leaveBoards(nowMs: number) {
-    const userId = this.userId();
+    if (!this.hasTable('meta')) return;
+    const sql = this.ctx.storage.sql;
+    const userId = sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'user_id'`).toArray()[0]?.value ?? this.ctx.id.name ?? null;
     if (!userId) return;
     const current = weekIdOf(nowMs);
     const weeks = [current, previousWeekId(current)];
     const firstDay = bangkokDay(weekStart(weeks[1]!)!);
-    const ranked = this.sql.exec(`SELECT 1 FROM rank_days WHERE day >= ? AND xp > 0 LIMIT 1`, firstDay).toArray().length > 0;
-    if (!ranked && this.getMeta<string>('display_name') === null && !this.hasRankingWork()) return;
-    const guests = this.sql
-      .exec<{ from_user: string }>(`SELECT DISTINCT from_user FROM rank_outbox WHERE from_user IS NOT NULL`)
-      .toArray()
-      .map((r) => r.from_user);
+    const hasRankDays = this.hasTable('rank_days');
+    const hasOutboxTable = this.hasTable('rank_outbox');
+    const ranked = hasRankDays && sql.exec(`SELECT 1 FROM rank_days WHERE day >= ? AND xp > 0 LIMIT 1`, firstDay).toArray().length > 0;
+    const displayName = sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'display_name'`).toArray()[0]?.value ?? null;
+    const nameSync = sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'name_sync'`).toArray()[0]?.value ?? null;
+    const hasOutbox = hasOutboxTable && sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM rank_outbox`).one().n > 0;
+    if (!ranked && displayName === null && !hasOutbox && !nameSync) return;
+    const guests = hasOutboxTable
+      ? sql.exec<{ from_user: string }>(`SELECT DISTINCT from_user FROM rank_outbox WHERE from_user IS NOT NULL`).toArray().map((r) => r.from_user)
+      : [];
     const ns = leaderboards(this.ctx.exports);
     await Promise.all(
       weeks.map(async (w) => {
@@ -1424,14 +1501,17 @@ export class UserProgress extends DurableObject<Env> {
     const subject = exam?.subjects?.find((s) => s.units.some((u) => u.id === unitId));
     if (!subject) return undefined;
     const progress: Record<string, UnitProgress> = {};
-    for (const u of subject.units) {
-      const row = this.sql
-        .exec<{ best_pct: number; stars: number; attempts: number }>(
-          `SELECT best_pct, stars, attempts FROM units WHERE unit_id = ?`,
-          u.id,
+    const unitIds = subject.units.map((u) => u.id);
+    if (unitIds.length > 0) {
+      const placeholders = unitIds.map(() => '?').join(', ');
+      for (const row of this.sql
+        .exec<{ unit_id: string; best_pct: number; stars: number; attempts: number }>(
+          `SELECT unit_id, best_pct, stars, attempts FROM units WHERE unit_id IN (${placeholders})`,
+          ...unitIds,
         )
-        .toArray()[0];
-      if (row) progress[u.id] = { unitId: u.id, bestPct: row.best_pct, stars: row.stars, attempts: row.attempts };
+        .toArray()) {
+        progress[row.unit_id] = { unitId: row.unit_id, bestPct: row.best_pct, stars: row.stars, attempts: row.attempts };
+      }
     }
     const skipped = this.getMeta<Profile>('profile')?.unlocked?.[subject.id] ?? 0;
     return unitState(subject.units, progress, skipped, unitId);
@@ -1592,7 +1672,9 @@ export class UserProgress extends DurableObject<Env> {
     };
     const profile = this.getMeta<Profile>('profile');
     const today = bangkokDay(nowMs);
-    const totals = read<TotalsRow>(`SELECT * FROM totals WHERE id = 1`)[0] ?? {
+    const totals = read<TotalsRow>(
+      `SELECT xp, questions, correct, seconds, attempts, mocks, longest_streak FROM totals WHERE id = 1`,
+    )[0] ?? {
       xp: 0,
       questions: 0,
       correct: 0,
@@ -1609,15 +1691,18 @@ export class UserProgress extends DurableObject<Env> {
       today,
     )[0];
     const units: Record<string, UnitProgress> = {};
-    for (const u of read<{ unit_id: string; best_pct: number; stars: number; attempts: number }>(`SELECT * FROM units`)) {
+    for (const u of read<{ unit_id: string; best_pct: number; stars: number; attempts: number }>(
+      `SELECT unit_id, best_pct, stars, attempts FROM units`,
+    )) {
       units[u.unit_id] = { unitId: u.unit_id, bestPct: u.best_pct, stars: u.stars, attempts: u.attempts };
     }
     const topics = read<{ topic_id: string; subject_id: string; attempts: number; correct: number }>(
       `SELECT topic_id, subject_id, attempts, correct FROM topic_stats`,
     ).map((t) => ({ topicId: t.topic_id, subjectId: t.subject_id, attempts: t.attempts, correct: t.correct }));
     const exam = profile ? getExam(profile.examId) : undefined;
-    const recentMocks = read<AttemptRow>(
-      `SELECT * FROM attempts WHERE kind = 'mock' ORDER BY finished_at DESC LIMIT 5`,
+    const recentMocks = read<Omit<AttemptRow, 'answers'>>(
+      `SELECT id, kind, exam_id, set_id, started_at, finished_at, day, duration_sec, total, correct, pct, xp, by_subject, by_topic
+       FROM attempts WHERE kind = 'mock' ORDER BY finished_at DESC LIMIT 5`,
     ).map(toSummary);
     const streak = computeStreak(days, today);
     return {
@@ -1696,7 +1781,7 @@ function toExportedAttempt(r: AttemptRow): ExportedAttempt {
   };
 }
 
-function toSummary(r: AttemptRow): AttemptSummary {
+function toSummary(r: Omit<AttemptRow, 'answers'>): AttemptSummary {
   return {
     id: r.id,
     kind: r.kind as AttemptKind,

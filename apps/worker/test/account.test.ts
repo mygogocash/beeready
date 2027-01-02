@@ -405,6 +405,33 @@ describe("delete my account", () => {
 		await expectProgressErased(id);
 	});
 
+	it("enqueues failed SLIP_R2 deletions into r2_purge and drains them in finishPurges", async () => {
+		const guest = await signInGuest();
+		const id = (await guest.me()).id;
+		const slipKey = `slips/test-${crypto.randomUUID()}.jpg`;
+		await env.DB.prepare(
+			`INSERT INTO pp_order (id, user_id, plan, amount_thb, created_at, qr_expires_at, status, slip_key)
+			 VALUES (?, ?, 'month', 45, ?, ?, 'review', ?)`,
+		).bind(`pp_${crypto.randomUUID()}`, id, Date.now(), Date.now() + 60_000, slipKey).run();
+
+		const failingR2 = { delete: vi.fn().mockRejectedValue(new Error("r2_down")) } as unknown as R2Bucket;
+		await deleteAccount(env.DB, ns, id, crypto.randomUUID(), Date.now(), failingR2);
+		expect(failingR2.delete).toHaveBeenCalledWith([slipKey]);
+
+		const queued = await env.DB.prepare("SELECT key FROM r2_purge WHERE key = ?").bind(slipKey).first<{ key: string }>();
+		expect(queued?.key).toBe(slipKey);
+
+		// Calling finishPurges without slipR2 gracefully skips r2_purge.
+		await finishPurges(env.DB, ns);
+		expect(await env.DB.prepare("SELECT key FROM r2_purge WHERE key = ?").bind(slipKey).first()).not.toBeNull();
+
+		// Calling finishPurges with working slipR2 deletes and unqueues the key.
+		const okR2 = { delete: vi.fn().mockResolvedValue(undefined) } as unknown as R2Bucket;
+		await finishPurges(env.DB, ns, { slipR2: okR2 });
+		expect(okR2.delete).toHaveBeenCalledWith([slipKey]);
+		expect(await env.DB.prepare("SELECT key FROM r2_purge WHERE key = ?").bind(slipKey).first()).toBeNull();
+	});
+
 	it("deletes the rows of every per-user D1 table registered in PER_USER_TABLES (e.g. the weekly ranking)", async () => {
 		await env.DB.prepare("CREATE TABLE IF NOT EXISTS ranking_entry_test (user_id TEXT NOT NULL, week TEXT NOT NULL, xp INTEGER NOT NULL)").run();
 		const tables = PER_USER_TABLES as { table: string; column: string }[];
@@ -656,11 +683,11 @@ describe("download my data", () => {
 		const id = (await guest.me()).id;
 		await guest.get(exportPath(id));
 		const s = await progressStorage(id);
-		expect(s.metaKeys).toEqual(["schema_version"]);
-		expect(s.rows.attempts).toBe(0);
+		expect(s.metaKeys).toEqual([]);
+		expect(s.rows.attempts ?? 0).toBe(0);
 	});
 
-	it("includes deviceLogs, notices, noticePrefs, dayGrants (without team-only reason/author), and signupPlan", async () => {
+	it("includes deviceLogs, notices, noticePrefs, dayGrants (without team-only reason/author), signupPlan, signupSource, and username", async () => {
 		const client = new Client();
 		const id = await signInGoogle(client, "export-ext");
 		const now = Date.now();
@@ -670,6 +697,8 @@ describe("download my data", () => {
 			env.DB.prepare("INSERT INTO notice_pref (user_id, prefs, study_on, study_min, quiet_on, quiet_from_min, quiet_to_min, updated_at) VALUES (?, '{}', 1, 1200, 1, 1320, 420, ?)").bind(id, now),
 			env.DB.prepare("INSERT INTO day_grant (id, user_id, days, reason, message, author, created_at, until) VALUES (?, ?, 7, 'internal-secret-reason', 'Welcome gift', 'admin-bob', ?, ?)").bind(`gr-${id}`, id, now, now + 7 * 86_400_000),
 			env.DB.prepare("INSERT INTO signup_plan (user_id, plan, created_at) VALUES (?, 'year', ?)").bind(id, now),
+			env.DB.prepare("INSERT INTO signup_source (user_id, ref, utm_source, utm_medium, utm_campaign, created_at) VALUES (?, 'poster5', 'facebook', 'cpc', 'launch', ?)").bind(id, now),
+			env.DB.prepare("INSERT INTO kru_username (handle, user_id, created_at) VALUES (?, ?, ?)").bind(`export_${id.slice(0, 8)}`, id, now),
 			env.DB.prepare("INSERT INTO pay_email (user_id, email, updated_at) VALUES (?, 'pay@example.com', ?)").bind(id, now),
 		]);
 		const res = await client.get<any>(exportPath(id));
@@ -687,5 +716,7 @@ describe("download my data", () => {
 		expect(JSON.stringify(res.body)).not.toContain("admin-bob");
 		expect(res.body.account.paymentEmail).toBe("pay@example.com");
 		expect(res.body.account.signupPlan).toMatchObject({ plan: "year", freeAt: null });
+		expect(res.body.account.signupSource).toMatchObject({ ref: "poster5", utmSource: "facebook", utmMedium: "cpc", utmCampaign: "launch" });
+		expect(res.body.account.username).toBe(`export_${id.slice(0, 8)}`);
 	});
 });

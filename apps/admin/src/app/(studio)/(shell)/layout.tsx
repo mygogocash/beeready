@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { requireStaff } from '@/studio/server'
+import { getQuestionStatusCounts, requireStaff } from '@/studio/server'
 import { ShellFrame } from '@/studio/components/shell-frame'
 import type { NavGroup } from '@/studio/components/sidebar'
 
@@ -8,11 +8,10 @@ export const dynamic = 'force-dynamic'
 
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const staff = await requireStaff()
-  const { payload, user, role } = staff
-  const count = (status: string, extra: object = {}) =>
-    payload.count({ collection: 'questions', where: { status: { equals: status }, ...extra }, user, overrideAccess: false }).then((r) => r.totalDocs)
-  const inReview = role !== 'editor' ? await count('in-review') : undefined
-  const myDrafts = role === 'editor' ? await count('draft', { createdBy: { equals: user.id } }) : undefined
+  const { user, role } = staff
+  const counts = await getQuestionStatusCounts()
+  const inReview = role !== 'editor' ? counts['in-review'] : undefined
+  const myDrafts = role === 'editor' ? counts.myDrafts : undefined
 
   const isAdmin = role === 'admin'
   const groups: NavGroup[] = [
@@ -27,18 +26,18 @@ export default async function ShellLayout({ children }: { children: ReactNode })
       ],
     },
     ...(isAdmin ? [{ group: 'ผู้เรียนและการเงิน', items: [{ href: '/learners', label: 'ผู้เรียน', icon: 'users' as const }, { href: '/payments', label: 'ตรวจสลิป', icon: 'receipt' as const }] }] : []),
-    {
-      group: 'ระบบ',
-      items: [
-        { href: '/settings', label: 'ตั้งค่าธุรกิจ', icon: 'sliders' },
-        ...(isAdmin
-          ? [
+    ...(isAdmin
+      ? [
+          {
+            group: 'ระบบ',
+            items: [
+              { href: '/settings', label: 'ตั้งค่าธุรกิจ', icon: 'sliders' as const },
               { href: '/users', label: 'ทีมงาน', icon: 'users' as const },
               { href: '/export', label: 'ส่งออก', icon: 'download' as const },
-            ]
-          : []),
-      ],
-    },
+            ],
+          },
+        ]
+      : []),
   ]
   return (
     <ShellFrame groups={groups} me={{ name: user.name ?? '', email: user.email, role }}>

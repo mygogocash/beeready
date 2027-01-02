@@ -7,7 +7,7 @@ import type { Hono } from 'hono';
 
 import type { KruSetInfo } from '@beeready/shared';
 
-import { requireAdminToken } from './admin-stats';
+import { logAdminAudit, requireAdminToken } from './admin-stats';
 import type { Env } from './env';
 import { bundledSetQuestionIds, kruQuestions } from './kru/content';
 import { loadKruR2Manifest, loadKruR2Track, resolveKruCatalog, resolveSetContent } from './kru/content-r2';
@@ -99,15 +99,17 @@ async function adminBank(env: Env): Promise<BankCache> {
 
 export function adminBankRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
   app.get('/admin/bank', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
-    const { bank, members } = await adminBank(c.env);
     // Reports per set in the last `days` days (7, 30, 90; anything else = all time).
     const d = Number(c.req.query('days'));
     const since = d === 7 || d === 30 || d === 90 ? Date.now() - d * 86_400_000 : 0;
-    const rows = await c.env.DB.prepare(`SELECT question_id AS id, COUNT(*) AS n FROM question_report WHERE created_at >= ? GROUP BY question_id`)
-      .bind(since)
-      .all<{ id: string; n: number }>();
+    const [{ bank, members }, rows] = await Promise.all([
+      adminBank(c.env),
+      c.env.DB.prepare(`SELECT question_id AS id, COUNT(*) AS n FROM question_report WHERE created_at >= ? GROUP BY question_id`)
+        .bind(since)
+        .all<{ id: string; n: number }>(),
+    ]);
     const perQuestion = new Map(rows.results.map((r) => [r.id, r.n]));
     const reported: Record<string, number> = {};
     if (perQuestion.size) {
@@ -119,15 +121,18 @@ export function adminBankRoutes<E extends { Bindings: Env }>(app: Hono<E>) {
     // Sets holding a question whose id contains `q` (the search box takes set ids and question ids).
     const q = (c.req.query('q') ?? '').trim().toLowerCase();
     const matches = q ? [...members].filter(([, ids]) => ids.some((id) => id.toLowerCase().includes(q))).map(([setId]) => setId) : undefined;
+    logAdminAudit(c, 'bank.read', { days: d === 7 || d === 30 || d === 90 ? d : null, hasQuery: Boolean(q) });
     return c.json({ ...bank, reported, ...(matches ? { matches } : {}) }, 200, noStore);
   });
 
   /** One set as learners get it, with the answer key and เฉลย (staff only). */
   app.get('/admin/bank/sets/:id', async (c) => {
-    const denied = await requireAdminToken(c);
+    const denied = await requireAdminToken(c, 'read');
     if (denied) return denied;
-    const set = await resolveSetContent(c.env, c.req.param('id'));
+    const setId = c.req.param('id');
+    const set = await resolveSetContent(c.env, setId);
     if (!set) return c.json({ error: 'not_found' }, 404, noStore);
+    logAdminAudit(c, 'bank.set_read', { setId, questionCount: set.questions.length });
     return c.json({ info: bankSet(set.info, set.questions.length), source: set.source, questions: set.questions }, 200, noStore);
   });
 }

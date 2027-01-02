@@ -1,8 +1,10 @@
 import { withPayload } from '@payloadcms/next/withPayload'
 
+const cpus = Number(process.env.NEXT_BUILD_CPUS)
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: { cpus: 1, serverActions: { bodySizeLimit: '3mb' as const } },
+  experimental: { cpus: Number.isInteger(cpus) && cpus > 0 ? cpus : 1, serverActions: { bodySizeLimit: '3mb' as const } },
   images: {
     localPatterns: [
       {
@@ -12,7 +14,7 @@ const nextConfig = {
   },
   // Packages with Cloudflare Workers (workerd) specific code
   // Read more: https://opennext.js.org/cloudflare/howtos/workerd
-  serverExternalPackages: ['jose', 'pg-cloudflare'],
+  serverExternalPackages: ['jose'],
 
   // Your Next.js config here
   webpack: (webpackConfig: any) => {

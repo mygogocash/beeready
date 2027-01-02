@@ -37,7 +37,7 @@ function isWeakCandidate(p: string): boolean {
 }
 
 export function isWeakPassword(password: string): boolean {
-  const raw = password.toLowerCase();
+  const raw = password.normalize('NFKC').toLowerCase();
   const trimmed = raw.trim();
   return isWeakCandidate(raw) || (trimmed !== raw && isWeakCandidate(trimmed));
 }

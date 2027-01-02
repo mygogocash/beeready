@@ -1,4 +1,5 @@
 import { DEFAULT_PROMO, KRU_CATALOG, copyrightLine } from '@beeready/shared';
+import { Redirect } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
@@ -92,6 +93,11 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 }
 
 export default function UiKit() {
+  if (!__DEV__) return <Redirect href="/kru" />;
+  return <UiKitContent />;
+}
+
+function UiKitContent() {
   const [filter, setFilter] = useState('overall');
   const [tab, setTab] = useState('all');
   const [row, setRow] = useState(true);

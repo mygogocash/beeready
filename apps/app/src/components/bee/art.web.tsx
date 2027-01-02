@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, type ImageSourcePropType, Platform, useWindowDimensions, View } from 'react-native';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Image, type ImageSourcePropType, useWindowDimensions, View } from 'react-native';
 
 import { useReducedMotion } from './motion';
 import { STICKERS, type StickerName } from './stickers';
@@ -14,6 +14,23 @@ export { STICKERS, type StickerName } from './stickers';
  * Both files MUST export identical symbol names and compatible TypeScript types.
  */
 const BEE = { src: require('../../../assets/kru/bee.svg'), w: 446, h: 372 };
+
+let floatCssInjected = false;
+function ensureFloatCss() {
+  if (floatCssInjected || typeof document === 'undefined' || !document.head) return;
+  if (document.getElementById('bee-float-css')) {
+    floatCssInjected = true;
+    return;
+  }
+  const el = document.createElement('style');
+  el.id = 'bee-float-css';
+  el.textContent =
+    '@keyframes beeFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}' +
+    '.bee-float{animation:beeFloat 2.4s ease-in-out infinite;will-change:transform}' +
+    '@media (prefers-reduced-motion:reduce){.bee-float{animation:none!important}}';
+  document.head.appendChild(el);
+  floatCssInjected = true;
+}
 
 /**
  * A picture from the sticker set, square. Decorative unless `label` is given (then it is announced).
@@ -37,30 +54,26 @@ export function Sticker({
   testID?: string;
 }) {
   const reduced = useReducedMotion();
-  const y = useRef(new Animated.Value(0)).current;
   const bob = !!float && !reduced;
   useEffect(() => {
-    if (!bob) {
-      y.setValue(0);
-      return;
-    }
-    const half = { duration: 1200, easing: Easing.inOut(Easing.sin), useNativeDriver: Platform.OS !== 'web' };
-    const loop = Animated.loop(Animated.sequence([Animated.timing(y, { toValue: -5, ...half }), Animated.timing(y, { toValue: 0, ...half })]));
-    loop.start();
-    return () => loop.stop();
-  }, [bob, y]);
+    if (bob) ensureFloatCss();
+  }, [bob]);
   const a11y = label
     ? { accessible: true, accessibilityRole: 'image' as const, accessibilityLabel: label, alt: label }
     : { accessibilityElementsHidden: true, importantForAccessibility: 'no' as const, alt: '' };
   return (
-    <Animated.View testID={testID} style={{ width: size, height: size, maxWidth: '100%', transform: [{ translateY: y }] }}>
+    <View
+      testID={testID}
+      {...(bob ? ({ className: 'bee-float' } as object) : null)}
+      style={{ width: size, height: size, maxWidth: '100%' }}
+    >
       <Image
         source={STICKERS[name].src}
         {...a11y}
         resizeMode="contain"
         style={{ width: '100%', height: '100%', transform: [{ scaleX: flip ? -1 : 1 }, { rotate: `${tilt}deg` }] }}
       />
-    </Animated.View>
+    </View>
   );
 }
 
