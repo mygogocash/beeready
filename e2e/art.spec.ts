@@ -128,6 +128,11 @@ for (const url of ['/', '/login', '/register', '/free', '/about', '/faq', '/cont
   test(`pictures are whole and sharp on ${url}`, async ({ page }) => {
     await page.goto(url);
     await page.waitForLoadState('load');
+    await page.evaluate(() => {
+      for (const img of [...document.images]) {
+        if (img.loading === 'lazy') img.loading = 'eager';
+      }
+    });
     await expect(async () => {
       const bad = await page.evaluate(async () => {
         const out: string[] = [];

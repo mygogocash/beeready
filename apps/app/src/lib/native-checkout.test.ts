@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import type { PaymentRow } from '@beeready/shared';
 
 // react-native ships Flow source that bun cannot parse; the module only needs Platform.OS.
-mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
+mock.module('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }));
 
 let mod: typeof import('./native-checkout');
 beforeAll(async () => {

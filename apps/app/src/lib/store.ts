@@ -50,6 +50,7 @@ import {
   onAccountDeleted,
   onKruWritesChange,
   pendingDeletionId,
+  pushStoreAnalyticsPosthog,
   pushStoreAnalyticsUser,
   readJsonFromStorage as readJson,
   readKruUnsavedAll,
@@ -218,6 +219,9 @@ function setState(patch: Partial<StoreState>) {
   state = next;
   if ('user' in patch) {
     pushStoreAnalyticsUser(next.user ? { id: next.user.id, isAnonymous: next.user.isAnonymous } : null);
+  }
+  if ('features' in patch) {
+    pushStoreAnalyticsPosthog(next.features ? (next.features.posthog ?? null) : undefined);
   }
   if (persists) persist();
   emit();
@@ -991,7 +995,15 @@ async function fetchTutor(questionId: string, kind: TutorKind, choice?: number |
 
 const GOOGLE_REDIRECT_HOSTS = ['accounts.google.com'] as const;
 
+const SAFE_RELATIVE_REDIRECT_RE = /^\/(?!\/|\\)[^\u0000-\u001f\u007f]*$/;
+
 function safeExternalRedirect(url: string, allowedHosts: readonly string[]): string {
+  if (SAFE_RELATIVE_REDIRECT_RE.test(url)) {
+    const origin = typeof window !== 'undefined' && typeof window.location?.origin === 'string' ? window.location.origin : 'https://beeready.invalid';
+    const resolved = new URL(url, origin);
+    if (resolved.origin !== origin) throw new Error('unsafe_redirect');
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  }
   if (!isSafeHttpsUrl(url)) throw new Error('unsafe_redirect');
   const parsed = new URL(url);
   if (parsed.username || parsed.password) throw new Error('unsafe_redirect');

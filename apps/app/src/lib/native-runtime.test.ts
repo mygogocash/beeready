@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 
 // react-native ships Flow source that bun cannot parse; transitive imports only need Platform.OS.
-mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
+mock.module('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }));
 
 /**
  * Simulates React Native's Hermes runtime, where `globalThis.window === globalThis`

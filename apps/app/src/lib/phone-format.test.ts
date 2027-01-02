@@ -1,7 +1,7 @@
 // @ts-nocheck — bun:test types are not installed for the Expo app's tsc; this file only runs under `bun test`.
 import { describe, expect, mock, test } from 'bun:test';
 
-mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
+mock.module('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }));
 
 describe('firebase-phone helpers', () => {
   test('normalizeThaiPhone converts valid Thai mobile numbers to E.164', async () => {

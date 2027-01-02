@@ -147,16 +147,27 @@ test('answers whose save never arrived come back when the test is opened again',
   await expect(page.getByTestId('test-unsaved')).toBeVisible();
   await page.unroute('**/api/kru/attempts/*/state');
   // Leaving the page sends the answer (or the reopened page does immediately on mount from its device copy):
-  // wait for that save response instead of sleeping 8 s.
-  const saved = page.waitForResponse(
+  // wait for the reopened attempt load, and only require the PUT if that open didn't already have the answer.
+  const openAfterReload = page.waitForResponse(
     (r) =>
-      new URL(r.url()).pathname === `/api/kru/attempts/${open.attemptId}/state` &&
-      r.request().method() === 'PUT' &&
+      new URL(r.url()).pathname === `/api/kru/attempts/${open.attemptId}/open` &&
+      r.request().method() === 'POST' &&
       r.status() === 200,
   );
+  const saved = page
+    .waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === `/api/kru/attempts/${open.attemptId}/state` &&
+        r.request().method() === 'PUT' &&
+        r.status() === 200,
+    )
+    .catch(() => null);
   await page.reload();
   await expect(page.getByTestId(`choice-${q.id}-2`)).toBeVisible();
-  await saved;
+  const openBody = (await (await openAfterReload).json()) as KruOpenAttemptResponse;
+  if (openBody.state?.answers[q.id] !== 2) {
+    expect(await saved).not.toBeNull();
+  }
   const res = await page.request.post(`/api/kru/attempts/${open.attemptId}/open`, { headers, data: {} });
   expect(((await res.json()) as KruOpenAttemptResponse).state?.answers[q.id]).toBe(2);
 });

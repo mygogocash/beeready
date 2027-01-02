@@ -1,3 +1,5 @@
+import type { PosthogConfig } from '@beeready/shared';
+
 import { api } from './api';
 import { randomHex } from './random-hex';
 
@@ -265,6 +267,35 @@ export function subscribeStoreAnalyticsUser(listener: () => void): () => void {
   storeAnalyticsListeners.add(listener);
   return () => {
     storeAnalyticsListeners.delete(listener);
+  };
+}
+
+export type StoreAnalyticsPosthog = PosthogConfig | null | undefined;
+
+let storeAnalyticsPosthog: StoreAnalyticsPosthog = undefined;
+const storeAnalyticsPosthogListeners = new Set<() => void>();
+
+/** Lets the legacy ก.พ. store propagate refreshed /api/features PostHog settings without coupling use-analytics to store.ts. */
+export function pushStoreAnalyticsPosthog(next: StoreAnalyticsPosthog): void {
+  const same =
+    storeAnalyticsPosthog === next ||
+    (storeAnalyticsPosthog != null &&
+      next != null &&
+      storeAnalyticsPosthog.key === next.key &&
+      storeAnalyticsPosthog.host === next.host);
+  if (same) return;
+  storeAnalyticsPosthog = next;
+  for (const fn of storeAnalyticsPosthogListeners) fn();
+}
+
+export function getStoreAnalyticsPosthog(): StoreAnalyticsPosthog {
+  return storeAnalyticsPosthog;
+}
+
+export function subscribeStoreAnalyticsPosthog(listener: () => void): () => void {
+  storeAnalyticsPosthogListeners.add(listener);
+  return () => {
+    storeAnalyticsPosthogListeners.delete(listener);
   };
 }
 

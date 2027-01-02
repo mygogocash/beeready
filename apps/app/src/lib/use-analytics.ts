@@ -5,7 +5,13 @@ import { Platform } from 'react-native';
 import { updateAnalytics } from './analytics';
 import { api } from './api';
 import { useConsent } from './consent';
-import { getStoreAnalyticsUser, pushStoreAnalyticsUser, subscribeStoreAnalyticsUser } from './kru-device-state';
+import {
+  getStoreAnalyticsPosthog,
+  getStoreAnalyticsUser,
+  pushStoreAnalyticsUser,
+  subscribeStoreAnalyticsPosthog,
+  subscribeStoreAnalyticsUser,
+} from './kru-device-state';
 import { useKruMe } from './kru-hooks';
 
 export { pushStoreAnalyticsUser };
@@ -20,6 +26,11 @@ let cachedPosthog: PosthogConfig | null | undefined;
 export function useAnalytics(): void {
   const consent = useConsent();
   const [posthog, setPosthog] = useState<PosthogConfig | null | undefined>(cachedPosthog);
+  const storePosthog = useSyncExternalStore(
+    subscribeStoreAnalyticsPosthog,
+    getStoreAnalyticsPosthog,
+    () => undefined,
+  );
   const kruMe = useKruMe({ redirect: false, requireProfile: false, enabled: false });
   const legacyUser = useSyncExternalStore(
     subscribeStoreAnalyticsUser,
@@ -49,6 +60,7 @@ export function useAnalytics(): void {
   const userId = kruMe?.user.id ?? legacyUser?.id ?? null;
   const isAnonymous = kruMe ? false : (legacyUser?.isAnonymous ?? true);
   const provider = kruMe ? kruMe.user.provider : undefined;
+  const effectivePosthog = storePosthog !== undefined ? storePosthog : posthog;
 
   useEffect(() => {
     if (choice !== undefined && typeof document !== 'undefined') {
@@ -56,8 +68,8 @@ export function useAnalytics(): void {
     }
     updateAnalytics({
       consent: choice,
-      posthog,
+      posthog: effectivePosthog,
       user: userId ? { id: userId, isAnonymous, provider } : null,
     });
-  }, [choice, posthog, userId, isAnonymous, provider]);
+  }, [choice, effectivePosthog, userId, isAnonymous, provider]);
 }

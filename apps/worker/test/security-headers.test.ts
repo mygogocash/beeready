@@ -59,8 +59,8 @@ describe("security headers", () => {
 		expect(reportOnly).toContain("font-src 'self' data:");
 		expect(reportOnly).toContain("object-src 'none'");
 		expect(reportOnly).toContain("base-uri 'self'");
-		expect(reportOnly).toContain("frame-ancestors 'none'");
-		expect(reportOnly).toContain("upgrade-insecure-requests");
+		expect(reportOnly).not.toContain("frame-ancestors");
+		expect(reportOnly).not.toContain("upgrade-insecure-requests");
 		expect(reportOnly).toContain("https://js.stripe.com");
 		expect(reportOnly).toContain("https://static.cloudflareinsights.com");
 		expect(reportOnly).toContain("https://static.line-scdn.net");

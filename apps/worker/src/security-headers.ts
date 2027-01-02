@@ -27,12 +27,16 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 
 export const API_JSON_CSP = "default-src 'none'; frame-ancestors 'none'";
 
-/** Staged full CSP for HTML documents (report-only until promoted). Self-hosted fonts only. */
+/**
+ * Staged full CSP for HTML documents (report-only until promoted). Self-hosted fonts only.
+ * Note: `frame-ancestors` is already enforced in `SECURITY_HEADERS['Content-Security-Policy']`,
+ * and `upgrade-insecure-requests` is ignored in report-only headers (browsers emit a console error);
+ * add `upgrade-insecure-requests` back when promoting this policy to enforced `Content-Security-Policy`.
+ */
 export const HTML_CSP_REPORT_ONLY = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
-  "frame-ancestors 'none'",
   "form-action 'self' https://accounts.google.com https://access.line.me https://appleid.apple.com https://checkout.stripe.com",
   "script-src 'self' 'unsafe-inline' https://js.stripe.com https://static.cloudflareinsights.com https://static.line-scdn.net https://www.google.com https://www.gstatic.com https://apis.google.com https://us-assets.i.posthog.com https://eu-assets.i.posthog.com",
   "style-src 'self' 'unsafe-inline'",
@@ -41,7 +45,6 @@ export const HTML_CSP_REPORT_ONLY = [
   "connect-src 'self' https://api.stripe.com https://r.stripe.com https://m.stripe.network https://cloudflareinsights.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://www.google.com https://api.line.me https://access.line.me https://liffsdk.line-scdn.net https://us.i.posthog.com https://eu.i.posthog.com https://us-assets.i.posthog.com https://eu-assets.i.posthog.com",
   "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://www.google.com https://recaptcha.google.com https://*.firebaseapp.com https://access.line.me https://liff.line.me https://appleid.apple.com",
   "worker-src 'self' blob:",
-  'upgrade-insecure-requests',
 ].join('; ');
 
 /**

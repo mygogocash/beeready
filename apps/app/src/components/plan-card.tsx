@@ -8,7 +8,15 @@ import { isNativeCompanionMode } from '@/lib/native-checkout';
 
 const CHECKOUT_HOSTS = ['checkout.stripe.com'] as const;
 
+const SAFE_RELATIVE_REDIRECT_RE = /^\/(?!\/|\\)[^\u0000-\u001f\u007f]*$/;
+
 function safeExternalRedirect(url: string, allowedHosts: readonly string[]): string {
+  if (SAFE_RELATIVE_REDIRECT_RE.test(url)) {
+    const origin = typeof window !== 'undefined' && typeof window.location?.origin === 'string' ? window.location.origin : 'https://beeready.invalid';
+    const resolved = new URL(url, origin);
+    if (resolved.origin !== origin) throw new Error('unsafe_redirect');
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  }
   if (!isSafeHttpsUrl(url)) throw new Error('unsafe_redirect');
   const parsed = new URL(url);
   if (parsed.username || parsed.password) throw new Error('unsafe_redirect');

@@ -35,7 +35,7 @@ export default function TabsLayout() {
   const focused = useIsFocused();
   const pathname = usePathname();
   const { app } = useLocalSearchParams<{ app?: string }>();
-  const [showLegacyGp, setShowLegacyGp] = useState(app === 'gp');
+  const [showLegacyGp, setShowLegacyGp] = useState(false);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -55,7 +55,7 @@ export default function TabsLayout() {
     }
   }, [app, pathname]);
 
-  const isLandingRoot = Platform.OS === 'web' && pathname === '/' && app !== 'gp' && !showLegacyGp;
+  const isLandingRoot = Platform.OS === 'web' && pathname === '/' && !showLegacyGp;
   if (isLandingRoot) return <Slot />;
 
   return <LegacyTabsShell focused={focused} />;

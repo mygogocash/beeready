@@ -125,7 +125,9 @@ export async function signMediaUrl(
 	nowMs = Date.now(),
 	ttlSeconds = DEFAULT_MEDIA_TTL_SECONDS,
 ): Promise<string> {
-	const base = `${baseUrl.replace(/\/+$/, "")}/media/${key}`;
+	let cleanBase = baseUrl;
+	while (cleanBase.endsWith("/")) cleanBase = cleanBase.slice(0, -1);
+	const base = `${cleanBase}/media/${key}`;
 	const trimmed = secret?.trim();
 	if (!trimmed) return base;
 	const exp = Math.floor(nowMs / 1000) + ttlSeconds;
