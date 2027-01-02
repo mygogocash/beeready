@@ -41,12 +41,14 @@ export function sourceOf(ref: string): SourceKey {
   return 'other';
 }
 
-export type SourceCounts = { freeStart: number; registerStart: number; registerDone: number; paid: number };
+export type SourceCounts = { visits: number; freeStart: number; registerStart: number; registerDone: number; paid: number };
 export type SourceRow = SourceCounts & { key: SourceKey; tags: (SourceCounts & { ref: string })[] };
 export type TestTag = { ref: string; freeStart: number; freeDone: number; registerStart: number };
 export type AdminInsights = {
   /** First Bangkok day with any count (YYYY-MM-DD), or null before the first one. */
   since: string | null;
+  /** First Bangkok day with a counted visit: visits were added later than the other steps. */
+  visitsSince: string | null;
   steps: Record<FunnelEvent, number> & { paid: number };
   sources: SourceRow[];
   tests: { taps: number; tags: TestTag[]; payments: { plan: string; amount: number; method: string | null; at: number }[] };
@@ -63,9 +65,9 @@ type CountRow = { event: string; ref: string; n: number };
 type PassAggRow = { ref: string; n: number };
 type TestPassRow = { plan: string; amount: number; method: string | null; at: number; ref: string };
 
-const zero = (): SourceCounts => ({ freeStart: 0, registerStart: 0, registerDone: 0, paid: 0 });
-const total = (c: SourceCounts) => c.freeStart + c.registerStart + c.registerDone + c.paid;
-const COLUMN: Partial<Record<string, Exclude<keyof SourceCounts, 'paid'>>> = { free_start: 'freeStart', register_start: 'registerStart', register_done: 'registerDone' };
+const zero = (): SourceCounts => ({ visits: 0, freeStart: 0, registerStart: 0, registerDone: 0, paid: 0 });
+const total = (c: SourceCounts) => c.visits + c.freeStart + c.registerStart + c.registerDone + c.paid;
+const COLUMN: Partial<Record<string, Exclude<keyof SourceCounts, 'paid'>>> = { visit: 'visits', free_start: 'freeStart', register_start: 'registerStart', register_done: 'registerDone' };
 const TEST_COLUMN: Partial<Record<string, Exclude<keyof TestTag, 'ref'>>> = { free_start: 'freeStart', free_done: 'freeDone', register_start: 'registerStart' };
 
 export async function adminInsights(env: Env, days: number, now = Date.now()): Promise<AdminInsights> {
@@ -73,7 +75,7 @@ export async function adminInsights(env: Env, days: number, now = Date.now()): P
   const from = days ? bangkokStarts(now).day - (days - 1) * DAY : 0;
   const realFrom = Math.max(from, PAID_TESTS_BEFORE);
   const [first, counts, passAgg, testPasses] = await env.DB.batch([
-    env.DB.prepare(`SELECT MIN(day) AS day FROM funnel_count`),
+    env.DB.prepare(`SELECT MIN(day) AS day, MIN(CASE WHEN event = 'visit' THEN day END) AS visits FROM funnel_count`),
     env.DB
       .prepare(`SELECT event, ref, SUM(n) AS n FROM funnel_count WHERE day >= ?1 GROUP BY event, ref ORDER BY n DESC LIMIT ?2`)
       .bind(bangkokDay(from), MAX_FUNNEL_GROUPS),
@@ -142,10 +144,12 @@ export async function adminInsights(env: Env, days: number, now = Date.now()): P
     return { key, ...sum, tags: key === 'none' ? [] : tags.sort((a, b) => total(b) - total(a) || a.ref.localeCompare(b.ref)).slice(0, MAX_TAGS) };
   });
 
+  const began = first!.results[0] as { day: string | null; visits: string | null } | undefined;
   const testTags = [...tests.values()];
   const taps = (t: TestTag) => t.freeStart + t.freeDone + t.registerStart;
   return {
-    since: (first!.results[0] as { day: string | null } | undefined)?.day ?? null,
+    since: began?.day ?? null,
+    visitsSince: began?.visits ?? null,
     steps,
     sources,
     tests: {

@@ -4,6 +4,7 @@ import { Pressable, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { Sticker } from '@/components/bee';
 import { T } from '@/components/free/text';
+import { useCookieCardSpace } from '@/lib/cookie-card';
 
 import { FreeButton } from './parts';
 import { C } from './tokens';
@@ -23,6 +24,9 @@ const STEPS: Step[] = [
  */
 export function Prescreen({ onDone }: { onDone: (p: FreePlayerProfile) => void }) {
   const narrow = useWindowDimensions().width < 700;
+  // The cookie card is open over the bottom: "skip" moves up beside the counter, and the choices can scroll clear of the card.
+  const card = useCookieCardSpace();
+  const top = card > 0 && narrow;
   const [i, setI] = useState(0);
   const [p, setP] = useState<FreePlayerProfile>({});
   const [name, setName] = useState('');
@@ -34,21 +38,31 @@ export function Prescreen({ onDone }: { onDone: (p: FreePlayerProfile) => void }
     else setI(i + 1);
   };
   const two = (step.options?.length ?? 0) > 4;
+  const skip = (
+    <Pressable accessibilityRole="button" onPress={() => next({})} testID="free-pre-skip" className={`min-h-[48px] justify-center px-4 ${top ? '-my-3' : ''}`}>
+      <T className="text-[17px] font-bold underline" style={{ color: C.cocoa }}>
+        ข้ามข้อนี้
+      </T>
+    </Pressable>
+  );
   return (
-    <View className="mx-auto w-full max-w-[568px] flex-1 pb-6" testID="free-prescreen">
+    <View className="mx-auto w-full max-w-[568px] flex-1 pb-6" style={card > 0 ? { paddingBottom: card + 12 } : undefined} testID="free-prescreen">
       <View className="mt-4 flex-row items-center justify-between">
         <T className="text-[17px] font-bold" style={{ color: C.cocoa }}>
           ขอรู้จักกันหน่อย
         </T>
-        <T className="text-[17px] font-bold" style={{ color: C.cocoa }} testID="free-prescreen-count">
-          {i + 1} / {STEPS.length}
-        </T>
+        <View className="flex-row items-center">
+          {top ? skip : null}
+          <T className="text-[17px] font-bold" style={{ color: C.cocoa }} testID="free-prescreen-count">
+            {i + 1} / {STEPS.length}
+          </T>
+        </View>
       </View>
       <View className="mt-2.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: '#EADBBE' }}>
         <View className="h-full rounded-full" style={{ backgroundColor: C.cocoa, width: `${((i + 1) / STEPS.length) * 100}%` }} />
       </View>
       <View className="my-auto items-center py-6">
-        <Sticker name="bee-wave" size={narrow ? 120 : 150} />
+        <Sticker name="bee-wave" size={top ? 72 : narrow ? 120 : 150} />
         <T className="mt-2 text-center text-2xl font-bold leading-tight md:text-[32px]" style={{ color: C.cocoa }} accessibilityRole="header">
           {step.title}
         </T>
@@ -93,13 +107,7 @@ export function Prescreen({ onDone }: { onDone: (p: FreePlayerProfile) => void }
           </View>
         )}
       </View>
-      <View className="items-center pb-2">
-        <Pressable accessibilityRole="button" onPress={() => next({})} testID="free-pre-skip" className="min-h-[48px] justify-center px-4">
-          <T className="text-[17px] font-bold underline" style={{ color: C.cocoa }}>
-            ข้ามข้อนี้
-          </T>
-        </Pressable>
-      </View>
+      {top ? null : <View className="items-center pb-2">{skip}</View>}
     </View>
   );
 }

@@ -5,6 +5,7 @@ import { Platform, View } from 'react-native';
 import { Icon } from '@/components/icons';
 import { Bee } from '@/components/mascot';
 import { Button, Sheet, T } from '@/components/ui';
+import { withRef } from '@/lib/ref';
 import { copyText } from '@/lib/share';
 
 /** The browser to name: Safari on iPhone and iPad, Chrome on Android. */
@@ -49,7 +50,7 @@ export function InAppSheet({
 
   const app = IN_APP_NAMES[browser.app];
   const target = browserName(browser.os);
-  const here = typeof window !== 'undefined' && window.location?.href ? window.location.href : '';
+  const here = typeof window !== 'undefined' && window.location?.href ? withRef(window.location.href) : '';
   const openUrl = here ? externalBrowserUrl(browser, here) : null;
 
   const copy = async () => {

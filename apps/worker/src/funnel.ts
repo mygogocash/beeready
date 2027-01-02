@@ -9,6 +9,7 @@
 
 /** The steps that can be counted. Anything else is refused. */
 export const FUNNEL_EVENTS = [
+  'visit',
   'landing_cta',
   'register_start',
   'register_done',

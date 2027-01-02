@@ -254,33 +254,37 @@ function Tile({ big, small }: { big: string; small: string }) {
 function Intro({ endsAt, skew, onStart }: { endsAt: number | null; skew: number; onStart: () => void }) {
   // First visit: the cookie card is open at the bottom. The page keeps its button above the card.
   const card = useCookieCardSpace();
-  const phone = useWindowDimensions().width < 700;
-  const small = card > 0 && phone;
+  const { width, height } = useWindowDimensions();
+  const small = card > 0 && width < 700;
+  // Short phone: only what is needed to start stays until the cookie choice is made.
+  const tight = small && height < 720;
   return (
     <View className="flex-1 items-center" style={{ paddingBottom: card }} testID="free-round-intro">
       <View className="mt-auto items-center">
         <Fx kind="pop" delay={80} style={{ alignItems: 'center' }}>
-          <Fx kind="float"><Bee size={small ? 80 : 140} /></Fx>
-          <Twinkles spots={small ? [[-12, 4, 18], [74, 0, 16], [-16, 40, 14, '#7CCBF5']] : [[-8, 10, 22], [96, 0, 18], [104, 62, 24], [-14, 70, 16, '#7CCBF5']]} />
+          <Fx kind="float"><Bee size={tight ? 56 : small ? 80 : 140} /></Fx>
+          <Twinkles spots={tight ? [] : small ? [[-12, 4, 18], [74, 0, 16], [-16, 40, 14, '#7CCBF5']] : [[-8, 10, 22], [96, 0, 18], [104, 62, 24], [-14, 70, 16, '#7CCBF5']]} />
         </Fx>
         <Fx kind="rise" delay={260} style={{ alignItems: 'center' }}>
           <Tag className="mt-1.5 self-center">BeeReady to be a teacher</Tag>
-          <T className="mt-3 text-center text-3xl font-bold md:text-3xl" style={{ color: C.cocoa }} accessibilityRole="header">
+          <T className={`${tight ? 'mt-2' : 'mt-3'} text-center text-3xl font-bold md:text-3xl`} style={{ color: C.cocoa }} accessibilityRole="header">
             ข้อสอบครู ฟรี 10 ข้อ!{'\n'}ลองทำเลย
           </T>
         </Fx>
         <Fx kind="rise" delay={380} style={{ alignItems: 'center' }}>
-          <T className="mt-3 max-w-[560px] text-center text-base" style={{ color: C.cocoa }}>
+          <T className={`${tight ? 'mt-2' : 'mt-3'} max-w-[560px] text-center text-base`} style={{ color: C.cocoa }}>
             แนวข้อสอบครูผู้ช่วย ภาค ก พร้อมเฉลยตอนจบ{'\n'}ภาษาอังกฤษ คิดวิเคราะห์ ข้าราชการที่ดี
           </T>
         </Fx>
-        <Fx kind="pop" delay={520}>
-          <View style={{ backgroundColor: C.honeySoft, borderColor: C.cocoa }} className="mt-4 rounded-full border-[1.5px] px-5 py-2">
-            <T className="font-bold" style={{ color: C.cocoa }}>💛 เก่งขึ้นวันละ 1%</T>
-          </View>
-        </Fx>
+        {tight ? null : (
+          <Fx kind="pop" delay={520}>
+            <View style={{ backgroundColor: C.honeySoft, borderColor: C.cocoa }} className="mt-4 rounded-full border-[1.5px] px-5 py-2">
+              <T className="font-bold" style={{ color: C.cocoa }}>💛 เก่งขึ้นวันละ 1%</T>
+            </View>
+          </Fx>
+        )}
       </View>
-      <View className={`${small ? 'mt-4' : 'mt-6'} w-full max-w-[520px] flex-row gap-2.5`}>
+      <View className={`${tight ? 'mt-3' : small ? 'mt-4' : 'mt-6'} w-full max-w-[520px] flex-row gap-2.5`}>
         {([[String(FREE_ROUND_QUESTIONS), 'ข้อ / วัน'], ['3', 'วิชา'], [`${KRU_CATALOG.passPct}%`, 'เกณฑ์ผ่าน']] as const).map(([big, small], i) => (
           <Fx key={big} kind="pop" delay={640 + i * 110} style={{ flex: 1 }}>
             <Tile big={big} small={small} />
@@ -292,7 +296,7 @@ function Intro({ endsAt, skew, onStart }: { endsAt: number | null; skew: number;
         <Fx kind="rise" delay={980} style={{ width: '100%' }}>
           <FreeButton label="เริ่มทำ" onPress={onStart} testID="free-round-start" className="w-full" shine />
         </Fx>
-        <RoundCountdown endsAt={endsAt} skew={skew} />
+        {tight ? null : <RoundCountdown endsAt={endsAt} skew={skew} />}
       </View>
     </View>
   );

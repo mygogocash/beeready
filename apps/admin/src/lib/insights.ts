@@ -4,10 +4,12 @@ export const INSIGHT_DAYS = ['7', '30', '90', 'all'] as const
 export type InsightDays = (typeof INSIGHT_DAYS)[number]
 
 export type SourceKey = 'none' | 'instagram' | 'youtube' | 'facebook' | 'tiktok' | 'line' | 'other'
-export type SourceCounts = { freeStart: number; registerStart: number; registerDone: number; paid: number }
+export type SourceCounts = { visits: number; freeStart: number; registerStart: number; registerDone: number; paid: number }
 export type SourceRow = SourceCounts & { key: SourceKey; tags: (SourceCounts & { ref: string })[] }
 export type Insights = {
   since: string | null
+  /** Visits were added later than the other steps. */
+  visitsSince: string | null
   steps: Record<string, number>
   sources: SourceRow[]
   tests: {
@@ -19,11 +21,12 @@ export type Insights = {
 
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object'
 const nums = (v: unknown, keys: readonly string[]) => obj(v) && keys.every((k) => typeof v[k] === 'number' && Number.isFinite(v[k]))
-const COUNTS = ['freeStart', 'registerStart', 'registerDone', 'paid'] as const
+const day = (v: unknown) => v === null || (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v))
+const COUNTS = ['visits', 'freeStart', 'registerStart', 'registerDone', 'paid'] as const
 const STEPS = ['free_start', 'free_done', 'register_start', 'register_done', 'lesson_start', 'quiz_done', 'plans_view', 'plan_click', 'paid'] as const
 
 export function isInsights(b: unknown): b is Insights {
-  if (!obj(b) || !(b.since === null || (typeof b.since === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.since)))) return false
+  if (!obj(b) || !day(b.since) || !day(b.visitsSince)) return false
   const t = b.tests
   return (
     nums(b.steps, STEPS) &&
@@ -84,7 +87,7 @@ export function nextStep(steps: Record<string, number>): NextStep {
 }
 
 export const SOURCE_TH: Record<SourceKey, { label: string; note: string }> = {
-  none: { label: 'ไม่มีแท็ก', note: 'พิมพ์ BeeReady.ing เอง หรือมาจากลิงก์ที่ไม่ได้ติดแท็ก' },
+  none: { label: 'ไม่ทราบ', note: 'พิมพ์ BeeReady.ing เอง หรือมาจากลิงก์ที่ไม่ได้ติดแท็ก' },
   instagram: { label: 'Instagram', note: 'ลิงก์หน้าโปรไฟล์' },
   youtube: { label: 'YouTube', note: 'ลิงก์หน้าช่อง' },
   facebook: { label: 'Facebook', note: 'ลิงก์ในโพสต์และกลุ่ม' },

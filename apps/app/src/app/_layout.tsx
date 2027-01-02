@@ -9,6 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CookieConsent } from '@/components/cookie-consent';
 import { PageHead } from '@/components/page-head';
 import { isLikelyLiffClient } from '@/lib/liff-client-detect';
+import { countVisit } from '@/lib/funnel';
 import { captureRef } from '@/lib/ref';
 import { useAnalytics } from '@/lib/use-analytics';
 import { installNativeStorage } from '@/lib/native-storage';
@@ -47,6 +48,7 @@ export default function RootLayout() {
     if (Platform.OS === 'web') performance.mark('bee:hydrated');
     // Read localStorage, then make sure there is a session (a guest if needed) and sync progress.
     captureRef(); // ?ref= from a QR / link, kept for the promo claim
+    countVisit();
     // Not on the ครูผู้ช่วย pages (/kru), public auth/info routes, landing page, or native: they never start as a guest.
     const pathname = Platform.OS === 'web' ? window.location.pathname : '';
     const isLanding =

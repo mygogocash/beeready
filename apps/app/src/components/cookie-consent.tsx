@@ -268,7 +268,7 @@ function Prefs({ visible, initial, onSave, onAll, onClose }: { visible: boolean;
   const [marketing, setMarketing] = useState(initial.marketing);
   const rows: { title: string; line: string; on: boolean; locked?: boolean; set?: (v: boolean) => void }[] = [
     { title: 'จำเป็น', line: 'เข้าสู่ระบบและเก็บความคืบหน้า ปิดไม่ได้', on: true, locked: true },
-    { title: 'วิเคราะห์การใช้งาน', line: 'นับการใช้งานแบบไม่ระบุตัวตน เพื่อปรับปรุงเว็บ', on: analytics, set: setAnalytics },
+    { title: 'วิเคราะห์การใช้งาน', line: 'จำว่าคุณมาจากช่องทางไหน และดูการใช้งาน เพื่อปรับปรุงเว็บ', on: analytics, set: setAnalytics },
     { title: 'การตลาด', line: 'วัดผลโฆษณา เช่น Facebook', on: marketing, set: setMarketing },
   ];
   return (
@@ -388,7 +388,8 @@ export function CookieConsent() {
             <>
               <View className="flex-row items-center gap-3">
                 <BeeWaveSticker size={48} />
-                <View className="flex-1">
+                {/* The line only just fits at 360px: some phones draw it a little wider, and a wrapped card covers the buttons above it. */}
+                <View className="-mr-2 flex-1">
                   <Text variant="h4" style={{ color: overDark ? COCOA : '#fff' }}>
                     BeeReady ใช้คุกกี้
                   </Text>

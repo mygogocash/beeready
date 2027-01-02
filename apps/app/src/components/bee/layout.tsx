@@ -1,9 +1,10 @@
-import { SITE_CONFIG, copyrightLine } from '@beeready/shared';
+import { SITE_CONFIG } from '@beeready/shared';
 import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/icons';
+import { useCopyrightLine } from '@/lib/copyright';
 import { openLineOa } from '@/lib/support';
 
 import { Art, type ArtName, BrandMark } from './art';
@@ -122,7 +123,6 @@ export function FooterBar({
   fullReload = false,
   lineLabel = 'สอบถามเพิ่มเติม',
   tagline,
-  copyright = copyrightLine(),
   onCookies,
 }: {
   links: { label: string; href: Href }[];
@@ -130,10 +130,10 @@ export function FooterBar({
   fullReload?: boolean;
   lineLabel?: string;
   tagline: string;
-  copyright?: string;
   /** Web: opens the cookie settings. */
   onCookies?: () => void;
 }) {
+  const copyright = useCopyrightLine();
   return (
     <View testID="kru-footer" {...onDarkSurface} className="mt-20 gap-8 rounded-t-[32px] bg-cocoa-900 px-6 pb-10 pt-10 md:mt-[140px] md:rounded-t-[45px] md:px-[60px] md:pt-[55px]">
       <View className="flex-row flex-wrap items-center justify-between gap-6">
